@@ -1,14 +1,28 @@
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
+import { Readable } from "node:stream";
 import { expect, test, vi } from "vitest";
 import { guardOrigin, guardVisitor, type LookContext, type LookRoute } from "./site-look.js";
 
-/** Every address the guarded fetch was asked for; the fetch itself is the real one. */
+/** Every address the guarded fetch was asked for; the fetch is the real one but for `canned`. */
 const asked: string[] = [];
+const canned = new Map<string, { status: number; location?: string; body?: string }>();
 vi.mock("./from-page.js", async (original) => {
   const real = await original<typeof import("./from-page.js")>();
   const get: typeof real.get = (url, ...rest) => {
     asked.push(url.href);
+    const answer = canned.get(url.href);
+    if (answer) {
+      const headers = answer.location ? { location: answer.location } : {};
+      const stream = Object.assign(Readable.from([Buffer.from(answer.body ?? "")]), { headers });
+      const response = {
+        status: answer.status,
+        ok: answer.status < 300,
+        headers: { get: (name: string) => (headers as Record<string, string>)[name] ?? null },
+        stream: stream as unknown as IncomingMessage,
+      };
+      return Promise.resolve({ response, url });
+    }
     return real.get(url, ...rest);
   };
   return { ...real, get };
@@ -212,4 +226,34 @@ test("a page whose redirect leads to another page of the site is left out with i
   );
   expect(looks).toEqual([]);
   expect(failed).toEqual([{ path: "/services", reason: "a redirect to another page" }]);
+});
+
+test("a file's redirect is followed hop by hop, guarded and as robots.txt allows; a page's is not", async () => {
+  const site = "https://site.example.test";
+  const cdn = "https://cdn.example.test";
+  const robots = { status: 200, body: "User-agent: *\nDisallow: /private" };
+  for (const [url, answer] of Object.entries({
+    [`${site}/robots.txt`]: robots,
+    [`${cdn}/robots.txt`]: robots,
+    [`${site}/style.css`]: { status: 302, location: "/assets/style.v2.css" },
+    [`${site}/assets/style.v2.css`]: { status: 301, location: `${cdn}/s.css` },
+    [`${cdn}/s.css`]: { status: 200, body: "body{}" },
+    [`${site}/hidden.css`]: { status: 302, location: `${cdn}/private/s.css` },
+    [`${cdn}/private/s.css`]: { status: 200, body: "body{}" },
+    [`${site}/local.css`]: { status: 302, location: "http://127.0.0.1/s.css" },
+    [`${site}/file.css`]: { status: 302, location: "file:///etc/hostname" },
+    [`${site}/loop.css`]: { status: 302, location: "/loop.css" },
+  }))
+    canned.set(url, answer);
+  try {
+    const { context, send } = fake();
+    await guardVisitor(context, `${site}/`);
+    expect(await send(`${site}/style.css`)).toBe("fulfill 200 6");
+    expect(await send(`${site}/style.css`, "GET", true)).toBe("abort");
+    for (const refused of ["hidden", "local", "file", "loop"])
+      expect(await send(`${site}/${refused}.css`), refused).toBe("abort");
+    expect(asked).not.toContain(`${cdn}/private/s.css`);
+  } finally {
+    canned.clear();
+  }
 });

@@ -68,7 +68,7 @@ export async function get(
   userAgent = USER_AGENT,
   /** Only a test's own server on this machine: never set from outside the code. */
   local = false,
-  /** false: a redirect is returned as it is, for the look reader's browser to follow hop by hop. */
+  /** false: a redirect is returned as it is, for the look reader to follow, each hop checked. */
   follow = true,
 ): Promise<{ response: CheckedResponse; url: URL }> {
   const endpoint = (value: URL) => {

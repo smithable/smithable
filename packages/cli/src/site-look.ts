@@ -280,8 +280,8 @@ async function closeSockets(context: LookContext): Promise<void> {
 /**
  * Every request of a site's page goes through the CLI's own guarded fetch (`get`): its address is
  * resolved once, checked to be public and connected to as resolved, on each redirect too, so the
- * browser never reaches a private address on its own. Only GET; a page itself (a navigation)
- * only where robots.txt allows it. Service workers are blocked when the context is made, and
+ * browser never reaches a private address on its own. Only GET, only where robots.txt allows it,
+ * and a page only on its own site. Service workers are blocked when the context is made, and
  * WebSockets are closed.
  */
 export async function guardVisitor(context: LookContext, site: string): Promise<void> {
@@ -302,22 +302,24 @@ export async function guardVisitor(context: LookContext, site: string): Promise<
       // A page that moves itself (a script, a meta refresh) stays on its own site, as a redirect
       // does in resolveAddress; a frame of another site is not needed for the look.
       if (request.isNavigationRequest() && !sameSiteAddress(url.href, site)) return route.abort();
-      // Every address the reader fetches, a page's files too, as robots.txt allows.
-      if (!(await robotsAllow(url, VISITOR_AGENT, robots))) return route.abort();
       try {
-        // No redirect is handed to the browser: its next hop might not come through here again.
-        // The pages read are resolved beforehand (resolveAddress); a resource that moves is lost.
-        const { response } = await get(
-          url,
-          AbortSignal.timeout(15000),
-          VISITOR_AGENT,
-          false,
-          false,
-        );
-        if (response.status >= 300 && response.status < 400) {
-          response.stream.destroy();
-          return route.abort();
-        }
+        // No redirect is handed to the browser: its next hop might not come through here again. A
+        // page's is resolved beforehand (resolveAddress); a file's (a stylesheet's, say) is
+        // followed here. Every hop is fetched guarded, and only as robots.txt allows.
+        const hops = request.isNavigationRequest() ? 0 : 3;
+        const signal = AbortSignal.timeout(15000);
+        const fetched = async (at: URL, left: number): Promise<Awaited<ReturnType<typeof get>>> => {
+          if (!(await robotsAllow(at, VISITOR_AGENT, robots))) throw new Error("robots.txt");
+          const got = await get(at, signal, VISITOR_AGENT, false, false);
+          const { status, headers, stream } = got.response;
+          if (status < 300 || status >= 400) return got;
+          stream.destroy();
+          const next = new URL(headers.get("location") ?? "", at);
+          if (left === 0 || !headers.get("location") || !/^https?:$/u.test(next.protocol))
+            throw new Error("a redirect");
+          return fetched(next, left - 1);
+        };
+        const { response } = await fetched(url, hops);
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const c of response.stream) {
