@@ -1,0 +1,184 @@
+import { createHash } from "node:crypto";
+import { draftOperations, type Provider } from "@smithable/ai";
+import { YamlEditor } from "@smithable/core";
+import { expect, test } from "vitest";
+import { extractImageContexts } from "./image-context.js";
+import { extractSiteFacts } from "./site-facts.js";
+import { answerContext, STRUCTURE, VALUES } from "./website-answer.js";
+import { prepareWebsiteContext, replaceWebsitePersonalFiles } from "./website-generation.js";
+import { parseWebsiteInput } from "./website-input.js";
+import { websitePrivateProviders } from "./website-providers.js";
+
+const url = "https://school.example/";
+/** A site whose picture labels read like people, with one real person in a label and in its text. */
+async function site() {
+  const business = {
+    "@type": "LocalBusiness",
+    name: "Corner Driving School",
+    url,
+    telephone: "+3581812345",
+    email: "anna@school.example",
+  };
+  const html =
+    `<script type="application/ld+json">${JSON.stringify(business)}</script>` +
+    '<meta property="og:site_name" content="Corner Driving School">' +
+    '<a href="tel:+3581812345">Call</a><a href="mailto:anna@school.example">Mail</a>' +
+    '<img src="/a.jpg" alt="Class Booking Discounts"><img src="/b.jpg" alt="Theory Test">' +
+    '<img src="/c.jpg" alt="Anna Berglund"><p>Meet our instructor Anna Berglund.</p>';
+  const text = "Meet our instructor Anna Berglund. Write to anna@school.example";
+  const { projectSitePersonal } = await import("./site-personal.js");
+  const read = {
+    facts: extractSiteFacts(html, url),
+    images: extractImageContexts(html, url, "p1"),
+    sourceCorpus: {
+      version: 1 as const,
+      pages: [{ id: "p1", text, sha256: createHash("sha256").update(text).digest("hex") }],
+    },
+  };
+  const { personalMap } = projectSitePersonal({ ...read, pages: [{ id: "p1", url, html }] });
+  return prepareWebsiteContext(
+    parseWebsiteInput({
+      version: 1,
+      ...read,
+      personalMap,
+      originals: [],
+      authorization: { id: "owner", site: url, images: false },
+    }),
+    false,
+    [],
+    () => {},
+  );
+}
+/** What comes out of the boundary for `answer`, and what the model was sent. */
+async function through(answer: unknown, user = "") {
+  const context = await site();
+  let sent = "";
+  const provider: Provider = {
+    name: "fixture",
+    tier: "local",
+    location: "local",
+    price: { input: 0, output: 0 },
+    complete: async (request) => {
+      sent = JSON.stringify(request);
+      return { text: JSON.stringify(answer), model: "fixture", inputTokens: 1, outputTokens: 1 };
+    },
+  };
+  const [wrapped] = websitePrivateProviders([provider], context.personalMap);
+  const result = await wrapped?.complete({ system: "Draft", user, schema: {} });
+  return { context, sent, answer: JSON.parse(result?.text ?? "null") };
+}
+
+test("a word of a picture's label stays a model's, field's and page's name in a draft (T3660)", async () => {
+  const draft = {
+    operations: [
+      { op: "setApp", args: { name: "Booking", timezone: "Europe/London" } },
+      {
+        op: "addModel",
+        args: {
+          model: "Booking",
+          fields: {
+            test: "Test!",
+            discounts: "booking | test",
+            class: { type: "Class!", required: { discounts: "test" } },
+            places: "int = class + 1",
+          },
+        },
+      },
+      { op: "addPage", args: { page: "booking", model: "Booking", route: "/booking" } },
+      { op: "grant", args: { role: "member", what: "create", names: ["Booking"] } },
+      {
+        op: "addAction",
+        args: {
+          action: "test",
+          on: "Booking",
+          when: { discounts: "booking" },
+          set: { at: "NOW()" },
+        },
+      },
+      { op: "addOutgoing", args: { outgoing: "made", when: "Booking created" } },
+      { op: "setText", args: { path: ["models", "Booking", "label"], text: "A lesson" } },
+    ],
+  };
+  const { answer } = await through(draft);
+  // The app's own name is visible text: the label's word is replaced there, as before.
+  expect(answer.operations[0].args.name).not.toBe("Booking");
+  answer.operations[0].args.name = "Booking";
+  expect(answer).toEqual(draft);
+  // Wrapped in a call, or with its operations as a string, it is read the same.
+  expect((await through({ arguments: JSON.stringify(draft) })).answer.operations[1]).toEqual(
+    draft.operations[1],
+  );
+  expect(
+    (await through({ operations: JSON.stringify(draft.operations) })).answer.operations[1],
+  ).toEqual(draft.operations[1]);
+});
+
+test("a person is still replaced in the request, in every visible text and in the files (T3660)", async () => {
+  const { context, sent, answer } = await through(
+    {
+      starter: "booking",
+      operations: [
+        { op: "setApp", args: { name: "Anna Berglund", description: "Anna teaches." } },
+        { op: "addModel", args: { model: "AnnaBerglund", fields: { by: "string! = Anna" } } },
+        { op: "setText", args: { path: ["pages", "home", "hero", "title"], text: "Meet Anna" } },
+        { op: "setTexts", args: { texts: { "pages.home.hero.text": "Berglund teaches" } } },
+        {
+          op: "setItems",
+          args: { page: "home", section: "features", items: [{ title: "Anna", text: "Booking" }] },
+        },
+        { op: "addAction", args: { action: "greet", on: "Lesson", set: { note: "Ask Anna" } } },
+        { op: "setOutgoingTo", args: { outgoing: "made", recipient: "anna@school.example" } },
+        { op: "noSuchOperation", args: { words: "Anna" } },
+      ],
+      assumptions: [{ part: "pages", question: "Who is Anna?", chosen: "Anna", options: ["Anna"] }],
+    },
+    "Meet Anna Berglund, anna@school.example, for Class Booking Discounts",
+  );
+  expect(sent).not.toMatch(/Anna Berglund|anna@school|Class Booking Discounts/);
+  expect(answer.starter).toBe("booking");
+  expect(answer.assumptions[0].part).toBe("pages");
+  expect(JSON.stringify(answer)).not.toMatch(/Anna|Berglund|anna@|"Booking"/);
+  const files = replaceWebsitePersonalFiles(
+    {
+      "smithable.yml":
+        "app:\n  name: School\n  description: Anna teaches\nmodels:\n  Booking:\n    fields:\n      test: Test!\npages:\n  booking: { model: Booking }\n",
+      "smithable.content.yml": "pages:\n  home:\n    hero: { title: Meet Anna Berglund }\n",
+    },
+    context,
+  );
+  const spec = new YamlEditor(files["smithable.yml"] ?? "").get([]) as Record<string, unknown>;
+  expect(spec.models).toEqual({ Booking: { fields: { test: "Test!" } } });
+  expect(spec.pages).toEqual({ booking: { model: "Booking" } });
+  expect(files["smithable.yml"]).not.toContain("Anna");
+  expect(files["smithable.content.yml"]).not.toMatch(/Anna|Berglund/);
+});
+
+test("every argument a draft may give is either the app's structure, a value, or visible text", () => {
+  // Read as text: what people read, and what only a person or a host gives. A new argument is
+  // put here, or in STRUCTURE or VALUES; until then it is text, the private side.
+  const text = new Set(
+    (
+      "about admins alt asset challenge description domains expected facts given greeting header id " +
+      "initials input intent items keep library map name now one output persona placeholder " +
+      "providers record rendition resets roles rule several signedPrefix signedText src text texts " +
+      "timestamp was"
+    ).split(" "),
+  );
+  const free = draftOperations().flatMap((op) =>
+    Object.entries((op.schema as { properties?: Record<string, object> }).properties ?? {})
+      .filter(
+        ([, schema]) =>
+          !("enum" in schema) &&
+          !/boolean|integer|number/.test(String((schema as { type?: unknown }).type)),
+      )
+      .map(([key]) => key),
+  );
+  const known = new Set([...STRUCTURE, ...VALUES, ...text, "calculator", "type"]);
+  expect([...new Set(free)].filter((key) => !known.has(key))).toEqual([]);
+  expect([...text].filter((key) => STRUCTURE.has(key) || VALUES.has(key))).toEqual([]);
+  expect(
+    ["addTimer", "applyTheme", "setApp", "addSampleUser"].map((op) =>
+      answerContext({ operations: [{ op }] }, ["operations", 0, "args", "name"], "Anna"),
+    ),
+  ).toEqual(["code", "code", "text", "text"]);
+});

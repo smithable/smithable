@@ -2,7 +2,9 @@
 
 import type { Provider } from "@smithable/ai";
 import { replaceSitePersonalText, type SitePersonalMap } from "./site-personal.js";
+import { answerContext, draftAnswer } from "./website-answer.js";
 
+const PERSON_NAME = /^(?:firstName|lastName|givenName|familyName|fullName)$/i;
 const privateProviders = new WeakMap<Provider, string>();
 /** One boundary for every model call, including retries, repair errors and schema keys. */
 export function websitePrivateProviders(
@@ -16,16 +18,23 @@ export function websitePrivateProviders(
     ...map.entries.map((entry) => entry.id),
     ...map.handles.map((handle) => handle.id),
   ].join(":");
-  const safeText = (text: string, context: "code" | "text" | "name" | "key") =>
+  type Context = "code" | "text" | "name" | "key";
+  type Path = (string | number)[];
+  const safeText = (text: string, context: Context) =>
     replaceSitePersonalText(text, map, { context });
-  const safe = (value: unknown, strings: "code" | "text" | "name"): unknown => {
-    if (typeof value === "string") return safeText(value, strings);
+  /** Every string of `value` replaced, each read as `contextAt` says of its place. */
+  const safe = (
+    value: unknown,
+    contextAt: (path: Path, text: string) => Context,
+    path: Path = [],
+  ): unknown => {
+    if (typeof value === "string") return safeText(value, contextAt(path, value));
     if (typeof value === "number") {
       const text = String(value),
-        replaced = safeText(text, strings);
+        replaced = safeText(text, contextAt(path, text));
       return replaced === text ? value : replaced;
     }
-    if (Array.isArray(value)) return value.map((child) => safe(child, strings));
+    if (Array.isArray(value)) return value.map((child, i) => safe(child, contextAt, [...path, i]));
     if (!value || typeof value !== "object") return value;
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null) return value;
@@ -37,14 +46,19 @@ export function websitePrivateProviders(
         Object.hasOwn(result, target)
       )
         throw new Error("The website model data contains conflicting keys.");
-      result[target] = safe(
-        child,
-        strings !== "code" && /^(?:firstName|lastName|givenName|familyName|fullName)$/i.test(key)
-          ? "name"
-          : strings,
-      );
+      result[target] = safe(child, contextAt, [...path, key]);
     }
     return result;
+  };
+  const safeAnswer = (parsed: unknown) => {
+    const answer = draftAnswer(parsed);
+    return safe(answer, (path, text) =>
+      answerContext(answer, path, text) === "code"
+        ? "code"
+        : path.some((part) => PERSON_NAME.test(String(part)))
+          ? "name"
+          : "text",
+    );
   };
   return providers.map((provider) => {
     if (privateProviders.get(provider) === signature) return provider;
@@ -52,7 +66,7 @@ export function websitePrivateProviders(
       ...provider,
       async complete(request) {
         try {
-          const answer = await provider.complete(safe(request, "code") as typeof request);
+          const answer = await provider.complete(safe(request, () => "code") as typeof request);
           let parsed: unknown;
           let json = false;
           try {
@@ -61,7 +75,7 @@ export function websitePrivateProviders(
           } catch {
             /* Non-JSON repair text still uses the same known-set pass. */
           }
-          const text = json ? JSON.stringify(safe(parsed, "text")) : safeText(answer.text, "text");
+          const text = json ? JSON.stringify(safeAnswer(parsed)) : safeText(answer.text, "text");
           return { ...answer, text };
         } catch (error) {
           const clean = new Error("The website model request could not finish.");

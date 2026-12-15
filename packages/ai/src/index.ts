@@ -1,3 +1,4 @@
+export { answerOf } from "./answer-operations.js";
 export type { Clarification, Question } from "./clarify.js";
 export { clarifyProject, describedWith } from "./clarify.js";
 export type { Assumption, Draft, SpecFiles } from "./draft.js";

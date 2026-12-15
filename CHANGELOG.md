@@ -140,6 +140,8 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### The engine
 
+- A draft from a website with its details replaced (`--from`) no longer fails when a picture's label or a heading holds a word the app is named with: a model called `Booking` stays `Booking`, where a label such as "Class Booking Discounts" put a sample person's name in its place. Visible texts are replaced as before.
+
 - Local website imports turn heading blocks into ordered landing sections on both content tracks, choose a main action and look for a hero picture by trade. Website photos get smaller screen sizes when a WebP encoder is available.
 
 - A generated app reads `MAIL_MODE`: `outbox` (or any value but `testers` and `all`) keeps every mail in the outbox even with SMTP settings, and Import says beside its preview whether the addresses in the file are mailed (held, only testers, or all). Without `MAIL_MODE` nothing changes (docs/site/self-host.md).
