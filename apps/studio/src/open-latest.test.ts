@@ -81,13 +81,16 @@ test("an unsaved edit stays over the loaded file, with the file it began on", ()
 
 test("a place in a pane is found however long the pane waited for the project", async () => {
   let row: string | undefined;
+  // The form still has to be drawn once the pane stops waiting.
   void loadedOrLate(() => new Promise(() => undefined)).then(() => {
-    row = "the field's row";
+    setTimeout(() => {
+      row = "the field's row";
+    }, 2000);
   });
   const found = vi.fn();
   const missing = vi.fn();
   lookInPane(() => row, found, missing);
-  await vi.advanceTimersByTimeAsync(5200);
+  await vi.advanceTimersByTimeAsync(7200);
   expect(found).toHaveBeenCalledExactlyOnceWith("the field's row");
   expect(missing).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
@@ -97,8 +100,12 @@ test("a place that never comes is given up once, and a stopped look says nothing
   const missing = vi.fn();
   lookInPane(() => undefined, vi.fn(), missing);
   const stopped = vi.fn();
-  lookInPane(() => undefined, stopped, stopped)();
-  await vi.advanceTimersByTimeAsync(20000);
+  const stop = lookInPane(() => undefined, stopped, stopped);
+  await vi.advanceTimersByTimeAsync(1000);
+  stop();
+  await vi.advanceTimersByTimeAsync(8500);
+  expect(missing).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(5000);
   expect(missing).toHaveBeenCalledTimes(1);
   expect(stopped).not.toHaveBeenCalled();
 });
