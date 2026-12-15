@@ -49,7 +49,7 @@ export function authorsOf(message) {
 
 /** The model a session's branch names (`<model>[-<advisor>]-<nr>/...`), when the families file knows it; else undefined. */
 export function branchAuthor(branch, families) {
-  const name = /^([a-z]+)(?:-[a-z]+)*-\d+\//.exec(branch ?? "")?.[1];
+  const name = /^([a-z]+)(?:-[a-z]+)*-\d+\//.exec((branch ?? "").toLowerCase())?.[1];
   return name && familyOf(name, families) ? name : undefined;
 }
 
@@ -68,7 +68,8 @@ export function check({ globs, paths, reads, messages, families, branch }) {
     perCommit.some((a) => !a.length || a.some((n) => n === "claude" || !familyOf(n, families)));
   const authors = [...new Set([...trailers, ...(named ? [named] : [])])];
   const authorFamilies = new Set(authors.map((a) => familyOf(a, families)).filter(Boolean));
-  if (!authorFamilies.size) authorFamilies.add(families["@default"]);
+  // A commit nobody claims is the default family's too, also beside commits of another family.
+  if (unknown || !authorFamilies.size) authorFamilies.add(families["@default"]);
   const approving = reads.filter((r) => /^verdict=(approve|none|low)\b/.test(r.verdict));
   const approvers = [families["@approver"] ?? []].flat();
   const mayApprove = unknown ? [] : approvers.filter((a) => !authors.includes(a));

@@ -97,6 +97,12 @@ test("a second approver counts alone, never on its own work, and none does when 
       for (const branch of ["rx-2/x", "ry-1/x", "w4/x", undefined])
         assert.match(go(reader, messages, branch), /needs approving reads from two.*known model/);
   assert.match(go("opus", sonnet, "sonnet-1/x"), /an approve by fable or rx, or/);
+  assert.match(go("rx", sonnet, "Rx-2/x"), /an approve by fable, or/);
+  // A commit nobody claims may be the default family's: its reads are then not another family's.
+  const rx = "x\n\nCo-Authored-By: Rx 2 <noreply@example.com>";
+  const both = (reads) =>
+    check({ globs, paths: ["LICENSE"], reads, messages: [rx, "no trailer"], families: two });
+  assert.match(both([r("sonnet"), r("r3")]), /needs approving reads from two/);
 });
 test("the branch names its author only as <model>[-<advisor>]-<nr>/ with a known model", () => {
   const known = { ...families, rx: "q" };
