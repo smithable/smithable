@@ -297,12 +297,14 @@ test("a hero is a picture that fits, or none: no picture stands in, for a site o
     alt: "Soft light through curtains",
     tags: ["hero", "abstract", "calm"],
   };
+  // Every file, so that nothing of a picture that was not taken is written anywhere.
+  const untouched = { "smithable.content.yml": "smithableContent: 0.1\n" };
   const place = async (options: {
     description: string;
     website?: boolean;
     heroSubject?: string;
   }) => {
-    const files = { "smithable.content.yml": "smithableContent: 0.1\n" };
+    const files: Record<string, string> = { ...untouched };
     const out: string[] = [];
     const written = await addLibraryPictures({
       ...options,
@@ -312,29 +314,29 @@ test("a hero is a picture that fits, or none: no picture stands in, for a site o
       fetchFn: fakeFetch,
       index: [...index, calm],
     });
-    return { written, content: files["smithable.content.yml"], out: out.join("") };
+    return { written, files, out: out.join("") };
   };
   // A sample site whose subject no picture's tags say, and one with no subject at all: plain.
   for (const heroSubject of ["Haircut", ""]) {
     const plain = await place({ description: "Book a haircut", website: true, heroSubject });
     expect(plain.written).toEqual([]);
-    expect(plain.content).toBe("smithableContent: 0.1\n");
+    expect(plain.files).toEqual(untouched);
     expect(plain.out).toContain("none that shows this site's subject");
     expect(calls.filter((u) => u.endsWith(".webp"))).toEqual([]);
   }
   // A subject a picture's own tags say: that picture, with its own alt.
   const fits = await place({ description: "Book a table", website: true, heroSubject: "Café" });
   expect(fits.written.map((w) => [w.file, w.alt])).toEqual([["hero.webp", "A café"]]);
-  expect(fits.content).toContain("alt: A café");
+  expect(fits.files["smithable.content.yml"]).toContain("alt: A café");
   // A full import ranks by the site's own words; with none that fits it is plain too.
   const full = await place({ description: "Quarterly compliance filings", website: true });
   expect(full.written).toEqual([]);
-  expect(full.content).not.toContain("curtains");
+  expect(full.files).toEqual(untouched);
   expect((await place({ description: "Our café", website: true })).written[0]?.alt).toBe("A café");
   // An app from a starter or from free text: plain too when nothing fits, and the line says why.
   const app = await place({ description: "Quarterly compliance filings" });
   expect(app.written).toEqual([]);
-  expect(app.content).toBe("smithableContent: 0.1\n");
+  expect(app.files).toEqual(untouched);
   expect(app.out).toContain("none that shows this app's subject");
   expect((await place({ description: "Our café" })).written[0]?.alt).toBe("A café");
 });

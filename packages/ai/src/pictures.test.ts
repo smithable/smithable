@@ -162,6 +162,22 @@ const app = (spec: string, content?: string) => {
   return { ir, ...(texts ? { content: texts } : {}) };
 };
 
+test("a picture two models get through different tags says both reasons, in either order (T2353)", () => {
+  const quay = entry("quay-lunch", "sample", ["sample", "canoe", "lantern", "harbour", "indoor"]);
+  const models = [
+    "  Trip:\n    description: A day in a canoe\n    fields: { name: string!, photo: picture }",
+    "  Evening:\n    description: Dinner by lantern\n    fields: { name: string!, photo: picture }",
+  ];
+  for (const order of [models, [...models].reverse()]) {
+    const { ir } = app(
+      `smithable: 0.1\napp: { name: Nordvik }\nmodels:\n${order.join("\n")}\npages:\n  trips: { crud: Trip }\n`,
+    );
+    const picked = pickPictures([quay], { description: "Outings for guests", ir });
+    expect(picked.models).toEqual({ Trip: [quay], Evening: [quay] });
+    expect(picked.why).toEqual({ "quay-lunch": ["canoe", "lantern"] });
+  }
+});
+
 test("each model's samples follow its own subject: dishes for a bistro, nothing off topic for a padel club", () => {
   // The bistro: "book a table" and "cooking classes" in the description drew books and a yoga class.
   const bistro = app(

@@ -32,6 +32,12 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- The round appearance button in a public page's footer says what a click does ("Appearance: System. Switch to Light"), and a click made before the page has read the saved choice goes on from that choice (fix `appearance-button-next`).
+
+- Hero rays repeat evenly and the left aurora wash is softer on phones. Bodoni Moda and Bricolage Grotesque headings give f and i more space and Bungee headings use a smaller size (`landing-fields-and-type`).
+
+- A landing page's compact header is solid, so page text no longer shows through it as it scrolls under (fix `compact-header-solid`).
+
 - Sample website imports can match a hero to an offering named in the navigation. Studio’s Content view now offers another picture for a library hero on an imported site. Replacing it updates the credit and asks for a fresh review before publication.
 
 - Field contrast checks skip a call to action’s hidden field when it has a background picture. The dark aurora check includes the extra streaks only on pages that can show the site frame.

@@ -125,6 +125,10 @@ test("a change of the look that names nothing opens the look's controls, by rule
   expect(lookRequest("change the theme to my brand's")).toBeUndefined();
   expect(lookRequest("change the font to something else")).toBe("font");
   expect(lookRequest("change the illustrations to woodcuts")).toBeUndefined();
+  expect(lookRequest("change the illustrations to a new woodcut")).toBeUndefined();
+  expect(lookRequest("change the illustrations to something else")).toBe("pictures");
+  expect(lookRequest("change the illustrations to a new one")).toBe("pictures");
+  expect(lookRequest("change the font to another one")).toBe("font");
   expect(lookRequest("change the typography to something else")).toBe("font");
   expect(lookRequest("I'd like to change the font")).toBe("font");
   expect(lookRequest("I’d like a different theme")).toBe("theme");

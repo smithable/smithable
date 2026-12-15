@@ -774,17 +774,16 @@ export const QUESTIONS = {
       kind: "change",
       check: (a) => named(a.Item, "title", "Turntable")?.available === false,
     },
-    // The items since the real photographs (7c44d218). A new item needs its photos, which the
-    // tools cannot add, so no change here puts one up.
+    // A new listing needs pictures, which the tools cannot add.
     {
-      q: "Lower the price of the rowing boat to 550.",
+      q: "Lower the price for the set of four rowing boats to 550.",
       kind: "change",
-      check: (a) => n(named(a.Item, "title", "Rowing boat with oars")?.price) === 550,
+      check: (a) => n(named(a.Item, "title", "Four wooden rowing boats")?.price) === 550,
     },
     {
       q: "The laptop is more worn than we said: mark it as worn.",
       kind: "change",
-      check: (a) => named(a.Item, "title", "Laptop, 13 inch")?.condition === "worn",
+      check: (a) => named(a.Item, "title", "Silver laptop")?.condition === "worn",
     },
     {
       q: "Take the wooden toys off the site.",

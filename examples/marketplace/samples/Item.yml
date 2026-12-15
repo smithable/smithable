@@ -1,11 +1,10 @@
-# What is for sale as the starter shows it (docs/spec/v0.1.md, Sample data). The photos are real
-# ones from the Smithable image library (smithable-images): CC0 on Wikimedia Commons, each listed
-# with its source in public/images/samples/CREDITS.md. No AI made them, so they carry no badge
-# (generated: false); the first of each record is its cover.
-- title: Table with four chairs
+# What is for sale as the starter shows it (docs/spec/v0.1.md, Sample data). The sample pictures
+# come from the Smithable image library (smithable-images), each listed with its source in
+# public/images/CREDITS.md. The first picture of each record is its cover.
+- title: Wooden sideboard
   photos:
-    - { file: market-table-chairs-1.webp, alt: "A birch table with white chairs around it", generated: false }
-  description: Birch plywood top on black steel legs, 140 by 80 cm, with four white chairs.
+    - { file: market-sideboard-1.webp, alt: "A wooden sideboard in a blue room with a colourful painting and bookshelves", generated: false }
+  description: Wooden sideboard with two doors and four central drawers.
   price: 180
   category: furniture
   condition: good
@@ -50,9 +49,9 @@
   category: bikes
   condition: good
   place: Saltvik
-- title: Laptop, 13 inch
+- title: Silver laptop
   photos:
-    - { file: market-laptop-1.webp, alt: "An open laptop, a phone and a notebook on a wooden desk", generated: false }
+    - { file: market-laptop-1.webp, alt: "A laptop and an open notebook with a pen on a wooden desk", generated: false }
   description: 8 GB memory, 256 GB disk. Battery lasts about six hours. Charger included.
   price: 290
   category: electronics
@@ -60,8 +59,8 @@
   place: Mariehamn
 - title: Over-ear headphones
   photos:
-    - { file: market-headphones-1.webp, alt: "Over-ear headphones resting on a loudspeaker", generated: false }
-  description: Wired, with a cable that comes off. Ear pads replaced last year.
+    - { file: market-headphones-1.webp, alt: "Silver over-ear headphones with red rings and a red cable on a wooden desk", generated: false }
+  description: Wired over-ear headphones with a red cable. Ear pads replaced last year.
   price: 85
   category: electronics
   condition: likeNew
@@ -82,10 +81,10 @@
   category: other
   condition: good
   place: Sund
-- title: Rowing boat with oars
+- title: Four wooden rowing boats
   photos:
-    - { file: market-rowboat-1.webp, alt: "White rowing boats with oars on a lakeside lawn", generated: false }
-  description: A light rowing boat for two, 3.5 m, oars included. Ready for the summer.
+    - { file: market-rowboat-1.webp, alt: "Four wooden rowing boats moored on a misty lake", generated: false }
+  description: Set of four wooden rowing boats, offered together. Ready for the summer.
   price: 600
   category: sports
   condition: good
