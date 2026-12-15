@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { STARTER_ASSETS } from "../packages/cli/src/starters.gen.ts";
 
 test("embed --check names a generated file that no longer matches, and writes nothing", (t) => {
   const repo = mkdtempSync(join(tmpdir(), "embed-check-"));
@@ -36,4 +38,21 @@ test("embed --check names a generated file that no longer matches, and writes no
   assert.match(checked.stderr, /packages\/cli\/src\/fixes\.gen\.ts\. Run "pnpm build"/);
   assert.doesNotMatch(checked.stderr, /templates|starters/);
   assert.equal(readFileSync(fixes, "utf8"), before);
+});
+
+test("packaged starters exclude retired picture bytes", () => {
+  const retired = new Set([
+    "bd480a372c806779ce000318bc461c19f148564486f136f231b14d4f1be88fa3",
+    "07cbed8bc0235141cd6dbcd97cf8b732165cbd1f19e695f73d4ec9da9c7e8eb5",
+    "818587605170d54181186930214fe6e4887857e6611900d1d51a48f83ca1de41",
+    "af092daa5343fdf0948cb925fe733ab9dac2736bf31610d2f53b9f55b544d29f",
+  ]);
+  const matches = [];
+  for (const [starter, assets] of Object.entries(STARTER_ASSETS)) {
+    for (const [path, content] of Object.entries(assets)) {
+      const digest = createHash("sha256").update(content, "base64").digest("hex");
+      if (retired.has(digest)) matches.push(`${starter}/${path}`);
+    }
+  }
+  assert.deepEqual(matches, []);
 });
