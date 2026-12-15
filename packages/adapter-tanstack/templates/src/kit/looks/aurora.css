@@ -13,7 +13,11 @@
     background:
       radial-gradient(
         55% 60% at 22% 30%,
-        color-mix(in oklab, var(--field-tint) var(--field-share), var(--field-surface)),
+        color-mix(
+          in oklab,
+          var(--field-tint) var(--aurora-left, var(--field-share)),
+          var(--field-surface)
+        ),
         transparent 70%
       ),
       radial-gradient(
@@ -35,6 +39,7 @@
   }
   @media (max-width: 40rem) {
     [data-hero] > [data-field-layer="aurora"]::before {
+      --aurora-left: calc(var(--field-share) * 0.6);
       animation-duration: var(--field-phone, 4s);
     }
   }

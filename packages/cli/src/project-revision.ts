@@ -5,9 +5,15 @@ import { git, ownRepository } from "./git.js";
 
 /** Include working bytes and the set of theme/translation files, not only Git HEAD. */
 export function projectRevision(dir: string, includeHead = true): string {
-  const hash = createHash("sha256").update(
+  return revisionAt(
+    dir,
     includeHead && ownRepository(dir) ? git(dir, ["rev-parse", "HEAD"]).out : "no-head",
   );
+}
+
+/** Use the current authored sources while comparing a request made before an engine-only commit. */
+export function revisionAt(dir: string, head: string): string {
+  const hash = createHash("sha256").update(head);
   for (const [name, digest] of Object.entries(sourceDigests(dir)))
     hash.update(JSON.stringify(name)).update(":").update(digest).update("\n");
   return hash.digest("hex");

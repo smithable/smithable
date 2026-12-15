@@ -29,6 +29,7 @@ const WRITES_ITSELF: Record<string, string> = {
     "the look sheet in the cache folder, checked on real paths never to be the project",
   "managed.ts": "its own scratch folder (wx)",
   "media-cache.ts": "inside asProject, under public/media only",
+  "new-preview.ts": "a private local preview cache outside the project",
   "new.ts": "a new folder, or the folder beside the project a replacement is made in",
   "old-version.ts":
     "the old version's worktree in the CLI's cache; its record goes through changeTree",
@@ -43,6 +44,8 @@ const WRITES_ITSELF: Record<string, string> = {
   "replace.ts":
     "the folder beside the project, and syncHere inside asProject; touches src/db/index.ts's time",
   "report.ts": "the reports list in the home folder; the last failure goes through changeTree",
+  "runtime-preflight.ts":
+    "removes its own scratch parent outside the project after the candidate is removed as the project user",
   "sample-scenario.ts": "a path its caller gives (wx)",
   "secrets.ts": "its own scratch folders",
   "security.ts":

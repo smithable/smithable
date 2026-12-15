@@ -4,7 +4,7 @@ Local-first, manifest-driven app builder. Read `docs/VISION.md` for the why, `do
 
 ## Development
 
-- Node 24 (`.node-version`, managed with fnm) and pnpm (version pinned in `package.json`).
+- Node 26 (`.node-version`, managed with fnm) and pnpm (version pinned in `package.json`).
 - `pnpm install`, then `pnpm build` (`tsc -b`), `pnpm test` (Vitest, tests beside the code as `src/**/*.test.ts`), `pnpm lint` (Biome and `scripts/kit-words.mjs`; `pnpm fix` applies Biome's fixes), `pnpm schema` after changing a section's schema.
 - Every other command (the example apps, Studio, containers, benchmarks, the site, the picture and theme scripts): [docs/development.md](docs/development.md).
 - `pnpm check` is the gate, and GitHub runs it. For an engine change (`packages/`, `apps/`,
@@ -46,4 +46,4 @@ Local-first, manifest-driven app builder. Read `docs/VISION.md` for the why, `do
 
 ## Git
 
-- Every commit ends with two trailers in its last paragraph: `Signed-off-by: Johan Ekenlycka <johan@smithable.ai>` (the Developer Certificate of Origin, .github/CONTRIBUTING.md) and `Co-Authored-By: Claude <model> <noreply@anthropic.com>`. Commits made by scripts carry them too. GitHub's merge commits and bots' commits are the only exceptions (Johan, 2026-10-13).
+- Every commit ends with three trailers in its last paragraph: `Signed-off-by: Johan Ekenlycka <johan@smithable.ai>` (the Developer Certificate of Origin, .github/CONTRIBUTING.md), `Co-Authored-By:` with the model that wrote it, never left out (`Claude Opus 5.5 <noreply@anthropic.com>`, `Astra 6.3 <noreply@openai.com>`), and `Task: T1234`, the task it was done for. Commits made by scripts carry them too. GitHub's merge commits and bots' commits are the only exceptions (Johan, 2026-10-13).

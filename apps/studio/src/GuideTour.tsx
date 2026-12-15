@@ -101,7 +101,7 @@ export function Guide({
   active?: boolean;
   /** The tour of the view's open sub-tab (guide.ts). */
   stops: Stop[];
-  onEnd: () => void;
+  onEnd: (completed: boolean) => void;
   /** Each stop as it opens, so a place that is not shown (the preview) can be. */
   onStop?: (anchor: string) => void;
   /** Where the stop's place is on the screen, as it is measured: Smith's panel moves off it. */
@@ -133,22 +133,23 @@ export function Guide({
   // Back to where the person was when the tour ends.
   const before = useRef<Element | null>(null);
 
-  const end = () => {
+  const close = (completed: boolean) => {
     asLine?.(undefined);
     (before.current as HTMLElement | null)?.focus?.();
-    onEnd();
+    onEnd(completed);
   };
-  const skip = () => {
+  const end = () => close(true);
+  const skip = (completed: boolean) => {
     if (applying.current) {
-      skipAfterApply.current = end;
+      skipAfterApply.current = () => close(completed);
       return;
     }
     if (step && step !== "offer") shown?.end(false);
-    end();
+    close(completed);
   };
-  useImperativeHandle(skipRef, () => skip);
-  const skipCurrent = useRef(skip);
-  skipCurrent.current = skip;
+  useImperativeHandle(skipRef, () => () => skip(true));
+  const abort = useRef(() => skip(false));
+  abort.current = () => skip(false);
   const onward = () => (at === stops.length - 1 ? end() : setAt(at + 1));
   // Ask me's Next offers one change shown by Smith and by hand (and in Code with Code mode on), once: that stop is not the end yet.
   const offers = current?.stop.anchor === "change" && !!offer && !offered.current;
@@ -181,7 +182,7 @@ export function Guide({
         timer = setTimeout(look, 100);
         return;
       }
-      if (found.length === 0) return skipCurrent.current();
+      if (found.length === 0) return abort.current();
       setStops(found);
       const kept = found.findIndex(({ stop }) => stop.anchor === anchor);
       setAt(kept < 0 ? Math.min(at, found.length - 1) : kept);
@@ -202,7 +203,7 @@ export function Guide({
       const seen = found?.getBoundingClientRect();
       if (found && seen && seen.width > 0) return setStepPlace(found);
       if (tries++ < 50) timer = setTimeout(look, 100);
-      else skipCurrent.current();
+      else abort.current();
     };
     let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(look, 150);
     return () => clearTimeout(timer);
@@ -244,7 +245,7 @@ export function Guide({
         now.left >= window.innerWidth
       ) {
         // Changing windows can briefly hide the next place.
-        if (at - lastVisible >= 1500) skipCurrent.current();
+        if (at - lastVisible >= 1500) abort.current();
         else frame = requestAnimationFrame(measure);
         return;
       }

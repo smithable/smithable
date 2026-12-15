@@ -1,16 +1,29 @@
-import { type AuthIR, type SpecIR, validateAuth, validateSpec } from "@smithable/core";
+import {
+  type AuthIR,
+  type RoleGrants,
+  type SpecIR,
+  validateAuth,
+  validateSpec,
+} from "@smithable/core";
 import { expect, test } from "vitest";
 import bookingAuth from "../../../../examples/booking/smithable.auth.yml?raw";
 import bookingSpec from "../../../../examples/booking/smithable.yml?raw";
 import crmAuth from "../../../../examples/crm/smithable.auth.yml?raw";
 import crmSpec from "../../../../examples/crm/smithable.yml?raw";
 import {
+  type GrantEdit,
   granted,
+  grantQueue,
+  grantQueueOf,
   gridWarnings,
   headerState,
   roleSentence,
+  roleWarnings,
+  ruleChange,
   ticked,
   visitorSentence,
+  warningText,
+  withEdits,
 } from "./who-can";
 
 const FILES = { booking: [bookingSpec, bookingAuth], crm: [crmSpec, crmAuth] } as const;
@@ -118,4 +131,166 @@ test("anyone may sign up as the default role and see every record: a warning at 
     ),
   ).toEqual([]);
   expect(none((t) => t)).toEqual([]);
+});
+
+// T3272: the validator warned of this and the grid did not, as its list covered today's kinds.
+test("change on every kind beside a list of what they see is said in words, also when the list names each kind", () => {
+  const { ir, auth } = read("crm");
+  const role = (read: "all" | string[]) => ({
+    ...auth,
+    defaultAccess: "private" as const,
+    roles: auth.roles.map((r) =>
+      r.name === "sales"
+        ? { ...r, grants: { pages: "all" as const, write: "all" as const, read } }
+        : r,
+    ),
+  });
+  const every = ir.models.map((m) => m.name);
+  const warnings = gridWarnings(ir, role(every));
+  expect(warnings).toContainEqual({
+    kind: "write-all-without-read-all",
+    role: "sales",
+    key: "write",
+  });
+  expect(roleWarnings(warnings, "sales")).toEqual([
+    "Sales may change every kind of record, also ones added later, but not see them all: tick See for every kind of record too.",
+  ]);
+  // One line for the grant, whatever kinds are left out of the list.
+  expect(roleWarnings(gridWarnings(ir, role(["Customer"])), "sales")).toHaveLength(1);
+  expect(roleWarnings(gridWarnings(ir, role("all")), "sales")).toEqual([]);
+});
+
+test("a role's unseen kinds are one line beside its sentence, its name in words", () => {
+  const warnings = (["Customer", "Order"] as const).map((model) => ({
+    kind: "write-without-read" as const,
+    role: "supportAgent",
+    key: "write" as const,
+    model,
+  }));
+  expect(roleWarnings(warnings, "supportAgent")).toEqual([
+    "Support agent may change everyone's customers and orders but not see them: tick See too.",
+  ]);
+  expect(roleWarnings(warnings, "sales")).toEqual([]);
+  expect(warnings[0] && warningText(warnings[0])).toBe(
+    "Tick See too, or support agent cannot open the customers they may change.",
+  );
+});
+
+test("another record rule says what each role loses or gains", () => {
+  const { ir, auth } = read("crm");
+  const shared = { ...auth, defaultAccess: "shared" as const };
+  const lost = ruleChange(ir, shared, "private");
+  expect(lost).toEqual([
+    "Sales will no longer see everyone's records of any kind, only their own.",
+  ]);
+  expect(ruleChange(ir, shared, "shared")).toEqual([]);
+  const closed = { ...auth, defaultAccess: "private" as const };
+  expect(ruleChange(ir, closed, "shared")).toEqual([
+    "Sales will see everyone's records of any kind, not only their own.",
+  ]);
+  // What a grant or anyone's reading gives stays; a public reading with a condition does not.
+  const others = ir.models.map((m) => m.name).filter((m) => m !== "Customer" && m !== "Order");
+  const kept = {
+    ...shared,
+    public: { ...auth.public, read: ["Order"], readWhere: {} },
+    roles: auth.roles.map((r) =>
+      r.name === "sales" ? { ...r, grants: { ...(r.grants as object), read: others } } : r,
+    ),
+  };
+  expect(ruleChange(ir, kept, "private")).toEqual([
+    "Sales will no longer see everyone's customers, only their own.",
+  ]);
+  const where = { ...kept, public: { ...kept.public, readWhere: { Order: { status: "paid" } } } };
+  expect(ruleChange(ir, where as AuthIR, "private")).toEqual([
+    "Sales will no longer see everyone's customers and orders, only their own and those anyone may read.",
+  ]);
+});
+
+test("a tick not answered yet shows; a refused one is put back and not sent again in the next", async () => {
+  const { ir, auth } = read("crm");
+  const start = {
+    ...auth,
+    roles: auth.roles.map((r) =>
+      r.name === "sales" ? { ...r, grants: { pages: "all" as const, create: [] } } : r,
+    ),
+  };
+  const tick = (model: string): GrantEdit => ({
+    role: "sales",
+    key: "create",
+    change: (now) => ticked(ir, now, "create", model, true),
+  });
+  const creates = (a: AuthIR) => {
+    const grants = a.roles.find((r) => r.name === "sales")?.grants;
+    return grants && grants !== "all" ? grants.create : undefined;
+  };
+  const [customer, order] = [tick("Customer"), tick("Order")];
+  expect(creates(withEdits(start, [customer, order]))).toEqual(["Customer", "Order"]);
+  expect(creates(withEdits(start, [order]))).toEqual(["Order"]);
+  expect(withEdits(start, [])).toBe(start);
+
+  const sent: string[][] = [];
+  const answer = (ok: boolean) => async (names: string[]) => {
+    sent.push(names);
+    return ok;
+  };
+  // Both ticked before the first is answered: refused, then accepted.
+  const queue = grantQueue(start);
+  await Promise.all([queue.send(customer, answer(false)), queue.send(order, answer(true))]);
+  expect(sent).toEqual([["Customer"], ["Order"]]);
+  // Accepted ones build on each other before the file is read again; a reading counts from then.
+  await queue.send(customer, answer(true));
+  expect(sent.at(-1)).toEqual(["Customer", "Order"]);
+  queue.read(start);
+  await queue.send(order, answer(true));
+  expect(sent.at(-1)).toEqual(["Order"]);
+  // A write that throws does not hold up the next.
+  await expect(
+    queue.send(customer, async () => {
+      throw new Error("gone");
+    }),
+  ).rejects.toThrow("gone");
+  expect(await queue.send(customer, answer(true))).toBe(true);
+});
+
+test("every kind, none and a public list are shown as the operations write them", () => {
+  const { auth } = read("crm");
+  const grants = (names: string[]) =>
+    withEdits(auth, [{ role: "sales", key: "pages", change: () => names }]).roles.find(
+      (r) => r.name === "sales",
+    )?.grants as RoleGrants;
+  expect(grants(["none"]).pages).toEqual([]);
+  expect(grants(["all"]).pages).toBe("all");
+  const open = withEdits(auth, [{ key: "read", change: (now) => [...(now ?? []), "Order"] }]);
+  expect(open.public.read).toEqual([...auth.public.read, "Order"]);
+});
+
+test("a grid opened again while a tick is being sent waits for it and keeps it", async () => {
+  const { ir, auth } = read("crm");
+  const start = withEdits(auth, [{ role: "sales", key: "create", change: () => ["none"] }]);
+  const tick = (model: string): GrantEdit => ({
+    role: "sales",
+    key: "create",
+    change: (now) => ticked(ir, now, "create", model, true),
+  });
+  let answer = (_: boolean) => {};
+  const sent: string[][] = [];
+  const first = grantQueueOf("crm", start).send(tick("Customer"), (names) => {
+    sent.push(names);
+    return new Promise((resolve) => {
+      answer = resolve;
+    });
+  });
+  // Closed and opened: the file as last read does not have the tick yet.
+  const again = grantQueueOf("crm", start);
+  again.read(start);
+  const second = again.send(tick("Order"), async (names) => {
+    sent.push(names);
+    return true;
+  });
+  await Promise.resolve();
+  expect(sent).toEqual([["Customer"]]);
+  answer(true);
+  await Promise.all([first, second]);
+  expect(sent.at(-1)).toEqual(["Customer", "Order"]);
+  expect(grantQueueOf("another", start)).not.toBe(again);
 });

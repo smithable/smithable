@@ -57,14 +57,15 @@ import {
   alternativeFor,
   CREATE_WORDS,
   controlOf,
-  entryHeading,
   finiteAlternatives,
   isRuleList,
   kindLabel,
   labelOf,
   numberLimits,
   PAGE_KINDS,
+  pathLabel,
   semanticDraftReady,
+  shortLabel,
   wordOrList,
 } from "./spec-form";
 import { choicesOf, type Path, read, renamerOf, writeKey } from "./spec-keys";
@@ -274,8 +275,6 @@ const Tools = createContext<(path: Path) => React.ReactNode>(() => undefined);
 const Opened = createContext<Path | undefined>(undefined);
 /** The project and file whose entries these are: how an entry was left belongs to them alone. */
 const OpenScope = createContext("");
-/** Whether the file is the content file, whose entries are named by other files (A 168). */
-const InContent = createContext(false);
 
 /**
  * The spec's files as a form from their schemas. `parts` are the files shown: Behavior shows
@@ -346,32 +345,30 @@ export function SpecForm({
                         <OpenScope.Provider value={`${scope}:${file}`}>
                           <Tools.Provider value={tools ?? (() => undefined)}>
                             <Adder.Provider value={adder ?? (() => undefined)}>
-                              <InContent.Provider value={key === "content"}>
-                                <Omitted.Provider value={omit}>
-                                  <References.Provider
-                                    value={
-                                      file === "smithable.yml" && ir
-                                        ? {
-                                            document: read(files[key]),
+                              <Omitted.Provider value={omit}>
+                                <References.Provider
+                                  value={
+                                    file === "smithable.yml" && ir
+                                      ? {
+                                          document: read(files[key]),
+                                          ir,
+                                          auth: validateAuth(
+                                            {
+                                              path: "smithable.auth.yml",
+                                              text: files.auth ?? "smithableAuth: 0.1\n",
+                                            },
                                             ir,
-                                            auth: validateAuth(
-                                              {
-                                                path: "smithable.auth.yml",
-                                                text: files.auth ?? "smithableAuth: 0.1\n",
-                                              },
-                                              ir,
-                                            ).auth,
-                                            create,
-                                          }
-                                        : undefined
-                                    }
-                                  >
-                                    <OmitEntry.Provider value={omitEntry ?? (() => false)}>
-                                      <Value schema={schema} value={read(files[key])} path={[]} />
-                                    </OmitEntry.Provider>
-                                  </References.Provider>
-                                </Omitted.Provider>
-                              </InContent.Provider>
+                                          ).auth,
+                                          create,
+                                        }
+                                      : undefined
+                                  }
+                                >
+                                  <OmitEntry.Provider value={omitEntry ?? (() => false)}>
+                                    <Value schema={schema} value={read(files[key])} path={[]} />
+                                  </OmitEntry.Provider>
+                                </References.Provider>
+                              </Omitted.Provider>
                             </Adder.Provider>
                           </Tools.Provider>
                         </OpenScope.Provider>
@@ -427,7 +424,6 @@ function Value({
   const renamer = useContext(Renamer);
   const opened = useContext(Opened);
   const openScope = useContext(OpenScope);
-  const inContent = useContext(InContent);
   const tools = useContext(Tools);
   const adder = useContext(Adder);
   const omitted = useContext(Omitted);
@@ -449,6 +445,10 @@ function Value({
       mounted.current = false;
     };
   }, []);
+  // The control's name read aloud is the label shown above it, never the file's key (T3272).
+  const label = labelOverride ?? pathLabel(path);
+  // Inside another name ("Add to …", "Save …") a label that is a whole sentence is its key in words.
+  const short = shortLabel(label, path);
   if (
     shaped &&
     (typeof value === "string" ||
@@ -468,6 +468,7 @@ function Value({
         path={path}
         condition={Boolean(condition)}
         rules={rules}
+        label={label}
       />
     );
   if (date) return <DateSetting value={value} control={date} write={(next) => write(path, next)} />;
@@ -480,18 +481,18 @@ function Value({
       />
     );
   if (references && variants && referenceVariant(path))
-    return <ReferenceVariant schema={schema} value={value} path={path} />;
+    return <ReferenceVariant schema={schema} value={value} path={path} label={short} />;
   const reference =
     references &&
     referenceControl(path, value, references.document, references.ir, references.auth);
   if (reference) {
-    const label = String(path.at(-1) ?? "Reference");
+    const key = String(path.at(-1) ?? "");
     const parent = schemaAt(specSchema(), references.document, path.slice(0, -1));
     const parentControl = parent && controlOf(parent);
     const required =
-      (Array.isArray(parent?.required) && parent.required.includes(label)) ||
+      (Array.isArray(parent?.required) && parent.required.includes(key)) ||
       (parentControl?.kind === "group" &&
-        Boolean(parentControl.kinds?.includes(label)) &&
+        Boolean(parentControl.kinds?.includes(key)) &&
         value !== undefined);
     const word = reference.word;
     return (
@@ -500,7 +501,7 @@ function Value({
           <label className="flex items-center gap-2 text-xs">
             <input
               type="checkbox"
-              aria-label={`${label}: ${word}`}
+              aria-label={`${short}: ${word}`}
               checked={value === word}
               onChange={() => void write(path, value === word ? undefined : word)}
             />
@@ -509,7 +510,7 @@ function Value({
         )}
         {(!word || value !== word) && (
           <ReferencePicker
-            label={kindLabel(path) && reference.create === "model" ? "Kind of record" : label}
+            label={kindLabel(path) && reference.create === "model" ? "Kind of record" : short}
             options={reference.options}
             value={
               typeof value === "string" || Array.isArray(value)
@@ -574,7 +575,6 @@ function Value({
   }
   const control = controlOf(schema);
   if (!control) return <code className="text-xs">{JSON.stringify(value)}</code>;
-  const label = labelOverride ?? String(path.at(-1) ?? "");
   switch (control.kind) {
     case "alternatives": {
       const finite = references && finiteAlternatives(control.options);
@@ -612,19 +612,21 @@ function Value({
             <label className="flex items-center gap-1.5 text-xs">
               <input
                 type="checkbox"
-                aria-label={`${label}: ${either.word}`}
+                aria-label={`${short}: ${either.word}`}
                 checked={whole}
                 onChange={() => void write(path, whole ? undefined : either.word)}
               />
               {either.word}
             </label>
-            {!whole && <Value schema={either.list} value={value} path={path} />}
+            {!whole && (
+              <Value schema={either.list} value={value} path={path} labelOverride={label} />
+            )}
           </div>
         );
       }
       const chosen = alternativeFor(control.options, value);
       return chosen ? (
-        <Value schema={chosen} value={value} path={path} labelOverride={labelOverride} />
+        <Value schema={chosen} value={value} path={path} labelOverride={label} />
       ) : (
         <code className="text-xs">{JSON.stringify(value)}</code>
       );
@@ -703,7 +705,7 @@ function Value({
       );
       return simple ? (
         <Chips
-          label={label}
+          label={short}
           items={items}
           choices={choices(path)}
           onChange={(next) => write(path, next.length ? next : undefined)}
@@ -716,7 +718,7 @@ function Value({
                 schema={control.items}
                 value={item}
                 path={[...path, i]}
-                labelOverride={rules ? `Rule ${i + 1}` : undefined}
+                labelOverride={rules ? `Rule ${i + 1}` : `${short} ${i + 1}`}
               />
               {(unique || rules) && (
                 <button
@@ -773,9 +775,7 @@ function Value({
               className="rounded-md border border-line"
               ref={openWhen([...path, name], opened, openScope)}
             >
-              <summary className="cursor-pointer px-2 py-1 font-medium">
-                {entryHeading(name, inContent)}
-              </summary>
+              <summary className="cursor-pointer px-2 py-1 font-medium">{humanize(name)}</summary>
               <div className="space-y-2 border-t border-line p-2">
                 <div className="flex flex-wrap items-center gap-2">
                   {renamer([...path, name]) && (
@@ -789,20 +789,25 @@ function Value({
                   {tools([...path, name])}
                   <button
                     type="button"
-                    aria-label={`Remove ${name}`}
+                    aria-label={`Remove ${humanize(name)}`}
                     className="ml-auto h-6 rounded-md border border-line px-2 text-xs text-muted hover:text-red-700"
                     onClick={() => void write([...path, name], undefined)}
                   >
                     Remove
                   </button>
                 </div>
-                <Value schema={control.entry} value={v} path={[...path, name]} />
+                <Value
+                  schema={control.entry}
+                  value={v}
+                  path={[...path, name]}
+                  labelOverride={humanize(name)}
+                />
               </div>
             </details>
           ))}
           {keys ? (
             <ReferenceKeyAdd
-              label={label}
+              label={short}
               options={keys.filter((option) => !entries.some(([name]) => name === option.value))}
               onAdd={(name, value) => write([...path, name], value)}
               valueOptions={
@@ -819,7 +824,7 @@ function Value({
               }
             />
           ) : (
-            (adder(path) ?? <AddEntry label={label} onAdd={(name) => write([...path, name], {})} />)
+            (adder(path) ?? <AddEntry label={short} onAdd={(name) => write([...path, name], {})} />)
           )}
         </div>
       );
@@ -887,10 +892,12 @@ function ReferenceVariant({
   schema,
   value,
   path,
+  label,
 }: {
   schema: JsonSchema;
   value: unknown;
   path: Path;
+  label: string;
 }) {
   const write = useContext(Writer);
   const references = useContext(References);
@@ -935,7 +942,6 @@ function ReferenceVariant({
             ["short", "Model only"],
             ["detailed", "Choose model and fields"],
           ];
-  const label = String(path.at(-1));
   return (
     <fieldset className="space-y-2">
       <label className="block text-xs">
@@ -1022,6 +1028,7 @@ function ReferenceVariant({
           value={value ?? {}}
           path={path}
           variants={false}
+          labelOverride={label}
         />
       ) : capacity && references ? (
         <ReferencePicker
@@ -1034,7 +1041,7 @@ function ReferenceVariant({
           onChange={(next) => write(path, next)}
         />
       ) : (
-        <Value schema={schema} value={value} path={path} variants={false} />
+        <Value schema={schema} value={value} path={path} variants={false} labelOverride={label} />
       )}
     </fieldset>
   );
@@ -1047,12 +1054,14 @@ function ReferenceDraft({
   path,
   condition = false,
   rules = false,
+  label,
 }: {
   schema: JsonSchema;
   value: unknown;
   path: Path;
   condition?: boolean;
   rules?: boolean;
+  label: string;
 }) {
   const write = useContext(Writer);
   const references = useContext(References);
@@ -1092,7 +1101,7 @@ function ReferenceDraft({
       aria-label={
         rules
           ? "Edit domain rules"
-          : `Edit ${String(path.at(-1))} ${condition ? "condition" : "references"}`
+          : `Edit ${shortLabel(label, path)} ${condition ? "condition" : "references"}`
       }
     >
       <References.Provider
@@ -1107,7 +1116,14 @@ function ReferenceDraft({
           }}
         >
           <InDraft.Provider value={true}>
-            <Value key={generation} schema={schema} value={draft} path={path} drafted />
+            <Value
+              key={generation}
+              schema={schema}
+              value={draft}
+              path={path}
+              drafted
+              labelOverride={label}
+            />
           </InDraft.Provider>
         </Writer.Provider>
       </References.Provider>
@@ -1133,7 +1149,7 @@ function ReferenceDraft({
               }
             }}
           >
-            Save {String(path.at(-1))}
+            Save {shortLabel(label, path)}
           </button>
           <button type="button" disabled={busy} className="text-xs underline" onClick={reset}>
             Cancel changes
@@ -1163,6 +1179,7 @@ function Key({
   path: Path;
 }) {
   const nested = ["group", "entries", "list"].includes(controlOf(schema)?.kind ?? "");
+  const label = kindLabel(path) ?? labelOf(name, schema);
   const opened = useContext(Opened);
   const openScope = useContext(OpenScope);
   // The areas of a file (the app, kinds of record, pages, menus…) are closed at first, as their
@@ -1185,11 +1202,11 @@ function Key({
               {schema.title ? labelOf(name, schema) : AREAS[name].label}
             </>
           ) : (
-            (kindLabel(path) ?? labelOf(name, schema))
+            label
           )}
         </summary>
         <div className="border-t border-line p-3">
-          <Value schema={schema} value={value} path={path} />
+          <Value schema={schema} value={value} path={path} labelOverride={label} />
         </div>
       </details>
     );
@@ -1199,7 +1216,7 @@ function Key({
           explained, the docs page (opens in a new tab). */}
       <div className="mb-1 flex items-center gap-1.5 text-xs font-medium">
         <span title={typeof schema.description === "string" ? schema.description : undefined}>
-          {kindLabel(path) ?? labelOf(name, schema)}
+          {label}
         </span>
         {/* A key that is hard to grasp has its question mark (A 204). */}
         {HARD[name] && <HelpMark topic={HARD[name]} />}
@@ -1218,7 +1235,7 @@ function Key({
           </a>
         )}
       </div>
-      <Value schema={schema} value={value} path={path} />
+      <Value schema={schema} value={value} path={path} labelOverride={label} />
     </div>
   );
 }
