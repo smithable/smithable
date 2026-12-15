@@ -2,7 +2,9 @@
 // shows, the list a tick writes, and the warnings it shows in place. Pure, so it is tested
 // alone; the validator keeps its own copy of the same rules, with line numbers.
 import {
+  type ActionIR,
   type AuthIR,
+  actionAccess,
   GRANT_KEYS,
   type GrantKey,
   type GrantNames,
@@ -12,6 +14,7 @@ import {
   plural,
   type RoleGrants,
   type SpecIR,
+  type StandardActionIR,
   USER_MODEL,
 } from "@smithable/core";
 
@@ -284,14 +287,25 @@ function namesOf(auth: AuthIR, { role, key }: GrantEdit): GrantNames | undefined
 }
 
 /** The auth file with a grant's names put in, as the operations write them. */
-function withNames(auth: AuthIR, { role, key }: GrantEdit, names: string[]): AuthIR {
+function withNames(
+  auth: AuthIR,
+  { role, key }: Pick<GrantEdit, "role" | "key">,
+  names: string[],
+): AuthIR {
   const next: GrantNames = names[0] === "all" ? "all" : names.filter((n) => n !== "none");
   if (role === undefined) return { ...auth, public: { ...auth.public, [key]: next } };
   return {
     ...auth,
-    roles: auth.roles.map((r) =>
-      r.name === role && r.grants !== "all" ? { ...r, grants: { ...r.grants, [key]: next } } : r,
-    ),
+    roles: auth.roles.map((r) => {
+      if (r.name !== role || r.grants === "all") return r;
+      const { actionsNone, ...rest } = r;
+      const none = key === "actions" ? names.length === 0 || names[0] === "none" : actionsNone;
+      return {
+        ...rest,
+        ...(none ? { actionsNone: true as const } : {}),
+        grants: { ...r.grants, [key]: next },
+      };
+    }),
   };
 }
 
@@ -302,7 +316,8 @@ export const withEdits = (auth: AuthIR, edits: readonly GrantEdit[]): AuthIR =>
 /**
  * Sends ticks one after the other, each worked out when its turn comes from what was accepted
  * before it: a refused tick is never sent again inside the next one (T3272). `read` takes up the
- * file as it was last read, which counts from then on.
+ * file as it was last read, which counts from then on. `write` is given that state too, so what it
+ * asks is about the grant the tick changes, not the one the screen showed (T3527).
  */
 export function grantQueue(written: AuthIR) {
   let accepted = written;
@@ -311,10 +326,13 @@ export function grantQueue(written: AuthIR) {
     read(next: AuthIR) {
       accepted = next;
     },
-    send(edit: GrantEdit, write: (names: string[]) => Promise<boolean>): Promise<boolean> {
+    send(
+      edit: GrantEdit,
+      write: (names: string[], now: AuthIR) => Promise<boolean>,
+    ): Promise<boolean> {
       const mine = turn.then(async () => {
         const names = edit.change(namesOf(accepted, edit));
-        const ok = await write(names);
+        const ok = await write(names, accepted);
         if (ok) accepted = withNames(accepted, edit, names);
         return ok;
       });
@@ -357,6 +375,73 @@ export function roleSentence(ir: SpecIR, grants: "all" | RoleGrants, shared = fa
     return names.length ? [`${VERBS[key]} ${things(key, names)}`] : [];
   });
   return parts.length ? `May ${parts.join("; ")}.` : "May do nothing beyond their own records.";
+}
+
+/**
+ * The actions a role runs: `own`, only on the records it owns, by the owner's rule and not by a
+ * grant, and `granted`, the others (T3527). What the role may add today says nothing about the
+ * records it has: ones from before that, or from another role, stay its own.
+ */
+export function roleActions(
+  ir: SpecIR,
+  auth: AuthIR,
+  role: string,
+): { own: StandardActionIR[]; granted: ActionIR[] } {
+  const own: StandardActionIR[] = [];
+  const granted: ActionIR[] = [];
+  for (const action of ir.actions) {
+    const may = actionAccess(action, auth, ir.models);
+    if (may.roles.includes(role)) granted.push(action);
+    else if (!action.custom && may.owner && (may.among?.includes(role) ?? true)) own.push(action);
+  }
+  return { own, granted };
+}
+
+const actionWords = (actions: ActionIR[], and = "and") =>
+  listed(
+    actions.map((a) => humanize(a.name).toLowerCase()),
+    and,
+  );
+
+/** What a role runs on its own records, in one sentence; nothing to say where it is none by grant. */
+export function ownActionsSentence(ir: SpecIR, auth: AuthIR, role: string): string | undefined {
+  if (auth.roles.find((r) => r.name === role)?.actionsNone)
+    return "Run no action, not on their own records either.";
+  const { own } = roleActions(ir, auth, role);
+  const models = [...new Set(own.map((a) => a.on))];
+  if (!models.length) return undefined;
+  return `On any records of their own they may also run: ${models
+    .map((m) => `${actionWords(own.filter((a) => a.on === m))} (${kinds([m])})`)
+    .join("; ")}.`;
+}
+
+/**
+ * What a new `actions` grant changes beyond the actions the person ticks or unticks (`theirs`),
+ * asked before it is written (T3527). `actions: none` is every action of the role, its own records
+ * included; any other grant in its place gives back what the owner's rule and the write grant let
+ * the role run. Undefined where nothing else changes.
+ */
+export function actionsQuestion(
+  ir: SpecIR,
+  auth: AuthIR,
+  role: string,
+  names: string[],
+  theirs: string[] = [],
+): string | undefined {
+  const next = withNames(auth, { role, key: "actions" }, names);
+  const none = (rules: AuthIR) => Boolean(rules.roles.find((r) => r.name === role)?.actionsNone);
+  if (none(auth) === none(next)) return undefined;
+  const { own, granted } = roleActions(ir, none(next) ? auth : next, role);
+  const others = granted.filter((a) => !theirs.includes(a.name));
+  if (!own.length && !others.length) return undefined;
+  const said = (and: string) => [
+    own.length && `${actionWords(own, and)} on their own records`,
+    others.length && `${actionWords(others, and)} on any record`,
+  ];
+  const who = humanize(plural(role));
+  return none(next)
+    ? `${who} will run no action at all: no longer ${said("or").filter(Boolean).join(", nor ")}, and no action added later. They still see, change and delete the records they could before, so a field an action sets may still be theirs to edit. Undo puts it back.`
+    : `${who} run no action today, not on their own records either. This ends that: they may also run ${said("and").filter(Boolean).join(", and ")} again. Undo puts it back.`;
 }
 
 /** What a visitor who has not signed in may do, in one sentence. */
