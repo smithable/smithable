@@ -254,6 +254,12 @@ test("a file's redirect is followed hop by hop, guarded and as robots.txt allows
     [`${site}/file.css`]: { status: 302, location: "file:///etc/hostname" },
     [`${site}/moved.css`]: { status: 302, location: "/assets/v2/style.css" },
     [`${site}/assets/v2/style.css`]: { status: 200, body: '@import "layout.css";', css: true },
+    [`${site}/plain.css`]: { status: 302, location: "/assets/v2/plain.css" },
+    [`${site}/assets/v2/plain.css`]: {
+      status: 200,
+      body: '@import "https://cdn.example.test/a.css";',
+      css: true,
+    },
     [`${cdn}/font.woff2`]: { status: 200, body: "font" },
     [`${site}/loop.css`]: { status: 302, location: "/loop.css" },
   }))
@@ -266,6 +272,8 @@ test("a file's redirect is followed hop by hop, guarded and as robots.txt allows
     // A stylesheet moved to another folder keeps it: what it imports by a relative name is found.
     expect(await send(`${site}/moved.css`)).toBe(`@import url("${site}/assets/v2/style.css");`);
     expect(await send(`${site}/assets/v2/style.css`)).toBe("fulfill 200 21");
+    // One with nothing relative to find is passed on byte for byte (an integrity attribute holds).
+    expect(await send(`${site}/plain.css`)).toBe("fulfill 200 41");
     // A host that answers by origin sends no permission to a fetch without one.
     expect(await send(`${cdn}/font.woff2`)).toBe("origins *");
     for (const refused of ["hidden", "local", "file", "loop"])
@@ -274,4 +282,20 @@ test("a file's redirect is followed hop by hop, guarded and as robots.txt allows
   } finally {
     canned.clear();
   }
+});
+
+test("a role's size is the most used one, whatever leadings and weights it comes in", async () => {
+  const { TYPE_SAMPLE } = await import("./site-look.js");
+  const text = (size: number, weight: number, length: number) => ({
+    style: { fontSize: `${size}px`, lineHeight: "24px", fontWeight: String(weight) },
+    getBoundingClientRect: () => ({ width: 1, height: 1 }),
+    closest: () => null,
+    textContent: "x".repeat(length),
+  });
+  const elements = [text(16, 400, 40), text(16, 600, 41), text(18, 400, 50)];
+  const read = new Function("document", "getComputedStyle", `return ${TYPE_SAMPLE}`)(
+    { querySelectorAll: (selector: string) => (selector.startsWith("p,") ? elements : []) },
+    (element: ReturnType<typeof text>) => element.style,
+  );
+  expect(read).toEqual({ body: { size: 16, leading: 1.5, weight: 600, sizes: [16, 18] } });
 });

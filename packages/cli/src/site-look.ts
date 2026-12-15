@@ -153,8 +153,8 @@ export const TYPE_SAMPLE = `(() => {
   const roles = { body: "p, li, td, dd", h1: "h1", h2: "h2", h3: "h3", small: "small, figcaption" };
   const out = {};
   for (const [role, selector] of Object.entries(roles)) {
-    const counts = new Map();
-    const sizes = new Set();
+    // The characters set in each size, and within it in each leading and weight.
+    const sizes = new Map();
     for (const el of document.querySelectorAll(selector)) {
       const r = el.getBoundingClientRect();
       const s = getComputedStyle(el);
@@ -163,14 +163,19 @@ export const TYPE_SAMPLE = `(() => {
       const size = Math.round(parseFloat(s.fontSize) * 10) / 10;
       const leading = s.lineHeight === "normal" ? 1.2 : Math.round((parseFloat(s.lineHeight) / parseFloat(s.fontSize)) * 100) / 100;
       const weight = Number(s.fontWeight) || 400;
-      const key = size + "|" + leading + "|" + weight;
-      counts.set(key, (counts.get(key) ?? 0) + Math.max(1, el.textContent.trim().length));
-      sizes.add(size);
+      const length = Math.max(1, el.textContent.trim().length);
+      const at = sizes.get(size) ?? { total: 0, styles: new Map() };
+      sizes.set(size, at);
+      at.total += length;
+      const key = leading + "|" + weight;
+      at.styles.set(key, (at.styles.get(key) ?? 0) + length);
     }
-    const top = [...counts.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0];
+    // The most used size, then the most used leading and weight in it; a tie by the figure.
+    const top = [...sizes.entries()].sort((a, b) => b[1].total - a[1].total || a[0] - b[0])[0];
     if (!top) continue;
-    const [size, leading, weight] = top[0].split("|").map(Number);
-    out[role] = { size, leading, weight, sizes: [...sizes].sort((a, b) => a - b) };
+    const style = [...top[1].styles.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0];
+    const [leading, weight] = style[0].split("|").map(Number);
+    out[role] = { size: top[0], leading, weight, sizes: [...sizes.keys()].sort((a, b) => a - b) };
   }
   return out;
 })()`;
@@ -320,19 +325,6 @@ export async function guardVisitor(context: LookContext, site: string): Promise<
           return fetched(next, left - 1);
         };
         const { response, url: end } = await fetched(url, hops);
-        // A stylesheet moved to another folder is imported from there (through here again), so
-        // what it names relative to itself is found.
-        if (
-          /^text\/css\b/iu.test(response.headers.get("content-type") ?? "") &&
-          new URL(".", end).href !== new URL(".", url).href
-        ) {
-          response.stream.destroy();
-          return route.fulfill({
-            status: 200,
-            headers: { "content-type": "text/css", "access-control-allow-origin": "*" },
-            body: Buffer.from(`@import url("${end.href}");`),
-          });
-        }
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const c of response.stream) {
@@ -351,7 +343,17 @@ export async function guardVisitor(context: LookContext, site: string): Promise<
         // Fetched without the page's origin, so a host that names origins may have named none: a
         // public file, read with no sign-in, is the page's to use (a stylesheet, a font).
         headers["access-control-allow-origin"] ??= "*";
-        return route.fulfill({ status: response.status, headers, body: Buffer.concat(chunks) });
+        let body = Buffer.concat(chunks);
+        // A stylesheet moved to another folder that imports by a relative name is itself imported
+        // from there (through here again), so what it names is found. Any other is passed on as it
+        // is: its bytes may be checked (an integrity attribute).
+        if (
+          /^text\/css\b/iu.test(headers["content-type"] ?? "") &&
+          new URL(".", end).href !== new URL(".", url).href &&
+          /@import\s*(?:url\(\s*)?["']?(?!["'\s]|https?:|\/\/|data:)/iu.test(body.toString("utf8"))
+        )
+          body = Buffer.from(`@import url("${end.href}");`);
+        return route.fulfill({ status: response.status, headers, body });
       } catch {
         return route.abort();
       }
