@@ -58,8 +58,9 @@ pages:
       button: See the schedule
       image:
         src: images/hero.webp
-        alt: People stretching on yoga mats in a bright studio with large windows
+        alt: Three people doing a seated side stretch on mats beside tall studio windows
         generated: true
+        kind: ai-drawn
     team: { title: Who teaches }
     faq:
       title: Questions before you come
@@ -93,8 +94,9 @@ pages:
       secondButton: Read the blog
       image:
         src: images/hero.webp
-        alt: People stretching on yoga mats in a bright studio with large windows
+        alt: Three people doing a seated side stretch on mats beside tall studio windows
         generated: true
+        kind: ai-drawn
     classes:
       eyebrow: Small groups
       title: Our classes
@@ -120,11 +122,11 @@ pages:
       eyebrow: The studio
       title: Inside the studio
       items:
-        - image: { src: images/gallery/studio.webp, alt: A rolled-up yoga mat and a water bottle on a wooden floor by a window, generated: true }
+        - image: { src: images/gallery/studio.webp, alt: A rolled lavender yoga mat and a water bottle on the studio floor, generated: true, kind: ai-drawn }
           caption: Morning light in the studio
-        - image: { src: images/gallery/class.webp, alt: Three people stretching sideways in a bright room, generated: true }
+        - image: { src: images/gallery/class.webp, alt: Three people doing a standing side stretch on mats, generated: true, kind: ai-drawn }
           caption: Our Tuesday evening class
-        - image: { src: images/gallery/coast.webp, alt: A runner on a path by the sea at sunset, generated: true }
+        - image: { src: images/gallery/coast.webp, alt: A runner following a coastal path at sunset, generated: true, kind: ai-drawn }
           caption: Summer sessions by the sea
     contact:
       title: Questions? Write to us

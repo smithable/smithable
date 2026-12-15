@@ -199,3 +199,50 @@ incomplete style is not offered; no network refuses and changes nothing; a chang
 not change a generated app; a tried theme writes nothing and Cancel leaves the app as it was;
 Keep makes one `setTheme`; Studio's check walks the overlay, keeps, skips and reopens it from
 Look.
+
+## 9 One first look for starters and descriptions (proposal)
+
+Picking a starter and describing the same app should give the same starting point. A request
+for a quiet booking page can keep the starter’s warm paper and light serif. “Make it feel like
+a loud concert poster” gives the draft a reason to change it. The word “booking” decides
+neither. Keep the starter files as written. Opening one needs no model call or new draw.
+
+### What the draft sees
+
+Give each built-in preset one short line in core describing what it suits and what to avoid.
+For example, “Stillwater — warm paper, fine serif, quiet introductions. Avoid for bold poster
+type.” Keep the lines beside the theme definitions, keyed by preset, and present them in
+`THEME_PRESETS` order. Check that every preset has exactly one entry. The gallery order stays
+the same. No new project setting.
+
+Both draft prompts share that list and the instruction to keep the nearest starter’s effective
+app preset unless the description calls for another. With no match, the usual neutral
+`records` starter supplies its app preset (currently `minimal`). Without a starter, seed nothing.
+The file draft can retain the preset. The operations draft starts empty, so make `setTheme`
+its first ordinary operation. Undo sees the same history and a later explicit choice wins.
+Test both prompts, both fallbacks and an explicit change. Skip this step for website imports.
+
+### What the files must pass
+
+Read every offered starter’s spec, UX and content in a unit test, including defaults and
+landing-page overrides. Use the same checks as creation. Report the starter, page and failed
+choice. Three examples show where the checks belong.
+
+- **Theme.** Record concrete exclusions alongside the character and use them to render its
+  “avoid” phrase. A fit warning about a grid of flat cards guides the draft and stays advisory for an
+  existing design. Test an incompatible pair. Leave subjective fit to review.
+- **Hero.** Run the UX checks with the actual sections and content. For example, a header over
+  a hero needs a layout that supports it. A starter with no hero needs no hero picture.
+  Keep rendering and contrast rules in the kit and validators.
+- **Pictures.** Use the starter description, parsed records and content with the same creation
+  styles and `pickPictures`. For an explicit photograph or ink illustration, rank the heroes in
+  that style. Pin each offline index to the library used for the selection and match shipped
+  bytes by SHA-256. Export the picker’s own eligible choices before tie-breaking, so another
+  equally good hero passes and an unrelated one fails. Check the mark and samples in their
+  own slots separately. A missing match leaves a plain hero. Test a miss, a tie and a wrong subject.
+
+The separate random preview run draws from the same preset list and picker. It can explore
+other styles explicitly. When a preference holds across examples, propose a character,
+picker or kit change with a regression case for review. Keep observations and feedback
+private. A changed rule that fails a starter check calls for reviewing that starter’s files
+or the rule in the same change. Never regenerate the collection to make the test pass.

@@ -30,6 +30,9 @@ import { treeText } from "./secrets.js";
 const LIBRARY = "https://docs.smithable.ai/images";
 /** The styles a new app's pictures are in; drawn styles are chosen afterwards (first-look §4). */
 const CREATION_STYLES = new Set(["photographs", "lifelike"]);
+export const creationStyle = (entry: Pick<VersionEntry, "style">) =>
+  !entry.style || CREATION_STYLES.has(entry.style);
+
 /**
  * Where the library is: SMITHABLE_IMAGE_LIBRARY, else docs.smithable.ai/images. A hosted
  * workspace has no internet, so the service serves the library to it at its own address.
@@ -173,7 +176,7 @@ export async function addLibraryPictures(options: {
   const versioned = typeof version === "object" ? version : undefined;
   const index =
     options.index ??
-    versioned?.entries.filter((e) => !e.style || CREATION_STYLES.has(e.style)) ??
+    versioned?.entries.filter(creationStyle) ??
     (await libraryIndex(fetchFn, options.cacheDir));
   if (!index) {
     options.io.out("No pictures: the Smithable image library could not be reached.\n");

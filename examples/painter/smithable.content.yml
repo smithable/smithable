@@ -39,11 +39,6 @@ pages:
       title: Paint that stands the sea air
       subtitle: Facades, roofs, windows and rooms, painted with the right paint for the surface and the weather. Look through our work and ask for a quote on one like yours.
       button: See our work
-      image:
-        src: images/hero/hero-farm-b.webp
-        alt: A red farmhouse and barn by a field of grain under a wide sky
-        generated: true
-        kind: ai-realistic
     latest:
       eyebrow: Recent work
       title: Recent painting projects

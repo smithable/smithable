@@ -13,6 +13,13 @@ const specs = raw(
     eager: true,
   }),
 );
+const looks = raw(
+  import.meta.glob("../../../examples/*/smithable.ux.yml", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }),
+);
 const contents = raw(
   import.meta.glob("../../../examples/*/smithable.content.yml", {
     query: "?raw",
@@ -29,8 +36,8 @@ const samples = raw(
 );
 
 type Obj = Record<string, any>;
-// The product hero uses the theme’s aurora field. The collection and status heroes also use text.
-const TEXT_HERO = new Set(["product/home", "records/home", "status/home"]);
+// The collection and status pages use text without an explicit hero layout.
+const TEXT_HERO = new Set(["records/home", "status/home"]);
 // A teacher and a post of the booking starter, never on one page; and a hero that shows the
 // marketplace's catalog in place of its picture (layout: stage), so the picture is seen once.
 const TWICE = new Set(["booking: 0.webp", "marketplace/home: images/hero.webp"]);
@@ -49,6 +56,7 @@ const exists = (starter: string, file: string) =>
 const starters = Object.keys(specs).map((path) => ({
   name: name(path),
   spec: parse(specs[path] as string) as Obj,
+  ux: parse(looks[path.replace("smithable.yml", "smithable.ux.yml")] ?? "") as Obj,
   content: (parse(contents[path.replace("smithable.yml", "smithable.content.yml")] ?? "") ??
     {}) as Obj,
 }));
@@ -75,14 +83,16 @@ const contentFiles = (node: unknown): string[] =>
     : [];
 
 describe("starter pictures", () => {
-  test("every landing hero has a picture that exists", () => {
+  test("every picture hero has a file and text heroes leave no dangling reference", () => {
     const bare: string[] = [];
     for (const s of starters) {
       for (const [page, def] of Object.entries<Obj>(s.spec.pages ?? {})) {
-        if (!def.landing || def.landing.hero?.custom || TEXT_HERO.has(`${s.name}/${page}`))
-          continue;
+        if (!def.landing || def.landing.hero?.custom) continue;
         const src = s.content.pages?.[page]?.hero?.image?.src;
-        if (!src || !exists(s.name, src)) bare.push(`${s.name}/${page}`);
+        const text =
+          s.ux?.pages?.[page]?.sections?.hero?.layout === "plain" ||
+          TEXT_HERO.has(`${s.name}/${page}`);
+        if (src ? !exists(s.name, src) : !text) bare.push(`${s.name}/${page}`);
       }
     }
     expect(bare).toEqual([]);

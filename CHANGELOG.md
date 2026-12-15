@@ -50,6 +50,8 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 - Field contrast checks skip a call to action’s hidden field when it has a background picture. The dark aurora check includes the extra streaks only on pages that can show the site frame.
 
+- New drafts start with the chosen starter’s theme. Both draft formats describe the built-in presets in gallery order and can change the look when the description calls for it. Website imports retain their own styling path.
+
 - The Product starter’s release plan now loads its row highlight from the app stylesheet so it works under the production content policy.
 
 - Compact navigation now uses the solid surface and text colours of an inverse landing section while over it. Headings no longer show through the controls (fix `compact-navigation-inverse`).

@@ -27,7 +27,14 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import fc from "fast-check";
 import { chromium } from "playwright";
-import { seeded, validateAuth, validateSpec, walk } from "../packages/core/dist/index.js";
+import {
+  seeded,
+  validateAuth,
+  validateContent,
+  validateSpec,
+  validateUx,
+  walk,
+} from "../packages/core/dist/index.js";
 import { killTree } from "./dev-app.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { APP_OFFSETS, APP_PORT, checkPorts, claimPort } from "./ports.mjs";
@@ -4627,12 +4634,11 @@ async function painterFlow(dir, base) {
   };
   try {
     await open(page, base);
-    await loaded(
-      page.getByRole("img", {
-        name: "A red farmhouse and barn by a field of grain under a wide sky",
-        exact: true,
-      }),
-    );
+    const hero = page.locator('[data-hero][data-layout="plain"]');
+    await hero
+      .getByRole("heading", { name: "Paint that stands the sea air", exact: true })
+      .waitFor();
+    if (await hero.locator("img").count()) throw new Error("the plain hero has a picture");
     const projects = page.getByRole("region", { name: "Recent painting projects", exact: true });
     const covers = projects.locator('img[src^="/files/job/"]');
     await loaded(covers.first());
@@ -7039,6 +7045,20 @@ async function filmFlow(dir, base) {
         () => false,
       );
   try {
+    // A missing element must not pass for a hidden badge. Check the same
+    // picture before and after enabling badges in this test's copy of Booking.
+    const visible = () => mark.isVisible();
+    await until(
+      `${base}/`,
+      async () => (await mark.getAttribute("data-kind", { timeout: 1000 })) === "ai-drawn",
+      "the illustrated hero has no badge element",
+    );
+    if (await visible()) throw new Error("the drawn hero is marked by default");
+    change("setAiBadge", "on");
+    await until(`${base}/`, visible, "the hero picture has no mark before playback");
+    console.log(
+      "  ✓ browser: the drawn hero's mark is hidden by default and visible with badges on",
+    );
     writeFileSync(film, readFileSync(join(repo, "scripts", "fixtures", "film.mp4")));
     change("setSectionFilm", "home", "hero", "images/hero-film.mp4");
     // The dev server answers a part of the file, as a player asks for it.
@@ -7276,12 +7296,12 @@ async function landingFlow(dir, base) {
       "  ✓ browser: the site's header lists its public pages (a menu button on a phone); the footer has its contact details",
     );
     await open(page, base);
-    await page.getByRole("button", { name: /^Open A rolled-up yoga mat/ }).click();
+    await page.getByRole("button", { name: /^Open A rolled lavender yoga mat/ }).click();
     const lightbox = page.getByRole("dialog");
     await lightbox.getByRole("img", { name: /yoga mat/ }).waitFor({ timeout: 5000 * P });
     await page.keyboard.press("ArrowRight");
     await lightbox
-      .getByRole("img", { name: /Three people stretching/ })
+      .getByRole("img", { name: /Three people doing a standing side stretch/ })
       .waitFor({ timeout: 5000 * P });
     await page.keyboard.press("Escape");
     await lightbox.waitFor({ state: "hidden", timeout: 5000 * P });
@@ -8331,11 +8351,25 @@ async function aiMarkCheck(dir, base) {
         .map((f) => readFileSync(join(dir, "samples", f), "utf8"))
         .join("\n")
     : "";
-  const gallery = (content.match(/- image: \{[^}]*generated: true/g) ?? []).length;
-  // A stage hero shows the app's own list, not its picture (look-breadth §3).
-  const hero =
-    /image:\n\s+src: .*\n\s+alt: .*\n\s+generated: true/.test(content) &&
-    !/hero: \{[^}]*layout: stage/.test(ux);
+  // A generated picture in the gallery says nothing about the hero (Painter).
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: readFileSync(join(dir, "smithable.yml"), "utf8"),
+  });
+  const copy = validateContent({ path: "smithable.content.yml", text: content }, ir).content;
+  const look = validateUx({ path: "smithable.ux.yml", text: ux }, ir).ux;
+  let hero = false;
+  let gallery = 0;
+  for (const page of ir.pages) {
+    if (page.pattern.kind !== "landing") continue;
+    for (const section of page.pattern.sections) {
+      const texts = copy.pages[page.id]?.sections?.[section.name];
+      gallery += texts?.items?.filter((item) => item.image?.generated).length ?? 0;
+      if (section.kind !== "hero") continue;
+      const layout = look.pages[page.id]?.looks?.[section.name]?.layout;
+      if (layout !== "stage" && layout !== "plain" && texts?.image?.generated) hero = true;
+    }
+  }
   const sampled = samples.includes("generated: true");
   // Switched off by the owner (aiBadge: false), the theme hides every mark.
   if ((!gallery && !hero && !sampled) || /^aiBadge: false/m.test(ux)) return;
@@ -8356,10 +8390,6 @@ async function aiMarkCheck(dir, base) {
   // An order page's choices (OrderPage.tsx): each sample picture an AI made is marked there too.
   // The choices are the records of the page's own model, so only that model's sample pictures
   // show there: an app whose other records have pictures has none to mark on this page.
-  const { ir } = validateSpec({
-    path: "smithable.yml",
-    text: readFileSync(join(dir, "smithable.yml"), "utf8"),
-  });
   const ordered = ir.pages
     .flatMap((page) => (page.pattern.kind === "order" ? [page.pattern.from] : []))
     .map((model) => join(dir, "samples", `${model}.yml`))

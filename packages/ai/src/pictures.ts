@@ -211,31 +211,22 @@ const modelWords = (model: ModelIR, content?: ContentIR) => {
   );
 };
 
-/**
- * The hero and up to `count` sample pictures for each model with pictures that fit best;
- * deterministic for the same index and words. Among the heroes that are as good a choice as
- * the best one, the description and the app's name choose, so two yoga studios do not get the
- * same picture while the same app always gets the same. Without a fitting hero, none: the
- * landing page shows its plain hero (T3238; before, one picture stood in for every such app).
- */
-export function pickPictures(
-  index: readonly PictureEntry[],
-  options: {
-    description: string;
-    ir?: SpecIR;
-    content?: ContentIR;
-    count?: number;
-    /** A sample website's observed offering: only its words choose the hero. Empty: no hero. */
-    heroSubject?: string;
-    /**
-     * A reload's number (Studio's content view, T2344): each one steps to the next picture that
-     * fits, among the best and then the rest. None or 0 picks as before, byte for byte.
-     */
-    seed?: number;
-  },
-): PickedPictures {
-  const count = options.count ?? 6;
-  const seed = options.seed ?? 0;
+type PictureOptions = {
+  description: string;
+  ir?: SpecIR;
+  content?: ContentIR;
+  count?: number;
+  /** A sample website's observed offering: only its words choose the hero. Empty: no hero. */
+  heroSubject?: string;
+  /**
+   * A reload's number (Studio's content view, T2344): each one steps to the next picture that
+   * fits, among the best and then the rest. None or 0 picks as before, byte for byte.
+   */
+  seed?: number;
+};
+
+/** Candidates in rank order, before the deterministic first draw or a reload. */
+export function eligiblePictures(index: readonly PictureEntry[], options: PictureOptions) {
   const said = new Map<string, number>();
   for (const word of words(
     [options.description, options.ir?.app.name ?? "", options.ir?.app.description ?? ""].join(" "),
@@ -253,30 +244,13 @@ export function pickPictures(
   );
   const wordSet: Words = { said, spec };
   const text = `${options.description}\n${options.ir?.app.name ?? ""}`;
-  /**
-   * Of the entries of a kind that fit as well as the best, the one the text's hash picks. A
-   * sample a person marked fit for a hero (`uses: [hero]`) is one of the heroes.
-   */
-  const fitting = (
-    kind: string,
-    n: number,
-    keep = (_: PictureEntry) => true,
-    ranking = wordSet,
-  ) => {
+  const fitting = (kind: string, keep = (_: PictureEntry) => true, ranking = wordSet) => {
     const all = index
       .filter((e) => (e.kind === kind || e.uses?.includes(kind)) && keep(e))
       .sort(byScore(ranking));
     const best = all[0];
     const good = best ? all.filter((e) => asGood(e, best, ranking)) : [];
-    // A reload steps on from the first pick: through the best, then the rest that fit (T2390).
-    if (!seed || !good.length) return { all, chosen: good[n % (good.length || 1)] };
-    // The tied best in turn from the first pick, then the rest in rank, then round again.
-    const rest = all.filter((e) => !good.includes(e));
-    const k = seed % (good.length + rest.length);
-    return {
-      all,
-      chosen: k < good.length ? good[(n + k) % good.length] : rest[k - good.length],
-    };
+    return { all, good };
   };
   const heroSubject = options.heroSubject;
   const primaryWords = new Set(
@@ -284,7 +258,6 @@ export function pickPictures(
   );
   const heroes = fitting(
     "hero",
-    hash(text),
     (e) => heroSubject === undefined || modelFit(e, primaryWords) > 0,
     heroSubject === undefined
       ? wordSet
@@ -293,15 +266,38 @@ export function pickPictures(
           spec: new Set<string>(),
         },
   );
-  // No hero fits: none. A picture that stands in for every such app shows a subject that is
-  // not the app's (the library has no abstract one, T3238).
-  const hero = heroes.chosen;
-  // The mark's tie-break is salted and stirred, so it does not follow the hero's. No mark fits:
-  // none (2026-11-20; before, an abstract one).
-  const n = stir(hash(`logo\n${text}`));
-  // A starter's monogram is its own name's letter, so another app never gets one.
-  const marks = fitting("logo", n, (e) => !e.tags.includes("monogram"));
-  const logo = marks.chosen;
+  const marks = fitting("logo", (e) => !e.tags.includes("monogram"));
+  return { heroes, marks, wordSet, primaryWords, text };
+}
+
+/**
+ * The hero and up to `count` sample pictures for each model with pictures that fit best;
+ * deterministic for the same index and words. Among the heroes that are as good a choice as
+ * the best one, the description and the app's name choose, so two yoga studios do not get the
+ * same picture while the same app always gets the same. Without a fitting hero, none: the
+ * landing page shows its plain hero (T3238; before, one picture stood in for every such app).
+ */
+export function pickPictures(
+  index: readonly PictureEntry[],
+  options: PictureOptions,
+): PickedPictures {
+  const count = options.count ?? 6;
+  const seed = options.seed ?? 0;
+  const { heroes, marks, wordSet, primaryWords, text } = eligiblePictures(index, options);
+  const { said } = wordSet;
+  const { heroSubject } = options;
+  // Reloads visit tied candidates from the first draw, then the rest in rank order.
+  function choose({ all, good }: typeof heroes, n: number) {
+    if (!good.length) return undefined;
+    if (!seed) return good[n % good.length];
+    const k = seed % all.length;
+    return k < good.length
+      ? good[(n + k) % good.length]
+      : all.filter((e) => !good.includes(e))[k - good.length];
+  }
+  const hero = choose(heroes, hash(text));
+  // Salt the mark separately so it does not follow the hero.
+  const logo = choose(marks, stir(hash(`logo\n${text}`)));
   // Each model's samples by its own subject first (a Dish gets dishes, whatever "book a table"
   // in the description says), then what the app says among those. A model whose words no
   // picture shares gets one only by the app's name ("Harbour Café" for its Items) or what the
@@ -347,8 +343,8 @@ export function pickPictures(
     ...(logo ? { logo } : {}),
     models,
     misses: {
-      hero: !heroes.chosen,
-      logo: !marks.chosen,
+      hero: !hero,
+      logo: !logo,
       models: Object.keys(models).filter((name) => !models[name]?.length),
     },
     why,

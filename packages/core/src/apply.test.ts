@@ -682,7 +682,12 @@ test("setText changes a landing section's list texts in place, by their position
   const [spec, auth, content] = ["", ".auth", ".content"].map(
     (s) => raw[`../../../examples/invoicing/smithable${s}.yml`] as string,
   );
-  const invoicing = { spec: spec as string, auth: auth as string, content };
+  // Exercise a generated library picture even when the starter ships a photograph.
+  const invoicing = {
+    spec: spec as string,
+    auth: auth as string,
+    content: content?.replace("kind: photograph", "generated: true"),
+  };
   const set = (path: string, text: string) =>
     applyOperation(invoicing, "setText", { path: path.split("."), text });
   const question = set("pages.home.faq.items.1.question", "Who sees my invoices?");
@@ -1961,15 +1966,15 @@ test("setSectionPicture replaces, keeps the alt of, and removes a section's own 
   const invoicing = { spec: spec as string, auth: auth as string, content };
   const picture = (args: Record<string, string>) =>
     applyOperation(invoicing, "setSectionPicture", { page: "home", section: "hero", ...args });
-  // Another file keeps what the picture was said to show, and loses the library's mark.
+  // Another file keeps what the picture was said to show, and loses the library's picture kind.
   const mine = picture({ src: "images/hero-mine.webp" });
   expect(mine.ok && mine.files.content).toContain(
-    "src: images/hero-mine.webp\n        alt: A calculator, receipts and a laptop on a wooden desk\n",
+    "src: images/hero-mine.webp\n        alt: A calculator and pen on printed figures with highlighted entries\n",
   );
-  expect(mine.ok && mine.files.content).not.toMatch(/hero-mine\.webp\n.*\n\s*generated/);
-  // The same file with new words keeps its mark.
+  expect(mine.ok && mine.files.content).not.toMatch(/hero-mine\.webp\n.*\n\s*(generated|kind)/);
+  // The same file with new words keeps its kind.
   const said = picture({ src: "images/hero.webp", alt: "A desk" });
-  expect(said.ok && said.files.content).toMatch(/hero\.webp\n\s*alt: A desk\n\s*generated: true/);
+  expect(said.ok && said.files.content).toMatch(/hero\.webp\n\s*alt: A desk\n\s*kind: photograph/);
   // No src removes it; the hero is then shown without a picture.
   const gone = picture({});
   expect(gone.ok && gone.files.content).not.toContain("hero.webp");
