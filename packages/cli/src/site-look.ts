@@ -3,7 +3,7 @@
 // with Smithable's own user agent, robots.txt obeyed, private addresses refused. It needs a
 // browser (Playwright); the caller says what happens without one.
 import { allowedByRobots, get } from "./from-page.js";
-import { sameSiteAddress } from "./site-bundle.js";
+import { sameSiteAddress } from "./site-fetch-policy.js";
 import { VERSION } from "./version.js";
 
 /** What a page looks like in one color scheme, as its computed styles say. */
@@ -257,6 +257,9 @@ export interface LookPage {
   goto(url: string, options: object): Promise<{ status(): number } | null>;
   waitForLoadState(state: string, options: object): Promise<void>;
   evaluate(script: string): Promise<unknown>;
+  /** Where the page is now: its own script may have moved it. */
+  url(): string;
+  close(): Promise<void>;
 }
 
 /** The most a resource read for a look may be. */
@@ -280,7 +283,7 @@ async function closeSockets(context: LookContext): Promise<void> {
  * only where robots.txt allows it. Service workers are blocked when the context is made, and
  * WebSockets are closed.
  */
-export async function guardVisitor(context: LookContext): Promise<void> {
+export async function guardVisitor(context: LookContext, site: string): Promise<void> {
   const robots = new Map<string, Promise<string | boolean>>();
   await closeSockets(context);
   await context.route("**/*", (route) => {
@@ -295,6 +298,9 @@ export async function guardVisitor(context: LookContext): Promise<void> {
       if (url.protocol === "data:" || url.protocol === "blob:") return route.continue();
       if (request.method() !== "GET" || (url.protocol !== "http:" && url.protocol !== "https:"))
         return route.abort();
+      // A page that moves itself (a script, a meta refresh) stays on its own site, as a redirect
+      // does in resolveAddress; a frame of another site is not needed for the look.
+      if (request.isNavigationRequest() && !sameSiteAddress(url.href, site)) return route.abort();
       // Every address the reader fetches, a page's files too, as robots.txt allows.
       if (!(await robotsAllow(url, VISITOR_AGENT, robots))) return route.abort();
       try {
@@ -405,15 +411,42 @@ export async function resolveAddress(start: URL): Promise<URL | undefined> {
   return undefined;
 }
 
+/** The longest one page is read: both loads and their waits, and a little for the samples. */
+const PAGE_LIMIT = 45000;
+
+type PageRead = Omit<PageLook, "path" | "type"> & { type?: TypeSheet };
+
 /**
  * A page's look in light and dark (dark by the system setting, else by the usual class switch);
- * with `type`, its type per role as well.
+ * with `type`, its type per role as well. Bounded as a whole: a script that never yields would
+ * hold a sample for ever. The caller closes the page.
  */
 export async function readPageLook(
   page: LookPage,
   href: string,
-  options: { type: boolean },
-): Promise<Omit<PageLook, "path" | "type"> & { type?: TypeSheet }> {
+  options: { type: boolean; limit?: number },
+): Promise<PageRead> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("the page took too long")),
+      options.limit ?? PAGE_LIMIT,
+    );
+  });
+  try {
+    return await Promise.race([samplePage(page, href, options.type), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function samplePage(page: LookPage, href: string, withType: boolean): Promise<PageRead> {
+  const sample = async (script: string) => {
+    const value = await page.evaluate(script);
+    // Moved off the site, or to the browser's own error page: that is not this page's look.
+    if (!sameSiteAddress(page.url(), href)) throw new Error("the page moved to another address");
+    return value;
+  };
   const read = async (colorScheme: "light" | "dark") => {
     await page.emulateMedia({ colorScheme });
     // An error page is not the page: nothing of it is measured.
@@ -421,14 +454,14 @@ export async function readPageLook(
     const status = response?.status() ?? 0;
     if (status >= 400) throw new Error(`the page answered ${status}`);
     await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
-    return (await page.evaluate(LOOK_SAMPLE)) as Look;
+    return (await sample(LOOK_SAMPLE)) as Look;
   };
   const light = await read("light");
-  const type = options.type ? ((await page.evaluate(TYPE_SAMPLE)) as TypeSheet) : undefined;
+  const type = withType ? ((await sample(TYPE_SAMPLE)) as TypeSheet) : undefined;
   let dark: Look | undefined = await read("dark");
   if (dark.background === light.background) {
     await page.evaluate(DARK_CLASS);
-    const switched = (await page.evaluate(LOOK_SAMPLE)) as Look;
+    const switched = (await sample(LOOK_SAMPLE)) as Look;
     dark = switched.background !== light.background ? switched : undefined;
   }
   return { light, ...(dark ? { dark } : {}), ...(type ? { type } : {}) };
@@ -453,12 +486,12 @@ export async function readLooks(
     serviceWorkers: "block",
     viewport: { width: 1280, height: 900 },
   });
-  if (visitor) await guardVisitor(context);
+  if (visitor) await guardVisitor(context, base);
   else await guardOrigin(context, origin);
-  const page = await context.newPage();
   const looks: PageLook[] = [];
   const failed: { path: string; reason: string }[] = [];
   for (const { path, address } of pages) {
+    let page: LookPage | undefined;
     try {
       const url = new URL(address, base);
       // The app's own server only; a site's pages anywhere on the same site (http or https, www).
@@ -472,10 +505,15 @@ export async function readLooks(
         failed.push({ path, reason: "a redirect or robots.txt" });
         continue;
       }
+      // A page of its own each time: one that hangs or moves itself does not spoil the next.
+      page = await context.newPage();
       const read = await readPageLook(page, target.href, { type: true });
       looks.push({ path, ...read, type: read.type ?? {} });
     } catch (error) {
       failed.push({ path, reason: (error as Error).message.split("\n")[0] ?? "" });
+    } finally {
+      // Not waited for: a page that hangs may not close before its browser does.
+      page?.close().catch(() => {});
     }
   }
   return { looks, failed };

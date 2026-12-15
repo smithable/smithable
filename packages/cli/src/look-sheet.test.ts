@@ -142,6 +142,8 @@ test("with a browser: the site read as a visitor, robots.txt obeyed, the made ap
               if (script.includes('classList.add("dark")')) return undefined;
               return look(scheme === "dark" && at.includes("localhost") ? "#000000" : "#ffffff");
             },
+            url: () => at,
+            async close() {},
           };
         },
       } as never;

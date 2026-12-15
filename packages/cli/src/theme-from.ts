@@ -225,7 +225,7 @@ export async function themeFrom(
       serviceWorkers: "block",
       viewport: { width: 1280, height: 900 },
     });
-    await guardVisitor(context);
+    await guardVisitor(context, url.href);
     // The guard hands no redirect to the browser: the page is opened where its redirects lead.
     const target = await resolveAddress(url);
     if (!target) throw new Error("a redirect leaves the site, or robots.txt asks not to read it");

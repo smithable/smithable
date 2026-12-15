@@ -1,7 +1,18 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { guardOrigin, guardVisitor, type LookContext, type LookRoute } from "./site-look.js";
+
+/** Every address the guarded fetch was asked for; the fetch itself is the real one. */
+const asked: string[] = [];
+vi.mock("./from-page.js", async (original) => {
+  const real = await original<typeof import("./from-page.js")>();
+  const get: typeof real.get = (url, ...rest) => {
+    asked.push(url.href);
+    return real.get(url, ...rest);
+  };
+  return { ...real, get };
+});
 
 /** A context whose route handler is kept, and a route that records what it was answered with. */
 function fake() {
@@ -86,7 +97,7 @@ test("the made app's page reaches its own server only: no redirect, nothing over
 
 test("a site's page: only GET, never another scheme, never a private or local address", async () => {
   const { context, send, sockets } = fake();
-  await guardVisitor(context);
+  await guardVisitor(context, "https://site.example.test/");
   expect(sockets).toHaveLength(1);
   expect(await send("data:image/png;base64,AA==")).toBe("continue");
   expect(await send("https://site.example.test/form", "POST")).toBe("abort");
@@ -96,10 +107,21 @@ test("a site's page: only GET, never another scheme, never a private or local ad
   expect(await send("http://192.168.1.1/")).toBe("abort");
 });
 
+test("a page that moves itself to another site is stopped before anything is asked of it", async () => {
+  const { context, send } = fake();
+  await guardVisitor(context, "http://127.0.0.1/");
+  asked.length = 0;
+  expect(await send("https://elsewhere.example.test/", "GET", true)).toBe("abort");
+  expect(asked).toEqual([]);
+  // Its own site's pages go on to the guarded fetch (which refuses this private address).
+  expect(await send("http://127.0.0.1/next", "GET", true)).toBe("abort");
+  expect(asked.length).toBeGreaterThan(0);
+});
+
 test("without a way to close WebSockets nothing is read", async () => {
   const { context } = fake();
   const old = { ...context, routeWebSocket: undefined } as LookContext;
-  await expect(guardVisitor(old)).rejects.toThrow(/Playwright 1.48/);
+  await expect(guardVisitor(old, "https://site.example.test/")).rejects.toThrow(/Playwright 1.48/);
   await expect(guardOrigin(old, "http://localhost:5999")).rejects.toThrow(/Playwright 1.48/);
 });
 
@@ -110,8 +132,29 @@ test("an error page is not measured", async () => {
     goto: async () => ({ status: () => 404 }),
     waitForLoadState: async () => {},
     evaluate: async () => ({}),
+    url: () => "https://site.example.test/gone",
+    close: async () => {},
   };
   await expect(
     readPageLook(page, "https://site.example.test/gone", { type: false }),
   ).rejects.toThrow("the page answered 404");
+});
+
+test("a page whose script never yields is given up, and one that left its site is not measured", async () => {
+  const { readPageLook } = await import("./site-look.js");
+  const page = {
+    emulateMedia: async () => {},
+    goto: async () => ({ status: () => 200 }),
+    waitForLoadState: async () => {},
+    evaluate: (): Promise<unknown> => new Promise(() => {}),
+    url: () => "https://site.example.test/",
+    close: async () => {},
+  };
+  const read = (p: typeof page) =>
+    readPageLook(p, "https://site.example.test/", { type: true, limit: 50 });
+  await expect(read(page)).rejects.toThrow("the page took too long");
+  for (const url of ["https://elsewhere.example.test/", "chrome-error://chromewebdata/"])
+    await expect(read({ ...page, evaluate: async () => ({}), url: () => url })).rejects.toThrow(
+      "the page moved to another address",
+    );
 });
