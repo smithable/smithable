@@ -7107,6 +7107,8 @@ async function filmFlow(dir, base) {
       async () => (await hero.getAttribute("data-layout")) === "photo" && (await plays()),
       "the photo hero's film does not play",
     );
+    if (await mark.isVisible())
+      throw new Error("the photo hero's picture's mark shows over its film");
     const top = await hero.evaluate((section) => {
       // What is painted on top, whether or not the film takes the pointer.
       for (const v of section.querySelectorAll("video")) v.style.pointerEvents = "auto";
@@ -8501,7 +8503,39 @@ async function siteHeaderFlow(base) {
     page = await browser.newPage({ javaScriptEnabled: false });
     await page.goto(base);
     await check("before the script", wide, "Sign in");
-    console.log("  ✓ browser: before the script runs nothing in the header is cut either");
+    // An entry on the second line scrolls into the row as Tab reaches it, its focus ring whole.
+    for (const width of wide) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(base);
+      const reached = new Set();
+      for (let i = 0; i < 12; i++) {
+        await page.keyboard.press("Tab");
+        const at = await page.evaluate(() => {
+          const e = document.activeElement;
+          const row = e.closest('[data-part="menu-entry"]')?.parentElement.getBoundingClientRect();
+          if (!row) return;
+          const { left, right, top, bottom } = e.getBoundingClientRect();
+          const ring = 2;
+          return {
+            entry: e.textContent,
+            whole:
+              left - ring >= row.left &&
+              right + ring <= row.right &&
+              top - ring >= row.top &&
+              bottom + ring <= row.bottom &&
+              e.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)),
+          };
+        });
+        if (at && !at.whole)
+          throw new Error(`without the script, ${at.entry} is focused out of sight at ${width}`);
+        if (at) reached.add(at.entry);
+      }
+      if (reached.size !== 9)
+        throw new Error(`without the script, Tab reaches ${reached.size} of nine at ${width}`);
+    }
+    console.log(
+      "  ✓ browser: before the script runs nothing in the header is cut either, and Tab shows each of the nine entries whole",
+    );
   } catch (error) {
     console.log(
       `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
@@ -8568,21 +8602,70 @@ async function cardWordsFlow(base) {
   }
 }
 
+/**
+ * The AI label of a hero with text over its picture (T3602): shown on a phone and a wide screen,
+ * and over no text, button or shortcut.
+ */
+async function heroLabelFlow(base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  try {
+    for (const width of [390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await open(page, base);
+      const hero = page.locator('[data-hero][data-layout="photo"]');
+      const label = hero.locator('[data-part="ai-mark"]');
+      if (!(await label.isVisible()))
+        throw new Error(`the hero's picture has no label at ${width}`);
+      const over = await label.evaluate((mark) => {
+        const m = mark.getBoundingClientRect();
+        const parts = '[data-hero] :is(h1, p, a, button), [data-part="shortcut"] a';
+        return [...document.querySelectorAll(parts)]
+          .filter((e) => {
+            const r = e.getBoundingClientRect();
+            return r.left < m.right && r.right > m.left && r.top < m.bottom && r.bottom > m.top;
+          })
+          .map((e) => e.textContent);
+      });
+      if (over.length) throw new Error(`the hero's label is over ${over} at ${width}`);
+    }
+    console.log("  ✓ browser: the hero's AI label shows at every width, over no text or button");
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("hero label");
+  } finally {
+    await browser.close();
+  }
+}
+
 /** A picture shown whole closes on a click just beside it, and on nothing else of its own (T3603). */
 async function pictureDialogFlow(base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
+    // The example's gallery has only landscape pictures: the bicycle's file answers with a portrait.
+    await page.route("**/city-bike*", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1600"><rect width="900" height="1600" fill="teal"/></svg>',
+      }),
+    );
     await open(page, base);
-    const pictures = page.locator('[data-kit="landing"] button:has(img)');
     const dialog = page.locator("dialog[open]");
-    const seen = new Set();
-    for (let i = 0; i < (await pictures.count()); i++) {
+    const picture = dialog.locator("img");
+    for (const [shape, alt] of [
+      ["landscape", "A sunlit carpenter's workbench"],
+      ["portrait", "A city bicycle"],
+    ]) {
       const show = async () => {
-        await pictures.nth(i).click();
-        await dialog.locator("img").waitFor();
-        await dialog.locator("img").evaluate((img) => img.decode());
-        return dialog.locator("img").boundingBox();
+        await page
+          .locator('[data-kit="landing"] button', { has: page.getByRole("img", { name: alt }) })
+          .click();
+        await picture.waitFor();
+        await picture.evaluate((img) => img.decode());
+        return picture.boundingBox();
       };
       const closes = async (x, y, what) => {
         await page.mouse.click(x, y);
@@ -8591,36 +8674,35 @@ async function pictureDialogFlow(base) {
         });
       };
       let box = await show();
-      const shape = box.height > box.width ? "portrait" : "landscape";
-      if (seen.has(shape)) {
-        await page.keyboard.press("Escape");
-        continue;
-      }
-      seen.add(shape);
+      if (box.height > box.width !== (shape === "portrait"))
+        throw new Error(`${alt} is ${box.width} by ${box.height}, not ${shape}`);
       await closes(box.x - 10, box.y + box.height / 2, `10 px beside a ${shape} picture`);
       box = await show();
       await closes(box.x + box.width / 2, box.y - 10, `10 px above a ${shape} picture`);
       box = await show();
       const middle = [box.x + box.width / 2, box.y + box.height / 2];
+      const stays = async (what) => {
+        if (!(await dialog.count())) throw new Error(`${what} closes a ${shape} picture`);
+      };
       await page.mouse.click(...middle);
       await page.mouse.click(box.x + box.width - 20, box.y + box.height - 15);
-      // A press on the picture that ends beside it.
+      await stays("a click on it");
       await page.mouse.move(...middle);
       await page.mouse.down();
       await page.mouse.move(box.x - 10, middle[1], { steps: 4 });
       await page.mouse.up();
-      const caption = dialog.locator('[data-part="picture-caption"]');
-      if (await caption.count()) await caption.click();
-      const next = dialog.getByRole("button", { name: "Next picture" });
-      if (await next.count()) await next.click();
-      if (!(await dialog.count()))
-        throw new Error("a click on the picture, its caption or Next closes it");
+      await stays("a press on it that ends beside it");
+      await dialog.locator('[data-part="picture-caption"]').click();
+      await stays("a click on its caption");
+      await dialog.getByRole("button", { name: "Next picture" }).click();
+      await stays("Next");
+      if ((await picture.getAttribute("alt")) === alt)
+        throw new Error(`Next stays on the ${shape} picture`);
       await dialog.getByRole("button", { name: "Close" }).click();
       await dialog.waitFor({ state: "detached" });
     }
-    if (!seen.size) throw new Error("no picture opens whole on the landing page");
     console.log(
-      `  ✓ browser: a click just beside a ${[...seen].join(" and a ")} picture closes it; on the picture, its caption and Next it stays`,
+      "  ✓ browser: a click just beside a landscape and a portrait picture closes it; on the picture, its caption and Next it stays",
     );
   } catch (error) {
     console.log(
@@ -11654,6 +11736,7 @@ test("the session cookie's name and attributes", async () => {
       if (example === "ultra") {
         await siteHeaderFlow(base);
         await pictureDialogFlow(base);
+        await heroLabelFlow(base);
         await cardWordsFlow(base);
       }
       if (example === "restaurant") await restaurantFlow(base);
