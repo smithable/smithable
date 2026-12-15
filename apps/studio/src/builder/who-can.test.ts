@@ -6,11 +6,16 @@ import crmAuth from "../../../../examples/crm/smithable.auth.yml?raw";
 import crmSpec from "../../../../examples/crm/smithable.yml?raw";
 import {
   granted,
+  grantSlot,
   gridWarnings,
   headerState,
   roleSentence,
+  roleWarnings,
+  ruleChange,
   ticked,
   visitorSentence,
+  warningText,
+  withPending,
 } from "./who-can";
 
 const FILES = { booking: [bookingSpec, bookingAuth], crm: [crmSpec, crmAuth] } as const;
@@ -118,4 +123,96 @@ test("anyone may sign up as the default role and see every record: a warning at 
     ),
   ).toEqual([]);
   expect(none((t) => t)).toEqual([]);
+});
+
+// T3272: the validator warned of this and the grid did not, as its list covered today's kinds.
+test("change on every kind beside a list of what they see is said in words, also when the list names each kind", () => {
+  const { ir, auth } = read("crm");
+  const role = (read: "all" | string[]) => ({
+    ...auth,
+    defaultAccess: "private" as const,
+    roles: auth.roles.map((r) =>
+      r.name === "sales"
+        ? { ...r, grants: { pages: "all" as const, write: "all" as const, read } }
+        : r,
+    ),
+  });
+  const every = ir.models.map((m) => m.name);
+  const warnings = gridWarnings(ir, role(every));
+  expect(warnings).toContainEqual({
+    kind: "write-all-without-read-all",
+    role: "sales",
+    key: "write",
+  });
+  expect(roleWarnings(warnings, "sales")).toEqual([
+    "Sales may change every kind of record, also ones added later, but not see them all: tick See for every kind of record too.",
+  ]);
+  // One line for the grant, whatever kinds are left out of the list.
+  expect(roleWarnings(gridWarnings(ir, role(["Customer"])), "sales")).toHaveLength(1);
+  expect(roleWarnings(gridWarnings(ir, role("all")), "sales")).toEqual([]);
+});
+
+test("a role's unseen kinds are one line beside its sentence, its name in words", () => {
+  const warnings = (["Customer", "Order"] as const).map((model) => ({
+    kind: "write-without-read" as const,
+    role: "supportAgent",
+    key: "write" as const,
+    model,
+  }));
+  expect(roleWarnings(warnings, "supportAgent")).toEqual([
+    "Support agent may change everyone's customers and orders but not see them: tick See too.",
+  ]);
+  expect(roleWarnings(warnings, "sales")).toEqual([]);
+  expect(warnings[0] && warningText(warnings[0])).toBe(
+    "Tick See too, or support agent cannot open the customers they may change.",
+  );
+});
+
+test("another record rule says what each role loses or gains", () => {
+  const { ir, auth } = read("crm");
+  const shared = { ...auth, defaultAccess: "shared" as const };
+  const lost = ruleChange(ir, shared, "private");
+  expect(lost).toEqual([
+    "Sales will no longer see everyone's records of any kind, only their own.",
+  ]);
+  expect(ruleChange(ir, shared, "shared")).toEqual([]);
+  const closed = { ...auth, defaultAccess: "private" as const };
+  expect(ruleChange(ir, closed, "shared")).toEqual([
+    "Sales will see everyone's records of any kind, not only their own.",
+  ]);
+  // What a grant or anyone's reading gives stays; a public reading with a condition does not.
+  const others = ir.models.map((m) => m.name).filter((m) => m !== "Customer" && m !== "Order");
+  const kept = {
+    ...shared,
+    public: { ...auth.public, read: ["Order"], readWhere: {} },
+    roles: auth.roles.map((r) =>
+      r.name === "sales" ? { ...r, grants: { ...(r.grants as object), read: others } } : r,
+    ),
+  };
+  expect(ruleChange(ir, kept, "private")).toEqual([
+    "Sales will no longer see everyone's customers, only their own.",
+  ]);
+  const where = { ...kept, public: { ...kept.public, readWhere: { Order: { status: "paid" } } } };
+  expect(ruleChange(ir, where as AuthIR, "private")[0]).toContain("customers and orders");
+});
+
+test("a tick not answered yet shows, and the next one of that grant is written on top of it", () => {
+  const { ir, auth } = read("crm");
+  expect(withPending(auth, {})).toBe(auth);
+  const first = { [grantSlot("sales", "create")]: ["Customer"] };
+  const grantsOf = (a: AuthIR) => {
+    const grants = a.roles.find((r) => r.name === "sales")?.grants;
+    if (!grants || grants === "all") throw new Error("sales has no grants");
+    return grants;
+  };
+  const shown = grantsOf(withPending(auth, first));
+  expect(granted(ir, shown, "create", "Customer")).toBe(true);
+  expect(ticked(ir, shown.create, "create", "Order", true)).toEqual(["Customer", "Order"]);
+  expect(grantsOf(withPending(auth, { [grantSlot("sales", "pages")]: ["none"] })).pages).toEqual(
+    [],
+  );
+  expect(grantsOf(withPending(auth, { [grantSlot("sales", "write")]: ["all"] })).write).toBe("all");
+  expect(withPending(auth, { [grantSlot(undefined, "read")]: ["Order"] }).public.read).toEqual([
+    "Order",
+  ]);
 });

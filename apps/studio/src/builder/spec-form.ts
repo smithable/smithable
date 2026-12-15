@@ -1,6 +1,6 @@
 // "What it does" from the spec's schema (docs/design/what-it-does.md §2): each key's control by
 // the shape of its schema, and the walk that finds a key without one.
-import type { JsonSchema } from "@smithable/core";
+import { humanize, type JsonSchema } from "@smithable/core";
 
 /**
  * The controls a key can have: a fixed set of values, yes or no, a number, a text, one value
@@ -1120,12 +1120,12 @@ export function renameFor(
   return undefined;
 }
 
-/** An entry's name as a heading: in words in the content file, whose names are other files' (A 168). */
-export const entryHeading = (name: string, inContent: boolean): string =>
-  inContent
-    ? name
-        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-        .replace(/[-_]/g, " ")
-        .toLowerCase()
-        .replace(/^./, (c) => c.toUpperCase())
-    : name;
+/**
+ * What a control is called for a screen reader when its key gives no label of its own: the last
+ * name on its path in words, and a list's item by its place.
+ */
+export function pathLabel(path: readonly (string | number)[]): string {
+  const last = path.at(-1);
+  if (typeof last === "number") return `${pathLabel(path.slice(0, -1))} ${last + 1}`;
+  return humanize(last ?? "") || "Value";
+}
