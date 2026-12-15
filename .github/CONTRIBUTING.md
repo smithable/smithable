@@ -10,7 +10,7 @@ Thank you for looking. Smithable is small and opinionated, so please read [docs/
 
 ## Working on it
 
-Node 24 (`.node-version`) and pnpm (the version pinned in `package.json`):
+Node 26 (`.node-version`) and pnpm (the version pinned in `package.json`):
 
 ```sh
 pnpm install
