@@ -57,7 +57,7 @@ import { InkWashNotice } from "./InkWashNotice";
 import { keepWaiting } from "./keep-waiting";
 import { LookPanel } from "./LookPanel";
 import { logStore } from "./logs";
-import { PREVIEW_STARTING, previewAt } from "./look-page";
+import { PREVIEW_STARTING, previewAt, previewSettled, waitForPreview } from "./look-page";
 import { Making } from "./Making";
 import { type NoticesSeen, noticeShown, noticeStep } from "./notice";
 import { ApplyVersionDialog, OldVersion } from "./OldVersion";
@@ -1191,12 +1191,29 @@ export function App() {
     setWalkAt(undefined);
     walked.current = true;
   };
+  // A new app's preview signs in as it starts: until then it shows the sign-in page at every stop,
+  // whatever he says it is (T3212). One that does not get past it has no pages to walk through.
+  const [walkReady, setWalkReady] = useState(false);
+  const previewNow = useRef(previewIs);
+  previewNow.current = previewIs;
+  const walkWait = useRef<ReturnType<typeof waitForPreview>>(undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each walk
+  useEffect(() => {
+    if (!walking) return setWalkReady(false);
+    const wait = waitForPreview(() =>
+      previewSettled(previewNow.current) ? setWalkReady(true) : endWalk(),
+    );
+    walkWait.current = wait;
+    return wait.stop;
+  }, [walking]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a walk that starts hears where it is
+  useEffect(() => walkWait.current?.heard(previewIs), [walking, previewIs]);
   // Each stop once the preview is up: the preview opens its page, and the walk goes on when his
   // line has been said and has had time to be read.
   const stay = useRef<ReturnType<typeof stayAt>>(undefined);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each stop once
   useEffect(() => {
-    if (walkAt === undefined || !previewUp) return;
+    if (walkAt === undefined || !previewUp || !walkReady) return;
     const stop = walkStops[walkAt];
     if (!stop) return endWalk();
     if (slotOf("preview") === undefined) workIn("preview");
@@ -1204,7 +1221,7 @@ export function App() {
     const here = stayAt(stop.text, () => setWalkAt((at) => (at === undefined ? at : at + 1)));
     stay.current = here;
     return here.stop;
-  }, [walkAt, previewUp]);
+  }, [walkAt, previewUp, walkReady]);
   useEffect(() => stay.current?.voice(Boolean(audio?.speaking)), [audio?.speaking]);
   // With Smith's panel closed or folded there is no line to see or hear: the walk is over (T3212).
   const smithOpen = smithSays && (!floating || panelOpen);
@@ -1246,7 +1263,7 @@ export function App() {
   useEffect(() => {
     if (walking && !previewRuns) endWalk();
   }, [walking, previewRuns]);
-  const walkStop = walkAt === undefined || !previewUp ? undefined : walkStops[walkAt];
+  const walkStop = walkAt === undefined || !previewUp || !walkReady ? undefined : walkStops[walkAt];
   const walkLine: WalkLine | undefined =
     walkStop && walkAt !== undefined
       ? {

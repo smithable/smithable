@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { startFakeModel } from "./fake-model.mjs";
 import { checkFirstLook } from "./first-look-checks.mjs";
+import { P } from "./patience.mjs";
 import { checkPorts } from "./ports.mjs";
 import { checkSmithWalk } from "./smith-walk-checks.mjs";
 import { studioEnv } from "./studio-fixture.mjs";
@@ -133,6 +134,7 @@ try {
     await checkStudioQuestions(returning, base);
   } else if (smithWalk)
     await checkSmithWalk(browser, base, {
+      P,
       failed: (shown) => shown.screenshot({ path: join(root, "failure.png") }),
     });
   else await checkFirstLook(browser, base);

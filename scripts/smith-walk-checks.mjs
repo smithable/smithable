@@ -104,6 +104,8 @@ export async function checkSmithWalk(browser, base, { P = 1, failed } = {}) {
     await page.locator('[data-walk-card="1"]').waitFor();
     await stop.getByText(`This is ${name}`, { exact: false }).waitFor();
     await previewOn(page, "/customers", P);
+    // The address alone could be one on its way to sign-in: the page itself is there.
+    await page.frameLocator(PREVIEW).locator('[data-page="customers"]').waitFor();
     // Still at that stop when the preview is clicked: the click is what stops it.
     await page.locator('[data-walk-card="1"]').waitFor();
     await page
