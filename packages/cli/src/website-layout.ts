@@ -282,6 +282,7 @@ export function sourceFontTheme(
                 font: body,
                 density: settings.density,
                 motion: settings.motion,
+                ...(measured ? { primary: "none", background: "none" } : {}),
               },
             },
           ]

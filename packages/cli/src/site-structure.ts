@@ -19,6 +19,8 @@ export type ButtonTarget =
 export interface StructurePage {
   /** The page's path, from the root. */
   path: string;
+  /** The site's "/" led to this page (a language's home). */
+  home?: true;
   /** Headings h1 to h3 outside its navigation and footer. */
   headings: number;
   form: boolean;
@@ -124,9 +126,19 @@ export function pageKey(url: string): string {
 }
 
 /** The structure of each page read from a site. */
-export function sourceStructure(pages: SiteReadPage[]): StructurePage[] {
+export function sourceStructure(
+  pages: SiteReadPage[],
+  /** The address the crawl was given. */
+  start?: string,
+): StructurePage[] {
+  // Asked for "/" and no page there: it led to the first page read.
+  const led =
+    start !== undefined && pageKey(start) === "/" && !pages.some((p) => pageKey(p.url) === "/")
+      ? pages[0]
+      : undefined;
   const seen = new Set<string>();
-  return pages.flatMap(({ html, url }) => {
+  return pages.flatMap((page) => {
+    const { html, url } = page;
     const path = pageKey(url);
     if (seen.has(path)) return [];
     seen.add(path);
@@ -189,6 +201,7 @@ export function sourceStructure(pages: SiteReadPage[]): StructurePage[] {
     return [
       {
         path,
+        ...(page === led ? { home: true as const } : {}),
         headings: headings.length,
         form: Boolean(body.querySelector("form")),
         blocks,
@@ -273,10 +286,12 @@ export function pageMap(
     }
     return { source: path, app: found };
   });
-  // The home of an app that opens on something else (a catalog at "/"): its one landing page,
-  // when no other page has it. With two there is nothing that says which.
-  const home = map.find((entry) => bare(entry.source) === "/");
-  const [only, second] = app;
-  if (home && !home.app && only && !second && !taken.has(only.path)) home.app = only.path;
+  // The home is "/", or the page "/" led to ("/en"). Its app
+  // page is the one at "/"; in an app that opens on something else (a catalog), the one landing
+  // page, when no other page has it. With two there is nothing that says which.
+  const home = map.find((entry, index) => bare(entry.source) === "/" || source[index]?.home);
+  const [first, second] = app;
+  const start = app.find((page) => page.path === "/") ?? (second ? undefined : first);
+  if (home && !home.app && start && !taken.has(start.path)) home.app = start.path;
   return map;
 }

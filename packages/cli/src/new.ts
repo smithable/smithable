@@ -85,7 +85,6 @@ import { sampleSiteFocus } from "./site-facts.js";
 import { readSite } from "./site-fetch.js";
 import type { PageLook } from "./site-look.js";
 import { projectSitePersonal, replaceSitePersonalText } from "./site-personal.js";
-import { pageKey } from "./site-structure.js";
 import {
   OFFERED_STARTERS,
   STARTER_ASSETS,
@@ -1009,9 +1008,11 @@ export async function create(
               dress: async () => {
                 const { readSourceLook } = await import("./look-sheet.js");
                 sourceRead = await readSourceLook(at, site);
-                const path = pageKey(site.url);
-                const look = sourceRead?.looks.find((look) => look.path === path);
-                return look ? themeFromSite(at, look) : undefined;
+                if (!sourceRead?.home) return undefined;
+                // A look no theme can be made of never stops the app: the draft's theme stays.
+                const undo = await themeFromSite(at, sourceRead.home).catch(() => undefined);
+                if (!undo) io.out(KEPT_THEME);
+                return undo;
               },
             }
           : {}),
@@ -1325,6 +1326,8 @@ export async function buildDraft(
   return built;
 }
 
+const KEPT_THEME = "The site's colours and type could not be applied. Kept the draft theme.\n";
+
 /**
  * The site's own colours, fonts and type scale by rule (from-website-looks.md §2.1, §2.2) in place
  * of the draft's theme. Returns how to put the draft's back; undefined when nothing was changed.
@@ -1381,7 +1384,7 @@ async function build(
     const again = () => generate(dir, io, { tools: true, force: false, onlyChanged: true });
     if ((await again()) !== 0) {
       undress();
-      io.out("The site's colours and type could not be applied. Kept the draft theme.\n");
+      io.out(KEPT_THEME);
       const kept = await again();
       if (kept !== 0) return kept;
     }

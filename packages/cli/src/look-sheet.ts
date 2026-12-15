@@ -71,7 +71,10 @@ interface Site {
   pages: SiteReadPage[];
 }
 /** The source's side: the pages chosen for this app that were read, and those left out. */
-export type SourceRead = Pick<LookSheet["source"], "looks" | "skipped">;
+export type SourceRead = Pick<LookSheet["source"], "looks" | "skipped"> & {
+  /** The look of its home page, when that was read. */
+  home?: PageLook;
+};
 
 /** The site's pages the app has a page for, read as a visitor. */
 async function readSourceSide(
@@ -88,7 +91,8 @@ async function readSourceSide(
   }
   const skipped: SourceRead["skipped"] = [];
   const allowed: { path: string; address: string }[] = [];
-  for (const { source } of pagesToRead(map, pageKey(site.url))) {
+  const chosen = pagesToRead(map, pageKey(site.url));
+  for (const { source } of chosen) {
     const address = crawled.get(source) ?? source;
     if (await (deps.robots ?? robotsAllow)(new URL(address, site.url)))
       allowed.push({ path: source, address });
@@ -101,7 +105,8 @@ async function readSourceSide(
     true,
     ...(deps.resolve ? [deps.resolve] : []),
   );
-  return { looks: read.looks, skipped: [...skipped, ...read.failed] };
+  const home = read.looks.find((look) => look.path === chosen[0]?.source);
+  return { looks: read.looks, skipped: [...skipped, ...read.failed], ...(home ? { home } : {}) };
 }
 
 /**
@@ -125,7 +130,7 @@ export async function readSourceLook(
     )();
     browser = await chromium?.launch();
     if (!browser) return undefined;
-    const map = pageMap(sourceStructure(site.pages), appStructure(ir));
+    const map = pageMap(sourceStructure(site.pages, site.url), appStructure(ir));
     return await readSourceSide(browser, site, map, deps);
   } catch {
     return undefined;
@@ -148,7 +153,7 @@ export async function measureFromWebsite(
   const quiet: Io = { ...io, out: () => {}, err: () => {} };
   const { ir } = loadSpec(dir, quiet);
   if (!ir) return undefined;
-  const structure = sourceStructure(site.pages);
+  const structure = sourceStructure(site.pages, site.url);
   const app = appStructure(ir);
   const map = pageMap(structure, app);
   const sheet: LookSheet = {

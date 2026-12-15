@@ -201,16 +201,16 @@ ${COLOR_HELPERS}${TEXT_RUNS}  const hue = (c) => c && Math.max(...c) - Math.min(
     pixel.fillRect(0, 0, 1, 1);
     return pixel.getImageData(0, 0, 1, 1).data[3];
   };
+  // Each picture measured once: a long page has thousands of texts.
+  const pictures = [...document.querySelectorAll("img, video, canvas")].map((p) => ({ p, b: p.getBoundingClientRect() }));
   // The plain colour behind an element, or nothing where a picture, a gradient or glass is.
   const behind = (el) => {
     const r = el.getBoundingClientRect();
-    const over = (p) => {
-      const b = p.getBoundingClientRect();
-      return !p.contains(el) && !el.contains(p) && b.width && b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top;
-    };
+    const over = pictures.filter(({ p, b }) =>
+      b.width && b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top && !p.contains(el) && !el.contains(p));
     for (let e = el; e; e = e.parentElement) {
       const s = getComputedStyle(e);
-      if (s.backgroundImage !== "none" || Number(s.opacity) < 1 || [...e.querySelectorAll("img, video, canvas")].some(over)) return null;
+      if (s.backgroundImage !== "none" || Number(s.opacity) < 1 || over.some(({ p }) => e.contains(p))) return null;
       const a = alpha(s.backgroundColor);
       if (a === 255) return parse(s.backgroundColor);
       if (a > 0) return null;

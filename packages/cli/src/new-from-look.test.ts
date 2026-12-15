@@ -7,7 +7,12 @@ import { tempDir } from "./test-dir.js";
 
 // The order of `new --from` with a browser: packages in, the site read, its theme applied and
 // generated again, then the app measured with the same reading. Nothing here opens a browser.
-const state = vi.hoisted(() => ({ steps: [] as string[], failSecond: false, read: true }));
+const state = vi.hoisted(() => ({
+  steps: [] as string[],
+  failSecond: false,
+  read: true,
+  bad: false,
+}));
 const URL_ = "https://business.example/";
 
 vi.mock("@smithable/ai", async (original) => ({
@@ -79,7 +84,9 @@ vi.mock("./look-sheet.js", () => {
   return {
     readSourceLook: async () => {
       state.steps.push("read the site");
-      return state.read ? { looks: [look], skipped: [] } : undefined;
+      if (!state.read) return undefined;
+      const home = state.bad ? { ...look, light: undefined } : look;
+      return { looks: [home], skipped: [], home };
     },
     measureFromWebsite: async (...args: unknown[]) => {
       state.steps.push(`measure ${args[4] ? "with that reading" : "afresh"}`);
@@ -112,6 +119,7 @@ beforeEach(() => {
   state.steps = [];
   state.failSecond = false;
   state.read = true;
+  state.bad = false;
 });
 
 test("the site is read once the packages are in, its theme generated, and the app measured last", async () => {
@@ -138,6 +146,13 @@ test("a theme the app cannot be generated with is taken back, and the app is sti
   ]);
   expect(said).toContain("Kept the draft theme");
   expect(existsSync(join(dir, "themes/website-type.yml"))).toBe(false);
+});
+
+test("a look no theme can be made of never stops the app", async () => {
+  state.bad = true;
+  const { said } = await make();
+  expect(state.steps).toEqual(["generate", "read the site", "measure with that reading"]);
+  expect(said).toContain("Kept the draft theme");
 });
 
 test("without a reading the draft's theme stays and nothing is generated twice", async () => {

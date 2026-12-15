@@ -186,7 +186,7 @@ test("the site's theme: its brand colour, fonts of its classes, its scale, a der
     ...files,
     "smithable.yml": files["smithable.yml"].replace("route: /,", "route: /welcome,"),
     "smithable.ux.yml":
-      'smithableUx: 0.1\ntheme: { preset: minimal, brand: { primary: "#aa0000" } }\n',
+      'smithableUx: 0.1\ntheme: { preset: minimal, brand: { primary: "#aa0000" } }\npages: { home: { theme: { brand: { primary: "#00aa00" } } } }\n',
   };
   const shopIr = validateSpec({ path: "smithable.yml", text: shop["smithable.yml"] }).ir;
   if (!shopIr) throw new Error("the spec did not validate");

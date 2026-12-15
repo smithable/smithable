@@ -114,6 +114,13 @@ test("a page on the app page's own path keeps it before one with a similar word"
   expect(homes(["/", "/about"], ["/welcome"])).toEqual(["/welcome", null]);
   expect(homes(["/", "/about"], ["/about"])).toEqual([null, "/about"]);
   expect(homes(["/", "/about"], ["/where", "/catering"])).toEqual([null, null]);
+  // "/" that only leads to a language's home; a crawl begun on another page has no home.
+  const page = { id: "a", html: "<h1>A</h1>", fetchedAt: "", bytes: 10, depth: 0 };
+  const led = (start: string) =>
+    pageMap(sourceStructure([{ ...page, url: "https://site.example/en" }], start), [at("/")])[0]
+      ?.app;
+  expect(led("https://site.example/")).toBe("/");
+  expect(led("https://site.example/en")).toBeNull();
   expect(pageMap([at("/our-services"), at("/services")], [at("/services")])).toEqual([
     { source: "/our-services", app: null },
     { source: "/services", app: "/services" },
