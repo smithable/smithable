@@ -28,6 +28,14 @@ const samples = raw(
   }),
 );
 
+const sections = raw(
+  import.meta.glob("../../../examples/*/src/custom/**/*.tsx", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }),
+);
+
 type Obj = Record<string, any>;
 // The product hero uses the theme’s aurora field. The collection and status heroes also use text.
 const TEXT_HERO = new Set(["product/home", "records/home", "status/home"]);
@@ -140,5 +148,22 @@ describe("starter pictures", () => {
       }
     }
     expect(bare).toEqual([]);
+  });
+
+  // A sample record's picture may be made by an AI; a page's own content shows photographs, or
+  // drawn pictures that nobody takes for one (T3502).
+  test("no page's content has a picture an AI made that looks like a photograph", () => {
+    const real: string[] = [];
+    const walk = (at: string, node: unknown) => {
+      if (!node || typeof node !== "object") return;
+      const { src, generated, kind } = node as Obj;
+      if (typeof src === "string" && generated && kind !== "ai-drawn") real.push(`${at}: ${src}`);
+      for (const value of Object.values(node)) walk(at, value);
+    };
+    for (const s of starters) walk(s.name, s.content.pages);
+    // A custom section names its picture in code: one said to be generated has no place there.
+    for (const [path, code] of Object.entries(sections))
+      if (/generated: true/.test(code) && !/kind: "ai-drawn"/.test(code)) real.push(path);
+    expect(real).toEqual([]);
   });
 });
