@@ -195,10 +195,12 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
   const { style } = theme;
   const s = style.surfaces;
   const glass = s.cards === "glass";
-  const fitted = FITTED_TIGHT.includes(style.headingFont ?? bodyFont);
+  const heading = style.headingFont ?? bodyFont;
+  const fitted = FITTED_TIGHT.includes(heading);
+  const scale = SCALE[style.headings.scale];
   const tracking = TRACKING[style.headings.tracking];
   return {
-    "font-heading": fontStack(style.headingFont ?? bodyFont),
+    "font-heading": fontStack(heading),
     // Column labels, eyebrows, tags and small figures (labels: they follow the headings unsaid).
     "font-labels": fontStack(style.labelsFont ?? bodyFont),
     "label-case": style.labels.case === "upper" ? "uppercase" : "none",
@@ -209,7 +211,8 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
     "wordmark-tracking": FITTED_TIGHT.includes(style.brandFont ?? style.headingFont ?? bodyFont)
       ? "normal"
       : "-0.02em",
-    "heading-scale": SCALE[style.headings.scale],
+    // Bungee sets even lowercase text as broad capitals.
+    "heading-scale": heading === "Bungee" ? String(Math.round(Number(scale) * 80) / 100) : scale,
     "heading-case": style.headings.case === "upper" ? "uppercase" : "none",
     // A section's heading block: at the start, or centered with its lead under it (headings.align).
     "heading-align": style.headings.align === "center" ? "center" : "start",

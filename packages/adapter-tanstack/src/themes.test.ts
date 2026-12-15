@@ -300,3 +300,16 @@ test("a role named by one theme of the app never leaks to another: each scope sa
   expect(fromPage).toContain('[data-slot="card"] :is(h2, h3, .tabular-nums) {');
   expect(fromPage).toContain('[data-part="wordmark"] {\n  font-family: var(--font-brand');
 });
+
+test("Bungee headings use a smaller size at the same scale", () => {
+  const base = themeNamed("spore");
+  if (!base) throw new Error("spore is a platform theme");
+  const scale = (headingFont: "Bungee" | "Inter") => {
+    const theme: ThemeIR = { ...base, name: "sample", style: { ...base.style, headingFont } };
+    const css = themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, preset: "sample" } }, [
+      theme,
+    ]);
+    return Number(/--heading-scale: ([^;]+);/.exec(css)?.[1]);
+  };
+  expect(scale("Bungee")).toBeCloseTo(scale("Inter") * 0.8);
+});

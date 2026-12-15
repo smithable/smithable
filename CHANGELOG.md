@@ -32,6 +32,8 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- Hero rays repeat evenly and the left aurora wash is softer on phones. Headings keep f and i separate and Bungee headings use a smaller size (`landing-fields-and-type`).
+
 - A landing page's compact header is solid, so page text no longer shows through it as it scrolls under (fix `compact-header-solid`).
 
 - Sample website imports can match a hero to an offering named in the navigation. Studio’s Content view now offers another picture for a library hero on an imported site. Replacing it updates the credit and asks for a fresh review before publication.
