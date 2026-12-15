@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { webpSize } from "./picture-style.js";
 import { parseAssetManifest, type WebsiteAsset } from "./website-assets.js";
 import { digest } from "./website-input.js";
@@ -22,9 +22,21 @@ function photo(bytes: Buffer) {
   };
   return { assets: [asset], pictures: [{ file, bytes, alt: "Banner" }] };
 }
-test("a missing codec or invalid picture cannot leave an oversized original", () => {
-  const { pictures, assets } = photo(Buffer.alloc(512 * 1024 + 1));
-  expect(() => websiteWidths(pictures, assets, () => {})).toThrow("512 KiB");
+test("without FFmpeg an accepted photo larger than the copy cap keeps its review record", () => {
+  const bytes = Buffer.alloc(512 * 1024 + 1);
+  bytes.set([137, 80, 78, 71, 13, 10, 26, 10]);
+  const { pictures, assets } = photo(bytes);
+  const out = vi.fn();
+  vi.stubEnv("PATH", "/missing-ffmpeg");
+  try {
+    expect(websiteWidths(pictures, assets, out).size).toBe(0);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  expect({ pictures, assets }).toEqual(photo(bytes));
+  expect(out).toHaveBeenCalledWith(
+    "Could not resize 1 website picture(s). Kept the original files.\n",
+  );
 });
 test("a width copy needs a matching reviewed parent", () => {
   const { assets } = photo(Buffer.from("photo"));

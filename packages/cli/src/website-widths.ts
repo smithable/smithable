@@ -79,10 +79,6 @@ export function websiteWidths(
     }
     const [main, ...others] = versions;
     if (!main) {
-      if (photo.bytes.length > cap)
-        throw new Error(
-          "Cannot fit a website picture under 512 KiB. Check the picture and the local FFmpeg WebP encoder.",
-        );
       missed++;
       continue;
     }
@@ -90,8 +86,7 @@ export function websiteWidths(
     const path = `images/${asset.source.kind === "library" ? "library" : "originals"}/${hash}.webp`;
     // Two distinct sources may encode identically. Keep their review identities separate.
     if (assets.some((other) => other !== asset && other.path === path)) {
-      if (photo.bytes.length > cap)
-        throw new Error("Duplicate website picture exceeds the size limit.");
+      missed++;
       continue;
     }
     const before = photo.bytes.length;
@@ -117,10 +112,7 @@ export function websiteWidths(
     out(
       `Made phone copies for ${sizes.size} picture(s), ${phoneBytes} bytes in total (originals ${originalBytes} bytes).\n`,
     );
-  if (missed)
-    out(
-      `Could not resize ${missed} website picture(s). Kept files within the 512 KiB cap. Check FFmpeg with WebP support.\n`,
-    );
+  if (missed) out(`Could not resize ${missed} website picture(s). Kept the original files.\n`);
   assets.push(...copies);
   return sizes;
 }
