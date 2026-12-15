@@ -142,6 +142,19 @@ export function listParts(
       }
     : undefined;
   const cards = presentation?.view === "cards";
+  // A whole number that only sets the order ("sort: order"): optional, with no bounds, default or
+  // formula, smallest first, and not among the columns the page names. A card leaves it out.
+  const sorter = model.fields.find((f) => key(f.name) === sort?.field);
+  const orderedBy =
+    sorter?.type.kind === "scalar" &&
+    sorter.type.name === "int" &&
+    !sort?.descending &&
+    !sorter.required &&
+    !sorter.formula &&
+    [sorter.min, sorter.max, sorter.default].every((v) => v === undefined) &&
+    !presentation?.columns?.includes(sorter.name)
+      ? sort?.field
+      : undefined;
   // The cards' cover, named or by rule (cardCover, as validate --explain says), and whether a
   // card's picture opens whole.
   const cover = cards ? cardCover(model, presentation) : undefined;
@@ -521,7 +534,7 @@ ${
 }      <ModelTable
         ui={${n.ui}}${totalled ? `\n        totals={totals && { count: totals.count, sums: Object.fromEntries(Object.entries(totals.sums).filter(([key]) => ${literal(own)}.includes(key))) }}` : ""}${within ? "" : `\n        page=${attr(page.id)}\n        ${scrolling ? "more={{ total, load: loadMore }}" : `paging={{ page: at, size, total, to: (next) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, page: next > 1 ? next : undefined }) }) }}`}`}${columns ? `\n        columns={${literal(columns)}}` : ""}${below.length ? `\n        below={${literal(Object.fromEntries(below))}}` : ""}
         app={app}${
-          within || capped || owned || page.export === false
+          within || capped || owned || page.export === false || cards
             ? ""
             : `
         exportRows={async () => (await ${loading}({ data: ${exportArgs} }))} exportName=${JSON.stringify(page.id)}`
@@ -539,7 +552,7 @@ ${
           filtering && Object.keys(filtering.headers).length
             ? `\n        sorting={{ keys: ${literal(filtering.headers)}, value: sort, onChange: (next) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, sort: next, page: undefined }), replace: true, resetScroll: false }) }}`
             : ""
-        }${cards ? '\n        view="cards"' : ""}${cover ? `\n        cover=${attr(key(cover.field.name))}` : ""}${opens ? '\n        opens="picture"' : ""}${mark ? `\n        mark=${attr(mark)}` : ""}${icon ? `\n        icon={${icon}}` : ""}${favorites ? "\n        saved={{ ids: saved, onToggle: toggleSaved }}" : ""}${threadField ? `\n        thread={{ label: ${JSON.stringify(t.field(model, threadField).label ?? humanize(threadField.name))}, counts: threads }}` : ""}${selecting ? "\n        selection={selectable ? { ids: selected, onChange: setSelected } : undefined}" : ""}${
+        }${cards ? '\n        view="cards"' : ""}${orderedBy ? `\n        orderedBy=${attr(orderedBy)}` : ""}${cover ? `\n        cover=${attr(key(cover.field.name))}` : ""}${opens ? '\n        opens="picture"' : ""}${mark ? `\n        mark=${attr(mark)}` : ""}${icon ? `\n        icon={${icon}}` : ""}${favorites ? "\n        saved={{ ids: saved, onToggle: toggleSaved }}" : ""}${threadField ? `\n        thread={{ label: ${JSON.stringify(t.field(model, threadField).label ?? humanize(threadField.name))}, counts: threads }}` : ""}${selecting ? "\n        selection={selectable ? { ids: selected, onChange: setSelected } : undefined}" : ""}${
           offered.length
             ? `
         rowActions={(row) => (

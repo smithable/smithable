@@ -99,6 +99,10 @@ export interface ModelUi {
   titleField: string;
   /** The long text a card shows under the record's name, e.g. its description. */
   descriptionField?: string;
+  /** The fields a record's name of parts is made of, and those in the lines under it: a card does
+   *  not say them again. */
+  inName?: string[];
+  inLines?: string[];
   /** Fields shown as table columns, in order. */
   columns: string[];
   fields: FieldUi[];
