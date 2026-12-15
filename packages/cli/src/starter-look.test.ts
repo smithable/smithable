@@ -115,7 +115,9 @@ test("Booking packages the illustrated gallery separately from record pictures",
   for (const sample of samples) expect(sample).toBeTruthy();
   for (const { image } of items ?? []) {
     expect(image).toMatchObject({ generated: true, kind: "ai-drawn" });
-    const bytes = assets[`public/${image?.src}`];
+    if (!image || typeof image !== "object" || !("src" in image))
+      throw Error("Missing gallery image");
+    const bytes = assets[`public/${image.src}`];
     expect(bytes).toBeTruthy();
     expect(samples).not.toContain(bytes);
   }
