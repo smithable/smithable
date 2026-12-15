@@ -157,7 +157,7 @@ export const pagesSection: SpecSection<"pages"> = {
         export: {
           const: false,
           description:
-            "false: the list has no Export CSV button, for anyone; who may read the records does not change. Unsaid, it has one.",
+            "false: the list has no Export CSV button, for anyone; who may read the records does not change. Unsaid, a list shown as a table has one; one shown as cards never has.",
         },
         import: {
           type: "boolean",
@@ -367,7 +367,7 @@ function readPage(
         ctx.error(
           value,
           "invalid-value",
-          `"export" in ${where} can only be false: a list offers Export CSV unless it says so.`,
+          `"export" in ${where} can only be false: a list shown as a table offers Export CSV unless it says so.`,
         );
     } else if (key === "contact") {
       if (isScalar(value) && typeof value.value === "string") {

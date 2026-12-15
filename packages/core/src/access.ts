@@ -29,6 +29,12 @@ export interface Allowed {
 
 export type ModelAllowed = Record<AccessOperation, Allowed>;
 
+/** Whether someone with the role may do it at all: by the role's grant, or on records of their own. */
+export const roleMay = (allowed: Allowed, role: string): boolean =>
+  allowed.public ||
+  allowed.roles.includes(role) ||
+  (allowed.owner && (allowed.among?.includes(role) ?? true));
+
 /**
  * Whether "unique" on a model means unique per owner: its records are read by their owners
  * only (for some role), so two people may each have one with the same value. Otherwise it is

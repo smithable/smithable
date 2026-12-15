@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
@@ -56,6 +57,7 @@ import { InkWashNotice } from "./InkWashNotice";
 import { keepWaiting } from "./keep-waiting";
 import { LookPanel } from "./LookPanel";
 import { logStore } from "./logs";
+import { PREVIEW_STARTING, previewAt } from "./look-page";
 import { Making } from "./Making";
 import { type NoticesSeen, noticeShown, noticeStep } from "./notice";
 import { ApplyVersionDialog, OldVersion } from "./OldVersion";
@@ -227,6 +229,15 @@ export function App() {
   const [labOpen, setLabOpen] = useState(false);
   const [people, setPeople] = useState<PeopleState>();
   const [go, setGo] = useState<{ path: string; key: number }>();
+  // Where the preview is, from its own messages: Look waits for it to be up and signed in.
+  const [previewIs, hearPreview] = useReducer(previewAt, PREVIEW_STARTING);
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (isPreviewMessage(e)) hearPreview(e.data);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
   // The sample user the preview was last signed in as by Follow, said beside its address (T1687).
   const [followed, setFollowed] = useState<string>();
   const previewingAs = people?.people.find((p) => p.id === followed);
@@ -2351,6 +2362,7 @@ export function App() {
                 liveBusy={busy}
                 initialTarget={editingLook.target}
                 path={editingLook.path}
+                preview={previewIs}
                 {...(editingLook.fromLook ? { fromLook: editingLook.fromLook } : {})}
                 onClose={(result) => {
                   setEditingLook(undefined);

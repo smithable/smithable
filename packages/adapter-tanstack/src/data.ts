@@ -34,7 +34,7 @@ import { hasSignIn } from "./auth.js";
 import { aggregatedLists, defaultsName, hasFormulas, withFormulasName } from "./formulas.js";
 import { hasKeys } from "./keys.js";
 import { mergesOf, unmergeCode, unmergeImports } from "./merge.js";
-import { linesFunction, linesParts, nameColumns, nameFunction } from "./names.js";
+import { linesFunction, linesParts, nameColumns, nameFunction, saidFields } from "./names.js";
 import {
   cancelMembers,
   freeTimesMember,
@@ -228,6 +228,7 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
     pluralLabel: n.pluralLabel,
     titleField,
     ...(description ? { descriptionField: dataKey(description) } : {}),
+    ...saidFields(ir, ux, model),
     columns: columnsOf(model, shown).map(dataKey),
     fields: [
       ...shown.map((field) => ({

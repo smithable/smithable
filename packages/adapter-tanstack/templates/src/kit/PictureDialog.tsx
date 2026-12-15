@@ -2,9 +2,14 @@
 // page's gallery, a record's pictures). To change it, copy this file into src/custom/components/
 // and edit the copy.
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { useRef } from "react";
 import { buttonVariants } from "#/components/ui/button";
 import { AiMarked, type PictureKind } from "./AiMark";
 import { w } from "./words";
+
+/** Beside the picture, its caption and the buttons: the room around them, the dialog's own included. */
+const beside = (target: EventTarget) =>
+  !(target as Element).closest('img, [data-part="picture-caption"], [data-part="picture-buttons"]');
 
 /** Shared full-image view: native focus/Escape plus gallery previous/next. */
 export function PictureDialog({
@@ -28,13 +33,18 @@ export function PictureDialog({
   onClose?: () => void;
 }) {
   const current = pictures[open];
+  // A press that starts on the picture and ends beside it (a drag) is no click beside it.
+  const pressed = useRef(false);
   return (
     <dialog
       ref={dialog}
       onClose={onClose}
       aria-label={current?.image.alt}
       className="m-auto max-h-[92vh] w-[min(1200px,94vw)] bg-transparent p-0 backdrop:bg-black/85"
-      onClick={(e) => e.target === e.currentTarget && dialog.current?.close()}
+      onPointerDown={(e) => {
+        pressed.current = beside(e.target);
+      }}
+      onClick={(e) => pressed.current && beside(e.target) && dialog.current?.close()}
       onKeyDown={(e) => {
         if (e.key === "ArrowRight") show(open + 1);
         if (e.key === "ArrowLeft") show(open - 1);
@@ -56,12 +66,15 @@ export function PictureDialog({
             />
           </AiMarked>
           {(current.caption || current.action) && (
-            <figcaption className="mt-3 flex justify-center gap-3 text-center text-white">
+            <figcaption
+              data-part="picture-caption"
+              className="mx-auto mt-3 flex w-fit justify-center gap-3 text-center text-white"
+            >
               {current.caption}
               {current.action}
             </figcaption>
           )}
-          <div className="mt-3 flex justify-center gap-2">
+          <div data-part="picture-buttons" className="mx-auto mt-3 flex w-fit justify-center gap-2">
             {pictures.length > 1 && (
               <button
                 type="button"
