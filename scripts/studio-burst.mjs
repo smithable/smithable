@@ -323,11 +323,16 @@ const expected = (seen) => {
   for (const route of seen) if (!wanted.has(route)) wanted.set(route, { status: 404 });
   return wanted;
 };
+// What the round's first page with a server error said.
+let broken;
 const wrong = async (route, want, cookie) => {
   try {
     const answer = await get(`${preview}${route}`, { headers: { cookie } });
     const html = await answer.text();
-    if (answer.status !== want.status) return `${route}: ${answer.status}, not ${want.status}`;
+    if (answer.status !== want.status) {
+      if (answer.status >= 500) broken ??= `${route} answered: ${html.trim().slice(0, 1500)}`;
+      return `${route}: ${answer.status}, not ${want.status}`;
+    }
     if (want.status !== 200) return;
     const headings = [...html.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => unescaped(m[1]));
     if (!headings.length) return `${route}: no heading`;
@@ -391,6 +396,8 @@ try {
   for (let round = 1; round <= rounds; round++) {
     const began = Date.now();
     timings = [];
+    broken = undefined;
+    const logFrom = log.length;
     for (const route of expected(seen).keys()) seen.add(route);
     // Someone looking at the app meanwhile: the server renders pages while the files change.
     let looking = true;
@@ -464,6 +471,16 @@ try {
       `Round ${round}/${rounds}: ${found.still.length ? "FAILED" : "ok"}, ${changes.length} changes, ${found.routes ?? 0} routes, ${Math.round(result.ms / 1000)} s${found.late.length ? `, ${found.late.length} right only after a wait` : ""}`,
     );
     for (const why of found.still) console.log(`  ${why}`);
+    // CI keeps only what is printed: the error the page gave, and what Studio and the app logged.
+    if (found.still.length) {
+      if (broken) console.log(`  ${broken}`);
+      const logged = log
+        .slice(logFrom)
+        .split("\n")
+        .filter((line) => line.trim() && !line.includes("[time]"));
+      console.log(`  Logged in the round (the last 80 of ${logged.length} lines):`);
+      for (const line of logged.slice(-80)) console.log(`    ${line}`);
+    }
   }
 } finally {
   await stop();
