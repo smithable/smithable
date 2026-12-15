@@ -248,3 +248,44 @@ test("what a list mail's day reaches, and the order of dates", async () => {
   expect(earlier(new Date("2026-01-02T00:00:00Z"), new Date("2026-01-01T00:00:00Z"))).toBe(1);
   expect(earlier(undefined, "2026-01-01")).toBe(1);
 });
+
+test("search and sort share a row, the filters under them; a list without both keeps its rows", () => {
+  const route = (page: string) => {
+    const of = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Session: { fields: { title: string!, status: open | full, places: int, startsAt: datetime } }
+pages:
+  sessions: { crud: Session${page} }
+`,
+    });
+    expect(of.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const files = generateApp(of.ir as SpecIR, {
+      smithableVersion: "0.0.0",
+      auth,
+      content: emptyContent(),
+    });
+    return files.find((f) => f.path === "src/routes/sessions/index.tsx")?.content ?? "";
+  };
+  const search = ", search: [title]";
+  const sort = ", sortable: [title]";
+  const some = (...names: string[]) => `, filters: [${names.join(", ")}]`;
+  // One row holds the two, in the order the keyboard takes them, with any number of filters.
+  const row =
+    /<div className="[^"]*md:flex[^"]*">\n\s*<SearchBox\s[\s\S]*?\/>\n\s*<Filters\s[\s\S]*?\/>\n\s*<\/div>\n/;
+  for (const filters of ["", some("status"), some("status", "places", "startsAt")])
+    expect(route(search + filters + sort)).toMatch(row);
+  expect(route(`${search}${sort}, favorites: only`)).toMatch(row);
+  // Nothing to share a row with, or the saved-record tabs between the two: as they were.
+  for (const page of [
+    search,
+    sort,
+    some("status"),
+    search + some("status"),
+    some("status") + sort,
+    `${search}${sort}, favorites: true`,
+  ])
+    expect(route(page)).not.toContain("md:flex");
+});

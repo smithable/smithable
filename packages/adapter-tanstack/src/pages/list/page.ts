@@ -55,6 +55,21 @@ import { listed, PAGE } from "./rows.js";
 import { searchCode } from "./search.js";
 
 /**
+ * The search and the sort on one row from md up, the filters under them on the full width. The kit's
+ * SearchBox and Filters stay as they are (an app may keep its own): the row lifts the sort, the
+ * filters and the chips of those in force out of Filters' boxes, so they wrap in the order the
+ * keyboard takes them. Phones keep the kit's own layout. A long sort is cut, never wider than the page.
+ */
+const TOOLBAR = [
+  "[&_:has(>[id$=-sort])]:max-w-full [&_[id$=-sort]]:min-w-0",
+  "md:mb-6 md:flex md:flex-wrap md:items-start md:gap-x-6 md:gap-y-4",
+  "md:[&>:first-child]:mb-0 md:[&>:first-child]:grow md:[&>:first-child]:basis-64",
+  "md:[&>*+*]:contents md:[&>*+*>div]:contents",
+  "md:[&_[id$=-panel]]:order-last md:[&_[id$=-panel]]:basis-full",
+  "md:[&>*+*>ul]:order-last md:[&>*+*>ul]:basis-full",
+].join(" ");
+
+/**
  * A list page in two parts: the route (loading, search, access) and the component. Generated,
  * both go in one route file; customized (ARCHITECTURE §6.4), the component moves to
  * src/custom/pages/ and reads the route's data with getRouteApi.
@@ -129,6 +144,8 @@ export function listParts(
       : undefined;
   const filtering = search && "filtering" in search ? search.filtering : undefined;
   const searchable = Boolean(page.search?.length);
+  // Saved-record tabs stand between the two, so a list with them keeps its rows.
+  const toolbar = searchable && Boolean(filtering?.sorts.length) && favorites !== "all";
   // A data page shows each model as it is: the presentation belongs to the model's own page.
   const presentation = within ? undefined : ux.pages[page.id];
   const columns = presentation?.columns?.map((name) => keyOf(model, name));
@@ -395,7 +412,7 @@ ${actions.length || offered.length || importRoles || selecting || filtering?.min
       />
 ${
   searchable && search
-    ? `      <SearchBox
+    ? `${toolbar ? `      <div className=${attr(TOOLBAR)}>\n` : ""}      <SearchBox
         value={q ?? ""}
         placeholder=${attr(search.placeholder)}
         onSearch={(text) => navigate({ to: ${JSON.stringify(page.route)}, search: ${filtering ? "(prev) => ({ ...prev, q: text || undefined, page: undefined })" : "{ q: text || undefined }"}, replace: true, resetScroll: false })}
@@ -419,7 +436,7 @@ ${
         values={values}${filtering.defaults ? `\n        defaults={${literal(filtering.defaults)}}` : ""}${filtering.mine || filtering.unread ? "\n        signedIn={Boolean(viewer)}" : ""}${filtering.windowed ? `\n        keeping={${keeping(model, auth)}}` : ""}${filtering.sorts.length ? `\n        sorts={${literal(filtering.sorts)}}\n        sort={sort}` : ""}
         onChange={(_, change) => navigate({ to: ${JSON.stringify(page.route)}, search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
-`
+${toolbar ? "      </div>\n" : ""}`
     : ""
 }${
   selecting

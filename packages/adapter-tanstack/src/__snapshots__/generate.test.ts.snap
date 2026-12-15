@@ -44986,6 +44986,7 @@ function EnquiriesPage() {
         title={pageUi["enquiries"].title}
         actions={<>{importButton}{newButton}</>}
       />
+      <div className="[&_:has(>[id$=-sort])]:max-w-full [&_[id$=-sort]]:min-w-0 md:mb-6 md:flex md:flex-wrap md:items-start md:gap-x-6 md:gap-y-4 md:[&>:first-child]:mb-0 md:[&>:first-child]:grow md:[&>:first-child]:basis-64 md:[&>*+*]:contents md:[&>*+*>div]:contents md:[&_[id$=-panel]]:order-last md:[&_[id$=-panel]]:basis-full md:[&>*+*>ul]:order-last md:[&>*+*>ul]:basis-full">
       <SearchBox
         value={q ?? ""}
         placeholder="Search by name, email or message"
@@ -45011,6 +45012,7 @@ function EnquiriesPage() {
         sort={sort}
         onChange={(_, change) => navigate({ to: "/enquiries", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
+      </div>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -47100,7 +47102,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/enquiries/$id.tsx": "52913e46 generated",
-  "src/routes/enquiries/index.tsx": "7b3042e4 generated",
+  "src/routes/enquiries/index.tsx": "bcbacad5 generated",
   "src/routes/enquiries/new.tsx": "14abb828 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
@@ -51280,6 +51282,7 @@ function MessagesPage() {
         title={pageUi["messages"].title}
         actions={<>{importButton}{newButton}</>}
       />
+      <div className="[&_:has(>[id$=-sort])]:max-w-full [&_[id$=-sort]]:min-w-0 md:mb-6 md:flex md:flex-wrap md:items-start md:gap-x-6 md:gap-y-4 md:[&>:first-child]:mb-0 md:[&>:first-child]:grow md:[&>:first-child]:basis-64 md:[&>*+*]:contents md:[&>*+*>div]:contents md:[&_[id$=-panel]]:order-last md:[&_[id$=-panel]]:basis-full md:[&>*+*>ul]:order-last md:[&>*+*>ul]:basis-full">
       <SearchBox
         value={q ?? ""}
         placeholder="Search by name, email or message"
@@ -51303,6 +51306,7 @@ function MessagesPage() {
         sort={sort}
         onChange={(_, change) => navigate({ to: "/messages", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
+      </div>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -52816,7 +52820,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "830226c4 generated",
   "src/routes/messages/$id.tsx": "74691aa2 generated",
-  "src/routes/messages/index.tsx": "b86fb47c generated",
+  "src/routes/messages/index.tsx": "cace3a4b generated",
   "src/routes/messages/new.tsx": "09a8fde8 generated",
   "src/routes/people/$id.tsx": "ff5d2954 generated",
   "src/routes/people/index.tsx": "5662a505 generated",
@@ -60849,6 +60853,7 @@ function CustomersPage() {
         title={pageUi["customers"].title}
         actions={<>{scheduleFollowUpsButton}{importButton}{newButton}</>}
       />
+      <div className="[&_:has(>[id$=-sort])]:max-w-full [&_[id$=-sort]]:min-w-0 md:mb-6 md:flex md:flex-wrap md:items-start md:gap-x-6 md:gap-y-4 md:[&>:first-child]:mb-0 md:[&>:first-child]:grow md:[&>:first-child]:basis-64 md:[&>*+*]:contents md:[&>*+*>div]:contents md:[&_[id$=-panel]]:order-last md:[&_[id$=-panel]]:basis-full md:[&>*+*>ul]:order-last md:[&>*+*>ul]:basis-full">
       <SearchBox
         value={q ?? ""}
         placeholder="Search by name or email"
@@ -60866,6 +60871,7 @@ function CustomersPage() {
         sort={sort}
         onChange={(_, change) => navigate({ to: "/customers", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
+      </div>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -61234,6 +61240,7 @@ function FollowUpsPage() {
         title={pageUi["followUps"].title}
         actions={<>{importButton}{newButton}</>}
       />
+      <div className="[&_:has(>[id$=-sort])]:max-w-full [&_[id$=-sort]]:min-w-0 md:mb-6 md:flex md:flex-wrap md:items-start md:gap-x-6 md:gap-y-4 md:[&>:first-child]:mb-0 md:[&>:first-child]:grow md:[&>:first-child]:basis-64 md:[&>*+*]:contents md:[&>*+*>div]:contents md:[&_[id$=-panel]]:order-last md:[&_[id$=-panel]]:basis-full md:[&>*+*>ul]:order-last md:[&>*+*>ul]:basis-full">
       <SearchBox
         value={q ?? ""}
         placeholder="Search by customer or note"
@@ -61249,6 +61256,7 @@ function FollowUpsPage() {
         sort={sort}
         onChange={(_, change) => navigate({ to: "/follow-ups", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
+      </div>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -61670,6 +61678,7 @@ function OrdersPage() {
         title={pageUi["orders"].title}
         actions={<>{importButton}{newButton}</>}
       />
+      <div className="[&_:has(>[id$=-sort])]:max-w-full [&_[id$=-sort]]:min-w-0 md:mb-6 md:flex md:flex-wrap md:items-start md:gap-x-6 md:gap-y-4 md:[&>:first-child]:mb-0 md:[&>:first-child]:grow md:[&>:first-child]:basis-64 md:[&>*+*]:contents md:[&>*+*>div]:contents md:[&_[id$=-panel]]:order-last md:[&_[id$=-panel]]:basis-full md:[&>*+*>ul]:order-last md:[&>*+*>ul]:basis-full">
       <SearchBox
         value={q ?? ""}
         placeholder="Search by number or customer"
@@ -61696,6 +61705,7 @@ function OrdersPage() {
         sort={sort}
         onChange={(_, change) => navigate({ to: "/orders", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
+      </div>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -62998,17 +63008,17 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/customers/$id.tsx": "a6d59a47 generated",
   "src/routes/customers/actions/schedule-follow-ups.tsx": "0fb22ed7 generated",
-  "src/routes/customers/index.tsx": "f46cfa7c generated",
+  "src/routes/customers/index.tsx": "063a562b generated",
   "src/routes/customers/new.tsx": "101540c3 generated",
   "src/routes/customers/trash.tsx": "7848b304 generated",
   "src/routes/follow-ups/$id.tsx": "b99b70c0 generated",
-  "src/routes/follow-ups/index.tsx": "b0441804 generated",
+  "src/routes/follow-ups/index.tsx": "ff281295 generated",
   "src/routes/follow-ups/new.tsx": "e6b35f58 generated",
   "src/routes/follow-ups/trash.tsx": "182e9c79 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "7f70752a generated",
   "src/routes/orders/$id.tsx": "b6da0225 generated",
-  "src/routes/orders/index.tsx": "95697ee1 generated",
+  "src/routes/orders/index.tsx": "6cbd1d1a generated",
   "src/routes/orders/new.tsx": "c9d034f0 generated",
   "src/routes/orders/trash.tsx": "80862bb0 generated",
   "src/routes/robots[.]txt.ts": "c64e7261 generated",
@@ -71797,6 +71807,7 @@ function ClientsPage() {
         title={pageUi["clients"].title}
         actions={<>{importButton}{newButton}</>}
       />
+      <div className="[&_:has(>[id$=-sort])]:max-w-full [&_[id$=-sort]]:min-w-0 md:mb-6 md:flex md:flex-wrap md:items-start md:gap-x-6 md:gap-y-4 md:[&>:first-child]:mb-0 md:[&>:first-child]:grow md:[&>:first-child]:basis-64 md:[&>*+*]:contents md:[&>*+*>div]:contents md:[&_[id$=-panel]]:order-last md:[&_[id$=-panel]]:basis-full md:[&>*+*>ul]:order-last md:[&>*+*>ul]:basis-full">
       <SearchBox
         value={q ?? ""}
         placeholder="Search by name or email"
@@ -71814,6 +71825,7 @@ function ClientsPage() {
         sort={sort}
         onChange={(_, change) => navigate({ to: "/clients", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
+      </div>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -72300,6 +72312,7 @@ function InvoicesPage() {
         title={pageUi["invoices"].title}
         actions={<>{importButton}{newButton}</>}
       />
+      <div className="[&_:has(>[id$=-sort])]:max-w-full [&_[id$=-sort]]:min-w-0 md:mb-6 md:flex md:flex-wrap md:items-start md:gap-x-6 md:gap-y-4 md:[&>:first-child]:mb-0 md:[&>:first-child]:grow md:[&>:first-child]:basis-64 md:[&>*+*]:contents md:[&>*+*>div]:contents md:[&_[id$=-panel]]:order-last md:[&_[id$=-panel]]:basis-full md:[&>*+*>ul]:order-last md:[&>*+*>ul]:basis-full">
       <SearchBox
         value={q ?? ""}
         placeholder="Search by number or client"
@@ -72333,6 +72346,7 @@ function InvoicesPage() {
         sort={sort}
         onChange={(_, change) => navigate({ to: "/invoices", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
+      </div>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -73652,7 +73666,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/clients/$id.tsx": "693414af generated",
-  "src/routes/clients/index.tsx": "ded99c8b generated",
+  "src/routes/clients/index.tsx": "23833ccc generated",
   "src/routes/clients/new.tsx": "1194d3e4 generated",
   "src/routes/events.ts": "2a5e5b78 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
@@ -73662,7 +73676,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/index.tsx": "c2dc8302 generated",
   "src/routes/invoices/$id.tsx": "cf2e010f generated",
   "src/routes/invoices/$id_.document.tsx": "3a477458 generated",
-  "src/routes/invoices/index.tsx": "df643e55 generated",
+  "src/routes/invoices/index.tsx": "c3d25a2a generated",
   "src/routes/invoices/new.tsx": "8fcd2b9f generated",
   "src/routes/overview/index.tsx": "98c60493 generated",
   "src/routes/privacy/index.tsx": "6ef06b81 generated",
@@ -96645,6 +96659,7 @@ function EnquiriesPage() {
         title={pageUi["enquiries"].title}
         actions={<>{importButton}{newButton}</>}
       />
+      <div className="[&_:has(>[id$=-sort])]:max-w-full [&_[id$=-sort]]:min-w-0 md:mb-6 md:flex md:flex-wrap md:items-start md:gap-x-6 md:gap-y-4 md:[&>:first-child]:mb-0 md:[&>:first-child]:grow md:[&>:first-child]:basis-64 md:[&>*+*]:contents md:[&>*+*>div]:contents md:[&_[id$=-panel]]:order-last md:[&_[id$=-panel]]:basis-full md:[&>*+*>ul]:order-last md:[&>*+*>ul]:basis-full">
       <SearchBox
         value={q ?? ""}
         placeholder="Search by name, email or message"
@@ -96670,6 +96685,7 @@ function EnquiriesPage() {
         sort={sort}
         onChange={(_, change) => navigate({ to: "/enquiries", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
+      </div>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -98436,7 +98452,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/enquiries/$id.tsx": "c26f7785 generated",
-  "src/routes/enquiries/index.tsx": "7602842e generated",
+  "src/routes/enquiries/index.tsx": "3c88c13d generated",
   "src/routes/enquiries/new.tsx": "6dbd7a5c generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
@@ -133177,6 +133193,7 @@ function CasesPage() {
         title={pageUi["cases"].title}
         actions={<>{importButton}{newButton}</>}
       />
+      <div className="[&_:has(>[id$=-sort])]:max-w-full [&_[id$=-sort]]:min-w-0 md:mb-6 md:flex md:flex-wrap md:items-start md:gap-x-6 md:gap-y-4 md:[&>:first-child]:mb-0 md:[&>:first-child]:grow md:[&>:first-child]:basis-64 md:[&>*+*]:contents md:[&>*+*>div]:contents md:[&_[id$=-panel]]:order-last md:[&_[id$=-panel]]:basis-full md:[&>*+*>ul]:order-last md:[&>*+*>ul]:basis-full">
       <SearchBox
         value={q ?? ""}
         placeholder="Search by subject or customer email"
@@ -133208,6 +133225,7 @@ function CasesPage() {
         sort={sort}
         onChange={(_, change) => navigate({ to: "/cases", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
+      </div>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -134819,7 +134837,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/cases/$id.tsx": "1c6c7c54 generated",
-  "src/routes/cases/index.tsx": "c68a5587 generated",
+  "src/routes/cases/index.tsx": "559fc428 generated",
   "src/routes/cases/new.tsx": "435e42db generated",
   "src/routes/events.ts": "f683a575 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
@@ -164968,6 +164986,7 @@ function GuideDeskPage() {
         title={pageUi["guideDesk"].title}
         actions={<>{importButton}{newButton}</>}
       />
+      <div className="[&_:has(>[id$=-sort])]:max-w-full [&_[id$=-sort]]:min-w-0 md:mb-6 md:flex md:flex-wrap md:items-start md:gap-x-6 md:gap-y-4 md:[&>:first-child]:mb-0 md:[&>:first-child]:grow md:[&>:first-child]:basis-64 md:[&>*+*]:contents md:[&>*+*>div]:contents md:[&_[id$=-panel]]:order-last md:[&_[id$=-panel]]:basis-full md:[&>*+*>ul]:order-last md:[&>*+*>ul]:basis-full">
       <SearchBox
         value={q ?? ""}
         placeholder="Search by title or summary"
@@ -164992,6 +165011,7 @@ function GuideDeskPage() {
         sort={sort}
         onChange={(_, change) => navigate({ to: "/guide-desk", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
+      </div>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -166207,6 +166227,7 @@ function KitsPage() {
         title={pageUi["kits"].title}
         actions={<>{importButton}{newButton}</>}
       />
+      <div className="[&_:has(>[id$=-sort])]:max-w-full [&_[id$=-sort]]:min-w-0 md:mb-6 md:flex md:flex-wrap md:items-start md:gap-x-6 md:gap-y-4 md:[&>:first-child]:mb-0 md:[&>:first-child]:grow md:[&>:first-child]:basis-64 md:[&>*+*]:contents md:[&>*+*>div]:contents md:[&_[id$=-panel]]:order-last md:[&_[id$=-panel]]:basis-full md:[&>*+*>ul]:order-last md:[&>*+*>ul]:basis-full">
       <SearchBox
         value={q ?? ""}
         placeholder="Search by name or description"
@@ -166227,6 +166248,7 @@ function KitsPage() {
         sort={sort}
         onChange={(_, change) => navigate({ to: "/kits", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
+      </div>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -166542,6 +166564,7 @@ function MessagesPage() {
         title={pageUi["messages"].title}
         actions={<>{importButton}{newButton}</>}
       />
+      <div className="[&_:has(>[id$=-sort])]:max-w-full [&_[id$=-sort]]:min-w-0 md:mb-6 md:flex md:flex-wrap md:items-start md:gap-x-6 md:gap-y-4 md:[&>:first-child]:mb-0 md:[&>:first-child]:grow md:[&>:first-child]:basis-64 md:[&>*+*]:contents md:[&>*+*>div]:contents md:[&_[id$=-panel]]:order-last md:[&_[id$=-panel]]:basis-full md:[&>*+*>ul]:order-last md:[&>*+*>ul]:basis-full">
       <SearchBox
         value={q ?? ""}
         placeholder="Search by name, email or message"
@@ -166565,6 +166588,7 @@ function MessagesPage() {
         sort={sort}
         onChange={(_, change) => navigate({ to: "/messages", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
+      </div>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -167644,6 +167668,7 @@ function RepairsPage() {
         title={pageUi["repairs"].title}
         actions={<>{importButton}{newButton}</>}
       />
+      <div className="[&_:has(>[id$=-sort])]:max-w-full [&_[id$=-sort]]:min-w-0 md:mb-6 md:flex md:flex-wrap md:items-start md:gap-x-6 md:gap-y-4 md:[&>:first-child]:mb-0 md:[&>:first-child]:grow md:[&>:first-child]:basis-64 md:[&>*+*]:contents md:[&>*+*>div]:contents md:[&_[id$=-panel]]:order-last md:[&_[id$=-panel]]:basis-full md:[&>*+*>ul]:order-last md:[&>*+*>ul]:basis-full">
       <SearchBox
         value={q ?? ""}
         placeholder="Search by item or condition"
@@ -167679,6 +167704,7 @@ function RepairsPage() {
         sort={sort}
         onChange={(_, change) => navigate({ to: "/repairs", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
+      </div>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -173816,7 +173842,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/guide-desk/$id.tsx": "c33be32e generated",
-  "src/routes/guide-desk/index.tsx": "1046b60e generated",
+  "src/routes/guide-desk/index.tsx": "f2c076e3 generated",
   "src/routes/guide-desk/new.tsx": "e02f9b0e generated",
   "src/routes/guide-desk/trash.tsx": "faef78a4 generated",
   "src/routes/guides/$address.tsx": "5dbc5d7c generated",
@@ -173830,11 +173856,11 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/kit-orders/index.tsx": "62fb16f4 generated",
   "src/routes/kit-orders/new.tsx": "064d8087 generated",
   "src/routes/kits/$id.tsx": "baa67f75 generated",
-  "src/routes/kits/index.tsx": "b78f5c9c generated",
+  "src/routes/kits/index.tsx": "19dbed85 generated",
   "src/routes/kits/new.tsx": "1df0d224 generated",
   "src/routes/mcp.ts": "7c8c0be0 generated",
   "src/routes/messages/$id.tsx": "e675aff8 generated",
-  "src/routes/messages/index.tsx": "b86fb47c generated",
+  "src/routes/messages/index.tsx": "cace3a4b generated",
   "src/routes/messages/new.tsx": "09a8fde8 generated",
   "src/routes/payments/$id.back.tsx": "689c9cf2 generated",
   "src/routes/payments/fake.$id.tsx": "f8e46614 generated",
@@ -173848,7 +173874,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/repair-estimate/index.tsx": "4ca14f01 generated",
   "src/routes/repairs/$id.tsx": "76da23ac generated",
   "src/routes/repairs/$id_.document.tsx": "b1b6f35b generated",
-  "src/routes/repairs/index.tsx": "10d6b828 generated",
+  "src/routes/repairs/index.tsx": "319dc4bd generated",
   "src/routes/repairs/new.tsx": "7d567225 generated",
   "src/routes/robots[.]txt.ts": "7cf690ef generated",
   "src/routes/saved-sessions/$id.tsx": "933fa8aa generated",
