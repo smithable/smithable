@@ -276,3 +276,40 @@ test("the app has no page made from those read: said, not counted as a measureme
   expect(sheet?.notMeasured).toBe("the new app has no page made from those read");
   expect(said[0]).toMatch(/^The look was not fully measured/);
 });
+
+test("the app's pages are read only for the site's pages that were", async () => {
+  const opened: string[] = [];
+  const browser = {
+    newContext: async () => ({
+      route: async () => {},
+      routeWebSocket: async () => {},
+      newPage: async () => {
+        let at = "";
+        return {
+          emulateMedia: async () => {},
+          goto: async (href: string) => {
+            at = href;
+            opened.push(href);
+            return {
+              status: () => (href.startsWith("https://joinery.example/services") ? 500 : 200),
+            };
+          },
+          waitForLoadState: async () => {},
+          evaluate: async () => look("#ffffff"),
+          url: () => at,
+          close: async () => {},
+        };
+      },
+    }),
+    close: async () => {},
+  } as unknown as LookBrowser;
+  const sheet = await measureFromWebsite(dir, io().io, site, {
+    browser: async () => ({ launch: async () => browser }),
+    robots: async () => true,
+    resolve: async (url) => url,
+    start: async () => ({ base: "http://localhost:5999", stop: () => {} }),
+  });
+  expect(sheet?.source.skipped.map((s) => s.path)).toEqual(["/services"]);
+  expect(sheet?.app.looks.map((l) => l.path)).toEqual(["/"]);
+  expect(opened.some((href) => href === "http://localhost:5999/services")).toBe(false);
+});

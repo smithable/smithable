@@ -154,7 +154,10 @@ export async function measureFromWebsite(
     );
     sheet.source.looks = read.looks;
     sheet.source.skipped.push(...read.failed);
-    const appPaths = allowed.flatMap((entry) => (entry.app ? [entry.app] : []));
+    // Only the pages made from those that were read: each app page measured has its pair.
+    const appPaths = allowed.flatMap((entry) =>
+      entry.app && read.looks.some((look) => look.path === entry.source) ? [entry.app] : [],
+    );
     const running = appPaths.length ? await (deps.start ?? startApp)(dir, quiet) : undefined;
     if (running) {
       try {
