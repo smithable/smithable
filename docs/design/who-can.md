@@ -52,11 +52,12 @@ Builder's tabs become **What it does · Look · Who can · Changes** (Changes fr
    (their role is changed there), which the confirmation says.
 
 The summary also says, under a role's sentence, the standard actions it runs on its own records by
-the owner's rule and not by a grant ("On their own records they may also run: close (support
-cases)"), for a role that may add such a record or that the record can name as its owner. "Stop all
-actions for …" beside it writes `grant <role> actions none`, which covers the whole role: what goes
-is said and asked first. Unticking a role's last custom action in the grid writes the same, so it
-asks the same question when the role would lose more than that action (T3527).
+the owner's rule and not by a grant ("On any records of their own they may also run: close (support
+cases)"), whatever the role may add today, since the records it has stay its own. "Stop all actions
+for …" beside it writes `grant <role> actions none`, which covers the whole role. Wherever an
+`actions` grant goes to `none` or comes from it, also by a tick in the grid, what changes beyond
+the actions ticked is said and asked first: `none` takes the role's own-record actions, and any
+other grant gives them back (T3527).
 
 Nothing here is for other programs or the assistant (`api`, `assistant`): they are not people,
 and the Change tab's forms stay for them. A sentence under Roles says so, with a link to the

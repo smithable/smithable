@@ -14,13 +14,13 @@ import crmSpec from "../../../../examples/crm/smithable.yml?raw";
 import supportAuth from "../../../../examples/support/smithable.auth.yml?raw";
 import supportSpec from "../../../../examples/support/smithable.yml?raw";
 import {
+  actionsQuestion,
   type GrantEdit,
   granted,
   grantQueue,
   grantQueueOf,
   gridWarnings,
   headerState,
-  noActionsQuestion,
   ownActionsSentence,
   roleActions,
   roleSentence,
@@ -301,60 +301,109 @@ test("a grid opened again while a tick is being sent waits for it and keeps it",
   expect(grantQueueOf("another", start)).not.toBe(again);
 });
 
-test("a customer role added to the support starter by hand: what it runs on its own cases, and none (T3527)", () => {
-  const apply = (auth: string, operations: Parameters<typeof applyOperations>[1]) => {
-    const result = applyOperations({ spec: supportSpec, auth }, operations);
-    if (!result.ok) throw new Error(result.message);
-    return result.files.auth ?? auth;
-  };
-  const ir = validateSpec({ path: "smithable.yml", text: supportSpec }).ir as SpecIR;
-  const rules = (text: string) =>
-    validateAuth({ path: "smithable.auth.yml", text }, ir).auth as AuthIR;
-  const names = (auth: AuthIR, role: string) => {
-    const { own, granted } = roleActions(ir, auth, role);
-    return { own: own.map((a) => a.name), granted: granted.map((a) => a.name) };
-  };
-  const all = ["assignToMe", "assignTo", "startWork", "close", "reopen"];
-  // The starter as it is: the team runs them on every case, so there is nothing more to say.
-  expect(ownActionsSentence(ir, rules(supportAuth), "agent")).toBeUndefined();
-
-  const bare = apply(supportAuth, [
+// The support starter with a custom action, and customers added by hand (T3527).
+const STANDARD = ["assignToMe", "assignTo", "startWork", "close", "reopen"];
+const support = (...grants: { what: string; names: string[] }[]) => {
+  const result = applyOperations({ spec: supportSpec, auth: supportAuth }, [
+    { op: "addAction", args: { action: "shareCase", input: { supportCase: "SupportCase!" } } },
     {
       op: "setRoles",
       args: { roles: { agent: "", customer: "Has cases." }, defaultRole: "customer" },
     },
     { op: "setDefaultAccess", args: { access: "private" } },
+    ...grants.map((grant) => ({ op: "grant", args: { role: "customer", ...grant } })),
   ]);
-  // A role that adds no case owns none.
-  expect(ownActionsSentence(ir, rules(bare), "customer")).toBeUndefined();
-  const before = apply(bare, [
-    { op: "grant", args: { role: "customer", what: "create", names: ["SupportCase"] } },
-  ]);
-  expect(names(rules(before), "customer")).toEqual({ own: all, granted: [] });
-  expect(ownActionsSentence(ir, rules(before), "customer")).toBe(
-    "On their own records they may also run: assign to me, assign to, start work, close and reopen (support cases).",
-  );
-  expect(noActionsQuestion(ir, rules(before), "customer")).toMatch(
-    /^Customers will run no action at all: no longer assign to me, assign to, start work, close or reopen on their own records, and no action added later\./,
-  );
+  if (!result.ok) throw new Error(result.message);
+  const ir = validateSpec({ path: "smithable.yml", text: result.files.spec }).ir as SpecIR;
+  const auth = validateAuth({ path: "smithable.auth.yml", text: result.files.auth ?? "" }, ir)
+    .auth as AuthIR;
+  const runs = (role: string) => {
+    const { own, granted } = roleActions(ir, auth, role);
+    return { own: own.map((a) => a.name), granted: granted.map((a) => a.name) };
+  };
+  return { ir, auth, runs };
+};
+const OWN =
+  "On any records of their own they may also run: assign to me, assign to, start work, close and reopen (support cases).";
 
-  const after = apply(before, [
-    { op: "grant", args: { role: "customer", what: "actions", names: ["none"] } },
-  ]);
-  expect(names(rules(after), "customer")).toEqual({ own: [], granted: [] });
-  expect(names(rules(after), "agent")).toEqual({ own: [], granted: all });
-  expect(ownActionsSentence(ir, rules(after), "customer")).toBe(
+test("a role's line names what it runs on its own records, and that it runs none (T3527)", () => {
+  const adds = { what: "create", names: ["SupportCase"] };
+  const before = support(adds);
+  expect(before.runs("customer")).toEqual({ own: STANDARD, granted: [] });
+  expect(ownActionsSentence(before.ir, before.auth, "customer")).toBe(OWN);
+  // The team runs them on every case: nothing more to say.
+  expect(ownActionsSentence(before.ir, before.auth, "agent")).toBeUndefined();
+  // A customer who may no longer add one still owns the cases they have.
+  const kept = support(adds, { what: "create", names: ["none"] });
+  expect(kept.runs("customer")).toEqual({ own: STANDARD, granted: [] });
+  expect(ownActionsSentence(kept.ir, kept.auth, "customer")).toBe(OWN);
+
+  const after = support(adds, { what: "actions", names: ["none"] });
+  expect(after.runs("customer")).toEqual({ own: [], granted: [] });
+  expect(after.runs("agent").granted).toEqual(expect.arrayContaining(STANDARD));
+  expect(ownActionsSentence(after.ir, after.auth, "customer")).toBe(
     "Run no action, not on their own records either.",
   );
-  expect(noActionsQuestion(ir, rules(after), "customer")).toBeUndefined();
 });
 
-test("unticking the last action names what else goes, and asks nothing where nothing does (T3527)", () => {
-  const { ir, auth } = read("crm");
-  const custom = ir.actions.filter((a) => a.custom).map((a) => a.name);
-  const { own, granted } = roleActions(ir, auth, "sales");
-  const others = [...own, ...granted].filter((a) => !custom.includes(a.name));
-  const question = noActionsQuestion(ir, auth, "sales", custom);
-  expect(question !== undefined).toBe(others.length > 0);
-  for (const name of custom) expect(question ?? "").not.toContain(name);
+test("a change of the actions grant that takes or gives back more than was ticked is asked (T3527)", () => {
+  const custom = ["shareCase"];
+  const some = support({ what: "actions", names: custom });
+  const none = support({ what: "actions", names: ["none"] });
+  const takes =
+    /^Customers will run no action at all: no longer assign to me, assign to, start work, close or reopen on their own records, and no action added later\./;
+  // Stopped with its control, the custom action is named too; unticked by hand, it is not.
+  expect(actionsQuestion(some.ir, some.auth, "customer", ["none"])).toContain(
+    "nor share case on any record",
+  );
+  expect(actionsQuestion(some.ir, some.auth, "customer", ["none"], custom)).toMatch(takes);
+  const back =
+    "Customers run no action today, not on their own records either. This ends that: they may also run assign to me, assign to, start work, close and reopen on their own records again. Undo puts it back.";
+  expect(actionsQuestion(none.ir, none.auth, "customer", custom, custom)).toBe(back);
+  expect(actionsQuestion(none.ir, none.auth, "customer", ["all"], custom)).toContain(
+    "close and reopen on any record again",
+  );
+  // A role that changes everyone's cases gets that back as well.
+  const writes = support(
+    { what: "write", names: ["SupportCase"] },
+    { what: "actions", names: ["none"] },
+  );
+  expect(actionsQuestion(writes.ir, writes.auth, "customer", custom, custom)).toContain(
+    "close and reopen on any record again",
+  );
+  // The same kind of grant before and after changes only what was ticked.
+  expect(actionsQuestion(some.ir, some.auth, "customer", ["all"], custom)).toBeUndefined();
+  expect(actionsQuestion(none.ir, none.auth, "customer", ["none"], custom)).toBeUndefined();
+});
+
+test("the question is about the grant as it is when the tick's turn comes; refused, nothing is written (T3527)", async () => {
+  const { ir, auth } = support({ what: "actions", names: ["shareCase"] });
+  const queue = grantQueue(auth);
+  const asked: string[] = [];
+  const written: string[][] = [];
+  const send = (change: GrantEdit["change"], answer: boolean) =>
+    queue.send({ role: "customer", key: "actions", change }, async (names, now) => {
+      const question = actionsQuestion(ir, now, "customer", names, ["shareCase"]);
+      if (question) asked.push(question);
+      if (question && !answer) return false;
+      written.push(names);
+      return true;
+    });
+  const tick = (on: boolean) => (now: RoleGrants["actions"]) =>
+    ticked(ir, now, "actions", "shareCase", on);
+  // Stopped, then ticked again before the screen has read the file: the tick still asks.
+  const answers = await Promise.all([
+    send(() => ["none"], false),
+    send(() => ["none"], true),
+    send(tick(true), false),
+    send(tick(true), true),
+  ]);
+  expect(answers).toEqual([false, true, false, true]);
+  expect(written).toEqual([["none"], ["shareCase"]]);
+  expect(asked.map((text) => text.slice(0, 24))).toEqual([
+    "Customers will run no ac",
+    "Customers will run no ac",
+    "Customers run no action ",
+    "Customers run no action ",
+  ]);
 });

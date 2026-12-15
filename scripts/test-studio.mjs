@@ -1770,7 +1770,7 @@ try {
       await tick("teacher may add orders", (t) => /create: \[Order\]/.test(t), "create: [Order]");
       const can = page.getByRole("list", { name: "What each can do" });
       await can
-        .getByText("On their own records they may also run: ship now (orders).")
+        .getByText("On any records of their own they may also run: ship now (orders).")
         .waitFor({ timeout: 60000 * P });
       const stopAll = can.getByRole("button", { name: "Stop all actions for teachers…" });
       let asked = "";
@@ -1790,6 +1790,26 @@ try {
       await can
         .getByText("Run no action, not on their own records either.")
         .waitFor({ timeout: 60000 * P });
+      // One action ticked after that gives the others back too: asked, and refused it stays none.
+      const plans = box("teacher may run schedule follow ups");
+      const back = page.waitForEvent("dialog").then(async (d) => {
+        await d.dismiss();
+        return d.message();
+      });
+      await plans.click();
+      const said = await back;
+      if (!said.includes("they may also run ship now on their own records again"))
+        throw new Error(`a tick after the role's actions were stopped asked: ${said}`);
+      for (let i = 0; i < 20 * P && (await plans.isChecked()); i++)
+        await new Promise((r) => setTimeout(r, 250));
+      if ((await plans.isChecked()) || !/actions: none/.test(readFileSync(authFile, "utf8")))
+        throw new Error("a refused tick gave the role its actions back");
+      page.once("dialog", (d) => void d.accept());
+      await tick(
+        "teacher may run schedule follow ups",
+        (t) => /actions: \[scheduleFollowUps\]/.test(t),
+        "actions: [scheduleFollowUps]",
+      );
       // Ask, the assistant in the app: on for everyone who signs in, its button in the preview,
       // then off again.
       const asking = page.getByRole("region", { name: "Ask, the assistant in the app" });
