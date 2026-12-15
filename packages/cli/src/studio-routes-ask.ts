@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { searchPhrases } from "@smithable/ai";
 import { applyProposal, proposalOutcome, proposeFor, providersFor, usageLine } from "./ask.js";
 import { logTokens } from "./context.js";
+import type { Outcome } from "./op.js";
 import { projectRevision } from "./project-revision.js";
+import { runtimeContinues } from "./runtime-preflight.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
 import { styleQuestion } from "./studio-routes-style.js";
 
@@ -133,7 +135,11 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     const proposal = confirmed.proposal;
     // A plan whose base moved is not applied as it was shown (change-verified.md §4.1):
     // its consequences are worked out again on the app as it is now, and asked again.
-    if (confirmed.base && confirmed.base !== projectRevision(dir)) {
+    if (
+      confirmed.base &&
+      confirmed.base !== projectRevision(dir) &&
+      !runtimeContinues(dir, confirmed.base)
+    ) {
       const now = proposalVerification(proposal.operations);
       pending[slot] = { ...confirmed, base: now.base };
       return json({
@@ -144,12 +150,25 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         ...(now.verification ? { verification: now.verification } : {}),
       });
     }
+    const packages = ctx.installed();
+    const outcome: Outcome = {};
     const result = await capture((io) =>
-      applyProposal(dir, io, confirmed.request, proposal, confirmed.base),
+      applyProposal(dir, io, confirmed.request, proposal, confirmed.base, {
+        outcome,
+        runtimeChecking: ctx.runtimeChecking,
+      }),
     );
+    const retry =
+      !result.ok && (outcome.runtimeFailed || outcome.runtime?.revision === projectRevision(dir));
+    if (retry && !pending[slot]) pending[slot] = confirmed;
     proposalOutcome(dir, confirmed.id, result.ok ? "applied" : "failed");
-    if (result.ok) changed({ description: result.output });
-    return json(result);
+    if (outcome.runtime) ctx.restored(packages);
+    else if (result.ok) changed({ description: result.output });
+    return json({
+      ...result,
+      ...(outcome.runtime ? { runtime: outcome.runtime } : {}),
+      ...(retry ? { retry } : {}),
+    });
   }
   return false;
 }

@@ -401,7 +401,7 @@ function scanBytes(dir: string): Promise<number> {
           },
         );
         let result: unknown;
-        let failure: Error | undefined;
+        let failure: unknown;
         let timedOut = false;
         const timer = setTimeout(() => {
           timedOut = true;

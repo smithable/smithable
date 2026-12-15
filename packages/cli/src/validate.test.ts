@@ -194,7 +194,7 @@ test("validate --explain says which picture field cards show on top, by rule or 
 app: { name: Builder }
 models:
   Project:
-    fields: { name: string!, before: picture, photos: pictures }
+    fields: { name: string!, before: picture, photos: pictures, place: int }
 pages:
   projects: { crud: Project }
   shots: { crud: Project }
@@ -202,7 +202,7 @@ pages:
   );
   writeFileSync(
     join(dir, "smithable.ux.yml"),
-    "smithableUx: 0.1\npages:\n  projects:\n    table: { view: cards }\n  shots:\n    table: { view: cards, cover: photos, open: picture }\n",
+    "smithableUx: 0.1\npages:\n  projects:\n    table: { view: cards, sort: place }\n  shots:\n    table: { view: cards, cover: photos, open: picture }\n",
   );
   writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
   const io = captureIo();
@@ -213,6 +213,9 @@ pages:
   expect(io.stdout).toContain(
     "shots cards: cover photos (cover); a card's picture opens whole (open: picture)",
   );
+  // The number that only sets the order (T3604).
+  expect(io.stdout).toContain("projects cards: place left out (by rule");
+  expect(io.stdout).not.toContain("shots cards: place");
 });
 
 test("validate --explain says a landing's records order and the cards' second line (T1945)", async () => {
@@ -282,3 +285,24 @@ test.each([
     for (const key of keys) expect(io.stderr + io.stdout).toContain(`Take "${key}" out.`);
   },
 );
+
+test("validate --explain names the owner of a record only for the roles that run actions", async () => {
+  const shop = captureIo();
+  expect(await run(["validate", join(examples, "barbers"), "--explain"], shop)).toBe(0);
+  // The barbers' customers book and cancel online (cancelUntil); Confirm and Cancel are the shop's.
+  expect(shop.stdout).toContain("confirm (on Appointment): run by admin, staff\n");
+  expect(shop.stdout).toContain("cancel (on Appointment): run by admin, staff\n");
+
+  const dir = tempDir();
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    "smithable: 0.1\napp: { name: desk }\nmodels:\n  Ticket: { fields: { title: string!, status: open | closed } }\nactions:\n  close: { on: Ticket, set: { status: closed } }\npages:\n  tickets: { crud: Ticket, actions: [close] }\n",
+  );
+  writeFileSync(
+    join(dir, "smithable.auth.yml"),
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles:\n  admin: all\n  customer: { pages: all, create: [Ticket] }\n  guest: { pages: all, create: [Ticket], actions: none }\ndefaultRole: customer\n",
+  );
+  const desk = captureIo();
+  expect(await run(["validate", dir, "--explain"], desk)).toBe(0);
+  expect(desk.stdout).toContain("close (on Ticket): run by admin, the record's owner (customer)\n");
+});

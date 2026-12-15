@@ -1429,6 +1429,45 @@ test("a starter in src/custom/ written as Smithable wrote it holds no source per
   expect(() => replaceWebsitePersonalArtifacts(dir, context)).toThrow("source contact details");
 });
 
+test("a missed trade picture is reported, and a second landing can still show its media block", async () => {
+  const context = await prepareWebsiteContext(input(), false, [], () => {});
+  const content = files();
+  const messages: string[] = [];
+  const pages = {
+    pages: [
+      ir.pages[0],
+      {
+        id: "work",
+        pattern: { kind: "landing", sections: [{ kind: "mediaText", name: "story" }] },
+      },
+    ],
+  } as SpecIR;
+  await websitePictures({
+    context,
+    files: content,
+    ir: pages,
+    io: { ...io, out: (text) => messages.push(text) },
+  });
+  expect(messages.join("")).toContain("no usable hero picture");
+  const editor = new YamlEditor(content["smithable.content.yml"] ?? "");
+  expect(editor.get(["pages", "work", "story", "image", "src"])).toMatch(/^images\/library\//);
+});
+
+test("observed trades choose a subject and ties leave it open", async () => {
+  const { tradeSubject } = await import("./website-pictures.js");
+  const context = await prepareWebsiteContext(input(), false, [], () => {});
+  const fact = (value: string) => ({
+    value,
+    kind: "service" as const,
+    basis: "observed" as const,
+    evidence: { page: "p1", element: "h2", text: value },
+  });
+  context.input.facts.fields = [fact("Plumbing")];
+  expect(tradeSubject(context)).toContain("plumber");
+  context.input.facts.fields.push(fact("Carpentry"));
+  expect(tradeSubject(context)).toBeUndefined();
+});
+
 test("navigation can identify an offering without a service list, while Home cannot pick an interior", async () => {
   const site = input(
     '<meta property="og:site_name" content="First Light"><nav><a href="/">Home</a><a href="/beans">Coffee</a></nav>',
@@ -1460,11 +1499,13 @@ test("navigation can identify an offering without a service list, while Home can
 test("an explicit offering takes precedence over incidental navigation", async () => {
   const context = await prepareWebsiteContext(
     input(
-      '<meta property="og:site_name" content="First Light"><nav><a href="/blog">Coffee</a></nav><section><h2>Services</h2><h3>Bicycle repair</h3></section>',
+      '<meta property="og:site_name" content="First Light"><nav><a href="/blog">Garden</a></nav><section><h2>Services</h2><h3>Bicycle repair</h3></section>',
     ),
     false,
     [],
     () => {},
   );
   expect(context.heroSubject).toBe("Bicycle repair");
+  const { tradeSubject } = await import("./website-pictures.js");
+  expect(tradeSubject(context)).toBe("Bicycle repair");
 });

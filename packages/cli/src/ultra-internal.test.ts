@@ -12,6 +12,7 @@ import { captureIo } from "./test-io.js";
 
 test("ultra is a starter by name only: not offered, not in the unknown-starter list, not picked", async () => {
   expect(INTERNAL_STARTERS).toEqual(["ultra"]);
+  expect(Object.keys(STARTERS)).toContain("ultra");
   expect(Object.keys(OFFERED_STARTERS)).not.toContain("ultra");
   const unknown = captureIo();
   expect(await run(["new", "x", "--starter", "nope"], unknown)).toBe(2);
@@ -24,10 +25,10 @@ test("ultra is a starter by name only: not offered, not in the unknown-starter l
     expect(closestStarter(description, OFFERED_STARTERS)).not.toBe("ultra");
 });
 
-// Skipped until examples/ultra is on main (it returns after T3047).
-test.skipIf(!STARTERS.ultra)("smithable new --starter ultra still makes the app", async () => {
+test("smithable new --starter ultra still makes the app", async () => {
   const dir = join(tempDir("smithable-ultra-"), "app");
   const io = captureIo();
   expect(await run(["new", dir, "--starter", "ultra"], io), io.stderr).toBe(0);
   expect(existsSync(join(dir, "smithable.yml"))).toBe(true);
-});
+  // The largest example: 6 s where nothing else runs, past the usual limit on a busy machine.
+}, 120_000);

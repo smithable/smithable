@@ -18,7 +18,7 @@ import { Badge } from "#/components/ui/badge";
 import { buttonVariants } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { cn } from "#/lib/utils";
-import { AiMarked, type PictureKind } from "./AiMark";
+import { AiMarked, HeroMark, type PictureKind } from "./AiMark";
 import { AppearancePicker } from "./AppearancePicker";
 import { AppLink } from "./AppLink";
 import { allows, type Rule, type Viewer } from "./access";
@@ -62,7 +62,6 @@ export interface LandingFooter {
   contactBand?: boolean;
 }
 
-/** The page frame: the app's name, a link into the app, the sections and the footer. */
 /** The public site's frame (src/generated/site.ts): its menu and how to reach the business. */
 export interface LandingSite {
   /** The landing page's address: the app's name leads there. */
@@ -73,6 +72,119 @@ export interface LandingSite {
   contact?: { address?: string; phone?: string; email?: string; hours?: string };
 }
 
+/**
+ * The header's menu on one line. What does not fit the room the name and the buttons leave goes
+ * under More, measured and again at each change of width. Before the script runs, the entries that
+ * do not fit wrap to a second line, which is cut off.
+ */
+function SiteMenu({ menu, onField }: { menu: LandingLink[]; onField: boolean }) {
+  const nav = useRef<HTMLElement>(null);
+  const more = useRef<HTMLDetailsElement>(null);
+  const [fits, setFits] = useState<number>();
+  const count = menu.length;
+  useEffect(() => {
+    const bar = nav.current;
+    if (!bar || !more.current) return;
+    const entries = Array.from(bar.querySelectorAll<HTMLElement>('[data-part="menu-entry"]'));
+    const width = (e: Element) => e.getBoundingClientRect().width;
+    const measure = () => {
+      const room = width(bar);
+      if (!room || !more.current) return;
+      const gap = Number.parseFloat(getComputedStyle(bar).columnGap) || 0;
+      // Where each entry ends; half a pixel for rounding.
+      let end = -gap - 0.5;
+      const ends = entries.map((e) => (end += gap + width(e)));
+      const beside = room - gap - width(more.current);
+      setFits(end <= room ? entries.length : ends.filter((e) => e <= beside).length);
+    };
+    const seen = new ResizeObserver(measure);
+    for (const part of [bar, more.current, ...entries]) seen.observe(part);
+    return () => seen.disconnect();
+  }, [count]);
+  useEffect(() => {
+    const outside = (e: PointerEvent) => {
+      if (more.current && !more.current.contains(e.target as Node)) more.current.open = false;
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, []);
+  const shown = fits ?? count;
+  const entry = (m: LandingLink, className?: string, onClick?: () => void) => (
+    <Link
+      to={m.to}
+      {...(m.page ? menuItemMarker(m.page) : {})}
+      onClick={onClick}
+      className={cn("underline-offset-4 hover:underline", className)}
+      // Over a field the header's own color, which core checks there; underlined instead.
+      activeProps={{
+        "aria-current": "page",
+        className: onField ? "underline" : "text-primary-text",
+      }}
+    >
+      {m.label}
+    </Link>
+  );
+  return (
+    <nav
+      ref={nav}
+      aria-label={w.site}
+      className="relative hidden min-w-24 flex-1 justify-center gap-x-6 text-sm font-medium whitespace-nowrap md:flex"
+    >
+      <ul
+        className={cn(
+          "flex h-11 flex-wrap content-start gap-x-6",
+          // Tab scrolls an entry on a hidden line into the row; room for its focus ring.
+          fits === undefined && "-mx-1 overflow-hidden px-1",
+          // Out of the row with nothing to show, and its entries still measured.
+          shown === 0 && "absolute",
+        )}
+      >
+        {menu.map((m, i) => (
+          <li
+            key={String(m.to)}
+            data-part="menu-entry"
+            // Out of the row, the tab order and a screen reader's list, and still measured.
+            className={cn("flex h-11 items-center", i >= shown && "invisible absolute")}
+          >
+            {entry(m)}
+          </li>
+        ))}
+      </ul>
+      <details
+        ref={more}
+        data-part="menu-more"
+        className={cn(
+          "group relative",
+          shown === count && "invisible absolute",
+          onField
+            ? "has-[[aria-current=page]]:[&>summary]:underline"
+            : "has-[[aria-current=page]]:[&>summary]:text-primary-text",
+        )}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || !e.currentTarget.open) return;
+          e.currentTarget.open = false;
+          e.currentTarget.querySelector("summary")?.focus();
+        }}
+      >
+        <summary className="flex h-11 cursor-pointer list-none items-center gap-1 underline-offset-4 hover:underline [&::-webkit-details-marker]:hidden">
+          {w.more}
+          <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
+        </summary>
+        <ul className="absolute top-full right-0 z-30 max-h-[70vh] min-w-48 overflow-y-auto rounded-md border bg-card p-1 text-card-foreground shadow-md">
+          {menu.slice(shown).map((m) => (
+            <li key={String(m.to)}>
+              {entry(m, "flex min-h-11 items-center rounded-sm px-3", () => {
+                if (more.current) more.current.open = false;
+              })}
+            </li>
+          ))}
+        </ul>
+      </details>
+    </nav>
+  );
+}
+
+/** The page frame: the app's name, a link into the app, the sections and the footer. */
 function LandingLayoutView({
   appName,
   logo,
@@ -177,6 +289,8 @@ function LandingLayoutView({
   /* end-inverse-header */
   const clear = onHero && !open && !small;
   const menu = (site?.menu ?? []).filter((m) => !m.access || allows(m.access, viewer ?? null));
+  // On a phone the menu button holds the link and signing out too; two buttons alone fold as well.
+  const folds = menu.length > 0 || Boolean(link && onSignOut);
   const contact = site?.contact;
   const contactBand = footer?.contactBand && contact !== undefined;
   // Columns when there is something to put in them; otherwise the one line it always had.
@@ -192,16 +306,19 @@ function LandingLayoutView({
         height={28}
         className="size-7 shrink-0 rounded-[4px] object-contain"
       />
-      <span data-part="wordmark" className="min-w-0 truncate">
+      <span data-part="wordmark" className="min-w-0">
         {appName}
       </span>
     </>
   ) : (
     <span data-part="wordmark">{appName}</span>
   );
-  // With a mark, a row of the two; either way a long name ends in an ellipsis instead of
-  // pushing the header wider.
-  const nameClass = `${logo ? "flex min-h-11 items-center gap-2" : "block truncate leading-11"} min-w-0 text-xl font-bold`;
+  // Never cut: the menu gives way first, and a name too long for what is left wraps (a long one
+  // in smaller letters on a phone).
+  const nameClass = cn(
+    "flex min-h-11 min-w-0 items-center gap-2 text-xl leading-tight font-bold wrap-break-word",
+    appName.length > 24 && "max-md:text-base max-md:leading-tight",
+  );
   const name = site?.home ? (
     <Link to={site.home} className={nameClass}>
       {named}
@@ -289,40 +406,17 @@ function LandingLayoutView({
           )}
         >
           {name}
-          {menu.length > 0 && (
-            <nav aria-label={w.site} className="hidden md:block">
-              <ul className="flex items-center gap-6 text-sm font-medium">
-                {menu.map((m) => (
-                  <li key={String(m.to)}>
-                    <Link
-                      to={m.to}
-                      {...(m.page ? menuItemMarker(m.page) : {})}
-                      className="underline-offset-4 hover:underline"
-                      // Over a field the header's own color, which core checks there; underlined instead.
-                      activeProps={{
-                        "aria-current": "page",
-                        className: over === "field" && clear ? "underline" : "text-primary-text",
-                      }}
-                    >
-                      {m.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-          )}
-          <div
-            className={cn("flex min-w-0 items-center gap-2", menu.length > 0 && "max-md:shrink-0")}
-          >
+          {menu.length > 0 && <SiteMenu menu={menu} onField={over === "field" && clear} />}
+          <div className="flex shrink-0 items-center gap-2">
             {link && (
               <Link
                 to={link.to}
                 className={cn(
                   buttonVariants({ variant: "outline" }),
                   // On a phone with a menu the link is in the menu; without one, a long app name in
-                  // "Open …" gives way rather than push the bar wider than the screen.
-                  "min-w-0 shrink",
-                  menu.length > 0 && "hidden md:inline-flex",
+                  // "Open …" wraps rather than push the bar wider than the screen.
+                  "h-auto min-h-11 max-w-[45vw] py-1 whitespace-normal",
+                  folds && "hidden md:inline-flex",
                   // On the hero's wash the button keeps only its outline, in the wash's text color.
                   clear &&
                     over !== "field" &&
@@ -331,7 +425,7 @@ function LandingLayoutView({
                       : "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:bg-primary-foreground/10! dark:border-foreground/70 dark:text-foreground! dark:hover:bg-foreground/10!"),
                 )}
               >
-                <span className="truncate">{link.label}</span>
+                {link.label}
               </Link>
             )}
             {onSignOut && (
@@ -339,12 +433,12 @@ function LandingLayoutView({
                 type="button"
                 data-part="sign-out"
                 onClick={onSignOut}
-                className={buttonVariants({ variant: "ghost" })}
+                className={cn(buttonVariants({ variant: "ghost" }), folds && "max-md:hidden")}
               >
                 {w.signOut}
               </button>
             )}
-            {menu.length > 0 && (
+            {folds && (
               <button
                 type="button"
                 aria-expanded={open}
@@ -362,7 +456,7 @@ function LandingLayoutView({
             )}
           </div>
         </div>
-        {open && menu.length > 0 && (
+        {open && folds && (
           <nav id="site-menu" aria-label={w.site} className="border-t md:hidden">
             <ul className="mx-auto max-w-(--landing-width) px-5 py-2 [overflow-wrap:anywhere]">
               {menu.map((m) => (
@@ -386,6 +480,18 @@ function LandingLayoutView({
                   >
                     {link.label}
                   </Link>
+                </li>
+              )}
+              {onSignOut && (
+                <li>
+                  <button
+                    type="button"
+                    data-part="sign-out"
+                    onClick={onSignOut}
+                    className="block w-full cursor-pointer py-3 text-left font-medium"
+                  >
+                    {w.signOut}
+                  </button>
                 </li>
               )}
             </ul>
@@ -863,6 +969,18 @@ function HeroView({
   // The mark is the wrapper's last child (AiMark.tsx).
   const markGives = film && "not-print:[&:has(video[data-playing])>:last-child]:hidden";
   const across = film?.(false);
+  // Where a part of the picture is shown clear: the scrim has a clear end at every width, the
+  // brand's wash only beside the text, from the sm width (on a phone it is nearly solid).
+  const clear = wash === "brand" && layout !== "tiles" ? "wide" : "always";
+  // Over the wash; it gives way to the film's own while the film plays.
+  const heroMark = image && (
+    <HeroMark
+      generated={image.generated}
+      kind={image.kind}
+      besidePause={!!film}
+      className={film ? "not-print:[[data-hero]:has(video[data-playing])_&]:hidden!" : undefined}
+    />
+  );
   // The second button: an outline one, in the hero's own text color on a picture or a wash.
   const second = secondLink && (
     <Link
@@ -983,10 +1101,11 @@ function HeroView({
           data-hero=""
           data-height={height}
           data-layout="cover"
-          data-shortcuts={film && shortcutList ? "" : undefined}
+          data-clear={clear}
+          data-shortcuts={shortcutList ? "" : undefined}
           className="relative isolate overflow-hidden"
         >
-          {/* Not marked: the hero under its wash or veil (AiMark.tsx). */}
+          {/* Marked below: over its wash (HeroMark). */}
           <img
             src={image.src}
             alt={image.alt}
@@ -1015,6 +1134,7 @@ function HeroView({
               )}
             />
           )}
+          {heroMark}
           <div
             className={cn(
               "mx-auto max-w-(--landing-width) px-5 py-24 sm:py-32 [&>*]:max-w-2xl",
@@ -1056,11 +1176,12 @@ function HeroView({
         data-hero=""
         data-height={height}
         data-layout="tiles"
+        data-clear={clear}
         className="mx-auto max-w-(--landing-width) px-5 py-6 sm:py-10"
       >
         <div className="grid gap-4 lg:grid-cols-3 lg:grid-rows-2">
           <div className="relative isolate flex min-h-[28rem] items-end overflow-hidden rounded-[var(--radius-xl)] lg:col-span-2 lg:row-span-2 lg:min-h-[36rem]">
-            {/* Not marked: the hero under its wash or veil (AiMark.tsx). */}
+            {/* Marked below: over its wash (HeroMark). */}
             <img
               src={image.src}
               alt={image.alt}
@@ -1079,7 +1200,8 @@ function HeroView({
               aria-hidden
               className="absolute inset-0 -z-10 bg-linear-to-t from-black/90 via-black/60 to-black/10"
             />
-            <div className="p-6 text-white sm:p-10 [&_h1]:max-w-2xl [&_p]:text-white/90">
+            {heroMark}
+            <div className="p-6 pb-10 text-white sm:p-10 [&_h1]:max-w-2xl [&_p]:text-white/90">
               {text}
             </div>
           </div>
@@ -1151,10 +1273,11 @@ function HeroView({
         data-hero=""
         data-height={height}
         data-layout="photo"
-        data-shortcuts={film && shortcutList ? "" : undefined}
+        data-clear={clear}
+        data-shortcuts={shortcutList ? "" : undefined}
         className="relative isolate flex min-h-[26rem] items-end overflow-hidden sm:min-h-[38rem] lg:min-h-[80vh] lg:items-center"
       >
-        {/* Not marked: the hero under its wash or veil (AiMark.tsx). */}
+        {/* Marked below: over its wash (HeroMark). */}
         <img
           src={image.src}
           alt={image.alt}
@@ -1177,6 +1300,7 @@ function HeroView({
               : "absolute inset-0 -z-10 bg-linear-to-t from-black/90 via-black/65 to-black/20 sm:bg-linear-to-r sm:from-black/85 sm:via-black/60 sm:to-black/5 sm:rtl:bg-linear-to-l"
           }
         />
+        {heroMark}
         <div
           className={cn(
             "mx-auto w-full max-w-(--landing-width) px-5 py-10 sm:py-24 [&>*]:max-w-2xl",
@@ -1200,10 +1324,10 @@ function HeroView({
         data-hero=""
         data-height={height}
         data-layout="centered"
-        data-shortcuts={film && shortcutList ? "" : undefined}
+        data-shortcuts={shortcutList ? "" : undefined}
         className="relative isolate overflow-hidden"
       >
-        {/* Not marked: the hero under its wash or veil (AiMark.tsx). */}
+        {/* Not marked: the hero under an even veil (AiMark.tsx). */}
         <img
           src={image.src}
           alt={image.alt}

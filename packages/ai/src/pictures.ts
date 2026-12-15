@@ -324,7 +324,11 @@ export function pickPictures(
     // picture, and in turn every one that fits.
     const at = ranked.length ? seed % ranked.length : 0;
     models[model.name] = [...ranked.slice(at), ...ranked.slice(0, at)].slice(0, count);
-    for (const e of models[model.name] ?? []) why[e.id] = matched(e, wordSet, own);
+    // A picture two models get is there once, for what either says of it.
+    for (const e of models[model.name] ?? []) {
+      const tags = new Set([...(why[e.id] ?? []), ...matched(e, wordSet, own)]);
+      why[e.id] = e.tags.filter((t) => tags.has(t));
+    }
   }
   if (hero)
     why[hero.id] = matched(

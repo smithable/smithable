@@ -482,6 +482,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       }
       return (await import("./new.js")).create(dir, io, values.starter, {
         ...(values.describe ? { describe: values.describe } : {}),
+        keepPreview: true,
         ...(values.answers ? { answers: values.answers } : {}),
         ...(values.from ? { from: values.from } : {}),
         ...(values.content ? { contentMode: values.content as "sample" | "full" } : {}),
@@ -495,6 +496,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         interpretSiteImages: values["interpret-site-images"] === true,
         yes: values.yes === true,
         sampleData: values["sample-data"] !== false,
+        measureLook: true,
       });
     }
     case "clarify":

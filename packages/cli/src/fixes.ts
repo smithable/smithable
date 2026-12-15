@@ -179,8 +179,9 @@ const FEATURE_WORDS = (feature: string) => {
 /**
  * Whether the app has a feature a fix names, each a predicate on the spec files (§3): any,
  * page:<kind>, field:<type> (a scalar, choice, reference or list), auth:<provider>,
- * section:<name> (non-empty), theme:<preset>. One that needs two things together is written
- * here as one predicate, so a fix never needs AND.
+ * section:<name> (non-empty), theme:<preset> (the app's theme, or a page's own; a page theme
+ * that names no preset keeps the app's). One that needs two things together is written here as
+ * one predicate, so a fix never needs AND.
  */
 function holds(feature: string, spec: ReturnType<typeof loadSpec>): boolean {
   const { ir, auth, ux } = spec;
@@ -217,7 +218,11 @@ function holds(feature: string, spec: ReturnType<typeof loadSpec>): boolean {
         ? Object.keys(plugin).length > 0
         : plugin !== undefined;
   }
-  if (kind === "theme") return ux?.theme.preset === value;
+  if (kind === "theme")
+    return (
+      ux !== undefined &&
+      [ux, ...Object.values(ux.pages)].some((look) => look.theme?.preset === value)
+    );
   return false;
 }
 

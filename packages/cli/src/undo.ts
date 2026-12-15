@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, lstatSync, rmSync, writeFileSync } from "node:fs";
+import { join, sep } from "node:path";
 import { validateSpec } from "@smithable/core";
 import {
   databasePath,
@@ -15,6 +15,7 @@ import {
   nextChangeNumber,
   ownRepository,
   trailer,
+  uncommitted,
   uncommittedRefusal,
 } from "./git.js";
 import { exec, type Io } from "./io.js";
@@ -27,10 +28,18 @@ import {
   runFilesChange,
   withOperationMutation,
 } from "./op.js";
+import {
+  beginOp,
+  endOp,
+  finishRuntimeDependencies,
+  recoverRuntime,
+  runtimeDependencyBackup,
+} from "./op-recovery.js";
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
-import { scratchDir, treeText } from "./secrets.js";
+import { reopenScratchForCleanup, scratchDir, sealScratch, treeText } from "./secrets.js";
+import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
 import { installing } from "./vite-cache.js";
 
 /** A change in the history that can still be undone, newest first. */
@@ -41,6 +50,7 @@ interface Change {
   snapshot?: string;
   /** The operation it recorded (Smithable-Op). */
   op?: string;
+  runtime?: true;
   /** It applied a version that deleted values (its recorded `lost`). */
   lost?: true;
 }
@@ -88,6 +98,7 @@ export function undoableChanges(dir: string): Change[] {
       subject: subject.slice(11),
       ...(snapshot && snapshot !== "none" ? { snapshot } : {}),
       ...(recorded.op ? { op: recorded.op } : {}),
+      ...(trailer(body, "Smithable-Runtime") ? { runtime: true } : {}),
       ...(Array.isArray(recorded.args?.lost) && recorded.args.lost.length ? { lost: true } : {}),
     });
   }
@@ -231,6 +242,10 @@ async function undoChangeLocked(
   }
   const forward = forwardOnly(dir, target);
   if (target.sha === changes[0]?.sha && !forward) return undoLocked(dir, io, flags, target.sha);
+  if (target.runtime) {
+    io.err("Undo the later app changes first, then undo the runtime update.\n");
+    return 1;
+  }
   if (flags.confirmation !== undefined) {
     io.err("The change to undo is no longer the newest. Review it again.\n");
     return 1;
@@ -376,6 +391,7 @@ export function undo(
 ): number {
   try {
     return withProjectMutationSync(dir, (root) => {
+      if (!recoverRuntime(root, io)) return 1;
       if (guard && projectRevision(root) !== guard.revision) {
         io.err("Another change came between. The look picker's changes were left in history.\n");
         return 1;
@@ -474,23 +490,24 @@ function undoLocked(dir: string, io: Io, flags: UndoFlags, expectedChange?: stri
     io.err(`${preview.warning}\nRun again with --yes to undo anyway.\n`);
     return 1;
   }
-  // Git's own message for the revert, with the change number its commit takes like any other.
-  const number = nextChangeNumber(dir);
-  const revert = git(dir, ["revert", "--no-edit", target.sha]);
-  if (revert.ok)
-    git(dir, ["commit", "--amend", "-q", "--no-edit", "--trailer", `Smithable-Change: ${number}`]);
-  if (!revert.ok) {
-    git(dir, ["revert", "--abort"]);
-    io.err(
-      `Cannot undo "${target.subject}": a later change edited the same part. Undo that one first.\n`,
-    );
-    return 1;
-  }
-  // A change that swapped packages (e.g. a theme's font) removed some from node_modules: the
-  // restored package.json needs them back.
   const touched = git(dir, ["show", "--name-only", "--format=", target.sha]).out.split("\n");
-  if (touched.some((f) => f === "package.json" || f === "pnpm-lock.yaml")) {
-    if (installing(dir, () => exec("pnpm", ["install", "--silent"], dir)) !== 0)
+  const packages = touched.includes("package.json") || touched.includes("pnpm-lock.yaml");
+  if (target.runtime && (packages || touched.includes("pnpm-workspace.yaml"))) {
+    if (!undoRuntimePackages(dir, io, target)) return 1;
+  } else {
+    // Git's own message for the revert, with the change number its commit takes like any other.
+    const number = nextChangeNumber(dir);
+    const revert = git(dir, ["revert", "--no-edit", target.sha]);
+    if (!revert.ok) {
+      git(dir, ["revert", "--abort"]);
+      io.err(
+        `Cannot undo "${target.subject}": a later change edited the same part. Undo that one first.\n`,
+      );
+      return 1;
+    }
+    git(dir, ["commit", "--amend", "-q", "--no-edit", "--trailer", `Smithable-Change: ${number}`]);
+    // A change that swapped packages (e.g. a theme's font) removed some from node_modules.
+    if (packages && installing(dir, () => exec("pnpm", ["install", "--silent"], dir)) !== 0)
       io.err("Reinstalling the packages failed: run pnpm install.\n");
   }
   const restored = target.snapshot ? restoreDatabase(dir, target.snapshot) : false;
@@ -501,4 +518,102 @@ function undoLocked(dir: string, io: Io, flags: UndoFlags, expectedChange?: stri
       (restored ? "Restart the dev server if it is running.\n" : ""),
   );
   return 0;
+}
+
+/** Stage the revert under the mutation lock, retaining the current runtime until commit. */
+function undoRuntimePackages(dir: string, io: Io, target: Change): boolean {
+  const id = randomUUID();
+  const modules = join(dir, "node_modules");
+  const previous = lstatSync(modules, { throwIfNoEntry: false }) ? "present" : "missing";
+  const branch = () => git(dir, ["symbolic-ref", "-q", "HEAD"]).out;
+  const originalBranch = branch();
+  const base = git(dir, ["rev-parse", "HEAD"]).out;
+  let scratch: string | undefined;
+  try {
+    const backup = runtimeDependencyBackup(dir);
+    if (lstatSync(backup, { throwIfNoEntry: false }))
+      throw new Error("a prior dependency backup needs recovery.");
+    if (
+      !beginOp(dir, {
+        id,
+        snapshot: false,
+        importing: false,
+        runtime: previous,
+        runtimeUndo: target.sha,
+      })
+    )
+      throw new Error("could not start a recoverable revert.");
+    const revert = git(dir, ["revert", "--no-commit", target.sha]);
+    if (!revert.ok) {
+      git(dir, ["revert", "--abort"]);
+      throw new Error(revert.out);
+    }
+    const quit = git(dir, ["revert", "--quit"]);
+    if (!quit.ok) throw new Error(quit.out);
+    const staged = git(dir, ["write-tree"]);
+    if (!staged.ok) throw new Error(staged.out);
+    // If the installer outlives this process, it only has the staged app to write to.
+    scratch = scratchDir("smithable-runtime-undo-", true);
+    const app = join(scratch, "app");
+    changeTree([{ path: app, folder: true }]);
+    const checkout = git(dir, ["checkout-index", "--all", `--prefix=${app}${sep}`]);
+    if (!checkout.ok) throw new Error(checkout.out);
+    const args = [
+      "install",
+      "--silent",
+      existsSync(join(app, "pnpm-lock.yaml")) ? "--frozen-lockfile" : "--no-lockfile",
+      "--virtual-store-dir=node_modules/.pnpm",
+      ...(process.env.pnpm_config_virtual_store_dir || process.env.SMITHABLE_HOSTED_LEVEL
+        ? ["--offline"]
+        : []),
+    ];
+    if (exec("pnpm", args, app, { DATA_DIR: join(app, "data") }) !== 0)
+      throw new Error("reinstalling the packages failed.");
+    sealScratch(scratch);
+    const installed = join(app, "node_modules");
+    const packages = lstatSync(installed, { throwIfNoEntry: false });
+    if (packages && !packages.isDirectory())
+      throw new Error("the installer did not leave a package directory.");
+    if (previous === "present") changeTree([{ from: modules, path: backup }]);
+    if (packages) copyCoderPackages(installed, modules);
+    if (
+      git(dir, ["rev-parse", "HEAD"]).out !== base ||
+      branch() !== originalBranch ||
+      git(dir, ["write-tree"]).out !== staged.out ||
+      !git(dir, ["diff", "--quiet"]).ok ||
+      uncommitted(dir).some((entry) => entry.startsWith("??"))
+    )
+      throw new Error("the project changed during the install.");
+    const commit = git(dir, [
+      "commit",
+      "-q",
+      "-m",
+      `Revert "smithable: ${target.subject}"\n\nThis reverts commit ${target.sha}.\n\nSmithable-Runtime-Undo: ${id}`,
+    ]);
+    if (!commit.ok) throw new Error(commit.out);
+  } catch (error) {
+    io.err(`Runtime undo stopped: ${error instanceof Error ? error.message : String(error)}\n`);
+    if (!recoverRuntime(dir, io))
+      io.err("The interrupted undo needs recovery before another change can start.\n");
+    return false;
+  } finally {
+    if (scratch) {
+      try {
+        reopenScratchForCleanup(scratch);
+        removeTree(join(scratch, "app"));
+        rmSync(scratch, { force: true, recursive: true });
+      } catch {
+        io.err("The temporary runtime undo files could not be removed.\n");
+      }
+    }
+  }
+  try {
+    finishRuntimeDependencies(dir, previous, true);
+    endOp(dir);
+  } catch {
+    io.err(
+      "The runtime undo committed. The prior dependency backup will be cleaned up on the next change.\n",
+    );
+  }
+  return true;
 }

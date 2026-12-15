@@ -1523,9 +1523,29 @@ async function callReceiver() {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = server.address().port;
   // A stand-in for the hosted service's egress proxy: the app calls the receiver by a name only the
-  // proxy knows, through a CONNECT tunnel with the credential, and anything else is refused.
+  // proxy knows, with the credential, and anything else is refused. An http:// call comes as a
+  // forwarded request from Node 26 and as a CONNECT tunnel from Node 24; the service takes both.
   const tunnels = [];
-  const proxy = createServer((req, res) => res.writeHead(403).end());
+  const proxy = createServer((req, res) => {
+    const to = URL.parse(req.url)?.host;
+    const credential = req.headers["proxy-authorization"];
+    tunnels.push({ to: String(to), credential });
+    if (to !== `receiver.test:${port}` || credential !== `Basic ${btoa("app:egress")}`) {
+      res.writeHead(403, { "Proxy-Status": "egress; error=http_request_denied" }).end();
+      return;
+    }
+    const { "proxy-authorization": _, ...headers } = req.headers;
+    const upstream = request(
+      { host: "127.0.0.1", port, method: req.method, path: new URL(req.url).pathname, headers },
+      (answer) => {
+        res.writeHead(answer.statusCode, answer.headers);
+        answer.pipe(res);
+      },
+    );
+    upstream.on("error", () => res.destroy());
+    res.on("close", () => upstream.destroy());
+    req.pipe(upstream);
+  });
   proxy.on("connect", (req, socket) => {
     tunnels.push({ to: req.url, credential: req.headers["proxy-authorization"] });
     if (
@@ -2410,6 +2430,17 @@ async function barbersFlow(dir, base) {
     await book("Pia Wall later");
     const later = one("select id from appointments where name = 'Pia Wall later'");
     await open(page, `${base}/appointments/${later.id}`);
+    await page.getByRole("button", { name: "Cancel booking" }).waitFor({ timeout: 20000 * P });
+    // The shop's own actions are not the customer's (actions: none), on the record or the list; the
+    // edit form's own Cancel is no action.
+    const shopActions = page.locator('[data-kit="action-button"]').filter({ visible: true });
+    if (await shopActions.count())
+      throw new Error("the customer is offered the shop's Confirm or Cancel on the appointment");
+    await open(page, `${base}/appointments`);
+    await page.getByText("Pia Wall later").filter({ visible: true }).first().waitFor();
+    if (await shopActions.count())
+      throw new Error("the customer is offered the shop's Confirm or Cancel in the list");
+    await open(page, `${base}/appointments/${later.id}`);
     await page.getByRole("button", { name: "Cancel booking" }).click();
     // Cancelling reloads the page: let that reload finish before the next page is opened.
     const reloaded = page.waitForEvent("load", { timeout: 20000 * P });
@@ -2428,8 +2459,17 @@ async function barbersFlow(dir, base) {
     const soon = one("select id, starts_at from appointments where name = 'Pia Wall'");
     await open(page, `${base}/appointments/${soon.id}`);
     await page.getByText("It is too late to cancel here").waitFor({ timeout: 15000 * P });
-    // The shop's day: Elin's column holds the appointment.
+    // A barber has both, and confirms it.
     await page.setViewportSize({ width: 1280, height: 900 });
+    await signInAs(page, base, "staff");
+    await open(page, `${base}/appointments/${soon.id}`);
+    await shopActions.getByRole("button", { name: "Cancel", exact: true }).waitFor();
+    await shopActions.getByRole("button", { name: "Confirm", exact: true }).click();
+    const statusOf = () => one(`select status from appointments where id = ${soon.id}`).status;
+    for (let i = 0; i < 50 * P && statusOf() !== "confirmed"; i++)
+      await new Promise((r) => setTimeout(r, 200));
+    if (statusOf() !== "confirmed") throw new Error("the barber's Confirm did not confirm it");
+    // The shop's day: Elin's column holds the appointment.
     await signInAs(page, base, "admin");
     const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Mariehamn" }).format(
       new Date(soon.starts_at),
@@ -2440,7 +2480,7 @@ async function barbersFlow(dir, base) {
       .getByText("Pia Wall", { exact: true })
       .waitFor({ timeout: 15000 * P });
     console.log(
-      `  ✓ barbers: the shop's map loads only when asked, in its sandboxed frame; the earliest time with Elin (${earliest}) is booked and no longer offered; a booking days ahead is cancelled online, one within 12 hours says to contact the shop; the shop's day shows it in Elin's column; the shop, with its list open, saw the booking live and the list refresh`,
+      `  ✓ barbers: the shop's map loads only when asked, in its sandboxed frame; the earliest time with Elin (${earliest}) is booked and no longer offered; a booking days ahead is cancelled online, one within 12 hours says to contact the shop; Confirm and Cancel are the barber's, not the customer's; the shop's day shows it in Elin's column; the shop, with its list open, saw the booking live and the list refresh`,
     );
   } catch (error) {
     console.log(
@@ -7073,6 +7113,8 @@ async function filmFlow(dir, base) {
       async () => (await hero.getAttribute("data-layout")) === "photo" && (await plays()),
       "the photo hero's film does not play",
     );
+    if (await mark.isVisible())
+      throw new Error("the photo hero's picture's mark shows over its film");
     const top = await hero.evaluate((section) => {
       // What is painted on top, whether or not the film takes the pointer.
       for (const v of section.querySelectorAll("video")) v.style.pointerEvents = "auto";
@@ -7091,6 +7133,37 @@ async function filmFlow(dir, base) {
     )
       throw new Error("the hero's title is under its film");
     console.log("  ✓ browser: a film across the width plays under the hero's wash and text");
+
+    // A film an AI made carries the label while it plays: one, clear of the pause button (T3602).
+    const content = join(dir, "smithable.content.yml");
+    const before = readFileSync(content, "utf8");
+    const own = /^( +)src: images\/hero-film\.mp4$/m;
+    if (!own.test(before)) throw new Error("the film is not in the content file as its own line");
+    const build = () => {
+      const made = spawnSync("node", [cli, "generate", dir], { cwd: repo, encoding: "utf8" });
+      if (made.status !== 0) throw new Error(made.stderr);
+    };
+    try {
+      writeFileSync(content, before.replace(own, "$&\n$1generated: true"));
+      build();
+      const labels = hero.locator('[data-part="ai-mark"]:visible');
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await until(
+          `${base}/`,
+          async () => (await plays()) && (await labels.count()) === 1,
+          `a playing film an AI made does not show one label at ${width}`,
+        );
+        const label = await labels.boundingBox();
+        const button = await pause.boundingBox();
+        if (label.x + label.width > button.x && label.y < button.y + button.height)
+          throw new Error(`the film's label is over its pause button at ${width}`);
+      }
+      console.log("  ✓ browser: a film an AI made shows one label while it plays, beside Pause");
+    } finally {
+      writeFileSync(content, before);
+      build();
+    }
   } catch (error) {
     console.log(
       `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
@@ -8214,8 +8287,8 @@ async function logoCheck(dir, base) {
 /**
  * The mark on pictures an AI made (AiMark.tsx), on each landing page as the server sends it:
  * "AI" on every gallery picture marked `generated: true` and on the cards of records seeded with
- * the library's pictures; on a hero, "AI-generated" when shown whole, none under the theme's
- * wash or veil (cover, centered).
+ * the library's pictures; on a hero, "AI-generated" where a part of the picture is shown clear, none
+ * under an even veil (centered).
  */
 async function aiMarkCheck(dir, base) {
   const content = readFileSync(join(dir, "smithable.content.yml"), "utf8");
@@ -8262,7 +8335,19 @@ async function aiMarkCheck(dir, base) {
   };
   walk(join(dir, "src", "routes"), "");
   // An order page's choices (OrderPage.tsx): each sample picture an AI made is marked there too.
-  if (orderRoutes.length && sampled)
+  // The choices are the records of the page's own model, so only that model's sample pictures
+  // show there: an app whose other records have pictures has none to mark on this page.
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: readFileSync(join(dir, "smithable.yml"), "utf8"),
+  });
+  const ordered = ir.pages
+    .flatMap((page) => (page.pattern.kind === "order" ? [page.pattern.from] : []))
+    .map((model) => join(dir, "samples", `${model}.yml`))
+    .filter((path) => existsSync(path))
+    .map((path) => readFileSync(path, "utf8"))
+    .join("\n");
+  if (orderRoutes.length && ordered.includes("generated: true"))
     try {
       await asyncStep("an order page's choices with pictures an AI made are marked", async () => {
         const html = (
@@ -8275,7 +8360,7 @@ async function aiMarkCheck(dir, base) {
         );
         if (!pictured.length) throw new Error("no choice with a picture on the order page");
         // A sample picture of the maker's own (no generated: true) is rightly left unmarked.
-        const own = (samples.match(/\bfile: [^,}]+,[^}]*\}/g) ?? []).filter(
+        const own = (ordered.match(/\bfile: [^,}]+,[^}]*\}/g) ?? []).filter(
           (p) => !p.includes("generated: true"),
         ).length;
         if (unmarked.length > own)
@@ -8304,8 +8389,8 @@ async function aiMarkCheck(dir, base) {
         const first = heroes.find((s) => pictureOf.test(s)) ?? heroes[0] ?? "";
         const marked = first.includes('data-part="ai-mark"');
         // A starter can render its hero from a custom section without a layout in the ux file.
-        const veiled = /^<section[^>]*data-layout="(?:cover|centered|photo|tiles)"/.test(first);
-        if (veiled && marked) throw new Error("the hero under its wash is marked");
+        const veiled = /^<section[^>]*data-layout="centered"/.test(first);
+        if (hero && veiled && marked) throw new Error("the hero under its even veil is marked");
         // In English the EU's worded label, one drawing named for a screen reader; elsewhere the
         // icon with the app's words beside it (AiMark.tsx).
         const words =
@@ -8347,6 +8432,337 @@ async function legalCheck(dir, base) {
     `  ${ok ? "✓" : "✗"} privacy page: written from the app, the operator named, linked from the footer${ok ? "" : `\n    ${problems.join("\n    ")}`}`,
   );
   if (!ok) failures.push("privacy page");
+}
+
+/**
+ * The site's header with nine menu entries (T3599): the name, the buttons and each entry in the
+ * row whole and on one line at every width, the rest under More, signed out and in, and before the
+ * script runs.
+ */
+async function siteHeaderFlow(base) {
+  const browser = await chromium.launch();
+  let page = await browser.newPage();
+  const look = () =>
+    page.evaluate(() => {
+      const bar = document.querySelector('[data-kit="landing"] > [data-part="header"]');
+      const seen = (e) => e.checkVisibility({ visibilityProperty: true });
+      // By its text alone: a link's own box is taller than its line.
+      const lines = (e) => {
+        const bottoms = new Set();
+        const words = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+        while (words.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(words.currentNode);
+          for (const r of range.getClientRects()) bottoms.add(Math.round(r.bottom));
+        }
+        return bottoms.size;
+      };
+      const row = bar.querySelector('[data-part="menu-entry"]').parentElement;
+      const entries = [...row.children].filter(seen);
+      // Cut off before the script runs: an entry on the hidden second line.
+      const edge = row.getBoundingClientRect().bottom;
+      const shown = entries.filter((e) => e.getBoundingClientRect().top < edge - 1);
+      const name = bar.querySelector('[data-part="wordmark"]');
+      const words = [...bar.querySelectorAll("a, button, summary")].filter(
+        (e) => seen(e) && e.textContent.trim() && !row.contains(e) && !e.contains(name),
+      );
+      const parts = [name, ...words, ...shown];
+      const boxes = parts.map((e) => e.getBoundingClientRect());
+      return {
+        name: name.textContent,
+        nameLines: lines(name),
+        words: words.map((e) => e.textContent.trim()),
+        shown: shown.length,
+        wrapped: [...words, ...shown].filter((e) => lines(e) > 1).map((e) => e.textContent),
+        cut: parts
+          .filter((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0)
+          .map((e) => e.textContent),
+        outside: parts
+          .filter((_, i) => boxes[i].right > innerWidth + 1 || boxes[i].left < 0)
+          .map((e) => e.textContent),
+        overlap: parts
+          .filter((_, i) =>
+            boxes.some(
+              (b, j) =>
+                j !== i &&
+                b.left < boxes[i].right - 1 &&
+                boxes[i].left < b.right - 1 &&
+                b.top < boxes[i].bottom - 1 &&
+                boxes[i].top < b.bottom - 1,
+            ),
+          )
+          .map((e) => e.textContent),
+        sideways: document.documentElement.scrollWidth > innerWidth,
+      };
+    });
+  const check = async (who, widths, button) => {
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 800 });
+      // The room is measured again on the next frames.
+      await page.waitForTimeout(300);
+      const r = await look();
+      const wrong =
+        r.wrapped.length ||
+        r.cut.length ||
+        r.outside.length ||
+        r.overlap.length ||
+        r.sideways ||
+        r.name !== "Fallowglass Workshop" ||
+        (width >= 768 && (r.nameLines !== 1 || !r.words.includes(button) || !r.shown));
+      if (wrong) throw new Error(`${who} at ${width}: ${JSON.stringify(r)}`);
+    }
+  };
+  const wide = [768, 1024, 1280, 1440, 1920];
+  try {
+    await open(page, base);
+    await check("signed out", [320, 390, ...wide], "Sign in");
+    await page.setViewportSize({ width: 1024, height: 800 });
+    // The room is measured again on the next frames.
+    await page.waitForTimeout(300);
+    const site = page.getByRole("banner").getByRole("navigation", { name: "Site" });
+    const more = site.locator('[data-part="menu-more"]');
+    const inRow = await site.locator('[data-part="menu-entry"]:visible').count();
+    await more.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    const rest = more.getByRole("link");
+    if (inRow + (await rest.count()) !== 9)
+      throw new Error(`${inRow} in the row and ${await rest.count()} under More are not the nine`);
+    await page.keyboard.press("Tab");
+    if (!(await rest.first().evaluate((e) => e === document.activeElement)))
+      throw new Error("Tab from More does not reach its first entry");
+    await page.keyboard.press("Escape");
+    await rest.first().waitFor({ state: "hidden" });
+    await more.locator("summary").click();
+    await rest.last().click();
+    await page.waitForURL((url) => url.pathname !== "/");
+    if (await more.evaluate((e) => e.open)) throw new Error("More stays open after a choice");
+    // The page open is marked under More too.
+    await more.locator('[aria-current="page"]').waitFor({ state: "attached", timeout: 10000 * P });
+    console.log(
+      "  ✓ browser: nine menu entries: the name and Sign in whole at every width, the rest under More, by keyboard too",
+    );
+
+    await signInAs(page, base, "admin");
+    await open(page, base);
+    await check("signed in", [320, 390, ...wide], "Sign out");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Menu" }).click();
+    await page.locator("#site-menu").getByRole("button", { name: "Sign out" }).waitFor();
+    console.log("  ✓ browser: signed in, the same; on a phone Sign out is in the menu");
+
+    await page.close();
+    page = await browser.newPage({ javaScriptEnabled: false });
+    await page.goto(base);
+    await check("before the script", wide, "Sign in");
+    // An entry on the second line scrolls into the row as Tab reaches it, its focus ring whole.
+    for (const width of wide) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(base);
+      const reached = new Set();
+      for (let i = 0; i < 12; i++) {
+        await page.keyboard.press("Tab");
+        const at = await page.evaluate(() => {
+          const e = document.activeElement;
+          const row = e.closest('[data-part="menu-entry"]')?.parentElement.getBoundingClientRect();
+          if (!row) return;
+          const { left, right, top, bottom } = e.getBoundingClientRect();
+          const ring = 2;
+          return {
+            entry: e.textContent,
+            whole:
+              left - ring >= row.left &&
+              right + ring <= row.right &&
+              top - ring >= row.top &&
+              bottom + ring <= row.bottom &&
+              e.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)),
+          };
+        });
+        if (at && !at.whole)
+          throw new Error(`without the script, ${at.entry} is focused out of sight at ${width}`);
+        if (at) reached.add(at.entry);
+      }
+      if (reached.size !== 9)
+        throw new Error(`without the script, Tab reaches ${reached.size} of nine at ${width}`);
+    }
+    console.log(
+      "  ✓ browser: before the script runs nothing in the header is cut either, and Tab shows each of the nine entries whole",
+    );
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("site header");
+  } finally {
+    await browser.close();
+  }
+}
+
+/**
+ * A card says each field once and no bare number, as cards and as the cards a phone shows, and
+ * Export CSV is under a table, not under cards (T3604, T3605).
+ */
+async function cardWordsFlow(base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  try {
+    await signInAs(page, base, "admin");
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const [path, seats] of [
+        ["people", false],
+        ["sessions", true],
+      ]) {
+        await open(page, `${base}/${path}`);
+        const cards = page.locator('[data-kit="model-table"] [data-part="row"]');
+        await cards.first().waitFor();
+        for (const card of await cards.all()) {
+          const lines = (await card.innerText())
+            .split("\n")
+            .map((line) => line.trim())
+            .filter(Boolean);
+          // At the foot the seats stand across from their label.
+          const bare = lines
+            .filter((_, i) => lines[i - 1] !== "Seats")
+            .flatMap((l) => l.split(" · "))
+            .filter((l) => /^[\d.,]+$/.test(l));
+          // What stands alone on its line, said again anywhere on the card.
+          const twice = lines.filter((l, i) =>
+            lines.some((other, j) => j !== i && other.split(" · ").includes(l)),
+          );
+          if (bare.length || twice.length || lines.some((l) => /Display order/.test(l)))
+            throw new Error(`${path} at ${width}: ${JSON.stringify({ lines, bare, twice })}`);
+          if (seats && !/Seats \d/.test(lines.join(" ")))
+            throw new Error(`${path} at ${width} has no labelled seats: ${JSON.stringify(lines)}`);
+        }
+        if (await page.getByRole("button", { name: "Export CSV" }).count())
+          throw new Error(`${path} at ${width} offers Export CSV under cards`);
+      }
+    }
+    await open(page, `${base}/messages`);
+    await page.getByRole("button", { name: "Export CSV" }).waitFor();
+    console.log(
+      "  ✓ browser: a card says each field once and labels its numbers; Export CSV is under a table, not under cards",
+    );
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("card words");
+  } finally {
+    await browser.close();
+  }
+}
+
+/**
+ * The AI label of a hero with text over its picture (T3602): shown on a phone and a wide screen,
+ * and over no text, button or shortcut.
+ */
+async function heroLabelFlow(base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  try {
+    for (const width of [390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await open(page, base);
+      const hero = page.locator('[data-hero][data-layout="photo"]');
+      const label = hero.locator('[data-part="ai-mark"]');
+      if (!(await label.isVisible()))
+        throw new Error(`the hero's picture has no label at ${width}`);
+      const over = await label.evaluate((mark) => {
+        const m = mark.getBoundingClientRect();
+        const parts = '[data-hero] :is(h1, p, a, button), [data-part="shortcut"] a';
+        return [...document.querySelectorAll(parts)]
+          .filter((e) => {
+            const r = e.getBoundingClientRect();
+            return r.left < m.right && r.right > m.left && r.top < m.bottom && r.bottom > m.top;
+          })
+          .map((e) => e.textContent);
+      });
+      if (over.length) throw new Error(`the hero's label is over ${over} at ${width}`);
+    }
+    console.log("  ✓ browser: the hero's AI label shows at every width, over no text or button");
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("hero label");
+  } finally {
+    await browser.close();
+  }
+}
+
+/** A picture shown whole closes on a click just beside it, and on nothing else of its own (T3603). */
+async function pictureDialogFlow(base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    // The example's gallery has only landscape pictures: the bicycle's file answers with a portrait.
+    await page.route("**/city-bike*", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1600"><rect width="900" height="1600" fill="teal"/></svg>',
+      }),
+    );
+    await open(page, base);
+    const dialog = page.locator("dialog[open]");
+    const picture = dialog.locator("img");
+    for (const [shape, alt] of [
+      ["landscape", "A sunlit carpenter's workbench"],
+      ["portrait", "A city bicycle"],
+    ]) {
+      const show = async () => {
+        await page
+          .locator('[data-kit="landing"] button', { has: page.getByRole("img", { name: alt }) })
+          .click();
+        await picture.waitFor();
+        await picture.evaluate((img) => img.decode());
+        return picture.boundingBox();
+      };
+      const closes = async (x, y, what) => {
+        await page.mouse.click(x, y);
+        await dialog.waitFor({ state: "detached", timeout: 3000 * P }).catch(() => {
+          throw new Error(`a click ${what} leaves the picture open`);
+        });
+      };
+      let box = await show();
+      if (box.height > box.width !== (shape === "portrait"))
+        throw new Error(`${alt} is ${box.width} by ${box.height}, not ${shape}`);
+      await closes(box.x - 10, box.y + box.height / 2, `10 px beside a ${shape} picture`);
+      box = await show();
+      await closes(box.x + box.width / 2, box.y - 10, `10 px above a ${shape} picture`);
+      box = await show();
+      const middle = [box.x + box.width / 2, box.y + box.height / 2];
+      const stays = async (what) => {
+        if (!(await dialog.count())) throw new Error(`${what} closes a ${shape} picture`);
+      };
+      await page.mouse.click(...middle);
+      await page.mouse.click(box.x + box.width - 20, box.y + box.height - 15);
+      await stays("a click on it");
+      await page.mouse.move(...middle);
+      await page.mouse.down();
+      await page.mouse.move(box.x - 10, middle[1], { steps: 4 });
+      await page.mouse.up();
+      await stays("a press on it that ends beside it");
+      await dialog.locator('[data-part="picture-caption"]').click();
+      await stays("a click on its caption");
+      await dialog.getByRole("button", { name: "Next picture" }).click();
+      await stays("Next");
+      if ((await picture.getAttribute("alt")) === alt)
+        throw new Error(`Next stays on the ${shape} picture`);
+      await dialog.getByRole("button", { name: "Close" }).click();
+      await dialog.waitFor({ state: "detached" });
+    }
+    console.log(
+      "  ✓ browser: a click just beside a landscape and a portrait picture closes it; on the picture, its caption and Next it stays",
+    );
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("picture dialog");
+  } finally {
+    await browser.close();
+  }
 }
 
 /** In the invoicing app, a new member is welcomed by the onboarding, then edits it in settings. */
@@ -9982,6 +10398,23 @@ for (const [index, example] of examples.entries()) {
       }).stdout.trim();
       if (found) throw new Error(`found in ${found}`);
     });
+    step(
+      "the production build's stylesheets carry no font as data: each is a file of the app",
+      () => {
+        // The Content Security Policy allows fonts from the app only (src/kit/security.ts): a font
+        // written into the stylesheet as data is refused by the browser, which a theme font's
+        // smallest part was until the build stopped doing that (vite.config.ts).
+        const assets = join(dir, "dist/client/assets");
+        const found = readdirSync(assets).filter(
+          (file) =>
+            file.endsWith(".css") &&
+            /url\(["']?data:(?:font|application\/(?:x-)?font)/.test(
+              readFileSync(join(assets, file), "utf8"),
+            ),
+        );
+        if (found.length) throw new Error(`a font as data in ${found.join(", ")}`);
+      },
+    );
     step("the production build carries no recorded sample picture that nothing in it names", () => {
       // Only pictures.json's samples may go; an app without that record keeps them all. The
       // examples have none, so the kiosk (whose /where page names one sample) gets the record
@@ -10124,9 +10557,11 @@ for (const [index, example] of examples.entries()) {
                       ? html.includes('data-kit="order"') && html.includes('data-part="choice"')
                       : page.pattern.kind === "sections"
                         ? html.includes('data-kit="sections"') && html.includes("<h1")
-                        : // A list, as a table or as cards.
-                          html.includes('data-kit="model-table"') &&
-                          !/>New [a-z ]+<\/a>/.test(html))
+                        : page.pattern.kind === "calculator"
+                          ? html.includes('data-kit="calculator"')
+                          : // A list, as a table or as cards.
+                            html.includes('data-kit="model-table"') &&
+                            !/>New [a-z ]+<\/a>/.test(html))
           : response.status === 307 && response.headers.get("location").includes("/sign-in");
         const what = !isPublic
           ? "needs sign-in"
@@ -10142,7 +10577,9 @@ for (const [index, example] of examples.entries()) {
                     ? "is public: the menu to order from, without sign-in"
                     : page.pattern.kind === "sections"
                       ? "is public: a page of sections opens without sign-in, headed by its title"
-                      : "is public: lists sample data without sign-in, read-only";
+                      : page.pattern.kind === "calculator"
+                        ? "is public: the calculator opens without sign-in"
+                        : "is public: lists sample data without sign-in, read-only";
         console.log(`  ${ok ? "✓" : "✗"} ${path} ${what}`);
         if (!ok) failures.push(`${example} ${path}`);
         // A starter's pictures (its hero) are in the app and served.
@@ -11347,6 +11784,12 @@ test("the session cookie's name and attributes", async () => {
         await kioskPaymentFlow(dir, base);
       }
       if (example === "barbers") await barbersFlow(dir, base);
+      if (example === "ultra") {
+        await siteHeaderFlow(base);
+        await pictureDialogFlow(base);
+        await heroLabelFlow(base);
+        await cardWordsFlow(base);
+      }
       if (example === "restaurant") await restaurantFlow(base);
       if (example === "painter") await painterFlow(dir, base);
       if (example === "crm") await importFlow(dir, base);

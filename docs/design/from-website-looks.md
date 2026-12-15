@@ -260,6 +260,8 @@ The three gaps of the run of 2026-12-13, and where they land:
 2. Colours (§2.1) and type (§2.2) from the sheet, each check marked from the two sheets (§4's
    four marks) and recorded as §3's data.
 3. The list on Studio's first screen and the CLI's last lines (§3), from the measured marks only.
+   With step 2's five checks no part passes five lines, so "All improvements" comes with the step
+   that adds a sixth.
 4. Hero (§2.4), source pages as pages (§4's first gap), pictures (§2.5).
 5. The daily run's score (§4), so the steps after it are measured.
 6. Mobile (§2.6), spacing (§2.3), named looks per section (§2.7).

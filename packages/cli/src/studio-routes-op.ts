@@ -303,6 +303,7 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
           ...(typeof requestId === "string" ? { requestId } : {}),
           reportLater: true,
           outcome,
+          runtimeChecking: ctx.runtimeChecking,
           where: "studio",
           trace: traceIdOf(req.headers.traceparent),
           ...(given && bytes
@@ -323,13 +324,13 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
     // The change the edit made, for the Changes window to open at.
     const change =
       result.ok && name === "editSpec" ? git(dir, ["rev-parse", "HEAD"]).out : undefined;
-    if (result.ok) {
+    if (outcome.runtime || outcome.rolledBack) {
+      if (outcome.runtime) ctx.inkWash.clear();
+      restored(packages, { ...timing, ...(outcome.rolledBack ? { rolledBack: true } : {}) });
+    } else if (result.ok) {
       ctx.inkWash.clear();
       changed({ description: result.output }, timing);
     }
-    // A change that failed halfway was rolled back, its database included: the preview
-    // reopens it, as after an undo.
-    else if (outcome.rolledBack) restored(packages, { ...timing, rolledBack: true });
     // A failure of this change (not a refusal, and not an earlier failure).
     const report = result.ok ? undefined : offerReport(asked);
     return json({

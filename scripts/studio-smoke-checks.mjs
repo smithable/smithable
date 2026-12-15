@@ -71,9 +71,9 @@ async function checkBuilder(page, phone) {
     .first();
   if (!(await pages.evaluate((details) => details.open)))
     await pages.locator("summary").first().click();
-  const start = await openFormEntry(page, pages, "Start");
+  const start = await openFormEntry(pages, "start");
   // The page's own title, listed before its sections' (whose heroes have a title too, T2472).
-  const title = start.getByRole("textbox", { name: "title", exact: true }).first();
+  const title = start.getByRole("textbox", { name: "Title", exact: true }).first();
   await title.fill("Edited in No code");
   await title.press("Tab");
   await showPreview();

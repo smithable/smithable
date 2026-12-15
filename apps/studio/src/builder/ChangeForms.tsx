@@ -17,6 +17,7 @@ import type { Spec } from "../engine";
 import { Button, Check, Input, Label, Select } from "../ui";
 import { usePendingEdit } from "./pending-edit";
 import { ReferencePicker } from "./ReferencePicker";
+import { distinctWords } from "./spec-form";
 import { UNIQUE, type UniqueChoice, uniqueOf, uniqueRule } from "./unique";
 
 /**
@@ -78,11 +79,15 @@ interface FieldShape {
   rest?: string;
 }
 
+/** A field's choices in words, as a person types them. */
+const choiceWords = (values: string[]): string[] =>
+  distinctWords(values).map((w, i) => (w === values[i] ? w : w.toLowerCase()));
+
 function shapeOf(field: FieldIR): FieldShape {
   const t = field.type;
   return {
     kind: t.kind === "scalar" ? t.name : t.kind,
-    values: t.kind === "choice" ? t.values.join(", ") : "",
+    values: t.kind === "choice" ? choiceWords(t.values).join(", ") : "",
     target: t.kind === "relation" ? t.model : "",
     required: field.required,
     unique: uniqueOf(field.unique),
@@ -115,16 +120,22 @@ function parseShape(type: string, models: string[]): FieldShape {
 }
 
 /**
- * A shape's choice values as the spec writes them: a value the field has, or one already written
- * as one word, as it is; anything else as fields' names are made ("in progress" → inProgress).
+ * A shape's choice values as the spec writes them: a value the field has, by its name or its
+ * words, or one already written as one word, as it is; anything else as fields' names are made ("in progress" → inProgress).
  */
-function choiceValues(shape: FieldShape, field?: FieldIR): string[] {
+export function choiceValues(shape: Pick<FieldShape, "values">, field?: FieldIR): string[] {
   const kept = field?.type.kind === "choice" ? field.type.values : [];
+  const said = choiceWords(kept);
   return shape.values
     .split(",")
     .map((v) => v.trim())
     .filter(Boolean)
-    .map((v) => (kept.includes(v) || /^[A-Za-z][A-Za-z0-9]*$/.test(v) ? v : identifier(v)));
+    .map(
+      (v) =>
+        kept.find((k) => k === v) ??
+        kept[said.indexOf(v.toLowerCase())] ??
+        (/^[A-Za-z][A-Za-z0-9]*$/.test(v) ? v : identifier(v)),
+    );
 }
 
 /** The spec's shorthand for a shape, e.g. "email! unique" or "draft | sent". */
@@ -326,6 +337,15 @@ export function FieldShapeForm({
   const type = shorthand(shape, field);
   // A choice value that goes: the records and samples holding it get one of the new ones.
   const values = shape.kind === "choice" ? choiceValues(shape, field) : [];
+  // Each as the form writes it, so what is offered reads as what was typed (T3272).
+  const typed = shape.values
+    .split(",")
+    .map((v) => v.trim())
+    .filter(Boolean);
+  const choiceLabel = (v: string) => {
+    const had = field.type.kind === "choice" ? field.type.values : [];
+    return choiceWords(had)[had.indexOf(v)] ?? v;
+  };
   const gone =
     shape.kind === "choice" && field.type.kind === "choice"
       ? field.type.values.filter((v) => !values.includes(v))
@@ -348,12 +368,15 @@ export function FieldShapeForm({
     >
       <FieldShapeControls shape={shape} onChange={edit} models={models} />
       {gone.map((v) => (
-        <Label key={v} text={`Records with “${v}” get`}>
+        <Label key={v} text={`Records with “${choiceLabel(v)}” get`}>
           <Select
-            aria-label={`Records with ${v} get`}
+            aria-label={`Records with ${choiceLabel(v)} get`}
             value={becomes[v] ?? (field.required ? (values[0] ?? "") : "")}
             onChange={(e) => setBecomes({ ...becomes, [v]: e.target.value })}
-            options={[...(field.required ? [] : [["", "nothing"] as [string, string]]), ...values]}
+            options={[
+              ...(field.required ? [] : [["", "nothing"] as [string, string]]),
+              ...values.map((to, i): [string, string] => [to, typed[i] ?? to]),
+            ]}
           />
         </Label>
       ))}

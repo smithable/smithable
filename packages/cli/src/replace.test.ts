@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { arrival, replaceProject, stoppedLine, sync } from "./replace.js";
+import { arrival, replaceProject, starterNotice, stoppedLine, sync } from "./replace.js";
+import { STARTERS } from "./starters.gen.js";
 import { tempDir } from "./test-dir.js";
 
 test("a replacement writes what differs by a rename over the file, and removes the rest", () => {
@@ -77,4 +78,19 @@ test("a description that fails, and a starter that fails after it, still say the
   expect(lines.at(-1)).toBe(stoppedLine("starting").trimEnd());
   expect(lines.at(-2)).toMatch(/^Unknown starter "nope"\./);
   expect(lines.filter((l) => l.startsWith('Unknown starter "nope"'))).toHaveLength(2);
+});
+
+test("Studio's notice for an unchanged starter says which public lists visitors can save", () => {
+  const write = (name: string) => {
+    const dir = tempDir("smithable-notice-");
+    for (const [file, text] of Object.entries(STARTERS[name] as Record<string, string>))
+      if (/^smithable[a-z.]*\.yml$/.test(file)) writeFileSync(join(dir, file), text);
+    return dir;
+  };
+  expect(starterNotice(write("records"), "This is the records starter.")).toBe(
+    'This is the records starter. Visitors can save the list "Cards" as a spreadsheet (Export CSV), with the records they may read there.\n',
+  );
+  expect(starterNotice(write("invoicing"), "This is the invoicing starter.")).toBe(
+    "This is the invoicing starter.\n",
+  );
 });

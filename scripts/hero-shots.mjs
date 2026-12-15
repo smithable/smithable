@@ -354,8 +354,8 @@ async function shoot(browser, starter, change) {
       .locator('details[data-key="models"]')
       .first();
     if (!(await data.evaluate((d) => d.open))) await data.locator("summary").first().click();
-    const record = await openFormEntry(page, data, change.model);
-    const field = await openFormEntry(page, record, change.line.split(":")[0]);
+    const record = await openFormEntry(data, change.model);
+    const field = await openFormEntry(record, change.line.split(":")[0]);
     await field.evaluate((e) => e.scrollIntoView({ block: "center" }));
     await page.evaluate(() => document.activeElement?.blur());
     await page.waitForTimeout(500);

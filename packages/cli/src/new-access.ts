@@ -9,12 +9,14 @@ import {
 import {
   type AuthIR,
   applyOperations,
+  humanize,
   pageModel,
   partSections,
   patternInfo,
   type SpecIR,
   stagePage,
   validateAuth,
+  validateContent,
   validateSpec,
   validateUx,
 } from "@smithable/core";
@@ -585,3 +587,139 @@ const noteOf = (name: string, description: string) => {
   const note = publicNote(name, description);
   return note ? { note } : {};
 };
+
+/** Whether a list is shown as cards: it offers no Export CSV (T3605). */
+const asCards = (files: Record<string, string | undefined>, ir: SpecIR, page: string): boolean => {
+  const text = files["smithable.ux.yml"];
+  return (
+    text !== undefined &&
+    validateUx({ path: "smithable.ux.yml", text }, ir).ux?.pages[page]?.view === "cards"
+  );
+};
+
+/**
+ * What visitors may save as a file from an app's public lists, said to its owner where a starter
+ * came unchanged (T3559), and how to take the button away. It is read from the finished files: a
+ * list that was closed to visitors, is shown as cards, or offers no Export CSV, is not named.
+ */
+export function publicExports(
+  files: Record<string, string | undefined>,
+): { said: string; undo: string } | undefined {
+  const spec = files["smithable.yml"];
+  const authText = files["smithable.auth.yml"];
+  const ir = spec ? validateSpec({ path: "smithable.yml", text: spec }).ir : undefined;
+  if (!ir || !authText) return undefined;
+  const open = validateAuth({ path: "smithable.auth.yml", text: authText }, ir).auth?.public;
+  const lists = ir.pages.filter(
+    (p) =>
+      p.pattern.kind === "crud" &&
+      p.export !== false &&
+      !asCards(files, ir, p.id) &&
+      open?.pages.includes(p.id) &&
+      open.read.includes(p.pattern.model),
+  );
+  if (!lists.length) return undefined;
+  const text = files["smithable.content.yml"];
+  const texts = text
+    ? validateContent({ path: "smithable.content.yml", text }, ir).content
+    : undefined;
+  const names = lists.map((p) => texts?.pages[p.id]?.title ?? humanize(p.id));
+  return {
+    said:
+      names.length === 1
+        ? `Visitors can save the list "${names[0]}" as a spreadsheet (Export CSV), with the records they may read there.`
+        : `Visitors can save these lists as spreadsheets (Export CSV), with the records they may read there: ${names.join(", ")}.`,
+    undo: `To take the button away for everyone: ${lists.map((p) => `smithable op setExport ${p.id} off`).join("; ")}`,
+  };
+}
+
+/** In a new draft, publishing a list need not offer its download. A submitter's
+ * ownership also need not give them the team's actions on a request. */
+export function draftOffers(files: Record<string, string>): {
+  files: Record<string, string>;
+  assumptions: Assumption[];
+  refused?: string;
+} {
+  const spec = files["smithable.yml"];
+  const authText = files["smithable.auth.yml"];
+  const assumptions: Assumption[] = [];
+  if (!spec || !authText) return { files, assumptions };
+  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
+  if (!ir) return { files, assumptions };
+  const auth = validateAuth({ path: "smithable.auth.yml", text: authText }, ir).auth;
+  if (!auth || auth.signIn === "none") return { files, assumptions };
+  const steps: Parameters<typeof applyOperations>[1] = [];
+  const lists = ir.pages.filter(
+    (p) =>
+      p.pattern.kind === "crud" &&
+      p.export !== false &&
+      !asCards(files, ir, p.id) &&
+      auth.public.pages.includes(p.id),
+  );
+  if (lists.length) {
+    for (const page of lists)
+      steps.push({ op: "setExport", args: { page: page.id, offered: "off" } });
+    assumptions.push({
+      part: "visitors",
+      question: "Should public lists offer Export CSV?",
+      chosen: `Export CSV is off for everyone on ${lists.map((p) => p.id).join(", ")}.`,
+      options: ["Offer Export CSV"],
+    });
+  }
+  const role = auth.roles.find((r) => r.name === auth.defaultRole);
+  const grants = role?.grants;
+  // actions: none covers every action. Use it only for a single workflow, with
+  // a separate team role and no explicit action or write grants to override.
+  if (
+    auth.defaultAccess === "private" &&
+    role &&
+    !role.actionsNone &&
+    grants &&
+    grants !== "all" &&
+    !grants.actions &&
+    !grants.write
+  ) {
+    const request = ir.models.find(
+      (m) =>
+        (grants.create === "all" || grants.create?.includes(m.name)) &&
+        ir.actions.every((a) => !a.custom && a.on === m.name) &&
+        ir.actions.some(
+          (a) => !a.custom && a.set.some((v) => "me" in v && v.field !== m.ownedBy),
+        ) &&
+        auth.roles.some(
+          (r) =>
+            r.name !== "admin" &&
+            r.name !== role.name &&
+            (r.grants === "all" || r.grants.write === "all" || r.grants.write?.includes(m.name)),
+        ),
+    );
+    if (request) {
+      steps.push({ op: "grant", args: { role: role.name, what: "actions", names: ["none"] } });
+      assumptions.push({
+        part: "signedIn",
+        question: `May ${role.name} run actions on their own ${request.name} records?`,
+        chosen: `${role.name} can submit records but cannot run actions on them.`,
+        options: ["Allow actions on their own records"],
+      });
+    }
+  }
+  if (!steps.length) return { files, assumptions };
+  const result = applyOperations(
+    {
+      spec,
+      auth: authText,
+      content: files["smithable.content.yml"],
+      ux: files["smithable.ux.yml"],
+    },
+    steps,
+  );
+  if (!result.ok) return { files, assumptions: [], refused: result.message };
+  return {
+    files: {
+      ...files,
+      "smithable.yml": result.files.spec,
+      "smithable.auth.yml": result.files.auth ?? authText,
+    },
+    assumptions,
+  };
+}

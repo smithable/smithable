@@ -223,7 +223,14 @@ test("only the sites whose child writes in it have a writable scratch folder, an
   const writable = sites.filter((f) =>
     /scratchDir\([^)]*, true\)/.test(readFileSync(join(here, f), "utf8")),
   );
-  expect(writable.sort()).toEqual(["backup.ts", "code.ts", "pitr.ts", "theme-lab.ts"]);
+  expect(writable.sort()).toEqual([
+    "backup.ts",
+    "code.ts",
+    "pitr.ts",
+    "runtime-preflight.ts",
+    "theme-lab.ts",
+    "undo.ts",
+  ]);
   // The lab's folder is its app, changed by the generator's child for as long as the lab runs.
   // The coder seals the parent as soon as Git creates the draft. The coder writes inside it.
   // Each seals its scratch folder before it reads the child's changes.
@@ -231,6 +238,7 @@ test("only the sites whose child writes in it have a writable scratch folder, an
     ["backup.ts", "takeBack("],
     ["code.ts", "await coder.run("],
     ["pitr.ts", "copyBack("],
+    ["undo.ts", "copyCoderPackages("],
   ] as const) {
     const text = readFileSync(join(here, f), "utf8");
     expect(text.indexOf("sealScratch(")).toBeGreaterThan(-1);
@@ -242,6 +250,15 @@ test("only the sites whose child writes in it have a writable scratch folder, an
       );
     }
   }
+  const runtime = readFileSync(join(here, "runtime-preflight.ts"), "utf8");
+  // The runtime's Git checkout and package checks write as the project user. Its parent is sealed
+  // before accepting the check results, then reopened for that user to remove the candidate.
+  expect(runtime).toMatch(
+    /await check\(app, "tests", \["test"\]\);\s*sealScratch\(scratch\);\s*if \(filesDigest/,
+  );
+  expect(runtime).toMatch(
+    /reopenScratchForCleanup\(scratch\);\s*removeTree\(join\(scratch, "app"\)\);/,
+  );
 });
 
 test("a project uid given alone, or not a number, refuses rather than running children as this user", () => {

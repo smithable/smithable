@@ -293,7 +293,13 @@ test("few tokens: every starter's tools and summary stay within a budget", () =>
     // assignee is not you", which the support starter now says; and by 300 on 2026-10-29 for a
     // merge's `other` and `choices` and a split's `move` in run, which the CRM starter now has; and
     // by 100 on 2026-11-23 for a time's zone in add and change, T1307, so a model stops guessing it).
-    expect(JSON.stringify(offer.tools).length, `${starter}: tools`).toBeLessThan(4400);
+    // The one part of the tools that does grow with the app is the list of its models' names,
+    // which each tool that takes a model repeats (six of them); it is counted apart, so an app
+    // of many models (ultra has fourteen) is held to the same budget as one of three (T3064).
+    const names = JSON.stringify(starterIr.models.map((model) => model.name));
+    const tools = JSON.stringify(offer.tools).split(names);
+    expect(tools.length - 1, `${starter}: tools that list the models`).toBeLessThanOrEqual(6);
+    expect(tools.join("").length, `${starter}: tools`).toBeLessThan(4250);
     expect(offer.summary.length, `${starter}: summary`).toBeLessThan(
       320 + 260 * starterIr.models.length,
     );
@@ -454,4 +460,64 @@ test("a time's zone is said where an offered kind holds a date and time (T1307)"
       ),
     ),
   ).not.toContain("Times are in");
+});
+
+test("an owner is offered a record's actions, unless the role's grant says actions: none (T3595)", () => {
+  const shop = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shop }
+models:
+  Booking:
+    fields: { name: string!, status: { type: asked | confirmed, locked: true }, booker: User }
+    ownedBy: booker
+actions:
+  confirm: { on: Booking, when: { status: asked }, set: { status: confirmed } }
+pages:
+  bookings: { crud: Booking, actions: [confirm] }
+`,
+  }).ir as SpecIR;
+  const { auth, diagnostics } = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: private
+roles:
+  admin: all
+  staff: { pages: all, read: all, write: [Booking] }
+  partner: { pages: all, create: [Booking] }
+  customer: { pages: all, create: [Booking], actions: none }
+defaultRole: customer
+public: { pages: [bookings], read: [Booking] }
+api: { models: [Booking], actions: [confirm], assistants: true }
+assistant: { for: signed-in, may: change }
+`,
+    },
+    shop,
+  );
+  if (!auth) throw new Error(diagnostics.map((d) => d.message).join("\n"));
+  const offer = (role: string | undefined, scope: "api" | "app") => {
+    const { actions, tools } = assistantOffer(shop, auth, role ? { role } : "visitor", { scope });
+    const run = tools.find((t) => t.name === "run")?.inputSchema.properties as
+      | { action: { enum: string[] } }
+      | undefined;
+    return { actions, run: run?.action.enum };
+  };
+  const confirm = { actions: ["confirm"], run: ["confirm"] };
+  const none = { actions: [], run: undefined };
+  for (const scope of ["api", "app"] as const) {
+    expect(offer("staff", scope), scope).toEqual(confirm);
+    expect(offer("partner", scope), scope).toEqual(confirm);
+    expect(offer("customer", scope), scope).toEqual(none);
+    expect(offer(undefined, scope), scope).toEqual(none);
+    // The customer still adds and changes their own bookings.
+    expect(assistantOffer(shop, auth, { role: "customer" }, { scope }).kinds[0]?.may).toMatchObject(
+      {
+        read: true,
+        add: true,
+        change: true,
+      },
+    );
+  }
 });

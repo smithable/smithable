@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { authorsOf, check, familyOf, globToRegExp } from "./sensitive-read.mjs";
+import { authorsOf, branchAuthor, check, familyOf, globToRegExp } from "./sensitive-read.mjs";
 
 const globs = ["packages/core/src/auth*.ts", ".github/**", "**/KIT-LICENSE", "LICENSE"];
 const r = (reader, verdict = "verdict=approve") => ({ reader, verdict });
@@ -21,7 +21,8 @@ const families = {
   "@approver": "fable",
   "@default": "p",
 };
-const run = (paths, reads, messages = sonnet) => check({ globs, paths, reads, messages, families });
+const run = (paths, reads, messages = sonnet) =>
+  check({ globs, paths, reads, messages: [messages].flat(), families });
 
 test("globs: * stays in a folder, ** crosses folders", () => {
   assert.ok(globToRegExp("packages/core/src/auth*.ts").test("packages/core/src/auth.ts"));
@@ -36,6 +37,12 @@ test("families and authors", () => {
   assert.equal(familyOf("mystery", families), undefined);
   assert.deepEqual(authorsOf(fable), ["fable"]);
   assert.deepEqual(authorsOf("x\n\nCo-Authored-By: Claude <noreply@anthropic.com>"), ["claude"]);
+  // In the body it is text, not a trailer; trailers may stand in more than one paragraph at the end.
+  assert.deepEqual(
+    authorsOf(`x\n\nCo-Authored-By: Claude Opus 5.5 <a@b>\nis the form.\n\nTask: T1`),
+    [],
+  );
+  assert.deepEqual(authorsOf(`${sonnet}\n\nTask: T1\nSigned-off-by: A <a@b>`), ["sonnet"]);
 });
 test("an unlisted path needs nothing more", () => {
   assert.equal(run(["docs/a.md"], []), "");
@@ -62,6 +69,48 @@ test("Fable's own pull request: Opus is another model but the same family", () =
   assert.match(run(["LICENSE"], [r("opus"), r("r1")], fable), /LICENSE/);
   assert.equal(run(["LICENSE"], [r("r1"), r("r3")], fable), "");
 });
+test("a second approver counts alone, never on its own work, and none does when a commit hides its author", () => {
+  const two = { ...families, rx: "q", ry: "q", "@approver": ["fable", "rx"] };
+  const nameless = "x\n\nCo-Authored-By: Claude <noreply@anthropic.com>";
+  const go = (reader, messages, branch) =>
+    check({
+      globs,
+      paths: ["LICENSE"],
+      reads: [r(reader)],
+      messages: [messages].flat(),
+      families: two,
+      branch,
+    });
+  assert.equal(go("rx", sonnet, "fix/x"), "");
+  assert.equal(go("rx", fable, "fable-1/x"), "");
+  assert.match(go("rx", sonnet, "rx-2/x"), /an approve by fable, or/);
+  const mystery = "x\n\nCo-Authored-By: Mystery 7 <noreply@example.com>";
+  for (const reader of ["fable", "rx"])
+    for (const messages of [
+      [],
+      nameless,
+      mystery,
+      "no trailer",
+      [sonnet, nameless],
+      [sonnet, "no trailer"],
+    ])
+      for (const branch of ["rx-2/x", "ry-1/x", "w4/x", undefined])
+        assert.match(go(reader, messages, branch), /needs approving reads from two.*known model/);
+  assert.match(go("opus", sonnet, "sonnet-1/x"), /an approve by fable or rx, or/);
+  assert.match(go("rx", sonnet, "Rx-2/x"), /an approve by fable, or/);
+  // A commit nobody claims may be the default family's: its reads are then not another family's.
+  const rx = "x\n\nCo-Authored-By: Rx 2 <noreply@example.com>";
+  const both = (reads) =>
+    check({ globs, paths: ["LICENSE"], reads, messages: [rx, "no trailer"], families: two });
+  assert.match(both([r("sonnet"), r("r3")]), /needs approving reads from two/);
+});
+test("the branch names its author only as <model>[-<advisor>]-<nr>/ with a known model", () => {
+  const known = { ...families, rx: "q" };
+  assert.equal(branchAuthor("sonnet-opus-1/T1", known), "sonnet");
+  assert.equal(branchAuthor("rx-2/t-1", known), "rx");
+  for (const b of ["w4/x", "mystery-1/x", "sonnet/x", "sonnet-1", undefined])
+    assert.equal(branchAuthor(b, known), undefined);
+});
 test("a medium read does not approve", () => {
   assert.match(run(["LICENSE"], [r("r1"), r("r3", "verdict=medium")]), /LICENSE/);
 });
@@ -75,12 +124,12 @@ test("the command prints ok on a pass and the reason on a refusal, through a sym
   symlinkSync(join(odd, "sensitive-read.mjs"), join(dir, "link.mjs"));
   writeFileSync(join(dir, "list"), "LICENSE\n");
   writeFileSync(join(dir, "reads"), "o/r #1 h r1 2026-12-07T00:00:00Z verdict=approve\n");
-  writeFileSync(join(dir, "msgs"), sonnet);
-  writeFileSync(join(dir, "fam"), "r1 q\nr2 s\nsonnet p\n@approver fable\n@default p\n");
-  const go = (script, paths) =>
+  writeFileSync(join(dir, "msgs"), JSON.stringify(sonnet));
+  writeFileSync(join(dir, "fam"), "r1 q\nr2 s\nsonnet p\n@approver fable rx\nrx q\n@default p\n");
+  const go = (script, paths, branch = "") =>
     spawnSync(
       "node",
-      [script, join(dir, "list"), join(dir, "reads"), join(dir, "msgs"), join(dir, "fam")],
+      [script, join(dir, "list"), join(dir, "reads"), join(dir, "msgs"), join(dir, "fam"), branch],
       {
         input: paths,
         encoding: "utf8",
@@ -93,4 +142,9 @@ test("the command prints ok on a pass and the reason on a refusal, through a sym
     assert.equal(no.status, 1, script);
     assert.match(no.stdout, /LICENSE is on the sensitive list/);
   }
+  writeFileSync(join(dir, "reads"), "o/r #1 h rx 2026-12-07T00:00:00Z verdict=approve\n");
+  assert.equal(go(join(odd, "sensitive-read.mjs"), "LICENSE\n").status, 0);
+  const own = go(join(odd, "sensitive-read.mjs"), "LICENSE\n", "rx-1/t");
+  assert.equal(own.status, 1);
+  assert.match(own.stdout, /an approve by fable, or/);
 });

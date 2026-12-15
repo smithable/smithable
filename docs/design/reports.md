@@ -69,7 +69,7 @@ quiet morning.
 
 ### 2.3 An export
 
-Every list already has one: **Export CSV** under the table, and on the selection bar for the chosen
+Every list shown as a table already has one (one shown as cards has none since 2026-12-15): **Export CSV** under the table, and on the selection bar for the chosen
 rows. It gives the list as it stands, the filters, search and sort applied, within what the viewer
 may read, up to the app's cap (fewer for a visitor), and says so when it cuts. So no key turns it
 on, and what the bookings and invoices pages need they have.
@@ -80,8 +80,8 @@ what a spreadsheet can use: amounts plain decimals that sum, a reference by its 
 its label, the table's labels as the first row. Files and pictures are left out, and so is a list
 field (`bookings: Booking[]`); a count of one is a formula field, and that is exported as its number.
 
-`export: false` on a crud page takes the button away, from the list and the selection bar, for a
-page an owner wants kept in the app. It takes nothing from existing apps. The API's CSV is a separate
+`export: false` on a crud page takes the button away, from the list and the selection bar, for
+everyone. It is no access rule: who may read the records does not change. It takes nothing from existing apps. The API's CSV is a separate
 door, for a program with a key, and stays.
 
 ### 2.4 A period on a dashboard
