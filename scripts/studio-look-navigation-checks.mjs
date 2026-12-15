@@ -34,13 +34,23 @@ export async function checkStudioLookNavigation(browser, base, label = "Customer
       if (new URL(frame.url()).pathname === "/sign-in") redirected.add(frame);
     });
     await launch.click();
-    // Look opens its panel, which may reload the preview (signing it in again); the session ends
-    // once it is open and that is over, so the editor's own frame is the one that meets sign-in. A
-    // session ended halfway leaves the preview at sign-in, and Look waits for it there.
+    // Look opens its panel, which may reload the preview (signing it in again). The session ends as
+    // the editor's own frame asks for its first page, so that frame is the one that meets sign-in:
+    // ended before, the preview may have signed in again by then (T3621).
     const more = page.getByRole("button", { name: "Customize", exact: true });
     await more.waitFor();
     await previewSignedIn(page);
-    await context.clearCookies();
+    let ended = false;
+    await page.route(
+      (url) => url.searchParams.has("__sm_look"),
+      async (route) => {
+        if (!ended && route.request().isNavigationRequest()) {
+          ended = true;
+          await context.clearCookies();
+        }
+        await route.continue();
+      },
+    );
     await more.click();
     const dialog = page.getByRole("dialog", { name: "Look", exact: true });
     await dialog.getByRole("tab", { name: "Customize", exact: true }).click();
