@@ -394,7 +394,7 @@ try {
     if (!(await found.evaluate((d) => d.open))) await found.locator("summary").first().click();
     return found;
   };
-  const entry = (scope, name) => openFormEntry(page, scope, name);
+  const entry = (scope, name) => openFormEntry(scope, name);
   // Code mode is a switch in All settings, off at first (T2072); the steps that use Code turn it on.
   const codeModeOn = () => codeModeOnIn(page);
   // No code and Code are the two views in All settings once Code mode is on.
@@ -709,7 +709,7 @@ try {
       await email.click();
       await page
         .getByRole("region", { name: "What the app does" })
-        .locator("details[open]", { has: page.locator('summary:text-is("email")') })
+        .locator(`details[open][data-path$='"email"]']`)
         .first()
         .waitFor();
       // Kept while Studio is open: the section unfolded before is unfolded again.
@@ -1479,7 +1479,7 @@ try {
     async () => {
       const customer = await entry(await area("models"), "Customer");
       const phone = await entry(customer, "phone");
-      await phone.getByRole("button", { name: "Remove phone", exact: true }).click();
+      await phone.getByRole("button", { name: "Remove Phone", exact: true }).click();
       await page
         .getByRole("alert")
         .getByText("this deletes the phone column")
@@ -1684,14 +1684,53 @@ try {
         (t) => /pages: all/.test(t),
         "pages: all",
       );
-      // Private records: changing everyone's customers without seeing them is marked in place.
-      await page.getByLabel("Everyone sees, changes and deletes only their own records").click();
+      // A tick shows before the server has answered, and a refused one is put back (T3272).
+      const drops = box("sales may delete everyone's customers");
+      let answer;
+      const held = new Promise((resolve) => {
+        answer = resolve;
+      });
+      await page.route("**/api/op", async (route) => {
+        await held;
+        await route.fulfill({ json: { ok: false, output: "Refused by the test." } });
+      });
+      await drops.click();
+      if (!(await drops.isChecked())) throw new Error("the tick waited for the server");
+      answer();
+      for (let i = 0; i < 20 * P && (await drops.isChecked()); i++)
+        await new Promise((r) => setTimeout(r, 250));
+      if (await drops.isChecked()) throw new Error("a refused tick was not put back");
+      await page.unroute("**/api/op");
+      // The grid scrolls in its own box: the panel around it is never wider than it looks.
+      const wide = await grid.evaluate((el) => {
+        for (let at = el; at && !at.matches("[data-no-code]"); at = at.parentElement)
+          if (at.scrollWidth > at.clientWidth + 1 && at.clientWidth > 0)
+            return `${at.tagName} ${at.className}: ${at.scrollWidth} in ${at.clientWidth}`;
+      });
+      if (wide) throw new Error(`the grid is wider than its panel: ${wide}`);
+      // Private records: what each role loses is said first, and nothing is written until then.
+      const own = page.getByLabel("Everyone sees, changes and deletes only their own records");
+      await own.click();
+      await page
+        .getByText("Sales will no longer see everyone's records of any kind, only their own.")
+        .waitFor();
+      if (/defaultAccess: private/.test(readFileSync(authFile, "utf8")))
+        throw new Error("the record rule changed before it was confirmed");
+      await page.getByRole("button", { name: "Keep it as it is" }).click();
+      if (await own.isChecked()) throw new Error("the rule kept is not the one shown");
+      await own.click();
+      await page.getByRole("button", { name: "Change the rule" }).click();
       changes++;
       await waitAuth((t) => /defaultAccess: private/.test(t), "defaultAccess: private");
       const unseen = grid.getByText(
         "Tick See too, or sales cannot open the customers they may change.",
       );
       await unseen.waitFor({ state: "attached", timeout: 60000 * P });
+      // Said in words beside the role's sentence too, not only in the grid or Code mode.
+      await page
+        .getByRole("list", { name: "What each can do" })
+        .getByText(/^Sales may change every kind of record, also ones added later, but not see/)
+        .waitFor({ timeout: 10000 * P });
       await tick(
         "sales may see everyone's customers",
         (t) => /read: \[Customer\]/.test(t),
@@ -2566,7 +2605,7 @@ try {
       await page.getByRole("button", { name: "Select", exact: true }).click();
       const email = page
         .getByRole("region", { name: "What the app does" })
-        .locator("details[open]", { has: page.locator('summary:text-is("email")') });
+        .locator(`details[open][data-path$='"email"]']`);
       // The page in select mode before the pick: one the dev server reloads after the last change
       // shows its fields before its editor knows the mode, so a click then is a plain click.
       for (let attempt = 1; ; attempt++) {
@@ -3116,7 +3155,7 @@ try {
     // The shipping cost's formula names the shipping method: refused, in plain words.
     const order = await entry(await area("models"), "Order");
     const method = await entry(order, "shippingMethod");
-    await method.getByRole("button", { name: "Remove shippingMethod", exact: true }).click();
+    await method.getByRole("button", { name: "Remove Shipping method", exact: true }).click();
     const alert = page.getByRole("alert").first();
     await alert.waitFor({ timeout: 60000 * P });
     const said = await alert.innerText();
@@ -4080,7 +4119,7 @@ try {
       const pagesArea = texts.locator('details[data-key="pages"]').first();
       if (!(await pagesArea.evaluate((d) => d.open)))
         await pagesArea.locator("summary").first().click();
-      const customers = await entry(pagesArea, "Customers");
+      const customers = await entry(pagesArea, "customers");
       const box = customers.getByRole("textbox", { name: "subtitle" });
       await box.fill("Every client and their orders.");
       await box.press("Enter");
@@ -4173,13 +4212,13 @@ try {
     "Behavior: a kind of record's description changed there lands in smithable.yml",
     async () => {
       const customer = await entry(await area("models"), "Customer");
-      let box = customer.getByRole("textbox", { name: "description" }).first();
+      let box = customer.locator('[data-key="description"]').first().getByRole("textbox");
       if (!(await box.isVisible())) {
         await customer
           .locator("summary", { hasText: /^Not set/ })
           .first()
           .click();
-        box = customer.getByRole("textbox", { name: "description" }).first();
+        box = customer.locator('[data-key="description"]').first().getByRole("textbox");
       }
       await box.fill("Everyone we sell to.");
       await box.press("Enter");
@@ -4242,7 +4281,7 @@ try {
         .first()
         .waitFor({ timeout: 60000 * P });
       // A field is renamed through renameField, which keeps its data.
-      await customer.locator("summary", { hasText: /^website$/ }).click();
+      await customer.locator("summary", { hasText: /^Website$/ }).click();
       await customer.getByLabel("New name for website").fill("homepage");
       await customer
         .getByLabel("New name for website")
@@ -4252,13 +4291,13 @@ try {
       await waitFile("homepage: string");
       // A field's type is its own control in the form, changed through changeField.
       const homepage = customer.locator("details", {
-        has: page.locator("summary", { hasText: /^homepage$/ }),
+        has: page.locator("summary", { hasText: /^Homepage$/ }),
       });
       // Studio rebuilds the entry when it takes up a new spec, closed unless Behavior points at it:
       // open it again before each edit inside it (T2051).
       const openHomepage = async () => {
         if (!(await homepage.evaluate((d) => d.open)))
-          await homepage.locator("summary", { hasText: /^homepage$/ }).click();
+          await homepage.locator("summary", { hasText: /^Homepage$/ }).click();
       };
       await openHomepage();
       await homepage.getByLabel("Field type").selectOption({ label: "Web address" });
@@ -4303,17 +4342,14 @@ try {
       // A page is renamed through renamePage, its references following; and back again.
       // The pages' own entries, not a customer's list of orders.
       const pages = await area("pages");
-      const pageEntry = (name) =>
-        pages.locator("details", {
-          has: page.locator(`summary:text-is("${name}")`),
-        });
+      const pageEntry = (name) => pages.locator(`details[data-path='["pages","${name}"]']`);
       const renameBox = (name) => pages.getByLabel(`New name for ${name}`, { exact: true });
-      await pageEntry("orders").locator(`summary:text-is("orders")`).click();
+      await pageEntry("orders").locator(":scope > summary").click();
       await renameBox("orders").fill("sales");
       await renameBox("orders").locator("..").getByRole("button", { name: "Rename" }).click();
       await waitFile("  sales:");
       if (!(await renameBox("sales").isVisible()))
-        await pageEntry("sales").locator(`summary:text-is("sales")`).click();
+        await pageEntry("sales").locator(":scope > summary").click();
       await renameBox("sales").fill("orders");
       await renameBox("sales").locator("..").getByRole("button", { name: "Rename" }).click();
       for (let i = 0; i < 60 * P && readFileSync(file, "utf8").includes("  sales:"); i++)

@@ -65,6 +65,7 @@ import {
   PAGE_KINDS,
   pathLabel,
   semanticDraftReady,
+  shortLabel,
   wordOrList,
 } from "./spec-form";
 import { choicesOf, type Path, read, renamerOf, writeKey } from "./spec-keys";
@@ -446,6 +447,8 @@ function Value({
   }, []);
   // The control's name read aloud is the label shown above it, never the file's key (T3272).
   const label = labelOverride ?? pathLabel(path);
+  // Inside another name ("Add to …", "Save …") a label that is a whole sentence is its key in words.
+  const short = shortLabel(label, path);
   if (
     shaped &&
     (typeof value === "string" ||
@@ -478,7 +481,7 @@ function Value({
       />
     );
   if (references && variants && referenceVariant(path))
-    return <ReferenceVariant schema={schema} value={value} path={path} label={label} />;
+    return <ReferenceVariant schema={schema} value={value} path={path} label={short} />;
   const reference =
     references &&
     referenceControl(path, value, references.document, references.ir, references.auth);
@@ -498,7 +501,7 @@ function Value({
           <label className="flex items-center gap-2 text-xs">
             <input
               type="checkbox"
-              aria-label={`${label}: ${word}`}
+              aria-label={`${short}: ${word}`}
               checked={value === word}
               onChange={() => void write(path, value === word ? undefined : word)}
             />
@@ -507,7 +510,7 @@ function Value({
         )}
         {(!word || value !== word) && (
           <ReferencePicker
-            label={kindLabel(path) && reference.create === "model" ? "Kind of record" : label}
+            label={kindLabel(path) && reference.create === "model" ? "Kind of record" : short}
             options={reference.options}
             value={
               typeof value === "string" || Array.isArray(value)
@@ -609,7 +612,7 @@ function Value({
             <label className="flex items-center gap-1.5 text-xs">
               <input
                 type="checkbox"
-                aria-label={`${label}: ${either.word}`}
+                aria-label={`${short}: ${either.word}`}
                 checked={whole}
                 onChange={() => void write(path, whole ? undefined : either.word)}
               />
@@ -702,7 +705,7 @@ function Value({
       );
       return simple ? (
         <Chips
-          label={label}
+          label={short}
           items={items}
           choices={choices(path)}
           onChange={(next) => write(path, next.length ? next : undefined)}
@@ -715,7 +718,7 @@ function Value({
                 schema={control.items}
                 value={item}
                 path={[...path, i]}
-                labelOverride={rules ? `Rule ${i + 1}` : `${label} ${i + 1}`}
+                labelOverride={rules ? `Rule ${i + 1}` : `${short} ${i + 1}`}
               />
               {(unique || rules) && (
                 <button
@@ -804,7 +807,7 @@ function Value({
           ))}
           {keys ? (
             <ReferenceKeyAdd
-              label={label}
+              label={short}
               options={keys.filter((option) => !entries.some(([name]) => name === option.value))}
               onAdd={(name, value) => write([...path, name], value)}
               valueOptions={
@@ -821,7 +824,7 @@ function Value({
               }
             />
           ) : (
-            (adder(path) ?? <AddEntry label={label} onAdd={(name) => write([...path, name], {})} />)
+            (adder(path) ?? <AddEntry label={short} onAdd={(name) => write([...path, name], {})} />)
           )}
         </div>
       );
@@ -1096,7 +1099,9 @@ function ReferenceDraft({
       disabled={busy}
       className="space-y-3"
       aria-label={
-        rules ? "Edit domain rules" : `Edit ${label} ${condition ? "condition" : "references"}`
+        rules
+          ? "Edit domain rules"
+          : `Edit ${shortLabel(label, path)} ${condition ? "condition" : "references"}`
       }
     >
       <References.Provider
@@ -1144,7 +1149,7 @@ function ReferenceDraft({
               }
             }}
           >
-            Save {label}
+            Save {shortLabel(label, path)}
           </button>
           <button type="button" disabled={busy} className="text-xs underline" onClick={reset}>
             Cancel changes
