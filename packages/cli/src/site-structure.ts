@@ -86,13 +86,19 @@ function outerBlock(heading: HTMLElement): HTMLElement | undefined {
   return block;
 }
 
-function target(href: string | undefined, page: string): ButtonTarget | undefined {
+/** What a page's relative links are relative to: its `<base>` when it names one, else itself. */
+function baseOf(root: HTMLElement, page: string): string {
+  const named = root.querySelector("base[href]")?.getAttribute("href") ?? "";
+  return URL.canParse(named, page) ? new URL(named, page).href : page;
+}
+
+function target(href: string | undefined, page: string, base: string): ButtonTarget | undefined {
   if (!href) return undefined;
   if (/^tel:/iu.test(href)) return { kind: "phone" };
   if (/^mailto:/iu.test(href)) return { kind: "mail" };
   if (href.startsWith("#")) return { kind: "anchor" };
   try {
-    const to = new URL(href, page);
+    const to = new URL(href, base);
     if (!sameSiteAddress(to.href, page) || to.username || to.password) return undefined;
     return { kind: "page", path: normalPath(to.pathname) + to.search };
   } catch {
@@ -139,11 +145,16 @@ export function sourceStructure(pages: SiteReadPage[]): StructurePage[] {
       if (block) blocks.push(blockKind(block, first));
       else blocks.push(first && heading.tagName === "H1" ? "hero" : "prose");
     }
+    const base = baseOf(root, url);
     const buttons = body
       .querySelectorAll("a[href], form[action]")
       .filter((element) => !element.closest("nav, footer"))
       .flatMap((element) => {
-        const to = target(element.getAttribute("href") ?? element.getAttribute("action"), url);
+        const to = target(
+          element.getAttribute("href") ?? element.getAttribute("action"),
+          url,
+          base,
+        );
         return to ? [to] : [];
       });
     return [

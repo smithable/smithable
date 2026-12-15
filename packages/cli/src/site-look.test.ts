@@ -286,16 +286,34 @@ test("a file's redirect is followed hop by hop, guarded and as robots.txt allows
 
 test("a role's size is the most used one, whatever leadings and weights it comes in", async () => {
   const { TYPE_SAMPLE } = await import("./site-look.js");
-  const text = (size: number, weight: number, length: number) => ({
+  type Text = {
+    style: { fontSize: string; lineHeight: string; fontWeight: string };
+    getBoundingClientRect(): { width: number; height: number };
+    closest(): null;
+    textContent: string;
+    querySelectorAll(): Text[];
+    parentElement?: { closest(): Text };
+  };
+  const text = (size: number, weight: number, length: number, inside: Text[] = []): Text => ({
+    querySelectorAll: () => inside,
     style: { fontSize: `${size}px`, lineHeight: "24px", fontWeight: String(weight) },
     getBoundingClientRect: () => ({ width: 1, height: 1 }),
     closest: () => null,
     textContent: "x".repeat(length),
   });
   const elements = [text(16, 400, 40), text(16, 600, 41), text(18, 400, 50)];
-  const read = new Function("document", "getComputedStyle", `return ${TYPE_SAMPLE}`)(
-    { querySelectorAll: (selector: string) => (selector.startsWith("p,") ? elements : []) },
-    (element: ReturnType<typeof text>) => element.style,
-  );
-  expect(read).toEqual({ body: { size: 16, leading: 1.5, weight: 600, sizes: [16, 18] } });
+  const sample = (found: Text[]) =>
+    new Function("document", "getComputedStyle", `return ${TYPE_SAMPLE}`)(
+      { querySelectorAll: (selector: string) => (selector.startsWith("p,") ? found : []) },
+      (element: Text) => element.style,
+    );
+  // A paragraph in a list item: its text is the paragraph's, not the item's too.
+  const paragraph = text(20, 400, 100);
+  const item = text(16, 400, 100, [paragraph]);
+  item.textContent = `\n      ${item.textContent}\n    `;
+  paragraph.parentElement = { closest: () => item };
+  expect(sample([item, paragraph]).body).toMatchObject({ size: 20, sizes: [20] });
+  expect(sample(elements)).toEqual({
+    body: { size: 16, leading: 1.5, weight: 600, sizes: [16, 18] },
+  });
 });

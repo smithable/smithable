@@ -151,6 +151,7 @@ export interface PageLook {
 /** Runs in the page: each role's most used size by text length, and every size the role has. */
 export const TYPE_SAMPLE = `(() => {
   const roles = { body: "p, li, td, dd", h1: "h1", h2: "h2", h3: "h3", small: "small, figcaption" };
+  const letters = (el) => el.textContent.replace(/\\s+/g, "").length;
   const out = {};
   for (const [role, selector] of Object.entries(roles)) {
     // The characters set in each size, and within it in each leading and weight.
@@ -163,12 +164,15 @@ export const TYPE_SAMPLE = `(() => {
       const size = Math.round(parseFloat(s.fontSize) * 10) / 10;
       const leading = s.lineHeight === "normal" ? 1.2 : Math.round((parseFloat(s.lineHeight) / parseFloat(s.fontSize)) * 100) / 100;
       const weight = Number(s.fontWeight) || 400;
-      const length = Math.max(1, el.textContent.trim().length);
+      // Its own text, spaces aside: a paragraph in a list item is counted as the paragraph's only.
+      const nested = [...el.querySelectorAll(selector)].filter((n) => n.parentElement.closest(selector) === el);
+      const length = nested.reduce((left, n) => left - letters(n), letters(el));
+      if (nested.length && !length) continue;
       const at = sizes.get(size) ?? { total: 0, styles: new Map() };
       sizes.set(size, at);
-      at.total += length;
+      at.total += Math.max(1, length);
       const key = leading + "|" + weight;
-      at.styles.set(key, (at.styles.get(key) ?? 0) + length);
+      at.styles.set(key, (at.styles.get(key) ?? 0) + Math.max(1, length));
     }
     // The most used size, then the most used leading and weight in it; a tie by the figure.
     const top = [...sizes.entries()].sort((a, b) => b[1].total - a[1].total || a[0] - b[0])[0];

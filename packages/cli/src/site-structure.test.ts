@@ -169,3 +169,16 @@ test("a wrapper around the page's sections is not one block, and its form is onl
     ),
   ).toEqual(["hero"]);
 });
+
+test("a page's relative links follow its base address", () => {
+  const read = (base: string) =>
+    sourceStructure([
+      page(
+        "https://site.example/",
+        `<html><head><base href="${base}"></head><body><main><h1>A</h1><a href="contact">C</a></main></body></html>`,
+      ),
+    ])[0]?.buttons;
+  expect(read("/shop/")).toEqual([{ kind: "page", path: "/shop/contact" }]);
+  expect(read("https://elsewhere.example/")).toEqual([]);
+  expect(read("http://")).toEqual([{ kind: "page", path: "/contact" }]);
+});
