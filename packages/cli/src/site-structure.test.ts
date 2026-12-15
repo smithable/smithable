@@ -212,7 +212,11 @@ test("a form or a row of pictures with no heading is a block, in its place, and 
       <section><h2>B</h2><p>x</p></section><section>${form}</section><section><p>y</p></section>
     </main>`),
   ).toEqual(["hero", "gallery", "prose", "form"]);
-  for (const row of [pictures, pictures.replace(/<img[^>]*>/gu, "<figure>$&</figure>")])
+  for (const row of [
+    pictures,
+    pictures.replace(/<img[^>]*>/gu, "<figure>$&</figure>"),
+    `<ul>${pictures.replace(/<img[^>]*>/gu, '<li><figure><a href="/big"><picture>$&</picture></a></figure></li>')}</ul>`,
+  ])
     expect(
       blocks(`<main><section><h1>A</h1></section><div>${row}</div><section><h2>B</h2></section>
         <footer><div>${row}</div></footer></main>`),

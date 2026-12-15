@@ -158,14 +158,20 @@ export function sourceStructure(pages: SiteReadPage[]): StructurePage[] {
     for (const form of body.querySelectorAll("form"))
       if (found.size < BLOCK_CAP && alone(form)) found.set(form, "form");
     const rows = new Set<HTMLElement>();
-    for (const picture of body.querySelectorAll("img"))
-      for (const row of [picture.parentNode, picture.parentNode?.parentNode]) {
-        if (!row || row === body || rows.has(row) || found.size >= BLOCK_CAP) continue;
+    for (const picture of body.querySelectorAll("img")) {
+      // Up through what wraps one picture (a link, a figure, a list item) to what holds the row.
+      let row = picture.parentNode;
+      for (let step = 0; step < 5 && row && row !== body && !rows.has(row); step++) {
         rows.add(row);
         const pictures = row.children.filter((c) => c.tagName === "IMG" || c.querySelector("img"));
-        if (pictures.length >= 3 && !row.querySelector("p") && alone(row))
-          found.set(row, "gallery");
+        if (pictures.length >= 3) {
+          if (found.size < BLOCK_CAP && !row.querySelector("p") && alone(row))
+            found.set(row, "gallery");
+          break;
+        }
+        row = row.parentNode;
       }
+    }
     // In the page's own order.
     const order = new Map(
       [body, ...body.querySelectorAll("*")].map((element, at) => [element, at]),
