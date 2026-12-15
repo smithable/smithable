@@ -295,3 +295,23 @@ navigation: [orders, ordersPage]
   const stops = walk(twins);
   expect(new Set(stops.map((s) => s.name)).size).toBe(stops.length);
 });
+
+test("the walk says a page's own description as written: it may start with a name (T3212)", () => {
+  const described = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shop }
+models:
+  Order:
+    fields: { number: string! }
+pages:
+  orders: { crud: Order, description: "DHL and PostNord parcels, as sent." }
+  bookings: { crud: Order }
+navigation: [orders, bookings]
+`,
+  }).ir as SpecIR;
+  expect(walk(described).map((s) => s.text)).toEqual([
+    "This is the orders page. DHL and PostNord parcels, as sent.",
+    "This is the bookings page.",
+  ]);
+});

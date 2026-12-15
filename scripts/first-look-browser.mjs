@@ -7,6 +7,7 @@ import { chromium } from "playwright";
 import { startFakeModel } from "./fake-model.mjs";
 import { checkFirstLook } from "./first-look-checks.mjs";
 import { checkPorts } from "./ports.mjs";
+import { checkSmithWalk } from "./smith-walk-checks.mjs";
 import { studioEnv } from "./studio-fixture.mjs";
 import { checkStudioGuideSpeech } from "./studio-guide-speech-checks.mjs";
 import { checkStudioQuestions } from "./studio-question-checks.mjs";
@@ -21,6 +22,8 @@ const smoke = process.argv.includes("--smoke");
 const selection = process.argv.includes("--selection");
 // test-studio's speech checks alone, for a pull request that changes speech (speech-paths.mjs).
 const speech = process.argv.includes("--speech");
+// Smith's walk through the preview alone (smith-walk-checks.mjs).
+const smithWalk = process.argv.includes("--smith-walk");
 const root = mkdtempSync(
   // CI keeps smithable-studio-*/failure.png: the selection check's picture goes there.
   join(
@@ -128,7 +131,11 @@ try {
     await checkStudioSpeech(returning, base);
     await checkStudioGuideSpeech(browser, base);
     await checkStudioQuestions(returning, base);
-  } else await checkFirstLook(browser, base);
+  } else if (smithWalk)
+    await checkSmithWalk(browser, base, {
+      failed: (shown) => shown.screenshot({ path: join(root, "failure.png") }),
+    });
+  else await checkFirstLook(browser, base);
 } catch (error) {
   if (smoke) {
     writeFileSync(join(root, "server.log"), log);

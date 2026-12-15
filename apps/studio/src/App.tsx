@@ -20,7 +20,7 @@ import {
   type StyleProposal,
   waking,
 } from "./api";
-import { Code, Guide, LookEditorDialog, readingTime } from "./app-lazy";
+import { Code, Guide, LookEditorDialog } from "./app-lazy";
 import { keepNewerBeta } from "./beta-read";
 import { Ask, type AudioActivity, asksIn, usePresentation, type WalkLine } from "./builder/Ask";
 import { ContentLab } from "./builder/ContentLab";
@@ -100,6 +100,7 @@ import { TroubleshootDialog } from "./Troubleshoot";
 import { Button, cx, Panel, Tabs, useMedia } from "./ui";
 import { VersionHistory } from "./VersionHistory";
 import { type PresentedDiagnostic, ValidationNotice } from "./validation-notice";
+import { stayAt } from "./walk-time";
 import {
   gridOf,
   isManualView,
@@ -1191,7 +1192,8 @@ export function App() {
     walked.current = true;
   };
   // Each stop once the preview is up: the preview opens its page, and the walk goes on when his
-  // line has had time to be said or read.
+  // line has been said and has had time to be read.
+  const stay = useRef<ReturnType<typeof stayAt>>(undefined);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each stop once
   useEffect(() => {
     if (walkAt === undefined || !previewUp) return;
@@ -1199,12 +1201,17 @@ export function App() {
     if (!stop) return endWalk();
     if (slotOf("preview") === undefined) workIn("preview");
     setGo((previous) => ({ path: stop.path, key: (previous?.key ?? 0) + 1 }));
-    const timer = setTimeout(
-      () => setWalkAt((at) => (at === undefined ? at : at + 1)),
-      readingTime(stop.text),
-    );
-    return () => clearTimeout(timer);
+    const here = stayAt(stop.text, () => setWalkAt((at) => (at === undefined ? at : at + 1)));
+    stay.current = here;
+    return here.stop;
   }, [walkAt, previewUp]);
+  useEffect(() => stay.current?.voice(Boolean(audio?.speaking)), [audio?.speaking]);
+  // With Smith's panel closed or folded there is no line to see or hear: the walk is over (T3212).
+  const smithOpen = smithSays && (!floating || panelOpen);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when his panel goes
+  useEffect(() => {
+    if (walking && previewUp && !smithOpen) endWalk();
+  }, [walking, previewUp, smithOpen]);
   // Any act of the person stops the walk: a click or a key in Studio (not on the walk's line or
   // Smith's voice), or a click into the preview, which takes the focus from Studio (a link or a
   // key there needs that focus first). The preview's own reports of where it is are not used:
