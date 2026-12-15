@@ -59,6 +59,7 @@ test("rays alone bring rays only; glass cards and a glass header bring theirs, t
   expect(rays.find((f) => f.path === "src/looks.css")?.content).toContain(
     '@import "./kit/looks/rays.css";\n',
   );
+  expect(rays.find((f) => f.path === "src/looks.css")?.content).not.toContain("aurora.css");
   for (const other of [LOOK_FILES.aurora, LOOK_FILES.glass, LOOK_FILES.bar])
     expect(rays.map((f) => f.path)).not.toContain(other);
   const glass = generate(
@@ -94,4 +95,22 @@ test("cards said none bring the glass file only under a theme of glass cards, to
     ).map((f) => f.path);
   expect(none("modern")).not.toContain(LOOK_FILES.glass);
   expect(none("dusk")).toContain(LOOK_FILES.glass);
+});
+
+test("the compact header follows inverse bands even without a field", () => {
+  const withBand = generate(
+    "smithableUx: 0.1\npages:\n  home:\n    header: { compact: scroll }\n    sections: { faq: { band: inverse } }\n",
+  );
+  for (const path of ["src/kit/Landing.tsx", "src/styles.css"]) {
+    const file = (files: typeof withBand) => files.find((f) => f.path === path)?.content;
+    expect(file(withBand)).toContain("data-on-inverse");
+    expect(file(generate(productUx))).toContain("data-on-inverse");
+    expect(file(generate())).not.toContain("data-on-inverse");
+  }
+});
+
+test("the compact header's card is solid: no page text shows through it", () => {
+  const kit = generate(productUx).find((f) => f.path === "src/kit/Landing.tsx")?.content ?? "";
+  const card = /small &&\s*"(mx-3 [^"]+)"/.exec(kit)?.[1]?.split(" ") ?? [];
+  expect(card.filter((c) => c.startsWith("bg-"))).toEqual(["bg-card"]);
 });

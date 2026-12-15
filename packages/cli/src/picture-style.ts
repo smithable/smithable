@@ -798,6 +798,7 @@ export function pictureWords(
   key: "src" | "file",
   name: string,
   entry: Pick<VersionEntry, "alt" | "generated">,
+  replacement?: string,
 ): string | undefined {
   if (!existsSync(path)) return undefined;
   const editor = new YamlEditor(treeText(path));
@@ -813,6 +814,7 @@ export function pictureWords(
   for (const at of found) {
     const put = (k: string, v: string | boolean) =>
       editor.has([...at, k]) ? editor.set([...at, k], v) : editor.add(at, k, v);
+    if (replacement) put(key, replacement);
     put("alt", entry.alt);
     put("generated", entry.generated ?? true);
     for (const k of ["width", "widths", "kept"])

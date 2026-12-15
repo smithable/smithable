@@ -45,7 +45,11 @@ const extension = (type: string) =>
 // Only observed facts and navigation vote. A tie is not evidence for either trade.
 export function tradeSubject(context: WebsiteContext) {
   const { fields, navigation } = context.input.facts;
-  const words = [...fields, ...navigation]
+  // An explicit offering takes precedence over incidental navigation.
+  const offerings = fields.filter(
+    (f) => f.basis === "observed" && (f.kind === "service" || f.kind === "product"),
+  );
+  const words = (offerings.length ? offerings : [...fields, ...navigation])
     .filter(
       (f) =>
         f.basis === "observed" && ["name", "service", "product", "navigation"].includes(f.kind),
@@ -67,6 +71,43 @@ export function tradeSubject(context: WebsiteContext) {
     .sort((a, b) => b.count - a.count);
   if (scores[0]?.count) return scores[0].count === scores[1]?.count ? undefined : scores[0].subject;
   return context.heroSubject;
+}
+
+/** Creation and Content reload use the same path, credit and review rules. */
+export function libraryHero(picture: PlacedPicture): WebsiteAsset | undefined {
+  if (!picture.sourceUrl || (!picture.generated && !picture.credit)) return undefined;
+  if (
+    picture.credit &&
+    (typeof picture.credit.author !== "string" || typeof picture.credit.licence !== "string")
+  )
+    return undefined;
+  const type = rasterType(picture.bytes);
+  if (!type) return undefined;
+  const sha256 = digest(picture.bytes),
+    file = `library/${sha256}.${extension(type)}`;
+  const asset: WebsiteAsset = {
+    path: `images/${file}`,
+    sha256,
+    source: {
+      kind: "library",
+      ...(picture.sourceUrl ? { url: picture.sourceUrl } : {}),
+      ...(picture.credit
+        ? {
+            licence: picture.credit.licence,
+            author: picture.credit.author,
+            licenceUrl: picture.credit.licenceUrl ?? "",
+          }
+        : {
+            licence: "CC0 1.0",
+            author: "Smithable",
+            licenceUrl: "https://creativecommons.org/publicdomain/zero/1.0/",
+          }),
+    },
+    role: "hero",
+    concept: true,
+    factualPhotoReview: true,
+  };
+  return asset;
 }
 
 /** Purely selected illustrations, authorized originals, or a placeholder; never a new image backend. */
@@ -222,40 +263,15 @@ export async function websitePictures(options: {
             heroSubject: subject ?? "general abstract illustration",
           }).catch(() => []);
     for (const picture of library) {
-      if (!picture.sourceUrl || (!picture.generated && !picture.credit)) continue;
-      if (
-        picture.credit &&
-        (typeof picture.credit.author !== "string" || typeof picture.credit.licence !== "string")
-      )
-        continue;
-      const type = rasterType(picture.bytes);
-      if (!type) continue;
-      const sha256 = digest(picture.bytes),
-        file = `library/${sha256}.${extension(type)}`;
-      if (assets.some((asset) => asset.sha256 === sha256)) continue;
-      pictures.push({ ...picture, file });
-      const asset: WebsiteAsset = {
-        path: `images/${file}`,
-        sha256,
-        source: {
-          kind: "library",
-          ...(picture.sourceUrl ? { url: picture.sourceUrl } : {}),
-          ...(picture.credit
-            ? {
-                licence: picture.credit.licence,
-                author: picture.credit.author,
-                licenceUrl: picture.credit.licenceUrl ?? "",
-              }
-            : {
-                licence: "CC0 1.0",
-                author: "Smithable",
-                licenceUrl: "https://creativecommons.org/publicdomain/zero/1.0/",
-              }),
-        },
-        role: "hero",
-        concept: true,
-        factualPhotoReview: true,
-      };
+      const asset = libraryHero(picture);
+      if (!asset || assets.some((other) => other.sha256 === asset.sha256)) continue;
+      pictures.push({
+        ...picture,
+        file: asset.path.slice("images/".length),
+        ...(picture.record
+          ? { record: { ...picture.record, why: picture.why, alt: picture.alt } }
+          : {}),
+      });
       assets.push(asset);
       chosen ??= asset;
     }

@@ -796,8 +796,8 @@ export function Ask({
       waitingPart.current = 0;
       return;
     }
-    // The voice gone while a part waited for it: the part is not held.
-    if (!speech.canSpeak && waitingPart.current) return release(waitingPart.current);
+    // The voice gone, or the sound turned off, while a part waited for it: the part is not held.
+    if (!speech.sound && waitingPart.current) return release(waitingPart.current);
     if (!shown || !speech.canSpeak || spokenPart.current === partsSaid) return;
     const part = partsSaid;
     spokenPart.current = part;
@@ -811,7 +811,7 @@ export function Ask({
     late.current = setTimeout(() => {
       if (!speakingNow.current && spokenPart.current === part) release(part);
     }, 5000);
-  }, [presenting, partsSaid, speech.canSpeak]);
+  }, [presenting, partsSaid, speech.canSpeak, speech.sound]);
   useEffect(() => () => clearTimeout(late.current), []);
   // The voice started after the part was given to it, then fell quiet: that part is said.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the voice's state is the signal

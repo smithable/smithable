@@ -20,6 +20,7 @@ function read(project: ProjectLook, themes = project.themes) {
     project.ir,
     themes,
     project.auth,
+    project.sectionImages,
   );
   if (!ux) throw new Error(diagnostics.map((d) => d.message).join("\n"));
   return ux;

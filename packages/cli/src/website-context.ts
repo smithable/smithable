@@ -159,7 +159,25 @@ export async function prepareWebsiteContext(
         }
       : image;
   });
-  const heroSubject = full ? undefined : sampleSiteFocus(projection.model.facts)?.offering?.subject;
+  // Some sites have no product or service list. Their public navigation can
+  // name the offering directly. Keep generic links such as Home out of the
+  // subject (otherwise a domestic interior can outrank the business).
+  const facts = projection.model.facts;
+  const heroSubject = full
+    ? undefined
+    : (sampleSiteFocus(facts)?.offering?.subject ??
+      facts.navigation
+        .filter(
+          (f) =>
+            f.basis === "observed" &&
+            f.evidence.page === facts.url &&
+            !/^(?:home|about(?: us)?|contact(?: us)?|book(?: now)?|news|blog|events|jobs|privacy|team|gallery|services|products)$/i.test(
+              f.value.trim(),
+            ),
+        )
+        .slice(0, 8)
+        .map((f) => f.value.slice(0, 80))
+        .join(" "));
   const businessName = projection.model.facts.fields.find((fact) => fact.kind === "name")?.value;
   return {
     input,
