@@ -511,6 +511,8 @@ export async function checkStudioSelection(browser, base, shot) {
     await hosted.getByRole("button", { name: "Close", exact: true }).click();
     await hosted.waitFor({ state: "detached" });
     await page.getByRole("button", { name: "Media library", exact: true }).click();
+    // Studio reads the project's latest files before it shows the dialog; a count does not wait.
+    await hosted.waitFor();
     assert.equal(await row(".jpg").count(), 3, "the batch should still be listed when reopened");
     await hosted.getByRole("button", { name: "Clear this list", exact: true }).click();
     await hosted.locator("[data-library-imports]").waitFor({ state: "detached" });
