@@ -9,3 +9,4 @@ Library revision `8b279a1e36032737df61c52f61aba050dd715a03`.
 - `samples/house-modern-b.webp`: A modern wooden house with large windows seen from its garden
 - `samples/room-kitchen-b.webp`: A bright kitchen with wooden cupboards and a fruit bowl on the counter
 - `samples/boat-rowing-b.webp`: A wooden rowing boat moored at a jetty
+- `samples/people-carpenter-b.webp`: A carpenter sanding a board (library 2026-11-20.2)
