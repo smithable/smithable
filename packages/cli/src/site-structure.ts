@@ -46,7 +46,18 @@ function blockKind(block: HTMLElement, first: boolean): BlockKind {
   return "prose";
 }
 
-/** A heading's block, widened to a parent whose other headings are only below it (cards under a title). */
+/** Whether a heading is in a section of its own inside `parent`. */
+function apart(heading: HTMLElement, parent: HTMLElement): boolean {
+  for (let at = heading.parentNode; at && at !== parent; at = at.parentNode)
+    if (at.tagName === "SECTION") return true;
+  return false;
+}
+
+/**
+ * A heading's block, widened to a parent whose other headings are only below it (cards under a
+ * title), never to a wrapper around several sections: one with another section that has a heading,
+ * or, for a page's title over section titles, one that is not itself a section.
+ */
 function outerBlock(heading: HTMLElement): HTMLElement {
   let block = blockFor(heading);
   for (let step = 0; step < 3; step++) {
@@ -54,7 +65,11 @@ function outerBlock(heading: HTMLElement): HTMLElement {
     if (!parent?.tagName || /^(BODY|MAIN|HTML)$/u.test(parent.tagName)) break;
     const inside = parent.querySelectorAll(HEADINGS);
     if (inside[0] !== heading) break;
-    if (inside.slice(1).some((h) => Number(h.tagName[1]) <= Number(heading.tagName[1]))) break;
+    const below = inside.slice(1);
+    if (below.some((h) => Number(h.tagName[1]) <= Number(heading.tagName[1]))) break;
+    const titles = heading.tagName === "H1" && below.some((h) => h.tagName === "H2");
+    if (titles && !/^(SECTION|ARTICLE|HEADER)$/u.test(parent.tagName)) break;
+    if (below.some((h) => apart(h, parent))) break;
     block = parent;
   }
   return block;

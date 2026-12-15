@@ -132,3 +132,30 @@ test("a very long page is read to a cap of blocks, its headings all counted", ()
   expect(read?.headings).toBe(1000);
   expect(read?.blocks).toHaveLength(200);
 });
+
+test("a wrapper around the page's sections is not one block, and its form is only its section's", () => {
+  const cards = "<div><h3>A</h3></div><div><h3>B</h3></div><div><h3>C</h3></div>";
+  const form = '<form action="/send"><input name="x"></form>';
+  const blocks = (html: string) =>
+    sourceStructure([page("https://site.example/", html)])[0]?.blocks;
+  for (const tag of ["section", "div"])
+    expect(
+      blocks(`<main><div>
+        <${tag}><h1>Title</h1><p>x</p></${tag}>
+        <${tag}><h2>What</h2><div>${cards}</div></${tag}>
+        <${tag}><h2>Write</h2>${form}</${tag}>
+      </div></main>`),
+      tag,
+    ).toEqual(["hero", "cards", "form"]);
+  // Sections one level down from the title's are sections still.
+  expect(
+    blocks(`<main><div><section><h1>Title</h1></section><section><h3>Write</h3>${form}</section>
+      </div></main>`),
+  ).toEqual(["hero", "form"]);
+  // A title over its own cards, in one section, is one block.
+  expect(
+    blocks(
+      `<main><section><h1>Title</h1><div>${cards.replace(/h3/gu, "h2")}</div></section></main>`,
+    ),
+  ).toEqual(["hero"]);
+});
