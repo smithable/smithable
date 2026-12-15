@@ -194,8 +194,11 @@ function articleRoute(page: ArticlesPage, ctx: GenContext): string {
       .add("#/kit/Landing", "LandingLayout")
       .add("#/generated/app", "app")
       .add("#/generated/site", "site");
+  // A public article looked at another time is previewed as its visitors get it (show-window.md §6).
+  const previewing = framed && looks(ctx.ir);
   // Those who may change it (and open the page records are changed on) get an Edit link.
-  const owner = hasSignIn(ctx.auth) ? ", row.ownerId" : "";
+  // Their right is weighed on the record as kept: a public page's row is as visitors get it.
+  const owner = hasSignIn(ctx.auth) ? (looks(ctx.ir) ? ", found.owner" : ", row.ownerId") : "";
   const edit = crud
     ? `allows(${n.access}.write, viewer${owner}) && allows(pageAccess[${JSON.stringify(crud.id)}], viewer) ? \`${crud.route === "/" ? "" : crud.route}/\${row.id}\` : undefined`
     : "undefined";
@@ -206,7 +209,7 @@ const getArticle = createServerFn()
     // In the handler: the data function is the server's alone.
     const viewer = await currentViewer();
     // The article and the ones just newer and older, a row each in the query.
-    const found = await ${n.data}.around(viewer, ${by}${at}address);
+    const found = await ${n.data}.around(viewer, ${by}${at}address${previewing ? ", true" : ""});
     if (!found) return null;
     const { row, newer, older } = found;
     // The site's address, for the picture in links shared elsewhere (og:image).
