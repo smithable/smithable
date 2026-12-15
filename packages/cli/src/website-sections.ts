@@ -158,6 +158,13 @@ export function placeWebsitePages(
   }
   const assigned = new Map<string, string>();
   const routes = new Set(ir.pages.map((p) => p.route));
+  function addPage(page: string, path: string) {
+    let route =
+      !routes.has(path) && /^\/(?:[a-z][a-z0-9-]*)?$/.test(path) ? path : `/${page.toLowerCase()}`;
+    while (routes.has(route)) route += "x";
+    routes.add(route);
+    add("addLandingPage", { page, route });
+  }
   const menu = ir.navigation.find((n) => n.name === "main")?.pages.slice() ?? [];
   const create = auth?.public.create.slice() ?? [];
   const action = mainAction(pages);
@@ -176,37 +183,35 @@ export function placeWebsitePages(
     );
     const page = existing?.id ?? unique(`website${source.index + 1}`);
     assigned.set(source.path, page);
-    if (!existing) {
-      let route = !routes.has(path) && /^\/(?:[a-z][a-z0-9-]*)?$/.test(path) ? path : `/${page}`;
-      while (routes.has(route)) route += "x";
-      routes.add(route);
-      add("addLandingPage", { page, route });
-    }
+    if (!existing) addPage(page, path);
     if (!menu.includes(page)) menu.push(page);
     const at = ["pages", page];
     const sections = existing?.sections ?? [];
-    const heading = sections.find((s) => s.kind === "hero")?.name ?? "hero";
-    if (existing && !sections.some((s) => s.kind === "hero"))
+    const existingHero = sections.find((s) => s.kind === "hero");
+    let heading = existingHero?.name ?? "hero";
+    if (existing && !existingHero) {
+      // A custom section can already own the name "hero".
+      while (sections.some((s) => s.name === heading)) heading += "x";
       add("addSection", {
         page,
         section: heading,
+        kind: "hero",
         ...(sections[0] ? { before: sections[0].name } : {}),
       });
-    if (sections.some((s) => s.kind === "hero") && sections[0] && sections[0].name !== heading)
+    }
+    if (existingHero && sections[0] && sections[0].name !== heading)
       add("moveSection", { page, section: heading, before: sections[0].name });
     if (first) {
       home = page;
       hero = heading;
-      if (
-        new YamlEditor(files["smithable.ux.yml"] ?? "").get([
-          "pages",
-          home,
-          "sections",
-          hero,
-          "layout",
-        ]) === "plain"
-      )
-        add("setSectionLook", { page: home, section: hero, key: "layout", value: "split" });
+      const ux = new YamlEditor(files["smithable.ux.yml"] ?? "");
+      if (ux.get(["pages", home, "sections", hero, "layout"]) === "plain")
+        add("setSectionLook", {
+          page: home,
+          section: hero,
+          key: "layout",
+          value: ux.get(["pages", home, "header", "over"]) === "hero" ? "cover" : "split",
+        });
     }
     const lead = source.blocks[0]?.lead ? source.blocks[0] : undefined;
     const title = lead?.title || source.blocks[0]?.title || `Overview ${source.index + 1}`;
@@ -276,7 +281,7 @@ export function placeWebsitePages(
   }
   if (action?.phone !== undefined) {
     const contact = unique("websiteContact");
-    add("addLandingPage", { page: contact });
+    addPage(contact, "/website-contact");
     add("addSection", { page: contact, section: "contact" });
     content.put(["pages", contact], {
       title: "Contact",
@@ -312,7 +317,11 @@ export function placeWebsitePages(
     },
     steps,
   );
-  if (!result.ok) throw new Error("Could not place the website sections in the draft.");
+  if (!result.ok) {
+    const reason =
+      result.diagnostics.find((d) => d.severity === "error")?.message ?? result.message;
+    throw new Error(`Could not place the website sections in the draft. ${reason}`);
+  }
   return {
     ...files,
     "smithable.yml": result.files.spec,

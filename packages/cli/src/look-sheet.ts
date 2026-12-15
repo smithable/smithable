@@ -60,27 +60,105 @@ export function pagesToRead(map: LookSheet["map"], startPath: string, count = 3)
 const NO_BROWSER =
   "The look was not measured: it needs a browser (npm install -g playwright && npx playwright install chromium).";
 
-/** Reads both, writes the sheet, and says in one line what was measured and where it is. */
+interface Deps {
+  browser?: () => Promise<{ launch(): Promise<LookBrowser> } | undefined>;
+  start?: typeof startApp;
+  robots?: (url: URL) => Promise<boolean>;
+  resolve?: (url: URL) => Promise<URL | undefined>;
+}
+interface Site {
+  url: string;
+  pages: SiteReadPage[];
+}
+/** The source's side: the pages chosen for this app that were read, and those left out. */
+export type SourceRead = Pick<LookSheet["source"], "looks" | "skipped"> & {
+  /** The look of its home page, when that was read. */
+  home?: PageLook;
+};
+
+/** The site's pages the app has a page for, read as a visitor. */
+async function readSourceSide(
+  browser: LookBrowser,
+  site: Site,
+  map: LookSheet["map"],
+  deps: Deps,
+): Promise<SourceRead> {
+  // Each page is opened at the address the crawl read (its query, slash and file kept).
+  const crawled = new Map<string, string>();
+  for (const page of site.pages) {
+    const key = pageKey(page.url);
+    if (!crawled.has(key)) crawled.set(key, page.url);
+  }
+  const skipped: SourceRead["skipped"] = [];
+  const allowed: { path: string; address: string }[] = [];
+  const chosen = pagesToRead(map, pageKey(site.url));
+  for (const { source } of chosen) {
+    const address = crawled.get(source) ?? source;
+    if (await (deps.robots ?? robotsAllow)(new URL(address, site.url)))
+      allowed.push({ path: source, address });
+    else skipped.push({ path: source, reason: "robots.txt" });
+  }
+  const read = await readLooks(
+    browser,
+    new URL(site.url).href,
+    allowed,
+    true,
+    ...(deps.resolve ? [deps.resolve] : []),
+  );
+  const home = read.looks.find((look) => look.path === chosen[0]?.source);
+  return { looks: read.looks, skipped: [...skipped, ...read.failed], ...(home ? { home } : {}) };
+}
+
+/**
+ * The source's look for the rules that make the app's theme (look-rules.ts), read once the app's
+ * packages are in: for most people its Playwright is the only one. Undefined without a browser or
+ * on any failure: the draft's theme stays, and measureFromWebsite says what was not measured.
+ */
+export async function readSourceLook(
+  dir: string,
+  site: Site,
+  deps: Deps = {},
+): Promise<SourceRead | undefined> {
+  // What the files warn of is said by the build.
+  const { ir } = loadSpec(dir, { out: () => {}, err: () => {} });
+  if (!ir) return undefined;
+  let browser: LookBrowser | undefined;
+  try {
+    const chromium = await (
+      deps.browser ??
+      (() => browserOf(dir) as Promise<{ launch(): Promise<LookBrowser> } | undefined>)
+    )();
+    browser = await chromium?.launch();
+    if (!browser) return undefined;
+    const map = pageMap(sourceStructure(site.pages, site.url), appStructure(ir));
+    return await readSourceSide(browser, site, map, deps);
+  } catch {
+    return undefined;
+  } finally {
+    await browser?.close().catch(() => {});
+  }
+}
+
+/**
+ * Reads both, writes the sheet, and says in one line what was measured and where it is. `source`:
+ * the site's side when it was read before the build, not read again.
+ */
 export async function measureFromWebsite(
   dir: string,
   io: Io,
-  site: { url: string; pages: SiteReadPage[] },
-  deps: {
-    browser?: () => Promise<{ launch(): Promise<LookBrowser> } | undefined>;
-    start?: typeof startApp;
-    robots?: (url: URL) => Promise<boolean>;
-    resolve?: (url: URL) => Promise<URL | undefined>;
-  } = {},
+  site: Site,
+  deps: Deps = {},
+  source?: SourceRead,
 ): Promise<LookSheet | undefined> {
   const quiet: Io = { ...io, out: () => {}, err: () => {} };
   const { ir } = loadSpec(dir, quiet);
   if (!ir) return undefined;
-  const source = sourceStructure(site.pages);
+  const structure = sourceStructure(site.pages, site.url);
   const app = appStructure(ir);
-  const map = pageMap(source, app);
+  const map = pageMap(structure, app);
   const sheet: LookSheet = {
     version: 1,
-    source: { url: site.url, structure: source, looks: [], skipped: [] },
+    source: { url: site.url, structure, looks: [], skipped: [] },
     app: { structure: app, looks: [], skipped: [] },
     map,
   };
@@ -117,20 +195,6 @@ export async function measureFromWebsite(
   }
   // The structure is kept whatever happens to the browser after this.
   write();
-  const start = new URL(site.url);
-  // Each page is opened at the address the crawl read (its query, slash and file kept).
-  const crawled = new Map<string, string>();
-  for (const page of site.pages) {
-    const key = pageKey(page.url);
-    if (!crawled.has(key)) crawled.set(key, page.url);
-  }
-  const chosen = pagesToRead(map, pageKey(site.url));
-  const allowed: typeof chosen = [];
-  for (const entry of chosen) {
-    const address = new URL(crawled.get(entry.source) ?? entry.source, start);
-    if (await (deps.robots ?? robotsAllow)(address)) allowed.push(entry);
-    else sheet.source.skipped.push({ path: entry.source, reason: "robots.txt" });
-  }
   // A browser that is installed but cannot start (its Chromium missing) is the no-browser case.
   let browser: LookBrowser;
   try {
@@ -142,20 +206,11 @@ export async function measureFromWebsite(
     return sheet;
   }
   try {
-    const read = await readLooks(
-      browser,
-      start.href,
-      allowed.map((entry) => ({
-        path: entry.source,
-        address: crawled.get(entry.source) ?? entry.source,
-      })),
-      true,
-      ...(deps.resolve ? [deps.resolve] : []),
-    );
+    const read = source ?? (await readSourceSide(browser, site, map, deps));
     sheet.source.looks = read.looks;
-    sheet.source.skipped.push(...read.failed);
+    sheet.source.skipped.push(...read.skipped);
     // Only the pages made from those that were read: each app page measured has its pair.
-    const appPaths = allowed.flatMap((entry) =>
+    const appPaths = pagesToRead(map, pageKey(site.url)).flatMap((entry) =>
       entry.app && read.looks.some((look) => look.path === entry.source) ? [entry.app] : [],
     );
     const running = appPaths.length ? await (deps.start ?? startApp)(dir, quiet) : undefined;
