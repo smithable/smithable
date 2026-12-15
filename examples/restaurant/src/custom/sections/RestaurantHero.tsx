@@ -29,9 +29,9 @@ export function RestaurantHero({ title, text }: CustomSectionProps) {
       subtitle={text}
       eyebrow="Waterfront restaurant"
       image={{
-        src: "/images/dining-room.webp",
-        alt: "Tables set for dinner beside tall windows overlooking the water",
-        generated: true,
+        src: "/images/restaurant-interior-p.webp",
+        alt: "A light dining room with round tables and upholstered chairs, a wall lamp lit",
+        kind: "photograph",
       }}
       link={{ to: "/menu", label: "See the menu" }}
       secondLink={bookingLink}

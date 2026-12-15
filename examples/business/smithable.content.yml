@@ -52,11 +52,11 @@ pages:
       title: At the office and with you
       items:
         - caption: Every receipt booked
-          image: { src: images/samples/accounting-calculator-b.webp, alt: "A calculator, receipts and a laptop on a wooden desk", generated: true, kind: ai-realistic }
+          image: { src: images/gallery/accounting-calculator-p.webp, alt: A calculator and a pen on printed tables of figures, kind: photograph }
         - caption: Your papers kept in order
-          image: { src: images/samples/document-folder-b.webp, alt: A stack of colored folders on a desk, generated: true, kind: ai-realistic }
+          image: { src: images/gallery/archive-shelves-p.webp, alt: Old ledgers lying in order on archive shelves, kind: photograph }
         - caption: Meetings at the office or by video
-          image: { src: images/samples/consulting-video-call-b.webp, alt: A laptop showing a video call on a desk with a mug, generated: true, kind: ai-realistic }
+          image: { src: images/gallery/conference-room-3-p.webp, alt: A long white meeting table with grey chairs and a wall screen, kind: photograph }
     contact:
       title: Book a meeting or ask a question
       text: Write to us below and we answer the same working day. A first meeting is free.
@@ -107,10 +107,9 @@ pages:
       title: A small office that knows your company
       subtitle: We work with owner-run companies, from our office on Storagatan or by video.
       image:
-        src: images/hero/hero-office-b.webp
-        alt: A calm office with a desk, a laptop and daylight from a window
-        generated: true
-        kind: ai-realistic
+        src: images/hero/conference-room-2-p.webp
+        alt: A light office room with a long white table, dark chairs and a blue sofa
+        kind: photograph
       button: Our services
     office:
       title: One contact person, all year

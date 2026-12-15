@@ -1620,6 +1620,22 @@ async function kioskLandingFlow(dir, base) {
     // Its shortcuts are its tiles, not round icons under it as well.
     if (await page.locator('[data-part="shortcut"]').count())
       throw new Error("the shortcuts are drawn as round icons too");
+    // Its words are on it: a photograph, with no AI label around it, once pushed them out.
+    const worded = async (i, what = "photograph") => {
+      const shown = await tiles.nth(i).evaluate((tile) => {
+        const words = document.createRange();
+        words.selectNodeContents(tile.querySelector("a > span:last-child"));
+        const [t, w] = [tile.getBoundingClientRect(), words.getBoundingClientRect()];
+        return (
+          w.width > 0 &&
+          w.left >= t.left &&
+          w.right <= t.right &&
+          w.top >= t.top &&
+          w.bottom <= t.bottom
+        );
+      });
+      if (!shown) throw new Error(`tile ${i + 1}'s words are not on its ${what}`);
+    };
     // Each picture there and loaded: an <img> whose file is missing has no natural width.
     for (const i of [0, 1]) {
       const img = tiles.nth(i).locator("img");
@@ -1628,13 +1644,14 @@ async function kioskLandingFlow(dir, base) {
         if (n === 40 * P) throw new Error(`tile ${i + 1}'s picture did not load`);
         await page.waitForTimeout(250);
       }
+      await worded(i);
     }
     // The stops' picture taken out of the content by hand, then put back.
     const content = join(dir, "smithable.content.yml");
     const texts = readFileSync(content, "utf8");
-    const pictured = /\n {8}stops:\n {10}image: .*harbour\.webp.*/.exec(texts)?.[0];
+    const pictured = /\n {8}stops:\n {10}image: .*archipelago-boats-p\.webp.*/.exec(texts)?.[0];
     if (!pictured) throw new Error("the stops tile's picture moved");
-    const stops = async (text, pictures) => {
+    const stops = async (text, pictures, marks = 0) => {
       writeFileSync(content, text);
       const made = spawnSync("node", [cli, "generate", dir], { cwd: repo, encoding: "utf8" });
       if (made.status !== 0) throw new Error(`${made.stdout}${made.stderr}`);
@@ -1645,12 +1662,22 @@ async function kioskLandingFlow(dir, base) {
           .nth(1)
           .getByRole("link")
           .waitFor({ timeout: 10000 * P });
-        if ((await tiles.nth(1).locator("img").count()) === pictures) return;
-        if (i === 40 * P) throw new Error(`the stops tile does not draw ${pictures} picture(s)`);
+        const tile = tiles.nth(1);
+        if (
+          (await tile.locator("img").count()) === pictures &&
+          (await tile.locator('[data-part="ai-mark"]').count()) === marks
+        )
+          return;
+        if (i === 40 * P)
+          throw new Error(`the stops tile does not draw ${pictures} picture(s), ${marks} marked`);
         await page.waitForTimeout(500);
       }
     };
+    const made = pictured.replace("kind: photograph", "generated: true, kind: ai-realistic");
+    if (made === pictured) throw new Error("the stops tile's picture is not a photograph");
     try {
+      await stops(texts.split(pictured).join(made), 1, 1);
+      await worded(1, "AI picture");
       await stops(texts.split(pictured).join(""), 0);
     } finally {
       await stops(texts, 1);
@@ -1658,7 +1685,7 @@ async function kioskLandingFlow(dir, base) {
     await tiles.nth(1).getByRole("link").click();
     await page.waitForURL(`${base}/stops`, { timeout: 10000 * P });
     console.log(
-      "  ✓ browser: a tiles hero draws its shortcuts as tiles: a picture where given, the page's title alone where not",
+      "  ✓ browser: a tiles hero draws its shortcuts as tiles: the page's title on a photograph, on a marked AI picture, and alone where no picture is given",
     );
     // Keep checking the generic weekly layout with the kiosk's confirmed schedule fixtures.
     for (const args of [
@@ -10514,7 +10541,7 @@ for (const [index, example] of examples.entries()) {
         run("pnpm", ["build"], dir);
         const left = readdirSync(join(dir, "dist/client/images/samples"));
         if (left.length >= entries.length) throw new Error("no sample picture was left out");
-        if (!left.includes("food-soup-b.webp"))
+        if (!left.includes("food-burger-p.webp"))
           throw new Error("the /where page's picture is gone");
       }
       const placed = existsSync(record) ? JSON.parse(readFileSync(record, "utf8")) : {};

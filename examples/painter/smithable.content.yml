@@ -58,18 +58,16 @@ pages:
     gallery:
       title: Paint and finish
       items:
-        - caption: A bright interior after work
+        - caption: A bright interior
           image:
-            src: images/samples/hero-home-b.webp
-            alt: A bright living room with a sofa, rug, bookshelf and large windows
-            generated: true
-            kind: ai-realistic
-        - caption: Rolling a sage green accent wall
+            src: images/gallery/hero-home-p.webp
+            alt: A bright white room with a sofa, a patterned rug and a dining table by three tall windows
+            kind: photograph
+        - caption: Choosing the colour
           image:
-            src: images/samples/service-painting-b.webp
-            alt: A freshly painted green wall with a roller and an open tin of the same paint
-            generated: true
-            kind: ai-realistic
+            src: images/gallery/service-painting-p.webp
+            alt: A wide paint brush beside a colour wheel on sheets of paint samples
+            kind: photograph
     testimonials:
       eyebrow: What clients say
       title: In their words

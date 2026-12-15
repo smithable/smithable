@@ -10,7 +10,7 @@ tones:
 pages:
   home:
     sections:
-      hero: { layout: photo }
+      hero: { layout: photo, focal: left }   # on a phone the dark hair behind the title, not the bright hand
       services: { layout: ledger }     # the price list as ruled rows, the prices in a column
   appointments:
     table:

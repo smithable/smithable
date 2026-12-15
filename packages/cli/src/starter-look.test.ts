@@ -72,7 +72,10 @@ for (const [name, files] of Object.entries(OFFERED_STARTERS)) {
         const style =
           kind === "photograph" ? "photographs" : kind === "ai-drawn" ? "ink-wash" : undefined;
         const library = style ? styled : original;
-        const index = library.entries.filter(style ? (e) => e.style === style : creationStyle);
+        // A split hero's picture is framed, half the page wide: a sample's width is enough there.
+        const index = library.entries
+          .filter(style ? (e) => e.style === style : creationStyle)
+          .map((e) => (layout === "split" && e.kind === "sample" ? { ...e, kind: "hero" } : e));
         const label = `${name}/${page.id} ${src} (library ${library.version})`;
         const bytes = STARTER_ASSETS[name]?.[`public/${src}`];
         if (!bytes) throw Error(`Missing ${label}`);

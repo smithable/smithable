@@ -1074,6 +1074,23 @@
       "sha256": "b8a2c76e0f4c84b44b1bf21aa96ead5cad5cbf43426eecb17f5aa09ceb059e83"
     },
     {
+      "id": "food-burger-p5",
+      "kind": "sample",
+      "tags": [
+        "sample",
+        "starter-kiosk",
+        "food",
+        "burger",
+        "fast-food",
+        "barbecue",
+        "grill",
+        "outdoor",
+        "photo-real"
+      ],
+      "style": "photographs",
+      "sha256": "816f1f5d7b234224bf8b530ec139629cfbf1226745fc074401336a5f4a39988c"
+    },
+    {
       "id": "forest-path-2-p",
       "kind": "hero",
       "tags": [
