@@ -1,9 +1,10 @@
 // Whether a hero's words read on any picture: its picture made one flat colour, white and then
-// black, and each line of text measured against the darkest and lightest pixel behind it.
+// black, and each line of text measured against the darkest and lightest pixel behind it. On a
+// phone the app's name in a header standing over the picture is one of those lines.
 const PICTURE = (color) =>
   `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"><rect width="16" height="9" fill="${color}"/></svg>`)}`;
 
-/** The hero's lines that do not read: WCAG's 4.5 to 1, and 3 to 1 for large text. */
+/** The lines over the hero's picture that do not read: WCAG's 4.5 to 1, and 3 to 1 for large text. */
 export async function heroUnreadable(page) {
   const low = [];
   const hero = page.locator("[data-hero]");
@@ -27,12 +28,15 @@ export async function heroUnreadable(page) {
         canvas.fillRect(0, 0, 1, 1);
         return [...canvas.getImageData(0, 0, 1, 1).data];
       };
-      const text = el.querySelector('[data-part="hero-text"]');
+      const name = window.innerWidth < 640 ? "[data-part='header'][data-over] a, " : "";
       const found = [];
-      for (const node of text.querySelectorAll("h1, p, dt, dd, [data-part='second-button'] span")) {
+      for (const node of document.querySelectorAll(
+        `${name}${["h1", "p", "dt", "dd", "[data-part='second-button'] span"].map((e) => `[data-hero] [data-part='hero-text'] ${e}`).join(", ")}`,
+      )) {
+        if (!node.checkVisibility() || !node.textContent.trim()) continue;
         const style = getComputedStyle(node);
         let shade = 1;
-        for (let at = node; at && at !== el; at = at.parentElement)
+        for (let at = node; at; at = at.parentElement)
           shade *= Number(getComputedStyle(at).opacity);
         const size = Number.parseFloat(style.fontSize);
         const range = document.createRange();
@@ -46,13 +50,14 @@ export async function heroUnreadable(page) {
               shade,
               box: { x, y: y + window.scrollY, width, height },
             });
+        node.dataset.measured = "";
+        node.style.visibility = "hidden";
       }
-      text.style.visibility = "hidden";
       return found;
     });
     const shot = (await page.screenshot({ fullPage: true, scale: "css" })).toString("base64");
     const worst = await hero.evaluate(
-      async (el, { shot, lines }) => {
+      async (_, { shot, lines }) => {
         const img = new Image();
         img.src = `data:image/png;base64,${shot}`;
         await img.decode();
@@ -67,7 +72,10 @@ export async function heroUnreadable(page) {
           );
           return 0.2126 * r + 0.7152 * g + 0.0722 * b;
         };
-        el.querySelector('[data-part="hero-text"]').style.visibility = "";
+        for (const node of document.querySelectorAll("[data-measured]")) {
+          node.style.visibility = "";
+          delete node.dataset.measured;
+        }
         return lines.map(({ color, shade, box }) => {
           const { data } = context.getImageData(box.x, box.y, box.width, box.height);
           const alpha = (color[3] / 255) * shade;

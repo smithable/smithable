@@ -149,6 +149,13 @@
     min-height: 0 !important;
   }
 
+  /* On a phone, words over a picture start below a header standing over it. */
+  @media (width < 40rem) {
+    [data-header="over"] [data-hero]:is([data-layout="photo"], [data-layout="centered"]) {
+      padding-top: 4.5rem;
+    }
+  }
+
   /* A plain hero on its field under a header standing over it starts below the bar. */
   [data-header="over"] [data-hero][data-field-tone] {
     padding-top: 8.5rem !important;

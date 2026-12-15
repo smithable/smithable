@@ -383,14 +383,15 @@ function LandingLayoutView({
         )}
       >
         {over && over !== "field" && (
-          // The hero's wash under the bar, faded out as the bar takes its own surface.
+          // The hero's wash under the bar, faded out as the bar takes its own surface. On a phone
+          // the hero's own clears above its text, so the bar's is whole behind its words.
           <div
             aria-hidden
             className={cn(
-              "pointer-events-none absolute inset-0 -z-10 bg-linear-to-b transition-opacity duration-(--motion-slow) ease-(--motion-ease)",
+              "pointer-events-none absolute inset-0 -z-10 bg-linear-to-b max-sm:-bottom-8 max-sm:via-[3.5rem] transition-opacity duration-(--motion-slow) ease-(--motion-ease)",
               over === "dark"
-                ? "from-black/60 to-transparent"
-                : "from-primary to-primary/0 dark:from-(--cover-wash,var(--background)) dark:to-transparent",
+                ? "from-black/60 to-transparent max-sm:from-black/65 max-sm:via-black/65"
+                : "from-primary to-primary/0 max-sm:via-primary dark:from-(--cover-wash,var(--background)) dark:to-transparent dark:max-sm:via-(--cover-wash,var(--background))",
               clear ? "opacity-100" : "opacity-0",
             )}
           />
@@ -1143,7 +1144,11 @@ function HeroView({
           {across}
           {heroMark}
           <div className="max-sm:relative">
-            <div aria-hidden className={cn("top-0", HERO_WASH.across, HERO_WASH[wash])} />
+            {/* On a phone it runs on below the text, to the foot of a hero taller than it. */}
+            <div
+              aria-hidden
+              className={cn("top-0 max-sm:-bottom-[100svh]", HERO_WASH.across, HERO_WASH[wash])}
+            />
             <div
               className={cn(
                 "mx-auto max-w-(--landing-width) px-5 py-24 sm:py-32 [&>*]:max-w-2xl",
