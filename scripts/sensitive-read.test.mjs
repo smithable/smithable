@@ -37,6 +37,12 @@ test("families and authors", () => {
   assert.equal(familyOf("mystery", families), undefined);
   assert.deepEqual(authorsOf(fable), ["fable"]);
   assert.deepEqual(authorsOf("x\n\nCo-Authored-By: Claude <noreply@anthropic.com>"), ["claude"]);
+  // In the body it is text, not a trailer; trailers may stand in more than one paragraph at the end.
+  assert.deepEqual(
+    authorsOf(`x\n\nCo-Authored-By: Claude Opus 5.5 <a@b>\nis the form.\n\nTask: T1`),
+    [],
+  );
+  assert.deepEqual(authorsOf(`${sonnet}\n\nTask: T1\nSigned-off-by: A <a@b>`), ["sonnet"]);
 });
 test("an unlisted path needs nothing more", () => {
   assert.equal(run(["docs/a.md"], []), "");

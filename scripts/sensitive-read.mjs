@@ -34,9 +34,16 @@ export function globToRegExp(glob) {
 
 /** Who wrote a commit: the models in its message's Co-Authored-By trailers. */
 export function authorsOf(message) {
-  const names = [...message.matchAll(/^Co-Authored-By:\s*(?:Claude\s+)?(\S+)/gim)].map((m) =>
-    m[1].toLowerCase(),
-  );
+  // Only the trailers at the message's end: a line in its body that looks like one names nobody.
+  const blocks = message.trim().split(/\n\s*\n/);
+  let from = blocks.length;
+  while (from > 1 && blocks[from - 1].split("\n").every((l) => /^[\w-]+: |^\s+\S/.test(l))) from--;
+  const names = [
+    ...blocks
+      .slice(from)
+      .join("\n")
+      .matchAll(/^Co-Authored-By:\s*(?:Claude\s+)?(\S+)/gim),
+  ].map((m) => m[1].toLowerCase());
   return [...new Set(names.map((n) => (n.startsWith("<") ? "claude" : n)))];
 }
 
@@ -93,7 +100,8 @@ if (
       .split("\n")
       .filter(Boolean)
       .map((l) => l.trim().split(/\s+/))
-      .map(([name, ...rest]) => [name, name === "@approver" ? rest : rest[0]]),
+      .map(([name, ...rest]) => [name.toLowerCase(), rest.map((r) => r.toLowerCase())])
+      .map(([name, rest]) => [name, name === "@approver" ? rest : rest[0]]),
   );
   const globs = readFileSync(listFile, "utf8")
     .split("\n")
@@ -105,7 +113,7 @@ if (
     .filter(Boolean)
     .map((l) => {
       const f = l.split(" ");
-      return { reader: f[3], verdict: f[5] ?? "" };
+      return { reader: f[3]?.toLowerCase(), verdict: f[5] ?? "" };
     })
     .filter((r) => r.reader !== "weighed" && r.reader !== "merge-green");
   const why = check({
