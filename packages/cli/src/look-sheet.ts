@@ -170,6 +170,10 @@ export async function measureFromWebsite(
         running.stop();
       }
     } else if (appPaths.length) sheet.notMeasured = "the app did not start";
+    // A side with no page read has nothing to compare: not a measurement, whatever each page said.
+    if (!sheet.source.looks.length) sheet.notMeasured ??= "none of the site's pages could be read";
+    else if (appPaths.length && !sheet.app.looks.length)
+      sheet.notMeasured ??= "none of the new app's pages could be read";
   } catch (error) {
     // An older Playwright (no WebSocket routes) or any failure on the way: said, the sheet kept.
     sheet.notMeasured = (error as Error).message.split("\n")[0] ?? "an error";
@@ -180,7 +184,7 @@ export async function measureFromWebsite(
   io.out(
     sheet.notMeasured
       ? `The look was not fully measured (${sheet.notMeasured}); the sheet is in ${path}.\n`
-      : `Measured the look of ${sheet.source.looks.length} of the site's pages and the new app's; the sheet is outside the project: ${path}\n`,
+      : `Measured the look of ${sheet.source.looks.length} of the site's pages and ${sheet.app.looks.length} of the new app's; the sheet is outside the project: ${path}\n`,
   );
   return sheet;
 }

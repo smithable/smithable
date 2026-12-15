@@ -158,12 +158,58 @@ test("a page whose script never yields is given up, and one that left its site i
     "chrome-error://chromewebdata/",
     "https://site.example.test/login",
     "https://site.example.test/services?id=2",
+    "https://site.example.test/services?id=2&id=1",
+    "https://site.example.test/services",
   ])
     await expect(read({ ...page, evaluate: async () => ({}), url: () => url })).rejects.toThrow(
       "the page moved to another address",
     );
-  // A fragment, a closing slash or a parameter of its own does not make it another page.
-  const url = () => "https://site.example.test/services/?id=1&tab=a#top";
+  // A fragment or a closing slash does not make it another page.
+  const url = () => "https://site.example.test/services/?id=1#top";
   const look = await read({ ...page, evaluate: async () => ({ background: "#ffffff" }), url });
   expect(look.light.background).toBe("#ffffff");
+});
+
+test("a dark mode that keeps the page's background is read, and the same colours are none", async () => {
+  const { readPageLook, DARK_CLASS } = await import("./site-look.js");
+  const read = (bySystem: string, byClass: string) => {
+    let scheme = "light";
+    let switched = false;
+    return readPageLook(
+      {
+        emulateMedia: async (o) => {
+          scheme = (o as { colorScheme: string }).colorScheme;
+        },
+        goto: async () => ({ status: () => 200 }),
+        waitForLoadState: async () => {},
+        evaluate: async (script) => {
+          if (script === DARK_CLASS) switched = true;
+          const foreground = switched ? byClass : scheme === "dark" ? bySystem : "#111111";
+          return { background: "#ffffff", foreground, radius: scheme === "dark" ? 4 : 8 };
+        },
+        url: () => "https://site.example.test/",
+        close: async () => {},
+      },
+      "https://site.example.test/",
+      { type: false },
+    );
+  };
+  expect((await read("#222222", "#222222")).dark?.foreground).toBe("#222222");
+  expect((await read("#222222", "#111111")).dark?.foreground).toBe("#222222");
+  expect((await read("#111111", "#333333")).dark?.foreground).toBe("#333333");
+  expect((await read("#111111", "#111111")).dark).toBeUndefined();
+});
+
+test("a page whose redirect leads to another page of the site is left out with its reason", async () => {
+  const { readLooks } = await import("./site-look.js");
+  const { context } = fake();
+  const { looks, failed } = await readLooks(
+    { newContext: async () => context, close: async () => {} },
+    "https://site.example.test/",
+    [{ path: "/services", address: "/services" }],
+    true,
+    async () => new URL("https://site.example.test/login"),
+  );
+  expect(looks).toEqual([]);
+  expect(failed).toEqual([{ path: "/services", reason: "a redirect to another page" }]);
 });

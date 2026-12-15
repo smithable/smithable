@@ -176,7 +176,7 @@ test("with a browser: the site read as a visitor, robots.txt obeyed, the made ap
   const app0 = visits.filter((v) => v.href.startsWith("http://localhost:5999/"));
   expect(app0.every((v) => v.guarded && !v.agent)).toBe(true);
   expect(said).toEqual([
-    `Measured the look of 1 of the site's pages and the new app's; the sheet is outside the project: ${lookSheetPath(dir)}\n`,
+    `Measured the look of 1 of the site's pages and 1 of the new app's; the sheet is outside the project: ${lookSheetPath(dir)}\n`,
   ]);
 });
 
@@ -219,4 +219,29 @@ test("a Playwright that cannot close WebSockets: the sheet is kept and the reaso
   const written = JSON.parse(readFileSync(lookSheetPath(dir), "utf8")) as LookSheet;
   expect(written.notMeasured).toMatch(/Playwright 1.48/);
   expect(written.map).toHaveLength(4);
+});
+
+test("no page of the site read: said to be unmeasured, never a success", async () => {
+  const browser = {
+    newContext: async () => ({
+      route: async () => {},
+      routeWebSocket: async () => {},
+      newPage: async () => ({
+        emulateMedia: async () => {},
+        goto: async () => ({ status: () => 404 }),
+        close: async () => {},
+      }),
+    }),
+    close: async () => {},
+  } as unknown as LookBrowser;
+  const { said, io: out } = io();
+  const sheet = await measureFromWebsite(dir, out, site, {
+    browser: async () => ({ launch: async () => browser }),
+    robots: async () => true,
+    resolve: async (url) => url,
+    start: async () => ({ base: "http://localhost:5999", stop: () => {} }),
+  });
+  expect(sheet?.source.skipped[0]?.reason).toBe("the page answered 404");
+  expect(sheet?.notMeasured).toBe("none of the site's pages could be read");
+  expect(said[0]).toMatch(/^The look was not fully measured/);
 });

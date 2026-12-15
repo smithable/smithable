@@ -4,7 +4,7 @@
 // browser (Playwright); the caller says what happens without one.
 import { allowedByRobots, get } from "./from-page.js";
 import { sameSiteAddress } from "./site-fetch-policy.js";
-import { normalPath } from "./site-structure.js";
+import { pageKey } from "./site-structure.js";
 import { VERSION } from "./version.js";
 
 /** What a page looks like in one color scheme, as its computed styles say. */
@@ -442,23 +442,23 @@ export async function readPageLook(
 }
 
 /**
- * Whether a page is still the one opened: not moved by its own script to another site, another
- * page (a sign-in page, say) or the browser's error page. It may add to its query.
+ * Whether an address is the page asked for: the same site, path and query (a fragment or a closing
+ * slash aside), so a sign-in page, another record or the browser's error page is never measured
+ * under this page's name.
  */
-function stillAt(now: string, opened: string): boolean {
-  if (!sameSiteAddress(now, opened)) return false;
-  const at = new URL(now);
-  const want = new URL(opened);
-  return (
-    normalPath(at.pathname) === normalPath(want.pathname) &&
-    [...want.searchParams].every(([key, value]) => at.searchParams.getAll(key).includes(value))
+const samePage = (now: string, asked: string) =>
+  sameSiteAddress(now, asked) && pageKey(now) === pageKey(asked);
+
+/** Whether two looks differ in a colour: what a dark mode changes (a slideshow moves the rest). */
+const recolored = (a: Look, b: Look) =>
+  (["background", "foreground", "primary", "link", "card", "border"] as const).some(
+    (key) => a[key] !== b[key],
   );
-}
 
 async function samplePage(page: LookPage, href: string, withType: boolean): Promise<PageRead> {
   const sample = async (script: string) => {
     const value = await page.evaluate(script);
-    if (!stillAt(page.url(), href)) throw new Error("the page moved to another address");
+    if (!samePage(page.url(), href)) throw new Error("the page moved to another address");
     return value;
   };
   const read = async (colorScheme: "light" | "dark") => {
@@ -476,7 +476,9 @@ async function samplePage(page: LookPage, href: string, withType: boolean): Prom
   if (dark.background === light.background) {
     await page.evaluate(DARK_CLASS);
     const switched = (await sample(LOOK_SAMPLE)) as Look;
-    dark = switched.background !== light.background ? switched : undefined;
+    // The class switch where it changes the page; else what the system setting changed, if anything.
+    if (switched.background !== light.background || !recolored(dark, light)) dark = switched;
+    if (!recolored(dark, light)) dark = undefined;
   }
   return { light, ...(dark ? { dark } : {}), ...(type ? { type } : {}) };
 }
@@ -517,6 +519,10 @@ export async function readLooks(
       const target = visitor ? await resolve(url) : url;
       if (!target) {
         failed.push({ path, reason: "a redirect or robots.txt" });
+        continue;
+      }
+      if (!samePage(target.href, url.href)) {
+        failed.push({ path, reason: "a redirect to another page" });
         continue;
       }
       // A page of its own each time: one that hangs or moves itself does not spoil the next.
