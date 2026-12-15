@@ -6,6 +6,7 @@ import {
   resolveLook,
   SHADOWS,
   type SpecIR,
+  type ThemeStyle,
   validateContent,
   validateUx,
   YamlEditor,
@@ -187,26 +188,42 @@ export function sourceSectionLooks(
   });
 }
 
-/** Keep the home page's known font pair on the draft's selected palette and style. */
+/** What the rules read off the site (look-rules.ts): what is missing stays the draft's. */
+export interface MeasuredTheme {
+  body?: string;
+  heading?: string;
+  scale?: ThemeStyle["headings"]["scale"];
+  light?: Record<string, string>;
+  dark?: Record<string, string>;
+}
+
+/**
+ * Keep the home page's known font pair on the draft's selected palette and style; with `measured`,
+ * the site's colours and type scale as well.
+ */
 export function sourceFontTheme(
-  home: ReturnType<typeof sourceLayout>[number],
+  home: Partial<ReturnType<typeof sourceLayout>[number]>,
   files: Record<string, string>,
   ir: SpecIR,
+  measured?: MeasuredTheme,
 ) {
   const hosted = (family: string | undefined) =>
     FONTS.find((font) => font.toLowerCase() === family?.toLowerCase()) ?? matchSiteFont(family);
-  const sourceHeading = hosted(home.headingFont);
-  const heading = FONTS.find((font) => font === sourceHeading);
-  if (!heading) return undefined;
+  const sourceHeading = measured?.heading ?? hosted(home.headingFont);
+  const known = FONTS.find((font) => font === sourceHeading);
+  if (!known && !measured) return undefined;
   const page = ir.pages.find((page) => page.route === "/" && page.pattern.kind === "landing");
   if (!page) return undefined;
   const uxText = files["smithable.ux.yml"] ?? "smithableUx: 0.1\n";
   const { ux } = validateUx({ path: "smithable.ux.yml", text: uxText }, ir);
   if (!ux) return undefined;
   const { theme, font, settings } = resolveLook(ux, [], page.id);
-  const sourceBody = hosted(home.bodyFont);
+  const heading =
+    known ?? FONTS.find((own) => own === (theme.style.headingFont ?? font)) ?? "Inter";
+  const sourceBody = measured?.body ?? hosted(home.bodyFont);
   const body = sourceBody && !DISPLAY_FONTS.includes(sourceBody) ? sourceBody : font;
-  if (heading === body || (font === body && theme.style.headingFont === heading)) return undefined;
+  if (!measured && (heading === body || (font === body && theme.style.headingFont === heading)))
+    return undefined;
   const { headingFont, labelsFont, headings, ...style } = theme.style;
   const [minimum, maximum] = FONT_WEIGHTS[heading];
   const weight = Math.max(
@@ -219,7 +236,7 @@ export function sourceFontTheme(
   for (const [key, value] of Object.entries({
     name,
     fonts: { body, heading, ...(labelsFont ? { labels: labelsFont } : {}) },
-    headings: { ...headings, weight },
+    headings: { ...headings, weight, ...(measured?.scale ? { scale: measured.scale } : {}) },
     ...style,
     radius: theme.radius,
     shadow,
@@ -228,8 +245,8 @@ export function sourceFontTheme(
     chroma: theme.chroma,
     modes: theme.modes,
     ...(theme.defaults ? { defaults: { ...theme.defaults } } : {}),
-    ...(theme.modes !== "dark" ? { light: theme.light } : {}),
-    ...(theme.modes !== "light" ? { dark: theme.dark } : {}),
+    ...(theme.modes !== "dark" ? { light: measured?.light ?? theme.light } : {}),
+    ...(theme.modes !== "light" ? { dark: measured?.dark ?? theme.dark } : {}),
   }))
     yaml.add([], key, value);
   return applyOperations(

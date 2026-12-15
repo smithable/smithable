@@ -54,6 +54,7 @@ import {
 import { ensureRepository } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
 import { exec, type Io, tool } from "./io.js";
+import type { SourceRead } from "./look-sheet.js";
 import { type ModelProgress, nextModelHint, withProgress } from "./model-progress.js";
 import {
   type AccessChoice,
@@ -82,6 +83,7 @@ import type { SiteReadPage } from "./site-bundle.js";
 import { sampleSiteFocus } from "./site-facts.js";
 import { readSite } from "./site-fetch.js";
 import { projectSitePersonal, replaceSitePersonalText } from "./site-personal.js";
+import { pageKey } from "./site-structure.js";
 import {
   OFFERED_STARTERS,
   STARTER_ASSETS,
@@ -89,6 +91,7 @@ import {
   STARTER_SAMPLES,
   STARTERS,
 } from "./starters.gen.js";
+import { changeTree } from "./tree-files.js";
 import { assetReview, type WebsiteAsset, writeAssetManifest } from "./website-assets.js";
 import { repairWebsiteCopy } from "./website-copy.js";
 import {
@@ -339,6 +342,7 @@ export async function create(
   let website: WebsiteContext | undefined;
   let websiteAssets: WebsiteAsset[] = [];
   let websiteTheme: { path: string; text: string }[] = [];
+  let sourceRead: SourceRead | undefined;
   let websiteAssumptions: Assumption[] | undefined;
   if (options.contentMode === "full" && !options.from) {
     io.err("Full website content requires the explicit local --from workflow.\n");
@@ -852,7 +856,16 @@ export async function create(
       );
       if (looks.ok && looks.files.ux) files = { ...files, "smithable.ux.yml": looks.files.ux };
     }
-    const fonts = home && sourceFontTheme(home, files, ir);
+    // With a browser, the site's own colours, fonts and type scale by rule (from-website-looks.md
+    // §2.1, §2.2); without one, or when they make no theme that passes, its font pair alone.
+    if (options.measureLook && options.from && sourcePages) {
+      const { readSourceLook } = await import("./look-sheet.js");
+      sourceRead = await readSourceLook(ir, { url: options.from, pages: sourcePages });
+    }
+    const homeLook = sourceRead?.looks.find((look) => look.path === pageKey(options.from ?? ""));
+    const { siteTheme } = await import("./look-rules.js");
+    const ruled = homeLook && siteTheme(homeLook, files, ir);
+    const fonts = ruled?.ok ? ruled : home && sourceFontTheme(home, files, ir);
     if (fonts?.ok && fonts.files.ux) {
       files = { ...files, "smithable.ux.yml": fonts.files.ux };
       websiteTheme = fonts.added;
@@ -1000,7 +1013,17 @@ export async function create(
   if (built === 0 && options.measureLook && options.from && sourcePages)
     try {
       const { measureFromWebsite } = await import("./look-sheet.js");
-      await measureFromWebsite(dir, io, { url: options.from, pages: sourcePages });
+      const sheet = await measureFromWebsite(
+        dir,
+        io,
+        { url: options.from, pages: sourcePages },
+        {},
+        sourceRead,
+      );
+      if (sheet && !sheet.notMeasured) {
+        const { MARKS, marksFile } = await import("./look-rules.js");
+        changeTree([{ path: join(dir, MARKS), data: marksFile(sheet) }]);
+      }
     } catch (error) {
       io.out(`The look was not measured (${(error as Error).message.split("\n")[0]}).\n`);
     }

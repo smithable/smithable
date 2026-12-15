@@ -1,5 +1,21 @@
+import {
+  contrast,
+  hexOf,
+  parseTheme,
+  resolveLook,
+  validateSpec,
+  validateUx,
+} from "@smithable/core";
 import { expect, test } from "vitest";
-import { brandColor, hostedFont, marks, nearestScale, textColor } from "./look-rules.js";
+import {
+  brandColor,
+  hostedFont,
+  marks,
+  marksFile,
+  nearestScale,
+  siteTheme,
+  textColor,
+} from "./look-rules.js";
 import type { LookSheet } from "./look-sheet.js";
 import type { ColorSheet, PageLook } from "./site-look.js";
 
@@ -91,4 +107,87 @@ test("each check marked from the two sides, over the pages read on both", () => 
     { check: "darkMode", mark: "regressed", before: 1, after: 0 },
   ]);
   expect(marks({ ...sheet, app: { ...sheet.app, looks: [] } })).toEqual([]);
+});
+
+const files = {
+  "smithable.ux.yml": "smithableUx: 0.1\n",
+  "smithable.yml": `smithable: 0.1
+app: { name: Made up }
+models:
+  Message:
+    fields: { text: text }
+pages:
+  home: { route: /, landing: { hero: {} } }
+  messages: { crud: Message }
+`,
+  "smithable.auth.yml": "smithableAuth: 0.1\nsignIn: none\ndefaultAccess: shared\n",
+};
+const home = (some: Partial<ColorSheet>): PageLook => ({
+  path: "/",
+  light: {
+    background: "#ffffff",
+    foreground: "#999999",
+    primary: "#0044cc",
+    link: null,
+    card: null,
+    border: null,
+    shadowShare: 0,
+    radius: 8,
+    bodyFont: "Made Up Sans",
+    headingFont: "Made Up Antiqua",
+  },
+  type: { body: role(16), h1: role(88), h2: role(46) },
+  colors: colors({ generic: { body: "sans-serif", heading: "serif" }, ...some }),
+});
+
+test("the site's theme: its brand colour, fonts of its classes, its scale, a derived dark mode", () => {
+  const ir = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] }).ir;
+  if (!ir) throw new Error("the spec did not validate");
+  const made = (some: Partial<ColorSheet>) => {
+    const result = siteTheme(home(some), files, ir);
+    if (!result?.ok) throw new Error(JSON.stringify(result));
+    const { theme } = parseTheme({
+      path: "themes/website-type.yml",
+      text: result.added[0]?.text ?? "",
+    });
+    if (!theme) throw new Error("the theme did not parse");
+    return theme;
+  };
+  const theme = made({ themeColor: "#006961", heading: "#172033", text: "#777777" });
+  expect(hexOf(theme.light.primary)).toBe("#006961");
+  expect(hexOf(theme.light.foreground)).toBe("#172033");
+  expect(theme.font).toBe("Inter");
+  expect(theme.style.headingFont).toBe("Source Serif 4");
+  expect(theme.style.headings.scale).toBe("huge");
+  expect(contrast(hexOf(theme.dark.foreground), hexOf(theme.dark.background))).toBeGreaterThan(4.5);
+  // A pale brand colour is moved until it stands out; its hue stays.
+  const pale = made({ logo: "#ffe680", heading: "#222222" });
+  expect(contrast(hexOf(pale.light.primary), hexOf(pale.light.background))).toBeGreaterThanOrEqual(
+    3,
+  );
+  // A grey site keeps the draft's own primary.
+  const { theme: draft } = resolveLook(
+    validateUx({ path: "smithable.ux.yml", text: files["smithable.ux.yml"] }, ir).ux as never,
+    [],
+    "home",
+  );
+  expect(hexOf(made({ heading: "#222222" }).light.primary)).toBe(hexOf(draft.light.primary));
+});
+
+test("the marks are kept as figures and sentences, with nothing of the site", () => {
+  const look = { ...home({}), colors: colors({ contrast: { checked: 9, failing: 4, lowest: 2 } }) };
+  const sheet = {
+    map: [{ source: "/", app: "/" }],
+    source: { url: "https://site.example/", looks: [look] },
+    app: { looks: [{ ...look, colors: colors() }] },
+  } as unknown as LookSheet;
+  const kept = marksFile(sheet);
+  expect(JSON.parse(kept).checks[0]).toEqual({
+    check: "contrast",
+    mark: "improved",
+    before: 4,
+    after: 0,
+    text: "Texts that are hard to read against their background: 4 on the site, 0 in the new app.",
+  });
+  expect(kept).not.toContain("site.example");
 });
