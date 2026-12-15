@@ -1770,7 +1770,8 @@ try {
       await tick("teacher may add orders", (t) => /create: \[Order\]/.test(t), "create: [Order]");
       const can = page.getByRole("list", { name: "What each can do" });
       await can
-        .getByText("On any records of their own they may also run: ship now (orders).")
+        // Beside the order actions earlier steps added.
+        .getByText(/^On any records of their own they may also run: .*\bship now\b.* \(orders\)/)
         .waitFor({ timeout: 60000 * P });
       const stopAll = can.getByRole("button", { name: "Stop all actions for teachers…" });
       let asked = "";
@@ -1779,7 +1780,11 @@ try {
         void d.dismiss();
       });
       await stopAll.click();
-      if (!asked.startsWith("Teachers will run no action at all: no longer ship now"))
+      if (
+        !/^Teachers will run no action at all: no longer .*\bship now\b.* on their own records/.test(
+          asked,
+        )
+      )
         throw new Error(`stopping a role's actions asked: ${asked}`);
       if (/actions: none/.test(readFileSync(authFile, "utf8")))
         throw new Error("the role's actions were stopped before it was confirmed");
@@ -1798,7 +1803,7 @@ try {
       });
       await plans.click();
       const said = await back;
-      if (!said.includes("they may also run ship now on their own records again"))
+      if (!/they may also run .*\bship now\b.* on their own records again/.test(said))
         throw new Error(`a tick after the role's actions were stopped asked: ${said}`);
       for (let i = 0; i < 20 * P && (await plans.isChecked()); i++)
         await new Promise((r) => setTimeout(r, 250));
