@@ -7127,6 +7127,37 @@ async function filmFlow(dir, base) {
     )
       throw new Error("the hero's title is under its film");
     console.log("  ✓ browser: a film across the width plays under the hero's wash and text");
+
+    // A film an AI made carries the label while it plays: one, clear of the pause button (T3602).
+    const content = join(dir, "smithable.content.yml");
+    const before = readFileSync(content, "utf8");
+    const own = /^( +)src: images\/hero-film\.mp4$/m;
+    if (!own.test(before)) throw new Error("the film is not in the content file as its own line");
+    const build = () => {
+      const made = smithable(dir, "generate");
+      if (made.code !== 0) throw new Error(made.out);
+    };
+    try {
+      writeFileSync(content, before.replace(own, "$&\n$1generated: true"));
+      build();
+      const labels = hero.locator('[data-part="ai-mark"]:visible');
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await until(
+          `${base}/`,
+          async () => (await plays()) && (await labels.count()) === 1,
+          `a playing film an AI made does not show one label at ${width}`,
+        );
+        const label = await labels.boundingBox();
+        const button = await pause.boundingBox();
+        if (label.x + label.width > button.x && label.y < button.y + button.height)
+          throw new Error(`the film's label is over its pause button at ${width}`);
+      }
+      console.log("  ✓ browser: a film an AI made shows one label while it plays, beside Pause");
+    } finally {
+      writeFileSync(content, before);
+      build();
+    }
   } catch (error) {
     console.log(
       `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
