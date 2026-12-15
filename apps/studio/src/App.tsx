@@ -57,7 +57,7 @@ import { InkWashNotice } from "./InkWashNotice";
 import { keepWaiting } from "./keep-waiting";
 import { LookPanel } from "./LookPanel";
 import { logStore } from "./logs";
-import { PREVIEW_STARTING, previewAt, previewSettled } from "./look-page";
+import { PREVIEW_STARTING, previewAt } from "./look-page";
 import { Making } from "./Making";
 import { type NoticesSeen, noticeShown, noticeStep } from "./notice";
 import { ApplyVersionDialog, OldVersion } from "./OldVersion";
@@ -2344,7 +2344,7 @@ export function App() {
               liveBusy={busy}
               initialTarget={editingLook.target}
               path={editingLook.path}
-              previewSettled={previewSettled(previewIs)}
+              preview={previewIs}
               {...(editingLook.fromLook ? { fromLook: editingLook.fromLook } : {})}
               onClose={(result) => {
                 setEditingLook(undefined);

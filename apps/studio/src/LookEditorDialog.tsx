@@ -7,13 +7,10 @@ import { PendingEdits, usePendingEdits } from "./builder/pending-edit";
 import { UxSource } from "./builder/UxSource";
 import type { Spec } from "./engine";
 import type { LookSession } from "./first-look";
-import { lookPage } from "./look-page";
+import { lookPage, type PreviewAt, previewSettled, waitForPreview } from "./look-page";
 import { keptPage } from "./shared";
 import { Tabs } from "./ui";
 import "@smithable/look-editor/styles.css";
-
-/** How long the editor waits for a preview that is still starting or signing in. */
-const SETTLE_MS = 60_000;
 
 export default function LookEditorDialog({
   project: initialProject,
@@ -23,7 +20,7 @@ export default function LookEditorDialog({
   liveBusy,
   initialTarget,
   path: openedAt,
-  previewSettled,
+  preview,
   fromLook,
   onClose,
 }: {
@@ -34,8 +31,8 @@ export default function LookEditorDialog({
   liveBusy: boolean;
   initialTarget?: string | null;
   path: string;
-  /** The preview is up and signed in (look-page.ts): the editor's own frames may load. */
-  previewSettled: boolean;
+  /** Where the preview is: the editor's own frames load once it is up and signed in. */
+  preview: PreviewAt;
   /**
    * Opened by Look's Customize (T1195): a draft of the theme tried on there, when one was, and
    * Look's changes still undoable, so Cancel here undoes them and the lab's own Apply together.
@@ -51,14 +48,18 @@ export default function LookEditorDialog({
   );
   const [target, setTarget] = useState<string | null>(initialTarget ?? null);
   // The page the preview ends up on, taken once: as this opened it may still have been starting.
-  const [settledAt, setSettledAt] = useState(previewSettled ? lookPage(openedAt) : undefined);
+  const [settledAt, setSettledAt] = useState(
+    previewSettled(preview) ? lookPage(openedAt) : undefined,
+  );
+  const waiting = useRef<ReturnType<typeof waitForPreview>>(undefined);
   useEffect(() => {
     if (settledAt !== undefined) return;
-    if (previewSettled) return setSettledAt(lookPage(keptPage()));
-    // A preview that does not come up is not waited for longer: the editor says what is wrong.
-    const timer = setTimeout(() => setSettledAt(lookPage(keptPage())), SETTLE_MS);
-    return () => clearTimeout(timer);
-  }, [previewSettled, settledAt]);
+    // A preview that does not come up in time is not waited for: the editor says what is wrong.
+    const wait = waitForPreview(() => setSettledAt(lookPage(keptPage())));
+    waiting.current = wait;
+    return wait.stop;
+  }, [settledAt]);
+  useEffect(() => waiting.current?.heard(preview), [preview]);
   const path = settledAt ?? lookPage(openedAt);
   const draftPath = (page: string | null) =>
     page ? spec.ir?.pages.find((p) => p.id === page)?.route : undefined;

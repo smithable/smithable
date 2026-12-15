@@ -37,3 +37,37 @@ export function previewAt(was: PreviewAt, message: PreviewMessage): PreviewAt {
 /** Whether the preview shows a page of the app, or a sign-in page it will not leave by itself. */
 export const previewSettled = ({ ready, path, signedOut }: PreviewAt) =>
   ready && path !== undefined && (signedOut || !signsIn(new URL(path, "http://preview").pathname));
+
+/** The longest Look waits for the preview, over all: the preview's own wait for its server. */
+export const START_MS = 180_000;
+/** The longest it waits at a sign-in page that is up, which the preview then leaves by itself. */
+export const SIGN_IN_MS = 45_000;
+
+/**
+ * Calls `open` once: as soon as the preview is settled, or when it has had its time. Neither
+ * limit starts again, whatever the preview says meanwhile.
+ */
+export function waitForPreview(open: () => void) {
+  let over = false;
+  let signingIn: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    over = true;
+    clearTimeout(all);
+    clearTimeout(signingIn);
+  };
+  const end = () => {
+    if (over) return;
+    stop();
+    open();
+  };
+  const all = setTimeout(end, START_MS);
+  return {
+    heard(at: PreviewAt) {
+      if (over) return;
+      if (previewSettled(at)) end();
+      // Up and not settled, with a page: it is at sign-in.
+      else if (at.ready && at.path !== undefined) signingIn ??= setTimeout(end, SIGN_IN_MS);
+    },
+    stop,
+  };
+}
