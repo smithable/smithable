@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { draftOperations, type Provider } from "@smithable/ai";
 import { YamlEditor } from "@smithable/core";
 import { expect, test } from "vitest";
@@ -7,6 +8,7 @@ import { extractSiteFacts } from "./site-facts.js";
 import { answerContext, STRUCTURE, VALUES } from "./website-answer.js";
 import { prepareWebsiteContext, replaceWebsitePersonalFiles } from "./website-generation.js";
 import { parseWebsiteInput } from "./website-input.js";
+import { REFERENCE_LISTS } from "./website-personal-files.js";
 import { websitePrivateProviders } from "./website-providers.js";
 
 const url = "https://school.example/";
@@ -142,6 +144,9 @@ test("a person is still replaced in the request, in every visible text and in th
     {
       "smithable.yml":
         "app:\n  name: School\n  description: Anna teaches\nmodels:\n  Booking:\n    fields:\n      test: Test!\npages:\n  booking: { model: Booking }\n",
+      "smithable.auth.yml":
+        "roles:\n  member: { pages: [booking], create: [Booking] }\npublic: { pages: [booking], read: [Booking], create: [Test] }\nassistant: { for: [test] }\n",
+      "smithable.ux.yml": "pages:\n  booking: { table: { columns: [test] } }\n",
       "smithable.content.yml": "pages:\n  home:\n    hero: { title: Meet Anna Berglund }\n",
     },
     context,
@@ -149,6 +154,13 @@ test("a person is still replaced in the request, in every visible text and in th
   const spec = new YamlEditor(files["smithable.yml"] ?? "").get([]) as Record<string, unknown>;
   expect(spec.models).toEqual({ Booking: { fields: { test: "Test!" } } });
   expect(spec.pages).toEqual({ booking: { model: "Booking" } });
+  // What visitors may open and read names the same pages and models as the spec does.
+  expect(new YamlEditor(files["smithable.auth.yml"] ?? "").get([])).toEqual({
+    roles: { member: { pages: ["booking"], create: ["Booking"] } },
+    public: { pages: ["booking"], read: ["Booking"], create: ["Test"] },
+    assistant: { for: ["test"] },
+  });
+  expect(files["smithable.ux.yml"]).toContain("[test]");
   expect(files["smithable.yml"]).not.toContain("Anna");
   expect(files["smithable.content.yml"]).not.toMatch(/Anna|Berglund/);
 });
@@ -181,4 +193,67 @@ test("every argument a draft may give is either the app's structure, a value, or
       answerContext({ operations: [{ op }] }, ["operations", 0, "args", "name"], "Anna"),
     ),
   ).toEqual(["code", "code", "text", "text"]);
+});
+
+test("every list in the spec's files is either of its own names or of visible text", () => {
+  type Node = Record<string, unknown>;
+  /** Where the schema has a list of strings: "pages.x.search.#", "x" for a name of the app's. */
+  function lists(file: string): string[] {
+    const schema = JSON.parse(
+      readFileSync(
+        new URL(`../../core/schema/${file.replace(".yml", ".schema.json")}`, import.meta.url),
+        "utf8",
+      ),
+    ) as Node;
+    const found = new Set<string>();
+    const resolved = (node: unknown): Node => {
+      let at = node as Node;
+      while (typeof at?.$ref === "string")
+        at = at.$ref
+          .slice(2)
+          .split("/")
+          .reduce((n, key) => n[key] as Node, schema);
+      return at ?? {};
+    };
+    const walk = (raw: unknown, path: string[]) => {
+      const node = resolved(raw);
+      if (path.length > 12) return;
+      for (const key of ["anyOf", "oneOf", "allOf"])
+        for (const child of (node[key] as unknown[]) ?? []) walk(child, path);
+      if (node.items) {
+        const item = resolved(node.items);
+        const kinds = [item, ...((item.anyOf ?? item.oneOf ?? []) as unknown[]).map(resolved)];
+        if (kinds.some((kind) => kind.type === "string" || kind.enum))
+          found.add([...path, "#"].join("."));
+        walk(item, [...path, "#"]);
+      }
+      for (const [key, child] of Object.entries((node.properties as Node) ?? {}))
+        walk(child, [...path, key]);
+      if (node.additionalProperties && typeof node.additionalProperties === "object")
+        walk(node.additionalProperties, [...path, "x"]);
+      for (const child of Object.values((node.patternProperties as Node) ?? {}))
+        walk(child, [...path, "x"]);
+    };
+    walk(schema, []);
+    return [...found];
+  }
+  const text = Object.entries(REFERENCE_LISTS).flatMap(([file, names]) => {
+    const all = lists(file);
+    expect(all.length).toBeGreaterThan(5);
+    return all.filter((path) => !names.test(path)).map((path) => `${file} ${path}`);
+  });
+  // Sentences, times and addresses. A new list of names belongs in REFERENCE_LISTS.
+  expect(text.sort()).toEqual([
+    "smithable.auth.yml admins.#",
+    "smithable.auth.yml signIn.allowedDomains.#",
+    "smithable.yml actions.x.rules.#",
+    "smithable.yml app.rules.#",
+    "smithable.yml models.x.fields.x.rules.#",
+    "smithable.yml models.x.rules.#",
+    "smithable.yml models.x.schedule.breaks.#",
+    "smithable.yml models.x.schedule.hours.x.#",
+    "smithable.yml pages.x.order.hours.x.#",
+    "smithable.yml pages.x.rules.#",
+    "smithable.yml queries.x.rules.#",
+  ]);
 });
