@@ -221,6 +221,18 @@ test("a form or a row of pictures with no heading is a block, in its place, and 
       blocks(`<main><section><h1>A</h1></section><div>${row}</div><section><h2>B</h2></section>
         <footer><div>${row}</div></footer></main>`),
     ).toEqual(["hero", "gallery", "prose"]);
+  // Right in the page with no heading at all, and one linked or not beside the others.
+  const linked = pictures.replace(/<img[^>]*>/u, '<a href="/big">$&</a>');
+  expect(blocks(`<main>${linked}</main>`)).toEqual(["gallery"]);
+  expect(blocks(`<main><h1>A</h1><section><h2>B</h2>${linked}</section></main>`)).toEqual([
+    "hero",
+    "gallery",
+  ]);
+  // A newsletter form in the footer is not the page's.
+  const footer = sourceStructure([
+    page("https://site.example/", `<body><h1>A</h1><footer>${form}</footer></body>`),
+  ])[0];
+  expect(footer).toMatchObject({ form: false, blocks: ["hero"] });
   // A form in a heading's own block, before or after the heading, is that block's.
   expect(
     blocks(`<main><h1>A</h1><section><div>${form}</div><h2>Write</h2></section></main>`),

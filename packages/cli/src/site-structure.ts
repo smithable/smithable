@@ -30,6 +30,10 @@ const HEADINGS = "h1, h2, h3";
 /** The most blocks read of one page: each costs a look through its parents. */
 const BLOCK_CAP = 200;
 
+/** Whether an element's own children are a row of three pictures or more, each bare or wrapped. */
+const pictureRow = (element: HTMLElement) =>
+  element.children.filter((c) => c.tagName === "IMG" || c.querySelector("img")).length >= 3;
+
 function blockKind(block: HTMLElement, first: boolean): BlockKind {
   if (block.querySelector("form")) return "form";
   if (first && block.querySelector("h1")) return "hero";
@@ -39,9 +43,7 @@ function blockKind(block: HTMLElement, first: boolean): BlockKind {
     const children = element.children.filter((child) => child.querySelector(`${HEADINGS}, img`));
     return children.length >= 3;
   });
-  const row = [block, ...block.querySelectorAll("*")].some(
-    (element) => element.children.filter((child) => child.tagName === "IMG").length >= 3,
-  );
+  const row = [block, ...block.querySelectorAll("*")].some(pictureRow);
   if ((alike.length || row) && pictures >= 3 && !block.querySelector("p")) return "gallery";
   if (alike.length) return "cards";
   if (pictures && block.querySelector("p")) return "pictureProse";
@@ -129,12 +131,13 @@ export function sourceStructure(pages: SiteReadPage[]): StructurePage[] {
     if (seen.has(path)) return [];
     seen.add(path);
     const root = parse(html, { comment: false });
+    // What is not shown, and what every page repeats: its navigation and its footer.
     for (const element of root.querySelectorAll(
-      'script, style, template, [hidden], [aria-hidden="true"]',
+      'script, style, template, [hidden], [aria-hidden="true"], nav, footer',
     ))
       element.remove();
     const body = root.querySelector("main") ?? root.querySelector("body") ?? root;
-    const headings = body.querySelectorAll(HEADINGS).filter((h) => !h.closest("nav, footer"));
+    const headings = body.querySelectorAll(HEADINGS);
     // A heading inside a block already taken (a card's title) is part of it, not a block.
     const covered = new Set<HTMLElement>();
     const found = new Map<HTMLElement, BlockKind>();
@@ -150,7 +153,7 @@ export function sourceStructure(pages: SiteReadPage[]): StructurePage[] {
     }
     // A form or a row of pictures with no heading, in none of those blocks, is one of its own.
     const alone = (element: HTMLElement) => {
-      if (element.closest("nav, footer, header") || element.querySelector(HEADINGS)) return false;
+      if (element.closest("header") || element.querySelector(HEADINGS)) return false;
       let around: HTMLElement | null = element;
       while (around && !found.has(around)) around = around.parentNode;
       return !around;
@@ -161,15 +164,14 @@ export function sourceStructure(pages: SiteReadPage[]): StructurePage[] {
     for (const picture of body.querySelectorAll("img")) {
       // Up through what wraps one picture (a link, a figure, a list item) to what holds the row.
       let row = picture.parentNode;
-      for (let step = 0; step < 5 && row && row !== body && !rows.has(row); step++) {
+      for (let step = 0; step < 5 && row && !rows.has(row); step++) {
         rows.add(row);
-        const pictures = row.children.filter((c) => c.tagName === "IMG" || c.querySelector("img"));
-        if (pictures.length >= 3) {
+        if (pictureRow(row)) {
           if (found.size < BLOCK_CAP && !row.querySelector("p") && alone(row))
             found.set(row, "gallery");
           break;
         }
-        row = row.parentNode;
+        row = row === body ? null : row.parentNode;
       }
     }
     // In the page's own order.
@@ -180,17 +182,10 @@ export function sourceStructure(pages: SiteReadPage[]): StructurePage[] {
       .sort(([a], [b]) => (order.get(a) ?? 0) - (order.get(b) ?? 0))
       .map(([, kind]) => kind);
     const base = baseOf(root, url);
-    const buttons = body
-      .querySelectorAll("a[href], form[action]")
-      .filter((element) => !element.closest("nav, footer"))
-      .flatMap((element) => {
-        const to = target(
-          element.getAttribute("href") ?? element.getAttribute("action"),
-          url,
-          base,
-        );
-        return to ? [to] : [];
-      });
+    const buttons = body.querySelectorAll("a[href], form[action]").flatMap((element) => {
+      const to = target(element.getAttribute("href") ?? element.getAttribute("action"), url, base);
+      return to ? [to] : [];
+    });
     return [
       {
         path,
