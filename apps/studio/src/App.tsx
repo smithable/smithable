@@ -975,11 +975,13 @@ export function App() {
     setGuideLine(undefined);
     setLit(undefined);
   };
-  const endGuide = () => {
-    finishOnboarding("guide", projectKey);
+  const endGuide = (completed = true) => {
+    if (completed) {
+      finishOnboarding("guide", projectKey);
+      setGuided(true);
+    }
     pauseGuide();
     setGuideStarted(false);
-    setGuided(true);
     if (beforeGuide.current) {
       setSettingsOpen(beforeGuide.current.settingsOpen);
       setLeftClosed(beforeGuide.current.leftClosed);
