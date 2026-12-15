@@ -7029,6 +7029,10 @@ async function filmFlow(dir, base) {
         () => false,
       );
   try {
+    // Booking's illustrated hero has no badge by default. Turn it on and prove
+    // it is visible before testing that playback hides it and fallback restores it.
+    change("setAiBadge", "on");
+    await until(`${base}/`, () => mark.isVisible(), "the hero picture has no mark before playback");
     writeFileSync(film, readFileSync(join(repo, "scripts", "fixtures", "film.mp4")));
     change("setSectionFilm", "home", "hero", "images/hero-film.mp4");
     // The dev server answers a part of the file, as a player asks for it.
