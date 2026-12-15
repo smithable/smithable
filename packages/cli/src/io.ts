@@ -98,10 +98,10 @@ export function exec(
 ): number {
   const [run, given, shell] = spawned(command, args);
   const result = spawnSync(run, given, {
-    ...childOptions(process.env, env),
     cwd,
     stdio: childStdio,
     ...shell,
+    ...childOptions(process.env, env),
   });
   return result.status ?? 1;
 }
