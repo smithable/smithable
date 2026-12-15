@@ -172,8 +172,10 @@ export async function measureFromWebsite(
     } else if (appPaths.length) sheet.notMeasured = "the app did not start";
     // A side with no page read has nothing to compare: not a measurement, whatever each page said.
     if (!sheet.source.looks.length) sheet.notMeasured ??= "none of the site's pages could be read";
-    else if (appPaths.length && !sheet.app.looks.length)
-      sheet.notMeasured ??= "none of the new app's pages could be read";
+    else if (!sheet.app.looks.length)
+      sheet.notMeasured ??= appPaths.length
+        ? "none of the new app's pages could be read"
+        : "the new app has no page made from those read";
   } catch (error) {
     // An older Playwright (no WebSocket routes) or any failure on the way: said, the sheet kept.
     sheet.notMeasured = (error as Error).message.split("\n")[0] ?? "an error";

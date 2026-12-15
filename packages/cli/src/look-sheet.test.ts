@@ -245,3 +245,34 @@ test("no page of the site read: said to be unmeasured, never a success", async (
   expect(sheet?.notMeasured).toBe("none of the site's pages could be read");
   expect(said[0]).toMatch(/^The look was not fully measured/);
 });
+
+test("the app has no page made from those read: said, not counted as a measurement", async () => {
+  const browser = {
+    newContext: async () => ({
+      route: async () => {},
+      routeWebSocket: async () => {},
+      newPage: async () => ({
+        emulateMedia: async () => {},
+        goto: async () => ({ status: () => 200 }),
+        waitForLoadState: async () => {},
+        evaluate: async () => look("#ffffff"),
+        url: () => "https://joinery.example/careers",
+        close: async () => {},
+      }),
+    }),
+    close: async () => {},
+  } as unknown as LookBrowser;
+  const { said, io: out } = io();
+  const careers = {
+    url: "https://joinery.example/careers",
+    pages: site.pages.filter((p) => p.url.endsWith("/careers")),
+  };
+  const sheet = await measureFromWebsite(dir, out, careers, {
+    browser: async () => ({ launch: async () => browser }),
+    robots: async () => true,
+    resolve: async (url) => url,
+  });
+  expect(sheet?.source.looks).toHaveLength(1);
+  expect(sheet?.notMeasured).toBe("the new app has no page made from those read");
+  expect(said[0]).toMatch(/^The look was not fully measured/);
+});

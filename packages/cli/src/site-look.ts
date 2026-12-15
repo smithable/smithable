@@ -442,8 +442,8 @@ export async function readPageLook(
 }
 
 /**
- * Whether an address is the page asked for: the same site, path and query (a fragment or a closing
- * slash aside), so a sign-in page, another record or the browser's error page is never measured
+ * Whether an address is the page asked for: the same site, path and query (a fragment, a closing
+ * slash or an index file aside: many sites send `/` to `/index.html`), so a sign-in page, another record or the browser's error page is never measured
  * under this page's name.
  */
 const samePage = (now: string, asked: string) =>
