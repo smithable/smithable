@@ -8481,8 +8481,8 @@ async function siteHeaderFlow(base) {
     await rest.last().click();
     await page.waitForURL((url) => url.pathname !== "/");
     if (await more.evaluate((e) => e.open)) throw new Error("More stays open after a choice");
-    if (!(await more.locator('[aria-current="page"]').count()))
-      throw new Error("the page open is not marked under More");
+    // The page open is marked under More too.
+    await more.locator('[aria-current="page"]').waitFor({ state: "attached", timeout: 10000 * P });
     console.log(
       "  ✓ browser: nine menu entries: the name and Sign in whole at every width, the rest under More, by keyboard too",
     );
