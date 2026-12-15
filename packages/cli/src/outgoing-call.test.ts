@@ -114,6 +114,19 @@ test("behind an egress proxy the call goes through it (fetch), never a socket of
     expect(sent).toHaveLength(1);
     expect(sent[0]?.init).toMatchObject({ method: "POST", redirect: "manual", body: "{}" });
     expect(reached).toEqual([]);
+    // A forwarded http:// call (Node 26): the proxy's refusal is told from the target's own 403 by
+    // Proxy-Status, and over https, where the header can only be the target's, it is the answer.
+    const answers = (status: number, headers: Record<string, string>) => async () =>
+      new Response(null, { status, headers });
+    const marked = { "Proxy-Status": "smithable; error=http_request_denied" };
+    const call = (url: string, status: number, headers: Record<string, string>) =>
+      kit.post(url, {}, "{}", lookup, answers(status, headers));
+    for (const status of [403, 429]) {
+      const refused = await call("http://hook.example/in", status, marked).catch((e) => e);
+      expect(kit.proxyRefusal(refused)).toBe(status);
+      expect(await call("http://hook.example/in", status, {})).toBe(status);
+      expect(await call("https://hook.example/in", status, marked)).toBe(status);
+    }
   } finally {
     process.env = before;
   }
@@ -129,6 +142,9 @@ test("the egress proxy's refusal is read from the error fetch throws", () => {
     });
   expect(kit.proxyRefusal(thrown(403))).toBe(403);
   expect(kit.proxyRefusal(thrown(429))).toBe(429);
+  // A forwarded http:// call with an old credential, as Node 26's fetch throws it.
+  const old = new Error("Proxy Authentication Required (407)");
+  expect(kit.proxyRefusal(new TypeError("fetch failed", { cause: old }))).toBe(407);
   expect(kit.proxyRefusal(new Error("connect ECONNREFUSED"))).toBeUndefined();
   expect(kit.proxyRefusal(undefined)).toBeUndefined();
 });

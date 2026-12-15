@@ -1517,9 +1517,29 @@ async function callReceiver() {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = server.address().port;
   // A stand-in for the hosted service's egress proxy: the app calls the receiver by a name only the
-  // proxy knows, through a CONNECT tunnel with the credential, and anything else is refused.
+  // proxy knows, with the credential, and anything else is refused. An http:// call comes as a
+  // forwarded request from Node 26 and as a CONNECT tunnel from Node 24; the service takes both.
   const tunnels = [];
-  const proxy = createServer((req, res) => res.writeHead(403).end());
+  const proxy = createServer((req, res) => {
+    const to = URL.parse(req.url)?.host;
+    const credential = req.headers["proxy-authorization"];
+    tunnels.push({ to: String(to), credential });
+    if (to !== `receiver.test:${port}` || credential !== `Basic ${btoa("app:egress")}`) {
+      res.writeHead(403, { "Proxy-Status": "egress; error=http_request_denied" }).end();
+      return;
+    }
+    const { "proxy-authorization": _, ...headers } = req.headers;
+    const upstream = request(
+      { host: "127.0.0.1", port, method: req.method, path: new URL(req.url).pathname, headers },
+      (answer) => {
+        res.writeHead(answer.statusCode, answer.headers);
+        answer.pipe(res);
+      },
+    );
+    upstream.on("error", () => res.destroy());
+    res.on("close", () => upstream.destroy());
+    req.pipe(upstream);
+  });
   proxy.on("connect", (req, socket) => {
     tunnels.push({ to: req.url, credential: req.headers["proxy-authorization"] });
     if (

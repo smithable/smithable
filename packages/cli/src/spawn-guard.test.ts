@@ -14,8 +14,6 @@ import { expect, it } from "vitest";
 const ALLOWED: Record<string, string> = {
   "io.ts:87":
     "the spread after childOptions() is spawned()'s { shell?: boolean }, typed to carry nothing else",
-  "io.ts:95":
-    "the spread after childOptions() is spawned()'s { shell?: boolean }, typed to carry nothing else",
 };
 
 const here = dirname(fileURLToPath(import.meta.url));

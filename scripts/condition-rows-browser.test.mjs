@@ -259,7 +259,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       .selectOption("condition");
     await locked.getByRole("button", { name: "Add a condition", exact: true }).click();
     await locked.getByRole("checkbox", { name: "Draft", exact: true }).uncheck();
-    assert.ok(await locked.getByRole("button", { name: "Save locked", exact: true }).isDisabled());
+    assert.ok(await locked.getByRole("button", { name: "Save Locked", exact: true }).isDisabled());
     const beforeGuard = operations.length;
     await go("/customers");
     await outside();
@@ -267,7 +267,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
     assert.equal(await context(), "orders", "incomplete condition lost its requesting page");
     assert.equal(operations.length, beforeGuard, "incomplete condition wrote an operation");
     await locked.getByRole("checkbox", { name: "Placed", exact: true }).check();
-    await saveDraft(locked, "Save locked", [
+    await saveDraft(locked, "Save Locked", [
       "models",
       "Order",
       "fields",
@@ -298,7 +298,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       .getByRole("combobox", { name: "required mode", exact: true })
       .selectOption("condition");
     await required.getByRole("button", { name: "Add a condition", exact: true }).click();
-    await saveDraft(required, "Save required", [
+    await saveDraft(required, "Save Required", [
       "models",
       "Order",
       "fields",
@@ -312,7 +312,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       (response) =>
         new URL(response.url()).pathname === "/api/op" && response.request().method() === "POST",
     );
-    await required.getByRole("button", { name: "Save required", exact: true }).click();
+    await required.getByRole("button", { name: "Save Required", exact: true }).click();
     const refused = await (await refusal).json();
     assert.equal(refused.ok, false);
     assert.match(refused.output, /have no conditionNote/);
@@ -325,7 +325,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
     await required
       .getByRole("combobox", { name: "required mode", exact: true })
       .selectOption("never");
-    await saveDraft(required, "Save required", ["models", "Order", "fields", "conditionNote"]);
+    await saveDraft(required, "Save Required", ["models", "Order", "fields", "conditionNote"]);
     await waitStored(["models", "Order", "fields", "conditionNote", "required"], undefined);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expectChoice(
@@ -359,7 +359,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       .getByRole("combobox", { name: "required mode", exact: true })
       .selectOption("condition");
     await optionalRequired.getByRole("button", { name: "Add a condition", exact: true }).click();
-    await saveDraft(optionalRequired, "Save required", [
+    await saveDraft(optionalRequired, "Save Required", [
       "models",
       "Order",
       "fields",
@@ -377,18 +377,18 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       .getByRole("combobox", { name: "Active is", exact: true })
       .selectOption("false");
     assert.equal(
-      await capacity.getByRole("button", { name: "Save where", exact: true }).count(),
+      await capacity.getByRole("button", { name: "Save Where", exact: true }).count(),
       0,
       "condition created a nested Save",
     );
-    await saveDraft(capacity, "Save capacity", ["models", "Order", "capacity"]);
+    await saveDraft(capacity, "Save Capacity", ["models", "Order", "capacity"]);
     assert.equal(await stored(["models", "Order", "capacity", "where", "active"]), false);
     assert.equal(await stored(["models", "Order", "capacity", "per"]), "customer");
     const occupies = await key(order, "occupies");
     const whileRows = await key(occupies, "while");
     await pickField(whileRows, "status", "active");
     await whileRows.getByRole("combobox", { name: "Active is", exact: true }).selectOption("false");
-    await saveDraft(occupies, "Save occupies", ["models", "Order", "occupies"]);
+    await saveDraft(occupies, "Save Takes the time of", ["models", "Order", "occupies"]);
     assert.equal(await stored(["models", "Order", "occupies", "while", "active"]), false);
     console.log("PASS capacity and schedule rows use their own record and one atomic parent Save");
 
@@ -398,7 +398,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       .getByRole("combobox", { name: "created mode", exact: true })
       .selectOption("condition");
     assert.ok(
-      await pay.getByRole("button", { name: "Save conditionPay", exact: true }).isDisabled(),
+      await pay.getByRole("button", { name: "Save Condition pay", exact: true }).isDisabled(),
     );
     await payWhen.getByRole("button", { name: "Add a condition", exact: true }).click();
     await pickField(payWhen, "customer", "assignee");
@@ -410,7 +410,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       ["none", "any"],
     );
     await assignee.selectOption("none");
-    await saveDraft(pay, "Save conditionPay", ["payments", "conditionPay"]);
+    await saveDraft(pay, "Save Condition pay", ["payments", "conditionPay"]);
     await waitStored(["payments", "conditionPay", "when"], { assignee: "none" });
     const refund = await key(pay, "refund");
     const refundWhen = await key(refund, "when");
@@ -422,7 +422,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
         .evaluateAll((options) => options.map((option) => option.value)),
       ["none", "any"],
     );
-    await saveDraft(pay, "Save conditionPay", ["payments", "conditionPay"]);
+    await saveDraft(pay, "Save Condition pay", ["payments", "conditionPay"]);
     await waitStored(["payments", "conditionPay", "refund", "when"], { assignee: "any" });
     console.log(
       "PASS payment modes require a condition and payment/refund references never offer ME",
@@ -440,29 +440,29 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
     );
     const beforeParent = operations.length;
     await notice
-      .getByRole("combobox", { name: "when", exact: true })
+      .getByRole("combobox", { name: "What happens", exact: true })
       .selectOption("Customer created");
     assert.ok(
-      await notice.getByRole("button", { name: "Save conditionNotice", exact: true }).isDisabled(),
+      await notice.getByRole("button", { name: "Save Condition notice", exact: true }).isDisabled(),
     );
     assert.equal(operations.length, beforeParent);
     await pickField(where, "status", "segment");
-    await saveDraft(notice, "Save conditionNotice", ["outgoing", "conditionNotice"]);
+    await saveDraft(notice, "Save Condition notice", ["outgoing", "conditionNotice"]);
     assert.equal(await stored(["outgoing", "conditionNotice", "when"]), "Customer created");
     await expectChoice(["outgoing", "conditionNotice", "where", "segment"], ["smb"]);
     const listNotice = await entry("outgoing", "conditionList");
     const listWhere = await key(await key(listNotice, "list"), "where");
     await pickField(listWhere, "status", "active");
     await listWhere.getByRole("combobox", { name: "Active is", exact: true }).selectOption("false");
-    await saveDraft(listNotice, "Save conditionList", ["outgoing", "conditionList"]);
+    await saveDraft(listNotice, "Save Condition list", ["outgoing", "conditionList"]);
     assert.equal(await stored(["outgoing", "conditionList", "list", "where", "active"]), false);
     console.log(
       "PASS outgoing and list conditions follow current parent context and keep booleans typed",
     );
 
-    for (const [name, kind, item] of [
-      ["conditionHome", "landing", "records"],
-      ["conditionStats", "dashboard", "orders"],
+    for (const [name, heading, kind, item] of [
+      ["conditionHome", "Condition home", "landing", "records"],
+      ["conditionStats", "Condition stats", "dashboard", "orders"],
     ]) {
       const pageEntry = await entry("pages", name);
       const child = pageEntry.locator(
@@ -476,7 +476,7 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       await pageWhere
         .getByRole("combobox", { name: "Active is", exact: true })
         .selectOption("false");
-      await saveDraft(pageEntry, `Save ${name}`, ["pages", name]);
+      await saveDraft(pageEntry, `Save ${heading}`, ["pages", name]);
       assert.equal(await stored(["pages", name, kind, item, "where", "active"]), false);
     }
     console.log("PASS landing sections and dashboard tiles expose the shared condition rows");

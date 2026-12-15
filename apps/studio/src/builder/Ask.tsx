@@ -526,6 +526,7 @@ export function Ask({
       setOutput(
         result.ok && done.length ? `${usageReceipt(proposal.usage, "done")}.` : result.output,
       );
+      if (result.retry) return;
       setProposal(undefined);
       if (result.ok) {
         clearRequest(revision);

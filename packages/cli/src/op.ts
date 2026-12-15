@@ -1,6 +1,6 @@
 import "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { resolve } from "node:path";
 import "@smithable/adapter-tanstack";
 import {
   BATCH_STEPS,
@@ -41,6 +41,7 @@ export type { FilesPlan, PlanBuilder } from "./op-plan.js";
 import { applyAndCheckpoint, FAILED } from "./op-apply.js";
 import type { OpFlags } from "./op-flags.js";
 import type { FilesPlan, PlanBuilder } from "./op-plan.js";
+import { recoverRuntime } from "./op-recovery.js";
 
 /** `smithable op <name> [args…]`: applies an operation, regenerates, migrates and checkpoints. */
 export function op(
@@ -176,9 +177,11 @@ export async function withOperationMutation(
 ): Promise<number> {
   try {
     return await withProjectMutation(dir, (root) =>
-      work(root, (name, args, flags, plan) =>
-        runOperationLocked(root, io, name, args, flags, plan),
-      ),
+      recoverRuntime(root, io)
+        ? work(root, (name, args, flags, plan) =>
+            runOperationLocked(root, io, name, args, flags, plan),
+          )
+        : Promise.resolve(1),
     );
   } catch (error) {
     if (!(error instanceof ProjectBusyError || error instanceof ProjectLockError)) throw error;

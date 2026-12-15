@@ -53,6 +53,7 @@ import {
   type AccessChoice,
   accessChoice,
   accessQuestion,
+  draftOffers,
   keptOwn,
   keptPrivate,
   noSignInAssumption,
@@ -110,6 +111,7 @@ import {
   type WebsiteGenerationInput,
 } from "./website-input.js";
 import { sourceFontTheme, sourceLayout, sourceSectionLooks } from "./website-layout.js";
+import { placeWebsitePages, websitePages } from "./website-sections.js";
 
 export {
   type AccessChoice,
@@ -293,6 +295,7 @@ export async function create(
     looked: false,
     sampleData: options.sampleData !== false,
   };
+  let pages: ReturnType<typeof websitePages> = [];
   let layout: ReturnType<typeof sourceLayout> = [];
   if (options.from) {
     const { ownPictures } = siteConsent(options);
@@ -300,6 +303,7 @@ export async function create(
     if (consent !== true) return consent;
     try {
       const site = await readSite(options.from, { allowAssets: ownPictures });
+      pages = websitePages(site.bundle.pages, options.contentMode === "full");
       if (options.contentMode === "full") layout = sourceLayout(site.bundle.pages);
       if (site.reading.tooLittle && options.contentMode !== "full")
         throw new PageError(
@@ -684,6 +688,15 @@ export async function create(
         const lead = starterOnly ? rest.slice(0, 1) : [];
         draft.assumptions = [...lead, own.assumption, ...rest.slice(lead.length)];
       }
+      if (!starterOnly) {
+        const offers = draftOffers(files);
+        if (offers.refused) {
+          io.err(`${offers.refused}\n`);
+          return 1;
+        }
+        files = offers.files;
+        draft.assumptions = [...(draft.assumptions ?? []), ...offers.assumptions];
+      }
       const closed = noSignInAssumption(files, description);
       if (closed) draft.assumptions = [...(draft.assumptions ?? []), closed];
     }
@@ -708,6 +721,17 @@ export async function create(
             options: ["Another name"],
           },
         ];
+    }
+    if (website && pages.length && !options.websiteOwnerDescription) {
+      const draftSpec = validateSpec({
+        path: "smithable.yml",
+        text: files["smithable.yml"] ?? "",
+      }).ir;
+      if (draftSpec)
+        files = replaceWebsitePersonalFiles(
+          placeWebsitePages(files, draftSpec, pages, fullWebsiteImport),
+          website,
+        );
     }
     if (!website) options.onDraft?.(files, draft.assumptions);
     websiteAssumptions = draft.assumptions;

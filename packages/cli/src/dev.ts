@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { generate } from "./generate.js";
+import { generateStandalone } from "./generate.js";
 import type { Io } from "./io.js";
 import { projectCommand } from "./project-command.js";
 import { childOptions } from "./secrets.js";
@@ -39,7 +39,7 @@ export async function runDev(dir: string, io: Io, open: boolean): Promise<number
 
 export function prepareDevApp(dir: string, io: Io): Promise<number> {
   return projectCommand(dir, io, (root) =>
-    generate(root, io, {
+    generateStandalone(root, io, {
       tools: !existsSync(join(root, "node_modules")),
       force: false,
     }),

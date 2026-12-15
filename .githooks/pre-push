@@ -8,7 +8,10 @@
 #      reviewer", never who. The names are not in the repository: the list is a file outside it, one word
 #      per line (default ~/repos/.session-scripts/commit-words.txt; PRE_PUSH_WORDS_FILE for the test),
 #      and with no file the check is off. A commit that has to say one anyway carries a trailer
-#      "Names-ok: <reason>".
+#      "Names-ok: <reason>". Co-Authored-By lines are not looked at: they have to name the model.
+#   0c. Every commit names the model that wrote it and its task in its last paragraph (T3449):
+#      "Co-Authored-By: <model and version> <address>" and "Task: T123". Left out: a merge git makes by
+#      itself, GitHub's own merges, and what a bot wrote. scripts/commit-model.sh knows the models.
 #   1. The secret scan: gitleaks, with main's rules, over the commits the remote does not have yet.
 #      It needs Docker.
 #   2. Lint must have passed on the pushed tree, recorded by scripts/verify.sh (--lint for lint
@@ -57,6 +60,29 @@ merge_of_main() { # $1 head, $2 the remote's old head: 0 when $1 only brings mai
   [ "${parents[1]}" = "$2" ] || { [ -n "${3-}" ] && "$3" "${parents[1]}"; }
 }
 
+without_coauthors() { # the message of commit $1 less its Co-Authored-By trailers; such a line elsewhere stays
+  local n
+  n=$(git log -1 --format='%(trailers:key=Co-Authored-By)' "$1" | grep -ciE '^Co-Authored-By:')
+  # Trailers are in the message's last paragraph: the last n such lines.
+  git log -1 --format=%B "$1" | tac | awk -v n="$n" 'n > 0 && tolower($0) ~ /^co-authored-by:/ { n--; next } { print }' | tac
+}
+plain_merge() { # 0 when $1 merges two commits into exactly the files git gets by itself
+  local parents clean
+  read -r -a parents <<<"$(git rev-list --parents -n 1 "$1")"
+  [ ${#parents[@]} -eq 3 ] || return 1
+  clean=$(git merge-tree --write-tree "${parents[1]}" "${parents[2]}" 2>/dev/null) || return 1
+  [ "$clean" = "$(git rev-parse "$1^{tree}")" ]
+}
+unsigned_by() { # what the message of commit $1 lacks, or nothing
+  case "$(git log -1 --format=%ae "$1")" in *"[bot]@users.noreply.github.com") return ;; esac
+  # GitHub's own merge of a pull request or of main; another commit made on its site is somebody's work.
+  [ "$(git log -1 --format=%ce "$1")" = noreply@github.com ] && git rev-parse -q --verify "$1^2" >/dev/null && return
+  plain_merge "$1" && return
+  git log -1 --format='%(trailers:key=Co-Authored-By,valueonly)' "$1" | "$(git rev-parse --show-toplevel)/scripts/commit-model.sh" >/dev/null ||
+    { echo "the model that wrote it"; return; }
+  git log -1 --format='%(trailers:key=Task,valueonly)' "$1" | grep -qE '^T[0-9]+\b' || echo "its task"
+}
+
 while read -r _ lsha rref rsha; do
   [ "$lsha" = "$zero" ] && continue # a branch deleted
   # GitHub refuses a file over 100 MB, and the refusal comes after the upload; the commit that added it
@@ -72,11 +98,18 @@ while read -r _ lsha rref rsha; do
     for sha in $(git rev-list "$lsha" --not --remotes="$remote"); do
       msg=$(git log -1 --format=%B "$sha")
       git interpret-trailers --parse <<<"$msg" | grep -qiE '^Names-ok: *[^[:space:]]' && continue
-      hit=$(grep -iFow -f <(grep -vE '^[[:space:]]*(#|$)' "$words") <<<"$msg" | head -1)
+      hit=$(without_coauthors "$sha" | grep -iFow -f <(grep -vE '^[[:space:]]*(#|$)' "$words") | head -1)
       [ -z "$hit" ] || refuse "the message of $(git rev-parse --short "$sha") names a reviewer or review tool (\"$hit\"); a public repository says \"a second reviewer\"." \
         "reword it before pushing (git commit --amend on an unpushed commit, or a rebase -i reword), or add a trailer 'Names-ok: <reason>'"
     done
   fi
+  for sha in $(git rev-list "$lsha" --not --remotes="$remote"); do
+    lacks=$(unsigned_by "$sha")
+    [ -z "$lacks" ] || refuse "the message of $(git rev-parse --short "$sha") does not name $lacks. Its last paragraph needs both lines, with your model and your task:
+  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+  Task: T1234" \
+      "git commit --amend (the last commit) or git rebase -i with reword (an earlier one of your own, not pushed yet), then push again"
+  done
   docker info >/dev/null 2>&1 ||
     refuse "the secret scan needs Docker, which is not running." "start Docker, then push again"
   rules=$(mktemp)
