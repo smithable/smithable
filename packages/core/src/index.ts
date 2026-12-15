@@ -403,6 +403,7 @@ export {
   tokensOf,
   withBackground,
 } from "./theme.js";
+export { themeCharacters } from "./theme-characters.js";
 export * from "./theme-default-schema.js";
 export { type Fit, themeFit } from "./theme-fit.js";
 export { stageThemeSelection } from "./theme-look-edit.js";

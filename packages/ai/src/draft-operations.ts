@@ -17,10 +17,11 @@ import {
   type SpecIR,
   validateAuth,
   validateSpec,
+  validateUx,
   visitorChoiceReads,
 } from "@smithable/core";
 import { answerOf, operationsOf } from "./answer-operations.js";
-import type { Assumption, Draft, SpecFiles } from "./draft.js";
+import { type Assumption, type Draft, type SpecFiles, themeGuidance } from "./draft.js";
 import {
   closeShared,
   dropClosedShortcuts,
@@ -552,6 +553,7 @@ export async function draftProjectByOperations(options: {
   description: string;
   language?: Language;
   preserveSourceCopy?: boolean;
+  fromWebsite?: boolean;
   fullWebsiteImport?: boolean;
   /** A sample website with a primary visitor action needs an explicit public hero destination. */
   requireHeroTarget?: boolean;
@@ -575,7 +577,19 @@ export async function draftProjectByOperations(options: {
   const sourceWording = options.preserveSourceCopy ? SOURCE_COPY : OWN_WORDS;
   // The same for every draft, whatever its wording: the cached prefix does not change.
   const detailed = detailedOperations(operations, DRAFT_GUIDANCE + SOURCE_COPY + OWN_WORDS);
-  const system = `${DRAFT_GUIDANCE}\n\nOperations:\n${describeOperations(operations, detailed)}\n\nThe landing page's texts: ${sourceWording}.\n\nAnswer with JSON only: {"operations": [{"op": "<name>", "args": {...}}, ...]}.`;
+  const imported = options.fromWebsite || options.fullWebsiteImport;
+  const guidance = imported ? "" : `\n\n${themeGuidance()}`;
+  const starter = !imported && options.starter?.files;
+  const spec =
+    starter && validateSpec({ path: "smithable.yml", text: starter["smithable.yml"] ?? "" }).ir;
+  const preset =
+    starter &&
+    spec &&
+    validateUx(
+      { path: "smithable.ux.yml", text: starter["smithable.ux.yml"] ?? "smithableUx: 0.1" },
+      spec,
+    ).ux?.theme.preset;
+  const system = `${DRAFT_GUIDANCE}${guidance}\n\nOperations:\n${describeOperations(operations, detailed)}\n\nThe landing page's texts: ${sourceWording}.\n\nAnswer with JSON only: {"operations": [{"op": "<name>", "args": {...}}, ...]}.`;
   const schema = answerSchema(operations, detailed);
   let problem = "";
   // The starter's spec and its auth file (roles, default access, what is public), as the example.
@@ -592,11 +606,14 @@ export async function draftProjectByOperations(options: {
     const shown = new Set<string>();
     let files = toProject(blankFor(options.starter?.files));
     const done: Step[] = [];
+    if (preset) files = applyAll(files, done, [{ op: "setTheme", args: { preset } }]).files;
     // A description in a language the kit has words in sets the app's language before the model
     // says anything (the model is told, and a repeat is skipped as any step already done).
     const language = options.language ?? textLanguage(options.description);
     if (language && language !== "en")
       files = applyAll(files, done, [{ op: "setLanguage", args: { language } }]).files;
+    // A seeded theme or language alone cannot turn an empty answer into a draft.
+    const seeded = done.length;
     const wording = languageNote(options.description, language, options.preserveSourceCopy);
     const landing = options.fullWebsiteImport
       ? FULL_LANDING
@@ -652,7 +669,7 @@ export async function draftProjectByOperations(options: {
       } catch (error) {
         problem = error instanceof Error ? error.message : String(error);
         // The round about a valid draft's flaws failing leaves the draft as it was.
-        if (told.size > 0 && done.length > 0) return draftOf(droppedBefore);
+        if (told.size > 0 && done.length > seeded) return draftOf(droppedBefore);
         break;
       }
       const read = operationsOf(answer);
@@ -670,7 +687,7 @@ export async function draftProjectByOperations(options: {
       if (steps.length === 0) {
         // In a correction round an empty answer drops what was refused; a first answer with
         // nothing in it is no draft.
-        if (done.length > 0) {
+        if (done.length > seeded) {
           if (!best) files = mended(files, done);
           return draftOf(droppedBefore);
         }
@@ -718,7 +735,7 @@ export async function draftProjectByOperations(options: {
               return `${r.step.op} ${String(what)}: ${r.message}`;
             }),
         ];
-        if (done.length > 0) {
+        if (done.length > seeded) {
           files = mended(files, done);
           const found = flawsOf(files, options.fullWebsiteImport, options.requireHeroTarget);
           const score = weigh(found);

@@ -8,6 +8,7 @@ import {
   REFERENCE,
   type SpecFiles,
 } from "./draft.js";
+import { draftProjectByOperations } from "./draft-operations.js";
 import type { Provider } from "./provider.js";
 
 const load = (example: string): SpecFiles => {
@@ -165,4 +166,67 @@ describe("starting from a sentence", () => {
   test("the starters themselves are valid drafts", () => {
     for (const files of Object.values(starters)) expect(checkSpecFiles(files)).toEqual([]);
   });
+});
+
+test("both draft formats share gallery guidance, the neutral starter and an explicit override", async () => {
+  const description = "Zyxwvu";
+  const name = closestStarter(description, starters);
+  expect(name).toBe("records");
+  const files = starters.records;
+  const systems: string[] = [];
+  function capture(answer: unknown): Provider {
+    return {
+      ...scripted([]),
+      async complete({ system }) {
+        systems.push(system);
+        return { text: JSON.stringify(answer), model: "fake", inputTokens: 1, outputTokens: 1 };
+      },
+    };
+  }
+  await draftProject({ description, starter: files, providers: [capture(files)] });
+  const operations = [
+    { op: "setApp", args: { name: "Things" } },
+    { op: "addModel", args: { model: "Thing", fields: { title: "string!" } } },
+    { op: "addPage", args: { page: "things", model: "Thing" } },
+  ];
+  const draft = (
+    opts: { fromWebsite?: boolean; starter?: { name: string; files: SpecFiles } },
+    steps: { op: string; args: Record<string, unknown> }[] = operations,
+  ) =>
+    draftProjectByOperations({
+      description,
+      providers: [capture({ operations: steps })],
+      repairs: 0,
+      ...opts,
+    });
+  const starter = { name, files };
+  const result = await draft({ starter });
+  if (result.kind !== "draft") throw Error(result.message);
+  expect(result.operations?.[0]).toEqual({ op: "setTheme", args: { preset: "minimal" } });
+  expect(result.files["smithable.ux.yml"]).toContain("preset: minimal");
+  for (const system of systems) {
+    expect(system).toContain("Keep the starter's theme");
+    expect(system).toContain("stillwater: Warm paper");
+  }
+  const changed = await draft({ starter }, [
+    ...operations,
+    { op: "setTheme", args: { preset: "arcade" } },
+  ]);
+  if (changed.kind !== "draft") throw Error(changed.message);
+  expect(changed.files["smithable.ux.yml"]).toContain("preset: arcade");
+  expect(changed.operations?.filter((s) => s.op === "setTheme")).toHaveLength(2);
+  expect((await draft({ starter }, [])).kind).toBe("failed");
+  for (const opts of [{}, { starter, fromWebsite: true }]) {
+    const plain = await draft(opts);
+    expect(plain.kind).toBe("draft");
+    expect(plain.operations?.some((s) => s.op === "setTheme")).toBe(false);
+  }
+  expect(systems.at(-1)).not.toContain("stillwater: Warm paper");
+  await draftProject({
+    description,
+    starter: files,
+    fromWebsite: true,
+    providers: [capture(files)],
+  });
+  expect(systems.at(-1)).not.toContain("stillwater: Warm paper");
 });

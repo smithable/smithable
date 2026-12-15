@@ -280,6 +280,24 @@ test("a new style takes off the hero's widths and kept: they were the old pictur
   expect(text).not.toContain("kept");
 });
 
+test("switching styles updates both uses of a hero and leaves gallery art alone", async () => {
+  const dir = oldApp();
+  const file = join(dir, "smithable.content.yml");
+  const hero = "{ src: images/hero.webp, alt: Class, generated: true, kind: ai-drawn }";
+  const gallery =
+    "{ src: images/gallery/class.webp, alt: Custom drawing, generated: true, kind: ai-drawn }";
+  writeFileSync(file, `hero: ${hero}\nstory: ${hero}\ngallery: ${gallery}\n`);
+  const { heroWords } = await import("./picture-style.js");
+  const text = heroWords(dir, { alt: "Studio", generated: false, kind: "photograph" }) ?? "";
+  expect(text.match(/kind: photograph/g)).toHaveLength(2);
+  expect(text.match(/generated: false/g)).toHaveLength(2);
+  expect(text).toContain(gallery);
+  writeFileSync(file, text);
+  const legacy = heroWords(dir, { alt: "Class", generated: true }) ?? "";
+  expect(legacy).not.toContain("kind: photograph");
+  expect(legacy).toContain(gallery);
+});
+
 test("a picture the owner changed stays, and is named", async () => {
   const dir = oldApp();
   const first = await placeStyle(dir, "pastel", library());

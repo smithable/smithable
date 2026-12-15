@@ -64,8 +64,10 @@ export function heldProgress(
 export function Making({
   making,
   project,
+  onWhichAi,
 }: {
   making: MakingState;
+  onWhichAi: (open: boolean) => void;
   project: Pick<Project, "plugins" | "ownThemes" | "waiting" | "ai" | "aiEu" | "aiPrivacy">;
 }) {
   const [now, setNow] = useState(() => Date.now());
@@ -177,6 +179,7 @@ export function Making({
       <div className="-mx-4 rounded-lg border border-line bg-panel">
         <Ask
           making
+          onWhichAi={onWhichAi}
           waiting={project.waiting}
           {...(project.ai ? { ai: project.ai } : {})}
           {...(project.aiEu ? { aiEu: true } : {})}

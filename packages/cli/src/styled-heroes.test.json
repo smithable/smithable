@@ -1,0 +1,2622 @@
+{
+  "version": "2026-12-15.1",
+  "entries": [
+    {
+      "id": "accounting-calculator-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "calculator",
+        "accounting",
+        "invoice",
+        "invoicing",
+        "finance",
+        "bookkeeping",
+        "documents",
+        "office",
+        "tax"
+      ],
+      "style": "photographs",
+      "sha256": "42ad75d566ef349503d527a43af8ddbbf6fea217d25b4fe3e832672b77f54179"
+    },
+    {
+      "id": "apartment-interior-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "apartment",
+        "home",
+        "dining",
+        "living-room",
+        "interior",
+        "sea-view",
+        "real-estate",
+        "rental"
+      ],
+      "style": "photographs",
+      "sha256": "43a16b808f3225bb04fee5ee9f0d0c95a1f15d89397c57fc6ebf5f5e7e4f0fe6"
+    },
+    {
+      "id": "archipelago-boats-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "archipelago",
+        "sea",
+        "sailing",
+        "boats",
+        "sunset",
+        "anchorage",
+        "harbour",
+        "marina",
+        "summer"
+      ],
+      "style": "photographs",
+      "sha256": "c7b633ccc07f4556955b82fcf967d0f53501489c99028e2c87e3c190d0938190"
+    },
+    {
+      "id": "archipelago-evening-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "archipelago",
+        "sea",
+        "water",
+        "reflection",
+        "evening",
+        "sunset",
+        "forest",
+        "shore",
+        "summer",
+        "calm"
+      ],
+      "style": "photographs",
+      "sha256": "d1152b55fc98b0316ecf6d090d91c9b3a47b40171cc8a0f638ac83710a8c4592"
+    },
+    {
+      "id": "archive-shelves-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "archive",
+        "records",
+        "ledgers",
+        "books",
+        "shelves",
+        "history",
+        "accounting",
+        "documents",
+        "library"
+      ],
+      "style": "photographs",
+      "sha256": "d37a176437a155c1de8fa2daca1af7de3862a2c84e9daf6ab9b04ac99e519fde"
+    },
+    {
+      "id": "autumn-forest-road-2-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "forest",
+        "road",
+        "autumn",
+        "leaves",
+        "mist",
+        "path",
+        "nature",
+        "season"
+      ],
+      "style": "photographs",
+      "sha256": "19c18fcbbb43bba5a8b31198a245acb97ba14f7752d18b49e0817ee627fb5344"
+    },
+    {
+      "id": "autumn-forest-road-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "forest",
+        "road",
+        "autumn",
+        "sunlight",
+        "nature",
+        "outdoor",
+        "calm",
+        "walking",
+        "hiking"
+      ],
+      "style": "photographs",
+      "sha256": "c157cfd0550f4942d3e153210cc900d1c49eea12f845cb885344ad7b98ebf290"
+    },
+    {
+      "id": "autumn-path-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "path",
+        "autumn",
+        "leaves",
+        "trees",
+        "walk",
+        "park",
+        "nature",
+        "season"
+      ],
+      "style": "photographs",
+      "sha256": "abdde550a1b705c6bbef5065a6128cd20396de710a579b4984896cd09eece798"
+    },
+    {
+      "id": "bakery-counter-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "bakery",
+        "bread",
+        "pastry",
+        "cafe",
+        "shop",
+        "counter",
+        "food"
+      ],
+      "style": "photographs",
+      "sha256": "df383ec63a8920439b014004236b9bff406bd4a6c218120012d7c358a079a18a"
+    },
+    {
+      "id": "beach-sunset-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "beach",
+        "sunset",
+        "sea",
+        "coast",
+        "sky",
+        "travel",
+        "holiday",
+        "calm",
+        "evening"
+      ],
+      "style": "photographs",
+      "sha256": "5459308ec0f7f19eb06207a4d6888bd61ca20046c00b4178fdca161b51cd00f0"
+    },
+    {
+      "id": "beetroot-2-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "beetroot",
+        "vegetables",
+        "harvest",
+        "food",
+        "farm-shop",
+        "rustic"
+      ],
+      "style": "photographs",
+      "sha256": "6caf69802c02811cd61183b0ef71f3c4d48a6ad2e94a14a6ed49c6e3d6fe0c46"
+    },
+    {
+      "id": "beetroot-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "beetroot",
+        "vegetables",
+        "harvest",
+        "food",
+        "farm-shop",
+        "wood"
+      ],
+      "style": "photographs",
+      "sha256": "dc4155ac62cb755182f480b31fb880469cdb5bbea07c0741aa5bb0ddb60bdac6"
+    },
+    {
+      "id": "boat-rowing-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "boat",
+        "rowing",
+        "lake",
+        "mist",
+        "calm",
+        "water",
+        "fishing",
+        "nature"
+      ],
+      "style": "photographs",
+      "sha256": "762b42dd159f36f3e387712a165bd5e28d6cc2ab3ad5f912a81005a82f21b5e7"
+    },
+    {
+      "id": "bookshelf-4-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "books",
+        "bookshelf",
+        "library",
+        "bookshop",
+        "reading",
+        "lamps",
+        "interior"
+      ],
+      "style": "photographs",
+      "sha256": "210b51f5d206c3a187a7f829eba90d215541e247e54bd131cfac5da6c3504fd8"
+    },
+    {
+      "id": "bookshelf-5-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "books",
+        "bookshelf",
+        "library",
+        "bookshop",
+        "reading",
+        "colourful"
+      ],
+      "style": "photographs",
+      "sha256": "4e5e11436d32f11229e8ca6f2aedaa598c3a36a6ad9cdbf8070d76ba89644329"
+    },
+    {
+      "id": "bookshelf-6-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "books",
+        "bookshelf",
+        "library",
+        "archive",
+        "reading",
+        "study"
+      ],
+      "style": "photographs",
+      "sha256": "4cb6c332d04498716f0fb70a6231dbfddad36306826c23a70b682c8e2ccdf255"
+    },
+    {
+      "id": "bookshelf-wall-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "books",
+        "shelf",
+        "home",
+        "interior",
+        "reading",
+        "library",
+        "colourful",
+        "decor"
+      ],
+      "style": "photographs",
+      "sha256": "4ed338c3ee63798e6fa37abf3d9b2fb6885414b412bfc4b90903db9537cc3976"
+    },
+    {
+      "id": "bowling-alley",
+      "kind": "hero",
+      "tags": ["hero", "bowling", "bowling alley", "lanes", "pins", "indoor sports", "recreation"],
+      "style": "photographs",
+      "sha256": "ac9a3343204d4bf4e5e9c5f04aa7233eb1b5c1f288b31610dc8a23c77f34ce66"
+    },
+    {
+      "id": "bowling-alley-2",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "bowling",
+        "bowling alley",
+        "bowling balls",
+        "ball return",
+        "lanes",
+        "indoor sports"
+      ],
+      "style": "photographs",
+      "sha256": "ee86c345cf98a4bf55ae7790189b588252e5c63492a688059cb75503bdbe6f78"
+    },
+    {
+      "id": "cabbage-field-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "cabbage",
+        "vegetables",
+        "field",
+        "farm",
+        "garden",
+        "harvest",
+        "green"
+      ],
+      "style": "photographs",
+      "sha256": "cfb2b2e1e3f70bce9e2d79a68b51c455b56ea7427ff93ea410b974106bab5e1e"
+    },
+    {
+      "id": "cafe-barista-p",
+      "kind": "hero",
+      "tags": ["hero", "photo-real", "coffee", "cafe", "barista", "latte-art", "drink", "hands"],
+      "style": "photographs",
+      "sha256": "30f4f95888118689a6b61697cb179b4c16753961d385b2b060b345bdca833577"
+    },
+    {
+      "id": "cafe-latte-art-p",
+      "kind": "hero",
+      "tags": ["hero", "photo-real", "coffee", "cafe", "latte-art", "barista", "cup", "drink"],
+      "style": "photographs",
+      "sha256": "f8f198467c7fae52ba102f5b51f4a76edcc8e277bcd1186edc9790abc63502da"
+    },
+    {
+      "id": "cafe-window-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "cafe",
+        "coffee",
+        "interior",
+        "restaurant",
+        "seating",
+        "window",
+        "kiosk",
+        "table-booking",
+        "venue"
+      ],
+      "style": "photographs",
+      "sha256": "66e79a9568b427a366d97ecddf954aa57b32699066e09169747a72e9038ce0e0"
+    },
+    {
+      "id": "car-charging-2-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "electric-car",
+        "charging",
+        "station",
+        "cable",
+        "transport",
+        "energy",
+        "mobility"
+      ],
+      "style": "photographs",
+      "sha256": "e97e4133d78b2823ac141922bbd67212aad06ac60acb7471cc0b50e6bb94221e"
+    },
+    {
+      "id": "car-charging-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "electric-car",
+        "charging",
+        "cable",
+        "transport",
+        "energy",
+        "mobility",
+        "garage"
+      ],
+      "style": "photographs",
+      "sha256": "62944cba362737bd289bb25f677f2fff03e3fa535697bf12eebfd3f77791c05c"
+    },
+    {
+      "id": "car-vintage-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "car",
+        "vintage",
+        "classic",
+        "racing",
+        "motorsport",
+        "garage",
+        "transport"
+      ],
+      "style": "photographs",
+      "sha256": "24525d43f6acbb1c78c2792caa5102c7fff407fa4446b7740c35762835271630"
+    },
+    {
+      "id": "carpenter-marking-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "carpenter",
+        "woodwork",
+        "workshop",
+        "tools",
+        "hands",
+        "measuring",
+        "craft",
+        "course"
+      ],
+      "style": "photographs",
+      "sha256": "6a78a15cf98ff7bc6ca325d7c4d0e93b074d58aa8a8e075f81aa2862125726f0"
+    },
+    {
+      "id": "carrots-in-soil-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "carrot",
+        "vegetables",
+        "garden",
+        "soil",
+        "harvest",
+        "farm",
+        "allotment"
+      ],
+      "style": "photographs",
+      "sha256": "6643d5c0fe0f198ecbc2bf8f7dc1a46d4c5ea1b4948476433bfb04f33dc264e0"
+    },
+    {
+      "id": "cathedral-nave-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "church",
+        "cathedral",
+        "interior",
+        "architecture",
+        "venue",
+        "concert",
+        "wedding"
+      ],
+      "style": "photographs",
+      "sha256": "bfb01fbb3938c2045d42e31752047cce53f73a2652b41bdf5dab365baf606c49"
+    },
+    {
+      "id": "church-interior-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "church",
+        "interior",
+        "venue",
+        "wedding",
+        "concert",
+        "events",
+        "booking",
+        "architecture"
+      ],
+      "style": "photographs",
+      "sha256": "93fc2e600d58b7df8d73716d06481c5c2dc9a61a57f6dd4a72fc551e52110f50"
+    },
+    {
+      "id": "city-chateau-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "city",
+        "castle",
+        "hotel",
+        "architecture",
+        "landmark",
+        "winter",
+        "travel"
+      ],
+      "style": "photographs",
+      "sha256": "d95649cbe2b29f0914a9f984c97769805bf5afbb05f0413a12bdb8504f542837"
+    },
+    {
+      "id": "city-offices-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "city",
+        "offices",
+        "buildings",
+        "downtown",
+        "street",
+        "business",
+        "parking",
+        "urban"
+      ],
+      "style": "photographs",
+      "sha256": "dc57086dee43a5d365960806f082f1c43f4f9ff14fc4f15fe40971413fd57596"
+    },
+    {
+      "id": "city-shopping-street-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "city",
+        "street",
+        "shopping",
+        "pedestrians",
+        "cafe",
+        "old-town",
+        "travel",
+        "urban",
+        "people"
+      ],
+      "style": "photographs",
+      "sha256": "e27a9e86974558f20f38bb62843817a732206565a43f8b61edd43b055445c78e"
+    },
+    {
+      "id": "city-traffic-2-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "city",
+        "street",
+        "traffic",
+        "cars",
+        "trees",
+        "road",
+        "transport",
+        "urban"
+      ],
+      "style": "photographs",
+      "sha256": "a7ad4e268f6671e79e6eb315e918a63df772f7ac26f0aeed8507cea072f8f404"
+    },
+    {
+      "id": "city-traffic-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "traffic",
+        "city",
+        "cars",
+        "motorway",
+        "commute",
+        "transport",
+        "logistics",
+        "dusk",
+        "urban"
+      ],
+      "style": "photographs",
+      "sha256": "47e9c7c49f529c0c928145eadb4e54618137d0275b8873576fdf8a8459d4d672"
+    },
+    {
+      "id": "code-screen-2-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "code",
+        "programming",
+        "developer",
+        "javascript",
+        "software",
+        "api",
+        "screen",
+        "technology"
+      ],
+      "style": "photographs",
+      "sha256": "afb7b52a259090756f6733e3dcac2aee0dcca5f7075582c0e18bc20cd8622ec6"
+    },
+    {
+      "id": "code-screen-3-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "code",
+        "programming",
+        "developer",
+        "script",
+        "software",
+        "api",
+        "screen",
+        "technology",
+        "dark"
+      ],
+      "style": "photographs",
+      "sha256": "fa1b0b66a9b70add6837424621e8af3a044bea22d5aac664afe9be23a96d4295"
+    },
+    {
+      "id": "code-screen-4-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "code",
+        "programming",
+        "developer",
+        "javascript",
+        "software",
+        "api",
+        "screen",
+        "technology",
+        "dark"
+      ],
+      "style": "photographs",
+      "sha256": "29813485b96786b0b8f518701934e4bde5af99c760f1cb48911cfeae9c3287b4"
+    },
+    {
+      "id": "code-screen-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "code",
+        "programming",
+        "developer",
+        "software",
+        "api",
+        "web",
+        "screen",
+        "technology"
+      ],
+      "style": "photographs",
+      "sha256": "089a9f07bc5199db5dba7247beccfb263ed0417ae9e29c6304572eaee9026677"
+    },
+    {
+      "id": "coffee-brewing-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "coffee",
+        "brewing",
+        "kettle",
+        "barista",
+        "cafe",
+        "filter",
+        "drink"
+      ],
+      "style": "photographs",
+      "sha256": "fbf1f393af5a45d51f1cef4b623d5b55200a88996088e3010e83ae60f15a1346"
+    },
+    {
+      "id": "conference-room-2-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "conference-room",
+        "meeting",
+        "office",
+        "table",
+        "chairs",
+        "business",
+        "coworking"
+      ],
+      "style": "photographs",
+      "sha256": "2b2239ee60e04519c2c394d52413a05701ab9e51f88559b4c2c9e590c35a9f38"
+    },
+    {
+      "id": "conference-room-3-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "conference-room",
+        "meeting",
+        "office",
+        "table",
+        "chairs",
+        "business",
+        "minimal"
+      ],
+      "style": "photographs",
+      "sha256": "167821ab5b67f99b534962508ffe8efe4817cd903e9c53ba69dc6887fbfab763"
+    },
+    {
+      "id": "conference-room-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "conference-room",
+        "meeting",
+        "office",
+        "table",
+        "chairs",
+        "business",
+        "venue"
+      ],
+      "style": "photographs",
+      "sha256": "2815c2869815d2167bfe5d2b5a15975aba2ccba9913996ac1db2171ba319b27e"
+    },
+    {
+      "id": "couple-walking-street-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "people",
+        "family",
+        "walking",
+        "pushchair",
+        "street",
+        "city",
+        "pavement",
+        "sunny",
+        "urban"
+      ],
+      "style": "photographs",
+      "sha256": "cdf8e7afc3bb9e61c7852fb041301ac887425b4f3de7caa470eaa90c6997b87b"
+    },
+    {
+      "id": "cutlery-plate-p",
+      "kind": "hero",
+      "tags": ["hero", "photo-real", "plate", "cutlery", "restaurant", "menu", "dining", "wood"],
+      "style": "photographs",
+      "sha256": "802cd3595c8b20052d32fc101300a672c68aae2a044e0ba0d4ccf6741e41801a"
+    },
+    {
+      "id": "dandelion-meadow-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "dandelion",
+        "meadow",
+        "flowers",
+        "spring",
+        "nature",
+        "yellow",
+        "landscape"
+      ],
+      "style": "photographs",
+      "sha256": "43ac9c78caa2b70544a14704b5f37eb91ec06d305d7a69b169c8ae0db6e88f3a"
+    },
+    {
+      "id": "dandelion-seed-head-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "dandelion",
+        "seed-head",
+        "nature",
+        "close-up",
+        "calm",
+        "green"
+      ],
+      "style": "photographs",
+      "sha256": "c2f6fe34a619f1229b7317c489bf7748ffc885486b6cb01b7ab73180e52ae8c8"
+    },
+    {
+      "id": "desert-highway-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "road",
+        "highway",
+        "road-trip",
+        "travel",
+        "car",
+        "driving",
+        "sunny",
+        "transport"
+      ],
+      "style": "photographs",
+      "sha256": "f8368580e344995b219a9a7786891d9fb5d945e1dd807677f62edec14756f5af"
+    },
+    {
+      "id": "desk-from-above-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "desk",
+        "laptop",
+        "workspace",
+        "office",
+        "technology",
+        "flat-lay",
+        "white"
+      ],
+      "style": "photographs",
+      "sha256": "d355e69eb4e9514103f04e70a21988f9ac45b357dfe33a2f09a568e18a9a5e36"
+    },
+    {
+      "id": "desk-notebook-phone-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "notebook",
+        "pen",
+        "phone",
+        "laptop",
+        "desk",
+        "work",
+        "office",
+        "business"
+      ],
+      "style": "photographs",
+      "sha256": "611980d54a5261a8272d43bb241e0c3e0876801f6ba0024af7598623f9bbaf46"
+    },
+    {
+      "id": "electrician-panel-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "electrician",
+        "electrical",
+        "wiring",
+        "panel",
+        "installation",
+        "maintenance",
+        "repair",
+        "trade"
+      ],
+      "style": "photographs",
+      "sha256": "12756abbffaa84fc15dff72bd4bbb41e5fd08ba0ff90db7e5f2d0a08e7f49edc"
+    },
+    {
+      "id": "executive-office-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "office",
+        "desk",
+        "interior",
+        "business",
+        "chairs",
+        "city",
+        "real-estate"
+      ],
+      "style": "photographs",
+      "sha256": "1cb9262591dc170a5a5add8b12daca18db36da2a7d78329da122e53faccf96b6"
+    },
+    {
+      "id": "field-track-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "farm",
+        "field",
+        "countryside",
+        "track",
+        "agriculture",
+        "summer",
+        "landscape",
+        "grain"
+      ],
+      "style": "photographs",
+      "sha256": "dd55ff8b9ff90a8d0e53ac2aa18f144627176452df156a7eae026af0858da257"
+    },
+    {
+      "id": "fishing-village-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "village",
+        "coast",
+        "mountains",
+        "bay",
+        "houses",
+        "harbour",
+        "travel",
+        "north"
+      ],
+      "style": "photographs",
+      "sha256": "619bf0590f9978042296c69dd3cd9242e5ed04c87adee750b72a55851b91b747"
+    },
+    {
+      "id": "fitness-coast-run-ink",
+      "kind": "sample",
+      "tags": ["sample", "booking", "ink-wash", "illustration", "coast", "run"],
+      "style": "ink-wash",
+      "sha256": "0f4f20355adbe064ebcf554b5cc5ff4a88dfecc072d9c17aa4493a602b9798f2",
+      "uses": ["hero", "filler"]
+    },
+    {
+      "id": "fitness-coast-run-p",
+      "kind": "sample",
+      "tags": [
+        "sample",
+        "starter-booking",
+        "coast",
+        "sea",
+        "outdoor",
+        "path",
+        "boardwalk",
+        "dunes",
+        "photo-real"
+      ],
+      "style": "photographs",
+      "sha256": "83fb8f0f82c618f6d9a3cecce8d6ac6f55fe72fcc5bda944e871fb7ed240c9e7",
+      "uses": ["hero", "filler"]
+    },
+    {
+      "id": "fitness-coast-run-p2",
+      "kind": "sample",
+      "tags": [
+        "sample",
+        "starter-booking",
+        "coast",
+        "sea",
+        "outdoor",
+        "path",
+        "beach",
+        "dunes",
+        "wide",
+        "photo-real"
+      ],
+      "style": "photographs",
+      "sha256": "32dc93f5acdbfe6fac4ae59e319817e223076d39ffcf927d7cd7a8e9a8d7edaa",
+      "uses": ["hero", "filler"]
+    },
+    {
+      "id": "fitness-coast-run-p3",
+      "kind": "sample",
+      "tags": [
+        "sample",
+        "starter-booking",
+        "coast",
+        "sea",
+        "outdoor",
+        "path",
+        "beach",
+        "dunes",
+        "sand",
+        "photo-real"
+      ],
+      "style": "photographs",
+      "sha256": "986a7017e6e04f0ae64a8a75f0c31be8e18605336aec0cd0bf94fd3b08c1ab27",
+      "uses": ["hero", "filler"]
+    },
+    {
+      "id": "fitness-coast-run-p4",
+      "kind": "sample",
+      "tags": [
+        "sample",
+        "starter-booking",
+        "coast",
+        "sea",
+        "outdoor",
+        "path",
+        "cliffs",
+        "chalk",
+        "photo-real"
+      ],
+      "style": "photographs",
+      "sha256": "cbb9927aa124b37ec83b768a52e324f46346808ff0feb50d2eccb5218d0d518e",
+      "uses": ["hero", "filler"]
+    },
+    {
+      "id": "fitness-coast-run-p5",
+      "kind": "sample",
+      "tags": [
+        "sample",
+        "starter-booking",
+        "coast",
+        "sea",
+        "outdoor",
+        "path",
+        "beach",
+        "dunes",
+        "grass",
+        "calm",
+        "photo-real"
+      ],
+      "style": "photographs",
+      "sha256": "ced1efe390a165b79fc574ba11d29e927c6ac76900d0f0f0706eea8459df2a11",
+      "uses": ["hero", "filler"]
+    },
+    {
+      "id": "fitness-yoga-class-ink",
+      "kind": "hero",
+      "tags": ["hero", "booking", "ink-wash", "illustration", "yoga", "class"],
+      "style": "ink-wash",
+      "sha256": "908e341e965591453406a0b7be26c107a034cc563d1b683cf6586e9c5acf9d7d"
+    },
+    {
+      "id": "flower-field-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "flowers",
+        "field",
+        "nature",
+        "summer",
+        "colourful",
+        "landscape",
+        "outdoor"
+      ],
+      "style": "photographs",
+      "sha256": "ec8729b6dda9650266a32c60db0e1799ab4c6ec46c5e42bfd1a6fc09ba2b46d3"
+    },
+    {
+      "id": "flower-shop-2-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "flower-shop",
+        "florist",
+        "flowers",
+        "market-stall",
+        "shop",
+        "street",
+        "city"
+      ],
+      "style": "photographs",
+      "sha256": "b2a44e79f5462972edf92c27b3e8e69ae7ad0e50c7f0025d6ce04c9551cb1e6e"
+    },
+    {
+      "id": "flower-shop-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "flower-shop",
+        "florist",
+        "plants",
+        "flowers",
+        "shop",
+        "street",
+        "retail"
+      ],
+      "style": "photographs",
+      "sha256": "b8a2c76e0f4c84b44b1bf21aa96ead5cad5cbf43426eecb17f5aa09ceb059e83"
+    },
+    {
+      "id": "forest-path-2-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "forest",
+        "path",
+        "trail",
+        "trees",
+        "hiking",
+        "nature",
+        "summer",
+        "green"
+      ],
+      "style": "photographs",
+      "sha256": "f5f7a5f47270a280b138cbe772a2dd927f4c93b4ee7eaae0153d2f88cf704a61"
+    },
+    {
+      "id": "forest-path-3-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "forest",
+        "path",
+        "trail",
+        "trees",
+        "moss",
+        "hiking",
+        "nature",
+        "spring"
+      ],
+      "style": "photographs",
+      "sha256": "acacde989205f32736dd8564d490ae68d214f7dcbe6f83ca8c8a50e7e9b3a1c5"
+    },
+    {
+      "id": "forest-path-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "forest",
+        "path",
+        "nature",
+        "nordic",
+        "sweden",
+        "outdoor",
+        "hiking",
+        "running",
+        "trail",
+        "calm"
+      ],
+      "style": "photographs",
+      "sha256": "17f261a03b11aeb725846d277f0debd0daf2a1847594e6d0961ac4a48184b71c"
+    },
+    {
+      "id": "forest-road-logs-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "forest",
+        "road",
+        "logs",
+        "timber",
+        "forestry",
+        "path",
+        "nature",
+        "wood"
+      ],
+      "style": "photographs",
+      "sha256": "0154ffba4d3f2ee88b296410888eb2373815b4fc29e82e49a5a61ef3959dad22"
+    },
+    {
+      "id": "fountain-pen-paper-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "pen",
+        "fountain-pen",
+        "writing",
+        "paper",
+        "handwriting",
+        "quote",
+        "stationery"
+      ],
+      "style": "photographs",
+      "sha256": "c853db2d663214e452e3977711d4f86273dcbc67cb5ad42eb95c9f8ee0ee1ea2"
+    },
+    {
+      "id": "garden-chair-flowers-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "chair",
+        "flowers",
+        "garden",
+        "summer",
+        "daisies",
+        "outdoor",
+        "calm"
+      ],
+      "style": "photographs",
+      "sha256": "071a06232b8b884a8b4992950a2be1acf86aab920a4b53640477da9aaf728cd1"
+    },
+    {
+      "id": "hairdresser-cutting-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "hairdresser",
+        "salon",
+        "scissors",
+        "haircut",
+        "beauty",
+        "barber",
+        "service"
+      ],
+      "style": "photographs",
+      "sha256": "9fb494bc60d07978ed5ea243e4e7303d43ac470c773a908b625c6fb38f4542b8"
+    },
+    {
+      "id": "hero-fitness-yoga-class-p",
+      "kind": "hero",
+      "tags": ["hero", "fitness", "yoga", "wellness", "studio", "indoor", "photo-real"],
+      "style": "photographs",
+      "sha256": "bc9e65430469cb083b355fc08ac98b44ff07d096b79253dafd53fbf36f76419b"
+    },
+    {
+      "id": "hero-food-truck-evening-ink",
+      "kind": "hero",
+      "tags": ["hero", "kiosk", "ink-wash", "illustration", "truck", "evening"],
+      "style": "ink-wash",
+      "sha256": "7d480462b21e7fb78a2f9fbf1d1a088ae487cb5f2288b1ec458a953e5c8d9407"
+    },
+    {
+      "id": "hero-food-truck-evening-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "starter-kiosk",
+        "food-truck",
+        "street-food",
+        "food",
+        "evening",
+        "outdoor",
+        "photo-real"
+      ],
+      "style": "photographs",
+      "sha256": "90639cbd40dbfe64973cbb0c309f338d42c5a1dc81c98c16a57a222a9e0a7462"
+    },
+    {
+      "id": "hero-home-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "home",
+        "living-room",
+        "apartment",
+        "interior",
+        "bright",
+        "furniture",
+        "rental"
+      ],
+      "style": "photographs",
+      "sha256": "08948f2f6c8a4ac79c14167058c755a7eb14cd9538cebeeea069f79473d42e77"
+    },
+    {
+      "id": "home-office-desk-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "desk",
+        "computer",
+        "monitor",
+        "home-office",
+        "office",
+        "workspace",
+        "technology"
+      ],
+      "style": "photographs",
+      "sha256": "e854f4e31b93dd117f525d853ae6a4d3ccf03012b2985de69d71c9ad06ba2027"
+    },
+    {
+      "id": "horse-resting-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "horse",
+        "paddock",
+        "farm",
+        "animal",
+        "countryside",
+        "stable",
+        "riding"
+      ],
+      "style": "photographs",
+      "sha256": "23d5c2b32129ae828acffc1df87e824a72b1d3dadb9c6fb0f3dff02db34bfd7a"
+    },
+    {
+      "id": "horses-galloping-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "horse",
+        "field",
+        "pasture",
+        "animal",
+        "countryside",
+        "riding",
+        "running"
+      ],
+      "style": "photographs",
+      "sha256": "9c6d42480f13b9a16b4f1418fa8f163b17da4a2214a755e7e44793663ea645ac"
+    },
+    {
+      "id": "houseplant-p2",
+      "kind": "sample",
+      "tags": ["sample", "houseplant", "plants", "photo-real"],
+      "style": "photographs",
+      "sha256": "b76f6c51d8ec4449d72fdba464a7b6221b1c8c7fd637552a020e86fb10dfe272",
+      "uses": ["hero", "filler"]
+    },
+    {
+      "id": "indoor-climbing-wall",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "climbing",
+        "indoor climbing",
+        "climbing gym",
+        "climbing wall",
+        "belay",
+        "sport"
+      ],
+      "style": "photographs",
+      "sha256": "bd2849020d1cbfadd67155edf43bc6ea53e13b1afdcd2d0e5b6fa15c65d12050"
+    },
+    {
+      "id": "island-town-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "island",
+        "sea",
+        "coast",
+        "town",
+        "village",
+        "harbour",
+        "travel",
+        "summer"
+      ],
+      "style": "photographs",
+      "sha256": "2ecb189e17e44a81fb8231018b03d4e34472c4eceff015063671877b400d769e"
+    },
+    {
+      "id": "keyboard-keys-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "keyboard",
+        "computer",
+        "keys",
+        "office",
+        "technology",
+        "white"
+      ],
+      "style": "photographs",
+      "sha256": "55574a3916d6ad34e6cc8f4518ea241eaa6721a7b1506304a8754f09069786bc"
+    },
+    {
+      "id": "kitchen-bright-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "kitchen",
+        "home",
+        "interior",
+        "table",
+        "real-estate",
+        "rental",
+        "white"
+      ],
+      "style": "photographs",
+      "sha256": "4d6918f9b483972d2d9bb7469e41443ec2a936b307182b44dff8db74d95c682e"
+    },
+    {
+      "id": "kitchen-island-2-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "kitchen",
+        "home",
+        "interior",
+        "island",
+        "chairs",
+        "real-estate",
+        "renovation",
+        "bright"
+      ],
+      "style": "photographs",
+      "sha256": "7c41be81fe9d152214d2ab91c98f3d24a26546bf559198a8a4e4fbc5b8176562"
+    },
+    {
+      "id": "kitchen-island-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "kitchen",
+        "home",
+        "interior",
+        "island",
+        "stools",
+        "real-estate",
+        "renovation"
+      ],
+      "style": "photographs",
+      "sha256": "a2501106eb2966e58bc0dc1677a332099d5589216bb60f046cec525954610a18"
+    },
+    {
+      "id": "kitchen-open-plan-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "home",
+        "kitchen",
+        "living-room",
+        "interior",
+        "house",
+        "real-estate",
+        "wood"
+      ],
+      "style": "photographs",
+      "sha256": "aaeda8aa5bf8ece61f450b747df5a7d01550a69024235926ff9d0512aac4d750"
+    },
+    {
+      "id": "kitchen-tap-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "kitchen",
+        "tap",
+        "sink",
+        "water",
+        "plumbing",
+        "plumber",
+        "home"
+      ],
+      "style": "photographs",
+      "sha256": "c352c82b42210306debcf69b749dcbfd28378d75a4cfff5497427ad44adcb12d"
+    },
+    {
+      "id": "laptop-code-cup-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "laptop",
+        "code",
+        "programming",
+        "developer",
+        "software",
+        "api",
+        "desk",
+        "coffee",
+        "technology"
+      ],
+      "style": "photographs",
+      "sha256": "03dbee75eed86b48f7ef7ca8b9a6665864e15120c145cbac076f6da6ab7b2042"
+    },
+    {
+      "id": "laptop-code-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "laptop",
+        "code",
+        "programming",
+        "software",
+        "technology",
+        "office"
+      ],
+      "style": "photographs",
+      "sha256": "dd3db4de496b7a3d3889a6abf7fda3accb36891c41a24f7c84b8c4099cc58a06"
+    },
+    {
+      "id": "laptop-notebook-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "laptop",
+        "notebook",
+        "desk",
+        "office",
+        "work",
+        "study",
+        "wood"
+      ],
+      "style": "photographs",
+      "sha256": "05a15018cb31d04889c6d50898d880b8b020df86b8180c6912273c7b283e4d5f"
+    },
+    {
+      "id": "laundromat-yellow-washers",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "laundry",
+        "laundromat",
+        "self-service",
+        "washing machines",
+        "washer",
+        "interior"
+      ],
+      "style": "photographs",
+      "sha256": "b8027687a48b408ca5534fa5dd092f154df89cfb676919eaa256f78f2b1b7307"
+    },
+    {
+      "id": "library-hall-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "library",
+        "books",
+        "bookshelves",
+        "hall",
+        "architecture",
+        "reading",
+        "study",
+        "culture",
+        "interior"
+      ],
+      "style": "photographs",
+      "sha256": "5a47280cb77c13f294f134b5e10d273e800bd80648f84428bc2bb5cc672ee0b4"
+    },
+    {
+      "id": "market-city-bike-p",
+      "kind": "sample",
+      "tags": [
+        "sample",
+        "starter-marketplace",
+        "bike",
+        "bicycle",
+        "outdoor",
+        "second-hand",
+        "photo-real"
+      ],
+      "style": "photographs",
+      "sha256": "012188eeea1d458497067cabd2a255ed9f3d773186ff67883f54acb1682853eb",
+      "uses": ["hero", "filler"]
+    },
+    {
+      "id": "market-corn-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "market",
+        "corn",
+        "vegetables",
+        "produce",
+        "food",
+        "harvest",
+        "stall",
+        "farm"
+      ],
+      "style": "photographs",
+      "sha256": "3984d4b8a86fc56d0e717d3a89ca1c78fc4fa3cca8884111cb8d7d26e43b73bf"
+    },
+    {
+      "id": "market-fruit-stall-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "market",
+        "fruit",
+        "apples",
+        "oranges",
+        "mushrooms",
+        "grocery",
+        "food",
+        "shop"
+      ],
+      "style": "photographs",
+      "sha256": "fbb0b2da5449b0bffb79838f9688aa0fccc4f5a510db3d98ddf18b7c6493a025"
+    },
+    {
+      "id": "market-gourds-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "market",
+        "vegetables",
+        "produce",
+        "food",
+        "fresh",
+        "stall",
+        "green",
+        "shop",
+        "farm"
+      ],
+      "style": "photographs",
+      "sha256": "9c85e7999b01651f6f38ed50ac8fc0050d92e351b3d834b85a7cfdb217fd9a11"
+    },
+    {
+      "id": "market-lamp-p",
+      "kind": "sample",
+      "tags": [
+        "sample",
+        "starter-marketplace",
+        "lamp",
+        "furniture",
+        "lighting",
+        "second-hand",
+        "photo-real"
+      ],
+      "style": "photographs",
+      "sha256": "5864181fb49c4a0c490ec97d1bd1f01ca9f30f1fc0a2302a03dc396283ec4def",
+      "uses": ["hero", "filler"]
+    },
+    {
+      "id": "market-vegetables-2-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "market",
+        "vegetables",
+        "produce",
+        "farm",
+        "grocery",
+        "food",
+        "baskets"
+      ],
+      "style": "photographs",
+      "sha256": "61d2c179c3583286a532b091283b3fa94f9f64d82cfab3b1d89bd2c03ab5ef3c"
+    },
+    {
+      "id": "market-vegetables-3-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "market",
+        "vegetables",
+        "tomatoes",
+        "peppers",
+        "produce",
+        "grocery",
+        "food",
+        "farm"
+      ],
+      "style": "photographs",
+      "sha256": "88e6eb5bb3caf0f0d7773d6d2d11b3d9970ca70698f5c9b92c37242a53346fb5"
+    },
+    {
+      "id": "market-vegetables-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "market",
+        "vegetables",
+        "garlic",
+        "beetroot",
+        "farm",
+        "produce",
+        "grocery",
+        "food"
+      ],
+      "style": "photographs",
+      "sha256": "c5cf984a9a3c78aaeb0e206f609c4bdbacc48d8a0b02209ada835a67fa9d3802"
+    },
+    {
+      "id": "marketplace-hero-ink",
+      "kind": "hero",
+      "tags": ["hero", "marketplace", "ink-wash", "illustration"],
+      "style": "ink-wash",
+      "sha256": "e0133dce1e5af1353c91b6386a693292c4723384548d01994a17dee781d74b8a"
+    },
+    {
+      "id": "marketplace-hero-ink-goods",
+      "kind": "hero",
+      "tags": ["hero", "marketplace", "ink-wash", "illustration", "second-hand", "still-life"],
+      "style": "ink-wash",
+      "sha256": "3f778a3fc2359620a6f4371797870def4d5adef989f6aabe5bd69c82169a664d"
+    },
+    {
+      "id": "marketplace-hero-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "starter-marketplace",
+        "market",
+        "fish",
+        "fish-market",
+        "canal",
+        "evening",
+        "building",
+        "photo-real"
+      ],
+      "style": "photographs",
+      "sha256": "0146e3bb3677ee28746f6de882d28c0fae55fd42c3c3ba44272cb5af37c0cac3"
+    },
+    {
+      "id": "marketplace-hero-p2",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "starter-marketplace",
+        "market",
+        "fish",
+        "sardines",
+        "ice",
+        "catch",
+        "photo-real"
+      ],
+      "style": "photographs",
+      "sha256": "5c7e01b4581c8ac2596e57a815a092b3b046d2697774bdabb8d368c716660158"
+    },
+    {
+      "id": "marketplace-hero-p3",
+      "kind": "hero",
+      "tags": ["hero", "starter-marketplace", "market", "fish", "catch", "crate", "photo-real"],
+      "style": "photographs",
+      "sha256": "1c57fcedcf49a2e7ed8450396d26990596bd767446beddd2593477cce69549fc"
+    },
+    {
+      "id": "marketplace-hero-p4",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "starter-marketplace",
+        "market",
+        "fish",
+        "fish-stall",
+        "ice",
+        "catch",
+        "photo-real"
+      ],
+      "style": "photographs",
+      "sha256": "342af6947fd2bab8cb4a345594aa3be2b77b9e387f1b6da5a2122967a3056f83"
+    },
+    {
+      "id": "marketplace-hero-p5",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "starter-marketplace",
+        "market",
+        "fish",
+        "mackerel",
+        "crate",
+        "catch",
+        "photo-real"
+      ],
+      "style": "photographs",
+      "sha256": "4c51fdd5209bb832c3439c651b3f4dc1776cc10112cf0c8e70de54cb62479f3e"
+    },
+    {
+      "id": "marketplace-hero-p6",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "starter-marketplace",
+        "market",
+        "fish",
+        "fish-market",
+        "building",
+        "harbour",
+        "photo-real"
+      ],
+      "style": "photographs",
+      "sha256": "9e780d0d04d78ab1a86939bf75de6701791fd36dc193a692eef4fd030019697d"
+    },
+    {
+      "id": "meadow-sunlight-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "meadow",
+        "flowers",
+        "grass",
+        "sunlight",
+        "nature",
+        "summer",
+        "calm"
+      ],
+      "style": "photographs",
+      "sha256": "07a5baa12f02a02f1670b3b281d460969cab20abcc258b183e914389b6e10d6e"
+    },
+    {
+      "id": "metro-platform-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "metro",
+        "subway",
+        "train",
+        "platform",
+        "station",
+        "transport",
+        "city"
+      ],
+      "style": "photographs",
+      "sha256": "a938dedd1db9bad8cea128f94a410d061a2050c3396b31ed1064d74a73cf6011"
+    },
+    {
+      "id": "misty-lake-marina-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "lake",
+        "marina",
+        "boats",
+        "sailing",
+        "mist",
+        "morning",
+        "reflection",
+        "calm",
+        "water"
+      ],
+      "style": "photographs",
+      "sha256": "77ed2f8b5bc05bbcbdd42a876fc9a0eb26e823b8692594b7e6c3b5da7deec58b"
+    },
+    {
+      "id": "mountain-lake-2-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "mountain",
+        "lake",
+        "reflection",
+        "snow",
+        "forest",
+        "calm",
+        "landscape",
+        "nature"
+      ],
+      "style": "photographs",
+      "sha256": "2d2bae6033ad533371fce2fc92c70362dee322a1173304ce62cceb7e9f07ba17"
+    },
+    {
+      "id": "mountain-lake-3-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "mountain",
+        "lake",
+        "cabin",
+        "alpine",
+        "hiking",
+        "meadow",
+        "travel",
+        "summer"
+      ],
+      "style": "photographs",
+      "sha256": "80ac243f0bad30955982bd3b72e1638bec21a542eca62509a69ed5ee0a268346"
+    },
+    {
+      "id": "mountain-lake-4-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "mountain",
+        "lake",
+        "reflection",
+        "sunrise",
+        "forest",
+        "landscape",
+        "travel"
+      ],
+      "style": "photographs",
+      "sha256": "ec25c755d682b51db0b83542313e2a2e63406536789163673e9753950148389e"
+    },
+    {
+      "id": "mountain-lake-5-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "mountain",
+        "lake",
+        "reflection",
+        "peaks",
+        "clear",
+        "landscape",
+        "travel"
+      ],
+      "style": "photographs",
+      "sha256": "02403d25193589e8bdaec9fefd4ba578db2e9e22546470f65ea9031bc62249b6"
+    },
+    {
+      "id": "mountain-lake-6-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "mountain",
+        "lake",
+        "winter",
+        "snow",
+        "mist",
+        "calm",
+        "landscape"
+      ],
+      "style": "photographs",
+      "sha256": "e57d9c0aa8040483d3effa62c8604e242800f460f7bddf79f6341027857adb61"
+    },
+    {
+      "id": "mountain-lake-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "mountain",
+        "lake",
+        "sunset",
+        "valley",
+        "landscape",
+        "travel",
+        "nature"
+      ],
+      "style": "photographs",
+      "sha256": "3a078d698a589a9c610a62461037244624e9fe6953e5ca0541f60c509dfc975c"
+    },
+    {
+      "id": "mountain-lake-panorama-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "mountain",
+        "lake",
+        "panorama",
+        "alpine",
+        "summer",
+        "green",
+        "landscape",
+        "wide"
+      ],
+      "style": "photographs",
+      "sha256": "127f0c8a144a77324d912fadc37ffd1d0f2d84996797ca34e4cf8f2223aae6b8"
+    },
+    {
+      "id": "mustard-field-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "mustard",
+        "flowers",
+        "field",
+        "farm",
+        "yellow",
+        "landscape",
+        "nature"
+      ],
+      "style": "photographs",
+      "sha256": "c92a213c15e50feb8b560e3f007593e1865ccca0f237ff23806c8bb2387c7afd"
+    },
+    {
+      "id": "notebook-pen-2-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "notebook",
+        "pen",
+        "coffee",
+        "desk",
+        "writing",
+        "journal",
+        "planning",
+        "flat-lay"
+      ],
+      "style": "photographs",
+      "sha256": "22d6a75d35c4a955866584aa31429ad59383f2b28126593dbd8fb8aa07e36963"
+    },
+    {
+      "id": "notebook-pen-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "notebook",
+        "pen",
+        "fountain-pen",
+        "writing",
+        "diary",
+        "notes",
+        "journal",
+        "study"
+      ],
+      "style": "photographs",
+      "sha256": "e81fdd714e5c6b4c9902d15e9348ea37a18d71915cff2d609afd52ab7ee4ddbd"
+    },
+    {
+      "id": "old-town-square-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "old-town",
+        "square",
+        "city",
+        "evening",
+        "architecture",
+        "timber-framed",
+        "travel",
+        "cafe"
+      ],
+      "style": "photographs",
+      "sha256": "b897b8f87e89630eaf0381c12e101b081a305e0ee435c6b21d8d085265f62682"
+    },
+    {
+      "id": "open-road-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "road",
+        "travel",
+        "transport",
+        "trees",
+        "driving",
+        "journey",
+        "outdoor"
+      ],
+      "style": "photographs",
+      "sha256": "5b1ce644556aa62b875301e59409069491a28d3795acdb556ede5e3412f32ca5"
+    },
+    {
+      "id": "park-path-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "path",
+        "park",
+        "trail",
+        "green",
+        "nature",
+        "outdoor",
+        "walking",
+        "running",
+        "cycling"
+      ],
+      "style": "photographs",
+      "sha256": "21ff4bdfadc083a3d96aa3849ec4742126865ba082328c3bee9080210625db65"
+    },
+    {
+      "id": "poppy-field-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "poppies",
+        "flowers",
+        "field",
+        "sunset",
+        "nature",
+        "summer",
+        "landscape"
+      ],
+      "style": "photographs",
+      "sha256": "66461328afe77ddc618ed8bc31a878fa30a0e12bd1fef2465c2353c804be3aae"
+    },
+    {
+      "id": "potatoes-sack-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "potato",
+        "vegetables",
+        "harvest",
+        "garden",
+        "soil",
+        "farm",
+        "food"
+      ],
+      "style": "photographs",
+      "sha256": "370a7d651671ebdcc5c6afefe30fa58fdc8bf0525f9da5eb74bdee193c82825a"
+    },
+    {
+      "id": "railway-station-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "railway",
+        "train",
+        "station",
+        "tracks",
+        "transport",
+        "travel",
+        "city"
+      ],
+      "style": "photographs",
+      "sha256": "fdb68737e179ee6998d4aadc4b0c167a7e40e13842e155dd74ba106da6b641b8"
+    },
+    {
+      "id": "restaurant-interior-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "restaurant",
+        "cafe",
+        "interior",
+        "tables",
+        "chairs",
+        "venue",
+        "dining"
+      ],
+      "style": "photographs",
+      "sha256": "d82fc17de9080b15c1bb3631bdd5a78b64eaa33c35552c56bb8b71bc9a381ea5"
+    },
+    {
+      "id": "rooftop-container-garden",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "gardening",
+        "rooftop garden",
+        "container gardening",
+        "potted plants",
+        "landscaping",
+        "urban"
+      ],
+      "style": "photographs",
+      "sha256": "6886bbbdd4a67185871af450d82cf1febb33ad31526c53dcedbe17517a528eb8"
+    },
+    {
+      "id": "room-kitchen-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "kitchen",
+        "home",
+        "interior",
+        "wood",
+        "island",
+        "house",
+        "renovation"
+      ],
+      "style": "photographs",
+      "sha256": "98d8d6021d9e785f5635cc0ee143945a11510de39b2cc78dec4c0d556ccf3356"
+    },
+    {
+      "id": "running-shoes-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "running",
+        "shoes",
+        "sport",
+        "fitness",
+        "exercise",
+        "boardwalk",
+        "outdoor"
+      ],
+      "style": "photographs",
+      "sha256": "e7710bfda4c438b2c385374d6930f3c3999b116ec92bc82427e5e636834e4a11"
+    },
+    {
+      "id": "sauna-interior",
+      "kind": "hero",
+      "tags": ["hero", "sauna", "wellness", "spa", "timber", "interior", "steam room"],
+      "style": "photographs",
+      "sha256": "93febc6598c747d88dc005c83b230f4acb1eb1bc8ad63e4fb02b25f9cb448c63"
+    },
+    {
+      "id": "sea-clouds-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "sea",
+        "sky",
+        "clouds",
+        "islands",
+        "aerial",
+        "horizon",
+        "weather",
+        "calm"
+      ],
+      "style": "photographs",
+      "sha256": "c04056411544574c887e6e89d8fa444e983a688afef01438b551766f43b75800"
+    },
+    {
+      "id": "service-painting-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "painting",
+        "painter",
+        "colour",
+        "paint",
+        "brush",
+        "samples",
+        "design",
+        "decoration",
+        "service"
+      ],
+      "style": "photographs",
+      "sha256": "684b83cb86cd9437c142053fdb6df208c97d75cd97cb50ee375d0f57e251f3be"
+    },
+    {
+      "id": "snow-cabin-night-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "winter",
+        "snow",
+        "cabin",
+        "night",
+        "forest",
+        "mountain",
+        "lodge",
+        "holiday",
+        "cosy"
+      ],
+      "style": "photographs",
+      "sha256": "662dbf04d6fbc204378d34f3c9d4031ea332727bc3acc342b720cdbaf2a15e7d"
+    },
+    {
+      "id": "snow-field-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "winter",
+        "snow",
+        "field",
+        "countryside",
+        "landscape",
+        "trees",
+        "sky",
+        "nature"
+      ],
+      "style": "photographs",
+      "sha256": "24cb24a68aafd80ee4df28d9099f3863fb55bf9ec5a995e37f3430373a3f8488"
+    },
+    {
+      "id": "snow-mountains-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "winter",
+        "snow",
+        "mountains",
+        "forest",
+        "landscape",
+        "alpine",
+        "nature"
+      ],
+      "style": "photographs",
+      "sha256": "e5a098c3f79ce9f294cfbf0b2b1d898fb4a6bb84713a4745cd3ac23c9e25d5ac"
+    },
+    {
+      "id": "snow-spruces-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "winter",
+        "snow",
+        "forest",
+        "spruce",
+        "sunny",
+        "nature",
+        "season"
+      ],
+      "style": "photographs",
+      "sha256": "9953a8d61c8cf2808a2e0041f30a38095ab1d1f9c95cb3979be4c01f8ca4b2fd"
+    },
+    {
+      "id": "study-room-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "library",
+        "study",
+        "books",
+        "interior",
+        "history",
+        "museum",
+        "architecture"
+      ],
+      "style": "photographs",
+      "sha256": "dc2692a755234b21390ebae8204d7cfc4fd0ce6391db5c3c14f6e7ef5374c9cd"
+    },
+    {
+      "id": "switchgear-room-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "server-room",
+        "datacenter",
+        "equipment",
+        "cabinets",
+        "electrical",
+        "infrastructure",
+        "api",
+        "hosting",
+        "technology",
+        "industrial"
+      ],
+      "style": "photographs",
+      "sha256": "a52569aec766e41ba0e0da3e4742ef7c51320b3f85ef69e114ccde35b85962ec"
+    },
+    {
+      "id": "table-lamp-p6",
+      "kind": "sample",
+      "tags": ["sample", "table-lamp", "table", "lamp", "lighting", "photo-real"],
+      "style": "photographs",
+      "sha256": "6d7d88d3da8fbf0e73603e1a21e23270aeadcca0617b179cacf086d5ba602ddd",
+      "uses": ["hero", "filler"]
+    },
+    {
+      "id": "table-setting-2-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "table-setting",
+        "restaurant",
+        "dining",
+        "lunch",
+        "catering",
+        "venue"
+      ],
+      "style": "photographs",
+      "sha256": "895707455740ecb6ac05aaf251f267fce532dcf1a136cd5772354608d63200cc"
+    },
+    {
+      "id": "table-setting-3-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "table-setting",
+        "celebration",
+        "party",
+        "wine",
+        "dessert",
+        "event",
+        "wedding"
+      ],
+      "style": "photographs",
+      "sha256": "13cb7fb93acc7bc5ed954b95c803b570ae9d235d332bb8a033d4d7c8a7da8856"
+    },
+    {
+      "id": "table-setting-4-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "table-setting",
+        "wine",
+        "dinner",
+        "evening",
+        "candles",
+        "event"
+      ],
+      "style": "photographs",
+      "sha256": "322d6032fec32d7c826dd65b4eda5be71b14c3c3fd053a76abd6a4b6ab841da9"
+    },
+    {
+      "id": "table-setting-5-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "table-setting",
+        "bistro",
+        "restaurant",
+        "wine",
+        "dinner",
+        "evening",
+        "candles"
+      ],
+      "style": "photographs",
+      "sha256": "dc7b84b56aadb2c806c9e1504723bfea37aacb12311a44a1289bf432ce39f7bb"
+    },
+    {
+      "id": "table-setting-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "table-setting",
+        "glasses",
+        "restaurant",
+        "dinner",
+        "event",
+        "catering"
+      ],
+      "style": "photographs",
+      "sha256": "1a1c69b6637b8e1613fe306509dd91c278aa47110fffb294b58d8db3aafc2444"
+    },
+    {
+      "id": "tennis-court-p",
+      "kind": "hero",
+      "tags": ["hero", "photo-real", "tennis", "court", "ball", "sport", "club", "outdoor"],
+      "style": "photographs",
+      "sha256": "bc98c7e69e93959174bc5eb3f31c14fdaf96fd1238279eabf4e9ca5f8afa7c0a"
+    },
+    {
+      "id": "tennis-racket-ball-p",
+      "kind": "hero",
+      "tags": ["hero", "photo-real", "tennis", "racket", "ball", "sport", "court", "club"],
+      "style": "photographs",
+      "sha256": "9511885418a75d3f1e3ef0fde2fe0d5936864637c3373d6dd608170b216005d7"
+    },
+    {
+      "id": "tools-chisels-2-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "tools",
+        "chisel",
+        "carving",
+        "woodwork",
+        "carpentry",
+        "workshop",
+        "craft"
+      ],
+      "style": "photographs",
+      "sha256": "b81298f2a5e4fc0c137a86d118722af794dab709b63a864d9f1241a7d03ab413"
+    },
+    {
+      "id": "tools-chisels-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "tools",
+        "chisel",
+        "woodwork",
+        "carpentry",
+        "workshop",
+        "craft",
+        "wood"
+      ],
+      "style": "photographs",
+      "sha256": "2d09c057fe01bc83c2b01aa7767eacb4de25d9c1ebb415d5a6b4eab1ec71d8c8"
+    },
+    {
+      "id": "tools-electrician-2-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "tools",
+        "electrician",
+        "electrical",
+        "installation",
+        "repair",
+        "flat-lay",
+        "bulbs"
+      ],
+      "style": "photographs",
+      "sha256": "0843d3311038e7f436b06b4d61803389af983bf99f445f4422d89905b2ead056"
+    },
+    {
+      "id": "tools-electrician-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "tools",
+        "electrician",
+        "electrical",
+        "wiring",
+        "repair",
+        "installation",
+        "bulbs"
+      ],
+      "style": "photographs",
+      "sha256": "796dc2811fac697c8e0ece5c8dcf33600a41fd34edc2eb2a2c7850b458805b45"
+    },
+    {
+      "id": "tools-hand-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "tools",
+        "hand-tools",
+        "workshop",
+        "repair",
+        "diy",
+        "hardware",
+        "flat-lay",
+        "craft"
+      ],
+      "style": "photographs",
+      "sha256": "e2dfe3bc877cfc84b694577c49c7454ba1e669140aa4db70e51466d4133591c7"
+    },
+    {
+      "id": "train-platform-2-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "railway",
+        "platform",
+        "station",
+        "tracks",
+        "transport",
+        "concrete"
+      ],
+      "style": "photographs",
+      "sha256": "b7f4c51121653be2b173b31650a2ebdd021a5accee3cff62fd049a6abdff3d37"
+    },
+    {
+      "id": "train-platform-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "railway",
+        "platform",
+        "station",
+        "tracks",
+        "transport",
+        "travel"
+      ],
+      "style": "photographs",
+      "sha256": "766c4e494684ecdc2736620222df92adbf5dec245a15ce35459f3dbe9c1f97b2"
+    },
+    {
+      "id": "tram-snow-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "tram",
+        "city",
+        "street",
+        "winter",
+        "snow",
+        "transport",
+        "vintage"
+      ],
+      "style": "photographs",
+      "sha256": "693c7f9e48253ed8a7390001050b26ae3a14259633fbfc2480b3b777700ef144"
+    },
+    {
+      "id": "tulip-field-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "tulips",
+        "flowers",
+        "field",
+        "spring",
+        "colourful",
+        "nature",
+        "garden"
+      ],
+      "style": "photographs",
+      "sha256": "e052b11af13a4dc043fec15073027a6031e770e1a70c7c1eecb814f1f1acdfa6"
+    },
+    {
+      "id": "tulips-vase-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "tulips",
+        "flowers",
+        "vase",
+        "chair",
+        "interior",
+        "spring",
+        "yellow"
+      ],
+      "style": "photographs",
+      "sha256": "18d716bfc8a9d0687f84a1849b6f4e96a40bbf953637d420f7db87947df412fe"
+    },
+    {
+      "id": "vintage-camera-p9",
+      "kind": "sample",
+      "tags": ["sample", "vintage-camera", "vintage", "camera", "cameras", "photo-real"],
+      "style": "photographs",
+      "sha256": "3b3944dbf23c6aee202e2c62dfa07c4532ff93b7a277e760e4d7e3eb2a897345",
+      "uses": ["hero", "filler"]
+    },
+    {
+      "id": "wedding-flowers-p",
+      "kind": "hero",
+      "tags": [
+        "hero",
+        "photo-real",
+        "wedding",
+        "flowers",
+        "bouquet",
+        "table",
+        "centrepiece",
+        "event",
+        "venue",
+        "florist",
+        "dinner"
+      ],
+      "style": "photographs",
+      "sha256": "26f8cdefd38ff30d4e84bb6dc3fb0bfc6819b181f700b6722fdc11b0612049f8"
+    }
+  ]
+}

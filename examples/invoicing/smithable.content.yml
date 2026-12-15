@@ -43,8 +43,8 @@ pages:
       button: Start invoicing
       image:
         src: images/hero.webp
-        alt: A calculator, receipts and a laptop on a wooden desk
-        generated: true
+        alt: A calculator and pen on printed figures with highlighted entries
+        kind: photograph
     features:
       eyebrow: Why Invoicely
       title: Everything a freelancer needs

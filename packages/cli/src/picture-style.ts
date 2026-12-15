@@ -34,6 +34,7 @@ const OWN_PICTURE = 32 * 1024 * 1024;
 
 /** A style in the library's index: its id, whether an image model makes it, its words. */
 export interface LibraryStyle {
+  kind?: PictureKind;
   id: string;
   generated: boolean;
   words: Record<string, { name: string; line: string }>;
@@ -219,15 +220,30 @@ export const currentHashes = (dir: string): Record<string, string> =>
     placedFiles(dir).map((f) => [f, sha256(readFileSync(join(imagesDir(dir), f)))]),
   );
 
-const recordOf = (version: LibraryVersion, entry: VersionEntry, role: PictureRole) => ({
-  generated: entry.generated ?? true,
-  version: version.version,
-  entry: entry.id,
-  ...(entry.style ? { style: entry.style } : {}),
-  sha256: entry.sha256,
-  role,
-  ...(entry.credit ? { credit: entry.credit } : {}),
-});
+const recordOf = (
+  version: LibraryVersion,
+  entry: VersionEntry,
+  role: PictureRole,
+): PictureRecord => {
+  const style = version.styles.find((s) => s.id === entry.style);
+  // A photograph collection can include generated stand-ins.
+  const kind =
+    entry.generated === false
+      ? "photograph"
+      : style?.kind === "photograph"
+        ? "ai-realistic"
+        : style?.kind;
+  return {
+    ...(kind ? { kind } : {}),
+    generated: entry.generated ?? true,
+    version: version.version,
+    entry: entry.id,
+    ...(entry.style ? { style: entry.style } : {}),
+    sha256: entry.sha256,
+    role,
+    ...(entry.credit ? { credit: entry.credit } : {}),
+  };
+};
 
 /**
  * The record with every placed file the library knows, once, for apps made before it: a file
@@ -639,7 +655,7 @@ export async function placeStyle(
     texts.push({ path: "public/images/CREDITS.md", text: creditsText(records) });
   }
   const hero = plan.writes.find((w) => w.file === "hero.webp");
-  const content = hero && heroWords(dir, hero.entry);
+  const content = hero && heroWords(dir, { alt: hero.entry.alt, ...hero.record });
   if (content) texts.push({ path: "smithable.content.yml", text: content });
   return {
     files,
@@ -782,7 +798,7 @@ export function creditsText(records: PictureRecords): string {
  */
 export function heroWords(
   dir: string,
-  entry: Pick<VersionEntry, "alt" | "generated">,
+  entry: Pick<VersionEntry, "alt" | "generated"> & { kind?: PictureKind },
 ): string | undefined {
   return pictureWords(join(dir, "smithable.content.yml"), "src", "images/hero.webp", entry);
 }
@@ -797,7 +813,7 @@ export function pictureWords(
   path: string,
   key: "src" | "file",
   name: string,
-  entry: Pick<VersionEntry, "alt" | "generated">,
+  entry: Pick<VersionEntry, "alt" | "generated"> & { kind?: PictureKind },
   replacement?: string,
 ): string | undefined {
   if (!existsSync(path)) return undefined;
@@ -817,6 +833,10 @@ export function pictureWords(
     if (replacement) put(key, replacement);
     put("alt", entry.alt);
     put("generated", entry.generated ?? true);
+    if (key === "src") {
+      if (entry.kind) put("kind", entry.kind);
+      else if (editor.has([...at, "kind"])) editor.remove([...at, "kind"]);
+    }
     for (const k of ["width", "widths", "kept"])
       if (editor.has([...at, k])) editor.remove([...at, k]);
   }

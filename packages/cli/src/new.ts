@@ -656,12 +656,14 @@ export async function create(
             starter: files,
             providers,
             language: website?.language,
+            fromWebsite: Boolean(website),
             preserveSourceCopy: website?.contentMode === "full",
           })
         : await draftProjectByOperations({
             description,
             providers,
             language: website?.language,
+            fromWebsite: Boolean(website),
             preserveSourceCopy: website?.contentMode === "full",
             fullWebsiteImport,
             requireHeroTarget: Boolean(focus?.action),

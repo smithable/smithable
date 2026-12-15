@@ -43,7 +43,11 @@ function page(
   const listeners: ((event: unknown) => void)[] = [];
   // The development sign-in page's own button, and the timers the runtime starts, run by hand.
   const signInButtons = [
-    { textContent: " Sign in as admin ", click: () => clicked.push("sign-in") },
+    {
+      textContent: " Sign in as admin ",
+      disabled: false,
+      click: () => clicked.push("sign-in"),
+    },
   ];
   const ticks: (() => void)[] = [];
   const signOutShown = { on: true };
@@ -173,7 +177,9 @@ function page(
     location,
     (tick: () => void) => ticks.push(tick),
     (timer: () => void) => timers.set(++timerId, timer) && timerId,
-    noop,
+    (id?: number) => {
+      if (id) ticks[id - 1] = noop;
+    },
     (id: number) => timers.delete(id),
     class {
       callback: () => void;
@@ -231,6 +237,10 @@ function page(
           stopImmediatePropagation() {},
           shiftKey: false,
         });
+    },
+    /** The sign-in page's button, off while a sign-in is under way. */
+    signingIn: (busy: boolean) => {
+      for (const b of signInButtons) b.disabled = busy;
     },
     /** Whether the page offers Sign out (it is gone once a sign-out worked). */
     offersSignOut: (shown: boolean) => {
@@ -396,6 +406,139 @@ test("Follow's sign-in page (?as=) is left to sign in as the sample user, never 
   const follow = page("/sign-in", {}, false, [], "?as=sample-maja&redirect=/");
   follow.tick();
   expect(follow.clicked).toEqual([]);
+});
+
+test("sent to sign-in by the app itself, the preview signs in again (T3621)", () => {
+  const p = page("/customers");
+  p.tick();
+  p.navigate("/sign-in?redirect=%2Fcustomers");
+  // Not while the sign-in before this one is still under way.
+  p.signingIn(true);
+  p.tick();
+  expect(p.clicked).toEqual([]);
+  p.signingIn(false);
+  p.tick();
+  p.tick();
+  expect(p.clicked).toEqual(["sign-in"]);
+  // The same page by another address is no new arrival.
+  p.navigate("/sign-in?redirect=%2Forders");
+  p.tick();
+  expect(p.clicked).toHaveLength(1);
+});
+
+test("a sign-in page left with its buttons off is loaded again, within the same limit (T3621)", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const storage: Record<string, string> = {};
+    const p = page("/customers", storage);
+    p.signingIn(true);
+    for (let i = 0; i < 5; i++) {
+      p.navigate("/customers");
+      p.navigate("/sign-in?redirect=%2Fcustomers");
+      p.tick();
+      vi.setSystemTime(Date.now() + 2900);
+      p.tick();
+      expect(p.reloads).toHaveLength(Math.min(i, 3));
+      vi.setSystemTime(Date.now() + 200);
+      p.tick();
+      p.tick();
+    }
+    expect(p.reloads).toHaveLength(3);
+    expect(p.clicked).toEqual([]);
+    // Signed out by the owner: not loaded again either.
+    const out = page("/customers");
+    out.signingIn(true);
+    out.signOut();
+    out.navigate("/sign-in?redirect=%2Fcustomers");
+    vi.setSystemTime(Date.now() + 5000);
+    out.tick();
+    expect(out.reloads).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a session that does not hold is signed in again three times a minute at most (T3621)", () => {
+  const storage: Record<string, string> = {};
+  const p = page("/customers", storage);
+  const lose = (from: ReturnType<typeof page>) => {
+    from.navigate("/customers");
+    from.navigate("/sign-in?redirect=%2Fcustomers");
+    from.tick();
+  };
+  for (let i = 0; i < 6; i++) lose(p);
+  expect(p.clicked).toHaveLength(3);
+  // Counted across page loads too, and forgotten after a minute.
+  const loaded = page("/customers", storage);
+  lose(loaded);
+  expect(loaded.clicked).toEqual([]);
+  storage["smithable:signed-in-again"] = JSON.stringify([1, 2, 3].map(() => Date.now() - 61_000));
+  lose(loaded);
+  expect(loaded.clicked).toEqual(["sign-in"]);
+  // Where nothing can be counted, nothing is pressed.
+  const blocked = page("/customers", { blocked: "1" });
+  lose(blocked);
+  expect(blocked.clicked).toEqual([]);
+});
+
+test("the app's way to sign-in is left alone after Sign out, for a sample user, in Look and by hand (T3621)", () => {
+  const sent = (p: ReturnType<typeof page>, to = "/sign-in?redirect=%2Fcustomers") => {
+    p.navigate(to);
+    p.tick();
+    return p.clicked;
+  };
+  // Sign out takes the app there before the preview has seen that it worked.
+  const leaving = page("/customers");
+  leaving.signOut();
+  expect(sent(leaving)).toEqual([]);
+  // Signed out on a page loaded before this one.
+  expect(sent(page("/", { "smithable:signed-out": "1" }))).toEqual([]);
+  // Followed as a sample user: signing in as admin would change who is shown.
+  const followed = page("/sign-in", {}, false, [], "?as=sample-maja&redirect=/");
+  followed.navigate("/");
+  expect(sent(followed)).toEqual([]);
+  expect(sent(page("/"), "/sign-in?as=sample-maja&redirect=/")).toEqual([]);
+  // Look's own frame, by its first address or a later one.
+  expect(sent(page("/customers", {}, false, [], "?__sm_look=1"))).toEqual([]);
+  expect(sent(page("/"), "/sign-in?redirect=%2F&__sm_look=1")).toEqual([]);
+  // Opened by hand, to sign in as someone else.
+  expect(sent(page("/"), "/sign-in")).toEqual([]);
+});
+
+test("a sign-in page left before the preview first looked is the app's own way back from then on (T3621)", () => {
+  const back = (
+    storage: Record<string, string> = {},
+    search = "?redirect=/",
+    between: (p: ReturnType<typeof page>) => void = () => {},
+    hydrated = true,
+  ) => {
+    const p = page("/sign-in", storage, false, [], search);
+    if (!hydrated) {
+      p.body.dataset.hydrated = undefined;
+      p.tick();
+    }
+    p.navigate("/customers");
+    between(p);
+    p.navigate("/sign-in?redirect=%2Fcustomers");
+    p.body.dataset.hydrated = "true";
+    p.tick();
+    p.tick();
+    return p.clicked;
+  };
+  for (const hydrated of [true, false]) {
+    // Once, not once for each way.
+    expect(back({}, "?redirect=/", undefined, hydrated)).toEqual(["sign-in"]);
+    expect(back({}, "?redirect=/", (p) => p.signOut(), hydrated)).toEqual([]);
+    expect(back({}, "?as=sample-maja&redirect=/", undefined, hydrated)).toEqual([]);
+    const spent = { "smithable:signed-in-again": JSON.stringify([1, 2, 3].map(() => Date.now())) };
+    expect(back(spent, "?redirect=/", undefined, hydrated)).toEqual([]);
+    expect(back({ "smithable:signed-out": "1" }, "?redirect=/", undefined, hydrated)).toEqual([]);
+  }
+  // Sign out pressed on the page it was loaded on, before the preview looked.
+  const leaving = page("/sign-in", {}, false, [], "?redirect=/");
+  leaving.signOut();
+  leaving.tick();
+  expect(leaving.clicked).toEqual([]);
 });
 
 test("an empty theme CSS takes a tried theme off again (the first-look picker's Cancel)", () => {

@@ -32,10 +32,9 @@ pages:
       title: Your numbers in order, every month
       subtitle: Bookkeeping, payroll and annual accounts for owner-run companies, with advice when a decision depends on the numbers. One office, one contact person, answers the same working day.
       image:
-        src: images/hero/accounting-meeting-b.webp
-        alt: An accountant going through papers with a client at a desk by the window
-        generated: true
-        kind: ai-realistic
+        src: images/hero/conference-room-p.webp
+        alt: A bright meeting room with a white table and grey chairs
+        kind: photograph
     features:
       eyebrow: What we do
       title: The finance work of a small company, in one place

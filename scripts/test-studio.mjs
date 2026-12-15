@@ -66,6 +66,7 @@ import { checkStudioValidation } from "./studio-validation-checks.mjs";
 import { checkPublicLook } from "./test-public-look.mjs";
 import { checkThemeLab } from "./theme-lab-checks.mjs";
 import { walkRecord } from "./walk-record.mjs";
+import { focusOn, wholeInWindow } from "./whole-in-window.mjs";
 
 // A request on a kept-alive connection the server closed as idle at the same moment is reset
 // (ECONNRESET) before it is read: under load the client's own idle timer fires late, so it
@@ -1169,10 +1170,21 @@ try {
           .locator('[data-part="ai-notice"]', { hasText: "AI assistant — answers may be wrong." })
           .first();
         await notice.waitFor();
-        await notice.locator('[data-part="which-ai"]').click();
-        await notice.getByText("may be sent to an AI service").waitFor();
-        await page.keyboard.press("Escape");
-        await notice.locator('[data-part="which-ai-overlay"]').waitFor({ state: "detached" });
+        const whichAi = notice.locator('[data-part="which-ai"]');
+        const box = notice.locator('[data-part="which-ai-overlay"]');
+        // Closed by Escape, by a click beside it and by its button; "?" has the focus after each.
+        for (const close of [
+          () => page.keyboard.press("Escape"),
+          () => page.mouse.click(5, 5),
+          () => box.getByRole("button", { name: "Close" }).click(),
+        ]) {
+          await whichAi.click();
+          await box.getByText("may be sent to an AI service").waitFor();
+          await wholeInWindow(box, "the Which AI? box");
+          await close();
+          await box.waitFor({ state: "detached" });
+          await focusOn(whichAi, 'the notice\'s "?" after its box closed');
+        }
         await page.getByText(/^Sandbox: (9|10) min left$/).waitFor({ timeout: 10000 * P });
         await page.locator('[data-beta="soon"]').waitFor();
         const invite = page.getByRole("link", { name: "Ask for an invite" }).first();
@@ -1702,12 +1714,13 @@ try {
         .getByText(/^On any records of their own they may also run: .*\bship now\b.* \(orders\)/)
         .waitFor({ timeout: 60000 * P });
       const stopAll = can.getByRole("button", { name: "Stop all actions for teachers…" });
-      let asked = "";
-      page.once("dialog", (d) => {
-        asked = d.message();
-        void d.dismiss();
+      // Asked in the grid's turn, so after the tick before it is answered: waited for.
+      const question = page.waitForEvent("dialog", { timeout: 60000 * P }).then(async (d) => {
+        await d.dismiss();
+        return d.message();
       });
       await stopAll.click();
+      const asked = await question;
       if (
         !/^Teachers will run no action at all: no longer .*\bship now\b.* on their own records/.test(
           asked,

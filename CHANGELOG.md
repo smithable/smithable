@@ -36,6 +36,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 - Ask uses three stars aligned with the panel title. The stars and gradient rim adapt to the page colour in both modes (`ask-icon-contrast`).
 - Smith's walk through a new app's pages waits until the preview has signed in (he named pages while it showed the sign-in form) and for his voice to finish a line, ends when his panel is closed, and says a page's description as it is written.
+- Studio's preview signs in again when the app itself goes to its sign-in page because the session was lost; before, it stayed on that page until it was loaded again, and Look waited for it. After Sign out it stays there as before.
 - Studio's Look opened while the preview is still starting or signing in waits for it, then opens the page the preview goes on to. It took the sign-in page, or said that the preview was unavailable until it was connected again.
 - In a new app from the Barbers starter, Confirm and Cancel are the shop's (`actions: none` for the customer); the customer's own Cancel booking, until 12 hours before, is as it was. Apps already made are not changed. `smithable validate --explain` names the record's owner for an action only where a role runs it as the owner, and says which roles.
 
@@ -48,6 +49,8 @@ The entries are filled in from the merged pull requests at each release. A fix t
 - Sample website imports can match a hero to an offering named in the navigation. Studio’s Content view now offers another picture for a library hero on an imported site. Replacing it updates the credit and asks for a fresh review before publication.
 
 - Field contrast checks skip a call to action’s hidden field when it has a background picture. The dark aurora check includes the extra streaks only on pages that can show the site frame.
+
+- New drafts start with the chosen starter’s theme. Both draft formats describe the built-in presets in gallery order and can change the look when the description calls for it. Website imports retain their own styling path.
 
 - The Product starter’s release plan now loads its row highlight from the app stylesheet so it works under the production content policy.
 
@@ -107,6 +110,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 - Generated apps: text in a theme's primary colour (links, eyebrows, the active menu item, a day's number) is darkened or lightened until it reads at 4.5:1, while buttons keep the theme's primary; a record's rows edited in place stack one value under another on a phone, and a dashboard tile's title wraps there instead of being cut (`fixes/readable-primary-text.yml`).
 - Generated apps: the build leaves out the sample pictures nothing in the app names (those `public/images/pictures.json` records as samples, unchanged); the owner's own pictures, the hero, the mark and any picture a page names still ship (`fixes/unused-sample-pictures.yml`).
 - Generated apps: Ask and the inspector can pause and resume answer playback, sample a voice, and choose the speaking speed; Ask keeps its mark at the lower left of its label (`fixes/ask-sound-controls.yml`).
+- Generated apps and Studio: the box under "?" in the chat's AI notice lies on top of everything, whole in the window, where the chat's scrolling thread could cut it off; a click beside it closes it too (`fixes/which-ai-on-top.yml`). In Studio, an app that is done being made while the box is open opens once it is closed.
 
 - Embedded contact forms keep Send below the fields; full-page editors retain sticky Save controls, and page titles follow their theme's letter spacing (`fixes/contact-form-layout.yml`). Theme checks flag invisible field edges in both modes.
 
