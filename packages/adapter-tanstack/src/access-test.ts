@@ -869,7 +869,7 @@ ${tests.join("\n\n")}
       draft
         ? `
     // Nor is it the one beside another; at the real clock the page is the person's own view.
-    expect(found[0]?.newer?.id).not.toBe(draft.id);
+    expect([found[0]?.newer?.id, found[0]?.older?.id]).not.toContain(draft.id);
     expect((await page(draft))?.row.id).toBe(draft.id);`
         : ""
     }
