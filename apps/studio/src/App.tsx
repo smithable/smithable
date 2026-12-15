@@ -20,7 +20,7 @@ import {
   type StyleProposal,
   waking,
 } from "./api";
-import { Code, Guide, LookEditorDialog, readingTime } from "./app-lazy";
+import { Code, Guide, LookEditorDialog } from "./app-lazy";
 import { keepNewerBeta } from "./beta-read";
 import { Ask, type AudioActivity, asksIn, usePresentation, type WalkLine } from "./builder/Ask";
 import { ContentLab } from "./builder/ContentLab";
@@ -57,7 +57,7 @@ import { InkWashNotice } from "./InkWashNotice";
 import { keepWaiting } from "./keep-waiting";
 import { LookPanel } from "./LookPanel";
 import { logStore } from "./logs";
-import { PREVIEW_STARTING, previewAt } from "./look-page";
+import { PREVIEW_STARTING, previewAt, previewSettled, waitForPreview } from "./look-page";
 import { Making } from "./Making";
 import { type NoticesSeen, noticeShown, noticeStep } from "./notice";
 import { ApplyVersionDialog, OldVersion } from "./OldVersion";
@@ -100,6 +100,7 @@ import { TroubleshootDialog } from "./Troubleshoot";
 import { Button, cx, Panel, Tabs, useMedia } from "./ui";
 import { VersionHistory } from "./VersionHistory";
 import { type PresentedDiagnostic, ValidationNotice } from "./validation-notice";
+import { stayAt } from "./walk-time";
 import {
   gridOf,
   isManualView,
@@ -1190,21 +1191,49 @@ export function App() {
     setWalkAt(undefined);
     walked.current = true;
   };
+  // A new app's preview signs in as it starts: until then it shows the sign-in page at every stop,
+  // whatever he says it is (T3212). One that does not get past it has no pages to walk through.
+  const [walkReady, setWalkReady] = useState(false);
+  const previewNow = useRef(previewIs);
+  previewNow.current = previewIs;
+  const walkWait = useRef<ReturnType<typeof waitForPreview>>(undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each walk
+  useEffect(() => {
+    if (!walking) return setWalkReady(false);
+    const wait = waitForPreview(() =>
+      previewSettled(previewNow.current) ? setWalkReady(true) : endWalk(),
+    );
+    walkWait.current = wait;
+    return wait.stop;
+  }, [walking]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a walk that starts hears where it is
+  useEffect(() => walkWait.current?.heard(previewIs), [walking, previewIs]);
   // Each stop once the preview is up: the preview opens its page, and the walk goes on when his
-  // line has had time to be said or read.
+  // line has been said and has had time to be read.
+  const stay = useRef<ReturnType<typeof stayAt>>(undefined);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each stop once
   useEffect(() => {
-    if (walkAt === undefined || !previewUp) return;
+    if (walkAt === undefined || !previewUp || !walkReady) return;
     const stop = walkStops[walkAt];
     if (!stop) return endWalk();
     if (slotOf("preview") === undefined) workIn("preview");
     setGo((previous) => ({ path: stop.path, key: (previous?.key ?? 0) + 1 }));
-    const timer = setTimeout(
-      () => setWalkAt((at) => (at === undefined ? at : at + 1)),
-      readingTime(stop.text),
-    );
-    return () => clearTimeout(timer);
-  }, [walkAt, previewUp]);
+    const here = stayAt(stop.text, () => setWalkAt((at) => (at === undefined ? at : at + 1)));
+    stay.current = here;
+    return here.stop;
+  }, [walkAt, previewUp, walkReady]);
+  // A stop that starts hears too of a voice that is speaking already.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each stop, and each change of the voice
+  useEffect(
+    () => stay.current?.voice(Boolean(audio?.speaking)),
+    [walkAt, previewUp, walkReady, audio?.speaking],
+  );
+  // With Smith's panel closed or folded there is no line to see or hear: the walk is over (T3212).
+  const smithOpen = smithSays && (!floating || panelOpen);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when his panel goes
+  useEffect(() => {
+    if (walking && previewUp && !smithOpen) endWalk();
+  }, [walking, previewUp, smithOpen]);
   // Any act of the person stops the walk: a click or a key in Studio (not on the walk's line or
   // Smith's voice), or a click into the preview, which takes the focus from Studio (a link or a
   // key there needs that focus first). The preview's own reports of where it is are not used:
@@ -1239,7 +1268,7 @@ export function App() {
   useEffect(() => {
     if (walking && !previewRuns) endWalk();
   }, [walking, previewRuns]);
-  const walkStop = walkAt === undefined || !previewUp ? undefined : walkStops[walkAt];
+  const walkStop = walkAt === undefined || !previewUp || !walkReady ? undefined : walkStops[walkAt];
   const walkLine: WalkLine | undefined =
     walkStop && walkAt !== undefined
       ? {
