@@ -3,10 +3,10 @@
 # Node and Git, nothing configured (no Git name, no pnpm, no caches). Install, build, a new app,
 # a change from the command line, a change from Studio, the preview answering. It fails on the
 # first step that does not work and says which. Needs Docker and the network; not part of check.
-#   scripts/test-fresh.sh [image]     (default node:24; the commit tested is HEAD, or FRESH_REF)
+#   scripts/test-fresh.sh [image]     (default node:26; the commit tested is HEAD, or FRESH_REF)
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
-image=${1:-node:24}
+image=${1:-node:26}
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 git -C "$here" archive --format=tar.gz -o "$tmp/smithable.tar.gz" "${FRESH_REF:-HEAD}"
 cat > "$tmp/steps.sh" <<'STEPS'
@@ -16,8 +16,7 @@ fail() { echo "FAILED: $1"; exit 1; }
 t() { local s=$SECONDS; "$@"; echo "   ($((SECONDS - s)) s)" >&2; }
 mkdir -p /work/smithable && cd /work/smithable && tar xzf /in/smithable.tar.gz
 echo "node $(node -v), git $(git --version | cut -d' ' -f3), git name: '$(git config user.name || true)'"
-export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
-step "pnpm install"; corepack enable; t pnpm install --silent || fail "pnpm install"
+step "pnpm install"; npm install --silent --global "$(node -p 'require("./package.json").packageManager.split("+")[0]')"; t pnpm install --silent || fail "pnpm install"
 step "pnpm build"; t pnpm build >/tmp/build.log 2>&1 || { tail -20 /tmp/build.log; fail "pnpm build"; }
 cli="node /work/smithable/packages/cli/dist/bin.js"
 step "a new app, inside the clone as the README says"

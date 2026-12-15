@@ -18,7 +18,12 @@ const filesOf = (starter: string): ProjectFiles => {
     ux: file("smithable.ux.yml"),
   };
 };
-const starters = [...new Set(Object.keys(all).map((path) => path.split("/").at(-2) as string))];
+// An internal example (scripts/embed.mjs: ultra) is no starter a description leads to: it has no
+// description, and the reader never answers with it.
+const INTERNAL = ["ultra"];
+const starters = [
+  ...new Set(Object.keys(all).map((path) => path.split("/").at(-2) as string)),
+].filter((starter) => !INTERNAL.includes(starter));
 const text = (starter: string) => STARTER_TEXTS[starter]?.text ?? "";
 
 describe("each starter's description", () => {

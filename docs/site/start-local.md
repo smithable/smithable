@@ -4,12 +4,14 @@ Everything here runs on your own machine, with no account. To start in the brows
 
 ## Install
 
-You need Node 24. Then install the command line from npm:
+You need Node 26. Then install the command line from npm, with pnpm, which installs an app's packages:
 
 ```sh
-npm install -g smithable
+npm install -g pnpm smithable
 smithable --version       # the version, and the spec it reads
 ```
+
+If you change Node version later, run `pnpm rebuild better-sqlite3` in each app made before: its database driver is built for one Node version.
 
 Or run any command once without installing, as `npx smithable@latest new my-crm`. `smithable --help` lists every command, and so does the [command reference](commands.md).
 

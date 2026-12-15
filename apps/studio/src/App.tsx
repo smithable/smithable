@@ -299,6 +299,7 @@ export function App() {
   const [version, setVersion] = useState(0);
   // A change went through and the preview will reload with it (EXPECT_RELOAD), until "changed".
   const [updating, setUpdating] = useState(false);
+  const [checkingRuntime, setCheckingRuntime] = useState(false);
   useEffect(() => {
     // The daemon says "changed" within seconds; a reload that never comes ends the wait anyway.
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -663,6 +664,7 @@ export function App() {
     api.logs().then(logStore.set, () => {});
     return api.events((event, data) => {
       if (event === "changed") refresh();
+      else if (event === "runtime") setCheckingRuntime(data === true);
       // A described app being made: its stage, then null once it is in place ("changed" follows).
       else if (event === "making")
         setProject((p) => p && { ...p, making: (data as MakingState | null) ?? undefined });
@@ -1340,6 +1342,7 @@ export function App() {
         }
         {...(walkLine && guideInSmith ? { walk: walkLine } : {})}
         assumptions={assumptions}
+        improvements={project.improvements}
         {...(project.beta ? { beta: project.beta } : {})}
         words={words}
         showMe={(operation) => {
@@ -1987,6 +1990,7 @@ export function App() {
                     url={project.preview}
                     version={version}
                     updating={updating || busy}
+                    checkingRuntime={checkingRuntime}
                     selecting={selecting}
                     shiftSelecting={shiftSelect}
                     inCode={selectingCode}

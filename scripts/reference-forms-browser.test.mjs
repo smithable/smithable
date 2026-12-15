@@ -84,7 +84,7 @@ test("typed reference forms write complete operations and protect unfinished dra
         field: `referenceLabel${index}`,
         type: "string",
       });
-    await op(base, "addField", { model: "Customer", field: "referenceLimit", type: "int" });
+    await op(base, "addField", { model: "Customer", field: "referenceLimit", type: "int = 20" });
     await op(base, "setCapacity", { model: "Order", per: "customer", max: "3" });
     await op(base, "addQuery", { query: "referenceRecords", returns: "Customer" });
     await op(base, "addPayment", {
@@ -229,7 +229,7 @@ test("typed reference forms write complete operations and protect unfinished dra
     const customer = await entry("models", "Customer");
     const naming = customer.locator('[data-key="namedBy"]');
     await reveal(naming);
-    const search = naming.getByRole("searchbox", { name: "Find namedBy", exact: true });
+    const search = naming.getByRole("searchbox", { name: "Find Named By", exact: true });
     await search.fill("not a real field");
     assert.equal(operations.length, 0, "search wrote an operation");
     assert.equal(
@@ -253,7 +253,7 @@ test("typed reference forms write complete operations and protect unfinished dra
       (response) => new URL(response.url()).pathname === "/api/op",
     );
     await naming
-      .getByRole("combobox", { name: "Add to namedBy", exact: true })
+      .getByRole("combobox", { name: "Add to Named By", exact: true })
       .selectOption("name");
     assert.ok((await (await firstName).json()).ok);
     await page.waitForFunction(() => !document.querySelector('fieldset[aria-busy="true"]'));
@@ -262,7 +262,7 @@ test("typed reference forms write complete operations and protect unfinished dra
     await waitStored(["models", "Customer", "namedBy"], ["name", "referenceLabel11"]);
     await naming.locator('fieldset[aria-busy="true"]').waitFor({ state: "detached" });
     await naming
-      .getByRole("button", { name: "Move referenceLabel11 earlier", exact: true })
+      .getByRole("button", { name: "Move Reference label11 earlier", exact: true })
       .click();
     await waitStored(["models", "Customer", "namedBy"], ["referenceLabel11", "name"]);
     await naming.locator('fieldset[aria-busy="true"]').waitFor({ state: "detached" });
@@ -274,7 +274,7 @@ test("typed reference forms write complete operations and protect unfinished dra
         JSON.stringify(request.args.parts) === JSON.stringify(["name"])
       );
     });
-    await naming.getByRole("button", { name: "Remove referenceLabel11", exact: true }).click();
+    await naming.getByRole("button", { name: "Remove Reference label11", exact: true }).click();
     assert.ok((await (await removedName).json()).ok);
     const named = await stored(["models", "Customer", "namedBy"]);
     assert.deepEqual([named].flat(), ["name"]);
@@ -282,22 +282,26 @@ test("typed reference forms write complete operations and protect unfinished dra
 
     const orderModel = await entry("models", "Order");
     const capacity = orderModel.getByRole("group", {
-      name: "Edit capacity references",
+      name: "Edit Capacity references",
       exact: true,
     });
     await reveal(capacity);
-    const maxFormat = capacity.getByRole("combobox", { name: "max format", exact: true });
+    const maxFormat = capacity.getByRole("combobox", {
+      name: "Largest allowed format",
+      exact: true,
+    });
     assert.equal(await maxFormat.inputValue(), "literal");
     await maxFormat.selectOption("reference");
     await capacity
       .getByRole("combobox", { name: "Maximum field", exact: true })
       .selectOption("customer.referenceLimit");
-    await save(capacity, "Save capacity");
+    await save(capacity, "Save Capacity");
     await waitStored(["models", "Order", "capacity", "max"], "customer.referenceLimit");
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await waitStored(["models", "Order", "capacity", "max"], 3);
     await page.waitForFunction(
-      () => document.querySelector('select[aria-label="max format"]')?.value === "literal",
+      () =>
+        document.querySelector('select[aria-label="Largest allowed format"]')?.value === "literal",
     );
     assert.equal(
       await capacity.getByRole("spinbutton", { name: "Maximum records", exact: true }).inputValue(),
@@ -316,11 +320,11 @@ test("typed reference forms write complete operations and protect unfinished dra
 
     const payment = await entry("payments", "referencePayment");
     const beforeParent = operations.length;
-    await payment.getByRole("combobox", { name: "on", exact: true }).selectOption("Customer");
+    await payment.getByRole("combobox", { name: "On", exact: true }).selectOption("Customer");
     assert.equal(operations.length, beforeParent, "parent model wrote before atomic Save");
     assert.ok(
       await payment
-        .getByRole("button", { name: "Save referencePayment", exact: true })
+        .getByRole("button", { name: "Save Reference payment", exact: true })
         .isDisabled(),
       "parent draft could save an unavailable old amount",
     );
@@ -328,16 +332,16 @@ test("typed reference forms write complete operations and protect unfinished dra
     assert.ok(
       (
         await payment
-          .getByRole("combobox", { name: "amount", exact: true })
+          .getByRole("combobox", { name: "Amount", exact: true })
           .locator('option[value="total"]')
           .innerText()
       ).includes("not available"),
     );
     await payment
-      .getByRole("combobox", { name: "amount", exact: true })
+      .getByRole("combobox", { name: "Amount", exact: true })
       .selectOption("creditLimit");
     assert.equal(operations.length, beforeParent);
-    await save(payment, "Save referencePayment");
+    await save(payment, "Save Reference payment");
     await waitStored(["payments", "referencePayment", "on"], "Customer");
     assert.equal(await stored(["payments", "referencePayment", "amount"]), "creditLimit");
     assert.equal(
@@ -353,28 +357,28 @@ test("typed reference forms write complete operations and protect unfinished dra
     console.log("PASS payment parent/dependent draft writes once and real Undo restores both");
 
     const query = await entry("queries", "referenceRecords");
-    await query.getByRole("combobox", { name: "returns", exact: true }).selectOption("Order[]");
+    await query.getByRole("combobox", { name: "Returns", exact: true }).selectOption("Order[]");
     await waitStored(["queries", "referenceRecords", "returns"], "Order[]");
     const outgoing = await entry("outgoing", "referenceNotice");
     const beforeOutgoing = operations.length;
     await outgoing
-      .getByRole("combobox", { name: "recipient", exact: true })
+      .getByRole("combobox", { name: "Recipient", exact: true })
       .selectOption("customer.email");
     assert.equal(operations.length, beforeOutgoing);
-    await save(outgoing, "Save referenceNotice");
+    await save(outgoing, "Save Reference notice");
     await waitStored(["outgoing", "referenceNotice", "recipient"], "customer.email");
     const incoming = await entry("incoming", "referenceCall");
     const mapping = incoming
-      .getByRole("group", { name: "Edit referenceCall references", exact: true })
+      .getByRole("group", { name: "Edit Reference call references", exact: true })
       .locator(':scope > div > [data-key="set"]');
     await reveal(mapping);
     await mapping
-      .getByRole("combobox", { name: "Field in set", exact: true })
+      .getByRole("combobox", { name: "Field in Set", exact: true })
       .selectOption("email");
-    await mapping.getByRole("textbox", { name: "Value in set", exact: true }).fill("{email}");
-    await mapping.getByRole("button", { name: "Add set", exact: true }).click();
+    await mapping.getByRole("textbox", { name: "Value in Set", exact: true }).fill("{email}");
+    await mapping.getByRole("button", { name: "Add Set", exact: true }).click();
     assert.equal(await stored(["incoming", "referenceCall", "set", "email"]), undefined);
-    await save(incoming, "Save referenceCall");
+    await save(incoming, "Save Reference call");
     await waitStored(["incoming", "referenceCall", "set", "email"], "{email}");
     console.log(
       "PASS query Model[] serialization, channel-aware recipient and closed incoming field keys",
@@ -384,18 +388,18 @@ test("typed reference forms write complete operations and protect unfinished dra
     const searchFields = orders.locator('[data-key="search"]');
     await reveal(searchFields);
     await searchFields
-      .getByRole("combobox", { name: "Add to search", exact: true })
+      .getByRole("combobox", { name: "Add to Search", exact: true })
       .selectOption("status");
     assert.equal((await stored(["pages", "orders", "search"])).includes("status"), false);
-    await save(orders, "Save orders");
+    await save(orders, "Save Orders");
     assert.equal((await stored(["pages", "orders", "search"])).includes("status"), true);
     const navigation = await area("navigation");
     await navigation
-      .getByRole("combobox", { name: "Add to navigation", exact: true })
+      .getByRole("combobox", { name: "Add to Navigation", exact: true })
       .selectOption("orders");
     await waitStored(["navigation"], ["start", "customers", "orders"]);
     await navigation.locator('fieldset[aria-busy="true"]').waitFor({ state: "detached" });
-    await navigation.getByRole("button", { name: "Move orders earlier", exact: true }).click();
+    await navigation.getByRole("button", { name: "Move Orders earlier", exact: true }).click();
     await waitStored(["navigation"], ["start", "orders", "customers"]);
     await navigation.locator('fieldset[aria-busy="true"]').waitFor({ state: "detached" });
     console.log("PASS page references and ordered navigation through real manifest writers");
@@ -410,7 +414,7 @@ test("typed reference forms write complete operations and protect unfinished dra
     const secondary = hero.locator('[data-key="secondButton"]');
     await reveal(secondary);
     await secondary
-      .getByRole("combobox", { name: "secondButton", exact: true })
+      .getByRole("combobox", { name: "Second button", exact: true })
       .selectOption("orders");
     const beforeNew = operations.length;
     const dialog = page.getByRole("dialog", { name: "Create and select", exact: true });
@@ -418,11 +422,11 @@ test("typed reference forms write complete operations and protect unfinished dra
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await dialog.waitFor({ state: "detached" });
     assert.equal(
-      await secondary.getByRole("combobox", { name: "secondButton", exact: true }).inputValue(),
+      await secondary.getByRole("combobox", { name: "Second button", exact: true }).inputValue(),
       "orders",
     );
     assert.equal(
-      await destination.getByRole("combobox", { name: "button", exact: true }).inputValue(),
+      await destination.getByRole("combobox", { name: "Button", exact: true }).inputValue(),
       "customers",
     );
     assert.equal(operations.length, beforeNew, "cancelling creator wrote a reference");
@@ -436,7 +440,7 @@ test("typed reference forms write complete operations and protect unfinished dra
     await dialog.waitFor({ state: "detached" });
     const untilSelected = Date.now() + 15000;
     while (
-      (await destination.getByRole("combobox", { name: "button", exact: true }).inputValue()) !==
+      (await destination.getByRole("combobox", { name: "Button", exact: true }).inputValue()) !==
       "referenceNewPage"
     ) {
       if (Date.now() > untilSelected)
@@ -444,7 +448,7 @@ test("typed reference forms write complete operations and protect unfinished dra
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     assert.equal(
-      await secondary.getByRole("combobox", { name: "secondButton", exact: true }).inputValue(),
+      await secondary.getByRole("combobox", { name: "Second button", exact: true }).inputValue(),
       "orders",
       "creator discarded another local reference",
     );
@@ -458,7 +462,7 @@ test("typed reference forms write complete operations and protect unfinished dra
       "Customer",
       "creator did not make a complete page",
     );
-    await save(landing, "Save referenceLanding");
+    await save(landing, "Save Reference landing");
     await waitStored(
       ["pages", "referenceLanding", "landing", "hero", "button"],
       "referenceNewPage",
@@ -491,7 +495,7 @@ test("typed reference forms write complete operations and protect unfinished dra
     assert.equal(
       await navigation
         .getByRole("button", {
-          name: "Remove referenceNavPage",
+          name: "Remove Reference nav page",
           exact: true,
         })
         .count(),

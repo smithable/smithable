@@ -1,7 +1,10 @@
+import { COMPANION_SCHEMAS, humanize, type JsonSchema } from "@smithable/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { parse } from "yaml";
 import { SpecForm } from "./SpecForm";
+import { alternativeFor, controlOf, labelOf } from "./spec-form";
+import { schemaAt } from "./spec-schema";
 
 // The Content tab lists every text the content file has, a landing page's section texts and
 // their items too (T2472). Checked against every example's content file.
@@ -50,7 +53,7 @@ for (const [at, content] of Object.entries(files)) {
       ([path]) => !/^smithableContent$|\.(src|asset|kind)$/.test(path),
     );
     // Each text in a control of its own field (an input, a text area, a select's chosen option,
-    // a list's item), named by the field's key: two fields with the same words need two holding
+    // a list's item), named by the field's label (T3272): two fields with the same words need two holding
     // them (T2822), and only a control of that field counts, not a label, an option not chosen
     // or another field's control (T2877). React writes every attribute in double quotes, so an
     // attribute list without its quoted values has only names left.
@@ -75,9 +78,25 @@ for (const [at, content] of Object.entries(files)) {
         .filter((m) => m[1] === m[2])
         .map((m) => ["#", m[1]]),
     ];
+    // The name a reader hears: the label shown above the control, or an entry's name in words.
     const keyOf = (path: string) => {
-      const last = path.split(".").at(-1) ?? "";
-      return /^\d+$/.test(last) ? "#" : last;
+      const steps = path.split(".").map((s) => (/^\d+$/.test(s) ? Number(s) : s));
+      const last = steps.at(-1) ?? "";
+      if (typeof last === "number") return "#";
+      const root = COMPANION_SCHEMAS["smithable.content.yml"] as JsonSchema;
+      let around = schemaAt(root, shown, steps.slice(0, -1));
+      let control = around && controlOf(around);
+      if (control?.kind === "alternatives") {
+        const value = steps
+          .slice(0, -1)
+          .reduce<unknown>((v, s) => (v as Record<string | number, unknown>)?.[s], shown);
+        around = alternativeFor(control.options, value);
+        control = around && controlOf(around);
+      }
+      const schema = schemaAt(root, shown, steps);
+      return escaped(
+        control?.kind === "entries" || !schema ? humanize(last) : labelOf(last, schema),
+      );
     };
     const holding = (path: string, text: string) =>
       held.filter(([key, h]) => key === keyOf(path) && h === escaped(text)).length;

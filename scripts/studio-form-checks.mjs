@@ -1,8 +1,10 @@
-export async function openFormEntry(page, scope, name) {
-  const summary = `summary:text-is("${name}")`;
-  const entry = scope.locator("details", { has: page.locator(summary) }).first();
+/** An entry of the No code form by its name in the files; its heading says the name in words. */
+export const formEntry = (scope, name) => scope.locator(`details[data-path$='"${name}"]']`);
+
+export async function openFormEntry(scope, name) {
+  const entry = formEntry(scope, name).first();
   if (!(await entry.evaluate((details) => details.open)))
-    await entry.locator(summary).first().click();
+    await entry.locator(":scope > summary").click();
   return entry;
 }
 

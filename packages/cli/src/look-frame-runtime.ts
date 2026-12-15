@@ -55,7 +55,18 @@ export const LOOK_FRAME_BODY = String.raw`
     for (const target of targets) window.parent.postMessage({source:"smithable-preview",version:1,
       type:"look-ready",challenge,navigation:turn,project:lookConfig.project,document:nonce,page:path(),generation,status:state,detail},target);
   };
+  // The draft's mode holds while the draft shows: the app sets its own again whenever the device's
+  // changes or a window of the tab keeps something (any "storage" event, the preview's own too).
+  let forced = "";
+  const hold = new MutationObserver(() => {
+    const root=document.documentElement;
+    if (!previous || (root.dataset.appearance === forced && root.style.colorScheme === forced)) return;
+    root.dataset.appearance=forced;
+    root.style.colorScheme=forced;
+  });
   const forceMode = mode => {
+    forced=mode;
+    if (!previous) hold.observe(document.documentElement,{attributes:true,attributeFilter:["data-appearance","style"]});
     if (!previous) previous={appearance:document.documentElement.dataset.appearance,
       colorScheme:document.documentElement.style.colorScheme, rules:[]};
     const walk = rules => {
@@ -73,11 +84,14 @@ export const LOOK_FRAME_BODY = String.raw`
   };
   const restore = () => {
     if (!previous) return;
+    hold.disconnect();
     for (const [rule,text] of previous.rules) rule.media.mediaText=text;
     if (previous.appearance === undefined) delete document.documentElement.dataset.appearance;
     else document.documentElement.dataset.appearance=previous.appearance;
     document.documentElement.style.colorScheme=previous.colorScheme;
     previous=null;
+    // What the app would show now, where the device or the choice changed meanwhile.
+    window.dispatchEvent(new Event("sm-appearance"));
   };
   const values = () => {
     const style=getComputedStyle(document.querySelector("[data-page]") || document.body);

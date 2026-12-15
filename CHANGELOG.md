@@ -12,6 +12,8 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Breaking
 
+- **The engine**: Smithable is built for and tested on Node 26, the long-term version since October 2026 (it was Node 24), and the packages say so (`engines`). Node 26 comes without Corepack, so install pnpm yourself: `npm install -g pnpm`. A generated app takes Node 26 in its Dockerfile, where pnpm is installed at the version `package.json` pins, and the Node 26 types. An app whose packages were installed under another Node version cannot open its database until `pnpm rebuild better-sqlite3` is run in its folder.
+
 - A theme's quieter text is now checked on its own cards too (4.5:1, as on the page), and a theme of glass cards is checked as its glass is painted (its colour at 65% over what is behind, as the browser composites it) and opaque, as it is drawn for a reader who asks for less transparency: a project theme that read before may now be warned of, or refused where the contrast is an error. The built-in neo-brutalism's dark quieter text is a step lighter (#a3a3a3), so it reads on its cards and under either glass look.
 
 - **The spec**: a theme's glass cards (`surfaces.cards: glass`) stand under a hairline edge in the card's text colour with a layered shadow in the primary's tint, the `glass-frosted` look's, in place of the theme's own shadow, and blurred without raising the colours behind (it saturated them): one visible change for an app on a glass theme, its tint and the check of its text as before. A section that draws cards and a landing page may now say `cards: glass-frosted | glass-clear | none`, and a landing page's header `look: translucent | floating-glass`; glass whose text would not read is refused (`glass-contrast`), as are `translucent` with `position: scrolling` and `floating-glass` with `compact: scroll`.
@@ -31,6 +33,8 @@ The entries are filled in from the merged pull requests at each release. A fix t
 - Backup data containing symbolic links is refused. New CLI backups use a versioned file inventory and completion marker; restores verify file hashes before changing data and prefer complete versioned backups. Legacy backups remain explicitly selectable with a verification warning. These checks detect accidental corruption, not a malicious storage provider.
 
 ### Fixes
+
+- In a new app from the Barbers starter, Confirm and Cancel are the shop's (`actions: none` for the customer); the customer's own Cancel booking, until 12 hours before, is as it was. Apps already made are not changed. `smithable validate --explain` names the record's owner for an action only where a role runs it as the owner, and says which roles.
 
 - The round appearance button in a public page's footer says what a click does ("Appearance: System. Switch to Light"), and a click made before the page has read the saved choice goes on from that choice (fix `appearance-button-next`).
 
@@ -54,6 +58,12 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 - Generated apps with a conversation: its message counts and unread marks take only the messages the viewer may read, as the messages' own model reads them (`fixes/thread-counts-read-rule.yml`).
 - Generated apps with push: turning notifications on asks the browser in the tap itself, as Safari wants, and an iPhone or iPad browser is told to add the app to the home screen first (`fixes/push-iphone.yml`).
+- Studio's Look keeps its preview in the mode chosen there (Light or Dark) while a draft is open. On a device in the other mode the preview could turn back when the page behind it kept something in the browser, such as its scroll. Closing Look gives the app its own mode back.
+- Studio's Who can says which actions a role runs on its own records without a grant (a customer closing their own case), and can stop all of a role's actions after saying what goes. Unticking a role's last custom action, or ticking one after all were stopped, says what else changes and asks first.
+
+- A starter that comes unchanged for a description (no model set up, or the draft failed) says which of its public lists visitors can save with Export CSV, in the CLI and in Studio. `export: false` is described as what it is: it takes the button away and does not change who may read the records.
+- New drafts leave Export CSV off public lists and keep team assignment actions away from submitters in a private request workflow. Picture lists explain what the description field is for (fix `picture-description-label`).
+
 - On a public record page, a related list's Add button shows only to whoever may open the form it leads to; a visitor goes to a public order page into that model instead, when there is one, and `smithable validate` warns when visitors may add a model that no public page lets them add (`fixes/visitor-add-closed.yml`).
 - `validate` counts a choice a visitor picks as the app's (`public-create-stage`) also where a timer reads it that runs an action setting a field, or that an outgoing entry goes out on: the visitor's pick would start it.
 
@@ -121,6 +131,8 @@ The entries are filled in from the merged pull requests at each release. A fix t
 - A record's mail may hold `{pay}`: a link of each recipient's own to a page where someone without an account pays the record, through the payments entry that pays an existing record of the mail's model (`validate --explain` names it). The page shows the entry's description and the amount bound when the mail was written, nothing else of the record, and works for 60 days while the record fits, is unpaid and asks for that amount (docs/design/payments.md §4.1).
 
 ### The engine
+
+- Local website imports turn heading blocks into ordered landing sections on both content tracks, choose a main action and look for a hero picture by trade. Website photos get smaller screen sizes when a WebP encoder is available.
 
 - A generated app reads `MAIL_MODE`: `outbox` (or any value but `testers` and `all`) keeps every mail in the outbox even with SMTP settings, and Import says beside its preview whether the addresses in the file are mailed (held, only testers, or all). Without `MAIL_MODE` nothing changes (docs/site/self-host.md).
 - `setFieldDefault` and `setFieldRange` set a field's default and its bounds, and `setFieldRules --sequence` numbers a whole-number field in turn; Studio's "What it does" writes those keys through them.

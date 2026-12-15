@@ -1,8 +1,10 @@
 // The Who can tab's reading of smithable.auth.yml (docs/design/who-can.md §3): what a cell
-// shows, the list a tick writes, and the four warnings it shows in place. Pure, so it is tested
+// shows, the list a tick writes, and the warnings it shows in place. Pure, so it is tested
 // alone; the validator keeps its own copy of the same rules, with line numbers.
 import {
+  type ActionIR,
   type AuthIR,
+  actionAccess,
   GRANT_KEYS,
   type GrantKey,
   type GrantNames,
@@ -12,6 +14,7 @@ import {
   plural,
   type RoleGrants,
   type SpecIR,
+  type StandardActionIR,
   USER_MODEL,
 } from "@smithable/core";
 
@@ -94,6 +97,16 @@ const VERBS: Record<GrantKey, string> = {
   review: "approve the files of",
 };
 
+/** A role's name inside a sentence: "supportAgent" → "support agent". */
+export const roleWords = (role: string) => humanize(role).toLowerCase();
+
+/** Kinds of record inside a sentence: "customers", "support cases". */
+const kinds = (models: string[], and = "and") =>
+  listed(
+    models.map((m) => humanize(plural(m)).toLowerCase()),
+    and,
+  );
+
 /** The sentence a cell says on hover, as the summary would word it. */
 export function cellSentence(who: string, key: GrantKey, name: string, on: boolean): string {
   const thing =
@@ -107,6 +120,7 @@ export function cellSentence(who: string, key: GrantKey, name: string, on: boole
 
 export type GridWarning =
   | { kind: "write-without-read"; role: string; key: "write" | "delete"; model: string }
+  | { kind: "write-all-without-read-all"; role: string; key: "write" | "delete" }
   | { kind: "role-opens-nothing"; role: string }
   | { kind: "open-sign-up-reads-all"; role: string }
   | { kind: "public-personal-data"; model: string; fields: string[] }
@@ -140,10 +154,14 @@ export function gridWarnings(ir: SpecIR, auth: AuthIR): GridWarning[] {
     if (role.name === "admin" || role.grants === "all") continue;
     const grants = role.grants;
     if (auth.defaultAccess === "private")
-      for (const key of ["write", "delete"] as const)
+      for (const key of ["write", "delete"] as const) {
+        // `all` reaches the kinds added later too, which a list of what they see never does.
+        if (grants[key] === "all" && grants.read !== "all")
+          warnings.push({ kind: "write-all-without-read-all", role: role.name, key });
         for (const model of models)
           if (granted(ir, grants, key, model) && !granted(ir, grants, "read", model))
             warnings.push({ kind: "write-without-read", role: role.name, key, model });
+      }
     // A role for keys (granted something on a model the API offers) needs no page.
     const keyed = (["read", "create", "write", "delete"] as const).some((k) =>
       offered.some((m) => granted(ir, grants, k, m)),
@@ -179,25 +197,162 @@ export function gridWarnings(ir: SpecIR, auth: AuthIR): GridWarning[] {
   return warnings;
 }
 
+const CHANGES = { write: "change", delete: "delete" } as const;
+
 /** A warning in the tab's words, with what to do. */
 export function warningText(w: GridWarning): string {
   switch (w.kind) {
     case "write-without-read":
-      return `Tick See too, or ${w.role} cannot open the ${humanize(plural(w.model)).toLowerCase()} they may ${w.key === "write" ? "change" : "delete"}.`;
+      return `Tick See too, or ${roleWords(w.role)} cannot open the ${kinds([w.model])} they may ${CHANGES[w.key]}.`;
+    case "write-all-without-read-all":
+      return `${humanize(w.role)} may ${CHANGES[w.key]} every kind of record, also ones added later, but not see them all: tick See for every kind of record too.`;
     case "role-opens-nothing":
-      return `${w.role} opens no page yet: tick the pages they use.`;
+      return `${humanize(w.role)} opens no page yet: tick the pages they use.`;
     case "open-sign-up-reads-all":
-      return `Anyone may sign up as ${w.role} and see every record: choose who may sign up, the email domains, or that everyone sees only their own records.`;
+      return `Anyone may sign up as ${roleWords(w.role)} and see every record: choose who may sign up, the email domains, or that everyone sees only their own records.`;
     case "public-personal-data":
-      return `Anyone on the internet can read ${w.fields.join(", ")}.`;
+      return `Anyone on the internet can read ${listed(w.fields.map((f) => humanize(f).toLowerCase()))}.`;
     case "public-page-closed-records":
-      return `Anyone may open this page but not read ${w.models.map((m) => humanize(plural(m)).toLowerCase()).join(" or ")}, so it shows them none.`;
+      return `Anyone may open this page but not read ${kinds(w.models, "or")}, so it shows them none.`;
   }
 }
 
 /** Names as a list in words: "customers, orders and invoices". */
-const listed = (names: string[]) =>
-  names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "");
+const listed = (names: string[], and = "and") =>
+  names.length > 1 ? `${names.slice(0, -1).join(", ")} ${and} ${names.at(-1)}` : (names[0] ?? "");
+
+/**
+ * A role's warnings as the simple view says them beside its sentence (T3272): the kinds of record
+ * of one grant in one line, and no kind alone where the grant is every kind.
+ */
+export function roleWarnings(warnings: GridWarning[], role: string): string[] {
+  const own = warnings.filter((w) => "role" in w && w.role === role);
+  const everyKind = own.flatMap((w) => (w.kind === "write-all-without-read-all" ? [w.key] : []));
+  const unseen = (["write", "delete"] as const).flatMap((key) => {
+    const models = own.flatMap((w) =>
+      w.kind === "write-without-read" && w.key === key ? [w.model] : [],
+    );
+    return models.length && !everyKind.includes(key)
+      ? [
+          `${humanize(role)} may ${CHANGES[key]} everyone's ${kinds(models)} but not see them: tick See too.`,
+        ]
+      : [];
+  });
+  return [...own.filter((w) => w.kind !== "write-without-read").map(warningText), ...unseen];
+}
+
+/**
+ * What another record rule changes, in words, before it is applied (T3272): the kinds of record
+ * each role sees of everyone's through the shared rule alone, which `private` takes away and
+ * `shared` gives. A kind granted to the role, or open to anyone without a condition, stays seen;
+ * of one open to anyone with a condition, the records that meet it do.
+ */
+export function ruleChange(ir: SpecIR, auth: AuthIR, to: AuthIR["defaultAccess"]): string[] {
+  if (to === auth.defaultAccess || auth.signIn === "none") return [];
+  return auth.roles.flatMap((role) => {
+    const { grants } = role;
+    if (role.name === "admin" || grants === "all") return [];
+    const models = ir.models
+      .map((m) => m.name)
+      .filter(
+        (m) =>
+          !granted(ir, grants, "read", m) &&
+          !(auth.public.read.includes(m) && !auth.public.readWhere[m]),
+      );
+    if (!models.length) return [];
+    const own = models.some((m) => auth.public.read.includes(m))
+      ? "their own and those anyone may read"
+      : "their own";
+    const what = models.length === ir.models.length ? "records of any kind" : kinds(models);
+    return [
+      to === "private"
+        ? `${humanize(role.name)} will no longer see everyone's ${what}, only ${own}.`
+        : `${humanize(role.name)} will see everyone's ${what}, not only ${own}.`,
+    ];
+  });
+}
+
+/** One tick: the names its grant (or, with no role, its public list) gets, from those it has. */
+export interface GrantEdit {
+  role?: string;
+  key: GrantKey;
+  change: (now: GrantNames | undefined) => string[];
+}
+
+/** The names a grant or a public list has now; undefined for a role that may do everything. */
+function namesOf(auth: AuthIR, { role, key }: GrantEdit): GrantNames | undefined {
+  if (role === undefined) return auth.public[key as "pages" | "read" | "create"];
+  const grants = auth.roles.find((r) => r.name === role)?.grants;
+  return grants === "all" ? "all" : grants?.[key];
+}
+
+/** The auth file with a grant's names put in, as the operations write them. */
+function withNames(
+  auth: AuthIR,
+  { role, key }: Pick<GrantEdit, "role" | "key">,
+  names: string[],
+): AuthIR {
+  const next: GrantNames = names[0] === "all" ? "all" : names.filter((n) => n !== "none");
+  if (role === undefined) return { ...auth, public: { ...auth.public, [key]: next } };
+  return {
+    ...auth,
+    roles: auth.roles.map((r) => {
+      if (r.name !== role || r.grants === "all") return r;
+      const { actionsNone, ...rest } = r;
+      const none = key === "actions" ? names.length === 0 || names[0] === "none" : actionsNone;
+      return {
+        ...rest,
+        ...(none ? { actionsNone: true as const } : {}),
+        grants: { ...r.grants, [key]: next },
+      };
+    }),
+  };
+}
+
+/** The auth file as the boxes show it: with the ticks not answered yet, in their order (T3272). */
+export const withEdits = (auth: AuthIR, edits: readonly GrantEdit[]): AuthIR =>
+  edits.reduce((now, edit) => withNames(now, edit, edit.change(namesOf(now, edit))), auth);
+
+/**
+ * Sends ticks one after the other, each worked out when its turn comes from what was accepted
+ * before it: a refused tick is never sent again inside the next one (T3272). `read` takes up the
+ * file as it was last read, which counts from then on. `write` is given that state too, so what it
+ * asks is about the grant the tick changes, not the one the screen showed (T3527).
+ */
+export function grantQueue(written: AuthIR) {
+  let accepted = written;
+  let turn: Promise<unknown> = Promise.resolve();
+  return {
+    read(next: AuthIR) {
+      accepted = next;
+    },
+    send(
+      edit: GrantEdit,
+      write: (names: string[], now: AuthIR) => Promise<boolean>,
+    ): Promise<boolean> {
+      const mine = turn.then(async () => {
+        const names = edit.change(namesOf(accepted, edit));
+        const ok = await write(names, accepted);
+        if (ok) accepted = withNames(accepted, edit, names);
+        return ok;
+      });
+      turn = mine.catch(() => undefined);
+      return mine;
+    },
+  };
+}
+
+const queues = new Map<string, ReturnType<typeof grantQueue>>();
+
+/**
+ * A project's one queue, kept outside the grid: one closed and opened again while a tick is being
+ * sent waits for it too, and does not write over it (T3272).
+ */
+export function grantQueueOf(scope: string, written: AuthIR) {
+  const queue = queues.get(scope) ?? grantQueue(written);
+  queues.set(scope, queue);
+  return queue;
+}
 
 /** The things a grant names, in words: pages, actions or kinds of record. */
 const things = (key: GrantKey, names: string[]) =>
@@ -220,6 +375,73 @@ export function roleSentence(ir: SpecIR, grants: "all" | RoleGrants, shared = fa
     return names.length ? [`${VERBS[key]} ${things(key, names)}`] : [];
   });
   return parts.length ? `May ${parts.join("; ")}.` : "May do nothing beyond their own records.";
+}
+
+/**
+ * The actions a role runs: `own`, only on the records it owns, by the owner's rule and not by a
+ * grant, and `granted`, the others (T3527). What the role may add today says nothing about the
+ * records it has: ones from before that, or from another role, stay its own.
+ */
+export function roleActions(
+  ir: SpecIR,
+  auth: AuthIR,
+  role: string,
+): { own: StandardActionIR[]; granted: ActionIR[] } {
+  const own: StandardActionIR[] = [];
+  const granted: ActionIR[] = [];
+  for (const action of ir.actions) {
+    const may = actionAccess(action, auth, ir.models);
+    if (may.roles.includes(role)) granted.push(action);
+    else if (!action.custom && may.owner && (may.among?.includes(role) ?? true)) own.push(action);
+  }
+  return { own, granted };
+}
+
+const actionWords = (actions: ActionIR[], and = "and") =>
+  listed(
+    actions.map((a) => humanize(a.name).toLowerCase()),
+    and,
+  );
+
+/** What a role runs on its own records, in one sentence; nothing to say where it is none by grant. */
+export function ownActionsSentence(ir: SpecIR, auth: AuthIR, role: string): string | undefined {
+  if (auth.roles.find((r) => r.name === role)?.actionsNone)
+    return "Run no action, not on their own records either.";
+  const { own } = roleActions(ir, auth, role);
+  const models = [...new Set(own.map((a) => a.on))];
+  if (!models.length) return undefined;
+  return `On any records of their own they may also run: ${models
+    .map((m) => `${actionWords(own.filter((a) => a.on === m))} (${kinds([m])})`)
+    .join("; ")}.`;
+}
+
+/**
+ * What a new `actions` grant changes beyond the actions the person ticks or unticks (`theirs`),
+ * asked before it is written (T3527). `actions: none` is every action of the role, its own records
+ * included; any other grant in its place gives back what the owner's rule and the write grant let
+ * the role run. Undefined where nothing else changes.
+ */
+export function actionsQuestion(
+  ir: SpecIR,
+  auth: AuthIR,
+  role: string,
+  names: string[],
+  theirs: string[] = [],
+): string | undefined {
+  const next = withNames(auth, { role, key: "actions" }, names);
+  const none = (rules: AuthIR) => Boolean(rules.roles.find((r) => r.name === role)?.actionsNone);
+  if (none(auth) === none(next)) return undefined;
+  const { own, granted } = roleActions(ir, none(next) ? auth : next, role);
+  const others = granted.filter((a) => !theirs.includes(a.name));
+  if (!own.length && !others.length) return undefined;
+  const said = (and: string) => [
+    own.length && `${actionWords(own, and)} on their own records`,
+    others.length && `${actionWords(others, and)} on any record`,
+  ];
+  const who = humanize(plural(role));
+  return none(next)
+    ? `${who} will run no action at all: no longer ${said("or").filter(Boolean).join(", nor ")}, and no action added later. They still see, change and delete the records they could before, so a field an action sets may still be theirs to edit. Undo puts it back.`
+    : `${who} run no action today, not on their own records either. This ends that: they may also run ${said("and").filter(Boolean).join(", and ")} again. Undo puts it back.`;
 }
 
 /** What a visitor who has not signed in may do, in one sentence. */

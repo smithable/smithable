@@ -168,11 +168,12 @@ export function parseLookCommand(value: unknown): LookCommand | undefined {
     if (
       typeof value.css !== "string" ||
       value.css.length > LOOK_CSS_LIMIT ||
-      !["light", "dark"].includes(String(value.mode))
+      // The words themselves: what only reads as one (["light"]) never equals the page's mode.
+      (value.mode !== "light" && value.mode !== "dark")
     )
       return;
   } else if (value.type === "look-reset") {
-    if (!["apply", "discard"].includes(String(value.reason))) return;
+    if (value.reason !== "apply" && value.reason !== "discard") return;
   } else if (value.type === "look-discover") {
     if (!page(value.base)) return;
   } else if (value.type !== "look-tour") return;

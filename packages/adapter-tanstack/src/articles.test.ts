@@ -58,3 +58,31 @@ test("a list and a page per article, read through the data function in the handl
   );
   expect(file("src/kit/Articles.tsx")).toContain("export function ArticleView(");
 });
+
+test("the Edit link weighs the record's own owner: a User field or an address in place of its creator", () => {
+  const owned = (field: string, window = "") => {
+    const text = spec.replace(
+      "  Post:\n    fields: {",
+      `  Post:\n    ownedBy: writer\n${window}    fields: { writer: ${field},`,
+    );
+    const own = validateSpec({ path: "smithable.yml", text }).ir as SpecIR;
+    const auth = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\npublic: { pages: [blog], read: [Post] }\n",
+      },
+      own,
+    ).auth as AuthIR;
+    const files = generateApp(own, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+    return (path: string) => files.find((f) => f.path === path)?.content ?? "";
+  };
+  const page = "src/routes/blog/$address.tsx";
+  expect(owned("User")(page)).toContain("allows(postAccess.write, viewer, row.writerId)");
+  const mailed = owned("email")(page);
+  expect(mailed).toContain("allows(postAccess.write, viewer, addressOwner(row.writer, viewer))");
+  expect(mailed).toMatch(/import \{[^}]*addressOwner[^}]*\} from "#\/kit\/access";/);
+  // With a show window the data function gives the owner as kept, before the row is a visitor's.
+  const windowed = owned("User", "    window: true\n");
+  expect(windowed(page)).toContain("allows(postAccess.write, viewer, found.owner)");
+  expect(windowed("src/generated/post.server.ts")).toContain("owner: row.writerId }");
+});
