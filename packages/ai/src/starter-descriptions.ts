@@ -69,7 +69,7 @@ export const STARTER_TEXTS: Record<string, StarterText> = {
     pages: { dish: "dishes", menu: "menu" },
   },
   builder: {
-    text: "A builder's site where people browse our services and projects, with free estimates on enquiry, answered by staff we invite.",
+    text: "A builder's site for a team of carpenters. Browse woodwork projects and services, ask for a free estimate and invite staff to answer enquiries.",
     pages: { project: "projects", enquiry: "enquiries", service: "services" },
   },
   painter: {

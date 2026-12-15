@@ -40,9 +40,9 @@ pages:
       subtitle: A small joinery for renovations, extensions, decks and saunas. Look through our projects and ask for an estimate on one like yours.
       button: See our projects
       image:
-        src: images/hero/construction-framing-b.webp
-        alt: Two builders raising a timber frame by the water
-        generated: true
+        src: images/hero/carpenter-marking-p.webp
+        alt: A carpenter marking a board with a pencil and square at a workbench
+        kind: photograph
     services:
       eyebrow: What we do
       title: Our services

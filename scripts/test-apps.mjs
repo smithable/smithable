@@ -7243,12 +7243,12 @@ async function landingFlow(dir, base) {
       "  ✓ browser: the site's header lists its public pages (a menu button on a phone); the footer has its contact details",
     );
     await open(page, base);
-    await page.getByRole("button", { name: /^Open A rolled-up yoga mat/ }).click();
+    await page.getByRole("button", { name: /^Open A rolled lavender yoga mat/ }).click();
     const lightbox = page.getByRole("dialog");
     await lightbox.getByRole("img", { name: /yoga mat/ }).waitFor({ timeout: 5000 * P });
     await page.keyboard.press("ArrowRight");
     await lightbox
-      .getByRole("img", { name: /Three people stretching/ })
+      .getByRole("img", { name: /Three people doing a standing side stretch/ })
       .waitFor({ timeout: 5000 * P });
     await page.keyboard.press("Escape");
     await lightbox.waitFor({ state: "hidden", timeout: 5000 * P });
@@ -8337,10 +8337,6 @@ async function aiMarkCheck(dir, base) {
   // An order page's choices (OrderPage.tsx): each sample picture an AI made is marked there too.
   // The choices are the records of the page's own model, so only that model's sample pictures
   // show there: an app whose other records have pictures has none to mark on this page.
-  const { ir } = validateSpec({
-    path: "smithable.yml",
-    text: readFileSync(join(dir, "smithable.yml"), "utf8"),
-  });
   const ordered = ir.pages
     .flatMap((page) => (page.pattern.kind === "order" ? [page.pattern.from] : []))
     .map((model) => join(dir, "samples", `${model}.yml`))

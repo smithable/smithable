@@ -235,8 +235,9 @@ choice. Three examples show where the checks belong.
   a hero needs a layout that supports it. A starter with no hero needs no hero picture.
   Keep rendering and contrast rules in the kit and validators.
 - **Pictures.** Use the starter description, parsed records and content with the same creation
-  styles and `pickPictures`. Keep a versioned offline index fixture and identify fixed library
-  assets by source ID. Export the picker’s own eligible choices before tie-breaking, so another
+  styles and `pickPictures`. For an explicit photograph or ink illustration, rank the heroes in
+  that style. Pin each offline index to the library used for the selection and match shipped
+  bytes by SHA-256. Export the picker’s own eligible choices before tie-breaking, so another
   equally good hero passes and an unrelated one fails. Check the mark and samples in their
   own slots separately. A missing match leaves a plain hero. Test a miss, a tie and a wrong subject.
 

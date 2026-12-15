@@ -13,13 +13,19 @@ import type { VersionEntry } from "./picture-style.js";
 import { creationStyle } from "./pictures.js";
 import { OFFERED_STARTERS, STARTER_ASSETS } from "./starters.gen.js";
 
-// All heroes (including hero-capable samples) in the pinned library, with only
-// the fields used for ranking and identifying the shipped bytes. No network.
-const library: { version: string; entries: Omit<VersionEntry, "url" | "alt">[] } = JSON.parse(
-  readFileSync(new URL("./starter-heroes.test.json", import.meta.url), "utf8"),
-);
-const index = library.entries.filter(creationStyle).map((e) => ({ ...e, url: "", alt: "" }));
-
+// Keep each set of heroes pinned to the library used to pick them. Include
+// hero-capable samples and only the fields needed to identify and rank them.
+function heroes(file: string) {
+  const library: { version: string; entries: Omit<VersionEntry, "url" | "alt">[] } = JSON.parse(
+    readFileSync(new URL(file, import.meta.url), "utf8"),
+  );
+  return {
+    version: library.version,
+    entries: library.entries.map((e) => ({ ...e, url: "", alt: "" })),
+  };
+}
+const original = heroes("./starter-heroes.test.json");
+const styled = heroes("./styled-heroes.test.json");
 const gallery = themeCharacters();
 test("every preset has one character in gallery order and flags concrete exclusions", () => {
   expect(gallery.map((t) => t.preset)).toEqual(THEME_PRESETS);
@@ -62,12 +68,17 @@ for (const [name, files] of Object.entries(OFFERED_STARTERS)) {
           expect(["cover", "photo", "inset", "tiles"], page.id).not.toContain(layout);
           continue;
         }
+        const kind = hero.image?.kind;
+        const style =
+          kind === "photograph" ? "photographs" : kind === "ai-drawn" ? "ink-wash" : undefined;
+        const library = style ? styled : original;
+        const index = library.entries.filter(style ? (e) => e.style === style : creationStyle);
         const label = `${name}/${page.id} ${src} (library ${library.version})`;
         const bytes = STARTER_ASSETS[name]?.[`public/${src}`];
         if (!bytes) throw Error(`Missing ${label}`);
         const digest = createHash("sha256").update(Buffer.from(bytes, "base64")).digest("hex");
         const entry = index.find((e) => e.sha256 === digest);
-        if (!entry) throw Error(`No creation hero matches ${label}`);
+        if (!entry) throw Error(`No library hero matches ${label}`);
         // Creation fills the first landing page. A secondary page describes its
         // own offering in the page title and hero subtitle, independent of the app.
         const about =
@@ -83,3 +94,29 @@ for (const [name, files] of Object.entries(OFFERED_STARTERS)) {
     }
   });
 }
+
+test("Booking packages the illustrated gallery separately from record pictures", () => {
+  const files = OFFERED_STARTERS.booking;
+  const assets = STARTER_ASSETS.booking;
+  if (!files || !assets) throw Error("Missing Booking starter");
+  const ir = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).ir;
+  if (!ir) throw Error("Invalid Booking starter");
+  const content = validateContent(
+    { path: "smithable.content.yml", text: files["smithable.content.yml"] ?? "" },
+    ir,
+  ).content;
+  const pages = content?.pages;
+  const hero = pages?.home?.sections?.hero?.image;
+  expect(hero).toMatchObject({ src: "images/hero.webp", generated: true, kind: "ai-drawn" });
+  expect(pages?.about?.sections?.story?.image).toEqual(hero);
+  const items = pages?.home?.sections?.gallery?.items;
+  expect(items).toHaveLength(3);
+  const samples = [0, 1, 2].map((n) => assets[`public/images/samples/${n}.webp`]);
+  for (const sample of samples) expect(sample).toBeTruthy();
+  for (const { image } of items ?? []) {
+    expect(image).toMatchObject({ generated: true, kind: "ai-drawn" });
+    const bytes = assets[`public/${image?.src}`];
+    expect(bytes).toBeTruthy();
+    expect(samples).not.toContain(bytes);
+  }
+});
