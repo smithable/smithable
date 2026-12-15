@@ -10,6 +10,7 @@ import {
   LineCounter,
   type ParsedNode,
   parseDocument,
+  Scalar,
   stringify,
 } from "yaml";
 import type { AuthIR } from "./auth.js";
@@ -556,8 +557,8 @@ export function fitSamples(
 /**
  * The sample files whose records refer to `model`'s records, with those references moved from
  * the old records to the new ones by position (the old third becomes the new third, round again
- * when there are fewer): Studio's reload of one record type. Comments and the rest stay as they
- * were; a reference that named no old record is left for validation to name.
+ * when there are fewer): Studio's reload of one record type. Every other character of the file
+ * stays as it was; a reference that named no old record is left for validation to name.
  */
 export function remapSampleReferences(
   files: readonly { path: string; text: string }[],
@@ -590,8 +591,9 @@ export function remapSampleReferences(
     if (!owner || owner.name === model || fields.length === 0) return [];
     const doc = parseDocument(file.text);
     if (!isSeq(doc.contents)) return [];
-    let changed = false;
-    for (const item of doc.contents.items) {
+    const list = doc.contents;
+    const edits: TextEdit[] = [];
+    for (const item of list.items) {
       if (!isMap(item)) continue;
       for (const field of fields) {
         const node = item.get(field.name, true);
@@ -599,13 +601,60 @@ export function remapSampleReferences(
           if (!isScalar(scalar)) continue;
           const next = moved(scalar.value);
           if (next === undefined || next === scalar.value) continue;
+          const inFlow = Boolean(list.flow || item.flow || (isSeq(node) && node.flow));
+          edits.push({ scalar, text: scalarText(next, scalar.type, inFlow) });
           scalar.value = next;
-          changed = true;
         }
       }
     }
-    return changed ? [{ path: file.path, text: doc.toString({ lineWidth: 0 }) }] : [];
+    if (edits.length === 0) return [];
+    const text = splice(file.text, edits);
+    // The document written anew is the fallback: right, but its spacing and quoting are the library's.
+    const kept = text !== undefined && sameRecords(text, doc);
+    return [{ path: file.path, text: kept ? text : doc.toString({ lineWidth: 0 }) }];
   });
+}
+
+/** A value to replace in a YAML text, and what to write in its place. */
+interface TextEdit {
+  scalar: Scalar;
+  text: string;
+}
+
+/** A value as YAML on one line, in the old value's quotes when it had any. */
+function scalarText(value: string | number, type: Scalar["type"], inFlow: boolean): string {
+  const scalar = new Scalar(value);
+  scalar.type = typeof value === "string" && /[\r\n]/.test(value) ? "QUOTE_DOUBLE" : type;
+  // Written in a list of one, so the library quotes what `[...]` and `{...}` need quoted.
+  const list = stringify([scalar], {
+    lineWidth: 0,
+    doubleQuotedMinMultiLineLength: Number.POSITIVE_INFINITY,
+    collectionStyle: inFlow ? "flow" : "block",
+  });
+  return inFlow ? list.slice("[ ".length, -" ]\n".length) : list.slice("- ".length, -"\n".length);
+}
+
+/** The text with only the edited values replaced; undefined when one is a block text (`|`, `>`). */
+function splice(text: string, edits: readonly TextEdit[]): string | undefined {
+  let out = text;
+  // From the last to the first, so the places before an edit still hold.
+  const at = ({ scalar }: TextEdit) => scalar.range?.[0] ?? 0;
+  for (const edit of [...edits].sort((a, b) => at(b) - at(a))) {
+    const { range, type } = edit.scalar;
+    if (!range || type === "BLOCK_LITERAL" || type === "BLOCK_FOLDED") return undefined;
+    out = out.slice(0, range[0]) + edit.text + out.slice(range[1]);
+  }
+  return out;
+}
+
+/** Whether a YAML text reads as the document's own records. */
+function sameRecords(text: string, doc: ReturnType<typeof parseDocument>): boolean {
+  const read = parseDocument(text);
+  return (
+    doc.errors.length === 0 &&
+    read.errors.length === 0 &&
+    JSON.stringify(read.toJS()) === JSON.stringify(doc.toJS())
+  );
 }
 
 /** Sample records as a sample file's text (samples/<Model>.yml), under a comment line. */

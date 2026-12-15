@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { parse, parseDocument } from "yaml";
 import { validateContent } from "./content.js";
 import type { SpecIR } from "./ir.js";
 import { fitSamples, remapSampleReferences, validateSamples } from "./samples.js";
@@ -527,4 +528,116 @@ pages:
   expect(twin?.text).toBe(
     "- { title: Soup, chef: 1 }\n- { title: Stew, chef: 2 }\n- { title: Pie, chef: 3 }\n",
   );
+});
+
+const kitchen = validateSpec({
+  path: "smithable.yml",
+  text: `smithable: 0.1
+app: { name: Kitchen }
+models:
+  Chef:
+    fields: { name: string!, dish: Dish }
+  Dish:
+    fields:
+      title: string!
+      chef: Chef
+      helpers: Chef[]
+pages:
+  dishes: { crud: Dish }
+`,
+}).ir;
+if (!kitchen) throw new Error("the kitchen spec is invalid");
+
+/** Dish.yml after Ann and Bo became `to`. */
+const remapDishes = (text: string, to: [string, string]) =>
+  remapSampleReferences([{ path: "samples/Dish.yml", text }], kitchen, "Chef", ["Ann", "Bo"], to)[0]
+    ?.text;
+
+test.each<[string, string, [string, string], string]>([
+  [
+    "odd spacing and quoting",
+    "-   { title: 'Soup',  chef: Ann }\n\n\n- {title: \"Stew\",chef:   Bo}\n-  title:   Pie\n   chef:    Ann\n",
+    ["Cy", "Di"],
+    "-   { title: 'Soup',  chef: Cy }\n\n\n- {title: \"Stew\",chef:   Di}\n-  title:   Pie\n   chef:    Cy\n",
+  ],
+  [
+    "comments",
+    "# Ann cooks\n- title: Soup   # Ann's\n  chef: Ann    # not Bo\n  # the end\n",
+    ["Cy", "Di"],
+    "# Ann cooks\n- title: Soup   # Ann's\n  chef: Cy    # not Bo\n  # the end\n",
+  ],
+  [
+    "CRLF line endings",
+    "- title:  Soup\r\n  chef: Ann\r\n- { title: Stew,  chef: Bo }\r\n",
+    ["Cy", "Di"],
+    "- title:  Soup\r\n  chef: Cy\r\n- { title: Stew,  chef: Di }\r\n",
+  ],
+  [
+    "a list of references",
+    "- { title: Soup,  helpers: [Ann,Bo,  3] }\n- title: Stew\n  helpers:\n    -  Bo\n    -  1\n",
+    ["Cyril", "Di, the 2nd"],
+    '- { title: Soup,  helpers: [Cyril,"Di, the 2nd",  3] }\n- title: Stew\n  helpers:\n    -  Di, the 2nd\n    -  Cyril\n',
+  ],
+  [
+    "a title that needs quotes",
+    "- {title: Soup,  chef: Ann}\n- title:  Stew\n  chef: Bo\n",
+    ["Cy, {the} cook", "Di: #1"],
+    '- {title: Soup,  chef: "Cy, {the} cook"}\n- title:  Stew\n  chef: "Di: #1"\n',
+  ],
+  [
+    "a title like a number, and yes",
+    "- { title: Soup,  chef: Ann }\n- { title: Stew,  chef: Bo }\n",
+    ["2024", "yes"],
+    '- { title: Soup,  chef: "2024" }\n- { title: Stew,  chef: yes }\n',
+  ],
+  [
+    "a title like a boolean or null",
+    "- { title: Soup,  chef: Ann }\n- title:  Stew\n  chef: Bo\n",
+    ["true", "null"],
+    '- { title: Soup,  chef: "true" }\n- title:  Stew\n  chef: "null"\n',
+  ],
+  [
+    "the old value's quotes, but none around a number",
+    "- { title: Soup,  chef: 'Ann' }\n- { title: Stew,  chef: \"Bo\" }\n- { title: Pie,  chef: 2 }\n",
+    ["Cy", ""],
+    "- { title: Soup,  chef: 'Cy' }\n- { title: Stew,  chef: 2 }\n- { title: Pie,  chef: 2 }\n",
+  ],
+  [
+    "a long title, and one of two lines",
+    "- { title: Soup,  chef: Ann }\n- title:  Stew\n  chef: Bo\n",
+    [`Cy ${"of the long name ".repeat(8)}`.trim(), `Di\n${"of two lines ".repeat(5)}`.trim()],
+    `- { title: Soup,  chef: Cy ${"of the long name ".repeat(8).trim()} }\n- title:  Stew\n  chef: "Di\\n${"of two lines ".repeat(5).trim()}"\n`,
+  ],
+  [
+    "an anchor, which its alias follows",
+    "- { title: Soup,  chef: &first Ann }\n- { title: Stew,  chef: *first }\n",
+    ["Cy", "Di"],
+    "- { title: Soup,  chef: &first Cy }\n- { title: Stew,  chef: *first }\n",
+  ],
+])("moving references keeps the rest of the file: %s", (_, text, to, expected) => {
+  const moved = remapDishes(text, to);
+  expect(moved).toBe(expected);
+  // The same records as the references set in the parsed document.
+  const doc = parseDocument(text);
+  const next = (v: unknown) => {
+    const at = v === "Ann" ? 0 : v === "Bo" ? 1 : typeof v === "number" ? v - 1 : -1;
+    return at in to ? to[at] || at + 1 : v;
+  };
+  const records = (doc.toJS() as Record<string, unknown>[]).map((r) => ({
+    ...r,
+    ...("chef" in r ? { chef: next(r.chef) } : {}),
+    ...(Array.isArray(r.helpers) ? { helpers: r.helpers.map(next) } : {}),
+  }));
+  expect(parse(moved ?? "")).toEqual(records);
+});
+
+test("a reference in block text is moved with the file written anew", () => {
+  const moved = remapDishes("- title:  Soup\n  chef: |-\n    Ann\n- { title: Stew, chef: Bo }\n", [
+    "Cy",
+    "Di",
+  ]);
+  expect(parse(moved ?? "")).toEqual([
+    { title: "Soup", chef: "Cy" },
+    { title: "Stew", chef: "Di" },
+  ]);
 });
