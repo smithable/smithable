@@ -74,6 +74,8 @@ interface ModelTableProps<R extends Row> {
    * count of messages and how many of them the viewer has not read.
    */
   thread?: { label: string; counts: Record<number, { count: number; unread: number }> };
+  /** A number that only sets the list's order: a column of the table, not a line on a card. */
+  orderedBy?: string;
   /** Buttons for a record, e.g. its standard actions; above the row's own link. */
   rowActions?: (row: R) => React.ReactNode;
   /** Checkboxes to choose records (a page offering actions or delete): the chosen ids, and a change. */
@@ -87,7 +89,8 @@ interface ModelTableProps<R extends Row> {
    * the sum of each named number over all of them, worked out by the server.
    */
   totals?: { count: number; sums: Record<string, number> };
-  /** The whole list as it is filtered, for "Export CSV" (the selection bar exports chosen rows). */
+  /** The whole list as it is filtered, for "Export CSV" under a table, not under cards (the
+   * selection bar exports chosen rows). */
   /** The rows to export, or with how many fit (an export past the cap says so); a page copied
    * before the count came may still give the rows alone. */
   exportRows?: () => Promise<R[] | { rows: R[]; total?: number }>;
@@ -223,6 +226,7 @@ export function ModelTable<R extends Row>({
   exportRows,
   exportName,
   sorting,
+  orderedBy,
 }: ModelTableProps<R>) {
   // The row a shift-click selects from: a range, as in a file list or a spreadsheet.
   const anchor = useRef<number | null>(null);
@@ -343,25 +347,35 @@ export function ModelTable<R extends Row>({
   };
   const second = (field: RecordFieldUi<R>) =>
     ui.fields.find((f) => f.name === (below as Record<string, string>)[field.name]);
-  // A column with a second field below its value: both on their own line.
-  const stacked = (field: RecordFieldUi<R>, row: R) => {
+  // A column with a second field below its value: both on their own line; on a card a plain number
+  // with its label, which a column has in its header.
+  const stacked = (field: RecordFieldUi<R>, row: R, labelled = false) => {
     const other = second(field);
-    return other ? (
+    return other && !(labelled && said.includes(other.name)) ? (
       <>
-        <span className="block">{cell(field, row)}</span>
-        <span className="block text-muted-foreground">{cell(other, row)}</span>
+        <span className="block">{cell(field, row, labelled)}</span>
+        <span className="block text-muted-foreground">{cell(other, row, labelled)}</span>
       </>
     ) : (
-      cell(field, row)
+      cell(field, row, labelled)
     );
   };
   const title = columns.find((f) => f.name === ui.titleField) ?? columns[0];
   // A name made of parts, and the lines under it, as the server sets them (record-names.md).
   const named = (row: R) => (row as { $name?: string }).$name;
   const lines = (row: R) => (row as { $lines?: { subtitle?: string; detail?: string } }).$lines;
-  // Cards view shows the picture on top, so not again among the details.
+  // What a card says already, in its name or the lines under it, and the number that only sets the
+  // list's order. Cards view shows the picture on top, so not again among the details.
+  const said = [
+    ...(shown.some((row) => named(row) !== undefined) ? (ui.inName ?? []) : []),
+    ...(shown.some(lines) ? (ui.inLines ?? []) : []),
+    ...(orderedBy ? [orderedBy] : []),
+  ];
   const others = columns.filter(
-    (f) => f !== title && !(view === "cards" && (f.kind === "picture" || f.kind === "pictures")),
+    (f) =>
+      f !== title &&
+      !said.includes(f.name) &&
+      !(view === "cards" && (f.kind === "picture" || f.kind === "pictures")),
   );
   const status = others.find((f) => f.kind === "choice");
   const amount = others.find((f) => numeric(f.kind));
@@ -425,7 +439,7 @@ export function ModelTable<R extends Row>({
       />
     );
   };
-  const cell = (field: RecordFieldUi<R>, row: R) => {
+  const cell = (field: RecordFieldUi<R>, row: R, labelled = false) => {
     const text = formatValue(field, displayValue(field, row), app);
     if ((field.kind === "picture" || field.kind === "pictures") && text === "—")
       return <PicturePlaceholder icon={icon} className="size-10 rounded-md border" />;
@@ -449,7 +463,8 @@ export function ModelTable<R extends Row>({
     // A long text (a message's words, where a model has nothing shorter to show) cut to two lines.
     if ((field.kind === "text" || field.kind === "markdown") && text !== "—")
       return <span className="line-clamp-2 max-w-md">{text}</span>;
-    if (field.kind !== "choice" || text === "—") return text;
+    if (field.kind !== "choice" || text === "—")
+      return labelled && plain(field.kind) ? `${field.label} ${text}` : text;
     const tone = field.choices?.find((c) => c.value === displayValue(field, row))?.tone;
     return <Badge variant={tone}>{text}</Badge>;
   };
@@ -627,7 +642,9 @@ export function ModelTable<R extends Row>({
                       {lines(row)?.detail}
                     </p>
                   )}
-                  {secondary && <p className="break-words text-sm">{stacked(secondary, row)}</p>}
+                  {secondary && (
+                    <p className="break-words text-sm">{stacked(secondary, row, true)}</p>
+                  )}
                   {description && Boolean(displayValue(description, row)) && (
                     <p
                       data-part="description"
@@ -662,8 +679,14 @@ export function ModelTable<R extends Row>({
                     {date ? cell(date, row) : amount?.label}
                   </span>
                   {amount && (
-                    <span className="text-lg font-semibold whitespace-nowrap tabular-nums">
-                      {cell(amount, row)}
+                    <span className="whitespace-nowrap">
+                      {/* Beside a date a plain number says what it counts; an amount says it itself. */}
+                      {date && plain(amount.kind) && (
+                        <span className="text-muted-foreground">{amount.label} </span>
+                      )}
+                      <span className="text-lg font-semibold tabular-nums">
+                        {cell(amount, row)}
+                      </span>
                     </span>
                   )}
                 </p>
@@ -943,5 +966,10 @@ function ExportCsv<R extends Row>({
 }
 
 function numeric(kind: string): boolean {
-  return kind === "int" || kind === "decimal" || kind === "money";
+  return plain(kind) || kind === "money";
+}
+
+/** A number that does not say what it is. */
+function plain(kind: string): boolean {
+  return kind === "int" || kind === "decimal";
 }

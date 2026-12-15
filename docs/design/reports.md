@@ -69,7 +69,7 @@ quiet morning.
 
 ### 2.3 An export
 
-Every list already has one: **Export CSV** under the table, and on the selection bar for the chosen
+Every list shown as a table already has one (one shown as cards has none since 2026-12-15): **Export CSV** under the table, and on the selection bar for the chosen
 rows. It gives the list as it stands, the filters, search and sort applied, within what the viewer
 may read, up to the app's cap (fewer for a visitor), and says so when it cuts. So no key turns it
 on, and what the bookings and invoices pages need they have.

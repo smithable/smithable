@@ -194,7 +194,7 @@ test("validate --explain says which picture field cards show on top, by rule or 
 app: { name: Builder }
 models:
   Project:
-    fields: { name: string!, before: picture, photos: pictures }
+    fields: { name: string!, before: picture, photos: pictures, place: int }
 pages:
   projects: { crud: Project }
   shots: { crud: Project }
@@ -202,7 +202,7 @@ pages:
   );
   writeFileSync(
     join(dir, "smithable.ux.yml"),
-    "smithableUx: 0.1\npages:\n  projects:\n    table: { view: cards }\n  shots:\n    table: { view: cards, cover: photos, open: picture }\n",
+    "smithableUx: 0.1\npages:\n  projects:\n    table: { view: cards, sort: place }\n  shots:\n    table: { view: cards, cover: photos, open: picture }\n",
   );
   writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
   const io = captureIo();
@@ -213,6 +213,9 @@ pages:
   expect(io.stdout).toContain(
     "shots cards: cover photos (cover); a card's picture opens whole (open: picture)",
   );
+  // The number that only sets the order (T3604).
+  expect(io.stdout).toContain("projects cards: place left out (by rule");
+  expect(io.stdout).not.toContain("shots cards: place");
 });
 
 test("validate --explain says a landing's records order and the cards' second line (T1945)", async () => {

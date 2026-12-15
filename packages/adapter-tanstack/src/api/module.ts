@@ -1,6 +1,13 @@
 // src/generated/api.server.ts: each offered model's conversions, and the OpenAPI description.
 
-import { type AuthIR, actionAccess, modelAccess, type SpecIR } from "@smithable/core";
+import {
+  type Allowed,
+  type AuthIR,
+  actionAccess,
+  modelAccess,
+  roleMay,
+  type SpecIR,
+} from "@smithable/core";
 import { askedFields, askedKeys } from "../actions.js";
 import { HEADER, type Texts } from "../shared.js";
 import { apiFields, conversionsCode, entered, fieldSchema } from "./fields.js";
@@ -306,8 +313,7 @@ export function apiModule(ir: SpecIR, auth: AuthIR, t: Texts): string {
   const byRole: [string, unknown][] = [];
   if (auth.signIn !== "none")
     for (const role of auth.roles.map((r) => r.name)) {
-      const may = (a: { public: boolean; roles: string[]; owner: boolean }) =>
-        a.public || a.owner || a.roles.includes(role);
+      const may = (a: Allowed) => roleMay(a, role);
       const rolePaths: Record<string, unknown> = {};
       const keep = (at: string, methods: Record<string, boolean>) => {
         const entry = paths[at] as Record<string, unknown> | undefined;

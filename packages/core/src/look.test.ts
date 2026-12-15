@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { applyOperation } from "./apply.js";
 import type { SpecIR } from "./ir.js";
 import { validateSpec } from "./spec.js";
-import { cardCover, validateUx } from "./ux.js";
+import { cardCover, orderOnly, validateUx } from "./ux.js";
 
 const spec = `smithable: 0.1
 app: { name: CRM }
@@ -300,4 +300,36 @@ test("a picture field changed to another type takes its cover along, and open wi
         validateSpec({ path: "smithable.yml", text: last.files.spec }).ir as SpecIR,
       ).diagnostics,
     ).toEqual([]);
+});
+
+test("a number that only sets the order is told by its shape, and shown when columns names it", () => {
+  const { ir: list } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Workshop }
+models:
+  Mentor:
+    fields:
+      name: string!
+      place: int
+      seats: int! = 6
+      years: { type: int, min: 0 }
+pages:
+  mentors:
+    crud: Mentor
+`,
+  });
+  const mentor = list?.models.find((m) => m.name === "Mentor");
+  const left = (look: Parameters<typeof orderOnly>[1]) => mentor && orderOnly(mentor, look)?.name;
+  expect(left({ sort: "place" })).toBe("place");
+  for (const look of [
+    undefined,
+    {},
+    { sort: "-place" },
+    { sort: "name" },
+    { sort: "seats" },
+    { sort: "years" },
+    { sort: "place", columns: ["name", "place"] },
+  ])
+    expect(left(look), JSON.stringify(look)).toBeUndefined();
 });
