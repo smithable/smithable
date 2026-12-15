@@ -562,3 +562,12 @@ test("an upload to a list of several appends and checks its limit in the record'
     /changed = db\.transaction\(\(tx\) => \{[\s\S]*if \(!before\) throw[\s\S]*?\/\/ A deep copy[^\n]*\n\s*if \(typeof values === "function"\) given = values\(structuredClone\(before\)\);[\s\S]*const updated = withOwner\(before\);/,
   );
 });
+
+test("picture descriptions explain the field and keep the number in its accessible name", () => {
+  const input = file("src/kit/PictureInput.tsx");
+  expect(input).toContain(">{w.pictureDescription}</Label>");
+  expect(input).not.toContain(">{w.pictureDescriptionN(i + 1)}</Label>");
+  expect(input).toMatch(/aria-label=.*w\.pictureDescriptionN\(i \+ 1\)/);
+  expect(input).toContain("alt={p.alt}");
+  expect(input).toContain('{ ...saved, alt: "" }');
+});
