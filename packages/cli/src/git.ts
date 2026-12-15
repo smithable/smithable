@@ -55,7 +55,9 @@ export function git(
   args: string[],
   extraEnv?: NodeJS.ProcessEnv,
 ): { ok: boolean; out: string } {
-  const who = ["commit", "revert", "tag"].includes(args[0] ?? "") ? identity(dir) : [];
+  const who = ["commit", "commit-tree", "revert", "tag"].includes(args[0] ?? "")
+    ? identity(dir)
+    : [];
   // Every change commit gets its number here, the one place they all pass through; the
   // project's mutation lock, held by every change, keeps two from taking the same one.
   const m = args[0] === "commit" ? args.indexOf("-m") + 1 : 0;

@@ -161,10 +161,10 @@ export function recoverCutOff(dir: string): string | undefined {
     // A recovery cut off in turn already kept the files as first found: that ref stays.
     const kept =
       refExists(ref) ||
-      (gitWith(dir, ["read-tree", "HEAD"], env).ok &&
-        gitWith(dir, ["add", "-A", "--", "."], env).ok &&
+      (git(dir, ["read-tree", "HEAD"], env).ok &&
+        git(dir, ["add", "-A", "--", "."], env).ok &&
         (() => {
-          const tree = gitWith(dir, ["write-tree"], env);
+          const tree = git(dir, ["write-tree"], env);
           if (!tree.ok) return false;
           // The real index too, as a second parent: a staged version differs from the file's.
           const staged = git(dir, ["write-tree"]);
@@ -223,18 +223,4 @@ export function recoverCutOff(dir: string): string | undefined {
   if (marker.runtime) finishRuntimeDependencies(dir, marker.runtime, false);
   rmSync(path, { force: true });
   return said.length ? `${said.join("\n")}\n` : undefined;
-}
-
-/** git with extra environment (a separate index), the same safe settings as git(). */
-function gitWith(dir: string, args: string[], env: Record<string, string>) {
-  const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
-  Object.assign(process.env, env);
-  try {
-    return git(dir, args);
-  } finally {
-    for (const [k, v] of Object.entries(saved)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-  }
 }

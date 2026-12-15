@@ -200,8 +200,19 @@ test("distinguishes known runtime differences from an old lock without a pins ha
   expect(runtimeDrift(fixture()).differences).toEqual(["stack pins"]);
 });
 
-test("recovers interrupted runtime publication before checking a retry", async () => {
+test("recovers interrupted runtime publication without a configured Git identity", async () => {
   const dir = fixture("test");
+  for (const name of [
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+    "EMAIL",
+  ])
+    vi.stubEnv(name, undefined);
+  vi.stubEnv("GIT_CONFIG_GLOBAL", join(dir, ".git", "no-global-config"));
+  vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
+  expect(git(dir, ["config", "user.useConfigOnly", "true"]).ok).toBe(true);
   const before = head(dir);
   expect(
     beginOp(dir, { id: "runtime-test", snapshot: false, importing: false, runtime: "present" }),
@@ -215,6 +226,9 @@ test("recovers interrupted runtime publication before checking a retry", async (
   );
   expect(io.stderr).toContain("fixture check failed");
   expect(head(dir)).toBe(before);
+  expect(git(dir, ["show", "refs/smithable/cut-off/runtime-test:generated.txt"]).out).toBe(
+    "interrupted runtime",
+  );
   expect(readFileSync(join(dir, "generated.txt"), "utf8")).toBe("prior runtime\n");
   expect(installed(dir)).toBe("1.0.0");
 });

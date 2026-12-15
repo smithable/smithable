@@ -15,7 +15,13 @@ import {
 } from "./op-recovery.js";
 import { projectRevision, revisionAt } from "./project-revision.js";
 import { ProjectWrites } from "./project-writes.js";
-import { childOptions, readTree, scratchDir } from "./secrets.js";
+import {
+  childOptions,
+  readTree,
+  reopenScratchForCleanup,
+  scratchDir,
+  sealScratch,
+} from "./secrets.js";
 import { changeTree, copyCoderPackages, removeTree, type TreeChange } from "./tree-files.js";
 
 const PACKAGE_INPUTS = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"];
@@ -137,6 +143,7 @@ export async function runtimePreflight(
     const beforeCheck = filesDigest(app, checkedFiles);
     await check(app, "type check", ["typecheck"]);
     await check(app, "tests", ["test"]);
+    sealScratch(scratch);
     if (filesDigest(app, checkedFiles) !== beforeCheck)
       throw new Error("the checks changed the app files.");
     const candidate = paths.map((path) => readTree(join(app, path)) ?? null);
@@ -204,6 +211,7 @@ export async function runtimePreflight(
   } finally {
     if (scratch && existsSync(scratch)) {
       try {
+        reopenScratchForCleanup(scratch);
         removeTree(join(scratch, "app"));
         rmSync(scratch, { force: true, recursive: true });
       } catch {
