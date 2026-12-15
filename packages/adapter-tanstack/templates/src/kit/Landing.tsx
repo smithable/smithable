@@ -133,7 +133,8 @@ function SiteMenu({ menu, onField }: { menu: LandingLink[]; onField: boolean }) 
       <ul
         className={cn(
           "flex h-11 flex-wrap content-start gap-x-6",
-          fits === undefined && "overflow-hidden",
+          // Tab scrolls an entry on a hidden line into the row; room for its focus ring.
+          fits === undefined && "-mx-1 overflow-hidden px-1",
           // Out of the row with nothing to show, and its entries still measured.
           shown === 0 && "absolute",
         )}
