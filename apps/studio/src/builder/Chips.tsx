@@ -25,9 +25,12 @@ export function Chips({
   const words = (item: unknown) =>
     typeof item !== "string" ? JSON.stringify(item) : (said[choices.indexOf(item)] ?? item);
   const typed = adding.trim();
+  // Whatever its capitals, but only where that names one of them.
+  const alike = offered.filter((c) => words(c).toLowerCase() === typed.toLowerCase());
   const named =
     offered.find((c) => c === typed) ??
-    offered.find((c) => words(c).toLowerCase() === typed.toLowerCase()) ??
+    offered.find((c) => words(c) === typed) ??
+    (alike.length === 1 ? alike[0] : undefined) ??
     typed;
   return (
     <div className="flex flex-wrap items-center gap-1">

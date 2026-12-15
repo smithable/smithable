@@ -324,6 +324,18 @@ export function grantQueue(written: AuthIR) {
   };
 }
 
+const queues = new Map<string, ReturnType<typeof grantQueue>>();
+
+/**
+ * A project's one queue, kept outside the grid: one closed and opened again while a tick is being
+ * sent waits for it too, and does not write over it (T3272).
+ */
+export function grantQueueOf(scope: string, written: AuthIR) {
+  const queue = queues.get(scope) ?? grantQueue(written);
+  queues.set(scope, queue);
+  return queue;
+}
+
 /** The things a grant names, in words: pages, actions or kinds of record. */
 const things = (key: GrantKey, names: string[]) =>
   key === "pages"

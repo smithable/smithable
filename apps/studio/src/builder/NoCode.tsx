@@ -525,7 +525,7 @@ export function NoCode({
                 />
               </UxSource>
             ) : sub === "who" ? (
-              <WhoCan spec={spec} run={run} authText={project.files.auth} />
+              <WhoCan spec={spec} run={run} authText={project.files.auth} scope={project.name} />
             ) : (
               <div className="divide-y divide-line">
                 <ContentIdentity spec={spec} run={run} />

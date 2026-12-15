@@ -29,7 +29,7 @@ import {
   type GridWarning,
   grantChoices,
   granted,
-  grantQueue,
+  grantQueueOf,
   gridWarnings,
   headerState,
   roleSentence,
@@ -61,11 +61,14 @@ export function WhoCan({
   run,
   authText,
   marked,
+  scope,
 }: {
   spec: Spec;
   run: Run;
   /** smithable.auth.yml as written, for the validator's other diagnostics under the grid. */
   authText?: string;
+  /** The project, whose ticks are sent one after the other. */
+  scope: string;
   /** A column to mark for a moment: a role's name, or "anyone" (a click in the summary). */
   marked?: string;
 }) {
@@ -134,7 +137,7 @@ export function WhoCan({
       {open && (
         <>
           {auth.signIn !== "none" && <Records ir={ir} auth={auth} run={run} />}
-          <Grid ir={ir} auth={auth} run={run} marked={marked} />
+          <Grid ir={ir} auth={auth} run={run} marked={marked} scope={scope} />
           <WhyAccess ir={ir} auth={auth} />
           {others.length > 0 && (
             <ul aria-label="Other notes on who can" className="space-y-1 text-xs text-muted">
@@ -367,16 +370,18 @@ function Grid({
   auth: written,
   run,
   marked,
+  scope,
 }: {
   ir: SpecIR;
   auth: AuthIR;
   run: Run;
   marked?: string;
+  scope: string;
 }) {
   // A tick shows at once and is put back when the change is refused (T3272).
   const [waiting, setWaiting] = useState<GrantEdit[]>([]);
   const auth = withEdits(written, waiting);
-  const [queue] = useState(() => grantQueue(written));
+  const queue = grantQueueOf(scope, written);
   useEffect(() => queue.read(written), [queue, written]);
   const send = async (edit: GrantEdit, write: (names: string[]) => Promise<boolean>) => {
     setWaiting((now) => [...now, edit]);

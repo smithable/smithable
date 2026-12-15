@@ -14,6 +14,7 @@ import {
   type GrantEdit,
   granted,
   grantQueue,
+  grantQueueOf,
   gridWarnings,
   headerState,
   roleSentence,
@@ -261,4 +262,35 @@ test("every kind, none and a public list are shown as the operations write them"
   expect(grants(["all"]).pages).toBe("all");
   const open = withEdits(auth, [{ key: "read", change: (now) => [...(now ?? []), "Order"] }]);
   expect(open.public.read).toEqual([...auth.public.read, "Order"]);
+});
+
+test("a grid opened again while a tick is being sent waits for it and keeps it", async () => {
+  const { ir, auth } = read("crm");
+  const start = withEdits(auth, [{ role: "sales", key: "create", change: () => ["none"] }]);
+  const tick = (model: string): GrantEdit => ({
+    role: "sales",
+    key: "create",
+    change: (now) => ticked(ir, now, "create", model, true),
+  });
+  let answer = (_: boolean) => {};
+  const sent: string[][] = [];
+  const first = grantQueueOf("crm", start).send(tick("Customer"), (names) => {
+    sent.push(names);
+    return new Promise((resolve) => {
+      answer = resolve;
+    });
+  });
+  // Closed and opened: the file as last read does not have the tick yet.
+  const again = grantQueueOf("crm", start);
+  again.read(start);
+  const second = again.send(tick("Order"), async (names) => {
+    sent.push(names);
+    return true;
+  });
+  await Promise.resolve();
+  expect(sent).toEqual([["Customer"]]);
+  answer(true);
+  await Promise.all([first, second]);
+  expect(sent.at(-1)).toEqual(["Customer", "Order"]);
+  expect(grantQueueOf("another", start)).not.toBe(again);
 });
