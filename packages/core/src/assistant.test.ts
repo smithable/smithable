@@ -461,3 +461,63 @@ test("a time's zone is said where an offered kind holds a date and time (T1307)"
     ),
   ).not.toContain("Times are in");
 });
+
+test("an owner is offered a record's actions, unless the role's grant says actions: none (T3595)", () => {
+  const shop = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shop }
+models:
+  Booking:
+    fields: { name: string!, status: { type: asked | confirmed, locked: true }, booker: User }
+    ownedBy: booker
+actions:
+  confirm: { on: Booking, when: { status: asked }, set: { status: confirmed } }
+pages:
+  bookings: { crud: Booking, actions: [confirm] }
+`,
+  }).ir as SpecIR;
+  const { auth, diagnostics } = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: private
+roles:
+  admin: all
+  staff: { pages: all, read: all, write: [Booking] }
+  partner: { pages: all, create: [Booking] }
+  customer: { pages: all, create: [Booking], actions: none }
+defaultRole: customer
+public: { pages: [bookings], read: [Booking] }
+api: { models: [Booking], actions: [confirm], assistants: true }
+assistant: { for: signed-in, may: change }
+`,
+    },
+    shop,
+  );
+  if (!auth) throw new Error(diagnostics.map((d) => d.message).join("\n"));
+  const offer = (role: string | undefined, scope: "api" | "app") => {
+    const { actions, tools } = assistantOffer(shop, auth, role ? { role } : "visitor", { scope });
+    const run = tools.find((t) => t.name === "run")?.inputSchema.properties as
+      | { action: { enum: string[] } }
+      | undefined;
+    return { actions, run: run?.action.enum };
+  };
+  const confirm = { actions: ["confirm"], run: ["confirm"] };
+  const none = { actions: [], run: undefined };
+  for (const scope of ["api", "app"] as const) {
+    expect(offer("staff", scope), scope).toEqual(confirm);
+    expect(offer("partner", scope), scope).toEqual(confirm);
+    expect(offer("customer", scope), scope).toEqual(none);
+    expect(offer(undefined, scope), scope).toEqual(none);
+    // The customer still adds and changes their own bookings.
+    expect(assistantOffer(shop, auth, { role: "customer" }, { scope }).kinds[0]?.may).toMatchObject(
+      {
+        read: true,
+        add: true,
+        change: true,
+      },
+    );
+  }
+});
