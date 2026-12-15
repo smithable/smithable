@@ -455,6 +455,26 @@
     padding-bottom: var(--ask-lane);
   }
 }
+/* Keep page text from showing through the launcher, without a separate plate. */
+[data-kit="ask-launch"] {
+  border: 3px solid transparent;
+  background:
+    linear-gradient(var(--background), var(--background)) padding-box,
+    conic-gradient(in srgb-linear, var(--ask-rim), var(--ask-rim-end), var(--ask-rim)) border-box;
+  box-shadow: 0 5px 13px -4px color-mix(in srgb, var(--primary) 55%, transparent);
+}
+[data-kit="ask-launch"] [data-ask-icon] {
+  width: 28px;
+  height: 28px;
+}
+[data-ask-label] [data-ask-icon] {
+  display: inline-block;
+  width: 21px;
+  height: 21px;
+  margin-inline-end: 0.5rem;
+  /* The stars' bounds centre is 11.2px above the SVG baseline at this size. */
+  vertical-align: calc(0.5cap - 11.2px);
+}
 /* The named round button takes the least room on a phone. */
 @media screen and (width < 40rem) {
   [data-chat="corner"]:has(> [data-kit="ask-launch"]) > [data-chat="hint"] {
