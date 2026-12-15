@@ -53,6 +53,7 @@ import {
   type AccessChoice,
   accessChoice,
   accessQuestion,
+  draftOffers,
   keptOwn,
   keptPrivate,
   noSignInAssumption,
@@ -683,6 +684,15 @@ export async function create(
         const rest = draft.assumptions ?? [];
         const lead = starterOnly ? rest.slice(0, 1) : [];
         draft.assumptions = [...lead, own.assumption, ...rest.slice(lead.length)];
+      }
+      if (!starterOnly) {
+        const offers = draftOffers(files);
+        if (offers.refused) {
+          io.err(`${offers.refused}\n`);
+          return 1;
+        }
+        files = offers.files;
+        draft.assumptions = [...(draft.assumptions ?? []), ...offers.assumptions];
       }
       const closed = noSignInAssumption(files, description);
       if (closed) draft.assumptions = [...(draft.assumptions ?? []), closed];

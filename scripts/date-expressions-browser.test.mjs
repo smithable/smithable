@@ -218,13 +218,13 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
     );
 
     let order = await entry("models", "Order");
-    let capacity = order.getByRole("group", { name: "Edit capacity references", exact: true });
+    let capacity = order.getByRole("group", { name: "Edit Capacity references", exact: true });
     let closes = capacity.locator('[data-key="closes"]');
     await reveal(closes);
     before = operations.length;
     await closes.getByRole("checkbox", { name: "Set a deadline", exact: true }).check();
     assert.ok(
-      await capacity.getByRole("button", { name: "Save capacity", exact: true }).isDisabled(),
+      await capacity.getByRole("button", { name: "Save Capacity", exact: true }).isDisabled(),
     );
     await go("/customers");
     await outside();
@@ -247,11 +247,11 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
     );
     await closes.getByRole("spinbutton", { name: "Offset amount", exact: true }).fill("0");
     assert.ok(
-      await capacity.getByRole("button", { name: "Save capacity", exact: true }).isDisabled(),
+      await capacity.getByRole("button", { name: "Save Capacity", exact: true }).isDisabled(),
     );
     await closes.getByRole("spinbutton", { name: "Offset amount", exact: true }).fill("2");
     await closes.getByRole("combobox", { name: "Offset unit", exact: true }).selectOption("hour");
-    await save(capacity, "Save capacity");
+    await save(capacity, "Save Capacity");
     await waitStored(
       ["models", "Order", "capacity", "closes"],
       "2 hours before customer.dateStarts",
@@ -266,7 +266,7 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
     await go("/orders");
     await followed("orders");
     order = await entry("models", "Order");
-    capacity = order.getByRole("group", { name: "Edit capacity references", exact: true });
+    capacity = order.getByRole("group", { name: "Edit Capacity references", exact: true });
     closes = capacity.locator('[data-key="closes"]');
     await reveal(closes);
     await closes.getByRole("spinbutton", { name: "Offset amount", exact: true }).fill("0");
@@ -276,7 +276,7 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
       "2",
     );
     await closes.getByRole("checkbox", { name: "Set a deadline", exact: true }).click();
-    await save(capacity, "Save capacity");
+    await save(capacity, "Save Capacity");
     await waitStored(["models", "Order", "capacity", "closes"], undefined);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await waitStored(
@@ -303,13 +303,13 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
     await window.selectOption("span");
     await list.getByRole("spinbutton", { name: "Window amount", exact: true }).fill("2");
     await list.getByRole("combobox", { name: "Window unit", exact: true }).selectOption("week");
-    await save(outgoing, "Save dateDigest");
+    await save(outgoing, "Save Date digest");
     await waitStored(["outgoing", "dateDigest", "list", "when"], "customer.dateDay");
     await waitStored(["outgoing", "dateDigest", "list", "within"], "2 weeks");
     before = operations.length;
     await list.getByRole("spinbutton", { name: "Window amount", exact: true }).fill("0");
     assert.ok(
-      await outgoing.getByRole("button", { name: "Save dateDigest", exact: true }).isDisabled(),
+      await outgoing.getByRole("button", { name: "Save Date digest", exact: true }).isDisabled(),
     );
     assert.equal(operations.length, before);
     await outgoing.getByRole("button", { name: "Cancel changes", exact: true }).click();
@@ -323,10 +323,10 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
 
     await listDate.selectOption("");
     assert.ok(
-      await outgoing.getByRole("button", { name: "Save dateDigest", exact: true }).isDisabled(),
+      await outgoing.getByRole("button", { name: "Save Date digest", exact: true }).isDisabled(),
     );
     await window.selectOption("");
-    await save(outgoing, "Save dateDigest");
+    await save(outgoing, "Save Date digest");
     await waitStored(["outgoing", "dateDigest", "list", "when"], undefined);
     await waitStored(["outgoing", "dateDigest", "list", "within"], undefined);
     await page.getByRole("button", { name: "Undo", exact: true }).click();

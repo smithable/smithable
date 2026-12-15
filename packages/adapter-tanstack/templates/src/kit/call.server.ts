@@ -86,6 +86,14 @@ export async function post(
       redirect: "manual",
       signal: AbortSignal.timeout(10_000),
     });
+    // Node 26 forwards a plain http:// call where Node 24 opened a tunnel, so the proxy's own refusal
+    // comes as an answer: its Proxy-Status header (RFC 9209) tells it from the target's.
+    if (
+      target.protocol === "http:" &&
+      [403, 429].includes(answer.status) &&
+      answer.headers.has("proxy-status")
+    )
+      throw new Error(`Proxy response (${answer.status})`);
     return answer.status;
   }
   const send = target.protocol === "https:" ? httpsRequest : httpRequest;
@@ -113,12 +121,13 @@ export async function post(
 
 /**
  * The egress proxy's refusal of a call, from the error fetch throws when the proxy will not open
- * the tunnel ("Proxy response (403) !== 200 when HTTP Tunneling"): its status, or nothing.
+ * the tunnel ("Proxy response (403) !== 200 when HTTP Tunneling") or forward the request ("Proxy
+ * Authentication Required (407)", and what `post` throws): its status, or nothing.
  */
 export function proxyRefusal(error: unknown): number | undefined {
   let e: unknown = error;
   for (let depth = 0; e && depth < 5; depth++) {
-    const found = /Proxy response \((\d{3})\)/.exec(
+    const found = /Proxy (?:response|Authentication Required) \((\d{3})\)/.exec(
       String((e as { message?: unknown }).message ?? ""),
     );
     if (found) return Number(found[1]);

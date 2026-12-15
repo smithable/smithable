@@ -1,7 +1,11 @@
 import { useId, useState } from "react";
 import { usePendingEdit } from "./pending-edit";
+import { distinctWords } from "./spec-form";
 
-/** A list of plain values as chips: × takes one away, the box adds one (offering `choices`). */
+/**
+ * A list of plain values as chips: × takes one away, the box adds one (offering `choices`). A
+ * name from `choices` (a kind of record, a page) shows in words, and is taken typed either way.
+ */
 export function Chips({
   label,
   items,
@@ -17,6 +21,17 @@ export function Chips({
   usePendingEdit(Boolean(adding));
   const listId = useId();
   const offered = choices.filter((c) => !items.includes(c));
+  const said = distinctWords(choices);
+  const words = (item: unknown) =>
+    typeof item !== "string" ? JSON.stringify(item) : (said[choices.indexOf(item)] ?? item);
+  const typed = adding.trim();
+  // Whatever its capitals, but only where that names one of them.
+  const alike = offered.filter((c) => words(c).toLowerCase() === typed.toLowerCase());
+  const named =
+    offered.find((c) => c === typed) ??
+    offered.find((c) => words(c) === typed) ??
+    (alike.length === 1 ? alike[0] : undefined) ??
+    typed;
   return (
     <div className="flex flex-wrap items-center gap-1">
       {items.map((item, i) => (
@@ -25,10 +40,10 @@ export function Chips({
           key={`${i}:${String(item)}`}
           className="inline-flex items-center gap-1 rounded-full bg-subtle px-2 py-0.5 text-xs"
         >
-          {typeof item === "string" ? item : JSON.stringify(item)}
+          {words(item)}
           <button
             type="button"
-            aria-label={`Remove ${String(item)}`}
+            aria-label={`Remove ${words(item)}`}
             className="text-quiet hover:text-red-700"
             onClick={() => void onChange(items.filter((_, j) => j !== i))}
           >
@@ -44,14 +59,14 @@ export function Chips({
         value={adding}
         onChange={(e) => setAdding(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key !== "Enter" || !adding.trim()) return;
-          void onChange([...items, adding.trim()]).then((ok) => ok && setAdding(""));
+          if (e.key !== "Enter" || !typed) return;
+          void onChange([...items, named]).then((ok) => ok && setAdding(""));
         }}
       />
       {offered.length > 0 && (
         <datalist id={listId}>
           {offered.map((c) => (
-            <option key={c} value={c} />
+            <option key={c} value={words(c)} />
           ))}
         </datalist>
       )}
