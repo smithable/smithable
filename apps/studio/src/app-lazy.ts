@@ -5,6 +5,3 @@ import { lazy } from "react";
 export const Code = lazy(() => import("./studio/Code").then((m) => ({ default: m.Code })));
 export const LookEditorDialog = lazy(() => import("./LookEditorDialog"));
 export const Guide = lazy(() => import("./GuideTour").then((m) => ({ default: m.Guide })));
-
-/** How long a walk's line stays before the next stop: time to say it, or to read it. */
-export const readingTime = (text: string) => 2500 + 350 * text.split(/\s+/).length;

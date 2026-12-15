@@ -7,7 +7,7 @@
   listed: true
   mentor: Fenna Spindle
   photos:
-    - { file: workbench.webp, alt: The sunlit workshop where the classes meet, generated: true, kind: ai-realistic }
+    - { file: ultra-session-patch-a-worn-cuff.webp, alt: A blue work-shirt cuff with a gray patch pinned next to frayed fabric and a few stitches along one edge, generated: true, kind: ai-realistic }
 - title: Tighten a loose stool joint
   introduction: Learn to find the moving joint and check the fit before reaching for glue.
   startsAt: "2026-12-12 10:00"
@@ -17,7 +17,7 @@
   listed: true
   mentor: Orrin Knotwell
   photos:
-    - { file: workbench.webp, alt: A carpenter planing a board at the workbench, generated: true, kind: ai-realistic }
+    - { file: ultra-session-tighten-a-loose-stool-joint.webp, alt: Underside of an overturned wooden stool with a narrow gap where one leg meets its round seat, generated: true, kind: ai-realistic }
 - title: Check a bike before a ride
   introduction: Work through the tires, brakes, and chain, with time to ask about your own bike.
   startsAt: "2026-12-15 17:30"
@@ -27,10 +27,10 @@
   listed: true
   mentor: Mirel Treadle
   photos:
-    - { file: city-bike.webp, alt: A city bicycle, generated: true, kind: ai-realistic }
+    - { file: ultra-session-check-a-bike.webp, alt: Bicycle on a repair stand with its chain and front disc brake visible, generated: true, kind: ai-realistic }
 - title: Plan a tool-care class
   startsAt: "2026-12-19 10:30"
   topic: tools
   listed: false
   photos:
-    - { file: workbench.webp, alt: Hand tools on the rack above the workbench, generated: true, kind: ai-realistic }
+    - { file: ultra-session-plan-tool-care.webp, alt: "A hammer, pliers, screwdrivers and other tools laid out on a wooden bench", kind: photograph }

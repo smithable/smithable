@@ -31,6 +31,7 @@ import { checkPorts } from "./ports.mjs";
 import { checkPreviewPages } from "./preview-pages-checks.mjs";
 import { checkProjectLookApply } from "./project-look-checks.mjs";
 import { receipt } from "./receipt.mjs";
+import { checkSmithWalk } from "./smith-walk-checks.mjs";
 import { checkStaticStates } from "./static-state-checks.mjs";
 import { stopProcessesIn } from "./stop-leftovers.mjs";
 import { checkStudioDraft } from "./studio-draft-checks.mjs";
@@ -1140,85 +1141,12 @@ try {
     },
   );
   await step(
-    "after Show me the app Smith walks the preview through a few pages, a line at each; an act stops him, Behavior opens, then the look picker and the guide (T3184)",
-    async () => {
-      const fresh = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-      try {
-        await asNewApp(fresh);
-        await fresh.goto(base);
-        const overlay = fresh.getByRole("dialog", { name: /^Smith presents / });
-        await overlay.locator('[data-part="app"]').waitFor({ timeout: 30000 * P });
-        await overlay
-          .getByRole("button", { name: "Show me the app", exact: true })
-          .click({ timeout: 60000 * P });
-        await overlay.waitFor({ state: "detached" });
-        // The first stop: the start page, its line in Smith's thread, the preview on it.
-        const stop = fresh.locator("[data-walk-card]");
-        await stop.waitFor({ timeout: 30000 * P });
-        if ((await stop.getAttribute("data-walk-card")) !== "0")
-          throw new Error("the walk did not start at its first stop");
-        await stop.getByText(/^This is .+\.$/).waitFor();
-        // The CRM's way in is its overview at "/", then the menu's customers.
-        const frame = fresh.locator('iframe[title="App preview"]');
-        const on = (path) =>
-          fresh
-            .waitForFunction(
-              (wanted) => {
-                const src = document
-                  .querySelector('iframe[title="App preview"]')
-                  ?.getAttribute("src");
-                return src && new URL(src, location.href).pathname === wanted;
-              },
-              path,
-              { timeout: 10000 * P },
-            )
-            .catch(async (error) => {
-              throw new Error(
-                `the preview is not on ${path} (${await frame.getAttribute("src")})`,
-                {
-                  cause: error,
-                },
-              );
-            });
-        await on("/");
-        if (await fresh.getByRole("dialog", { name: "Choose a look", exact: true }).count())
-          throw new Error("the look picker opened during the walk");
-        if (await fresh.locator("[data-guide-card]").count())
-          throw new Error("the guide started during the walk");
-        // Its chip proposes the next page, and takes the preview there.
-        const next = stop.getByRole("button", { name: /^See / });
-        const name = (await next.textContent())?.replace(/^See /, "") ?? "";
-        await next.click();
-        await fresh.locator('[data-walk-card="1"]').waitFor();
-        await stop.getByText(`This is ${name}`, { exact: false }).waitFor();
-        await on("/customers");
-        // Still at that stop when the preview is clicked: the click is what stops it.
-        await fresh.locator('[data-walk-card="1"]').waitFor();
-        // Any act stops it, a click inside the preview too. Then the picker, then the guide, which
-        // starts in Behavior.
-        await fresh
-          .frameLocator('iframe[title="App preview"]')
-          .locator("main")
-          .first()
-          .click({ position: { x: 4, y: 4 } });
-        await stop.waitFor({ state: "detached", timeout: 5000 * P });
-        await fresh
-          .getByRole("dialog", { name: "Choose a look", exact: true })
-          .getByRole("button", { name: "Cancel", exact: true })
-          .click({ timeout: 20000 * P });
-        await fresh
-          .locator("[data-guide-card]")
-          .first()
-          .waitFor({ timeout: 20000 * P });
-        await fresh.getByRole("tab", { name: "Behavior", selected: true }).waitFor();
-        if (await stop.count()) throw new Error("the walk came back with the guide");
-      } catch (error) {
-        await fresh.screenshot({ path: join(root, "failure.png") }).catch(() => {});
-        throw error;
-      } finally {
-        await fresh.close();
-      }
-    },
+    "after Show me the app Smith walks the preview through a few pages, a line at each; an act, his last chip or its own end stops it, then the look picker, and the guide in Behavior (T3184)",
+    () =>
+      checkSmithWalk(browser, base, {
+        P,
+        failed: (shown) => shown.screenshot({ path: join(root, "failure.png") }),
+      }),
   );
   await step(
     "the hosted beta in Smith's words: a sandbox's minutes in his header from fifteen left, with the invite; Smith's AI notice",

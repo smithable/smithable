@@ -7,6 +7,7 @@
     Use small stitches around the edge. Flex the cuff before tying off and check for a row of stitches pulling tight.
   publishedOn: "2026-11-18"
   status: published
+  cover: { file: ultra-guide-patch-a-cuff.webp, alt: An olive jacket cuff repaired with a tan patch and a row of cream stitches around its edge, generated: true, kind: ai-realistic }
 - title: Find the loose joint in a stool
   address: find-a-loose-joint
   summary: Find which joint moves before you take anything apart.
@@ -16,8 +17,10 @@
     If a foot is uneven and no joint moves, check the feet before pulling a joint apart.
   publishedOn: "2026-11-26"
   status: published
+  cover: { file: ultra-guide-find-a-loose-joint.webp, alt: A wooden stool with blue tape marking a leg joint, generated: true, kind: ai-realistic }
 - title: Keep a field kit for repairs
   address: field-repair-kit
   summary: A draft inventory of small tools to keep together.
   body: List the tools people commonly borrow and ask mentors which should be in the kit.
   status: draft
+  cover: { file: ultra-guide-field-repair-kit.webp, alt: "A wrench, screwdriver, tape measure and pliers in the pockets of a navy tool roll", generated: true, kind: ai-realistic }

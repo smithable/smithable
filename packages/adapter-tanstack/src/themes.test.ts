@@ -1,4 +1,13 @@
-import { emptyUx, FONTS, parseTheme, type ThemeIR, themeNamed } from "@smithable/core";
+import {
+  contrast,
+  emptyUx,
+  FONTS,
+  hexOf,
+  parseTheme,
+  type ThemeIR,
+  themeNamed,
+  themeNames,
+} from "@smithable/core";
 import { expect, test } from "vitest";
 import { FONT_PACKAGES, themeCss } from "./themes.js";
 
@@ -317,4 +326,39 @@ test("display headings leave room for fi and scale down Bungee capitals", () => 
   expect(heading("Bungee").scale).toBeCloseTo(heading("Inter").scale * 0.8);
   expect(heading("Bodoni Moda").tracking).toBe("0.035em");
   expect(heading("Bricolage Grotesque").tracking).toBe("0.015em");
+});
+
+function checkAskColors(preset: string, themes: ThemeIR[] = []) {
+  const css = themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, preset } }, themes);
+  for (const [mode, selector] of [":root", ':root[data-appearance="dark"]'].entries()) {
+    const scope = css.split(`${selector} {`)[1]?.split("}")[0] ?? "";
+    const token = (key: string) => hexOf(new RegExp(`--${key}: ([^;]+);`).exec(scope)?.[1] ?? "");
+    const bg = token("background");
+    const originals = mode ? ["#ff92bd", "#ffb570", "#c8a9ff"] : ["#a5205b", "#b34a04", "#6744bc"];
+    for (const [index, key] of ["main", "upper", "lower", "rim", "rim-end"].entries()) {
+      const color = token(`ask-${key}`);
+      expect(contrast(color, bg), `${preset} ${selector} ${key}`).toBeGreaterThanOrEqual(3);
+      const original = [...originals, token("primary")][index];
+      if (original && contrast(original, bg) >= 3) expect(color).toBe(original);
+    }
+    const lighter = (key: string) => contrast(token(key), "#000000") > contrast(bg, "#000000");
+    expect(lighter("ask-rim-end")).toBe(lighter("ask-rim"));
+  }
+}
+
+test("every built-in theme keeps all three Ask stars and the gradient rim visible", () => {
+  for (const preset of themeNames()) checkAskColors(preset);
+});
+
+test("Ask colours adjust to a custom mid-tone page in both modes", () => {
+  const { theme } = parseTheme({
+    path: "themes/middle.yml",
+    text: `smithableTheme: 0.1
+name: middle
+light: { primary: "#888888", background: "#898989", foreground: "#000000" }
+dark: { primary: "#646464", background: "#636363", foreground: "#ffffff" }
+`,
+  });
+  if (!theme) throw new Error("Missing custom theme");
+  checkAskColors("middle", [theme]);
 });
