@@ -320,6 +320,7 @@ test("the walks' files are what their entries import, without the support they s
       return existsSync(file) ? readFileSync(file, "utf8") : undefined;
     });
   assert.deepEqual(files("scripts/test-apps.mjs").sort(), [
+    "scripts/sign-in-checks.mjs",
     "scripts/test-apps-first-load.mjs",
     "scripts/test-apps.mjs",
     "scripts/upgrade-flow.mjs",
