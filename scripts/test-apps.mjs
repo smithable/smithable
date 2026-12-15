@@ -2423,6 +2423,17 @@ async function barbersFlow(dir, base) {
     await book("Pia Wall later");
     const later = one("select id from appointments where name = 'Pia Wall later'");
     await open(page, `${base}/appointments/${later.id}`);
+    await page.getByRole("button", { name: "Cancel booking" }).waitFor({ timeout: 20000 * P });
+    // The shop's own actions are not the customer's (actions: none), on the record or the list; the
+    // edit form's own Cancel is no action.
+    const shopActions = page.locator('[data-kit="action-button"]').filter({ visible: true });
+    if (await shopActions.count())
+      throw new Error("the customer is offered the shop's Confirm or Cancel on the appointment");
+    await open(page, `${base}/appointments`);
+    await page.getByText("Pia Wall later").filter({ visible: true }).first().waitFor();
+    if (await shopActions.count())
+      throw new Error("the customer is offered the shop's Confirm or Cancel in the list");
+    await open(page, `${base}/appointments/${later.id}`);
     await page.getByRole("button", { name: "Cancel booking" }).click();
     // Cancelling reloads the page: let that reload finish before the next page is opened.
     const reloaded = page.waitForEvent("load", { timeout: 20000 * P });
@@ -2441,8 +2452,17 @@ async function barbersFlow(dir, base) {
     const soon = one("select id, starts_at from appointments where name = 'Pia Wall'");
     await open(page, `${base}/appointments/${soon.id}`);
     await page.getByText("It is too late to cancel here").waitFor({ timeout: 15000 * P });
-    // The shop's day: Elin's column holds the appointment.
+    // A barber has both, and confirms it.
     await page.setViewportSize({ width: 1280, height: 900 });
+    await signInAs(page, base, "staff");
+    await open(page, `${base}/appointments/${soon.id}`);
+    await shopActions.getByRole("button", { name: "Cancel", exact: true }).waitFor();
+    await shopActions.getByRole("button", { name: "Confirm", exact: true }).click();
+    const statusOf = () => one(`select status from appointments where id = ${soon.id}`).status;
+    for (let i = 0; i < 50 * P && statusOf() !== "confirmed"; i++)
+      await new Promise((r) => setTimeout(r, 200));
+    if (statusOf() !== "confirmed") throw new Error("the barber's Confirm did not confirm it");
+    // The shop's day: Elin's column holds the appointment.
     await signInAs(page, base, "admin");
     const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Mariehamn" }).format(
       new Date(soon.starts_at),
@@ -2453,7 +2473,7 @@ async function barbersFlow(dir, base) {
       .getByText("Pia Wall", { exact: true })
       .waitFor({ timeout: 15000 * P });
     console.log(
-      `  ✓ barbers: the shop's map loads only when asked, in its sandboxed frame; the earliest time with Elin (${earliest}) is booked and no longer offered; a booking days ahead is cancelled online, one within 12 hours says to contact the shop; the shop's day shows it in Elin's column; the shop, with its list open, saw the booking live and the list refresh`,
+      `  ✓ barbers: the shop's map loads only when asked, in its sandboxed frame; the earliest time with Elin (${earliest}) is booked and no longer offered; a booking days ahead is cancelled online, one within 12 hours says to contact the shop; Confirm and Cancel are the barber's, not the customer's; the shop's day shows it in Elin's column; the shop, with its list open, saw the booking live and the list refresh`,
     );
   } catch (error) {
     console.log(

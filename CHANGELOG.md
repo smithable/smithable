@@ -34,6 +34,8 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- In a new app from the Barbers starter, Confirm and Cancel are the shop's (`actions: none` for the customer); the customer's own Cancel booking, until 12 hours before, is as it was. Apps already made are not changed. `smithable validate --explain` names the record's owner for an action only where a role runs it as the owner, and says which roles.
+
 - The round appearance button in a public page's footer says what a click does ("Appearance: System. Switch to Light"), and a click made before the page has read the saved choice goes on from that choice (fix `appearance-button-next`).
 
 - Hero rays repeat evenly and the left aurora wash is softer on phones. Bodoni Moda and Bricolage Grotesque headings give f and i more space and Bungee headings use a smaller size (`landing-fields-and-type`).

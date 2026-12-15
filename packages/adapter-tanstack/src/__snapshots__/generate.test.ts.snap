@@ -15539,11 +15539,13 @@ describe("the confirm action", () => {
     const others = insertAppointment(stranger.id, {"status":"requested"});
     const othersBefore = JSON.stringify(db.select().from(schema.appointments).where(eq(schema.appointments.id, others.id)).get());
     const own = insertAppointment(viewer.id, {"status":"requested"});
+    const ownBefore = JSON.stringify(db.select().from(schema.appointments).where(eq(schema.appointments.id, own.id)).get());
     expect({
       others: await can(() => runConfirm(viewer, others.id)),
       own: await can(() => runConfirm(viewer, own.id)),
-    }).toEqual({ others: false, own: true });
+    }).toEqual({ others: false, own: false });
     expect(JSON.stringify(db.select().from(schema.appointments).where(eq(schema.appointments.id, others.id)).get())).toBe(othersBefore);
+    expect(JSON.stringify(db.select().from(schema.appointments).where(eq(schema.appointments.id, own.id)).get())).toBe(ownBefore);
   });
 
   test("a visitor who has not signed in", async () => {
@@ -15603,11 +15605,13 @@ describe("the cancel action", () => {
     const others = insertAppointment(stranger.id, {"status":"requested"});
     const othersBefore = JSON.stringify(db.select().from(schema.appointments).where(eq(schema.appointments.id, others.id)).get());
     const own = insertAppointment(viewer.id, {"status":"requested"});
+    const ownBefore = JSON.stringify(db.select().from(schema.appointments).where(eq(schema.appointments.id, own.id)).get());
     expect({
       others: await can(() => runCancel(viewer, others.id)),
       own: await can(() => runCancel(viewer, own.id)),
-    }).toEqual({ others: false, own: true });
+    }).toEqual({ others: false, own: false });
     expect(JSON.stringify(db.select().from(schema.appointments).where(eq(schema.appointments.id, others.id)).get())).toBe(othersBefore);
+    expect(JSON.stringify(db.select().from(schema.appointments).where(eq(schema.appointments.id, own.id)).get())).toBe(ownBefore);
   });
 
   test("a visitor who has not signed in", async () => {
@@ -15810,7 +15814,12 @@ import { currentViewer } from "#/lib/viewer.server";
 import { runCancel, runCancelMany } from "./cancel.server";
 
 /** Who may run the "cancel" action: whoever may edit the appointment. */
-export const cancelAccess: Rule = { public: false, roles: ["admin", "staff"], owner: true };
+export const cancelAccess: Rule = {
+  public: false,
+  roles: ["admin", "staff"],
+  owner: true,
+  among: ["admin", "staff"],
+};
 
 /** Whether the "cancel" action fits the appointment: it is offered and allowed only then. */
 export function cancelFits(row: { status?: unknown }, _viewer: { id: string } | null): boolean {
@@ -15944,7 +15953,12 @@ import { currentViewer } from "#/lib/viewer.server";
 import { runConfirm, runConfirmMany } from "./confirm.server";
 
 /** Who may run the "confirm" action: whoever may edit the appointment. */
-export const confirmAccess: Rule = { public: false, roles: ["admin", "staff"], owner: true };
+export const confirmAccess: Rule = {
+  public: false,
+  roles: ["admin", "staff"],
+  owner: true,
+  among: ["admin", "staff"],
+};
 
 /** Whether the "confirm" action fits the appointment: it is offered and allowed only then. */
 export function confirmFits(row: { status?: unknown }, _viewer: { id: string } | null): boolean {
@@ -17692,22 +17706,6 @@ const MOVES: Record<string, DoorMove[]> = {
       ],
     },
     { id: "delete:Appointment", kind: "delete", model: "Appointment" },
-    {
-      id: "run:confirm",
-      kind: "run",
-      action: "confirm",
-      model: "Appointment",
-      when: { status: "requested" },
-      slots: [],
-    },
-    {
-      id: "run:cancel",
-      kind: "run",
-      action: "cancel",
-      model: "Appointment",
-      when: { status: ["requested", "confirmed"] },
-      slots: [],
-    },
   ],
   visitor: [
     { id: "open:home", kind: "open", page: "home", route: "/" },
@@ -19711,15 +19709,7 @@ export const CARDS: Record<string, CardFacts> = {
             },
           ],
           pages: ["home", "appointments", "privacy"],
-          actions: [
-            { action: "confirm", all: false, own: true, while: "status is requested" },
-            {
-              action: "cancel",
-              all: false,
-              own: true,
-              while: "status is requested or confirmed",
-            },
-          ],
+          actions: [],
           reviews: [],
         },
         {
@@ -22459,11 +22449,11 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "f39ae818 generated",
   "src/db/seed.ts": "aeda6345 generated",
-  "src/generated/access.test.ts": "4c54980a generated",
+  "src/generated/access.test.ts": "80230a02 generated",
   "src/generated/actions/cancel.server.ts": "57710bdb generated",
-  "src/generated/actions/cancel.ts": "7e52ebc8 generated",
+  "src/generated/actions/cancel.ts": "21aae641 generated",
   "src/generated/actions/confirm.server.ts": "24cce799 generated",
-  "src/generated/actions/confirm.ts": "a55f9024 generated",
+  "src/generated/actions/confirm.ts": "0c570833 generated",
   "src/generated/activity.server.ts": "67591829 generated",
   "src/generated/app.ts": "97916622 generated",
   "src/generated/appointment.import.server.ts": "1abcc278 generated",
@@ -22477,7 +22467,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/barber.server.ts": "1ebde3f1 generated",
   "src/generated/barber.ts": "c7b37c1d generated",
   "src/generated/custom.ts": "5801b2b0 generated",
-  "src/generated/dev-door.server.ts": "3818e56e generated",
+  "src/generated/dev-door.server.ts": "168d49fb generated",
   "src/generated/hooks.ts": "51816cf2 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "ecc3987a generated",
@@ -22573,7 +22563,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "be7fefdd kit",
   "src/kit/zoned.ts": "60f51d96 kit",
-  "src/lib/app-card.server.ts": "86f8f526 generated",
+  "src/lib/app-card.server.ts": "0fdb4c04 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "0588e53b generated",

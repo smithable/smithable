@@ -613,7 +613,11 @@ export function explainSpec(
   }
   for (const action of ir.actions) {
     const a = actionAccess(action, auth, ir.models);
-    const who = [...a.roles, ...(a.owner ? ["the record's owner"] : [])];
+    // The owner's way in, where `actions: none` closes it for some roles: those it still opens it
+    // for, beside the roles that run the action on any record.
+    const own = a.among?.filter((r) => !a.roles.includes(r));
+    const owner = own ? `the record's owner (${own.join(", ")})` : "the record's owner";
+    const who = [...a.roles, ...(a.owner && own?.length !== 0 ? [owner] : [])];
     lines.push(
       `${action.name}${action.custom ? "" : ` (on ${action.on})`}: run by ${who.length ? who.join(", ") : "nobody"}`,
     );
