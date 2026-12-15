@@ -1,7 +1,7 @@
 // What an app offers an AI assistant (docs/design/assistant.md §3): a few tools, the same for
 // every app, and a short summary of the app in place of a schema per model and verb. Pure and
 // framework-neutral, like apiOffers: the adapter generates what runs the tools.
-import { type Allowed, actionAccess, modelAccess } from "./access.js";
+import { type Allowed, actionAccess, modelAccess, roleMay } from "./access.js";
 import { type AuthIR, apiOffers } from "./auth.js";
 import { conditionText } from "./condition.js";
 import { type ContentIR, emptyContent } from "./content.js";
@@ -70,9 +70,7 @@ export interface AssistantOffer {
 }
 
 const may = (allowed: Allowed, caller: AssistantCaller) =>
-  caller === "visitor"
-    ? allowed.public
-    : allowed.public || allowed.owner || allowed.roles.includes(caller.role);
+  caller === "visitor" ? allowed.public : roleMay(allowed, caller.role);
 
 const NUMBERS = ["int", "decimal", "money"];
 const DATES = ["date", "datetime"];
