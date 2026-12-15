@@ -148,12 +148,24 @@ export const DARK_CLASS = `(() => {
   document.documentElement.setAttribute("data-theme", "dark");
 })()`;
 
+/** In the page: two colours' contrast, and whether a text needs more. Never rounded: 4.4976 is under 4.5. */
+export const CONTRAST = `  const luminance = (c) => {
+    const [r, g, b] = c.map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a, b) => {
+    const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m);
+    return (x + 0.05) / (y + 0.05);
+  };
+  const needs = (size, weight) => (size >= 24 || (size >= 18.66 && weight >= 700) ? 3 : 4.5);
+`;
+
 /**
  * Runs in the page: the colours the rules choose from, in the order they trust them, and the
  * contrast of every text whose background is known (not over a picture, a gradient or glass).
  */
 export const COLOR_SAMPLE = `(async () => {
-${COLOR_HELPERS}${TEXT_RUNS}  const hue = (c) => c && Math.max(...c) - Math.min(...c) > 40;
+${COLOR_HELPERS}${TEXT_RUNS}${CONTRAST}  const hue = (c) => c && Math.max(...c) - Math.min(...c) > 40;
   const first = (items) => tally(items)[0] ?? null;
   const logo = async () => {
     const at = [...document.querySelectorAll('header img, header svg, [class*="logo" i] img, img[class*="logo" i], img[alt*="logo" i], [class*="logo" i] svg')].find(visible);
@@ -185,14 +197,6 @@ ${COLOR_HELPERS}${TEXT_RUNS}  const hue = (c) => c && Math.max(...c) - Math.min(
     }
     const top = [...kinds.values()].sort((a, b) => b.count - a.count)[0];
     return top ? hex(top.sum.map((v) => v / top.count)) : null;
-  };
-  const luminance = (c) => {
-    const [r, g, b] = c.map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
-  const ratio = (a, b) => {
-    const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m);
-    return (x + 0.05) / (y + 0.05);
   };
   const alpha = (c) => {
     pixel.clearRect(0, 0, 1, 1);
@@ -243,11 +247,9 @@ ${COLOR_HELPERS}${TEXT_RUNS}  const hue = (c) => c && Math.max(...c) - Math.min(
     const ink = alpha(s.color) === 255 ? parse(s.color) : null;
     const paper = ink && !holder.closest(":disabled, [aria-disabled=true]") ? behind(holder) : null;
     if (!paper) continue;
-    const size = parseFloat(s.fontSize);
-    const large = size >= 24 || (size >= 18.66 && Number(s.fontWeight) >= 700);
-    const value = Math.round(ratio(ink, paper) * 100) / 100;
+    const value = ratio(ink, paper);
     contrast.checked++;
-    if (value < (large ? 3 : 4.5)) contrast.failing++;
+    if (value < needs(parseFloat(s.fontSize), Number(s.fontWeight))) contrast.failing++;
     contrast.lowest = Math.min(contrast.lowest ?? value, value);
   }
   return {
@@ -258,7 +260,7 @@ ${COLOR_HELPERS}${TEXT_RUNS}  const hue = (c) => c && Math.max(...c) - Math.min(
     heading: letters(textRuns("h1, h2, h3")),
     text: letters(textRuns("p, li, td, dd, blockquote")),
     generic: { body: generic(document.body), heading: generic(document.querySelector("h1, h2")) },
-    contrast,
+    contrast: { ...contrast, lowest: contrast.lowest && Math.round(contrast.lowest * 100) / 100 },
   };
 })()`;
 

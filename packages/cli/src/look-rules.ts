@@ -136,53 +136,50 @@ export interface Check {
 const mark = (before: boolean, after: boolean): Mark =>
   before ? (after ? "already passed" : "regressed") : after ? "improved" : "still failing";
 
-/** Each check's figure over the pages read, and whether it passes; nothing when it does not apply. */
+const sum = (all: number[]) => all.reduce((total, n) => total + n, 0);
+
+/**
+ * Each check: a page's figures, undefined where it has none; the one figure over all of them; and
+ * whether that passes.
+ */
 const CHECKS: Record<
   Check["check"],
-  { of: (looks: PageLook[]) => number | undefined; passes: (figure: number) => boolean }
+  {
+    of: (look: PageLook) => (number | undefined)[];
+    over: (figures: number[]) => number;
+    passes: (figure: number) => boolean;
+  }
 > = {
   // Texts that do not stand out enough from what is behind them.
   contrast: {
-    of: (looks) => {
-      const read = looks.flatMap((look) => (look.colors?.contrast.checked ? [look.colors] : []));
-      return read.length
-        ? read.reduce((sum, { contrast }) => sum + contrast.failing, 0)
-        : undefined;
-    },
+    of: ({ colors }) => [colors?.contrast.checked ? colors.contrast.failing : undefined],
+    over: sum,
     passes: (failing) => failing === 0,
   },
   // The most sizes one level of heading comes in on a page.
   titleSizes: {
-    of: (looks) => most(looks, ({ h1, h2, h3 }) => [h1, h2, h3].map((role) => role?.sizes.length)),
+    of: ({ type: { h1, h2, h3 } }) => [h1, h2, h3].map((role) => role?.sizes.length),
+    over: (sizes) => Math.max(...sizes),
     passes: (sizes) => sizes <= 1,
   },
   bodySize: {
-    of: (looks) => least(looks, ({ body }) => body?.middle),
+    of: ({ type }) => [type.body?.middle],
+    over: (sizes) => Math.min(...sizes),
     passes: (size) => size >= 16,
   },
   leading: {
-    of: (looks) => least(looks, ({ body }) => body?.leading),
+    of: ({ type }) => [type.body?.leading],
+    over: (leadings) => Math.min(...leadings),
     passes: (leading) => leading >= 1.3,
   },
   // Pages with a dark mode of their own.
-  darkMode: {
-    of: (looks) => (looks.length ? looks.filter((look) => look.dark).length : undefined),
-    passes: (pages) => pages > 0,
-  },
+  darkMode: { of: ({ dark }) => [dark ? 1 : 0], over: sum, passes: (pages) => pages > 0 },
 };
 
-function most(looks: PageLook[], figures: (type: TypeSheet) => (number | undefined)[]) {
-  const all = looks.flatMap((look) => figures(look.type)).filter((n) => n !== undefined);
-  return all.length ? Math.max(...all) : undefined;
-}
-function least(looks: PageLook[], figure: (type: TypeSheet) => number | undefined) {
-  const all = looks.map((look) => figure(look.type)).filter((n) => n !== undefined);
-  return all.length ? Math.min(...all) : undefined;
-}
-
 /**
- * Every check of §2.1 and §2.2 that applies to both sides, marked from the two sheets. Only pages
- * read on both sides count, so a page the app has not is no figure of either.
+ * Every check of §2.1 and §2.2, marked from the two sheets. A figure counts only where the site's
+ * page and the app's both have it (a heading level too), so what one side lacks is never better or
+ * worse; a check with no such figure is left out.
  */
 export function marks(sheet: LookSheet): Check[] {
   const pairs = sheet.map.flatMap(({ source, app }) => {
@@ -191,10 +188,17 @@ export function marks(sheet: LookSheet): Check[] {
     return before && after ? [{ before, after }] : [];
   });
   return (Object.keys(CHECKS) as Check["check"][]).flatMap((check) => {
-    const { of, passes } = CHECKS[check];
-    const before = of(pairs.map((pair) => pair.before));
-    const after = of(pairs.map((pair) => pair.after));
-    if (before === undefined || after === undefined) return [];
+    const { of, over, passes } = CHECKS[check];
+    const both = pairs.flatMap((pair) => {
+      const there = of(pair.after);
+      return of(pair.before).flatMap((before, at) => {
+        const after = there[at];
+        return before === undefined || after === undefined ? [] : [{ before, after }];
+      });
+    });
+    if (!both.length) return [];
+    const before = over(both.map((figure) => figure.before));
+    const after = over(both.map((figure) => figure.after));
     return [{ check, mark: mark(passes(before), passes(after)), before, after }];
   });
 }

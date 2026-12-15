@@ -207,6 +207,38 @@ test("the site's theme: its brand colour, fonts of its classes, its scale, a der
   expect(hexOf(made({ heading: "#222222" }).light.primary)).toBe(hexOf(draft.light.primary));
 });
 
+test("a figure one side lacks makes the other neither better nor worse", () => {
+  const look = (path: string, contrast: [number, number], type: PageLook["type"]) =>
+    ({
+      path,
+      light: {},
+      type,
+      colors: colors({ contrast: { checked: contrast[0], failing: contrast[1], lowest: 3 } }),
+    }) as unknown as PageLook;
+  const full = look("/", [5, 2], { body: role(12, [12], 1.1), h1: role(40, [30, 40]) });
+  const bare = look("/", [0, 0], { h2: role(30) });
+  const info = look("/info", [5, 0], { body: role(16), h2: role(30) });
+  const of = (source: PageLook[], app: PageLook[]) =>
+    marks({
+      map: ["/", "/info"].map((path) => ({ source: path, app: path })),
+      source: { looks: source },
+      app: { looks: app },
+    } as unknown as LookSheet);
+  // Only /info has the figures on both sides, whichever side of / lacks them.
+  const same = [
+    { check: "contrast", mark: "already passed", before: 0, after: 0 },
+    { check: "titleSizes", mark: "already passed", before: 1, after: 1 },
+    { check: "bodySize", mark: "already passed", before: 16, after: 16 },
+    { check: "leading", mark: "already passed", before: 1.5, after: 1.5 },
+    { check: "darkMode", mark: "still failing", before: 0, after: 0 },
+  ];
+  expect(of([full, info], [bare, info])).toEqual(same);
+  expect(of([bare, info], [full, info])).toEqual(same);
+  // None has: no mark but the dark mode's, which every page read has.
+  expect(of([full], [bare]).map(({ check }) => check)).toEqual(["darkMode"]);
+  expect(of([bare], [full]).map(({ check }) => check)).toEqual(["darkMode"]);
+});
+
 test("the marks are kept as figures and sentences, with nothing of the site", () => {
   const look = { ...home({}), colors: colors({ contrast: { checked: 9, failing: 4, lowest: 2 } }) };
   const sheet = {

@@ -374,3 +374,18 @@ test("a role's type is the most used one, each text counted once, by what holds 
   expect(read.small.size).toBe(12);
   expect(read.h1).toMatchObject({ size: 48, sizes: [48] });
 });
+
+test("a contrast just under what a text needs is not rounded up to it", async () => {
+  const { COLOR_SAMPLE, CONTRAST } = await import("./site-look.js");
+  expect(COLOR_SAMPLE).toContain(CONTRAST);
+  const { ratio, needs } = new Function(`${CONTRAST}return { ratio, needs };`)();
+  const white = [255, 255, 255];
+  const under = ratio([110, 121, 120], white);
+  expect(under).toBeCloseTo(4.4976, 4);
+  expect(under < needs(16, 400)).toBe(true);
+  expect(ratio([0, 0, 0], white)).toBeCloseTo(21, 10);
+  // Large text needs less: 24 pixels, or 18.66 and bold.
+  expect([needs(24, 400), needs(18.66, 700), needs(18.66, 400), needs(23.9, 400)]).toEqual([
+    3, 3, 4.5, 4.5,
+  ]);
+});
