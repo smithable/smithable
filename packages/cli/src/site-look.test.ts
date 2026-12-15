@@ -284,36 +284,67 @@ test("a file's redirect is followed hop by hop, guarded and as robots.txt allows
   }
 });
 
-test("a role's size is the most used one, whatever leadings and weights it comes in", async () => {
+test("a role's type is the most used one, each text counted once, by what holds it", async () => {
   const { TYPE_SAMPLE } = await import("./site-look.js");
-  type Text = {
-    style: { fontSize: string; lineHeight: string; fontWeight: string };
-    getBoundingClientRect(): { width: number; height: number };
-    closest(): null;
-    textContent: string;
-    querySelectorAll(): Text[];
-    parentElement?: { closest(): Text };
+  type Fake = { tag: string; size: number; weight: number; parent?: Fake };
+  const make = (tag: string, size: number, weight = 400, parent?: Fake) => {
+    const el = {
+      tag,
+      size,
+      weight,
+      ...(parent ? { parent } : {}),
+      matches: (selector: string) => selector.split(", ").includes(tag),
+      closest: (selector: string): unknown =>
+        selector.split(", ").includes(tag)
+          ? el
+          : ((parent as unknown as { closest(s: string): unknown } | undefined)?.closest(
+              selector,
+            ) ?? null),
+      getBoundingClientRect: () => ({ width: 1, height: 1 }),
+    };
+    return el;
   };
-  const text = (size: number, weight: number, length: number, inside: Text[] = []): Text => ({
-    querySelectorAll: () => inside,
-    style: { fontSize: `${size}px`, lineHeight: "24px", fontWeight: String(weight) },
-    getBoundingClientRect: () => ({ width: 1, height: 1 }),
-    closest: () => null,
-    textContent: "x".repeat(length),
-  });
-  const elements = [text(16, 400, 40), text(16, 600, 41), text(18, 400, 50)];
-  const sample = (found: Text[]) =>
-    new Function("document", "getComputedStyle", `return ${TYPE_SAMPLE}`)(
-      { querySelectorAll: (selector: string) => (selector.startsWith("p,") ? found : []) },
-      (element: Text) => element.style,
+  const sample = (texts: [Fake, string][]) => {
+    const nodes = texts.map(([parentElement, data]) => ({ data, parentElement }));
+    let at = 0;
+    return new Function("document", "getComputedStyle", `return ${TYPE_SAMPLE}`)(
+      { body: {}, createTreeWalker: () => ({ nextNode: () => nodes[at++] ?? null }) },
+      (el: Fake) => ({
+        fontSize: `${el.size}px`,
+        lineHeight: "24px",
+        fontWeight: String(el.weight),
+        visibility: "visible",
+      }),
     );
-  // A paragraph in a list item: its text is the paragraph's, not the item's too.
-  const paragraph = text(20, 400, 100);
-  const item = text(16, 400, 100, [paragraph]);
-  item.textContent = `\n      ${item.textContent}\n    `;
-  paragraph.parentElement = { closest: () => item };
-  expect(sample([item, paragraph]).body).toMatchObject({ size: 20, sizes: [20] });
-  expect(sample(elements)).toEqual({
-    body: { size: 16, leading: 1.5, weight: 600, sizes: [16, 18] },
+  };
+  const x = (count: number) => "x".repeat(count);
+  // One size in two weights wins over a rarer size.
+  expect(
+    sample([
+      [make("p", 16), x(40)],
+      [make("p", 16, 600), x(41)],
+      [make("p", 18), x(50)],
+    ]),
+  ).toEqual({ body: { size: 16, leading: 1.5, weight: 600, sizes: [16, 18] } });
+  // A list item around a paragraph has no text of its own; the spaces between are none.
+  const item = make("li", 16);
+  expect(
+    sample([
+      [item, "\n     "],
+      [make("p", 20, 400, item), x(100)],
+    ]).body,
+  ).toMatchObject({
+    size: 20,
+    sizes: [20],
   });
+  // A paragraph of only a small note is no body text, and a span gives a heading its size.
+  const heading = make("h1", 16);
+  const read = sample([
+    [make("small", 12, 400, make("p", 20)), x(30)],
+    [make("span", 48, 400, heading), x(20)],
+    [heading, x(2)],
+  ]);
+  expect(read.body).toBeUndefined();
+  expect(read.small.size).toBe(12);
+  expect(read.h1).toMatchObject({ size: 48, sizes: [48] });
 });

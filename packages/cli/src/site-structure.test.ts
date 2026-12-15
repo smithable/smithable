@@ -182,3 +182,19 @@ test("a page's relative links follow its base address", () => {
   expect(read("https://elsewhere.example/")).toEqual([]);
   expect(read("http://")).toEqual([{ kind: "page", path: "/contact" }]);
 });
+
+test("pictures side by side are a gallery, and a fragment under another base is a page", () => {
+  const read = (html: string) => sourceStructure([page("https://site.example/about", html)])[0];
+  const pictures = '<img src="/a.webp"><img src="/b.webp"><img src="/c.webp">';
+  expect(read(`<main><section><h2>Work</h2>${pictures}</section></main>`)?.blocks).toEqual([
+    "gallery",
+  ]);
+  expect(read(`<main><section><h2>Work</h2><p>x</p>${pictures}</section></main>`)?.blocks).toEqual([
+    "pictureProse",
+  ]);
+  const link = '<main><h1>A</h1><a href="#offers">O</a></main>';
+  expect(read(link)?.buttons).toEqual([{ kind: "anchor" }]);
+  expect(read(`<head><base href="/shop/"></head><body>${link}</body>`)?.buttons).toEqual([
+    { kind: "page", path: "/shop" },
+  ]);
+});

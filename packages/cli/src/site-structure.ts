@@ -34,12 +34,15 @@ function blockKind(block: HTMLElement, first: boolean): BlockKind {
   if (block.querySelector("form")) return "form";
   if (first && block.querySelector("h1")) return "hero";
   const pictures = block.querySelectorAll("img").length;
-  // Three or more children alike (each with a heading or a picture) are cards, the block's own too.
+  // Three or more pictures side by side, or children alike (each with a heading or a picture) are cards, the block's own too.
   const alike = [block, ...block.querySelectorAll("*")].filter((element) => {
     const children = element.children.filter((child) => child.querySelector(`${HEADINGS}, img`));
     return children.length >= 3;
   });
-  if (alike.length && pictures >= 3 && !block.querySelector("p")) return "gallery";
+  const row = [block, ...block.querySelectorAll("*")].some(
+    (element) => element.children.filter((child) => child.tagName === "IMG").length >= 3,
+  );
+  if ((alike.length || row) && pictures >= 3 && !block.querySelector("p")) return "gallery";
   if (alike.length) return "cards";
   if (pictures && block.querySelector("p")) return "pictureProse";
   if (block.querySelectorAll("li").length >= 3) return "list";
@@ -96,9 +99,9 @@ function target(href: string | undefined, page: string, base: string): ButtonTar
   if (!href) return undefined;
   if (/^tel:/iu.test(href)) return { kind: "phone" };
   if (/^mailto:/iu.test(href)) return { kind: "mail" };
-  if (href.startsWith("#")) return { kind: "anchor" };
   try {
     const to = new URL(href, base);
+    if (href.startsWith("#") && pageKey(to.href) === pageKey(page)) return { kind: "anchor" };
     if (!sameSiteAddress(to.href, page) || to.username || to.password) return undefined;
     return { kind: "page", path: normalPath(to.pathname) + to.search };
   } catch {

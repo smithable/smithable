@@ -151,35 +151,49 @@ export interface PageLook {
 /** Runs in the page: each role's most used size by text length, and every size the role has. */
 export const TYPE_SAMPLE = `(() => {
   const roles = { body: "p, li, td, dd", h1: "h1", h2: "h2", h3: "h3", small: "small, figcaption" };
-  const letters = (el) => el.textContent.replace(/\\s+/g, "").length;
+  // Each run of text once, with the nearest role around it and the style of what holds it.
+  const textRuns = (selector) => {
+    const runs = [];
+    const walker = document.createTreeWalker(document.body, 4);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const letters = node.data.replace(/\\s+/g, "").length;
+      const holder = node.parentElement;
+      const el = letters ? holder.closest(selector) : null;
+      if (!el) continue;
+      const style = getComputedStyle(holder);
+      const r = holder.getBoundingClientRect();
+      if (r.width && r.height && style.visibility !== "hidden") runs.push({ el, holder, style, letters });
+    }
+    return runs;
+  };
+  const most = (map) => [...map.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0];
+  const add = (map, key, letters) => map.set(key, (map.get(key) ?? 0) + letters);
+  // Each element's styles by their letters: a paragraph around a small note is not small itself.
+  const elements = new Map();
+  for (const { el, style, letters } of textRuns(Object.values(roles).join(", "))) {
+    if (el.closest("nav, footer")) continue;
+    const size = Math.round(parseFloat(style.fontSize) * 10) / 10;
+    const leading = style.lineHeight === "normal" ? 1.2 : Math.round((parseFloat(style.lineHeight) / parseFloat(style.fontSize)) * 100) / 100;
+    if (!elements.has(el)) elements.set(el, new Map());
+    add(elements.get(el), [size, leading, Number(style.fontWeight) || 400].join("|"), letters);
+  }
   const out = {};
   for (const [role, selector] of Object.entries(roles)) {
-    // The characters set in each size, and within it in each leading and weight.
     const sizes = new Map();
-    for (const el of document.querySelectorAll(selector)) {
-      const r = el.getBoundingClientRect();
-      const s = getComputedStyle(el);
-      if (!r.width || !r.height || s.visibility === "hidden" || s.display === "none") continue;
-      if (el.closest("nav, footer")) continue;
-      const size = Math.round(parseFloat(s.fontSize) * 10) / 10;
-      const leading = s.lineHeight === "normal" ? 1.2 : Math.round((parseFloat(s.lineHeight) / parseFloat(s.fontSize)) * 100) / 100;
-      const weight = Number(s.fontWeight) || 400;
-      // Its own text, spaces aside: a paragraph in a list item is counted as the paragraph's only.
-      const nested = [...el.querySelectorAll(selector)].filter((n) => n.parentElement.closest(selector) === el);
-      const length = nested.reduce((left, n) => left - letters(n), letters(el));
-      if (nested.length && !length) continue;
-      const at = sizes.get(size) ?? { total: 0, styles: new Map() };
-      sizes.set(size, at);
-      at.total += Math.max(1, length);
-      const key = leading + "|" + weight;
-      at.styles.set(key, (at.styles.get(key) ?? 0) + Math.max(1, length));
+    const styles = new Map();
+    for (const [el, its] of elements) {
+      if (!el.matches(selector)) continue;
+      const letters = [...its.values()].reduce((a, b) => a + b, 0);
+      const key = most(its)[0];
+      add(sizes, Number(key.split("|")[0]), letters);
+      add(styles, key, letters);
     }
+    if (!sizes.size) continue;
     // The most used size, then the most used leading and weight in it; a tie by the figure.
-    const top = [...sizes.entries()].sort((a, b) => b[1].total - a[1].total || a[0] - b[0])[0];
-    if (!top) continue;
-    const style = [...top[1].styles.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0];
-    const [leading, weight] = style[0].split("|").map(Number);
-    out[role] = { size: top[0], leading, weight, sizes: [...sizes.keys()].sort((a, b) => a - b) };
+    const size = most(sizes)[0];
+    const top = most(new Map([...styles].filter(([key]) => Number(key.split("|")[0]) === size)));
+    const [, leading, weight] = top[0].split("|").map(Number);
+    out[role] = { size, leading, weight, sizes: [...sizes.keys()].sort((a, b) => a - b) };
   }
   return out;
 })()`;
