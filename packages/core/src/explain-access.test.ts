@@ -290,13 +290,16 @@ describe("every example agrees with the rules the generated app enforces", () =>
   test.each(withAuth)("%s", (name) => {
     const { ir, auth } = load(name);
     const viewers = [undefined, ...auth.roles.map((r) => r.name)];
+    // An owner's way in counts only among the roles that run actions at all: a role that wrote
+    // `actions: none` runs none, on its own records either (access.ts, `among`).
     const expected = (
-      a: { public: boolean; roles: string[]; owner: boolean; where?: unknown },
+      a: { public: boolean; roles: string[]; owner: boolean; where?: unknown; among?: string[] },
       as?: string,
     ) =>
       (a.public && !a.where) || (as !== undefined && a.roles.includes(as))
         ? "allowed"
-        : (a.public && a.where) || (as !== undefined && a.owner)
+        : (a.public && a.where) ||
+            (as !== undefined && a.owner && (!a.among || a.among.includes(as)))
           ? "conditional"
           : "denied";
     for (const as of viewers) {

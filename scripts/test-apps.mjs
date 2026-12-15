@@ -2424,13 +2424,14 @@ async function barbersFlow(dir, base) {
     const later = one("select id from appointments where name = 'Pia Wall later'");
     await open(page, `${base}/appointments/${later.id}`);
     await page.getByRole("button", { name: "Cancel booking" }).waitFor({ timeout: 20000 * P });
-    // The shop's own actions are not the customer's (actions: none), on the record or the list.
-    const shopActions = (on) => on.getByRole("button", { name: /^(Confirm|Cancel)$/ });
-    if (await shopActions(page).count())
+    // The shop's own actions are not the customer's (actions: none), on the record or the list; the
+    // edit form's own Cancel is no action.
+    const shopActions = page.locator('[data-kit="action-button"]').filter({ visible: true });
+    if (await shopActions.count())
       throw new Error("the customer is offered the shop's Confirm or Cancel on the appointment");
     await open(page, `${base}/appointments`);
     await page.getByText("Pia Wall later").filter({ visible: true }).first().waitFor();
-    if (await shopActions(page).count())
+    if (await shopActions.count())
       throw new Error("the customer is offered the shop's Confirm or Cancel in the list");
     await open(page, `${base}/appointments/${later.id}`);
     await page.getByRole("button", { name: "Cancel booking" }).click();
@@ -2455,8 +2456,8 @@ async function barbersFlow(dir, base) {
     await page.setViewportSize({ width: 1280, height: 900 });
     await signInAs(page, base, "staff");
     await open(page, `${base}/appointments/${soon.id}`);
-    await page.getByRole("button", { name: "Cancel", exact: true }).first().waitFor();
-    await page.getByRole("button", { name: "Confirm", exact: true }).first().click();
+    await shopActions.getByRole("button", { name: "Cancel", exact: true }).waitFor();
+    await shopActions.getByRole("button", { name: "Confirm", exact: true }).click();
     const statusOf = () => one(`select status from appointments where id = ${soon.id}`).status;
     for (let i = 0; i < 50 * P && statusOf() !== "confirmed"; i++)
       await new Promise((r) => setTimeout(r, 200));
