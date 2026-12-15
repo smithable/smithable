@@ -102,6 +102,8 @@ const fakeEnv = (dir) => ({
   MERGE_LOCK: join(dir, "lock"),
   SMITHABLE_READS: join(dir, "reads"),
   SESSION: "test",
+  // Never the machine's own recorder.
+  RECORD_MERGE: join(dir, "none"),
 });
 // The reader's record for o/r's head "old" (what read-record.sh leaves), as a merge needs one (T2231).
 const withRead = (dir, head = "old") => {
@@ -740,4 +742,42 @@ test("a read without a verdict counts only when older than verdict-since (T2372)
     });
     assert.equal(run.status, status, run.stdout + run.stderr);
   }
+});
+
+test("a merge is recorded on its tasks once, a failure to record never fails it (T3449)", () => {
+  const script = (dir, body) => {
+    writeFileSync(
+      join(dir, "record"),
+      `#!/usr/bin/env bash\necho "$*" >> "${dir}/recorded"\n${body}\n`,
+    );
+    chmodSync(join(dir, "record"), 0o755);
+  };
+  for (const [body, says] of [
+    ["echo kept", /kept/],
+    ["echo no such task >&2; exit 1", /the merge is not recorded on its task/],
+    // One that ignores TERM is ended all the same.
+    ["trap '' TERM; while :; do /bin/sleep 0.2; done", /the merge is not recorded on its task/],
+  ]) {
+    const { dir } = mergeGreen({ NOT_RUN: "1" });
+    script(dir, body);
+    const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+      encoding: "utf8",
+      timeout: HANG,
+      env: { ...fakeEnv(dir), RECORD_MERGE: join(dir, "record"), RECORD_MERGE_SECONDS: "3" },
+    });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.match(run.stdout, /Merged #587\./);
+    assert.match(run.stdout, says);
+    assert.equal(readFileSync(join(dir, "recorded"), "utf8"), "o/r 587\n");
+  }
+  // One that was not merged is not recorded.
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  script(dir, "echo kept");
+  const failed = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...fakeEnv(dir), RECORD_MERGE: join(dir, "record"), FAIL_WATCH: "1" },
+  });
+  assert.equal(failed.status, 1);
+  assert.ok(!existsSync(join(dir, "recorded")));
 });
