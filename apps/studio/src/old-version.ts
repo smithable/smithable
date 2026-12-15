@@ -3,13 +3,17 @@ import { useRef, useState } from "react";
 import { type ApplyVersionResult, api, type Project, type TraceEntry } from "./api";
 import { entryText, type Words } from "./history";
 import { type OpenOld, openOldTab } from "./OldVersion";
+import { loadedOrLate } from "./open-latest";
 
 export function useOldVersion({
   project,
+  latest,
   words,
   setMessage,
 }: {
   project?: Project;
+  /** Loads the project as it is now. */
+  latest: () => Promise<Project | undefined>;
   words: Words;
   setMessage: (message: { ok: boolean; text: string }) => void;
 }) {
@@ -48,6 +52,14 @@ export function useOldVersion({
     oldRequest.current = request;
     const result = await request.result;
     if (request.cancelled) return;
+    // Its Apply is bound to the app as it is now: on an older copy's revision it would be refused
+    // until this version was closed and opened again.
+    let now = project;
+    if (result.ok)
+      await loadedOrLate(async () => {
+        now = (await latest()) ?? now;
+      });
+    if (request.cancelled) return;
     oldRequest.current = undefined;
     setOpening(undefined);
     if (!result.ok) {
@@ -59,7 +71,7 @@ export function useOldVersion({
     if (!tab.closed) tab.location.href = result.url;
     setOld({
       commit: result.commit,
-      revision: project?.revision,
+      revision: now?.revision,
       closeKey: result.closeKey,
       url: result.url,
       description,

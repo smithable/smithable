@@ -7,6 +7,7 @@
 // change made three ways (§12.5, `shown`).
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { SHOWN, type Stop } from "./guide";
+import { keptOrAnew, lookInPane } from "./open-latest";
 import { Button } from "./ui";
 
 const CARD = { width: 300, height: 170, gap: 10 };
@@ -197,16 +198,11 @@ export function Guide({
   useEffect(() => {
     setStepPlace(undefined);
     if (!active || !step || step === "offer" || step === "end" || !shown) return;
-    let tries = 0;
-    const look = () => {
-      const found = document.querySelector<HTMLElement>(shown.places[step]);
-      const seen = found?.getBoundingClientRect();
-      if (found && seen && seen.width > 0) return setStepPlace(found);
-      if (tries++ < 50) timer = setTimeout(look, 100);
-      else abort.current();
+    const find = () => {
+      const place = document.querySelector<HTMLElement>(shown.places[step]);
+      return place && place.getBoundingClientRect().width > 0 ? place : undefined;
     };
-    let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(look, 150);
-    return () => clearTimeout(timer);
+    return lookInPane(find, setStepPlace, () => abort.current());
   }, [active, step, shown]);
 
   // A step of the shown change is lit at its own place once found; the offer and the end at the
@@ -225,9 +221,15 @@ export function Guide({
     if (!step) onStop?.(current.stop.anchor);
     // Visiting Code replaces No code's DOM. Resolve each stop again rather than measuring
     // the disconnected element found when the tour started.
-    const locate = () =>
-      own ? place : document.querySelector<HTMLElement>(`[data-guide="${current.stop.anchor}"]`);
-    locate()?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // A step's own place too: No code makes its form anew as it opens a part, and the row found
+    // just before that is gone while its new one is on the screen.
+    const query = () =>
+      document.querySelector<HTMLElement>(
+        (own && shown?.places[step]) || `[data-guide="${current.stop.anchor}"]`,
+      ) ?? undefined;
+    const show = (it?: HTMLElement) => it?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const locate = own ? keptOrAnew(place, query, show) : query;
+    show(locate());
     const anchor = own ? `shown-${step}` : current.stop.anchor;
     let frame: number;
     let previous: DOMRect | undefined;

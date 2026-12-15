@@ -47,9 +47,10 @@ export default function LookEditorDialog({
     fromLook?.theme ? "customize" : "settings",
   );
   const [target, setTarget] = useState<string | null>(initialTarget ?? null);
-  // The page the preview ends up on, taken once: as this opened it may still have been starting.
+  // The page the preview ends up on, taken once: as this opened it may still have been starting,
+  // and it may have moved on while the latest project was loaded.
   const [settledAt, setSettledAt] = useState(
-    previewSettled(preview) ? lookPage(openedAt) : undefined,
+    previewSettled(preview) ? lookPage(preview.path ?? openedAt) : undefined,
   );
   const waiting = useRef<ReturnType<typeof waitForPreview>>(undefined);
   useEffect(() => {
