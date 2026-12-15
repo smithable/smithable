@@ -113,9 +113,13 @@ function programHasPersonalText(
   source: string,
   file: string,
   replace: ReturnType<typeof personalReplacer>,
-  inspectActions: boolean,
+  exact: boolean,
 ): boolean {
-  const changed = (value: string, context: "text" | "name" | "key" | "code" = "text") => {
+  // The compiler's own output from the spec files, which were checked before: their visible texts
+  // hold no single name, so one here is the engine's own word ("playwright test") or a name of the
+  // app's. Full names and contact details still stop it, as in the other exact files (T3660).
+  const plain = exact ? "code" : "text";
+  const changed = (value: string, context: "text" | "name" | "key" | "code" = plain) => {
     // Decoded program literals may legitimately contain code-unit sentinels.
     const text = [...value.toWellFormed()]
       .map((char) => {
@@ -129,10 +133,7 @@ function programHasPersonalText(
       .join("");
     return (
       replace(text, context) !== text ||
-      (inspectActions &&
-        context !== "key" &&
-        context !== "code" &&
-        inertSampleContactText(text) !== text)
+      (!exact && context !== "key" && context !== "code" && inertSampleContactText(text) !== text)
     );
   };
   if (file.endsWith(".json")) {
@@ -221,7 +222,7 @@ function programHasPersonalText(
         (path.length === 5 &&
           (SNAPSHOT_FIELDS[path[2] as string] ?? []).includes(path[4] as string)));
     const values = (item: unknown, path: string[]) =>
-      snapshot && identifier(path) && /^[a-z0-9_]+$/.test(String(item)) ? "code" : "text";
+      snapshot && identifier(path) && /^[a-z0-9_]+$/.test(String(item)) ? "code" : plain;
     const pending: { value: unknown; name: boolean; path: string[] }[] = [
       { value, name: false, path: [] },
     ];
@@ -288,7 +289,7 @@ function programHasPersonalText(
       const named =
         parent?.value === value &&
         /^(?:firstName|lastName|givenName|familyName|fullName)$/i.test(String(slot));
-      if (changed(text, key ? "key" : named || context === "name" ? "name" : "text")) return true;
+      if (changed(text, key ? "key" : named || context === "name" ? "name" : plain)) return true;
       if (typeof node.start === "number" && typeof node.end === "number")
         spans.push({ start: node.start, end: node.end });
       continue;
@@ -397,7 +398,7 @@ export function replaceWebsitePersonalArtifacts(
                 checkedSource,
                 name,
                 replacePersonal,
-                expected?.actual !== source,
+                expected?.actual === source,
               )
             : replacePersonal(checkedSource, matchContext) !== checkedSource;
           if (

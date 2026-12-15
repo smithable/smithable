@@ -35,9 +35,9 @@ type Context = "text" | "code";
 /** A choice ("new | paid"), a number, a call (TODAY()) or a sum of fields; never words side by side. */
 const ATOM = String.raw`(?:[a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)*|[A-Z]+\([^()]*\)|\d+(?:\.\d+)?)`;
 const EXPRESSION = new RegExp(String.raw`^\s*${ATOM}(?:\s*[-+*/|]\s*${ATOM})*\s*$`);
-const ofValue = (value: string): Context => (EXPRESSION.test(value) ? "code" : "text");
+export const ofValue = (value: string): Context => (EXPRESSION.test(value) ? "code" : "text");
 /** A field's shorthand: a type ("Booking!"), with its default after "=". */
-const ofType = (value: string): Context => {
+export const ofType = (value: string): Context => {
   const at = value.indexOf("=");
   return at < 0 ? "code" : ofValue(value.slice(at + 1));
 };

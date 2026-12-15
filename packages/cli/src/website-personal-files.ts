@@ -6,6 +6,7 @@ import {
   type SitePersonalMap,
   sitePersonalReplacer,
 } from "./site-personal.js";
+import { ofType, ofValue } from "./website-answer.js";
 import type { WebsiteContext } from "./website-context.js";
 import { writeWebsiteValues } from "./website-copy.js";
 
@@ -31,6 +32,7 @@ const visibleKeys = new Set([
   "empty",
   "intent",
   "text",
+  "rule",
   "body",
   "subject",
   "default",
@@ -47,13 +49,11 @@ export const REFERENCE_LISTS: Record<string, RegExp> = {
     [
       String.raw`^navigation\.`,
       String.raw`^models\.[^.]+\.(?:unique|review|namedBy)\.`,
-      String.raw`^models\.[^.]+\.fields\.[^.]+\.(?:required|locked)\.`,
-      String.raw`^actions\.[^.]+\.(?:with|copy|triggers|touches)\.`,
+      String.raw`^actions\.[^.]+\.(?:with|triggers|touches)\.`,
       String.raw`^payments\.[^.]+\.refund\.by\.`,
       String.raw`^outgoing\.[^.]+\.(?:fields|show|to|list)\.`,
-      String.raw`^pages\.[^.]+\.(?:actions|search|filters|sortable|defaultFilter|data|review|document|order\.ask|onboarding\.steps)\.`,
+      String.raw`^pages\.[^.]+\.(?:actions|search|filters|sortable|data|review|document|order\.ask|onboarding\.steps)\.`,
       String.raw`^pages\.[^.]+\.(?:landing|sections)\.[^.]+\.(?:filters|shortcuts)\.`,
-      String.raw`\.(?:where|when|while)\.[^.]+\.#$`,
     ].join("|"),
   ),
   "smithable.auth.yml":
@@ -61,6 +61,13 @@ export const REFERENCE_LISTS: Record<string, RegExp> = {
   "smithable.ux.yml":
     /^pages\.[^.]+\.(?:table\.(?:columns|totals)|filters\.shown|record\.(?:detail|summary\.(?:status|amount|dates))|form\.(?:fieldOrder|sections\.#\.fields)|calendar\.filters|sections\.[^.]+\.facts)\./,
 };
+
+/** A field's shorthand in smithable.yml: its type is code, words after "=" are text (T3660). */
+const SHORTHAND =
+  /^(?:models\.[^.]+\.fields|actions\.[^.]+\.(?:input|output)|pages\..+\.calculator)\.[^.]+(?:\.type)?$/;
+/** Values a person may read in smithable.yml: a choice or a formula is code, words are text. */
+const SPEC_VALUES =
+  /^(?:actions\.[^.]+\.(?:set|add|copy|examples)|incoming\.[^.]+\.(?:set|reply\.(?:set|then))|pages\.[^.]+\.defaultFilter|.+\.(?:where|when|while|required|locked))\.|\.(?:ours|cancelTo|id)$/;
 
 function replaceYamlComments(source: string, map: SitePersonalMap): string {
   let output = source;
@@ -174,12 +181,17 @@ export function replaceWebsitePersonalFiles(
             original.toLowerCase() === context.authoritativeAdmin
           )
             return value;
+          const place = path.map((part) => (typeof part === "number" ? "#" : part)).join(".");
           const referenceArray =
-            typeof path.at(-1) === "number" &&
-            (REFERENCE_LISTS[file]?.test(
-              path.map((part) => (typeof part === "number" ? "#" : part)).join("."),
-            ) ??
-              false);
+            typeof path.at(-1) === "number" && (REFERENCE_LISTS[file]?.test(place) ?? false);
+          const spec =
+            file !== "smithable.yml"
+              ? undefined
+              : SHORTHAND.test(place)
+                ? ofType(original)
+                : SPEC_VALUES.test(place)
+                  ? ofValue(original)
+                  : undefined;
           const human =
             !referenceArray &&
             (file.startsWith("smithable.content") ||
@@ -201,9 +213,7 @@ export function replaceWebsitePersonalFiles(
                 original,
                 /^(?:firstName|lastName|givenName|familyName|fullName)$/i.test(String(path.at(-1)))
                   ? "name"
-                  : human
-                    ? "text"
-                    : "code",
+                  : (spec ?? (human ? "text" : "code")),
               );
           const replaced = inertSampleContactText(scrubbed);
           const containsSample = context.personalMap.entries.some((entry) =>

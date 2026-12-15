@@ -242,16 +242,22 @@ test("every list in the spec's files is either of its own names or of visible te
     expect(all.length).toBeGreaterThan(5);
     return all.filter((path) => !names.test(path)).map((path) => `${file} ${path}`);
   });
-  // Sentences, times and addresses. A new list of names belongs in REFERENCE_LISTS.
+  // Sentences, times, addresses, and values read one by one (SPEC_VALUES). A new list of names
+  // belongs in REFERENCE_LISTS.
   expect(text.sort()).toEqual([
     "smithable.auth.yml admins.#",
     "smithable.auth.yml signIn.allowedDomains.#",
+    "smithable.yml actions.x.copy.#",
     "smithable.yml actions.x.rules.#",
     "smithable.yml app.rules.#",
+    "smithable.yml models.x.fields.x.locked.x.#",
+    "smithable.yml models.x.fields.x.required.x.#",
     "smithable.yml models.x.fields.x.rules.#",
     "smithable.yml models.x.rules.#",
     "smithable.yml models.x.schedule.breaks.#",
     "smithable.yml models.x.schedule.hours.x.#",
+    "smithable.yml outgoing.x.where.x.#",
+    "smithable.yml pages.x.defaultFilter.x.#",
     "smithable.yml pages.x.order.hours.x.#",
     "smithable.yml pages.x.rules.#",
     "smithable.yml queries.x.rules.#",
