@@ -910,6 +910,15 @@
                     "right"
                   ]
                 },
+                "phoneFocal": {
+                  "enum": [
+                    "center",
+                    "top",
+                    "bottom",
+                    "left",
+                    "right"
+                  ]
+                },
                 "overlay": {
                   "enum": [
                     "brand",

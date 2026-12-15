@@ -1,0 +1,95 @@
+// Whether a hero's words read on any picture: its picture made one flat colour, white and then
+// black, and each line of text measured against the darkest and lightest pixel behind it.
+const PICTURE = (color) =>
+  `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"><rect width="16" height="9" fill="${color}"/></svg>`)}`;
+
+/** The hero's lines that do not read: WCAG's 4.5 to 1, and 3 to 1 for large text. */
+export async function heroUnreadable(page) {
+  const low = [];
+  const hero = page.locator("[data-hero]");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  for (const color of ["white", "black"]) {
+    await hero.evaluate(async (el, src) => {
+      // The picture across the hero, not the app's logo in place of the title.
+      const img = el.querySelector("img.object-cover");
+      img.removeAttribute("srcset");
+      img.src = src;
+      await img.decode();
+    }, PICTURE(color));
+    const lines = await hero.evaluate((el) => {
+      const canvas = document.createElement("canvas").getContext("2d", {
+        willReadFrequently: true,
+      });
+      const rgba = (value) => {
+        canvas.clearRect(0, 0, 1, 1);
+        canvas.fillStyle = value;
+        canvas.fillRect(0, 0, 1, 1);
+        return [...canvas.getImageData(0, 0, 1, 1).data];
+      };
+      const text = el.querySelector('[data-part="hero-text"]');
+      const found = [];
+      for (const node of text.querySelectorAll("h1, p, dt, dd, [data-part='second-button'] span")) {
+        const style = getComputedStyle(node);
+        let shade = 1;
+        for (let at = node; at && at !== el; at = at.parentElement)
+          shade *= Number(getComputedStyle(at).opacity);
+        const size = Number.parseFloat(style.fontSize);
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const { x, y, width, height } of range.getClientRects())
+          if (width > 1 && height > 1)
+            found.push({
+              text: node.textContent.trim().slice(0, 24),
+              large: size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700),
+              color: rgba(style.color),
+              shade,
+              box: { x, y: y + window.scrollY, width, height },
+            });
+      }
+      text.style.visibility = "hidden";
+      return found;
+    });
+    const shot = (await page.screenshot({ fullPage: true, scale: "css" })).toString("base64");
+    const worst = await hero.evaluate(
+      async (el, { shot, lines }) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${shot}`;
+        await img.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const context = canvas.getContext("2d");
+        context.drawImage(img, 0, 0);
+        const light = (rgb) => {
+          const [r, g, b] = rgb.map((v) =>
+            v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4,
+          );
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        el.querySelector('[data-part="hero-text"]').style.visibility = "";
+        return lines.map(({ color, shade, box }) => {
+          const { data } = context.getImageData(box.x, box.y, box.width, box.height);
+          const alpha = (color[3] / 255) * shade;
+          let least = 21;
+          for (let i = 0; i < data.length; i += 4) {
+            const under = [data[i], data[i + 1], data[i + 2]];
+            const [a, b] = [
+              light(under),
+              light(under.map((v, n) => color[n] * alpha + v * (1 - alpha))),
+            ];
+            least = Math.min(least, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05));
+          }
+          return least;
+        });
+      },
+      { shot, lines },
+    );
+    lines.forEach((line, i) => {
+      if (worst[i] < (line.large ? 3 : 4.5))
+        low.push(`"${line.text}" ${worst[i].toFixed(1)} on ${color}`);
+    });
+    if (!lines.length) throw new Error("the hero has no text to measure");
+  }
+  return low;
+}

@@ -6,7 +6,7 @@ import { checkKeys, mapEntries, type ParseContext, readNameList, readString } fr
 import { UxDefaultContext } from "../default-context.js";
 import type { PageIR, SpecIR } from "../ir.js";
 import { pageModel } from "../patterns.js";
-import { drawsCards, SECTION_LOOKS } from "../section-looks.js";
+import { drawsCards, HERO_ACROSS, SECTION_LOOKS } from "../section-looks.js";
 import { didYouMean } from "../suggest.js";
 import type { HeaderLook, PageUx, SectionLook } from "../ux.js";
 import { HEADER_LOOKS } from "../ux-capabilities.js";
@@ -258,6 +258,14 @@ export function readSectionLooks(
           overlay?.keyNode ?? null,
           "invalid-key",
           `"overlay" goes with cover or photo, where the text stands on the picture.`,
+        );
+      }
+      if (look.phoneFocal && !HERO_ACROSS.includes(look.layout ?? "")) {
+        delete look.phoneFocal;
+        ctx.error(
+          options.find((o) => o.key === "phoneFocal")?.keyNode ?? null,
+          "invalid-key",
+          `"phoneFocal" goes with ${HERO_ACROSS.join(", ")}, where the picture is cut to the hero's shape.`,
         );
       }
       // A field stands behind text on the page's own surface: a plain hero (a centered one

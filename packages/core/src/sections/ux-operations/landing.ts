@@ -3,6 +3,7 @@
 
 import { CARDS_LOOKS, FIELD_LOOKS, HEADER_MATERIALS } from "../../look-plugins.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
+import { HERO_ACROSS } from "../../section-looks.js";
 import { HEADER_LOOKS, SECTION_LOOKS } from "../../ux.js";
 import { UX_CAPABILITIES } from "../../ux-capabilities.js";
 
@@ -131,6 +132,7 @@ export const setSectionLook: Operation<{
     "smithable.ux.yml:pages.*.sections.*.fit",
     "smithable.ux.yml:pages.*.sections.*.aspect",
     "smithable.ux.yml:pages.*.sections.*.focal",
+    "smithable.ux.yml:pages.*.sections.*.phoneFocal",
     "smithable.ux.yml:pages.*.sections.*.measure",
     "smithable.ux.yml:pages.*.sections.*.layout",
     "smithable.ux.yml:pages.*.sections.*.image",
@@ -168,7 +170,7 @@ export const setSectionLook: Operation<{
       key: {
         type: "string",
         description:
-          "layout, image, columns, highlight or band, as the section takes (a hero also overlay, mark, eyebrow and facts; a hero, mediaText or callToAction field; a section that draws cards, cards); position, over, compact or look for the header.",
+          "layout, image, columns, highlight or band, as the section takes (a hero also overlay, phoneFocal, mark, eyebrow and facts; a hero, mediaText or callToAction field; a section that draws cards, cards); position, over, compact or look for the header.",
       },
       value: {
         type: "string",
@@ -288,6 +290,9 @@ export const setSectionLook: Operation<{
       value !== "photo"
     )
       editors.ux.put(["pages", page, "sections", section, "overlay"], undefined, { prune: 0 });
+    // So does the point kept on a phone, with a picture cut to the hero's shape.
+    if (kind === "hero" && key === "layout" && !HERO_ACROSS.includes(value))
+      editors.ux.put(["pages", page, "sections", section, "phoneFocal"], undefined, { prune: 0 });
     // A hero's field stands where the text is on the page's own surface: a plain hero. Any other
     // layout drops it, the default and the theme's included (neither is plain for sure).
     if (kind === "hero" && key === "layout" && value !== "plain")
