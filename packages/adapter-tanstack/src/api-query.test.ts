@@ -42,12 +42,12 @@ test("a visitor adds one at a time: a list from a visitor is no import", () => {
 test("a role with actions: none is shown no action's address, another owner is (T3595)", () => {
   const shop = validateSpec({
     path: "smithable.yml",
-    text: "smithable: 0.1\napp: { name: Shop }\nmodels:\n  Booking:\n    fields: { name: string!, status: asked | confirmed, booker: User }\n    ownedBy: booker\nactions:\n  confirm: { on: Booking, when: { status: asked }, set: { status: confirmed } }\npages:\n  bookings: { crud: Booking, actions: [confirm] }\n",
+    text: "smithable: 0.1\napp: { name: Shop }\nmodels:\n  Booking:\n    fields: { name: string!, status: { type: asked | confirmed, locked: true }, booker: User }\n    ownedBy: booker\nactions:\n  confirm: { on: Booking, when: { status: asked }, set: { status: confirmed } }\npages:\n  bookings: { crud: Booking, actions: [confirm] }\n  team: { users: manage }\n",
   }).ir as SpecIR;
   const access = validateAuth(
     {
       path: "smithable.auth.yml",
-      text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: private\nroles:\n  admin: all\n  partner: { pages: all, create: [Booking] }\n  customer: { pages: all, create: [Booking], actions: none }\napi: { models: [Booking], actions: [confirm] }\n",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: private\nroles:\n  admin: all\n  partner: { pages: all, create: [Booking] }\n  customer: { pages: all, create: [Booking], actions: none }\ndefaultRole: customer\napi: { models: [Booking], actions: [confirm] }\n",
     },
     shop,
   ).auth as AuthIR;
@@ -55,8 +55,10 @@ test("a role with actions: none is shown no action's address, another owner is (
     generateApp(shop, { smithableVersion: "0.0.0", auth: access, content: emptyContent() }).find(
       (f) => f.path === "src/generated/api.server.ts",
     )?.content ?? "";
+  const marker = "export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map(";
+  expect(code).toContain(marker);
   const byRole = new Map<string, { paths: Record<string, unknown> }>(
-    JSON.parse(/OPENAPI_BY_ROLE[^=]*= new Map\(([\s\S]*)\);/.exec(code)?.[1] ?? "[]"),
+    JSON.parse(code.slice(code.indexOf(marker) + marker.length).replace(/\);\s*$/, "")),
   );
   const confirm = "/api/v1/bookings/{id}/actions/confirm";
   expect(byRole.get("partner")?.paths).toHaveProperty([confirm]);

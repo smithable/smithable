@@ -469,7 +469,7 @@ test("an owner is offered a record's actions, unless the role's grant says actio
 app: { name: Shop }
 models:
   Booking:
-    fields: { name: string!, status: asked | confirmed, booker: User }
+    fields: { name: string!, status: { type: asked | confirmed, locked: true }, booker: User }
     ownedBy: booker
 actions:
   confirm: { on: Booking, when: { status: asked }, set: { status: confirmed } }
@@ -491,7 +491,7 @@ roles:
 defaultRole: customer
 public: { pages: [bookings], read: [Booking] }
 api: { models: [Booking], actions: [confirm], assistants: true }
-assistant: { for: all, may: change }
+assistant: { for: signed-in, may: change }
 `,
     },
     shop,
