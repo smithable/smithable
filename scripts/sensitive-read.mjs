@@ -4,7 +4,7 @@
 // A pull request that changes a listed path is merged only when the head's read file holds
 //   - an approve by a reader the families file names `@approver` (never for a pull request it wrote), or
 //   - approving reads (approve, none, low) from two model families, both other than the author's.
-// Usage: sensitive-read.mjs <list file> <read file> <commit messages file> <families file> [branch]   (changed paths on stdin)
+// Usage: sensitive-read.mjs <list file> <read file> <commit messages file, a JSON string per line> <families file> [branch]   (changed paths on stdin)
 // Exit 0 and one line `ok` on stdout: fine (or nothing listed is changed); 1: refused, the reason on stdout, naming the path.
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -32,9 +32,9 @@ export function globToRegExp(glob) {
   return new RegExp(`^${re}$`);
 }
 
-/** Who wrote the pull request: the models in its commits' Co-Authored-By trailers. */
-export function authorsOf(messages) {
-  const names = [...messages.matchAll(/^Co-Authored-By:\s*(?:Claude\s+)?(\S+)/gim)].map((m) =>
+/** Who wrote a commit: the models in its message's Co-Authored-By trailers. */
+export function authorsOf(message) {
+  const names = [...message.matchAll(/^Co-Authored-By:\s*(?:Claude\s+)?(\S+)/gim)].map((m) =>
     m[1].toLowerCase(),
   );
   return [...new Set(names.map((n) => (n.startsWith("<") ? "claude" : n)))];
@@ -53,9 +53,12 @@ export function check({ globs, paths, reads, messages, families, branch }) {
   const named = branchAuthor(branch, families);
   // A trailer without a model ("Claude <...>") or with one the file does not know may hide an approver's own
   // commit, and the branch cannot say whose it is: then no approver counts alone.
-  const trailers = authorsOf(messages);
+  // Each commit is asked by itself: one that names nobody must not hide beside one that does.
+  const perCommit = messages.map(authorsOf);
+  const trailers = perCommit.flat();
   const unknown =
-    !trailers.length || trailers.some((a) => a === "claude" || !familyOf(a, families));
+    !perCommit.length ||
+    perCommit.some((a) => !a.length || a.some((n) => n === "claude" || !familyOf(n, families)));
   const authors = [...new Set([...trailers, ...(named ? [named] : [])])];
   const authorFamilies = new Set(authors.map((a) => familyOf(a, families)).filter(Boolean));
   if (!authorFamilies.size) authorFamilies.add(families["@default"]);
@@ -109,7 +112,10 @@ if (
     globs,
     paths,
     reads,
-    messages: readFileSync(msgFile, "utf8"),
+    messages: readFileSync(msgFile, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l)),
     families,
     branch,
   });

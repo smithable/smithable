@@ -81,7 +81,7 @@ case "$a" in
     [ -n "$SENSITIVE" ] && printf '%s\\n' "$SENSITIVE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
   "api --paginate repos/o/r/pulls/587/files"*previous_filename*) printf '%s\\n%s\\n' "\${CHANGED:-docs/a.md}" "\${PREV:-}" ;;
   "api --paginate repos/o/r/pulls/587/files"*) printf '%s\\n' "\${CHANGED:-docs/a.md}" ;;
-  "api --paginate repos/o/r/pulls/587/commits"*) printf 'x\\n\\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\\n' ;;
+  "api --paginate repos/o/r/pulls/587/commits"*) printf '%s\\n' '"x\\n\\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"' ;;
   "pr list"*) ;;
   *"--auto"*) touch "$d/armed" ;;
   *"--disable-auto"*) touch "$d/disarmed" ;;

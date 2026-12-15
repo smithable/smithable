@@ -21,7 +21,8 @@ const families = {
   "@approver": "fable",
   "@default": "p",
 };
-const run = (paths, reads, messages = sonnet) => check({ globs, paths, reads, messages, families });
+const run = (paths, reads, messages = sonnet) =>
+  check({ globs, paths, reads, messages: [messages].flat(), families });
 
 test("globs: * stays in a folder, ** crosses folders", () => {
   assert.ok(globToRegExp("packages/core/src/auth*.ts").test("packages/core/src/auth.ts"));
@@ -66,13 +67,27 @@ test("a second approver counts alone, never on its own work, and none does when 
   const two = { ...families, rx: "q", ry: "q", "@approver": ["fable", "rx"] };
   const nameless = "x\n\nCo-Authored-By: Claude <noreply@anthropic.com>";
   const go = (reader, messages, branch) =>
-    check({ globs, paths: ["LICENSE"], reads: [r(reader)], messages, families: two, branch });
+    check({
+      globs,
+      paths: ["LICENSE"],
+      reads: [r(reader)],
+      messages: [messages].flat(),
+      families: two,
+      branch,
+    });
   assert.equal(go("rx", sonnet, "fix/x"), "");
   assert.equal(go("rx", fable, "fable-1/x"), "");
   assert.match(go("rx", sonnet, "rx-2/x"), /an approve by fable, or/);
   const mystery = "x\n\nCo-Authored-By: Mystery 7 <noreply@example.com>";
   for (const reader of ["fable", "rx"])
-    for (const messages of [nameless, mystery, "no trailer", `${sonnet}\n\n${nameless}`])
+    for (const messages of [
+      [],
+      nameless,
+      mystery,
+      "no trailer",
+      [sonnet, nameless],
+      [sonnet, "no trailer"],
+    ])
       for (const branch of ["rx-2/x", "ry-1/x", "w4/x", undefined])
         assert.match(go(reader, messages, branch), /needs approving reads from two.*known model/);
   assert.match(go("opus", sonnet, "sonnet-1/x"), /an approve by fable or rx, or/);
@@ -97,7 +112,7 @@ test("the command prints ok on a pass and the reason on a refusal, through a sym
   symlinkSync(join(odd, "sensitive-read.mjs"), join(dir, "link.mjs"));
   writeFileSync(join(dir, "list"), "LICENSE\n");
   writeFileSync(join(dir, "reads"), "o/r #1 h r1 2026-12-07T00:00:00Z verdict=approve\n");
-  writeFileSync(join(dir, "msgs"), sonnet);
+  writeFileSync(join(dir, "msgs"), JSON.stringify(sonnet));
   writeFileSync(join(dir, "fam"), "r1 q\nr2 s\nsonnet p\n@approver fable rx\nrx q\n@default p\n");
   const go = (script, paths, branch = "") =>
     spawnSync(

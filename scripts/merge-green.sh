@@ -349,7 +349,8 @@ sensitive_read() {
     { case "$list" in *"Not Found"*|*404*) rm -rf "$d"; return 0 ;; esac; rm -rf "$d"; refuse "the sensitive list could not be read: $list"; }
   printf '%s\n' "$list" > "$d/list"
   gh api --paginate "repos/$nwo/pulls/$pr/files" -q '.[] | .filename, (.previous_filename // empty)' > "$d/paths" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's files could not be listed."; }
-  gh api --paginate "repos/$nwo/pulls/$pr/commits" -q '.[].commit.message' > "$d/msgs" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's commits could not be listed."; }
+  # One JSON string per commit, so each is judged on its own. A merge of main GitHub itself made and signed has no author to name.
+  gh api --paginate "repos/$nwo/pulls/$pr/commits" -q '.[] | select(((.parents | length) > 1 and .committer.login == "web-flow" and .commit.verification.verified) | not) | .commit.message | @json' > "$d/msgs" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's commits could not be listed."; }
   branch=$(gh pr view "$pr" "${repo[@]}" --json headRefName -q .headRefName 2>/dev/null) || { rm -rf "$d"; refuse "the pull request's branch could not be read."; }
   why=$(node "$(dirname "$0")/sensitive-read.mjs" "$d/list" "$reads/$read_head" "$d/msgs" "${reads%/*}/reader-families" "$branch" < "$d/paths" 2>&1) || true
   # Only the check's own `ok` is a pass: no output, or any other, refuses.
