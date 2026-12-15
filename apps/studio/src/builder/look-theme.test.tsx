@@ -3,8 +3,8 @@ import { expect, test } from "vitest";
 import { ThemeColor } from "./LookTheme";
 import { UxSource } from "./UxSource";
 
-const origin = (ux: string, value?: string) => {
-  const html = renderToStaticMarkup(
+const render = (ux: string, value?: string) =>
+  renderToStaticMarkup(
     <UxSource text={ux}>
       <ThemeColor
         which="primary"
@@ -15,19 +15,17 @@ const origin = (ux: string, value?: string) => {
       />
     </UxSource>,
   );
-  const at = html.indexOf("data-override-origin");
-  return html
-    .slice(html.indexOf(">", at) + 1)
-    .replace(/<button.*/, "")
-    .replace(/<[^>]*>/g, "")
-    .replaceAll("&#x27;", "'");
-};
 
 test("the app's own theme color says it is an app-wide override", () => {
-  const ux = 'smithableUx: 0.1\ntheme:\n  brand:\n    primary: "#2f6f4e"\n';
-  expect(origin(ux, "#2f6f4e")).toBe("#2F6F4E App-wide override");
+  const html = render('smithableUx: 0.1\ntheme:\n  brand:\n    primary: "#2f6f4e"\n', "#2f6f4e");
+  expect(html).toContain(">#2F6F4E</span>");
+  expect(html).toContain(">App-wide override</span>");
+  expect(html).not.toContain("Inherited");
 });
 
 test("a color the app does not set says it is the theme's own", () => {
-  expect(origin("smithableUx: 0.1\n")).toBe("#2563EB Inherited (theme's own)");
+  const html = render("smithableUx: 0.1\n");
+  expect(html).toContain(">#2563EB</span>");
+  expect(html).toContain(">Inherited (theme&#x27;s own)</span>");
+  expect(html).not.toContain("App-wide override");
 });
