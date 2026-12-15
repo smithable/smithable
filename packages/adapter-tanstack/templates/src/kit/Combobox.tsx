@@ -32,10 +32,12 @@ export function Combobox({
   search,
 }: ComboboxProps) {
   const list = useId();
-  // The last answer and the text it answers.
-  const [found, setFound] = useState<{ query: string; rows: ComboboxProps["options"] } | null>(
-    null,
-  );
+  // Keep the last rows for resolving a selected label, even when the next search fails.
+  const [found, setFound] = useState<{
+    query: string | null;
+    rows: ComboboxProps["options"];
+    failed: boolean;
+  } | null>(null);
   const labelOf = (v: string) =>
     [...options, ...(found?.rows ?? [])].find((o) => String(o.value) === v)?.label ?? "";
   const [text, setText] = useState(() => labelOf(value));
@@ -57,27 +59,39 @@ export function Combobox({
   useEffect(() => {
     if (!searches || !open) return;
     let current = true;
-    const timer = setTimeout(() => {
-      const answer = (rows: ComboboxProps["options"]) => {
-        if (!current) return;
-        setFound({ query, rows });
-        setActive(0);
-      };
-      searching.current?.(query).then(answer, () => answer([]));
+    const timer = setTimeout(async () => {
+      try {
+        const rows = await searching.current?.(query);
+        if (current && rows) {
+          setFound({ query, rows, failed: false });
+          setActive(0);
+        }
+      } catch {
+        if (current) setFound((previous) => ({ query, rows: previous?.rows ?? [], failed: true }));
+      }
     }, 250);
     return () => {
       current = false;
       clearTimeout(timer);
     };
   }, [searches, open, query]);
+  const answer = found?.query === query ? found : null;
+  const failed = searches && answer?.failed;
   const shown = search
-    ? (found?.rows ?? [])
+    ? answer && !answer.failed
+      ? answer.rows
+      : []
     : typed
       ? options.filter((o) =>
           `${o.label} ${o.detail ?? ""}`.toLowerCase().includes(text.trim().toLowerCase()),
         )
       : options;
 
+  const show = () => {
+    if (open) return;
+    setFound((previous) => previous && { ...previous, query: null });
+    setOpen(true);
+  };
   const choose = (v: string) => {
     onChange(v);
     setText(labelOf(v));
@@ -86,13 +100,13 @@ export function Combobox({
   const close = () => {
     setOpen(false);
     // Leaving the field: empty text clears an optional choice; otherwise the choice stays.
-    if (text.trim() === "" && !required) choose("");
+    if (text.trim() === "" && !required && !failed) choose("");
     else setText(labelOf(value));
   };
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      if (!open) setOpen(true);
+      show();
       const step = event.key === "ArrowDown" ? 1 : -1;
       setActive((i) => (shown.length ? (i + step + shown.length) % shown.length : 0));
     } else if (event.key === "Enter" && open) {
@@ -124,9 +138,9 @@ export function Combobox({
         onChange={(e) => {
           setText(e.target.value);
           setActive(0);
-          setOpen(true);
+          show();
         }}
-        onFocus={() => setOpen(true)}
+        onFocus={show}
         onBlur={close}
         onKeyDown={onKeyDown}
       />
@@ -175,11 +189,15 @@ export function Combobox({
               </div>
             ))}
           </div>
-          {shown.length === 0 && (!search || found?.query === query) && (
-            <p className="px-3 py-2 text-sm text-muted-foreground">
-              {options.length || (search && query)
-                ? w.nothingMatchesText(text.trim())
-                : w.nothingToChooseYet}
+          {shown.length === 0 && (
+            <p role="status" className="px-3 py-2 text-sm text-muted-foreground">
+              {failed
+                ? w.optionSearchFailed
+                : search && !answer
+                  ? w.loading
+                  : options.length || (search && query)
+                    ? w.nothingMatchesText(text.trim())
+                    : w.nothingToChooseYet}
             </p>
           )}
         </div>
