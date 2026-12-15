@@ -3,6 +3,7 @@
 // hand-started runs find is read every day. Lists each run since then by its `full-result` job, or `full` for runs before the hosted check (a run
 // that skipped it, main unchanged, checked nothing), and names the last COMPLETED one. Exit 1
 // when that one failed, or when none completed in the time: then start one by hand.
+// The latest scheduled run of each active workflow is also shown, independent of the full-check window.
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -34,6 +35,37 @@ export function report(runs, since) {
 
 const gh = (...args) => JSON.parse(execFileSync("gh", args, { encoding: "utf8" }));
 
+/** Each active workflow's newest scheduled run on main. Workflows without a run drop out. */
+export function scheduledLines(read = gh) {
+  const pages = read(
+    "api",
+    "--paginate",
+    "--slurp",
+    "repos/{owner}/{repo}/actions/workflows?per_page=100",
+  );
+  return pages.flatMap(({ workflows }) =>
+    workflows
+      .filter(({ state }) => state === "active")
+      .flatMap(({ id, name }) => {
+        const [run] = read(
+          "run",
+          "list",
+          "--workflow",
+          String(id),
+          "--branch",
+          "main",
+          "--event",
+          "schedule",
+          "--limit",
+          "1",
+          "--json",
+          "createdAt,status,conclusion,url",
+        );
+        return run ? [`${name}: ${run.conclusion || run.status}, ${run.createdAt} ${run.url}`] : [];
+      }),
+  );
+}
+
 function main(days) {
   const since = Date.now() - days * 86_400_000;
   const listed = ["schedule", "workflow_dispatch"]
@@ -55,6 +87,12 @@ function main(days) {
   }
   const { lines, ok } = report(runs, since);
   console.log(lines.join("\n"));
+  const scheduled = scheduledLines();
+  console.log(
+    ["Latest scheduled runs on main:", ...(scheduled.length ? scheduled : ["none found"])].join(
+      "\n",
+    ),
+  );
   process.exit(ok ? 0 : 1);
 }
 

@@ -122,6 +122,20 @@ test("what cannot be inferred, is found twice or is the wrong kind is an error t
   );
 });
 
+test.each([
+  ["picture", "cover"],
+  ["date", "publishedOn"],
+  ["address", "address"],
+  ["summary", "summary"],
+])("an explicit none leaves out the %s that would be inferred", (part, field) => {
+  const inferred = read(spec("Post"));
+  expect(inferred.ir?.pages[1]?.pattern).toHaveProperty(part, field);
+  const off = read(spec(`{ model: Post, ${part}: none }`));
+  expect(off.diagnostics).toEqual(inferred.diagnostics);
+  expect(off.ir?.pages[1]?.pattern).toMatchObject({ kind: "articles", model: "Post" });
+  expect(off.ir?.pages[1]?.pattern).not.toHaveProperty(part);
+});
+
 test("setArticles --author none turns the inferred author off, so its field can go (T2721)", () => {
   const files = { spec: spec("Post", "title: string!, body: markdown!, writer: User") };
   expect(read(files.spec).ir?.pages[1]?.pattern).toMatchObject({ author: "writer" });

@@ -37,7 +37,10 @@ const keepAnswers = () => {
 // waitForResponse's (the page's default).
 const answerTo = async (page, url, name) => {
   const path = new URL(url).pathname;
-  const { document, sent } = await page.evaluate(() => window.__smithableAnswers);
+  const { document, sent } = await page.evaluate(() => {
+    const { document, sent } = window.__smithableAnswers;
+    return { document, sent };
+  });
   const answer = page
     .waitForFunction(
       ({ document, sent, path, name }) => {

@@ -34,6 +34,10 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 - New drafts leave Export CSV off public lists and keep team assignment actions away from submitters in a private request workflow. Picture lists explain what the description field is for (fix `picture-description-label`).
 
+- A landing page's compact header is solid, so page text no longer shows through it as it scrolls under (fix `compact-header-solid`).
+
+- Sample website imports can match a hero to an offering named in the navigation. Studio’s Content view now offers another picture for a library hero on an imported site. Replacing it updates the credit and asks for a fresh review before publication.
+
 - Field contrast checks skip a call to action’s hidden field when it has a background picture. The dark aurora check includes the extra streaks only on pages that can show the site frame.
 
 - The Product starter’s release plan now loads its row highlight from the app stylesheet so it works under the production content policy.
