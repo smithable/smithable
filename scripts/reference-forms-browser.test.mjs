@@ -84,7 +84,7 @@ test("typed reference forms write complete operations and protect unfinished dra
         field: `referenceLabel${index}`,
         type: "string",
       });
-    await op(base, "addField", { model: "Customer", field: "referenceLimit", type: "int" });
+    await op(base, "addField", { model: "Customer", field: "referenceLimit", type: "int = 20" });
     await op(base, "setCapacity", { model: "Order", per: "customer", max: "3" });
     await op(base, "addQuery", { query: "referenceRecords", returns: "Customer" });
     await op(base, "addPayment", {

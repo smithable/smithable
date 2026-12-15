@@ -241,7 +241,8 @@ export function roleWarnings(warnings: GridWarning[], role: string): string[] {
 /**
  * What another record rule changes, in words, before it is applied (T3272): the kinds of record
  * each role sees of everyone's through the shared rule alone, which `private` takes away and
- * `shared` gives. A kind granted to the role, or open to anyone without a condition, stays seen.
+ * `shared` gives. A kind granted to the role, or open to anyone without a condition, stays seen;
+ * of one open to anyone with a condition, the records that meet it do.
  */
 export function ruleChange(ir: SpecIR, auth: AuthIR, to: AuthIR["defaultAccess"]): string[] {
   if (to === auth.defaultAccess || auth.signIn === "none") return [];
@@ -256,40 +257,70 @@ export function ruleChange(ir: SpecIR, auth: AuthIR, to: AuthIR["defaultAccess"]
           !(auth.public.read.includes(m) && !auth.public.readWhere[m]),
       );
     if (!models.length) return [];
+    const own = models.some((m) => auth.public.read.includes(m))
+      ? "their own and those anyone may read"
+      : "their own";
     const what = models.length === ir.models.length ? "records of any kind" : kinds(models);
     return [
       to === "private"
-        ? `${humanize(role.name)} will no longer see everyone's ${what}, only their own.`
-        : `${humanize(role.name)} will see everyone's ${what}, not only their own.`,
+        ? `${humanize(role.name)} will no longer see everyone's ${what}, only ${own}.`
+        : `${humanize(role.name)} will see everyone's ${what}, not only ${own}.`,
     ];
   });
 }
 
-/** The grants and public lists sent and not answered yet, by `role:key` (`grantSlot`). */
-export type PendingGrants = Record<string, string[]>;
-export const grantSlot = (who: string | undefined, key: GrantKey) =>
-  JSON.stringify([who ?? null, key]);
+/** One tick: the names its grant (or, with no role, its public list) gets, from those it has. */
+export interface GrantEdit {
+  role?: string;
+  key: GrantKey;
+  change: (now: GrantNames | undefined) => string[];
+}
 
-/**
- * The auth file as it will be once what was ticked is answered (T3272): the boxes show a tick at
- * once, and a second tick of the same grant is written on top of the first, not of the old file.
- */
-export function withPending(auth: AuthIR, pending: PendingGrants): AuthIR {
-  if (!Object.keys(pending).length) return auth;
-  const names = (who: string | undefined, key: GrantKey) => pending[grantSlot(who, key)];
-  const open = (key: "pages" | "read" | "create") => names(undefined, key) ?? auth.public[key];
+/** The names a grant or a public list has now; undefined for a role that may do everything. */
+function namesOf(auth: AuthIR, { role, key }: GrantEdit): GrantNames | undefined {
+  if (role === undefined) return auth.public[key as "pages" | "read" | "create"];
+  const grants = auth.roles.find((r) => r.name === role)?.grants;
+  return grants === "all" ? "all" : grants?.[key];
+}
+
+/** The auth file with a grant's names put in, as the operations write them. */
+function withNames(auth: AuthIR, { role, key }: GrantEdit, names: string[]): AuthIR {
+  const next: GrantNames = names[0] === "all" ? "all" : names.filter((n) => n !== "none");
+  if (role === undefined) return { ...auth, public: { ...auth.public, [key]: next } };
   return {
     ...auth,
-    public: { ...auth.public, pages: open("pages"), read: open("read"), create: open("create") },
-    roles: auth.roles.map((role) => {
-      if (role.grants === "all") return role;
-      const grants: RoleGrants = { ...role.grants };
-      for (const key of GRANT_KEYS) {
-        const next = names(role.name, key);
-        if (next) grants[key] = next[0] === "all" ? "all" : next.filter((n) => n !== "none");
-      }
-      return { ...role, grants };
-    }),
+    roles: auth.roles.map((r) =>
+      r.name === role && r.grants !== "all" ? { ...r, grants: { ...r.grants, [key]: next } } : r,
+    ),
+  };
+}
+
+/** The auth file as the boxes show it: with the ticks not answered yet, in their order (T3272). */
+export const withEdits = (auth: AuthIR, edits: readonly GrantEdit[]): AuthIR =>
+  edits.reduce((now, edit) => withNames(now, edit, edit.change(namesOf(now, edit))), auth);
+
+/**
+ * Sends ticks one after the other, each worked out when its turn comes from what was accepted
+ * before it: a refused tick is never sent again inside the next one (T3272). `read` takes up the
+ * file as it was last read, which counts from then on.
+ */
+export function grantQueue(written: AuthIR) {
+  let accepted = written;
+  let turn: Promise<unknown> = Promise.resolve();
+  return {
+    read(next: AuthIR) {
+      accepted = next;
+    },
+    send(edit: GrantEdit, write: (names: string[]) => Promise<boolean>): Promise<boolean> {
+      const mine = turn.then(async () => {
+        const names = edit.change(namesOf(accepted, edit));
+        const ok = await write(names);
+        if (ok) accepted = withNames(accepted, edit, names);
+        return ok;
+      });
+      turn = mine.catch(() => undefined);
+      return mine;
+    },
   };
 }
 

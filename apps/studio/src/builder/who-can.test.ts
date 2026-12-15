@@ -1,12 +1,19 @@
-import { type AuthIR, type SpecIR, validateAuth, validateSpec } from "@smithable/core";
+import {
+  type AuthIR,
+  type RoleGrants,
+  type SpecIR,
+  validateAuth,
+  validateSpec,
+} from "@smithable/core";
 import { expect, test } from "vitest";
 import bookingAuth from "../../../../examples/booking/smithable.auth.yml?raw";
 import bookingSpec from "../../../../examples/booking/smithable.yml?raw";
 import crmAuth from "../../../../examples/crm/smithable.auth.yml?raw";
 import crmSpec from "../../../../examples/crm/smithable.yml?raw";
 import {
+  type GrantEdit,
   granted,
-  grantSlot,
+  grantQueue,
   gridWarnings,
   headerState,
   roleSentence,
@@ -15,7 +22,7 @@ import {
   ticked,
   visitorSentence,
   warningText,
-  withPending,
+  withEdits,
 } from "./who-can";
 
 const FILES = { booking: [bookingSpec, bookingAuth], crm: [crmSpec, crmAuth] } as const;
@@ -193,26 +200,65 @@ test("another record rule says what each role loses or gains", () => {
     "Sales will no longer see everyone's customers, only their own.",
   ]);
   const where = { ...kept, public: { ...kept.public, readWhere: { Order: { status: "paid" } } } };
-  expect(ruleChange(ir, where as AuthIR, "private")[0]).toContain("customers and orders");
+  expect(ruleChange(ir, where as AuthIR, "private")).toEqual([
+    "Sales will no longer see everyone's customers and orders, only their own and those anyone may read.",
+  ]);
 });
 
-test("a tick not answered yet shows, and the next one of that grant is written on top of it", () => {
+test("a tick not answered yet shows; a refused one is put back and not sent again in the next", async () => {
   const { ir, auth } = read("crm");
-  expect(withPending(auth, {})).toBe(auth);
-  const first = { [grantSlot("sales", "create")]: ["Customer"] };
-  const grantsOf = (a: AuthIR) => {
-    const grants = a.roles.find((r) => r.name === "sales")?.grants;
-    if (!grants || grants === "all") throw new Error("sales has no grants");
-    return grants;
+  const start = {
+    ...auth,
+    roles: auth.roles.map((r) =>
+      r.name === "sales" ? { ...r, grants: { pages: "all" as const, create: [] } } : r,
+    ),
   };
-  const shown = grantsOf(withPending(auth, first));
-  expect(granted(ir, shown, "create", "Customer")).toBe(true);
-  expect(ticked(ir, shown.create, "create", "Order", true)).toEqual(["Customer", "Order"]);
-  expect(grantsOf(withPending(auth, { [grantSlot("sales", "pages")]: ["none"] })).pages).toEqual(
-    [],
-  );
-  expect(grantsOf(withPending(auth, { [grantSlot("sales", "write")]: ["all"] })).write).toBe("all");
-  expect(withPending(auth, { [grantSlot(undefined, "read")]: ["Order"] }).public.read).toEqual([
-    "Order",
-  ]);
+  const tick = (model: string): GrantEdit => ({
+    role: "sales",
+    key: "create",
+    change: (now) => ticked(ir, now, "create", model, true),
+  });
+  const creates = (a: AuthIR) => {
+    const grants = a.roles.find((r) => r.name === "sales")?.grants;
+    return grants && grants !== "all" ? grants.create : undefined;
+  };
+  const [customer, order] = [tick("Customer"), tick("Order")];
+  expect(creates(withEdits(start, [customer, order]))).toEqual(["Customer", "Order"]);
+  expect(creates(withEdits(start, [order]))).toEqual(["Order"]);
+  expect(withEdits(start, [])).toBe(start);
+
+  const sent: string[][] = [];
+  const answer = (ok: boolean) => async (names: string[]) => {
+    sent.push(names);
+    return ok;
+  };
+  // Both ticked before the first is answered: refused, then accepted.
+  const queue = grantQueue(start);
+  await Promise.all([queue.send(customer, answer(false)), queue.send(order, answer(true))]);
+  expect(sent).toEqual([["Customer"], ["Order"]]);
+  // Accepted ones build on each other before the file is read again; a reading counts from then.
+  await queue.send(customer, answer(true));
+  expect(sent.at(-1)).toEqual(["Customer", "Order"]);
+  queue.read(start);
+  await queue.send(order, answer(true));
+  expect(sent.at(-1)).toEqual(["Order"]);
+  // A write that throws does not hold up the next.
+  await expect(
+    queue.send(customer, async () => {
+      throw new Error("gone");
+    }),
+  ).rejects.toThrow("gone");
+  expect(await queue.send(customer, answer(true))).toBe(true);
+});
+
+test("every kind, none and a public list are shown as the operations write them", () => {
+  const { auth } = read("crm");
+  const grants = (names: string[]) =>
+    withEdits(auth, [{ role: "sales", key: "pages", change: () => names }]).roles.find(
+      (r) => r.name === "sales",
+    )?.grants as RoleGrants;
+  expect(grants(["none"]).pages).toEqual([]);
+  expect(grants(["all"]).pages).toBe("all");
+  const open = withEdits(auth, [{ key: "read", change: (now) => [...(now ?? []), "Order"] }]);
+  expect(open.public.read).toEqual([...auth.public.read, "Order"]);
 });

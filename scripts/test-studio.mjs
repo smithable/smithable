@@ -1837,7 +1837,7 @@ try {
       const email = page
         .getByRole("region", { name: "What the app does" })
         .locator("details[open] > summary")
-        .filter({ hasText: /^email$/ })
+        .filter({ hasText: /^Email$/ })
         .locator("xpath=..")
         .first();
       // The pick opened the field: said, not assumed (T2650).
@@ -4323,7 +4323,7 @@ try {
         .getByText("Customers: now a homepage (a web address)")
         .waitFor({ state: "detached", timeout: 60000 * P });
       // The same: the form shows the scope written before it is taken away again.
-      const unique = homepage.getByLabel("Unique", { exact: true });
+      const unique = homepage.locator("form").getByLabel("Unique", { exact: true });
       for (
         let i = 0;
         i < 60 * P &&

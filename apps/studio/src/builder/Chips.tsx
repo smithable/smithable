@@ -1,6 +1,6 @@
-import { humanize } from "@smithable/core";
 import { useId, useState } from "react";
 import { usePendingEdit } from "./pending-edit";
+import { distinctWords } from "./spec-form";
 
 /**
  * A list of plain values as chips: × takes one away, the box adds one (offering `choices`). A
@@ -21,16 +21,13 @@ export function Chips({
   usePendingEdit(Boolean(adding));
   const listId = useId();
   const offered = choices.filter((c) => !items.includes(c));
+  const said = distinctWords(choices);
   const words = (item: unknown) =>
-    typeof item !== "string"
-      ? JSON.stringify(item)
-      : choices.includes(item)
-        ? humanize(item)
-        : item;
+    typeof item !== "string" ? JSON.stringify(item) : (said[choices.indexOf(item)] ?? item);
   const typed = adding.trim();
   const named =
     offered.find((c) => c === typed) ??
-    offered.find((c) => humanize(c).toLowerCase() === typed.toLowerCase()) ??
+    offered.find((c) => words(c).toLowerCase() === typed.toLowerCase()) ??
     typed;
   return (
     <div className="flex flex-wrap items-center gap-1">
@@ -66,7 +63,7 @@ export function Chips({
       {offered.length > 0 && (
         <datalist id={listId}>
           {offered.map((c) => (
-            <option key={c} value={humanize(c)} />
+            <option key={c} value={words(c)} />
           ))}
         </datalist>
       )}

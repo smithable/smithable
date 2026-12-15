@@ -25,13 +25,13 @@ import { WhyAccess } from "./WhyAccess";
 import {
   adminPage,
   cellSentence,
+  type GrantEdit,
   type GridWarning,
   grantChoices,
   granted,
-  grantSlot,
+  grantQueue,
   gridWarnings,
   headerState,
-  type PendingGrants,
   roleSentence,
   roleWarnings,
   roleWords,
@@ -39,7 +39,7 @@ import {
   ticked,
   visitorSentence,
   warningText,
-  withPending,
+  withEdits,
 } from "./who-can";
 
 const GRID_CODES = [
@@ -310,28 +310,32 @@ function Records({ ir, auth, run }: { ir: SpecIR; auth: AuthIR; run: Run }) {
               name="record-rule"
               checked={(next ?? auth.defaultAccess) === value}
               disabled={busy}
-              onChange={() =>
-                ruleChange(ir, auth, value).length || value === auth.defaultAccess
-                  ? setPicked(value)
-                  : void apply(value)
-              }
+              onChange={() => setPicked(value)}
               className="mt-1"
             />
             {text}
           </label>
         ))}
       </fieldset>
-      {next && changes.length > 0 && (
+      {next && (
         <div className="space-y-2 rounded-md border border-line p-2">
           <div role="status">
-            <p>This changes who sees what:</p>
-            <ul aria-label="What the rule changes" className="list-disc space-y-1 pl-5">
-              {changes.map((text) => (
-                <li key={text}>{text}</li>
-              ))}
-            </ul>
+            {changes.length ? (
+              <>
+                <p>This changes who sees what:</p>
+                <ul aria-label="What the rule changes" className="list-disc space-y-1 pl-5">
+                  {changes.map((text) => (
+                    <li key={text}>{text}</li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p>
+                No role there is today sees more or less by this. A role added later follows it.
+              </p>
+            )}
           </div>
-          {next === "private" && (
+          {next === "private" && changes.length > 0 && (
             <p className="text-xs text-muted">
               To let a role keep seeing everyone's, tick See for it in the grid afterwards.
             </p>
@@ -370,17 +374,16 @@ function Grid({
   marked?: string;
 }) {
   // A tick shows at once and is put back when the change is refused (T3272).
-  const [pending, setPending] = useState<PendingGrants>({});
-  const auth = withPending(written, pending);
-  const send = async (slot: string, names: string[], change: () => Promise<boolean>) => {
-    setPending((now) => ({ ...now, [slot]: names }));
+  const [waiting, setWaiting] = useState<GrantEdit[]>([]);
+  const auth = withEdits(written, waiting);
+  const [queue] = useState(() => grantQueue(written));
+  useEffect(() => queue.read(written), [queue, written]);
+  const send = async (edit: GrantEdit, write: (names: string[]) => Promise<boolean>) => {
+    setWaiting((now) => [...now, edit]);
     try {
-      await change();
+      await queue.send(edit, write);
     } finally {
-      // Answered: the file says what is so, unless a later tick of the same grant still waits.
-      setPending(({ [slot]: last, ...rest }) =>
-        last === undefined || last === names ? rest : { ...rest, [slot]: last },
-      );
+      setWaiting((now) => now.filter((e) => e !== edit));
     }
   };
   const roles = auth.signIn === "none" ? [] : auth.roles.filter((r) => r.name !== "admin");
@@ -403,10 +406,18 @@ function Grid({
         ?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [marked]);
 
-  const grant = (role: string, key: GrantKey, names: string[]) =>
-    void send(grantSlot(role, key), names, () => run("grant", { role, what: key, names }));
-  const setPublic = (key: "pages" | "read" | "create", list: string[]) =>
-    void send(grantSlot(undefined, key), list, () => run("setPublic", { [key]: list }));
+  const grant = (role: string, key: GrantKey, change: GrantEdit["change"]) =>
+    void send({ role, key, change }, (names) => run("grant", { role, what: key, names }));
+  /** Opens or closes one name to anyone, in the spec's order. */
+  const setPublic = (key: "pages" | "read" | "create", name: string, on: boolean) =>
+    void send(
+      {
+        key,
+        change: (now) =>
+          grantChoices(ir, key).filter((n) => (n === name ? on : (now ?? []).includes(n))),
+      },
+      (list) => run("setPublic", { [key]: list }),
+    );
   const markOf = (w: (x: GridWarning) => boolean) => warnings.find(w);
 
   /** One role's tick box for a name of a grant. */
@@ -447,9 +458,7 @@ function Grid({
           aria-label={cellSentence(roleWords(role), k, name, true)}
           checked={has}
           disabled={fixed}
-          onChange={() =>
-            grant(role, k, ticked(ir, grants === "all" ? "all" : grants[k], k, name, !on))
-          }
+          onChange={() => grant(role, k, (now) => ticked(ir, now, k, name, !on))}
         />
         {label && <span className="text-xs">{label}</span>}
         {warning && (
@@ -487,7 +496,7 @@ function Grid({
           if (el) el.indeterminate = state === "every";
         }}
         disabled={grants === "all"}
-        onChange={() => grant(role, k, state === "all" ? ["none"] : ["all"])}
+        onChange={() => grant(role, k, () => (state === "all" ? ["none"] : ["all"]))}
       />
     );
     return warning ? (
@@ -602,16 +611,7 @@ function Grid({
                         type="checkbox"
                         aria-label={cellSentence("Anyone", "pages", page.id, true)}
                         checked={open}
-                        onChange={() =>
-                          setPublic(
-                            "pages",
-                            ir.pages
-                              .map((p) => p.id)
-                              .filter((id) =>
-                                id === page.id ? !open : auth.public.pages.includes(id),
-                              ),
-                          )
-                        }
+                        onChange={() => setPublic("pages", page.id, !open)}
                       />
                       {closed && (
                         <span
@@ -655,13 +655,6 @@ function Grid({
               const adds = auth.public.create.includes(name);
               const where = auth.public.readWhere[name];
               const personal = markOf((w) => w.kind === "public-personal-data" && w.model === name);
-              const anyone = (k: "read" | "create", on: boolean) =>
-                setPublic(
-                  k,
-                  ir.models
-                    .map((m) => m.name)
-                    .filter((m) => (m === name ? !on : auth.public[k].includes(m))),
-                );
               return (
                 <tr key={name} className="border-t border-line">
                   <th className="sticky left-0 bg-panel px-2 py-1 text-left font-normal">
@@ -695,7 +688,7 @@ function Grid({
                           type="checkbox"
                           aria-label={`Anyone may read ${humanize(plural(name)).toLowerCase()}`}
                           checked={reads}
-                          onChange={() => anyone("read", reads)}
+                          onChange={() => setPublic("read", name, !reads)}
                         />
                         <span className="text-xs">Read</span>
                         {personal && (
@@ -716,7 +709,7 @@ function Grid({
                           type="checkbox"
                           aria-label={cellSentence("Anyone", "create", name, true)}
                           checked={adds}
-                          onChange={() => anyone("create", adds)}
+                          onChange={() => setPublic("create", name, !adds)}
                         />
                         <span className="text-xs">Add</span>
                       </label>

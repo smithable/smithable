@@ -17,6 +17,7 @@ import type { Spec } from "../engine";
 import { Button, Check, Input, Label, Select } from "../ui";
 import { usePendingEdit } from "./pending-edit";
 import { ReferencePicker } from "./ReferencePicker";
+import { distinctWords } from "./spec-form";
 import { UNIQUE, type UniqueChoice, uniqueOf, uniqueRule } from "./unique";
 
 /**
@@ -78,13 +79,9 @@ interface FieldShape {
   rest?: string;
 }
 
-/** A field's choices in words, as a person types them; a name whose words another has stays as it is. */
-function choiceWords(values: string[]): string[] {
-  const words = values.map((v) => humanize(v).toLowerCase());
-  return values.map((v, i) =>
-    words[i] && words.filter((w) => w === words[i]).length === 1 ? (words[i] as string) : v,
-  );
-}
+/** A field's choices in words, as a person types them. */
+const choiceWords = (values: string[]): string[] =>
+  distinctWords(values).map((w, i) => (w === values[i] ? w : w.toLowerCase()));
 
 function shapeOf(field: FieldIR): FieldShape {
   const t = field.type;

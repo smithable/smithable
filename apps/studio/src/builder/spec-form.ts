@@ -171,6 +171,14 @@ export function kindLabel(path: readonly (string | number)[]): string | undefine
   return path[0] === "pages" && path.length === 3 ? PAGE_KINDS[String(path[2])] : undefined;
 }
 
+/** Names in words, for a list a person picks from; one whose words another has too stays as it is. */
+export function distinctWords(names: string[]): string[] {
+  const words = names.map(humanize);
+  return names.map((n, i) =>
+    words[i] && words.indexOf(words[i]) === words.lastIndexOf(words[i]) ? (words[i] as string) : n,
+  );
+}
+
 /** A label on a button or a group: the key in words where its label is a whole sentence. */
 export const shortLabel = (label: string, path: readonly (string | number)[]): string =>
   label.length <= 30 ? label : pathLabel(path);
