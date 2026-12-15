@@ -159,7 +159,14 @@ start_full() {
   if gh workflow run ci.yml "${repo[@]}" --ref main >/dev/null; then echo "Started main's full check (label release-fix)."
   else echo "Could not start main's full check: run ci.yml on main by hand (Run workflow)."; fi
 }
-after_merge() { retarget_stacked; start_full; }
+# The merge is kept on its tasks, with the models that wrote it and who read it (T3449), by a script outside the
+# repository. The merge is done: without that script nothing is kept, and a failure is a line and no more.
+record_merge() {
+  local script=${RECORD_MERGE:-$HOME/repos/.session-scripts/record-merge.mjs}
+  [ -x "$script" ] || return 0
+  timeout 180 "$script" "$nwo" "$pr" 2>&1 || echo "#$pr: the merge is not recorded on its task; run $script $nwo $pr"
+}
+after_merge() { retarget_stacked; start_full; record_merge; }
 # A merge is reported only for the head that was read: auto-merge checks --match-head-commit when armed, so a push
 # can be merged before any look (T2240).
 done_merged() {
