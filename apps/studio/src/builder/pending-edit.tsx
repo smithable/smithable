@@ -40,6 +40,10 @@ export interface BoxText {
   seen: string;
   text: string;
   write?: BoxWrite;
+  /** Whether the value of the write on its way has been the saved value already. */
+  here?: boolean;
+  /** An accepted write's text, not seen as the saved value yet, that the person typed on from. */
+  late?: string;
 }
 /** The text written, the value saved when it began, and whether it was accepted. */
 export interface BoxWrite {
@@ -47,36 +51,64 @@ export interface BoxWrite {
   was: string;
   saved?: boolean;
 }
+/** Whether a text typed in this box is that saved value: one rule for following and writing. */
+export type Same = (text: string, shown: string) => boolean;
 
 /** Whether the person typed something that is neither saved nor being written. */
-export const typed = ({ seen, text, write }: BoxText) => text !== (write ? write.text : seen);
+export const typed = ({ seen, text, write }: BoxText, same: Same) =>
+  !same(text, write ? write.text : seen);
+
+/** Whether the box holds something not saved yet, typed or on its way. */
+export const unsaved = (box: BoxText, same: Same) =>
+  typed(box, same) ||
+  (box.write !== undefined && !box.write.saved && !same(box.write.text, box.seen));
+
+/** The box's text is being written. */
+export const begin = ({ seen, text }: BoxText, write: BoxWrite): BoxText => ({ seen, text, write });
 
 /** The saved value is now `shown`: a box the person has not touched follows it. */
-export function follow(box: BoxText, shown: string): BoxText {
-  const { seen, text, write } = box;
+export function follow(box: BoxText, shown: string, same: Same): BoxText {
+  const { seen, text, write, here, late } = box;
   if (shown === seen) return box;
   // Until its own write is answered the box keeps its text; the answer settles it.
-  if (write && !write.saved) return { ...box, seen: shown };
-  // Text saved without the spaces around it is that value, not an edit of it.
-  const same = !write && text.trim() === shown.trim();
-  return { seen: shown, text: typed(box) && !same ? text : shown };
+  if (write && !write.saved) return { ...box, seen: shown, here: here || same(write.text, shown) };
+  const own = write ? write.text : late;
+  const lands = own !== undefined && same(own, shown);
+  // Text typed after a write stays an edit when that write lands, also when another change had
+  // made the same text the saved value in between.
+  const edited = typed(box, same) || (lands && late !== undefined);
+  return {
+    seen: shown,
+    text: edited && !same(text, shown) ? text : shown,
+    late: edited && !lands ? own : undefined,
+  };
 }
 
 /** The write was answered: the box shows the value saved now, unless more was typed meanwhile. */
-export function settle(box: BoxText, write: BoxWrite, ok: boolean): BoxText {
+export function settle(box: BoxText, write: BoxWrite, ok: boolean, same: Same): BoxText {
   if (box.write !== write) return box; // a later write of this box is on its way
+  const { seen, text, here } = box;
   // Accepted before the saved value is here: the next value is the one to take in.
-  if (ok && box.seen === write.was) return { ...box, write: { ...write, saved: true } };
-  return { seen: box.seen, text: typed(box) ? box.text : box.seen };
+  if (ok && !here && seen === write.was) return begin(box, { ...write, saved: true });
+  const edited = typed(box, same);
+  return {
+    seen,
+    text: edited && !same(text, seen) ? text : seen,
+    late: ok && edited && !here ? write.text : undefined,
+  };
 }
 
 /** A box's text, following the saved value while the person has typed nothing. */
-export function useBoxText(shown: string) {
+export function useBoxText(shown: string, same: Same) {
   const [kept, setBox] = useState<BoxText>({ seen: shown, text: shown });
-  const box = follow(kept, shown);
+  const box = follow(kept, shown, same);
   if (box !== kept) setBox(box);
+  usePendingEdit(unsaved(box, same));
   return [box, setBox] as const;
 }
+
+/** These boxes are saved without the spaces around their text. */
+export const sameTrimmed: Same = (text, shown) => text.trim() === shown.trim();
 
 /** A blur-saved input still has a local draft if its operation refuses the value. */
 export function PendingInput({
@@ -84,9 +116,7 @@ export function PendingInput({
   onChange,
   ...props
 }: Omit<ComponentProps<typeof Input>, "value">) {
-  const shown = String(defaultValue);
-  const [{ text }, setBox] = useBoxText(shown);
-  usePendingEdit(text.trim() !== shown.trim());
+  const [{ text }, setBox] = useBoxText(String(defaultValue), sameTrimmed);
   return (
     <Input
       {...props}

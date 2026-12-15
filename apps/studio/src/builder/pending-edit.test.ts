@@ -1,5 +1,21 @@
 import { expect, test } from "vitest";
-import { type BoxText, type BoxWrite, follow, settle, typed } from "./pending-edit";
+import * as rule from "./pending-edit";
+import {
+  type BoxText,
+  type BoxWrite,
+  begin,
+  type Same,
+  sameTrimmed,
+  unsaved,
+} from "./pending-edit";
+import { sameValue } from "./TextBox";
+
+// A plain text box's rule, unless a test names another.
+const text = sameValue(false);
+const follow = (box: BoxText, shown: string, same: Same = text) => rule.follow(box, shown, same);
+const settle = (box: BoxText, write: BoxWrite, ok: boolean, same: Same = text) =>
+  rule.settle(box, write, ok, same);
+const typed = (box: BoxText, same: Same = text) => rule.typed(box, same);
 
 const untouched: BoxText = { seen: "old", text: "old" };
 const edited: BoxText = { seen: "old", text: "mine" };
@@ -86,4 +102,85 @@ test("a second write on its way: the first one's answer does not touch it", () =
   const box: BoxText = { seen: "old", text: "mine too", write: second };
   for (const ok of [true, false]) expect(settle(box, write, ok)).toBe(box);
   expect(settle(follow(box, "mine"), second, false)).toEqual({ seen: "mine", text: "mine" });
+});
+
+test("a number typed another way is saved once that value is, and then followed on", () => {
+  const number = sameValue(true);
+  const at5 = follow({ seen: "1", text: "05" }, "5", number);
+  expect(typed(at5, number)).toBe(false);
+  const at6 = follow(at5, "6", number);
+  expect(at6).toEqual({ seen: "6", text: "6" });
+  expect(typed(at6, number)).toBe(false);
+});
+
+test("the same value typed another way: numbers only in a number box, spaces in both", () => {
+  expect(sameValue(true)("05", "5")).toBe(true);
+  expect(sameValue(false)("05", "5")).toBe(false);
+  for (const numeric of [true, false]) {
+    expect(sameValue(numeric)(" 5 ", "5")).toBe(true);
+    expect(sameValue(numeric)("  ", "")).toBe(true);
+    expect(sameValue(numeric)("5", "6")).toBe(false);
+  }
+  // Spaces that are saved can be taken away.
+  expect(sameValue(false)("a", " a ")).toBe(false);
+});
+
+const writeB: BoxWrite = { text: "B", was: "A" };
+const typedC: BoxText = { seen: "A", text: "C", write: writeB };
+
+test("typed on, and made the saved value elsewhere, before the own write lands: the text stays", () => {
+  const answeredLast = settle(follow(typedC, "C"), writeB, true);
+  const answeredFirst = follow(settle(typedC, writeB, true), "C");
+  for (const box of [answeredLast, answeredFirst]) {
+    const landed = follow(box, "B");
+    expect(landed).toEqual({ seen: "B", text: "C" });
+    expect(typed(landed)).toBe(true);
+    expect(follow(landed, "theirs")).toEqual({ seen: "theirs", text: "C" });
+  }
+});
+
+test("an accepted value that never arrives: the box is not unsaved and follows on", () => {
+  const settled = [
+    settle(follow(typedC, "C"), writeB, true), // the newer text was saved elsewhere
+    settle(follow({ ...typedC, text: "B" }, "theirs"), writeB, true), // nothing newer typed
+  ];
+  for (const box of settled) {
+    expect(unsaved(box, text)).toBe(false);
+    expect(follow(box, "later")).toEqual({ seen: "later", text: "later" });
+  }
+  // The other change put the old value back, so no new value is seen at all.
+  const back = settle({ ...typedC, text: "B" }, writeB, true);
+  expect(unsaved(back, text)).toBe(false);
+  expect(follow(back, "later")).toEqual({ seen: "later", text: "later" });
+  // Its value was here and was taken back before the answer: the value saved now is shown.
+  const undone = follow(follow({ ...typedC, text: "B" }, "B"), "A");
+  expect(settle(undone, writeB, true)).toEqual({ seen: "A", text: "A" });
+});
+
+test("two writes on their way, answered in the opposite order: the later one's value is shown", () => {
+  const second: BoxWrite = { text: "C", was: "A" };
+  const both = begin(typedC, second);
+  expect(unsaved(both, text)).toBe(true);
+  const answered = settle(settle(both, second, true), writeB, true);
+  expect(answered.text).toBe("C");
+  expect(unsaved(answered, text)).toBe(false);
+  expect(follow(follow(answered, "B"), "C")).toEqual({ seen: "C", text: "C" });
+  // The later one refused first: the earlier one's value is what is saved.
+  const refused = settle(settle(both, second, false), writeB, true);
+  expect(follow(refused, "B")).toEqual({ seen: "B", text: "B" });
+});
+
+test("an input saved without the spaces around it: a draft with only those more is the value", () => {
+  for (const [draft, shown] of [
+    [" mine ", "mine"],
+    ["mine", " mine "],
+  ] as const) {
+    const next = follow({ seen: "old", text: draft }, shown, sameTrimmed);
+    expect(next).toEqual({ seen: shown, text: shown });
+    expect(unsaved(next, sameTrimmed)).toBe(false);
+    expect(follow(next, "theirs", sameTrimmed).text).toBe("theirs");
+  }
+  // Spaces added to the saved value are no edit either, so the box still follows.
+  expect(follow({ seen: "old", text: "old " }, "theirs", sameTrimmed).text).toBe("theirs");
+  expect(follow({ seen: "old", text: " mine " }, "theirs", sameTrimmed).text).toBe(" mine ");
 });

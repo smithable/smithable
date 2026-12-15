@@ -1,7 +1,23 @@
 import { useId } from "react";
-import { settle, typed, useBoxText, usePendingEdit } from "./pending-edit";
+import { begin, type Same, settle, typed, useBoxText } from "./pending-edit";
 
 export const box = "block h-7 w-full rounded-md border border-line bg-panel px-2 text-sm text-fg";
+
+const shownOf = (value: unknown) =>
+  value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value);
+
+/** The value a typed text is saved as: without the spaces around it, empty as nothing. */
+const savedAs = (text: string, numeric: boolean) => {
+  const trimmed = text.trim();
+  if (trimmed === "") return undefined;
+  return numeric && !Number.isNaN(Number(trimmed)) ? Number(trimmed) : trimmed;
+};
+
+/** The saved value typed another way (spaces around it, 05 for 5) is the same value. */
+export const sameValue =
+  (numeric: boolean): Same =>
+  (text, shown) =>
+    text === shown || shownOf(savedAs(text, numeric)) === shown;
 
 /** A text or number, written when the box is left or Enter is pressed; empty takes it away. */
 export function TextBox({
@@ -21,26 +37,18 @@ export function TextBox({
   placeholder?: string;
   onCommit: (value: unknown) => Promise<boolean>;
 }) {
-  const shown =
-    value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value);
-  const [state, setState] = useBoxText(shown);
-  const trimmed = state.text.trim();
-  const next =
-    trimmed === ""
-      ? undefined
-      : numeric && !Number.isNaN(Number(trimmed))
-        ? Number(trimmed)
-        : trimmed;
-  const changed = state.text !== shown && JSON.stringify(next) !== JSON.stringify(value);
-  const edited = typed(state);
-  usePendingEdit(changed || (state.write !== undefined && edited));
+  const shown = shownOf(value);
+  const same = sameValue(numeric);
+  const [state, setState] = useBoxText(shown, same);
   const commit = () => {
-    if (!edited) return;
-    // The saved value typed another way (spaces around it, 05 for 5) is nothing to write.
-    if (!changed && !state.write) return setState({ seen: shown, text: shown });
-    const write = { text: state.text, was: shown };
-    setState((now) => ({ ...now, write }));
-    const answered = (ok: boolean) => setState((now) => settle(now, write, ok));
+    if (!typed(state, same)) {
+      if (!state.write && state.text !== shown) setState((now) => ({ ...now, text: shown }));
+      return;
+    }
+    const next = savedAs(state.text, numeric);
+    const write = { text: shownOf(next), was: shown };
+    setState((now) => begin(now, write));
+    const answered = (ok: boolean) => setState((now) => settle(now, write, ok, same));
     void onCommit(next).then(answered, (error) => {
       answered(false);
       throw error;
