@@ -21,6 +21,28 @@ export function loadedOrLate(load: () => Promise<unknown>, wait = WAIT_MS): Prom
 }
 
 /**
+ * Looks for something that comes on the screen with a pane until it is there, and says so when it
+ * never comes. It looks for longer than a pane may wait for the project, so a slow load is not
+ * taken for a missing place. Returns the way to stop looking.
+ */
+export function lookInPane<T>(
+  find: () => T | undefined,
+  found: (it: T) => void,
+  missing: () => void,
+  wait = WAIT_MS + 5000,
+): () => void {
+  const until = Date.now() + wait;
+  const look = () => {
+    const it = find();
+    if (it !== undefined) found(it);
+    else if (Date.now() < until) timer = setTimeout(look, 100);
+    else missing();
+  };
+  let timer = setTimeout(look, 150);
+  return () => clearTimeout(timer);
+}
+
+/**
  * Whether a pane may show its form: false from its opening until the project is loaded. Once true
  * it stays true, so nothing typed is ever taken down by a load. Without a load it is true at once.
  */

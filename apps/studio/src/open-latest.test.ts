@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { type LookChange, LookSession } from "./first-look";
-import { loadedOrLate } from "./open-latest";
+import { loadedOrLate, lookInPane } from "./open-latest";
 import { draftOver } from "./studio/Code";
 
 // The daemon's project and the page's copy of it. A pane takes its starting values from the page's
@@ -77,4 +77,28 @@ test("an unsaved edit stays over the loaded file, with the file it began on", ()
   const draft = { text: "typed", base: "older" };
   expect(draftOver(draft, "now")).toEqual({ text: "typed", base: "older" });
   expect(draftOver(undefined, "now")).toEqual({ text: "now", base: "now" });
+});
+
+test("a place in a pane is found however long the pane waited for the project", async () => {
+  let row: string | undefined;
+  void loadedOrLate(() => new Promise(() => undefined)).then(() => {
+    row = "the field's row";
+  });
+  const found = vi.fn();
+  const missing = vi.fn();
+  lookInPane(() => row, found, missing);
+  await vi.advanceTimersByTimeAsync(5200);
+  expect(found).toHaveBeenCalledExactlyOnceWith("the field's row");
+  expect(missing).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("a place that never comes is given up once, and a stopped look says nothing", async () => {
+  const missing = vi.fn();
+  lookInPane(() => undefined, vi.fn(), missing);
+  const stopped = vi.fn();
+  lookInPane(() => undefined, stopped, stopped)();
+  await vi.advanceTimersByTimeAsync(20000);
+  expect(missing).toHaveBeenCalledTimes(1);
+  expect(stopped).not.toHaveBeenCalled();
 });
