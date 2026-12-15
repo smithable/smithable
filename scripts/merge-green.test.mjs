@@ -37,6 +37,8 @@ case "$a" in
   *"--json state,isDraft,mergeable"*) echo "OPEN false MERGEABLE" ;;
   *"--json mergeStateStatus"*) [ -e "$d/updated" ] && echo BLOCKED || echo BEHIND ;;
   *"--json headRefOid"*) head ;;
+  "api repos/o/r/pulls/587 --jq "*.changed_files*)
+    n=$(printf '%s\\n' "\${CHANGED:-docs/a.md}" | grep -c ''); echo "\${LISTED_HEAD:-$(head)} \${TOTAL:-1} \${FILES:-$n}" ;;
   "api repos/o/r/pulls/587 --jq "*)
     [ -e "$d/armed" ] && [ -z "$FAIL_WATCH" ] || exit 1
     [ -z "$MERGED_HEAD_UNREADABLE" ] || exit 1
@@ -75,12 +77,14 @@ case "$a" in
   *"--json state "*|*"--json state") [ -e "$d/armed" ] && [ -z "$FAIL_WATCH" ] && echo MERGED || echo OPEN ;;
   *"--json headRefName,baseRefName"*) echo "false c/x main" ;;
   *"--json baseRefName -q"*) echo main ;;
+  *"--json headRefName -q"*) echo "\${HEAD_REF:-c/x}" ;;
   # The sensitive list (T2529): none on main unless the test gives one.
   "api -H "*"/contents/scripts/sensitive-paths.txt"*)
     [ -n "$SENSITIVE" ] && printf '%s\\n' "$SENSITIVE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
-  "api --paginate repos/o/r/pulls/587/files"*previous_filename*) printf '%s\\n%s\\n' "\${CHANGED:-docs/a.md}" "\${PREV:-}" ;;
+  "api --paginate repos/o/r/pulls/587/files"*previous_filename*)
+    printf '%s\\n' "\${CHANGED:-docs/a.md}" | sed 's/^/+/'; [ -z "$PREV" ] || echo "-$PREV" ;;
   "api --paginate repos/o/r/pulls/587/files"*) printf '%s\\n' "\${CHANGED:-docs/a.md}" ;;
-  "api --paginate repos/o/r/pulls/587/commits"*) printf 'x\\n\\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\\n' ;;
+  "api --paginate repos/o/r/pulls/587/commits"*) echo "$(head)"' base "x\\n\\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"' ;;
   "pr list"*) ;;
   *"--auto"*) touch "$d/armed" ;;
   *"--disable-auto"*) touch "$d/disarmed" ;;
@@ -344,6 +348,45 @@ test("a rejected push puts the branch back where it was", () => {
   expectLines(run, ["status 1", "back yes", "pushed yes", "file 2", "clean yes"]);
 });
 
+// Only a merge git makes by itself holds nobody's work. GitHub signs the merges of its conflict editor too, so the
+// commit's maker and signature are not asked (T3443).
+test("a merge of main is plain only when git alone gets the same files", () => {
+  const dir = scratchDir("plain-merge-");
+  const fn = readFileSync("scripts/merge-green.sh", "utf8").match(
+    /^plain_merge\(\) \{[\s\S]*?^\}$/m,
+  )[0];
+  const sh = `set -e
+git init -q --bare -b main origin.git
+git clone -q origin.git w 2>/dev/null; cd w
+git config user.email t@example.invalid; git config user.name t
+save() { git add -A; git commit -q -m "$1"; }
+echo a > both.md; save base; git push -q origin HEAD:main
+git checkout -q -b clean; echo b > own.md; save own
+git checkout -q -b clash; echo branch > both.md; save clash
+git checkout -q -b other main; echo o > other.md; save other
+git checkout -q main; echo main > both.md; echo m > main.md; save main; git push -q origin main
+${fn}
+say() { plain_merge "$(git rev-parse HEAD)" "$(git log -1 --format=%P | tr ' ' ,)" && echo "$1 plain" || echo "$1 work"; }
+git checkout -q clean; git merge -q --no-edit main; git push -q origin clean; say untouched
+git checkout -q -b edited; echo slipped > own.md; git add -A; git commit -q --amend --no-edit; git push -q origin edited; say edited
+git checkout -q clash; git merge -q main >/dev/null || true; echo resolved > both.md; save resolved; git push -q origin clash; say resolved
+git checkout -q -b foreign clean; git merge -q --no-edit other; git push -q origin foreign; say foreign
+git checkout -q other; git push -q origin other; say single`;
+  const run = spawnSync("bash", ["-c", sh], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" },
+  });
+  expectLines(run, [
+    "untouched plain",
+    "edited work",
+    "resolved work",
+    "foreign work",
+    "single work",
+  ]);
+});
+
 test("a merged pull request labelled release-fix starts main's full check once; an unlabelled one starts nothing (T2132)", () => {
   const labelled = mergeGreen({ LABELS: "release-fix,full-ci" });
   assert.equal(labelled.run.status, 0, labelled.run.stdout + labelled.run.stderr);
@@ -378,7 +421,10 @@ test("a sensitive path needs a fable approve or two other families' approving re
   // A fable approve on the head carries it.
   const f = mergeGreen({ ...sens, NO_READ: 1, NOT_RUN: 1 });
   mkdirSync(join(f.dir, "reads", "o__r"), { recursive: true });
-  writeFileSync(join(f.dir, "reads", "reader-families"), "fable p\n@approver fable\n@default p\n");
+  writeFileSync(
+    join(f.dir, "reads", "reader-families"),
+    "fable p\nsonnet p\n@approver fable\n@default p\n",
+  );
   for (const h of ["old", "new"])
     writeFileSync(
       join(f.dir, "reads", "o__r", h),
@@ -391,6 +437,18 @@ test("a sensitive path needs a fable approve or two other families' approving re
     env: { ...fakeEnv(f.dir), ...sens },
   });
   assert.equal(run.status, 0, run.stdout + run.stderr);
+  // The branch reaches the check: on its own session's branch that approve does not count.
+  writeFileSync(
+    join(f.dir, "reads", "reader-families"),
+    "fable p\nsonnet p\nrx q\n@approver rx fable\n@default p\n",
+  );
+  const own = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...fakeEnv(f.dir), ...sens, HEAD_REF: "fable-1/x" },
+  });
+  assert.equal(own.status, 1, own.stdout + own.stderr);
+  assert.match(own.stdout + own.stderr, /needs an approve by rx, or/);
   // A rename out of a listed path shows its old name too, and that counts.
   const moved = mergeGreen({ SENSITIVE: "LICENSE", CHANGED: "docs/x.md", PREV: "LICENSE" });
   assert.notEqual(moved.run.status, 0);
@@ -402,7 +460,7 @@ test("a sensitive path needs a fable approve or two other families' approving re
   chmodSync(join(mute.dir, "node"), 0o755);
   writeFileSync(
     join(mute.dir, "reads", "reader-families"),
-    "fable p\n@approver fable\n@default p\n",
+    "fable p\nsonnet p\n@approver fable\n@default p\n",
   );
   for (const h of ["old", "new"])
     writeFileSync(
@@ -420,6 +478,12 @@ test("a sensitive path needs a fable approve or two other families' approving re
   assert.match(silent.stdout + silent.stderr, /printed nothing/);
   // A change off the list is as before.
   assert.equal(mergeGreen({ SENSITIVE: "LICENSE", CHANGED: "a.md" }).run.status, 0);
+  // GitHub lists at most 250 commits and 3000 files, for the head it has then: any difference refuses (T3443).
+  for (const env of [{ TOTAL: "251" }, { FILES: "3001" }, { LISTED_HEAD: "pushed" }]) {
+    const cut = mergeGreen({ SENSITIVE: "LICENSE", CHANGED: "a.md", ...env });
+    assert.equal(cut.run.status, 1, JSON.stringify(env));
+    assert.match(cut.run.stdout + cut.run.stderr, /could not all be listed for head/);
+  }
 });
 
 test("a pull request with no recorded read of its head is refused, and nothing is armed (T2231)", () => {

@@ -265,7 +265,11 @@ merge_generated() {
   mapfile -t files < <(git diff --name-only -- ':(glob)**/*.gen.ts' ':(glob)**/__snapshots__/*.snap')
   [ ${#files[@]} -eq 0 ] || git add -- "${files[@]}" ||
     { git reset -q --hard "$start"; echo "#$pr: the regenerated files could not be staged."; return 1; }
-  git commit -q -s -m "Merged main: generated files refreshed" --trailer "Co-Authored-By: Claude <noreply@anthropic.com>" ||
+  # Signed as the branch's own last commit: its model, and its task when it names one.
+  local by task
+  by=$(git log -1 --format='%(trailers:key=Co-Authored-By,valueonly)' "$start" | head -n 1)
+  task=$(git log -1 --format='%(trailers:key=Task,valueonly)' "$start" | head -n 1)
+  git commit -q -s -m "Merged main: generated files refreshed" --trailer "Co-Authored-By: ${by:-Claude <noreply@anthropic.com>}" ${task:+--trailer "Task: $task"} ||
     { git reset -q --hard "$start"; echo "#$pr: the merge of main could not be committed."; return 1; }
   git push -q origin "$branch" || { git reset -q --hard "$start"; echo "#$pr: the push of the merge failed."; return 1; }
   echo "#$pr: main merged in and pushed ($(git rev-parse --short HEAD))."
@@ -335,18 +339,40 @@ need_read() {
   found=$(open_findings "$read_head") || refuse "head $read_head: $found"
   sensitive_read
 }
+# Whether commit $1 (parents $2, comma-separated) only merges main in: its second parent is on main and git, merging
+# the two by itself, gets the same files. Who made or signed it proves nothing: GitHub signs its conflict editor's
+# commits too. A commit this clone cannot get counts as one that is not.
+plain_merge() {
+  local p1=${2%%,*} p2=${2#*,} tree
+  case "$2" in *,*,*) return 1 ;; *,*) ;; *) return 1 ;; esac
+  git fetch -q origin "refs/heads/main:refs/remotes/origin/main" "$1" >/dev/null 2>&1 || return 1
+  git merge-base --is-ancestor "$p2" refs/remotes/origin/main 2>/dev/null || return 1
+  tree=$(git merge-tree --write-tree "$p1" "$p2" 2>/dev/null) || return 1
+  [ "$tree" = "$(git rev-parse "$1^{tree}" 2>/dev/null)" ]
+}
 # A path on the sensitive list (scripts/sensitive-paths.txt on the base branch, T2529) needs a stronger read than any
 # one: see scripts/sensitive-read.mjs. No list on the base branch: nothing is listed. A list that cannot be read, or
 # the pull request's files or commits that cannot, refuse: in doubt it is sensitive.
 sensitive_read() {
-  local d list why
+  local d list why branch total seen sha parents msg
   d=$(mktemp -d)
   list=$(gh api -H "Accept: application/vnd.github.raw" "repos/$nwo/contents/scripts/sensitive-paths.txt?ref=$(gh pr view "$pr" "${repo[@]}" --json baseRefName -q .baseRefName)" 2>&1) ||
     { case "$list" in *"Not Found"*|*404*) rm -rf "$d"; return 0 ;; esac; rm -rf "$d"; refuse "the sensitive list could not be read: $list"; }
   printf '%s\n' "$list" > "$d/list"
-  gh api --paginate "repos/$nwo/pulls/$pr/files" -q '.[] | .filename, (.previous_filename // empty)' > "$d/paths" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's files could not be listed."; }
-  gh api --paginate "repos/$nwo/pulls/$pr/commits" -q '.[].commit.message' > "$d/msgs" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's commits could not be listed."; }
-  why=$(node "$(dirname "$0")/sensitive-read.mjs" "$d/list" "$reads/$read_head" "$d/msgs" "${reads%/*}/reader-families" < "$d/paths" 2>&1) || true
+  gh api --paginate "repos/$nwo/pulls/$pr/files" -q '.[] | "+" + .filename, "-" + (.previous_filename // empty)' > "$d/files" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's files could not be listed."; }
+  gh api --paginate "repos/$nwo/pulls/$pr/commits" -q '.[] | "\(.sha) \(.parents | map(.sha) | join(",")) \(.commit.message | @json)"' > "$d/commits" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's commits could not be listed."; }
+  # GitHub lists at most 250 commits and 3000 files of a pull request, and lists them for whatever head it has at
+  # that moment: the counts and the head must be the read's own, or a commit or a listed path could be missing.
+  seen="$(tail -n 1 "$d/commits" | cut -d' ' -f1) $(grep -c '' "$d/commits") $(grep -c '^+' "$d/files")"
+  total=$(gh api "repos/$nwo/pulls/$pr" --jq '"\(.head.sha) \(.commits) \(.changed_files)"' 2>/dev/null) || total=""
+  [ "$seen" = "$total" ] && [ "${total%% *}" = "$read_head" ] || { rm -rf "$d"; refuse "the pull request's commits and files could not all be listed for head $read_head (head, commits, files: listed $seen, GitHub has ${total:-nothing readable}), so whether it is sensitive and who wrote it is not known."; }
+  cut -c2- "$d/files" > "$d/paths"
+  # One JSON string per commit, so each is judged on its own; a plain merge of main holds nobody's work.
+  while read -r sha parents msg; do
+    plain_merge "$sha" "$parents" || printf '%s\n' "$msg"
+  done < "$d/commits" > "$d/msgs"
+  branch=$(gh pr view "$pr" "${repo[@]}" --json headRefName -q .headRefName 2>/dev/null) || { rm -rf "$d"; refuse "the pull request's branch could not be read."; }
+  why=$(node "$(dirname "$0")/sensitive-read.mjs" "$d/list" "$reads/$read_head" "$d/msgs" "${reads%/*}/reader-families" "$branch" < "$d/paths" 2>&1) || true
   # Only the check's own `ok` is a pass: no output, or any other, refuses.
   if [ "$why" != "ok" ]; then rm -rf "$d"; refuse "head $read_head: ${why:-the sensitive-list check printed nothing}"; fi
   rm -rf "$d"
