@@ -4,7 +4,7 @@ Every command for working on Smithable itself, from a checkout of this repositor
 
 ## Setup
 
-- Node 24 (`.node-version`, managed with fnm) and pnpm (version pinned in `package.json`).
+- Node 26 (`.node-version`, managed with fnm) and pnpm (version pinned in `package.json`).
 - Run `pnpm install` for a regular checkout. The commands below need the workspace dependencies.
 
 ### A local worktree using existing dependencies

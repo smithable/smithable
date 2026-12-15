@@ -52,7 +52,7 @@ Every app is hosted in Sweden, with its backups in the same region, within the b
 - **Download everything (.zip)**: the code with its whole history, the data (also as spreadsheet files), the uploads and a README, ready in under a minute.
 - **Make a transfer link**: a one-time link, valid for seven days, that moves the app, with its published version and its data, to another account.
 
-The download holds the app's code with its whole history (a Git bundle) and its data. Its README has the commands that make it an ordinary Smithable project again, once Node 24, pnpm and the Smithable CLI are [installed](start-local.md) (`stillwater` is any folder name):
+The download holds the app's code with its whole history (a Git bundle) and its data. Its README has the commands that make it an ordinary Smithable project again, once Node 26, pnpm and the Smithable CLI are [installed](start-local.md) (`stillwater` is any folder name):
 
 ```sh
 git clone project.bundle stillwater

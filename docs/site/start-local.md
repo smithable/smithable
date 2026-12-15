@@ -4,10 +4,10 @@ Everything here runs on your own machine, with no account. To start in the brows
 
 ## Install
 
-You need Node 24. Then install the command line from npm:
+You need Node 26. Then install the command line from npm, with pnpm, which installs an app's packages:
 
 ```sh
-npm install -g smithable
+npm install -g pnpm smithable
 smithable --version       # the version, and the spec it reads
 ```
 
