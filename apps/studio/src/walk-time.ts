@@ -7,12 +7,19 @@ export const VOICE_MS = 30_000;
 /**
  * One stop of Smith's walk (T3184): calls `next` once its line has had time to be read, and not
  * before a voice that is saying it has finished (T3212: a slow voice was cut at the next stop).
+ * Once gone on, or left, it is over: what the voice does after that is another stop's.
  */
 export function stayAt(text: string, next: () => void) {
   let read = false;
   let speaking = false;
-  const go = () => {
+  let over = false;
+  const stop = () => {
+    over = true;
     clearTimeout(timer);
+  };
+  const go = () => {
+    if (over) return;
+    stop();
     next();
   };
   let timer = setTimeout(() => {
@@ -26,6 +33,6 @@ export function stayAt(text: string, next: () => void) {
       speaking = now;
       if (read && fell) go();
     },
-    stop: () => clearTimeout(timer),
+    stop,
   };
 }

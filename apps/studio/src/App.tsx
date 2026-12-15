@@ -1222,7 +1222,12 @@ export function App() {
     stay.current = here;
     return here.stop;
   }, [walkAt, previewUp, walkReady]);
-  useEffect(() => stay.current?.voice(Boolean(audio?.speaking)), [audio?.speaking]);
+  // A stop that starts hears too of a voice that is speaking already.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each stop, and each change of the voice
+  useEffect(
+    () => stay.current?.voice(Boolean(audio?.speaking)),
+    [walkAt, previewUp, walkReady, audio?.speaking],
+  );
   // With Smith's panel closed or folded there is no line to see or hear: the walk is over (T3212).
   const smithOpen = smithSays && (!floating || panelOpen);
   // biome-ignore lint/correctness/useExhaustiveDependencies: when his panel goes

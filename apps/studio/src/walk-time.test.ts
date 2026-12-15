@@ -39,12 +39,32 @@ describe("a stop of Smith's walk", () => {
     voice(true);
     vi.advanceTimersByTime(readingTime(line) + VOICE_MS);
     expect(next).toHaveBeenCalledTimes(1);
-  });
-  it("goes nowhere once it is left", () => {
-    const { next, voice, stop } = at();
+    // Its late end is not a second step: that would skip a stop.
+    voice(false);
     voice(true);
-    stop();
+    voice(false);
     vi.advanceTimersByTime(VOICE_MS * 2);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+  it("goes nowhere once it is left, before its line was read or while the voice went on", () => {
+    for (const passed of [0, readingTime(line) + 1000]) {
+      const { next, voice, stop } = at();
+      voice(true);
+      vi.advanceTimersByTime(passed);
+      stop();
+      voice(false);
+      vi.advanceTimersByTime(VOICE_MS * 2);
+      expect(next).not.toHaveBeenCalled();
+    }
+  });
+  it("told late of a voice, or twice, still waits for its end", () => {
+    const { next, voice } = at();
+    vi.advanceTimersByTime(readingTime(line) - 1);
+    voice(true);
+    voice(true);
+    vi.advanceTimersByTime(5000);
     expect(next).not.toHaveBeenCalled();
+    voice(false);
+    expect(next).toHaveBeenCalledTimes(1);
   });
 });
