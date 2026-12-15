@@ -3,8 +3,9 @@
 // sits in the picture's bottom right corner, away from menus and
 // buttons, with nothing over it, and is one badge: on a small picture the basic icon alone; on one
 // across the page the EU's worded label ("AI GENERATED") in English, and in another language the
-// icon with the app's own words joined to it. A picture styled where it is used (under the hero's
-// wash or veil) is not marked, but a theme's picture treatment does not lift the mark: a tinted
+// icon with the app's own words joined to it. A picture under a
+// hero's wash is marked where a part of it is shown clear, text over it or not (HeroMark); one
+// darkened evenly is not. A theme's picture treatment does not lift the mark: a tinted
 // photograph can still pass for one. A maker's own pictures are marked only when they say so. Each mark
 // says its picture's kind (data-kind): the theme hides a drawn one's while the owner has not
 // chosen (aiBadge unsaid in the app's presentation settings), and every one when the owner
@@ -108,6 +109,57 @@ function AiLabel({ className, label }: { className: string; label: string }) {
   );
 }
 
+/** The badge of a picture across the page, placed by its own classes. */
+function AiMark({ kind, className }: { kind?: PictureKind | undefined; className: string }) {
+  return (
+    <span
+      data-part="ai-mark"
+      data-kind={kind}
+      className={cn("pointer-events-none absolute z-10", className)}
+    >
+      {language().startsWith("en") ? (
+        <AiLabel className="h-5" label={w.aiGenerated} />
+      ) : (
+        // The EU's set has the worded label in English alone: elsewhere the icon carries the
+        // app's own words, joined to it on one black surface as one badge.
+        <span className="flex items-center gap-1 rounded-full bg-black pr-2 text-xs font-medium whitespace-nowrap text-white">
+          <AiIcon className="size-5" />
+          {w.aiGenerated}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * The badge of a hero's picture or film across the section, above its wash. The section says where
+ * a part of the picture is shown clear (data-clear: always, or wide, from the sm width); nowhere,
+ * no badge. Clear of the shortcuts over its foot, and of a film's pause button (besidePause).
+ */
+export function HeroMark({
+  generated,
+  kind,
+  besidePause,
+  className,
+}: {
+  generated?: boolean | undefined;
+  kind?: PictureKind | undefined;
+  besidePause?: boolean;
+  className?: string | undefined;
+}) {
+  if (!generated) return null;
+  return (
+    <AiMark
+      kind={kind}
+      className={cn(
+        "bottom-2 hidden [[data-clear=always]_&]:flex sm:[[data-clear=wide]_&]:flex [[data-shortcuts]_&]:bottom-16",
+        besidePause ? "right-16" : "right-2",
+        className,
+      )}
+    />
+  );
+}
+
 /**
  * The picture, marked when an AI made it; `full` for one across the page, `tiny` for a thumbnail
  * or an avatar of a few rem, where the mark sits in the very corner.
@@ -132,22 +184,7 @@ export function AiMarked({
     <span className={cn("relative block", className)}>
       {children}
       {full ? (
-        <span
-          data-part="ai-mark"
-          data-kind={kind}
-          className="pointer-events-none absolute right-2 bottom-2 z-10 flex"
-        >
-          {language().startsWith("en") ? (
-            <AiLabel className="h-5" label={w.aiGenerated} />
-          ) : (
-            // The EU's set has the worded label in English alone: elsewhere the icon carries the
-            // app's own words, joined to it on one black surface as one badge.
-            <span className="flex items-center gap-1 rounded-full bg-black pr-2 text-xs font-medium whitespace-nowrap text-white">
-              <AiIcon className="size-5" />
-              {w.aiGenerated}
-            </span>
-          )}
-        </span>
+        <AiMark kind={kind} className="right-2 bottom-2 flex" />
       ) : (
         <span
           data-part="ai-mark"

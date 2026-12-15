@@ -319,8 +319,9 @@ export function walk(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyConten
     const open = !signs || access(page)?.public;
     const description = page.description?.trim().replace(/\.$/, "");
     const roles = (access(page)?.roles ?? []).filter((r) => r !== "admin");
+    // A description is said as written, a sentence of its own: it may start with a name.
     const tail = description
-      ? `: ${description.charAt(0).toLowerCase()}${description.slice(1)}`
+      ? `. ${description}`
       : at === 0 && rank(page) >= 2 && open
         ? ", the first thing visitors see"
         : !signs
