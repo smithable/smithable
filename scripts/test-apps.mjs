@@ -7134,8 +7134,8 @@ async function filmFlow(dir, base) {
     const own = /^( +)src: images\/hero-film\.mp4$/m;
     if (!own.test(before)) throw new Error("the film is not in the content file as its own line");
     const build = () => {
-      const made = smithable(dir, "generate");
-      if (made.code !== 0) throw new Error(made.out);
+      const made = spawnSync("node", [cli, "generate", dir], { cwd: repo, encoding: "utf8" });
+      if (made.status !== 0) throw new Error(made.stderr);
     };
     try {
       writeFileSync(content, before.replace(own, "$&\n$1generated: true"));
