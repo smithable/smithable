@@ -350,7 +350,7 @@ test("a sensitive path needs a fable approve or two other families' approving re
   // A fable approve on the head carries it.
   const f = mergeGreen({ ...sens, NO_READ: 1, NOT_RUN: 1 });
   mkdirSync(join(f.dir, "reads", "o__r"), { recursive: true });
-  writeFileSync(join(f.dir, "reads", "reader-families"), "fable p\n@approver fable\n@default p\n");
+  writeFileSync(join(f.dir, "reads", "reader-families"), "fable p\nsonnet p\n@approver fable\n@default p\n");
   for (const h of ["old", "new"])
     writeFileSync(
       join(f.dir, "reads", "o__r", h),
@@ -366,7 +366,7 @@ test("a sensitive path needs a fable approve or two other families' approving re
   // The branch reaches the check: on its own session's branch that approve does not count.
   writeFileSync(
     join(f.dir, "reads", "reader-families"),
-    "fable p\nrx q\n@approver rx fable\n@default p\n",
+    "fable p\nsonnet p\nrx q\n@approver rx fable\n@default p\n",
   );
   const own = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
     encoding: "utf8",
@@ -386,7 +386,7 @@ test("a sensitive path needs a fable approve or two other families' approving re
   chmodSync(join(mute.dir, "node"), 0o755);
   writeFileSync(
     join(mute.dir, "reads", "reader-families"),
-    "fable p\n@approver fable\n@default p\n",
+    "fable p\nsonnet p\n@approver fable\n@default p\n",
   );
   for (const h of ["old", "new"])
     writeFileSync(

@@ -265,7 +265,11 @@ merge_generated() {
   mapfile -t files < <(git diff --name-only -- ':(glob)**/*.gen.ts' ':(glob)**/__snapshots__/*.snap')
   [ ${#files[@]} -eq 0 ] || git add -- "${files[@]}" ||
     { git reset -q --hard "$start"; echo "#$pr: the regenerated files could not be staged."; return 1; }
-  git commit -q -s -m "Merged main: generated files refreshed" --trailer "Co-Authored-By: Claude <noreply@anthropic.com>" ||
+  # Signed as the branch's own last commit: its model, and its task when it names one.
+  local by task
+  by=$(git log -1 --format='%(trailers:key=Co-Authored-By,valueonly)' "$start" | head -n 1)
+  task=$(git log -1 --format='%(trailers:key=Task,valueonly)' "$start" | head -n 1)
+  git commit -q -s -m "Merged main: generated files refreshed" --trailer "Co-Authored-By: ${by:-Claude <noreply@anthropic.com>}" ${task:+--trailer "Task: $task"} ||
     { git reset -q --hard "$start"; echo "#$pr: the merge of main could not be committed."; return 1; }
   git push -q origin "$branch" || { git reset -q --hard "$start"; echo "#$pr: the push of the merge failed."; return 1; }
   echo "#$pr: main merged in and pushed ($(git rev-parse --short HEAD))."

@@ -62,19 +62,19 @@ test("Fable's own pull request: Opus is another model but the same family", () =
   assert.match(run(["LICENSE"], [r("opus"), r("r1")], fable), /LICENSE/);
   assert.equal(run(["LICENSE"], [r("r1"), r("r3")], fable), "");
 });
-test("a second approver counts alone, never on its own work or when the author is unknown", () => {
+test("a second approver counts alone, never on its own work, and none does when a commit hides its author", () => {
   const two = { ...families, rx: "q", ry: "q", "@approver": ["fable", "rx"] };
   const nameless = "x\n\nCo-Authored-By: Claude <noreply@anthropic.com>";
   const go = (reader, messages, branch) =>
     check({ globs, paths: ["LICENSE"], reads: [r(reader)], messages, families: two, branch });
   assert.equal(go("rx", sonnet, "fix/x"), "");
   assert.equal(go("rx", fable, "fable-1/x"), "");
-  assert.equal(go("fable", nameless, "rx-2/x"), "");
-  assert.match(go("rx", nameless, "rx-2/x"), /an approve by fable, or/);
   assert.match(go("rx", sonnet, "rx-2/x"), /an approve by fable, or/);
-  assert.match(go("rx", nameless, "w4/x"), /an approve by fable, or/);
-  assert.match(go("rx", "no trailer", undefined), /LICENSE/);
-  assert.equal(go("rx", nameless, "ry-1/x"), "");
+  const mystery = "x\n\nCo-Authored-By: Mystery 7 <noreply@example.com>";
+  for (const reader of ["fable", "rx"])
+    for (const messages of [nameless, mystery, "no trailer", `${sonnet}\n\n${nameless}`])
+      for (const branch of ["rx-2/x", "ry-1/x", "w4/x", undefined])
+        assert.match(go(reader, messages, branch), /needs approving reads from two.*known model/);
   assert.match(go("opus", sonnet, "sonnet-1/x"), /an approve by fable or rx, or/);
 });
 test("the branch names its author only as <model>[-<advisor>]-<nr>/ with a known model", () => {

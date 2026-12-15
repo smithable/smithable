@@ -51,15 +51,17 @@ export function check({ globs, paths, reads, messages, families, branch }) {
   const listed = paths.find((p) => globs.some((g) => globToRegExp(g).test(p)));
   if (!listed) return "";
   const named = branchAuthor(branch, families);
-  const authors = [...new Set([...authorsOf(messages), ...(named ? [named] : [])])];
-  // A trailer may leave the model out ("Claude <...>"): then only the branch can say who wrote it.
-  const unknown = !named && (!authors.length || authors.includes("claude"));
+  // A trailer without a model ("Claude <...>") or with one the file does not know may hide an approver's own
+  // commit, and the branch cannot say whose it is: then no approver counts alone.
+  const trailers = authorsOf(messages);
+  const unknown =
+    !trailers.length || trailers.some((a) => a === "claude" || !familyOf(a, families));
+  const authors = [...new Set([...trailers, ...(named ? [named] : [])])];
   const authorFamilies = new Set(authors.map((a) => familyOf(a, families)).filter(Boolean));
   if (!authorFamilies.size) authorFamilies.add(families["@default"]);
   const approving = reads.filter((r) => /^verdict=(approve|none|low)\b/.test(r.verdict));
   const approvers = [families["@approver"] ?? []].flat();
-  // With the author unknown only the first approver counts: another one might be approving its own work.
-  const mayApprove = approvers.filter((a, i) => !authors.includes(a) && (i === 0 || !unknown));
+  const mayApprove = unknown ? [] : approvers.filter((a) => !authors.includes(a));
   if (
     approving.some((r) => mayApprove.includes(r.reader) && r.verdict.startsWith("verdict=approve"))
   )
@@ -72,7 +74,8 @@ export function check({ globs, paths, reads, messages, families, branch }) {
     ? `an approve by ${mayApprove.join(" or ")}, or approving reads from two families other than the author's`
     : "approving reads from two families other than the author's";
   const have = [...new Set(approving.map((r) => r.reader))].join(", ") || "none";
-  return `${listed} is on the sensitive list (scripts/sensitive-paths.txt): its head needs ${need} (approving so far: ${have}).`;
+  const why = unknown ? " A commit does not name a known model in Co-Authored-By." : "";
+  return `${listed} is on the sensitive list (scripts/sensitive-paths.txt): its head needs ${need} (approving so far: ${have}).${why}`;
 }
 
 // Run as a command, also through a symlink or a path with characters a URL encodes; otherwise nothing runs and the
