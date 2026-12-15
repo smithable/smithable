@@ -88,6 +88,7 @@ export function Ask({
   ai,
   aiEu,
   aiPrivacy,
+  onWhichAi,
   assumptions = [],
   improvements,
   show,
@@ -167,6 +168,8 @@ export function Ask({
   aiEu?: true;
   /** The privacy page covering Smith's model (the hosted service's); none self-hosted. */
   aiPrivacy?: string;
+  /** The notice's "Which AI?" box opened or closed. */
+  onWhichAi?: (open: boolean) => void;
   /** The stable spec reference for a part selected in the preview. */
   selection?: string;
   /** The page and section the preview shows: where a style rule may apply (T3060). */
@@ -897,7 +900,7 @@ export function Ask({
       )}
       <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
         {/* Whenever Smith can be asked, the app being made included (legal-1.0 U6). */}
-        {ai && <AiNotice to={ai} eu={Boolean(aiEu)} privacy={aiPrivacy} />}
+        {ai && <AiNotice to={ai} eu={Boolean(aiEu)} privacy={aiPrivacy} onOpenChange={onWhichAi} />}
         {/* While presenting, the greeting goes right before the parts it announces ("here is what
             it is"), so a change made before (the starter's theme) comes first. */}
         {ready && !making && !greetsParts && (

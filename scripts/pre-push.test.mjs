@@ -323,6 +323,7 @@ test("the walks' files are what their entries import, without the support they s
     "scripts/test-apps-first-load.mjs",
     "scripts/test-apps.mjs",
     "scripts/upgrade-flow.mjs",
+    "scripts/whole-in-window.mjs",
   ]);
   const studio = files("scripts/test-studio.mjs");
   for (const file of ["test-studio", "studio-look-checks", "test-public-look", "first-look-checks"])

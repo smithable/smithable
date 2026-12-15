@@ -1,0 +1,8 @@
+id: which-ai-on-top
+title: The box that says which AI is used could be cut off by the chat it opened in.
+severity: fix
+exposure: none
+introduced: 73296f874
+affects:
+  kit: [src/kit/Chat.tsx]
+migration: none

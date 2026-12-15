@@ -34,6 +34,7 @@ import { APP_OFFSETS, APP_PORT, checkPorts, claimPort } from "./ports.mjs";
 import { networkOnly, RETRIED, retriedNote } from "./test-apps-first-load.mjs";
 import { upgradeFlow } from "./upgrade-flow.mjs";
 import { walkRecord } from "./walk-record.mjs";
+import { focusOn, wholeInWindow } from "./whole-in-window.mjs";
 
 // How long the waits are, times TEST_PATIENCE (the gate sets it from the machine's load, 1 to 3):
 // a check that waits a minute on a quiet machine waits three under load, so a slow answer is
@@ -6583,14 +6584,29 @@ async function askPanelFlow(dir, base) {
     await hint.click();
     const askSheet = page.getByRole("dialog", { name: "Ask" });
     await askSheet.waitFor();
-    // The notice's "?" overlay: Escape closes it, not Ask, even with the focus in the question field.
-    await askSheet.locator('[data-part="which-ai"]').click();
+    // The notice's "?" overlay, whole on top of Ask at both widths: Escape and a click beside it
+    // close it, not Ask, and the focus goes back to "?".
+    const whichAi = askSheet.locator('[data-part="which-ai"]');
     const overlay = askSheet.locator('[data-part="which-ai-overlay"]');
-    await overlay.waitFor();
-    await askSheet.locator("form input").first().focus();
-    await page.keyboard.press("Escape");
-    await overlay.waitFor({ state: "detached" });
-    if (!(await askSheet.isVisible())) throw new Error("Escape on the notice's overlay closed Ask");
+    for (const size of [
+      { width: 390, height: 844 },
+      { width: 1440, height: 1000 },
+    ]) {
+      await page.setViewportSize(size);
+      for (const [how, close] of [
+        ["Escape on", () => page.keyboard.press("Escape")],
+        ["a click beside", () => page.mouse.click(5, 5)],
+      ]) {
+        await whichAi.click();
+        await overlay.waitFor();
+        await wholeInWindow(overlay, `Ask's notice overlay (${size.width} px)`);
+        await close();
+        await overlay.waitFor({ state: "detached" });
+        if (!(await askSheet.isVisible()))
+          throw new Error(`${how} the notice's overlay closed Ask (${size.width} px)`);
+        await focusOn(whichAi, `the notice's "?" after ${how} its overlay`);
+      }
+    }
     await page.keyboard.press("Escape");
     await hint.waitFor({ state: "detached" });
     // Opened from the hint, which is gone, Ask gives the focus to its launcher when it closes (T2788).
