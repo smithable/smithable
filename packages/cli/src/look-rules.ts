@@ -44,7 +44,7 @@ export type Scale = keyof typeof SCALES;
 
 /** The named scale nearest to the site's titles against its body text; none when it has neither. */
 export function nearestScale(type: TypeSheet): Scale | undefined {
-  const body = type.body?.size;
+  const body = type.body?.middle;
   const ratios = (["h1", "h2"] as const).flatMap((role) => {
     const size = type[role]?.size;
     return body && size ? [Math.log(size / body / KIT[role])] : [];
@@ -97,7 +97,10 @@ export function siteTheme(home: PageLook, files: Record<string, string>, ir: Spe
       primary: brand?.color ?? hexOf(draft.light.primary),
       foreground: textColor(home.colors) ?? home.light.foreground,
     },
-    home.dark,
+    home.dark && {
+      ...home.dark,
+      foreground: (home.darkColors && textColor(home.darkColors)) ?? home.dark.foreground,
+    },
     "",
   );
   const { theme } = parseTheme({ path: "themes/website-type.yml", text });
@@ -146,7 +149,7 @@ const CHECKS: Record<
     passes: (sizes) => sizes <= 1,
   },
   bodySize: {
-    of: (looks) => least(looks, ({ body }) => body?.size),
+    of: (looks) => least(looks, ({ body }) => body?.middle),
     passes: (size) => size >= 16,
   },
   leading: {
@@ -194,7 +197,7 @@ const SENTENCES: Record<Check["check"], (check: Check) => string> = {
   titleSizes: ({ before, after }) =>
     `Sizes one level of heading comes in: up to ${before} on the site, ${after} in the new app.`,
   bodySize: ({ before, after }) =>
-    `Size of the running text: ${before} pixels on the site, ${after} in the new app.`,
+    `Size of the running text, half of it this or smaller: ${before} pixels on the site, ${after} in the new app.`,
   leading: ({ before, after }) =>
     `Space between lines: ${before} times the text's size on the site, ${after} in the new app.`,
   darkMode: ({ after, before }) =>

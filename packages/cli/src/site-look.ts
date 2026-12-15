@@ -267,6 +267,8 @@ export const VISITOR_AGENT = `Mozilla/5.0 (compatible; Smithable/${VERSION}; +ht
 /** One role's type: the most used size (px), line height as a ratio of it, weight, and every size seen. */
 export interface TypeRole {
   size: number;
+  /** The size in the middle: half the role's letters are this size or smaller. */
+  middle: number;
   leading: number;
   weight: number;
   sizes: number[];
@@ -306,6 +308,8 @@ export interface PageLook {
   type: TypeSheet;
   /** The light page's colours for the rules. */
   colors?: ColorSheet;
+  /** The same of its dark mode, when it has one. */
+  darkColors?: ColorSheet;
 }
 
 /** Runs in the page: each role's most used size by text length, and every size the role has. */
@@ -341,7 +345,12 @@ ${TEXT_RUNS}  const most = (map) => [...map.entries()].sort((a, b) => b[1] - a[1
     }
     if (!styles.size) continue;
     const [size, leading, weight] = main(styles).split("|").map(Number);
-    out[role] = { size, leading, weight, sizes: [...sizes].sort((a, b) => a - b) };
+    const letters = new Map();
+    for (const [key, count] of styles) add(letters, Number(key.split("|")[0]), count);
+    const half = [...letters.values()].reduce((a, b) => a + b, 0) / 2;
+    let seen = 0;
+    const middle = [...letters].sort((a, b) => a[0] - b[0]).find(([, count]) => (seen += count) >= half)[0];
+    out[role] = { size, middle, leading, weight, sizes: [...sizes].sort((a, b) => a - b) };
   }
   return out;
 })()`;
@@ -667,11 +676,14 @@ async function samplePage(page: LookPage, href: string, withType: boolean): Prom
     if (switched.background !== light.background || !recolored(dark, light)) dark = switched;
     if (!recolored(dark, light)) dark = undefined;
   }
+  // Still in the dark mode just read.
+  const darkColors = withType && dark ? ((await sample(COLOR_SAMPLE)) as ColorSheet) : undefined;
   return {
     light,
     ...(dark ? { dark } : {}),
     ...(type ? { type } : {}),
     ...(colors ? { colors } : {}),
+    ...(darkColors ? { darkColors } : {}),
   };
 }
 

@@ -32,6 +32,7 @@ const colors = (some: Partial<ColorSheet> = {}): ColorSheet => ({
 });
 const role = (size: number, sizes = [size], leading = 1.5) => ({
   size,
+  middle: size,
   leading,
   weight: 400,
   sizes,
@@ -165,6 +166,19 @@ test("the site's theme: its brand colour, fonts of its classes, its scale, a der
   expect(contrast(hexOf(pale.light.primary), hexOf(pale.light.background))).toBeGreaterThanOrEqual(
     3,
   );
+  // The dark mode's text is its headings' too.
+  const night = siteTheme(
+    {
+      ...home({ button: "#006961", heading: "#172033" }),
+      dark: { ...home({}).light, background: "#0e1922", foreground: "#aabec8", primary: "#85e1cf" },
+      darkColors: colors({ heading: "#f0f4f8", text: "#aabec8" }),
+    },
+    files,
+    ir,
+  );
+  if (!night?.ok) throw new Error(JSON.stringify(night));
+  const dark = parseTheme({ path: "themes/website-type.yml", text: night.added[0]?.text ?? "" });
+  expect(hexOf(dark.theme?.dark.foreground ?? "#000000")).toBe("#f0f4f8");
   // A grey site keeps the draft's own primary.
   const { theme: draft } = resolveLook(
     validateUx({ path: "smithable.ux.yml", text: files["smithable.ux.yml"] }, ir).ux as never,

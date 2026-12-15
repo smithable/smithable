@@ -325,7 +325,7 @@ test("a role's type is the most used one, each text counted once, by what holds 
       [make("p", 16, 600), x(41)],
       [make("p", 18), x(50)],
     ]),
-  ).toEqual({ body: { size: 16, leading: 1.5, weight: 600, sizes: [16, 18] } });
+  ).toEqual({ body: { size: 16, middle: 16, leading: 1.5, weight: 600, sizes: [16, 18] } });
   // A paragraph partly in bold is still all of its size.
   const mixed = make("p", 16);
   expect(
@@ -334,7 +334,7 @@ test("a role's type is the most used one, each text counted once, by what holds 
       [make("strong", 16, 700, mixed), x(35)],
       [make("p", 18), x(50)],
     ]).body,
-  ).toEqual({ size: 16, leading: 1.5, weight: 400, sizes: [16, 18] });
+  ).toEqual({ size: 16, middle: 16, leading: 1.5, weight: 400, sizes: [16, 18] });
   // The role's size is its text's, whichever element it stands in.
   const split = make("p", 16);
   expect(
@@ -344,6 +344,14 @@ test("a role's type is the most used one, each text counted once, by what holds 
       [make("p", 18), x(20)],
     ]).body,
   ).toMatchObject({ size: 18, sizes: [16, 18] });
+  // A block of small print may be the most used size; the middle one says more of the whole.
+  expect(
+    sample([
+      [make("p", 13), x(43)],
+      [make("li", 15), x(40)],
+      [make("p", 17), x(30)],
+    ]).body,
+  ).toMatchObject({ size: 13, middle: 15 });
   // A list item around a paragraph has no text of its own; the spaces between are none.
   const item = make("li", 16);
   expect(
