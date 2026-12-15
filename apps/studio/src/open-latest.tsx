@@ -43,6 +43,24 @@ export function lookInPane<T>(
 }
 
 /**
+ * Keeps hold of a place on the page: the same element while it is there, and the one that took its
+ * place when a pane made its form anew. `came` is called once with each new one.
+ */
+export function keptOrAnew<T extends { isConnected: boolean }>(
+  first: T | undefined,
+  find: () => T | undefined,
+  came: (it: T) => void,
+): () => T | undefined {
+  let it = first;
+  return () => {
+    if (it?.isConnected) return it;
+    it = find();
+    if (it) came(it);
+    return it;
+  };
+}
+
+/**
  * Whether a pane may show its form: false from its opening until the project is loaded. Once true
  * it stays true, so nothing typed is ever taken down by a load. Without a load it is true at once.
  */

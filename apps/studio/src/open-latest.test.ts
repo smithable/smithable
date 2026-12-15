@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { type LookChange, LookSession } from "./first-look";
-import { loadedOrLate, lookInPane } from "./open-latest";
+import { keptOrAnew, loadedOrLate, lookInPane } from "./open-latest";
 import { draftOver } from "./studio/Code";
 
 // The daemon's project and the page's copy of it. A pane takes its starting values from the page's
@@ -108,4 +108,23 @@ test("a place that never comes is given up once, and a stopped look says nothing
   await vi.advanceTimersByTimeAsync(5000);
   expect(missing).toHaveBeenCalledTimes(1);
   expect(stopped).not.toHaveBeenCalled();
+});
+
+test("a place is kept while it is on the page, and the one that replaced it is taken after", () => {
+  const first = { isConnected: true };
+  const second = { isConnected: true };
+  let onPage: typeof first | undefined = second;
+  const came = vi.fn<(it: typeof first) => void>();
+  const locate = keptOrAnew(first, () => onPage, came);
+  expect(locate()).toBe(first);
+  expect(came).not.toHaveBeenCalled();
+
+  // The pane makes its form anew: for a moment there is neither row.
+  first.isConnected = false;
+  onPage = undefined;
+  expect(locate()).toBeUndefined();
+  onPage = second;
+  expect(locate()).toBe(second);
+  expect(locate()).toBe(second);
+  expect(came).toHaveBeenCalledExactlyOnceWith(second);
 });
