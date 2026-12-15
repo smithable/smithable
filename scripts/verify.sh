@@ -82,7 +82,7 @@ changed_checks() {
 # The changed files are named to Biome, from the merge base to the working copy with its new files: the marker is for
 # that tree, and Biome's own --changed reads the commits only, so work not yet committed went unread (T3226).
 lint() {
-  local rest base list files=()
+  local rest base list status=0
   rest=$(node -p 'const l = require("./package.json").scripts.lint; l.startsWith("biome check . && ") ? l.slice(17) : ""' 2>/dev/null) || rest=
   base=$(git merge-base origin/main HEAD 2>/dev/null) || base=
   list=$(mktemp) || return 1
@@ -94,11 +94,15 @@ lint() {
     gently pnpm lint
     return
   fi
-  mapfile -d '' -t files < "$list"
+  # Let xargs size each call to the system's argument limit. The prefix also keeps a
+  # filename beginning with a dash from becoming an option.
+  if [ -s "$list" ]; then
+    sed -z 's#^#./#' "$list" |
+      gently xargs -0 pnpm exec biome check --files-ignore-unknown=true --no-errors-on-unmatched ||
+      status=$?
+  fi
   rm -f "$list"
-  # "./" before each name: one that starts with a dash is a file, not an option.
-  { [ ${#files[@]} -eq 0 ] || gently pnpm exec biome check --files-ignore-unknown=true --no-errors-on-unmatched "${files[@]/#/./}"; } &&
-    gently sh -c "$rest"
+  [ "$status" -eq 0 ] && gently sh -c "$rest"
 }
 if [ "${1:-}" = --lint ]; then lint && current && changed_checks && exec scripts/mark-verified.sh --lint "$before"; exit 1; fi
 # T2821: the unit run starts on a machine not busier than its cores (VERIFY_LOAD_WAIT seconds at most, 600; 0 turns it off; CI does not wait).
@@ -113,7 +117,7 @@ printf '%s\t%s\n' "${SESSION:-?}" "$PWD" > "$note" 2>/dev/null && trap 'rm -f "$
 # suite beside a gate's browser phase slows both.
 args=("$@")
 asked=("${args[@]}") # what the caller asked for, before the slow tests' --exclude are added
-filters=() skip_units= proof= templates_changed=
+filters=() skip_units= proof= templates_changed= files_unlisted=
 # The generated-code snapshot's test (scripts/gate-plan.mjs SNAPSHOT): the gate's plan trusts the snapshot on its word.
 snapshot_test=packages/adapter-tanstack/src/generate.test.ts
 # Whether a test is on the slow list: its path is the line up to the two spaces, whole.
@@ -134,7 +138,9 @@ if changed_files_z > "$list" 2>/dev/null; then
   if [ ${#filters[@]} -gt 0 ]; then echo "verify: the test files the change touched: ${filters[*]}"
   else echo "verify: no test file of the change to run: no unit tests (GitHub's units job runs every test)."; skip_units=1; fi
 else
-  echo "verify: the changed files cannot be listed: no unit tests and no end marker (GitHub's units job runs every test)."; skip_units=1
+  echo "verify: the changed files cannot be listed: no unit tests and no end marker (GitHub's units job runs every test)."
+  skip_units=1
+  files_unlisted=1
 fi
 rm -f "$list"
 # A workers setting is read only joined to its value with =, and a `--` is refused: apart, a value
@@ -175,6 +181,7 @@ if ! { lint && { ! current || scripts/mark-verified.sh --lint "$before" || :; } 
   echo "verify: a step failed: no marker written." >&2
   exit 1
 fi
+[ -z "$files_unlisted" ] || exit 0
 # Only arguments known to leave the coverage alone (the = forms of workers and reporter, colour) keep the end marker: a name,
 # file, shard, directory or project filter runs part of what the marker claims.
 for a in "${asked[@]}"; do

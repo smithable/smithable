@@ -59,7 +59,9 @@ test("a preview showing its page leaves nothing", async () => {
   assert.deepEqual(saved, []);
 });
 
-test("a server that never answers costs the deadline, and its parts say so", async (t) => {
+test("a server that never answers costs the deadline, and its parts say so", {
+  timeout: 5000,
+}, async (t) => {
   const server = createServer(() => {});
   await new Promise((done) => server.listen(0, done));
   t.after(() => {
@@ -81,7 +83,9 @@ test("a server that never answers costs the deadline, and its parts say so", asy
   assert.match(readFileSync(join(into, "not-found-answer.txt"), "utf8"), /^could not be read: /);
 });
 
-test("an answer whose body stalls after its headers still ends at the deadline", async (t) => {
+test("an answer whose body stalls after its headers still ends at the deadline", {
+  timeout: 5000,
+}, async (t) => {
   const server = createServer((req, res) => {
     res.writeHead(404, { "content-type": "text/html" });
     res.write("<p>Not");

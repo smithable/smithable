@@ -1,24 +1,19 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { type Assumption, describedWith, type Proposal } from "@smithable/ai";
 import {
   applyOperations,
   builtInThemes,
-  EDITABLE_FILES,
-  editAsOperations,
-  findOperation,
   type OperationArgs,
   themeThumbnail,
   type Verification,
-  validateContent,
   validateSpec,
   verificationBefore,
 } from "@smithable/core";
-import { describeChange } from "@smithable/index";
 import { aiDestinations, aiInEu, providersFor, speechProviders } from "./ask.js";
 import { betaObserver, readBeta } from "./beta.js";
 import {
@@ -37,12 +32,11 @@ import {
   hasGenerationReceipt,
   startGeneration,
 } from "./generation-job.js";
-import { asMade, git, ownRepository, trailer } from "./git.js";
+import { asMade, git, ownRepository } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
 import { type Io, lapFrom, tool } from "./io.js";
 import { mcpServer } from "./mcp.js";
 import { hostedMediaSource, mediaSyncer } from "./media-cache.js";
-import { milestones } from "./milestones.js";
 import type { ModelProgress } from "./model-progress.js";
 import { openQuestions } from "./new.js";
 import { closeOldVersion, OLD_HOST, oldVersionsOffered } from "./old-version.js";
@@ -81,7 +75,9 @@ import {
   studioToken,
 } from "./secrets.js";
 import type { StudioContext } from "./studio-context.js";
+import { closeStudioServer, readJson, studioRequestUrl, TooLarge } from "./studio-http.js";
 import { StudioInkWash } from "./studio-ink-wash.js";
+import { oldAppEcho } from "./studio-preview-log.js";
 import { askRoutes } from "./studio-routes-ask.js";
 import { changesRoutes } from "./studio-routes-changes.js";
 import { contentRoutes } from "./studio-routes-content.js";
@@ -94,13 +90,23 @@ import { reportRoutes } from "./studio-routes-report.js";
 import { styleRoutes } from "./studio-routes-style.js";
 import { redoRoute, undoRoute } from "./studio-routes-undo.js";
 import { versionRoutes } from "./studio-routes-versions.js";
+import { changeDetail, trace } from "./studio-trace.js";
 import { changeTree } from "./tree-files.js";
 import { loadSpec, projectTranslations } from "./validate.js";
 import { countConsequences, customUsers, environment, readKept, verify } from "./verify.js";
 import { warmPreview } from "./warm.js";
 
+export {
+  BODY_MAX,
+  closeStudioServer,
+  readJson,
+  studioRequestUrl,
+  TooLarge,
+} from "./studio-http.js";
+export { oldAppEcho } from "./studio-preview-log.js";
 export { labAdmin } from "./studio-routes-content.js";
 export { cleanSvg, pictureBytes, pictureRefusal, unchangedEdit } from "./studio-routes-op.js";
+export { changeDetail, editWords, ownFile, type TraceEntry, trace } from "./studio-trace.js";
 
 /** The built Studio app (apps/studio), next to the CLI in the repository. */
 /** A message shown once when Studio next opens, e.g. why a description could not be used. */
@@ -122,234 +128,6 @@ const TYPES: Record<string, string> = {
   ".wasm": "application/wasm",
   ".svg": "image/svg+xml",
 };
-
-/** One entry of the change trace (ARCHITECTURE §9.7), from the project's Git history. */
-export interface TraceEntry {
-  /** The change's commit. */
-  id: string;
-  description: string;
-  at: string;
-  /** The generator (no model), or the tier of the model that proposed the change. */
-  engine: "generator" | "local model" | "Smithable model" | "frontier model";
-  model?: string;
-  tokens: number;
-  cost?: number;
-  currency?: "EUR" | "USD";
-  ms?: number;
-  undone: boolean;
-  isUndo: boolean;
-  /** The operation, for the Builder to word it like its summary; an undo has the undone one. */
-  operation?: { op: string; args: Record<string, unknown> };
-  /** The files it changed that a person edits: the spec files and src/custom/** (Code mode). */
-  files: string[];
-  /** The generated files under src/ it rewrote: Studio reloads the preview for none of them when all are words modules. */
-  rewritten: string[];
-  /** What the person asked a model, for a change it made (several changes may share one). */
-  request?: string;
-  /**
-   * Its undo, while it is the newest change, puts the dev database back as it was before it (a
-   * snapshot was kept); otherwise undo puts back the files and the records stay (A 232).
-   */
-  snapshot: boolean;
-  /** The name a person gave this point, to find it again (milestones.ts). */
-  milestone?: string;
-  /** Its number, #12, in the order made (ask-flows.md §8); none for a change made before them. */
-  number?: number;
-  /** The number of the undo that took it back, or for an undo the number of what it undid. */
-  undoneBy?: number;
-  undoes?: number;
-}
-
-/** A file a person edits, as opposed to the generated ones (docs/design/studio-changes.md §3). */
-export const ownFile = (path: string) => path in EDITABLE_FILES || path.startsWith("src/custom/");
-
-const ENGINES = {
-  generator: "generator",
-  local: "local model",
-  smithable: "Smithable model",
-  frontier: "frontier model",
-} as const;
-
-/** The trace as last read, by the head it was read at: Studio asks for it on every poll. */
-let traced: { dir: string; head: string; entries: TraceEntry[] } | undefined;
-
-export function trace(dir: string): TraceEntry[] {
-  // Only the app's own history: a repository around it is someone else's.
-  if (!ownRepository(dir)) return [];
-  const named = milestones(dir);
-  // A milestone named or taken away moves no head: the names are part of what was read.
-  const head = git(dir, ["rev-parse", "HEAD"]);
-  const at = head.ok ? `${head.out} ${JSON.stringify([...named])}` : undefined;
-  if (at && traced?.dir === dir && traced.head === at) return traced.entries;
-  const entries = readTrace(dir, named);
-  traced = at ? { dir, head: at, entries } : undefined;
-  return entries;
-}
-
-/**
- * An edit of a file's whole text (Code mode), in the words of a change made in No code (studio-v3.md
- * §3): the file before and after the commit read as operations (core's editAsOperations), each
- * worded like the Changes window words it, the parts it cannot read named; undefined when the
- * edit reads as nothing, or the operation is another.
- */
-export function editWords(
-  dir: string,
-  sha: string,
-  operation: TraceEntry["operation"] | undefined,
-): string | undefined {
-  if (
-    operation?.op !== "editSpec" ||
-    operation.args.path ||
-    typeof operation.args.text !== "string"
-  )
-    return undefined;
-  const file = typeof operation.args.file === "string" ? operation.args.file : "smithable.yml";
-  const before = git(dir, ["show", `${sha}^:${file}`]);
-  const after = git(dir, ["show", `${sha}:${file}`]);
-  if (!before.ok || !after.ok) return undefined;
-  const read = editAsOperations(before.out, after.out, file);
-  if (!read) return undefined;
-  const spec = file === "smithable.yml" ? after : git(dir, ["show", `${sha}:smithable.yml`]);
-  const ir = spec.ok ? validateSpec({ path: "smithable.yml", text: spec.out }).ir : undefined;
-  const content =
-    ir && file === "smithable.content.yml"
-      ? validateContent({ path: file, text: after.out }, ir).content
-      : undefined;
-  const words = read.operations.map(
-    (o) =>
-      (ir && describeChange(o.op, o.args, ir, content)) ??
-      findOperation(o.op)?.describe(o.args as never, ir as never) ??
-      o.op,
-  );
-  const list = (items: string[]) =>
-    items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
-  const parts = [...words, ...(read.other.length ? [`edited ${list(read.other)}`] : [])];
-  if (parts.length === 0) return undefined;
-  const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-  return parts.length <= 3
-    ? parts.map(sentence).join("; ")
-    : `${parts.length} changes in ${file}: ${parts.slice(0, 2).map(sentence).join("; ")}; and ${parts.length - 2} more`;
-}
-
-function readTrace(dir: string, named: Map<string, string>): TraceEntry[] {
-  // Each commit's fields, then (after \x1d) the files it changed, one a line.
-  const log = git(dir, ["log", "--name-only", "--format=%x1e%H%x1f%s%x1f%aI%x1f%b%x1d"]);
-  if (!log.ok) return [];
-  const records = log.out.split("\x1e").filter((e) => e.trim());
-  const entries = records.map((r) => r.split("\x1d")[0] ?? "");
-  const files = new Map(
-    records.map((r) => {
-      const [head = "", names = ""] = r.split("\x1d");
-      return [head.trim().split("\x1f")[0] ?? "", names.split("\n").filter(Boolean)];
-    }),
-  );
-  const changed = (sha: string) => (files.get(sha) ?? []).filter(ownFile);
-  const rewritten = (sha: string) =>
-    (files.get(sha) ?? []).filter((n) => n.startsWith("src/") && !ownFile(n));
-  const reverted = new Set(
-    entries.flatMap((e) => [...e.matchAll(/This reverts commit ([0-9a-f]{40})/g)].map((m) => m[1])),
-  );
-  // Each change's number, and which change's undo took it back.
-  const numbers = new Map<string, number>();
-  const revertedBy = new Map<string, string>();
-  for (const e of entries) {
-    const [sha = "", , , body = ""] = e.trim().split("\x1f");
-    const n = Number(trailer(body, "Smithable-Change"));
-    if (n) numbers.set(sha, n);
-    const of = /This reverts commit ([0-9a-f]{40})/.exec(body)?.[1];
-    if (of) revertedBy.set(of, sha);
-  }
-  const operations = new Map(
-    entries.flatMap((e) => {
-      const [sha = "", , , body = ""] = e.trim().split("\x1f");
-      const op = trailer(body, "Smithable-Op");
-      return op ? [[sha, JSON.parse(op) as TraceEntry["operation"]]] : [];
-    }),
-  );
-  return entries.flatMap((entry) => {
-    const [sha = "", subject = "", at = "", body = ""] = entry.trim().split("\x1f");
-    const isUndo = subject.startsWith('Revert "smithable: ');
-    if (!(subject.startsWith("smithable: ") || isUndo) || subject === "smithable: start of history")
-      return [];
-    // A change that set the project up for its owner (op --setup) is not one of the owner's.
-    if (trailer(body, "Smithable-Setup")) return [];
-    const ms = /^(\d+) ms$/.exec(trailer(body, "Smithable-Duration") ?? "")?.[1];
-    const undone = isUndo ? (/This reverts commit ([0-9a-f]{40})/.exec(body)?.[1] ?? "") : sha;
-    const operation = operations.get(undone);
-    // An edit made in Code, in the words of what it did.
-    const edited = editWords(dir, undone, operation);
-    const ai = trailer(body, "Smithable-AI");
-    const model = ai
-      ? (JSON.parse(ai) as {
-          request?: string;
-          tier: keyof typeof ENGINES;
-          model: string;
-          tokens: number;
-          cost: number;
-          currency?: "EUR" | "USD";
-        })
-      : undefined;
-    return [
-      {
-        id: sha,
-        description: isUndo
-          ? `Undid: ${edited ?? subject.slice(19, -1)}`
-          : (edited ?? subject.slice(11)),
-        // In UTC like every other time Studio keeps: the thread orders its lines by this text.
-        at: new Date(at).toISOString(),
-        // A change a wording rule read, or none a model made: the generator's (tier 0).
-        engine: model?.tier ? ENGINES[model.tier] : ("generator" as const),
-        tokens: model?.tokens ?? 0,
-        ...(model
-          ? { model: model.model, cost: model.cost, currency: model.currency ?? "EUR" }
-          : {}),
-        ...(ms ? { ms: Number(ms) } : {}),
-        undone: reverted.has(sha),
-        isUndo,
-        ...(operation ? { operation } : {}),
-        files: changed(sha),
-        rewritten: rewritten(sha),
-        ...(model?.request ? { request: model.request } : {}),
-        snapshot: !isUndo && (trailer(body, "Smithable-Snapshot") ?? "none") !== "none",
-        ...(named.has(sha) ? { milestone: named.get(sha) } : {}),
-        ...(numbers.has(sha) ? { number: numbers.get(sha) } : {}),
-        ...(numbers.has(revertedBy.get(sha) ?? "")
-          ? { undoneBy: numbers.get(revertedBy.get(sha) ?? "") }
-          : {}),
-        ...(isUndo && numbers.has(undone) ? { undoes: numbers.get(undone) } : {}),
-      },
-    ];
-  });
-}
-
-/**
- * One change opened (GET /api/change/<id>): the patch of the person's files (all of it with
- * `all`), the number of other files it changed, and the editable files before and after it.
- */
-export function changeDetail(dir: string, id: string, all = false) {
-  if (!/^[0-9a-f]{40}$/.test(id) || !git(dir, ["cat-file", "-e", `${id}^{commit}`]).ok)
-    return undefined;
-  const names = git(dir, ["show", "--format=", "--name-only", id]).out.split("\n").filter(Boolean);
-  const own = names.filter(ownFile);
-  const parent = git(dir, ["rev-parse", "--verify", "--quiet", `${id}^`]);
-  // (git() trims its output, so a file comes back without its final newline.)
-  const at = (rev: string) =>
-    Object.fromEntries(
-      Object.entries(EDITABLE_FILES).flatMap(([path, key]) => {
-        const shown = git(dir, ["show", `${rev}:${path}`]);
-        return shown.ok ? [[key, shown.out]] : [];
-      }),
-    );
-  return {
-    patch:
-      all || own.length
-        ? git(dir, ["show", "--format=", id, ...(all ? [] : ["--", ...own])]).out
-        : "",
-    generated: names.length - own.length,
-    before: parent.ok ? at(parent.out.trim()) : {},
-    after: at(id),
-  };
-}
 
 /**
  * Why a request may not reach Studio, if it may not. On this machine only this machine's own
@@ -397,14 +175,6 @@ export function refusal(
  * server as the preview (the Local runtime) and serves the Studio app with a small API:
  * the project, operations, undo, the last change's diff, and events.
  */
-/** The most a request to Studio may carry: a change with a picture it brings (base64) fits. */
-export const BODY_MAX = 20_000_000;
-
-export class TooLarge extends Error {
-  constructor() {
-    super(`The request is larger than ${BODY_MAX / 1_000_000} MB.`);
-  }
-}
 
 /**
  * A declared plugin's code as Studio serves it to the tab: the project's own file, or none, and
@@ -422,49 +192,6 @@ export const tabPlugins = (dir: string): { name: string; version: number }[] =>
     : declaredPlugins(dir)
         .filter((name) => existsSync(pluginPath(dir, name)))
         .map((name) => ({ name, version: statSync(pluginPath(dir, name)).mtimeMs }));
-
-/** A request's JSON body, refused past `max` bytes: by its stated length before anything is read, and while it is read. */
-export async function readJson(
-  chunks: AsyncIterable<Buffer | string>,
-  length: string | undefined,
-  max = BODY_MAX,
-): Promise<Record<string, unknown>> {
-  if (Number(length ?? 0) > max) throw new TooLarge();
-  const parts: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of chunks) {
-    const part = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
-    size += part.length;
-    if (size > max) throw new TooLarge();
-    parts.push(part);
-  }
-  return JSON.parse(Buffer.concat(parts).toString("utf8") || "{}") as Record<string, unknown>;
-}
-
-/**
- * A dev server line about a module the project no longer has, within ten seconds of the app being
- * replaced: the old app's route tree asked for it while the files were exchanged ("Failed to load
- * url /src/generated/item.ts"), so it is about the app that was there, not this one.
- */
-export function oldAppEcho(
-  line: string,
-  dir: string,
-  replacedAt: number,
-  now = Date.now(),
-): boolean {
-  if (!replacedAt || now - replacedAt > 10_000) return false;
-  const path = /Failed to load url (\/src\/[^\s?]+)/.exec(line)?.[1];
-  return path !== undefined && !existsSync(join(dir, path));
-}
-
-export function studioRequestUrl(
-  target: string | undefined,
-  json: (body: { ok: false; output: string }, status: number) => void,
-): URL | null {
-  const url = URL.parse(target ?? "/", "http://localhost");
-  if (!url) json({ ok: false, output: "Invalid request target." }, 400);
-  return url;
-}
 
 export async function studio(
   dir: string,
@@ -1482,22 +1209,4 @@ export async function studio(
   ctx.inkWash.clear();
   await closeStudioServer(server, clients);
   return 0;
-}
-
-export async function closeStudioServer(
-  server: Server,
-  clients: Set<{ end(): unknown }>,
-): Promise<void> {
-  for (const client of clients) client.end();
-  clients.clear();
-  await new Promise<void>((resolve) => {
-    const deadline = setTimeout(() => {
-      server.closeAllConnections();
-      resolve();
-    }, 5000);
-    server.close(() => {
-      clearTimeout(deadline);
-      resolve();
-    });
-  });
 }
