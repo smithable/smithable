@@ -168,6 +168,13 @@ export const TYPE_SAMPLE = `(() => {
   };
   const most = (map) => [...map.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0];
   const add = (map, key, letters) => map.set(key, (map.get(key) ?? 0) + letters);
+  // The most used size, then the most used leading and weight in it; a tie by the figure.
+  const main = (styles) => {
+    const sizes = new Map();
+    for (const [key, letters] of styles) add(sizes, key.split("|")[0], letters);
+    const size = most(sizes)[0];
+    return most(new Map([...styles].filter(([key]) => key.split("|")[0] === size)))[0];
+  };
   // Each element's styles by their letters: a paragraph around a small note is not small itself.
   const elements = new Map();
   for (const { el, style, letters } of textRuns(Object.values(roles).join(", "))) {
@@ -179,21 +186,13 @@ export const TYPE_SAMPLE = `(() => {
   }
   const out = {};
   for (const [role, selector] of Object.entries(roles)) {
-    const sizes = new Map();
     const styles = new Map();
-    for (const [el, its] of elements) {
-      if (!el.matches(selector)) continue;
-      const letters = [...its.values()].reduce((a, b) => a + b, 0);
-      const key = most(its)[0];
-      add(sizes, Number(key.split("|")[0]), letters);
-      add(styles, key, letters);
-    }
-    if (!sizes.size) continue;
-    // The most used size, then the most used leading and weight in it; a tie by the figure.
-    const size = most(sizes)[0];
-    const top = most(new Map([...styles].filter(([key]) => Number(key.split("|")[0]) === size)));
-    const [, leading, weight] = top[0].split("|").map(Number);
-    out[role] = { size, leading, weight, sizes: [...sizes.keys()].sort((a, b) => a - b) };
+    for (const [el, its] of elements)
+      if (el.matches(selector)) add(styles, main(its), [...its.values()].reduce((a, b) => a + b, 0));
+    if (!styles.size) continue;
+    const [size, leading, weight] = main(styles).split("|").map(Number);
+    const sizes = new Set([...styles.keys()].map((key) => Number(key.split("|")[0])));
+    out[role] = { size, leading, weight, sizes: [...sizes].sort((a, b) => a - b) };
   }
   return out;
 })()`;

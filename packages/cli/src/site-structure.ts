@@ -101,8 +101,8 @@ function target(href: string | undefined, page: string, base: string): ButtonTar
   if (/^mailto:/iu.test(href)) return { kind: "mail" };
   try {
     const to = new URL(href, base);
-    if (href.startsWith("#") && pageKey(to.href) === pageKey(page)) return { kind: "anchor" };
     if (!sameSiteAddress(to.href, page) || to.username || to.password) return undefined;
+    if (href.startsWith("#") && pageKey(to.href) === pageKey(page)) return { kind: "anchor" };
     return { kind: "page", path: normalPath(to.pathname) + to.search };
   } catch {
     return undefined;
@@ -137,17 +137,33 @@ export function sourceStructure(pages: SiteReadPage[]): StructurePage[] {
     const headings = body.querySelectorAll(HEADINGS).filter((h) => !h.closest("nav, footer"));
     // A heading inside a block already taken (a card's title) is part of it, not a block.
     const covered = new Set<HTMLElement>();
-    const blocks: BlockKind[] = [];
+    const found = new Map<HTMLElement, BlockKind>();
     for (const heading of headings) {
-      if (blocks.length >= BLOCK_CAP) break;
+      if (found.size >= BLOCK_CAP) break;
       if (covered.has(heading)) continue;
       const block = outerBlock(heading);
       covered.add(heading);
       for (const inside of block?.querySelectorAll(HEADINGS) ?? []) covered.add(inside);
-      const first = blocks.length === 0;
-      if (block) blocks.push(blockKind(block, first));
-      else blocks.push(first && heading.tagName === "H1" ? "hero" : "prose");
+      const first = found.size === 0;
+      if (block) found.set(block, blockKind(block, first));
+      else found.set(heading, first && heading.tagName === "H1" ? "hero" : "prose");
     }
+    // A form or a row of pictures with no heading, in none of those blocks, is one of its own.
+    for (const element of body.querySelectorAll("section, form")) {
+      if (found.size >= BLOCK_CAP) break;
+      if (element.closest("nav, footer, header") || element.querySelector(HEADINGS)) continue;
+      let around: HTMLElement | null = element;
+      while (around && !found.has(around)) around = around.parentNode;
+      const kind = element.tagName === "FORM" ? "form" : blockKind(element, false);
+      if (!around && (kind === "form" || kind === "gallery")) found.set(element, kind);
+    }
+    // In the page's own order.
+    const order = new Map(
+      [body, ...body.querySelectorAll("*")].map((element, at) => [element, at]),
+    );
+    const blocks = [...found]
+      .sort(([a], [b]) => (order.get(a) ?? 0) - (order.get(b) ?? 0))
+      .map(([, kind]) => kind);
     const base = baseOf(root, url);
     const buttons = body
       .querySelectorAll("a[href], form[action]")

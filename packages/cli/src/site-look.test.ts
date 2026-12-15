@@ -326,6 +326,15 @@ test("a role's type is the most used one, each text counted once, by what holds 
       [make("p", 18), x(50)],
     ]),
   ).toEqual({ body: { size: 16, leading: 1.5, weight: 600, sizes: [16, 18] } });
+  // A paragraph partly in bold is still all of its size.
+  const mixed = make("p", 16);
+  expect(
+    sample([
+      [mixed, x(40)],
+      [make("strong", 16, 700, mixed), x(35)],
+      [make("p", 18), x(50)],
+    ]).body,
+  ).toEqual({ size: 16, leading: 1.5, weight: 400, sizes: [16, 18] });
   // A list item around a paragraph has no text of its own; the spaces between are none.
   const item = make("li", 16);
   expect(

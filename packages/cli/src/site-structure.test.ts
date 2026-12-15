@@ -194,7 +194,26 @@ test("pictures side by side are a gallery, and a fragment under another base is 
   ]);
   const link = '<main><h1>A</h1><a href="#offers">O</a></main>';
   expect(read(link)?.buttons).toEqual([{ kind: "anchor" }]);
+  expect(
+    read(`<head><base href="https://elsewhere.example/about"></head><body>${link}</body>`)?.buttons,
+  ).toEqual([]);
   expect(read(`<head><base href="/shop/"></head><body>${link}</body>`)?.buttons).toEqual([
     { kind: "page", path: "/shop" },
   ]);
+});
+
+test("a form or a row of pictures with no heading is a block, in its place, and once", () => {
+  const blocks = (html: string) =>
+    sourceStructure([page("https://site.example/", html)])[0]?.blocks;
+  const form = '<form action="/send"><input name="x"></form>';
+  const pictures = '<img src="/a.webp"><img src="/b.webp"><img src="/c.webp">';
+  expect(
+    blocks(`<main><section><h1>A</h1></section><section>${pictures}</section>
+      <section><h2>B</h2><p>x</p></section><section>${form}</section><section><p>y</p></section>
+    </main>`),
+  ).toEqual(["hero", "gallery", "prose", "form"]);
+  // A form in a heading's own block, before or after the heading, is that block's.
+  expect(
+    blocks(`<main><h1>A</h1><section><div>${form}</div><h2>Write</h2></section></main>`),
+  ).toEqual(["hero", "form"]);
 });
