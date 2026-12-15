@@ -265,10 +265,10 @@ merge_generated() {
   mapfile -t files < <(git diff --name-only -- ':(glob)**/*.gen.ts' ':(glob)**/__snapshots__/*.snap')
   [ ${#files[@]} -eq 0 ] || git add -- "${files[@]}" ||
     { git reset -q --hard "$start"; echo "#$pr: the regenerated files could not be staged."; return 1; }
-  # Signed as the branch's own last commit: its model, and its task when it names one.
+  # Signed as the branch's own last commit that is no merge (a plain merge names nobody): its model and its task.
   local by task
-  by=$(git log -1 --format='%(trailers:key=Co-Authored-By,valueonly)' "$start" | head -n 1)
-  task=$(git log -1 --format='%(trailers:key=Task,valueonly)' "$start" | head -n 1)
+  by=$(git log -1 --no-merges --format='%(trailers:key=Co-Authored-By,valueonly)' "$start" --not origin/main | head -n 1)
+  task=$(git log -1 --no-merges --format='%(trailers:key=Task,valueonly)' "$start" --not origin/main | head -n 1)
   git commit -q -s -m "Merged main: generated files refreshed" --trailer "Co-Authored-By: ${by:-Claude <noreply@anthropic.com>}" ${task:+--trailer "Task: $task"} ||
     { git reset -q --hard "$start"; echo "#$pr: the merge of main could not be committed."; return 1; }
   git push -q origin "$branch" || { git reset -q --hard "$start"; echo "#$pr: the push of the merge failed."; return 1; }
@@ -318,6 +318,8 @@ carry_read() {
   second=$2
   status=$(gh api "repos/$nwo/compare/main...$second" --jq .status 2>/dev/null || true)
   case "$status" in identical|behind) ;; *) return 0 ;; esac
+  # GitHub signs the merges of its conflict editor too: only the files git gets by itself hold nobody's work (T3449).
+  [ -n "$own" ] || plain_merge "$new" "$old,$second" || return 0
   # The old head's verdicts and weighed findings come along (T2372).
   cat "$reads/$old" >> "$reads/$new"
   printf '%s #%s %s merge-green %s carried from %s: main merged in by the branch update\n' "$nwo" "$pr" "$new" "$(date -u +%FT%TZ)" "$old" >> "$reads/$new"
