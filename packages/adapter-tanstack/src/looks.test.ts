@@ -114,3 +114,15 @@ test("the compact header's card is solid: no page text shows through it", () => 
   const card = /small &&\s*"(mx-3 [^"]+)"/.exec(kit)?.[1]?.split(" ") ?? [];
   expect(card.filter((c) => c.startsWith("bg-"))).toEqual(["bg-card"]);
 });
+
+test("the rays repeat a whole number of times around their source", () => {
+  const css = TEMPLATES["src/kit/looks/rays.css"] ?? "";
+  const period = /transparent (\d+)deg\s*\);/.exec(css)?.[1];
+  expect(360 % Number(period)).toBe(0);
+});
+
+test("only the phone hero softens the left aurora wash", () => {
+  const css = TEMPLATES["src/kit/looks/aurora.css"] ?? "";
+  expect(css).toContain("var(--aurora-left, var(--field-share))");
+  expect(css).toMatch(/@media \(max-width: 40rem\)\s*\{\s*\[data-hero\][^{]+\{\s*--aurora-left:/);
+});

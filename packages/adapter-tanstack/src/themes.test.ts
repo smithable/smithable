@@ -300,3 +300,21 @@ test("a role named by one theme of the app never leaks to another: each scope sa
   expect(fromPage).toContain('[data-slot="card"] :is(h2, h3, .tabular-nums) {');
   expect(fromPage).toContain('[data-part="wordmark"] {\n  font-family: var(--font-brand');
 });
+
+test("display headings leave room for fi and scale down Bungee capitals", () => {
+  const base = themeNamed("spore");
+  if (!base) throw new Error("spore is a platform theme");
+  const heading = (headingFont: "Bungee" | "Inter" | "Bodoni Moda" | "Bricolage Grotesque") => {
+    const theme: ThemeIR = { ...base, name: "sample", style: { ...base.style, headingFont } };
+    const css = themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, preset: "sample" } }, [
+      theme,
+    ]);
+    return {
+      scale: Number(/--heading-scale: ([^;]+);/.exec(css)?.[1]),
+      tracking: /--heading-tracking: ([^;]+);/.exec(css)?.[1],
+    };
+  };
+  expect(heading("Bungee").scale).toBeCloseTo(heading("Inter").scale * 0.8);
+  expect(heading("Bodoni Moda").tracking).toBe("0.035em");
+  expect(heading("Bricolage Grotesque").tracking).toBe("0.015em");
+});
