@@ -3,6 +3,8 @@ app: { name: Import Desk }
 models:
   Customer:
     fields: { name: string! }
+  Invoice:
+    fields: { total: money, status: draft | sent, issuedOn: date }
 actions:
   importRows:
     custom: true
@@ -10,3 +12,9 @@ actions:
     intent: Parse the supplied rows for a customer.
 pages:
   customers: { crud: Customer, actions: [importRows] }
+  invoices: { crud: Invoice }
+  # Average charts, by a date and by a choice: no example has one, so their types are checked here.
+  overview:
+    dashboard:
+      monthly: { average: Invoice.total, by: issuedOn }
+      perStatus: { average: Invoice.total, by: status }
