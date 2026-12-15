@@ -787,7 +787,8 @@ try {
         await note.getByRole("button", { name: "Dismiss", exact: true }).click();
         await note.waitFor({ state: "detached" });
         await noticePage.reload();
-        await noticePage.locator('iframe[title="App preview"]').waitFor();
+        // After a reload the preview may still be starting, on a busy machine for over half a minute (T2534).
+        await noticePage.locator('iframe[title="App preview"]').waitFor({ timeout: 90000 * P });
         if (await note.count()) throw new Error("the samples notice came back");
       },
       noticePage,
