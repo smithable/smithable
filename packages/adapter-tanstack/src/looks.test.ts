@@ -126,9 +126,3 @@ test("only the phone hero softens the left aurora wash", () => {
   expect(css).toContain("var(--aurora-left, var(--field-share))");
   expect(css).toMatch(/@media \(max-width: 40rem\)\s*\{\s*\[data-hero\][^{]+\{\s*--aurora-left:/);
 });
-
-test("headings keep the letters in fi separate", () => {
-  expect(TEMPLATES["src/styles.css"]).toMatch(
-    /h1,\s*h2,\s*h3\s*\{[^}]*font-variant-ligatures: no-common-ligatures;/,
-  );
-});

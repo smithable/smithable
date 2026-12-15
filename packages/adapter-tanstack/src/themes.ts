@@ -104,6 +104,12 @@ const TRACKING = { tight: "-0.02em", normal: "-0.01em", wide: "0.05em" };
 /** Heading faces already fitted tight: any negative tracking makes their letters touch, so their
  *  headings and the app's name never go below the face's own spacing (T2756). */
 const FITTED_TIGHT = ["Young Serif"];
+// With negative tracking the f touches the next i even when common ligatures are off.
+const HEADING_SPACING: Record<string, string> = {
+  "Young Serif": "normal",
+  "Bodoni Moda": "0.035em",
+  "Bricolage Grotesque": "0.015em",
+};
 /** The size of a page title and a section title against today's (regular). */
 const SCALE = { small: "0.875", regular: "1", large: "1.2", huge: "1.45" };
 const DIVIDER = {
@@ -196,7 +202,6 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
   const s = style.surfaces;
   const glass = s.cards === "glass";
   const heading = style.headingFont ?? bodyFont;
-  const fitted = FITTED_TIGHT.includes(heading);
   const scale = SCALE[style.headings.scale];
   const tracking = TRACKING[style.headings.tracking];
   return {
@@ -206,7 +211,9 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
     "label-case": style.labels.case === "upper" ? "uppercase" : "none",
     "label-tracking": style.labels.tracking === "wide" ? "0.05em" : "normal",
     "heading-weight": String(style.headings.weight),
-    "heading-tracking": fitted && tracking.startsWith("-") ? "normal" : tracking,
+    "heading-tracking": tracking.startsWith("-")
+      ? (HEADING_SPACING[heading] ?? tracking)
+      : tracking,
     // The app's name: a little tight, except in a face fitted tight already.
     "wordmark-tracking": FITTED_TIGHT.includes(style.brandFont ?? style.headingFont ?? bodyFont)
       ? "normal"

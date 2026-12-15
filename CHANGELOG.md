@@ -32,7 +32,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
-- Hero rays repeat evenly and the left aurora wash is softer on phones. Headings keep f and i separate and Bungee headings use a smaller size (`landing-fields-and-type`).
+- Hero rays repeat evenly and the left aurora wash is softer on phones. Bodoni Moda and Bricolage Grotesque headings give f and i more space and Bungee headings use a smaller size (`landing-fields-and-type`).
 
 - A landing page's compact header is solid, so page text no longer shows through it as it scrolls under (fix `compact-header-solid`).
 

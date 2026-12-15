@@ -268,7 +268,6 @@
   h2,
   h3 {
     font-family: var(--font-heading, inherit);
-    font-variant-ligatures: no-common-ligatures;
     /* Long compounds must wrap inside their own column, including huge uppercase titles: anywhere,
        since break-word keeps the heading's min-content width, and a grid or flex cell (the hero's
        text column, a card) then grows past its column instead of breaking the word. */
