@@ -495,7 +495,6 @@ test("the app's way to sign-in is left alone after Sign out, for a sample user, 
   expect(sent(page("/", { "smithable:signed-out": "1" }))).toEqual([]);
   // Followed as a sample user: signing in as admin would change who is shown.
   const followed = page("/sign-in", {}, false, [], "?as=sample-maja&redirect=/");
-  followed.tick();
   followed.navigate("/");
   expect(sent(followed)).toEqual([]);
   expect(sent(page("/"), "/sign-in?as=sample-maja&redirect=/")).toEqual([]);
@@ -504,6 +503,42 @@ test("the app's way to sign-in is left alone after Sign out, for a sample user, 
   expect(sent(page("/"), "/sign-in?redirect=%2F&__sm_look=1")).toEqual([]);
   // Opened by hand, to sign in as someone else.
   expect(sent(page("/"), "/sign-in")).toEqual([]);
+});
+
+test("a sign-in page left before the preview first looked is the app's own way back from then on (T3621)", () => {
+  const back = (
+    storage: Record<string, string> = {},
+    search = "?redirect=/",
+    between: (p: ReturnType<typeof page>) => void = () => {},
+    hydrated = true,
+  ) => {
+    const p = page("/sign-in", storage, false, [], search);
+    if (!hydrated) {
+      p.body.dataset.hydrated = undefined;
+      p.tick();
+    }
+    p.navigate("/customers");
+    between(p);
+    p.navigate("/sign-in?redirect=%2Fcustomers");
+    p.body.dataset.hydrated = "true";
+    p.tick();
+    p.tick();
+    return p.clicked;
+  };
+  for (const hydrated of [true, false]) {
+    // Once, not once for each way.
+    expect(back({}, "?redirect=/", undefined, hydrated)).toEqual(["sign-in"]);
+    expect(back({}, "?redirect=/", (p) => p.signOut(), hydrated)).toEqual([]);
+    expect(back({}, "?as=sample-maja&redirect=/", undefined, hydrated)).toEqual([]);
+    const spent = { "smithable:signed-in-again": JSON.stringify([1, 2, 3].map(() => Date.now())) };
+    expect(back(spent, "?redirect=/", undefined, hydrated)).toEqual([]);
+    expect(back({ "smithable:signed-out": "1" }, "?redirect=/", undefined, hydrated)).toEqual([]);
+  }
+  // Sign out pressed on the page it was loaded on, before the preview looked.
+  const leaving = page("/sign-in", {}, false, [], "?redirect=/");
+  leaving.signOut();
+  leaving.tick();
+  expect(leaving.clicked).toEqual([]);
 });
 
 test("an empty theme CSS takes a tried theme off again (the first-look picker's Cancel)", () => {

@@ -679,6 +679,8 @@ if (typeof window !== "undefined" && window.parent !== window) {
   // The page the preview is on, for Studio's address bar: after every navigation, including
   // the app's own (the router uses the History API) and Back.
   let pageNow = location.pathname;
+  // Loaded on the sign-in page and not left since: the first sign-in below is for that alone.
+  let loadedThere = pageNow === "/sign-in";
   const report = () => {
     designOnly();
     const path = location.pathname + location.search;
@@ -690,6 +692,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
     post({ type: "navigated", path, documentId, navigationId, followContext });
     const from = pageNow;
     pageNow = location.pathname;
+    if (pageNow !== "/sign-in") loadedThere = false;
     if (from !== "/sign-in" && pageNow === "/sign-in") signInAgain();
   };
   for (const name of ["pushState", "replaceState"]) {
@@ -805,14 +808,14 @@ if (typeof window !== "undefined" && window.parent !== window) {
       else button.click();
     }, 100);
   }
-  const loadedThere = location.pathname === "/sign-in";
   const signIn = setInterval(() => {
     if (designOnly()) return clearInterval(signIn);
-    // A page the app went there from at once is signInAgain's, with its limits.
-    if (!loadedThere || location.pathname !== "/sign-in") return clearInterval(signIn);
+    // Any later arrival is signInAgain's, with its limits, also one before this first looked.
+    if (!loadedThere || location.pathname !== "/sign-in" || leaving || sampleUser) return clearInterval(signIn);
     if (document.body.dataset.hydrated !== "true") return;
     clearInterval(signIn);
-    // Studio's Follow asks for a sample user (?as=): the page signs in as them, never as admin (T1752).
+    // Studio's Follow asks for a sample user (?as=, sampleUser above too): the page signs in as them,
+    // never as admin (T1752).
     if (new URLSearchParams(location.search).has("as")) return;
     try {
       if (sessionStorage.getItem(SIGNED_OUT)) return;
