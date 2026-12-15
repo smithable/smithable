@@ -142,17 +142,18 @@ test("merge-green waits for the new head's checks after updating the branch (clo
 
 // merge-green in the background, in a process group of its own; `then` runs once it watches the checks
 // (or has ended). spawnSync's timeout ends only the wrapper, so the wrapper ends the group itself a
-// little before that: a run that hangs is killed (status 137) and leaves nothing behind (T3197).
+// little before that: a run that hangs is killed (status 137) and leaves nothing behind (T3197). It is
+// named by its job, %1, which bash knows has ended: never by a number another process may have by then.
 function inBackground(dir, then, env, hang = HANG) {
   const sh = `set -m
 bash scripts/merge-green.sh 587 --repo o/r > "$FAKE_GH/out" 2>&1 & pid=$!
 echo "group $pid"
-(/bin/sleep ${(hang * 0.95) / 1000}; kill -KILL -- -$pid) > /dev/null 2>&1 & guard=$!
-until [ -s "$FAKE_GH/watching" ]; do kill -0 $pid 2>/dev/null || break; /bin/sleep 0.05; done
+ended() { [ -z "$(jobs -r)" ]; }
+turn() { /bin/sleep 0.05; [ $SECONDS -lt ${Math.floor((hang * 0.95) / 1000)} ] || kill -KILL %1 2>/dev/null; }
+until [ -s "$FAKE_GH/watching" ] || ended; do turn; done
 ${then}
-wait $pid; status=$?
-kill -KILL -- -$guard 2>/dev/null
-echo $status`;
+until ended; do turn; done
+wait $pid; echo $?`;
   const run = spawnSync("bash", ["-c", sh], {
     encoding: "utf8",
     timeout: hang,
@@ -172,7 +173,10 @@ test("a merge-green that hangs before it watches is ended with its whole group (
   const { run, status, group } = inBackground(dir, ":", {}, 5_000);
   assert.equal(status, "137", run.stdout + run.stderr);
   assert.ok(group > 1);
-  assert.throws(() => process.kill(-group, 0), { code: "ESRCH" });
+  // Its children are killed with it, and gone once init has taken them in.
+  const left = () => spawnSync("bash", ["-c", `kill -0 -- -${group}`]).status === 0;
+  for (let i = 0; i < 200 && left(); i++) spawnSync("/bin/sleep", ["0.05"]);
+  assert.ok(!left());
 });
 
 // Stopped as a plain `kill PID` stops it, while it watches the checks, or as a task stop does (the
