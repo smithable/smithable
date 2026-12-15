@@ -735,13 +735,15 @@ test("a merge is recorded on its tasks once, a failure to record never fails it 
   for (const [body, says] of [
     ["echo kept", /kept/],
     ["echo no such task >&2; exit 1", /the merge is not recorded on its task/],
+    // One that ignores TERM is ended all the same.
+    ["trap '' TERM; while :; do /bin/sleep 0.2; done", /the merge is not recorded on its task/],
   ]) {
     const { dir } = mergeGreen({ NOT_RUN: "1" });
     script(dir, body);
     const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
       encoding: "utf8",
       timeout: HANG,
-      env: { ...fakeEnv(dir), RECORD_MERGE: join(dir, "record") },
+      env: { ...fakeEnv(dir), RECORD_MERGE: join(dir, "record"), RECORD_MERGE_SECONDS: "3" },
     });
     assert.equal(run.status, 0, run.stdout + run.stderr);
     assert.match(run.stdout, /Merged #587\./);
