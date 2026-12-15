@@ -6,6 +6,7 @@ export {
   modelAccess,
   pageAccess,
   reviewRoles,
+  roleMay,
   uniquePerOwner,
   uniqueScope,
 } from "./access.js";
@@ -442,6 +443,7 @@ export {
   inlineFields,
   LANDING_WIDTHS,
   type LandingWidth,
+  orderOnly,
   pageIcon,
   RECORD_LISTS,
   type RecordList,

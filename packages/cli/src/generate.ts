@@ -19,7 +19,7 @@ import { cardFiles } from "./card.js";
 import { installing as installBecause } from "./change-timing.js";
 import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
-import { templateKitRevision } from "./maintenance.js";
+import { runtimeUpgradeInstruction, templateKitRevision } from "./maintenance.js";
 import { taggedContent } from "./picture-style.js";
 import { contextFacts } from "./privacy-review.js";
 import { projectCommand } from "./project-command.js";
@@ -88,7 +88,15 @@ export interface MigrationPlan {
 
 /** `smithable generate [dir]`: writes the app for the spec in `dir`. */
 export function generateProject(dir: string, io: Io, flags: GenerateFlags): Promise<number> {
-  return projectCommand(dir, io, (root) => generate(root, io, flags));
+  return projectCommand(dir, io, (root) => generateStandalone(root, io, flags));
+}
+
+/** A CLI writer without an authored operation must first take the explicit upgrade path. */
+export function generateStandalone(dir: string, io: Io, flags: GenerateFlags): Promise<number> {
+  const instruction = runtimeUpgradeInstruction(dir);
+  if (!instruction) return generate(dir, io, flags);
+  io.err(`${instruction}\n`);
+  return Promise.resolve(1);
 }
 
 /** Regenerates in an isolated tree or under the project's mutation lock. */

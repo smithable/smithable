@@ -47,7 +47,15 @@ function scratch() {
     `#!/usr/bin/env bash
 case "$1" in
   info) [ -z "$FAKE_DOWN" ] ;;
-  run) [ -z "$FAKE_LEAK" ] || { echo "leak found" >&2; exit 1; } ;;
+  run)
+    [ -z "$FAKE_LEAK" ] || { echo "leak found" >&2; exit 1; }
+    if [ -n "$FAKE_SCAN_TOKEN" ]; then
+      for arg in "$@"; do
+        if [[ "$arg" == --log-opts=* ]]; then read -r -a log_opts <<< "\${arg#--log-opts=}"; fi
+      done
+      patch=$(git log -p "\${log_opts[@]}" --) || exit 1
+      if grep -Fq -- "+$FAKE_SCAN_TOKEN" <<< "$patch"; then echo "fixture token found" >&2; exit 1; fi
+    fi ;;
 esac
 `,
   );
@@ -55,6 +63,10 @@ esac
   // The hook asks GitHub nothing (T3223): a call would leave this note.
   writeFileSync(join(bin, "gh"), '#!/usr/bin/env bash\necho "$*" >> "$GH_LOG"\n');
   chmodSync(join(bin, "gh"), 0o755);
+  writeFileSync(
+    join(dir, "reader-families"),
+    "zorblax q\nquux q\ngpt q\nclaude p\nopus p\n@approver quux\n",
+  );
   const work = join(dir, "work");
   const env = {
     ...process.env,
@@ -65,7 +77,9 @@ esac
     GIT_COMMITTER_EMAIL: "t@example.invalid",
     FAKE_DOWN: "",
     FAKE_LEAK: "",
+    FAKE_SCAN_TOKEN: "",
     GH_LOG: join(dir, "gh.log"),
+    SMITHABLE_READS: dir,
   };
   delete env.GIT_DIR;
   delete env.GIT_INDEX_FILE;
@@ -78,7 +92,15 @@ esac
   writeFileSync(join(work, ".github", "workflows", "ci.yml"), ci);
   writeFileSync(join(work, ".github", "gitleaks.toml"), "[extend]\nuseDefault = true\n");
   cpSync(join(repoRoot, ".githooks"), join(work, ".githooks"), { recursive: true });
-  for (const script of ["mark-verified.sh", "walk-record.mjs"])
+  // Every commit here names its model and task (T3449), unless a test says NO_SIGN.
+  writeFileSync(
+    join(work, ".githooks", "commit-msg"),
+    `#!/usr/bin/env bash
+[ -n "$NO_SIGN" ] || git interpret-trailers --in-place --trailer "Co-Authored-By: Claude Opus 5.5 <t@example.invalid>" --trailer "Task: T1" "$1"
+`,
+  );
+  chmodSync(join(work, ".githooks", "commit-msg"), 0o755);
+  for (const script of ["mark-verified.sh", "walk-record.mjs", "commit-model.sh"])
     cpSync(join(repoRoot, "scripts", script), join(work, "scripts", script));
   writeFileSync(join(work, "code.ts"), "export const a = 1;\n");
   const r = run(`git remote add origin ../origin.git && git add -A && git commit -q -m base &&
@@ -205,6 +227,30 @@ test("the scan refuses on a finding or without Docker, even with a marker", () =
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /needs Docker/);
   assert.equal(run("git push -q origin c/x").status, 0);
+});
+
+test("the scan includes lines written when resolving a merge", () => {
+  const { run } = scratch();
+  const token = "fixture-merge-scan-token";
+  assert.equal(
+    run(`echo 'branch' > code.ts && git commit -qam branch && scripts/mark-verified.sh &&
+      git push -q origin c/x && git switch -q main && echo 'main' > code.ts &&
+      git commit -qam main && scripts/mark-verified.sh && git push -q origin main &&
+      git switch -q c/x`).status,
+    0,
+  );
+  const merge = run("git merge --no-edit main");
+  assert.notEqual(merge.status, 0);
+  assert.match(merge.stdout, /CONFLICT/);
+  assert.equal(
+    run(`echo '${token}' > code.ts && git add code.ts && git commit -qm merge`).status,
+    0,
+  );
+
+  const push = run("git push -q origin c/x", { FAKE_SCAN_TOKEN: token });
+  assert.notEqual(push.status, 0);
+  assert.match(push.stderr, /fixture token found/);
+  assert.match(push.stderr, /secret scan found something/);
 });
 
 test("a branch is deleted without the checks", () => {
@@ -361,6 +407,122 @@ test("a commit message that names a word on the outside list is refused, unless 
   );
   run("git commit -q -am 'zorblax said so' -m 'Names-ok: the product has a zorblax feature'");
   r = run("git push -q origin c/z", extra);
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("a Co-Authored-By line may name a model on the outside list; the same name elsewhere is refused (T3449)", () => {
+  const { run, work } = scratch();
+  const words = join(dirname(work), "words.txt");
+  writeFileSync(words, "zorblax\n");
+  const extra = { PRE_PUSH_WORDS_FILE: words };
+  const by = "Co-Authored-By: Zorblax 6.3 <t@example.invalid>\nTask: T12";
+  const commit = (n, subject, body) =>
+    run(
+      `echo 'export const a = ${n};' > code.ts && git commit -qa -m '${subject}' -m '${body}' && scripts/mark-verified.sh`,
+      { NO_SIGN: "1" },
+    );
+  commit(21, "a fix", by);
+  let r = run("git push -q origin c/x", extra);
+  assert.equal(r.status, 0, r.stderr);
+  commit(22, "a fix zorblax asked for", by);
+  r = run("git push -q origin c/x", extra);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /names a reviewer or review tool \("zorblax"\)/);
+  run("git reset -q --hard HEAD~1");
+  commit(23, "a fix", `${by}\nRead-by: Zorblax`);
+  assert.match(run("git push -q origin c/x", extra).stderr, /names a reviewer/);
+  run("git reset -q --hard HEAD~1");
+  // A line that only looks like the trailer, in the text.
+  commit(24, "a fix", `Co-Authored-By: zorblax found it\n\nAnd fixed.\n\n${by}`);
+  assert.match(run("git push -q origin c/x", extra).stderr, /names a reviewer/);
+});
+
+test("a commit whose last paragraph lacks its model or its task is refused, with the lines to add (T3449)", () => {
+  const { run } = scratch();
+  let n = 30;
+  const push = (body, env = {}) => {
+    n++;
+    run(
+      `git switch -q -c s/${n} main && echo 'export const a = ${n};' > code.ts && git commit -qa -m change -m "$BODY" && scripts/mark-verified.sh`,
+      { NO_SIGN: "1", BODY: body, ...env },
+    );
+    return run(`git push -q origin s/${n}`);
+  };
+  const by = "Co-Authored-By: Claude Opus 5.5 <t@example.invalid>";
+  for (const [body, lacks] of [
+    ["No trailers at all.", "the model"],
+    ["Task: T12", "the model"],
+    ["Co-Authored-By: Claude <t@example.invalid>\nTask: T12", "the model"],
+    ["Co-Authored-By: Claude 5.5 <t@example.invalid>\nTask: T12", "the model"],
+    ["Co-Authored-By: A Person <p@example.invalid>\nTask: T12", "the model"],
+    // Any word with a number is no model, nor is a family, a tool or a version under another's name.
+    ["Co-Authored-By: Person 2 <p@example.invalid>\nTask: T12", "the model"],
+    ["Co-Authored-By: GPT 6.2 <t@example.invalid>\nTask: T12", "the model"],
+    ["Co-Authored-By: Claude Quux 6.3 <t@example.invalid>\nTask: T12", "the model"],
+    ["Co-Authored-By: Claude Opus <t@example.invalid>\nTask: T12", "the model"],
+    // A line with no model hides nothing beside one that names it.
+    [`${by}\nCo-Authored-By: Claude <t@example.invalid>\nTask: T12`, "the model"],
+    [by, "its task"],
+    [`${by}\nTask: the hook`, "its task"],
+    // In the text, not in the last paragraph.
+    [`${by}\nTask: T12\n\nAnd one more thing.`, "the model"],
+  ]) {
+    const r = push(body);
+    assert.notEqual(r.status, 0, body);
+    assert.match(r.stderr, new RegExp(`does not name ${lacks}`), body);
+    assert.match(r.stderr, /Co-Authored-By: Claude Opus 5\.5 <.*\n {2}Task: T1234/);
+  }
+  for (const body of [
+    `${by}\nTask: T12`,
+    "Signed-off-by: A Person <p@example.invalid>\nCo-Authored-By: Quux 6.3 <t@example.invalid>\nTask: T12, T13\nSession: https://example.invalid/x",
+    `Co-Authored-By: A Person <p@example.invalid>\n${by}\nTask: T12`,
+  ]) {
+    const r = push(body);
+    assert.equal(r.status, 0, r.stderr);
+  }
+  // A bot's commit passes; an edit made on GitHub's site is somebody's work.
+  assert.match(push("x", { GIT_COMMITTER_EMAIL: "noreply@github.com" }).stderr, /the model/);
+  assert.equal(push("x", { GIT_AUTHOR_EMAIL: "1+dep[bot]@users.noreply.github.com" }).status, 0);
+});
+
+test("a commit before the last one is asked too, a merge git makes by itself is not, one with a hand's work is (T3449)", () => {
+  const { run } = scratch();
+  const bare = { NO_SIGN: "1" };
+  run("echo 'export const a = 50;' > code.ts && git commit -qam first", bare);
+  run(
+    "echo 'export const a = 51;' > code.ts && git commit -qam second && scripts/mark-verified.sh",
+  );
+  let r = run("git push -q origin c/x");
+  assert.notEqual(r.status, 0);
+  assert.match(
+    r.stderr,
+    new RegExp(
+      `message of ${run("git rev-parse --short HEAD~1").stdout.trim()} does not name the model`,
+    ),
+  );
+  run(`git switch -q main && echo m > m.ts && git add -A && git commit -qm main2 && scripts/mark-verified.sh && git push -q origin main
+git switch -q -c c/m main~1 && echo y > y.ts && git add -A && git commit -qm y`);
+  run("git merge -q --no-edit main && scripts/mark-verified.sh", bare);
+  r = run("git push -q origin c/m");
+  assert.equal(r.status, 0, r.stderr);
+  run("git switch -q -c c/h main~1 && echo h > h.ts && git add -A && git commit -qm h");
+  run(
+    "git merge -q --no-commit main && echo slipped > h.ts && git add -A && git commit -qm merge && scripts/mark-verified.sh",
+    bare,
+  );
+  r = run("git push -q origin c/h");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /does not name the model/);
+  // GitHub made that same merge itself: its own, never asked.
+  run("git commit -q --amend --no-edit", { ...bare, GIT_COMMITTER_EMAIL: "noreply@github.com" });
+  r = run("git push -q origin c/h");
+  assert.equal(r.status, 0, r.stderr);
+  // A commit the remote already has is not asked again.
+  run("git switch -q -c c/o main && git commit -q --allow-empty -m old", bare);
+  run(
+    "git -C ../origin.git fetch -q ../work c/o:c/o && git fetch -q && echo 'export const a = 52;' > code.ts && git commit -qam new && scripts/mark-verified.sh",
+  );
+  r = run("git push -q origin c/o");
   assert.equal(r.status, 0, r.stderr);
 });
 

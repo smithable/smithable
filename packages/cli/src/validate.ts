@@ -18,6 +18,7 @@ import {
   initialsOf,
   LANGUAGES,
   modelAccess,
+  orderOnly,
   PEOPLE_FILE,
   type PersonIR,
   pageModel,
@@ -613,7 +614,11 @@ export function explainSpec(
   }
   for (const action of ir.actions) {
     const a = actionAccess(action, auth, ir.models);
-    const who = [...a.roles, ...(a.owner ? ["the record's owner"] : [])];
+    // The owner's way in, where `actions: none` closes it for some roles: those it still opens it
+    // for, beside the roles that run the action on any record.
+    const own = a.among?.filter((r) => !a.roles.includes(r));
+    const owner = own ? `the record's owner (${own.join(", ")})` : "the record's owner";
+    const who = [...a.roles, ...(a.owner && own?.length !== 0 ? [owner] : [])];
     lines.push(
       `${action.name}${action.custom ? "" : ` (on ${action.on})`}: run by ${who.length ? who.join(", ") : "nobody"}`,
     );
@@ -718,6 +723,11 @@ export function explainSpec(
     if (cover)
       lines.push(
         `${page.id} cards: cover ${cover.field.name} (${cover.byRule ? "by rule: the model's first picture field; say it with cover" : "cover"})${look?.open === "picture" ? "; a card's picture opens whole (open: picture)" : ""}`,
+      );
+    const sorter = model && orderOnly(model, look);
+    if (sorter)
+      lines.push(
+        `${page.id} cards: ${sorter.name} left out (by rule: an optional whole number the list is sorted by, with no bounds or default; name it in columns to show it)`,
       );
     for (const name of page.filters ?? []) {
       const field = model?.fields.find((x) => x.name === name);

@@ -1,0 +1,36 @@
+- title: Patch a worn cuff
+  introduction: Practice on canvas, then bring the same stitch to a cuff that has worn thin.
+  startsAt: "2026-12-10 18:00"
+  durationMinutes: 75
+  seats: 8
+  topic: textiles
+  listed: true
+  mentor: Fenna Spindle
+  photos:
+    - { file: workbench.webp, alt: The sunlit workshop where the classes meet, generated: true, kind: ai-realistic }
+- title: Tighten a loose stool joint
+  introduction: Learn to find the moving joint and check the fit before reaching for glue.
+  startsAt: "2026-12-12 10:00"
+  durationMinutes: 90
+  seats: 6
+  topic: timber
+  listed: true
+  mentor: Orrin Knotwell
+  photos:
+    - { file: workbench.webp, alt: A carpenter planing a board at the workbench, generated: true, kind: ai-realistic }
+- title: Check a bike before a ride
+  introduction: Work through the tires, brakes, and chain, with time to ask about your own bike.
+  startsAt: "2026-12-15 17:30"
+  durationMinutes: 60
+  seats: 6
+  topic: tools
+  listed: true
+  mentor: Mirel Treadle
+  photos:
+    - { file: city-bike.webp, alt: A city bicycle, generated: true, kind: ai-realistic }
+- title: Plan a tool-care class
+  startsAt: "2026-12-19 10:30"
+  topic: tools
+  listed: false
+  photos:
+    - { file: workbench.webp, alt: Hand tools on the rack above the workbench, generated: true, kind: ai-realistic }

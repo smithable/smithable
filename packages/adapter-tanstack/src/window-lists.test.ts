@@ -173,6 +173,24 @@ test("each reading page reads through reading(viewer) and badges a record outsid
   expect(file(calendar)).toContain(`badge: ${mark},`);
 });
 
+test("a public article's own page is previewed as its visitors get it at another time (T3129)", () => {
+  const files = bookingApp();
+  const file = (path: string) => files.find(([p]) => p === path)?.[1] ?? "";
+  // The page says it is public; its Edit link is weighed on the owner as kept.
+  const page = file("src/routes/blog/$address.tsx");
+  expect(page).toMatch(/postData\.around\(viewer, [^)]*address, true\);/);
+  expect(page).toContain("allows(postAccess.write, viewer, found.owner)");
+  // The article and the ones beside it are narrowed, then shaped as for a visitor.
+  const data = file("src/generated/post.server.ts");
+  expect(data).toContain("const only = visitors ? postData.previewed(viewer) : undefined;");
+  for (const read of ["named", "newer", "older"]) expect(data).toContain(`and(only, ${read})`);
+  expect(data).toContain("postData.asVisitors(viewer, [r])[0]");
+  // The generated access test reads the page that way.
+  expect(file("src/generated/access.test.ts")).toContain(
+    "admin previewing an article's own page at another time gets it as visitors do",
+  );
+});
+
 test("the settings offer the choice to those who keep windowed records, kept on their own row", () => {
   const files = bookingApp();
   const file = (path: string) => files.find(([p]) => p === path)?.[1] ?? "";

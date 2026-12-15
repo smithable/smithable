@@ -155,7 +155,8 @@ never from the request.
   read scope and field rules (`public.where`, hidden fields), narrowed further by the person's own
   rights, and then the per-record time. So a draft the crew may read but `public.where` leaves out
   stays out of the preview even inside its window, and a related record the public may not read
-  stays a dash. A page for signed-in people only is the person's own view at the chosen time, and
+  stays a dash. A public article's own page follows its list: one its visitors would not get at that
+  time is not found, and is not the one before or after another. A page for signed-in people only is the person's own view at the chosen time, and
   the bar says so ("as you see it"); choosing another audience to look as is not in this design.
 - It moves the windows only. Dashboards' "today", a list of what is due, timers and mail keep the
   real clock, and the bar says so in a line: "Only what is on show changes."

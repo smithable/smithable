@@ -312,4 +312,14 @@ test("export: false takes a crud page's Export CSV away; setExport says it and u
   const on = applyOperation(off.files, "setExport", { page: "sessions", offered: "on" });
   if (!on.ok) throw new Error(on.message);
   expect(on.files.spec).not.toContain("export:");
+  expect(on.description).not.toMatch(/cards/);
+  // A list shown as cards has no button to bring back: said, not silently nothing (T3605).
+  const ux = "smithableUx: 0.1\npages:\n  sessions:\n    table: { view: cards }\n";
+  const cards = applyOperation({ ...off.files, ux }, "setExport", {
+    page: "sessions",
+    offered: "on",
+  });
+  if (!cards.ok) throw new Error(cards.message);
+  expect(cards.files.spec).not.toContain("export:");
+  expect(cards.description).toMatch(/shown as cards, so the button comes only once/);
 });

@@ -34,7 +34,7 @@ import { hasSignIn } from "./auth.js";
 import { aggregatedLists, defaultsName, hasFormulas, withFormulasName } from "./formulas.js";
 import { hasKeys } from "./keys.js";
 import { mergesOf, unmergeCode, unmergeImports } from "./merge.js";
-import { linesFunction, linesParts, nameColumns, nameFunction } from "./names.js";
+import { linesFunction, linesParts, nameColumns, nameFunction, saidFields } from "./names.js";
 import {
   cancelMembers,
   freeTimesMember,
@@ -228,6 +228,7 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
     pluralLabel: n.pluralLabel,
     titleField,
     ...(description ? { descriptionField: dataKey(description) } : {}),
+    ...saidFields(ir, ux, model),
     columns: columnsOf(model, shown).map(dataKey),
     fields: [
       ...shown.map((field) => ({
@@ -1200,7 +1201,7 @@ ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
 ${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
-${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, capped, ordered, ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
+${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, capped, ordered, ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
 ${capped ? countFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, capacity, capacityCounted, capacityMax, deadlineOf }) : ""}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, read, getWith, ownedAuto, shownOne, liveList, compute, veils })}
 ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, payEntry, insertAudited, pointers })}${updateFunction({ model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures })}${
@@ -1846,6 +1847,8 @@ interface ArticlesBlock {
   n: ReturnType<typeof names>;
   ir: SpecIR;
   articleDates: string[];
+  /** Whether people sign in, so a record has its owner. */
+  hasOwner: boolean;
   ownedAuto: boolean;
   listWith: string[];
   asListed: (given: string, lead: string, tail?: string) => string;
@@ -1853,7 +1856,7 @@ interface ArticlesBlock {
 
 /** An articles page's reads: a page of articles in its order, and one with those either side. */
 function articleFunctions(c: ArticlesBlock): string {
-  const { model, n, ir, articleDates, ownedAuto, listWith, asListed } = c;
+  const { model, n, ir, articleDates, hasOwner, ownedAuto, listWith, asListed } = c;
   const self = n.data;
   const byDate = [...new Set(articleDates.filter(Boolean))].sort().map((d) => keyOf(model, d));
   const atKeys = [
@@ -1869,6 +1872,9 @@ function articleFunctions(c: ArticlesBlock): string {
   const byParam = byDate.length ? `by: ${keysOf(byDate)} | undefined, ` : "";
   const byArg = byDate.length ? "by, " : "";
   const atParam = atKeys.length ? `at: ${keysOf(atKeys)} | undefined, ` : "";
+  // A public article looked at another time is previewed as its visitors get it (show-window.md §6).
+  const seen = looks(ir);
+  const kept = (where: string) => (seen ? `and(only, ${where})` : where);
   return `
   /** The ${inert(n.pluralLabel.toLowerCase())} the viewer may read for an articles page that fit \`where\`: newest first${byDate.length ? " by `by` (none last)" : ""}, then by creation, or the other way round. */
   async articleRows(viewer: Viewer | null, where: SQL | undefined, newest: boolean, ${byParam}limit: number, offset = 0) {
@@ -1884,12 +1890,12 @@ function articleFunctions(c: ArticlesBlock): string {
     }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
     ${asListed("rows", "return ")}
   },
-  /** An article by its address (${atKeys.length ? "the page's `at` field, else " : ""}its number), with the ones just newer and older in the page's order. */
-  async around(viewer: Viewer | null, ${byParam}${atParam}address: string) {
+  /** An article by its address (${atKeys.length ? "the page's `at` field, else " : ""}its number), with the ones just newer and older in the page's order${seen ? "; `visitors` for a public page, previewed as visitors get it while a person looks at another time (show-window.md §6)" : ""}. */
+  async around(viewer: Viewer | null, ${byParam}${atParam}address: string${seen ? ", visitors = false" : ""}) {
     const t = ${n.table};
     const id = /^[1-9]\\d*$/.test(address) ? Number(address) : 0;
     const named = ${atKeys.length ? `at ? or(eq(t[at], address), and(or(isNull(t[at]), eq(t[at], "")), eq(t.id, id))) : eq(t.id, id)` : "eq(t.id, id)"};
-    const [row] = await ${self}.articleRows(viewer, named, true, ${byArg}1);
+    ${seen ? `const only = visitors ? ${self}.previewed(viewer) : undefined;\n    ` : ""}const [row] = await ${self}.articleRows(viewer, ${kept("named")}, true, ${byArg}1);
     if (!row) return null;${
       byDate.length
         ? `
@@ -1902,10 +1908,15 @@ function articleFunctions(c: ArticlesBlock): string {
     const older = lt(t.id, row.id);`
     }
     const [[next], [previous]] = await Promise.all([
-      ${self}.articleRows(viewer, newer, false, ${byArg}1),
-      ${self}.articleRows(viewer, older, true, ${byArg}1),
+      ${self}.articleRows(viewer, ${kept("newer")}, false, ${byArg}1),
+      ${self}.articleRows(viewer, ${kept("older")}, true, ${byArg}1),
     ]);
-    return { row, newer: next, older: previous };
+${
+  seen
+    ? `    const as = <R extends typeof row | undefined>(r: R) => (r && visitors ? ${self}.asVisitors(viewer, [r])[0] : r) as R;
+    return { row: as(row), newer: as(next), older: as(previous)${hasOwner ? `, owner: ${ownerOf(model, n)}` : ""} };`
+    : "    return { row, newer: next, older: previous };"
+}
   },`;
 }
 

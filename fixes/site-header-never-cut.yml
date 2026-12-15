@@ -1,0 +1,8 @@
+id: site-header-never-cut
+title: A public site's header with many menu entries cut off the app's name and its Sign in button, and an enlarged picture did not close on a click just beside it.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Landing.tsx, src/kit/PictureDialog.tsx]
+migration: none

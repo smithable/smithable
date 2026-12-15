@@ -47,6 +47,26 @@ export function cardCover(
   return first && { field: first, byRule: true };
 }
 
+/**
+ * A whole number that only sets a list's order (`sort: order`), which its cards leave out: optional,
+ * with no bounds, default or formula, smallest first. By its shape, never its name; the page's
+ * `columns` naming it shows it.
+ */
+export function orderOnly(
+  model: ModelIR,
+  look: Pick<PageUx, "sort" | "columns"> | undefined,
+): FieldIR | undefined {
+  const field = model.fields.find((f) => f.name === look?.sort);
+  return field?.type.kind === "scalar" &&
+    field.type.name === "int" &&
+    !field.required &&
+    !field.formula &&
+    [field.min, field.max, field.default].every((v) => v === undefined) &&
+    !look?.columns?.includes(field.name)
+    ? field
+    : undefined;
+}
+
 /** How a record page shows a list of related records (`record.lists`). */
 export const RECORD_LISTS = ["table", "thread", "inline"] as const;
 export type RecordList = (typeof RECORD_LISTS)[number];

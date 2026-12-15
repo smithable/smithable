@@ -1,0 +1,8 @@
+id: appearance-button-next
+title: The appearance button in a public page's footer did not say what a click does, and a click made while the page loaded went on from System instead of the saved choice.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/AppearancePicker.tsx]
+migration: none

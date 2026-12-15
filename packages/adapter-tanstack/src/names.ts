@@ -15,6 +15,7 @@ import {
 } from "@smithable/core";
 import {
   composedName as composed,
+  dataKey,
   HEADER,
   inert,
   modelNamed,
@@ -67,6 +68,31 @@ export function recordLines(
 /** Whether a model has a module of its name: a name of parts, or lines under it. */
 export const named = (ir: SpecIR, ux: UxIR | undefined, model: ModelIR) =>
   composed(model) || recordLines(ir, ux, model) !== undefined;
+
+/**
+ * The fields a record's name and its lines already say, by their keys in the model's description:
+ * a card does not say them again. A field one reference away counts for the reference when it is
+ * what names that record.
+ */
+export function saidFields(
+  ir: SpecIR,
+  ux: UxIR | undefined,
+  model: ModelIR,
+): { inName?: string[]; inLines?: string[] } {
+  const keys = (parts: NamePartIR[]) =>
+    parts.flatMap((part) => {
+      if (!part.through) return [dataKey(fieldOf(model, part.field))];
+      const ref = fieldOf(model, part.through);
+      const target = targetOf(ir, ref);
+      const names = target
+        ? !composed(target) && titleField(target) === part.field
+        : part.field === "name";
+      return names ? [dataKey(ref)] : [];
+    });
+  const inName = composed(model) ? keys(model.nameParts ?? []) : [];
+  const inLines = keys(lineParts(recordLines(ir, ux, model)));
+  return { ...(inName.length ? { inName } : {}), ...(inLines.length ? { inLines } : {}) };
+}
 
 /** The parts of a record's lines, as one list. */
 const lineParts = (lines: ReturnType<typeof recordLines>): NamePartIR[] =>
@@ -128,7 +154,7 @@ export function nameColumns(
 export function nameModule(ir: SpecIR, model: ModelIR, t: Texts, ux?: UxIR): string {
   const imports: [string, string][] = [];
   const label = t.modelLabel(model);
-  const value = (f: FieldIR, expr: string, owner: ModelIR): string => {
+  const value = (f: FieldIR, expr: string, owner: ModelIR, labelled = false): string => {
     if (f.type.kind === "choice") {
       // Its label as the model's description has it: a label is written once (words-once.md).
       const ui = names(owner, t).ui;
@@ -163,13 +189,19 @@ export function nameModule(ir: SpecIR, model: ModelIR, t: Texts, ux?: UxIR): str
         ["./app", "app"],
         ["#/kit/model", "type FieldUi"],
       );
-      return `${expr} == null ? "" : formatValue({ kind: ${JSON.stringify(kind)} } as FieldUi, ${expr}, app)`;
+      const shown = `formatValue({ kind: ${JSON.stringify(kind)} } as FieldUi, ${expr}, app)`;
+      // Under the name a plain number stands with its label: "Seats 6". An amount says what it is.
+      if (!labelled || kind === "money") return `${expr} == null ? "" : ${shown}`;
+      const ui = names(owner, t).ui;
+      imports.push([`./${kebab(owner.name)}`, ui]);
+      return `${expr} == null ? "" : \`\${${ui}.fields.find((f) => f.name === ${JSON.stringify(f.name)})?.label ?? ""} \${${shown}}\`.trim()`;
     }
     imports.push(["#/kit/format", "titleOf"]);
     return `titleOf(${expr})`;
   };
-  const partCode = (part: NamePartIR) => {
-    if (!part.through) return value(fieldOf(model, part.field), `row.${part.field}`, model);
+  const partCode = (part: NamePartIR, labelled = false) => {
+    if (!part.through)
+      return value(fieldOf(model, part.field), `row.${part.field}`, model, labelled);
     const ref = fieldOf(model, part.through);
     const target = targetOf(ir, ref);
     const via = `(row.${ref.name} as Record<string, unknown> | null | undefined)`;
@@ -185,6 +217,7 @@ export function nameModule(ir: SpecIR, model: ModelIR, t: Texts, ux?: UxIR): str
         ? `(${via}?.deletedAt ? undefined : ${via}?.${part.field})`
         : `${via}?.${part.field}`,
       target,
+      labelled,
     );
   };
   const words = (parts: NamePartIR[]) =>
@@ -217,7 +250,7 @@ export function ${nameFunction(model)}(row: Record<string, unknown>, leave: read
     code += `
 /** What a ${inert(label.toLowerCase())} shows under its name where there is room (smithable.ux.yml's record). */
 export function ${linesFunction(model)}(row: Record<string, unknown>): { subtitle?: string; detail?: string } {
-  return {${lines.subtitle ? `\n    subtitle: (${partCode(lines.subtitle)}) || undefined,` : ""}${lines.detail?.length ? `\n    detail: nameOf([${lines.detail.map(partCode).join(", ")}], "") || undefined,` : ""}
+  return {${lines.subtitle ? `\n    subtitle: (${partCode(lines.subtitle, true)}) || undefined,` : ""}${lines.detail?.length ? `\n    detail: nameOf([${lines.detail.map((part) => partCode(part, true)).join(", ")}], "") || undefined,` : ""}
   };
 }
 `;

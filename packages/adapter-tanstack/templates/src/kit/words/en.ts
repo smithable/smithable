@@ -81,6 +81,8 @@ export const w = {
   anything: "Anything",
   apiIsAt: "The API is at",
   appearance: "Appearance",
+  /** The footer's button: what is chosen, and what a click chooses. */
+  appearanceButton: (now: string, next: string) => `Appearance: ${now}. Switch to ${next}`,
   appearanceDark: "Dark",
   appearanceLight: "Light",
   appearanceSystem: "System",

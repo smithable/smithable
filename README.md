@@ -11,7 +11,7 @@
   <a href="https://github.com/smithable/smithable/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/smithable/smithable/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
   <a href="https://www.npmjs.com/package/smithable"><img src="https://img.shields.io/npm/v/smithable" alt="npm version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-blue" alt="Licence: Apache-2.0"></a>
-  <img src="https://img.shields.io/badge/node-24-339933" alt="Node 24">
+  <img src="https://img.shields.io/badge/node-26-339933" alt="Node 26">
 </p>
 
 Smithable makes web apps from what you tell it. Describe the app to **Smith**, its assistant, in your own words or by voice, or give it a website to start from, and a working app with sample records comes back. Then tell Smith what to change: he says the change in plain words and makes it when you confirm. In the finished app, **Ask** answers the people who use it about their records, in their own words, and does only what their role allows. And an app can offer its records to AI assistants such as Claude Code through **MCP**, at `/mcp`, with a key whose role decides what the assistant may do.
@@ -22,7 +22,7 @@ The code is ordinary and yours: a full-stack web application generated from the 
 
 **Status:** beta. The engine, CLI, Studio and MCP server in this repository work on their own, on your machine, with no account. The hosted service (smithable.ai, a private beta) lives in a separate repository and builds on them: we can run it, but it's all yours.
 
-**Quick start** (Node 24):
+**Quick start** (Node 26 and pnpm, `npm install -g pnpm`):
 
 ```sh
 npx smithable@latest new my-crm
@@ -44,7 +44,7 @@ A [TanStack Start](https://tanstack.com/start) app with React, Tailwind, shadcn/
 
 ## Try it
 
-Node 24, then:
+Node 26 and pnpm (`npm install -g pnpm`), then:
 
 ```sh
 npm install -g smithable                        # or run any command once with npx smithable@latest

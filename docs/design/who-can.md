@@ -51,6 +51,14 @@ Builder's tabs become **What it does · Look · Who can · Changes** (Changes fr
    confirmation that names what it loses; the people who have it are the users page's matter
    (their role is changed there), which the confirmation says.
 
+The summary also says, under a role's sentence, the standard actions it runs on its own records by
+the owner's rule and not by a grant ("On any records of their own they may also run: close (support
+cases)"), whatever the role may add today, since the records it has stay its own. "Stop all actions
+for …" beside it writes `grant <role> actions none`, which covers the whole role. Wherever an
+`actions` grant goes to `none` or comes from it, also by a tick in the grid, what changes beyond
+the actions ticked is said and asked first: `none` takes the role's own-record actions, and any
+other grant gives them back (T3527).
+
 Nothing here is for other programs or the assistant (`api`, `assistant`): they are not people,
 and the Change tab's forms stay for them. A sentence under Roles says so, with a link to the
 form.
@@ -87,6 +95,14 @@ everything), then **Anyone**, not signed in (the `public` block). Rows, in group
   `public-page-closed-records` beside an Anyone "open" tick on a page whose records Anyone
   cannot read. The rest of the file's diagnostics, from the validator, in a list under the grid
   as they are, so nothing is hidden.
+- **The same warnings in words without the grid** (T3272): a role's own stand beside its sentence
+  under "What each can do", one line per grant. `write: all` or `delete: all` beside a list of
+  what the role sees is warned about even when the list names every kind there is today, as the
+  validator does: a kind added later is changed and not seen.
+- **The record rule says what it changes before it applies** (T3272): which roles stop seeing, or
+  start to see, everyone's records of which kinds. Nothing is written until it is confirmed.
+- **A tick shows at once** and is put back when the change is refused; a second tick of the same
+  grant is written on top of the first.
 - **Hover or focus on a cell says the sentence** the summary would write for it ("sales may
   change everyone's customers"), so the words and the grid agree.
 - **Phone:** the grid scrolls sideways with the row names fixed; a role's column is the unit.
