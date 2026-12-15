@@ -78,8 +78,11 @@ export function ThemeColor({
         className="size-9 cursor-pointer appearance-none rounded-full border border-line bg-transparent p-0 [&::-moz-color-swatch]:rounded-full [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-0"
       />
       <span className="text-xs text-muted">{label}</span>
-      <span data-override-origin className="font-mono text-xs">
-        {shown.toUpperCase()}
+      <span data-override-origin className="text-xs">
+        <span className="font-mono">{shown.toUpperCase()}</span>{" "}
+        <span className="text-muted">
+          {source.present ? "App-wide override" : source.inherited}
+        </span>
       </span>
       {picked && picked !== value && (
         <button type="button" className="text-xs font-medium text-accent" onClick={apply}>
