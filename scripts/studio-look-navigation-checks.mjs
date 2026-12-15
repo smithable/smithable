@@ -1,6 +1,19 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { P } from "./patience.mjs";
 import { toolbarAction } from "./studio-form-checks.mjs";
+
+/**
+ * Waits until the preview there is now has signed in. Its sign-in page is hydrated too, and its
+ * address moves on before the app has asked who is signed in: Sign out shows once it knows.
+ */
+async function previewSignedIn(page) {
+  await page
+    .frameLocator('iframe[title="App preview"]')
+    .locator('body[data-hydrated="true"] [data-part="sign-out"]')
+    .first()
+    .waitFor({ state: "attached", timeout: 60_000 * P });
+}
 
 /** A fresh app session redirects a protected preview before returning through the client router. */
 export async function checkStudioLookNavigation(browser, base, label = "Customers", pictures) {
@@ -15,23 +28,18 @@ export async function checkStudioLookNavigation(browser, base, label = "Customer
     const launch = await toolbarAction(page, "Look");
     await launch.waitFor();
     // Finish the ordinary preview's initial load, then exercise a new app session in the editor.
-    const main = await page.locator('iframe[title="App preview"]').elementHandle();
-    const mainFrame = await main.contentFrame();
-    await mainFrame.locator('body[data-hydrated="true"]').waitFor();
-    let redirected = false;
+    await previewSignedIn(page);
+    const redirected = new Set();
     page.on("framenavigated", (frame) => {
-      if (
-        new URL(frame.url()).pathname === "/sign-in" &&
-        frame !== page.mainFrame() &&
-        frame !== mainFrame
-      )
-        redirected = true;
+      if (new URL(frame.url()).pathname === "/sign-in") redirected.add(frame);
     });
     await launch.click();
     // Look opens its panel, which may reload the preview (signing it in again); the session ends
-    // once it is open, so the editor's own frame is the one that meets sign-in.
+    // once it is open and that is over, so the editor's own frame is the one that meets sign-in. A
+    // session ended halfway leaves the preview at sign-in, and Look waits for it there.
     const more = page.getByRole("button", { name: "Customize", exact: true });
     await more.waitFor();
+    await previewSignedIn(page);
     await context.clearCookies();
     await more.click();
     const dialog = page.getByRole("dialog", { name: "Look", exact: true });
@@ -42,7 +50,7 @@ export async function checkStudioLookNavigation(browser, base, label = "Customer
     await frame.locator("#sm-theme").waitFor({ state: "attached", timeout: 60000 });
     await frame.waitForFunction(() => document.documentElement.dataset.appearance === "light");
     await dialog.getByRole("status").filter({ hasText: "Draft preview ready" }).waitFor();
-    assert.ok(redirected, "the test did not exercise the sign-in redirect");
+    assert.ok(redirected.has(frame), "the test did not exercise the sign-in redirect");
     assert.ok(new URL(frame.url()).searchParams.has("__sm_look"));
     await dialog.getByRole("button", { name: "Dark", exact: true }).click();
     await frame.waitForFunction(() => document.documentElement.dataset.appearance === "dark");

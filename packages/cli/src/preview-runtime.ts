@@ -678,6 +678,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
   } catch {}
   // The page the preview is on, for Studio's address bar: after every navigation, including
   // the app's own (the router uses the History API) and Back.
+  let pageNow = location.pathname;
   const report = () => {
     designOnly();
     const path = location.pathname + location.search;
@@ -687,6 +688,9 @@ if (typeof window !== "undefined" && window.parent !== window) {
     }
     reportedPath = path;
     post({ type: "navigated", path, documentId, navigationId, followContext });
+    const from = pageNow;
+    pageNow = location.pathname;
+    if (from !== "/sign-in" && pageNow === "/sign-in") signInAgain();
   };
   for (const name of ["pushState", "replaceState"]) {
     const original = history[name];
@@ -734,6 +738,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
     "click",
     (event) => {
       if (!event.target?.closest?.('[data-part="sign-out"]')) return;
+      leaving = true;
       try {
         sessionStorage.setItem(SIGNING_OUT, String(Date.now()));
       } catch {}
@@ -765,9 +770,41 @@ if (typeof window !== "undefined" && window.parent !== window) {
     },
     true,
   );
+  // The app's own way there loads no page (a request refused because the session was lost): it is
+  // signed in again too (T3621), where a page sent it there (?redirect=; opened by hand the page
+  // stays). Never once Sign out was pressed in this page, worked or not, nor where this page was
+  // opened for a sample user; and three times a minute at most, so a session that does not hold ends there.
+  let leaving = false;
+  const sampleUser = new URLSearchParams(location.search).has("as");
+  const AGAIN = "smithable:signed-in-again";
+  let again;
+  function signInAgain() {
+    clearInterval(again);
+    again = setInterval(() => {
+      const search = new URLSearchParams(location.search);
+      if (designOnly() || location.pathname !== "/sign-in" || leaving || sampleUser || search.has("as") || !search.has("redirect"))
+        return clearInterval(again);
+      // Not there yet, or still busy with the sign-in before this one.
+      const button = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Sign in as admin");
+      if (!button || button.disabled) return;
+      clearInterval(again);
+      try {
+        if (sessionStorage.getItem(SIGNED_OUT)) return;
+        const now = Date.now();
+        const lately = JSON.parse(sessionStorage.getItem(AGAIN) || "[]").filter((at) => now - at < 60000);
+        if (lately.length >= 3) return;
+        sessionStorage.setItem(AGAIN, JSON.stringify([...lately, now]));
+      } catch {
+        return;
+      }
+      button.click();
+    }, 100);
+  }
+  const loadedThere = location.pathname === "/sign-in";
   const signIn = setInterval(() => {
     if (designOnly()) return clearInterval(signIn);
-    if (location.pathname !== "/sign-in") return clearInterval(signIn);
+    // A page the app went there from at once is signInAgain's, with its limits.
+    if (!loadedThere || location.pathname !== "/sign-in") return clearInterval(signIn);
     if (document.body.dataset.hydrated !== "true") return;
     clearInterval(signIn);
     // Studio's Follow asks for a sample user (?as=): the page signs in as them, never as admin (T1752).
