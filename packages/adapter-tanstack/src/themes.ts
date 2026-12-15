@@ -1,6 +1,8 @@
 // src/theme.css: the theme's tokens (docs/design/look.md §3) as CSS variables the app kit's
 // styles use, with the brand color's changes on top and the ux file's density and motion.
 import {
+  contrast,
+  gamutMap,
   hexOf,
   hexToRgb,
   pageLookUx,
@@ -328,6 +330,34 @@ ${[1, 2, 3, 4, 5, 6].map(fit).join(",\n")}
 }
 `;
 
+/** Both the Ask dialog and the inside of the launcher use the page background. */
+function askColors(tokens: { background: string; primary: string; accent: string }, dark: boolean) {
+  const bg = hexOf(tokens.background);
+  const lighter = (color: string) => contrast(color, "#000000") > contrast(bg, "#000000");
+  const preferLight = contrast(bg, "#ffffff") > contrast(bg, "#000000");
+  // Move only OKLCH lightness, mapping back into gamut at the same hue.
+  function visible(value: string, light?: boolean) {
+    const color = hexOf(value);
+    if (contrast(color, bg) >= 3 && (light === undefined || lighter(color) === light)) return color;
+    const [l, c, h] = rgbToOklch(hexToRgb(color));
+    const end = (light ?? preferLight) ? 1 : 0;
+    for (let i = 1; i <= 100; i++) {
+      const next = gamutMap([l + ((end - l) * i) / 100, c, h]);
+      if (contrast(next, bg) >= 3 && lighter(next) === Boolean(end)) return next;
+    }
+    return end ? "#ffffff" : "#000000";
+  }
+  const rim = visible(tokens.primary);
+  return {
+    "ask-main": visible(dark ? "#ff92bd" : "#a5205b"),
+    "ask-upper": visible(dark ? "#ffb570" : "#b34a04"),
+    "ask-lower": visible(dark ? "#c8a9ff" : "#6744bc"),
+    "ask-rim": rim,
+    // Linear RGB between stops on the same side of the surface keeps the whole rim in contrast.
+    "ask-rim-end": visible(tokens.accent, lighter(rim)),
+  };
+}
+
 export function themeCss(ux: UxIR, themes: readonly ThemeIR[] = []): string {
   const block = (values: Record<string, string>, indent: string) =>
     Object.entries(values)
@@ -352,6 +382,7 @@ export function themeCss(ux: UxIR, themes: readonly ThemeIR[] = []): string {
     return {
       light: `${selector} {
 ${block(look.tokens.light, "  ")}
+${block(askColors(look.tokens.light, false), "  ")}
   --primary-text: ${primaryText(look.tokens.light)};
   --picture-filter: ${pictureFilter(theme, look.tokens.light.primary)};
   --radius: ${theme.radius};
@@ -383,6 +414,7 @@ ${HOVER.light}
 }`,
       dark: `${dark} {
 ${block(look.tokens.dark, "  ")}
+${block(askColors(look.tokens.dark, true), "  ")}
   --primary-text: ${primaryText(look.tokens.dark)};
   --picture-filter: ${pictureFilter(theme, look.tokens.dark.primary)};
 ${HOVER.dark}

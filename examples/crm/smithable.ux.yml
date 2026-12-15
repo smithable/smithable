@@ -13,10 +13,9 @@ pages:
       sort: name
       mark: initials            # each customer's initials before their name
     form:
-      sections:                 # groups with headings; their texts are in the content file
-        - { name: contact, fields: [name, email, phone] }
-        - { name: terms, fields: [segment, creditLimit, accountManager] }
-        - { name: notes, fields: [notes] }
+      sections:                 # groups with headings, their texts in the content file; notes, in no group, comes last
+        - { name: customer, fields: [name, segment, email, phone] }
+        - { name: terms, fields: [creditLimit, accountManager] }
       columns: 2
       control: { accountManager: combobox, notes: textarea }   # a searchable picker for the person
   start:

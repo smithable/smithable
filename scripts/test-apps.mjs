@@ -6528,8 +6528,19 @@ async function askPanelFlow(dir, base) {
     // Ask is the shared chat's launcher (T2775): a round button named Ask, the hint beside it.
     const hint = page.locator('[data-chat="hint"]');
     await hint.waitFor({ timeout: 10000 * P });
-    if ((await page.locator('[data-kit="ask-launch"]').getAttribute("aria-label")) !== "Ask")
+    const askLauncher = page.locator('[data-kit="ask-launch"]');
+    if ((await askLauncher.getAttribute("aria-label")) !== "Ask")
       throw new Error("Ask's launcher is not named Ask");
+    await page.mouse.move(0, 0);
+    const rim = await askLauncher.evaluate((button) => getComputedStyle(button).borderTopColor);
+    await askLauncher.hover();
+    await page.waitForFunction(
+      (rest) =>
+        getComputedStyle(document.querySelector('[data-kit="ask-launch"]')).borderTopColor !== rest,
+      rim,
+      { timeout: 5000 },
+    );
+    await page.mouse.move(0, 0);
     // Ask's button and its hint cover nothing (T2755): with them hidden, what is where they stand
     // is their own row, never a link, a button, a field or a table cell; at the top and at the end
     // of the page, on a desktop and on a phone.
@@ -6647,11 +6658,23 @@ async function askPanelFlow(dir, base) {
     // speed is numeric, and closing the panel stops its reader. All speech is a local stand-in.
     const label = sheet.locator("[data-ask-label]");
     const geometry = await label.evaluate((node) => {
-      const icon = node.querySelector("[data-ask-icon]").getBoundingClientRect();
-      const text = node.lastElementChild.getBoundingClientRect();
-      return icon.left < text.left && icon.bottom > text.bottom;
+      const icon = node.querySelector("[data-ask-icon]");
+      const text = node.lastElementChild;
+      const cap = document.createElement("span");
+      cap.style.cssText = "display:inline-block;width:0;height:1cap;vertical-align:baseline";
+      text.prepend(cap);
+      const letter = cap.getBoundingClientRect();
+      cap.remove();
+      const stars = [...icon.querySelectorAll("path")].map((path) => path.getBoundingClientRect());
+      const center =
+        (Math.min(...stars.map((r) => r.top)) + Math.max(...stars.map((r) => r.bottom))) / 2;
+      return (
+        stars.length === 3 &&
+        icon.getBoundingClientRect().right <= letter.left &&
+        Math.abs(center - (letter.top + letter.bottom) / 2) <= 1
+      );
     });
-    if (!geometry) throw new Error("Ask's open-panel icon is not at the label's lower left");
+    if (!geometry) throw new Error("Ask's stars should sit left of the label at capital height");
     if (await sheet.getByRole("button", { name: /mic|microphone/i }).count())
       throw new Error("Ask offers a microphone");
     await answered.getByLabel("Speaking speed").selectOption("1.5");
@@ -8653,17 +8676,42 @@ async function cardWordsFlow(base) {
  * The AI label of a hero with text over its picture (T3602): shown on a phone and a wide screen,
  * and over no text, button or shortcut.
  */
-async function heroLabelFlow(base) {
+async function heroLabelFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage();
+  const content = join(dir, "smithable.content.yml");
+  const before = readFileSync(content, "utf8");
+  const write = (text) => {
+    writeFileSync(content, text);
+    const made = spawnSync("node", [cli, "generate", dir], { cwd: repo, encoding: "utf8" });
+    if (made.status !== 0) throw new Error(made.stderr);
+  };
+  const hero = page.locator('[data-hero][data-layout="photo"]');
+  const label = hero.locator('[data-part="ai-mark"]');
+  // The app reloads itself after a change: a load it interrupts is one more try.
+  const until = async (ready, why) => {
+    for (let i = 0; ; i++) {
+      await open(page, base).catch(() => {});
+      if (await ready().catch(() => false)) return;
+      if (i === 20 * P) throw new Error(why);
+      await page.waitForTimeout(500);
+    }
+  };
   try {
+    // The example's own picture is a photograph: nothing to say about it.
     for (const width of [390, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await open(page, base);
-      const hero = page.locator('[data-hero][data-layout="photo"]');
-      const label = hero.locator('[data-part="ai-mark"]');
-      if (!(await label.isVisible()))
-        throw new Error(`the hero's picture has no label at ${width}`);
+      await hero.locator("img").first().waitFor();
+      if (await label.count()) throw new Error(`the hero's photograph has a label at ${width}`);
+    }
+    // The same picture, said to be made by an AI.
+    const own = /^( {4}hero:\n(?: {6}.*\n)*? {6}image: \{.*), kind: photograph \}$/m;
+    if (!own.test(before)) throw new Error("no hero with a photograph in the content file");
+    write(before.replace(own, "$1, generated: true, kind: ai-realistic }"));
+    for (const width of [390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await until(() => label.isVisible(), `the hero's picture has no label at ${width}`);
       const over = await label.evaluate((mark) => {
         const m = mark.getBoundingClientRect();
         const parts = '[data-hero] :is(h1, p, a, button), [data-part="shortcut"] a';
@@ -8676,13 +8724,16 @@ async function heroLabelFlow(base) {
       });
       if (over.length) throw new Error(`the hero's label is over ${over} at ${width}`);
     }
-    console.log("  ✓ browser: the hero's AI label shows at every width, over no text or button");
+    console.log(
+      "  ✓ browser: a hero's photograph has no AI label; made by an AI it shows one at every width, over no text or button",
+    );
   } catch (error) {
     console.log(
       `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
     );
     failures.push("hero label");
   } finally {
+    write(before);
     await browser.close();
   }
 }
@@ -8693,7 +8744,7 @@ async function pictureDialogFlow(base) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
     // The example's gallery has only landscape pictures: the bicycle's file answers with a portrait.
-    await page.route("**/city-bike*", (route) =>
+    await page.route("**/ultra-home-gallery-bike*", (route) =>
       route.fulfill({
         contentType: "image/svg+xml",
         body: '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1600"><rect width="900" height="1600" fill="teal"/></svg>',
@@ -8703,8 +8754,8 @@ async function pictureDialogFlow(base) {
     const dialog = page.locator("dialog[open]");
     const picture = dialog.locator("img");
     for (const [shape, alt] of [
-      ["landscape", "A sunlit carpenter's workbench"],
-      ["portrait", "A city bicycle"],
+      ["landscape", "Worn chisels and gouges lying among shavings on a workbench"],
+      ["portrait", "A dark bicycle parked on grass beside a pond at sunset"],
     ]) {
       const show = async () => {
         await page
@@ -11783,7 +11834,7 @@ test("the session cookie's name and attributes", async () => {
       if (example === "ultra") {
         await siteHeaderFlow(base);
         await pictureDialogFlow(base);
-        await heroLabelFlow(base);
+        await heroLabelFlow(dir, base);
         await cardWordsFlow(base);
       }
       if (example === "restaurant") await restaurantFlow(base);

@@ -38,6 +38,9 @@ const samples = raw(
 type Obj = Record<string, any>;
 // The collection and status pages use text without an explicit hero layout.
 const TEXT_HERO = new Set(["records/home", "status/home"]);
+// A teacher and a post of the booking starter, never on one page; and a hero that shows the
+// marketplace's catalog in place of its picture (layout: stage), so the picture is seen once.
+const TWICE = new Set(["booking: 0.webp", "marketplace/home: images/hero.webp"]);
 const name = (path: string) => path.split("/examples/")[1]?.split("/")[0] ?? path;
 const pictures = new Set(
   Object.keys(
@@ -64,6 +67,21 @@ const isPictures = (field: unknown) => {
 const sampleRows = (starter: string, model: string) =>
   (parse(samples[`../../../examples/${starter}/samples/${model}.yml`] ?? "[]") ?? []) as Obj[];
 
+/** The picture files a model's sample records name, one picture or a list of them. */
+const sampleFiles = (text: string): string[] =>
+  ((parse(text) ?? []) as Obj[]).flatMap((row) =>
+    Object.values(row ?? {})
+      .flat()
+      .flatMap((value) => (typeof value?.file === "string" ? [value.file] : [])),
+  );
+/** Every picture a page's content names, at any depth. */
+const contentFiles = (node: unknown): string[] =>
+  node && typeof node === "object"
+    ? Object.entries(node).flatMap(([key, value]) =>
+        key === "image" && typeof value?.src === "string" ? [value.src] : contentFiles(value),
+      )
+    : [];
+
 describe("starter pictures", () => {
   test("every picture hero has a file and text heroes leave no dangling reference", () => {
     const bare: string[] = [];
@@ -83,14 +101,34 @@ describe("starter pictures", () => {
   test("every sample photo file exists", () => {
     const missing: string[] = [];
     for (const [path, text] of Object.entries(samples)) {
-      for (const row of (parse(text) ?? []) as Obj[])
-        for (const value of Object.values(row))
-          if (Array.isArray(value))
-            for (const photo of value)
-              if (photo?.file && !exists(name(path), `images/samples/${photo.file}`))
-                missing.push(`${name(path)}: ${photo.file}`);
+      for (const file of sampleFiles(text))
+        if (!exists(name(path), `images/samples/${file}`)) missing.push(`${name(path)}: ${file}`);
     }
     expect(missing).toEqual([]);
+  });
+
+  test("no picture stands for two sample records", () => {
+    const twice: string[] = [];
+    for (const s of starters) {
+      const files = Object.entries(samples)
+        .filter(([path]) => name(path) === s.name)
+        .flatMap(([, text]) => sampleFiles(text));
+      for (const file of new Set(files))
+        if (files.indexOf(file) !== files.lastIndexOf(file)) twice.push(`${s.name}: ${file}`);
+    }
+    expect(twice.filter((t) => !TWICE.has(t))).toEqual([]);
+  });
+
+  test("no picture is twice in a page's own content", () => {
+    const twice: string[] = [];
+    for (const s of starters)
+      for (const [page, content] of Object.entries<Obj>(s.content.pages ?? {})) {
+        const files = contentFiles(content);
+        for (const file of new Set(files))
+          if (files.indexOf(file) !== files.lastIndexOf(file))
+            twice.push(`${s.name}/${page}: ${file}`);
+      }
+    expect(twice.filter((t) => !TWICE.has(t))).toEqual([]);
   });
 
   test("a record shown on a landing has a picture when its model has a picture field", () => {

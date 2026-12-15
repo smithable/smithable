@@ -678,6 +678,9 @@ if (typeof window !== "undefined" && window.parent !== window) {
   } catch {}
   // The page the preview is on, for Studio's address bar: after every navigation, including
   // the app's own (the router uses the History API) and Back.
+  let pageNow = location.pathname;
+  // Loaded on the sign-in page and not left since: the first sign-in below is for that alone.
+  let loadedThere = pageNow === "/sign-in";
   const report = () => {
     designOnly();
     const path = location.pathname + location.search;
@@ -687,6 +690,10 @@ if (typeof window !== "undefined" && window.parent !== window) {
     }
     reportedPath = path;
     post({ type: "navigated", path, documentId, navigationId, followContext });
+    const from = pageNow;
+    pageNow = location.pathname;
+    if (pageNow !== "/sign-in") loadedThere = false;
+    if (from !== "/sign-in" && pageNow === "/sign-in") signInAgain();
   };
   for (const name of ["pushState", "replaceState"]) {
     const original = history[name];
@@ -734,6 +741,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
     "click",
     (event) => {
       if (!event.target?.closest?.('[data-part="sign-out"]')) return;
+      leaving = true;
       try {
         sessionStorage.setItem(SIGNING_OUT, String(Date.now()));
       } catch {}
@@ -765,12 +773,49 @@ if (typeof window !== "undefined" && window.parent !== window) {
     },
     true,
   );
+  // The app's own way there loads no page (a request refused because the session was lost): it is
+  // signed in again too (T3621), where a page sent it there (?redirect=; opened by hand the page
+  // stays). Never once Sign out was pressed in this page, worked or not, nor where this page was
+  // opened for a sample user; and three times a minute at most, so a session that does not hold ends there.
+  let leaving = false;
+  const sampleUser = new URLSearchParams(location.search).has("as");
+  const AGAIN = "smithable:signed-in-again";
+  let again;
+  function signInAgain() {
+    clearInterval(again);
+    const since = Date.now();
+    again = setInterval(() => {
+      const search = new URLSearchParams(location.search);
+      if (designOnly() || location.pathname !== "/sign-in" || leaving || sampleUser || search.has("as") || !search.has("redirect"))
+        return clearInterval(again);
+      // Not there yet, or still busy with the sign-in before this one. A page whose sign-in worked
+      // keeps its buttons off as it leaves: sent back before it had left, it is loaded again.
+      const button = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Sign in as admin");
+      const waited = Date.now() - since;
+      if (waited < (button ? 3000 : 20000) && (!button || button.disabled)) return;
+      clearInterval(again);
+      if (!button) return;
+      try {
+        if (sessionStorage.getItem(SIGNED_OUT)) return;
+        const now = Date.now();
+        const lately = JSON.parse(sessionStorage.getItem(AGAIN) || "[]").filter((at) => now - at < 60000);
+        if (lately.length >= 3) return;
+        sessionStorage.setItem(AGAIN, JSON.stringify([...lately, now]));
+      } catch {
+        return;
+      }
+      if (button.disabled) location.reload();
+      else button.click();
+    }, 100);
+  }
   const signIn = setInterval(() => {
     if (designOnly()) return clearInterval(signIn);
-    if (location.pathname !== "/sign-in") return clearInterval(signIn);
+    // Any later arrival is signInAgain's, with its limits, also one before this first looked.
+    if (!loadedThere || location.pathname !== "/sign-in" || leaving || sampleUser) return clearInterval(signIn);
     if (document.body.dataset.hydrated !== "true") return;
     clearInterval(signIn);
-    // Studio's Follow asks for a sample user (?as=): the page signs in as them, never as admin (T1752).
+    // Studio's Follow asks for a sample user (?as=, sampleUser above too): the page signs in as them,
+    // never as admin (T1752).
     if (new URLSearchParams(location.search).has("as")) return;
     try {
       if (sessionStorage.getItem(SIGNED_OUT)) return;

@@ -19,6 +19,7 @@ import type { CodeJump } from "../code-jump";
 import { FILE_DOCS } from "../docs";
 import { checkFile, type Spec } from "../engine";
 import { HelpMark } from "../help";
+import { useLatest } from "../open-latest";
 import { isPreviewMessage, type Place } from "../preview";
 import { Button, Select } from "../ui";
 
@@ -137,27 +138,11 @@ function SpecEditor({
       } catch {}
     }
   }, [drafts, project.name]);
-  // The editor waits for the latest files when it opens: the copy this page had may be older than
-  // the disk (a change made elsewhere just before), and a first edit on it would meet "changed on
-  // disk". A refresh only updates the files; unsaved text is never replaced and its notice stays as
-  // it is. A daemon that does not answer in a few seconds leaves the editor on what the page has.
-  const [fresh, setFresh] = useState(!refresh);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the editor opens.
-  useEffect(() => {
-    if (!refresh) return;
-    const open = () => setFresh(true);
-    const late = setTimeout(open, 5000);
-    refresh()
-      .catch(() => undefined)
-      .finally(() => {
-        clearTimeout(late);
-        open();
-      });
-    return () => clearTimeout(late);
-  }, []);
+  // The editor waits for the latest files when it opens: a first edit on an older copy would meet
+  // "changed on disk". Unsaved text is never replaced and its notice stays as it is.
+  const fresh = useLatest(refresh);
   const draft = drafts[file];
-  const text = draft?.text ?? saved;
-  const base = draft?.base ?? saved;
+  const { text, base } = draftOver(draft, saved);
   const edited = text !== base;
   const isCurrent =
     !!project.revision &&
@@ -574,6 +559,12 @@ interface SpecDraft {
   revision?: string;
   lookProject?: string;
 }
+
+/** What the editor shows over the saved file: an unsaved edit stays, with the file it began on. */
+export const draftOver = (
+  draft: Pick<SpecDraft, "text" | "base"> | undefined,
+  saved: string,
+): { text: string; base: string } => ({ text: draft?.text ?? saved, base: draft?.base ?? saved });
 
 /** Older drafts with text and a base are kept and need an explicit revision before saving. */
 function keptDrafts(app: string): Partial<Record<EditableFile, SpecDraft>> {

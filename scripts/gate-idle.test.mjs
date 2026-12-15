@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -327,7 +328,9 @@ test("a gate waits for the load to fall below the cores, no longer than its limi
   const fell = await gateRun("999.00", {}, (out) => {
     if (lowered || !/waiting for it to fall/.test(out)) return;
     lowered = true;
-    writeFileSync(loadfile, "0.20 1.00 1.00 1/100 1\n");
+    // Put in place whole: a file written over is empty for a moment, and the gate may read it then.
+    writeFileSync(`${loadfile}.new`, "0.20 1.00 1.00 1/100 1\n");
+    renameSync(`${loadfile}.new`, loadfile);
   });
   assert.equal(fell.status, 0);
   assert.match(

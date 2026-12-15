@@ -4,7 +4,6 @@
 // (A 152): oldest first, earlier turns go with each question, and the conversation stays for the
 // browser tab, kept by person, so a reload keeps it and signing out forgets it. It looks like
 // Studio's chat (./Chat.tsx, T2775): a round button with a hint beside it until it first opens.
-import { Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
@@ -175,7 +174,7 @@ export function Ask({
           sheet.current?.showModal();
         }}
       >
-        <Sparkles data-ask-icon aria-hidden className="size-5" />
+        <AskIcon />
       </ChatLauncher>
       <dialog
         ref={sheet}
@@ -296,11 +295,32 @@ export function Ask({
   );
 }
 
-/** The mark stays at the lower left of the label in the open panel. */
+function AskIcon() {
+  return (
+    <svg data-ask-icon aria-hidden="true" viewBox="0 0 24 24" fill="none">
+      <path
+        fill="var(--ask-main)"
+        transform="translate(8.25 12.4)"
+        d="M0 -8 Q2.56 -2.56 8 0 Q2.56 2.56 0 8 Q-2.56 2.56 -8 0 Q-2.56 -2.56 0 -8Z"
+      />
+      <path
+        fill="var(--ask-upper)"
+        transform="translate(17.85 6.2)"
+        d="M0 -4.1 Q1.312 -1.312 4.1 0 Q1.312 1.312 0 4.1 Q-1.312 1.312 -4.1 0 Q-1.312 -1.312 0 -4.1Z"
+      />
+      <path
+        fill="var(--ask-lower)"
+        transform="translate(18 17)"
+        d="M0 -3.3 Q1.056 -1.056 3.3 0 Q1.056 1.056 0 3.3 Q-1.056 1.056 -3.3 0 Q-1.056 -1.056 0 -3.3Z"
+      />
+    </svg>
+  );
+}
+
 function AskLabel({ name }: { name: string }) {
   return (
-    <span data-ask-label className="inline-flex items-end gap-2">
-      <Sparkles data-ask-icon aria-hidden className="size-4 shrink-0 -mb-1" />
+    <span data-ask-label>
+      <AskIcon />
       <span>{name}</span>
     </span>
   );
