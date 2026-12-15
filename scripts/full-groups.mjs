@@ -13,7 +13,7 @@
 import { readdirSync } from "node:fs";
 import { parsePlan } from "./gate-plan.mjs";
 
-const alone = ["crm", "booking"];
+const alone = ["crm", "booking", "ultra"];
 const AT_A_TIME = 3;
 
 /** @param {string[]} examples @returns {string[]} one space-separated list per job */

@@ -23,8 +23,8 @@ const named = process.argv.slice(2).length
       .filter((e) => e.isDirectory())
       .map((e) => e.name);
 // The slowest first, so that none of them starts last and runs alone (CI's times, 2026-11-25);
-// the rest keep their order after them.
-const slowest = ["crm", "booking", "status", "invoicing", "kiosk"];
+// the rest keep their order after them. ultra, with every kind of page, is the longest by far.
+const slowest = ["ultra", "crm", "booking", "status", "invoicing", "kiosk"];
 const rank = (e) => (slowest.includes(e) ? slowest.indexOf(e) : slowest.length);
 const examples = named.toSorted((a, b) => rank(a) - rank(b));
 
