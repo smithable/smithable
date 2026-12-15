@@ -16,7 +16,7 @@ fail() { echo "FAILED: $1"; exit 1; }
 t() { local s=$SECONDS; "$@"; echo "   ($((SECONDS - s)) s)" >&2; }
 mkdir -p /work/smithable && cd /work/smithable && tar xzf /in/smithable.tar.gz
 echo "node $(node -v), git $(git --version | cut -d' ' -f3), git name: '$(git config user.name || true)'"
-step "pnpm install"; npm install --silent --global "$(node -p 'require("./package.json").packageManager')"; t pnpm install --silent || fail "pnpm install"
+step "pnpm install"; npm install --silent --global "$(node -p 'require("./package.json").packageManager.split("+")[0]')"; t pnpm install --silent || fail "pnpm install"
 step "pnpm build"; t pnpm build >/tmp/build.log 2>&1 || { tail -20 /tmp/build.log; fail "pnpm build"; }
 cli="node /work/smithable/packages/cli/dist/bin.js"
 step "a new app, inside the clone as the README says"

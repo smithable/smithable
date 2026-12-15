@@ -11,6 +11,8 @@ npm install -g pnpm smithable
 smithable --version       # the version, and the spec it reads
 ```
 
+If you change Node version later, run `pnpm rebuild better-sqlite3` in each app made before: its database driver is built for one Node version.
+
 Or run any command once without installing, as `npx smithable@latest new my-crm`. `smithable --help` lists every command, and so does the [command reference](commands.md).
 
 ## A first app

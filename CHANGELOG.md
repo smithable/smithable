@@ -12,7 +12,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Breaking
 
-- **The engine**: Smithable is built for and tested on Node 26, the long-term version since October 2026 (it was Node 24), and the packages say so (`engines`). Node 26 comes without Corepack, so install pnpm yourself: `npm install -g pnpm`. A generated app takes Node 26 in its Dockerfile, where pnpm is installed at the version `package.json` pins, and the Node 26 types.
+- **The engine**: Smithable is built for and tested on Node 26, the long-term version since October 2026 (it was Node 24), and the packages say so (`engines`). Node 26 comes without Corepack, so install pnpm yourself: `npm install -g pnpm`. A generated app takes Node 26 in its Dockerfile, where pnpm is installed at the version `package.json` pins, and the Node 26 types. An app whose packages were installed under another Node version cannot open its database until `pnpm rebuild better-sqlite3` is run in its folder.
 
 - A theme's quieter text is now checked on its own cards too (4.5:1, as on the page), and a theme of glass cards is checked as its glass is painted (its colour at 65% over what is behind, as the browser composites it) and opaque, as it is drawn for a reader who asks for less transparency: a project theme that read before may now be warned of, or refused where the contrast is an error. The built-in neo-brutalism's dark quieter text is a step lighter (#a3a3a3), so it reads on its cards and under either glass look.
 
