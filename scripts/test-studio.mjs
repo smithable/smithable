@@ -4212,13 +4212,13 @@ try {
     "Behavior: a kind of record's description changed there lands in smithable.yml",
     async () => {
       const customer = await entry(await area("models"), "Customer");
-      let box = customer.locator('[data-key="description"]').first().getByRole("textbox");
+      let box = customer.getByRole("textbox", { name: "What it is for", exact: true }).first();
       if (!(await box.isVisible())) {
         await customer
           .locator("summary", { hasText: /^Not set/ })
           .first()
           .click();
-        box = customer.locator('[data-key="description"]').first().getByRole("textbox");
+        box = customer.getByRole("textbox", { name: "What it is for", exact: true }).first();
       }
       await box.fill("Everyone we sell to.");
       await box.press("Enter");
