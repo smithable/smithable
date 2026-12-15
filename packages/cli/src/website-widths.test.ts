@@ -283,6 +283,26 @@ describe("with a stand-in ffmpeg", () => {
     expect(spawn).toHaveBeenCalledTimes(6);
   });
 
+  test.each(["stdout", "stderr"] as const)(
+    "a read error on %s ends that run only, and the next picture is made",
+    async (name) => {
+      standIn();
+      const real = vi.mocked(spawn).getMockImplementation();
+      vi.mocked(spawn).mockImplementationOnce((...args) => {
+        const child = (real as typeof spawn)(...args);
+        child[name]?.destroy(new Error("ECONNRESET"));
+        return child;
+      });
+      const { said, sizes } = await made([{ name: "broken", wait: "never" }, { name: "good" }], {
+        attempt: 1000,
+        total: 60_000,
+      });
+      expect(sizes.size).toBe(1);
+      expect(said).toContain(kept(1));
+      expect(alive()).toEqual([]);
+    },
+  );
+
   test("an error leaves no run behind", async () => {
     standIn();
     const real = vi.mocked(childOptions).getMockImplementation();

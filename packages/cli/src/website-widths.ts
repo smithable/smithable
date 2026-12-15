@@ -61,6 +61,9 @@ function ffmpeg(args: string[], input: Uint8Array, ms: number, end: AbortControl
       const made = status === 0 && !stopped && child.stdin.writableFinished;
       resolve(made ? Buffer.concat(chunks) : undefined);
     });
+    // A failed read would otherwise end the whole process, with the other child still running.
+    child.stdout.on("error", stop);
+    child.stderr.on("error", stop);
     // EPIPE, when the child has already ended: "close" judges it.
     child.stdin.on("error", () => {});
     child.stdin.end(input);
