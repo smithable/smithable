@@ -7,6 +7,7 @@ import { kebab, type PageIR, type PatternOf, pageModel } from "@smithable/core";
 import { hasSignIn } from "../auth.js";
 import { looks } from "../data.js";
 import {
+  addressOwned,
   attr,
   type GenContext,
   guard,
@@ -17,6 +18,7 @@ import {
   keyOf,
   modelNamed,
   names,
+  ownerOf,
 } from "../shared.js";
 
 type ArticlesPage = PageIR & { pattern: PatternOf<"articles"> };
@@ -178,7 +180,7 @@ function ArticlesPage() {
 }
 
 function articleRoute(page: ArticlesPage, ctx: GenContext): string {
-  const { imports, code, n, author, crud, by, at } = shared(page, ctx);
+  const { imports, code, n, model, author, crud, by, at } = shared(page, ctx);
   const p = page.pattern;
   const framed = publicArticles(page, ctx);
   imports
@@ -189,6 +191,8 @@ function articleRoute(page: ArticlesPage, ctx: GenContext): string {
   imports.add("#/generated/pages", "pageAccess");
   // The Edit link needs the rules only where there is a page to edit on.
   if (crud) imports.add("#/kit/access", "allows").add(`${n.module}.server`, n.access);
+  if (crud && hasSignIn(ctx.auth) && addressOwned(model) && !looks(ctx.ir))
+    imports.add("#/kit/access", "addressOwner");
   if (framed)
     imports
       .add("#/kit/Landing", "LandingLayout")
@@ -198,7 +202,7 @@ function articleRoute(page: ArticlesPage, ctx: GenContext): string {
   const previewing = framed && looks(ctx.ir);
   // Those who may change it (and open the page records are changed on) get an Edit link.
   // Their right is weighed on the record as kept: a public page's row is as visitors get it.
-  const owner = hasSignIn(ctx.auth) ? (looks(ctx.ir) ? ", found.owner" : ", row.ownerId") : "";
+  const owner = hasSignIn(ctx.auth) ? `, ${looks(ctx.ir) ? "found.owner" : ownerOf(model, n)}` : "";
   const edit = crud
     ? `allows(${n.access}.write, viewer${owner}) && allows(pageAccess[${JSON.stringify(crud.id)}], viewer) ? \`${crud.route === "/" ? "" : crud.route}/\${row.id}\` : undefined`
     : "undefined";

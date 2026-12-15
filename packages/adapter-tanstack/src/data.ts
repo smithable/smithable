@@ -1913,7 +1913,7 @@ function articleFunctions(c: ArticlesBlock): string {
 ${
   seen
     ? `    const as = <R extends typeof row | undefined>(r: R) => (r && visitors ? ${self}.asVisitors(viewer, [r])[0] : r) as R;
-    return { row: as(row), newer: as(next), older: as(previous)${hasOwner ? ", owner: row.ownerId" : ""} };`
+    return { row: as(row), newer: as(next), older: as(previous)${hasOwner ? `, owner: ${ownerOf(model, n)}` : ""} };`
     : "    return { row, newer: next, older: previous };"
 }
   },`;

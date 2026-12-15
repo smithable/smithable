@@ -28,6 +28,7 @@ import {
   addressOwned,
   creatorOwned,
   dataKey,
+  keyOf,
   lists as listFields,
   literal,
   ownerKey,
@@ -303,7 +304,7 @@ function ${make}(owner: string | null, values: Record<string, unknown> = {}${gro
     .get();
 }${requireFixture}`;
   });
-  /** The articles pages of a model that visitors open, and what around() takes before the address. */
+  /** The articles pages of a model, and those of them visitors open. */
   const articlesOf = (model: ModelIR) =>
     ir.pages.flatMap((p) =>
       p.pattern.kind === "articles" && p.pattern.model === model.name
@@ -312,8 +313,19 @@ function ${make}(owner: string | null, values: Record<string, unknown> = {}${gro
     );
   const openArticles = (model: ModelIR) =>
     articlesOf(model).filter((p) => auth.public.pages.includes(p.id));
-  const articleArgs = (model: ModelIR) =>
-    `${articlesOf(model).some((p) => p.date) ? "undefined, " : ""}${articlesOf(model).some((p) => p.address) ? "undefined, " : ""}`;
+  /** The arguments of around() for a row, as the model's first open articles page gives them. */
+  const articleArgs = (model: ModelIR, row: string) => {
+    const [page] = openArticles(model);
+    const all = articlesOf(model);
+    const key = (name: string | undefined) =>
+      name ? JSON.stringify(keyOf(model, name)) : "undefined";
+    const by = all.some((p) => p.date) ? `${key(page?.date)}, ` : "";
+    const at = all.some((p) => p.address) ? `${key(page?.address)}, ` : "";
+    const address = page?.address
+      ? `${row}.${page.address} || String(${row}.id)`
+      : `String(${row}.id)`;
+    return `${by}${at}${address}`;
+  };
   let updates = false;
   // The models whose visitors' records are counted in the audit log (an address owns them).
   const flooded: string[] = [];
@@ -512,7 +524,7 @@ ${checks.join("\n")}
       openArticles(model).length
         ? `
     // Its own page as an article the same.
-    const own = await lookingAt(new Date(Date.now() + 2 * 60 * 60 * 1000), () => ${data}.around(viewer, ${articleArgs(model)}String(row.id), true));
+    const own = await lookingAt(new Date(Date.now() + 2 * 60 * 60 * 1000), () => ${data}.around(viewer, ${articleArgs(model, "row")}, true));
     expect(own?.row.id).toBe(row.id);
     expect(own?.row.${ref.name} ?? null).toBeNull();`
         : ""
@@ -851,14 +863,14 @@ ${tests.join("\n\n")}
     const before = insert${model.name}(stranger.id, { ${fits}windowFrom: later });
     const inside = insert${model.name}(stranger.id, { ${fits}windowFrom: earlier, windowUntil: later });
     const after = insert${model.name}(stranger.id, { ${fits}windowUntil: earlier });${draft ? `\n    const draft = insert${model.name}(stranger.id, ${draft});` : ""}
-    const page = (id: number) => ${data}.around(viewer, ${articleArgs(model)}String(id), true);
-    const found = await lookingAt(friday, async () => [await page(before.id), await page(inside.id), await page(after.id)${draft ? ", await page(draft.id)" : ""}]);
+    const page = (row: typeof before) => ${data}.around(viewer, ${articleArgs(model, "row")}, true);
+    const found = await lookingAt(friday, async () => [await page(before), await page(inside), await page(after)${draft ? ", await page(draft)" : ""}]);
     expect(found.map((one) => one?.row.id)).toEqual([before.id, undefined, undefined${draft ? ", undefined" : ""}]);${
       draft
         ? `
     // Nor is it the one beside another; at the real clock the page is the person's own view.
     expect(found[0]?.newer?.id).not.toBe(draft.id);
-    expect((await page(draft.id))?.row.id).toBe(draft.id);`
+    expect((await page(draft))?.row.id).toBe(draft.id);`
         : ""
     }
   });`);
