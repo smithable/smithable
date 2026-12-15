@@ -195,7 +195,7 @@ function OwnActions({
           variant="ghost"
           disabled={busy}
           onClick={() => void stop()}
-          className="ml-1 px-1 py-0 text-xs text-accent"
+          className="ml-1 px-1 py-0 text-xs text-accent underline"
         >
           Stop all actions for {roleWords(plural(role))}…
         </Button>
