@@ -209,8 +209,7 @@ export async function reloadPicture(
   file: string,
   deps: { fetchFn?: Fetch; regenerate?: (dir: string, io: Io) => Promise<number> } = {},
 ): Promise<number> {
-  const managed = websiteHero(dir, file);
-  if (!SLOT.test(file) && !managed) {
+  if (!SLOT.test(file) && !WEBSITE_PICTURE.test(file)) {
     io.err(`${file} is not a picture the library placed.\n`);
     return 1;
   }
@@ -229,7 +228,8 @@ export async function reloadPicture(
   const head = headOf(dir);
   const records = readRecords(dir);
   const before = records[file];
-  if (!before?.entry || (managed && before.role !== "hero")) {
+  const managed = websiteHero(dir, file);
+  if (!before?.entry || (WEBSITE_PICTURE.test(file) && (!managed || before.role !== "hero"))) {
     io.err(`${file} has no library record, so there is nothing to step from.\n`);
     return 1;
   }
