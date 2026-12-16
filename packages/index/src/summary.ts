@@ -224,7 +224,13 @@ export function summarize(
     const unit = { m: "minute", h: "hour", d: "day" }[o.cancelUntil?.slice(-1) ?? "m"];
     const amount = Number(o.cancelUntil?.slice(0, -1));
     const cancel = o.cancel
-      ? `; whoever made it may cancel it${o.cancelUntil ? ` until ${amount} ${unit}${amount === 1 ? "" : "s"} before` : " until it starts"}`
+      ? `; whoever made it may cancel it${o.cancelUntil ? ` until ${amount} ${unit}${amount === 1 ? "" : "s"} before` : " until it starts"}${
+          o.closesChanges
+            ? ", and from then on cannot move or delete it either"
+            : o.cancelUntil
+              ? ", but can still move or delete it after that (closesChanges: true in occupies closes that too)"
+              : ""
+        }`
       : "";
     const holds = o.while ? ` while ${conditionWords(o.while)}` : "";
     return `${capitalize(article(one(model)))} takes its ${field(o.resource)}'s time from its ${field(o.starts)} for the number of minutes in ${length}${holds}${cancel}.`;

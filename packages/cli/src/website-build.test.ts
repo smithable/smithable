@@ -19,11 +19,13 @@ import { basename, dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { applyOperations, YamlEditor } from "@smithable/core";
 import { expect, test, vi } from "vitest";
+import { readDraft, writeDraft } from "./content-draft.js";
 import { generationReceipt, startGeneration } from "./generation-job.js";
-import { create } from "./new.js";
+import { buildDraft, create } from "./new.js";
 import { replaceProject, sync } from "./replace.js";
 import { extractSiteFacts } from "./site-facts.js";
 import { readSite } from "./site-fetch.js";
+import { projectSitePersonal } from "./site-personal.js";
 import { STARTERS } from "./starters.gen.js";
 import { tempDir } from "./test-dir.js";
 import { assetReview } from "./website-assets.js";
@@ -351,6 +353,125 @@ test("resumed owner-description fallback ignores ambiguous identity and original
     expect(existsSync(join(dir, "public/images/originals"))).toBe(false);
     expect(existsSync(join(dir, "smithable.assets.json"))).toBe(true);
     expect(assetReview(dir).diagnostics).toEqual([]);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+/** A site called Harbour, with a person Anna Berglund and one long sentence. */
+function namedSite(source: string) {
+  const html =
+    '<meta property="og:site_name" content="Harbour"><script type="application/ld+json">{"@type":"Person","name":"Anna Berglund"}</script><h1>Harbour</h1><a href="tel:+3581812345">Call</a><a href="/haircuts">Haircuts</a><a href="/about">About</a>';
+  const url = "https://business.example/";
+  const facts = extractSiteFacts(html, url);
+  const sourceCorpus = {
+    version: 1 as const,
+    pages: [{ id: "p1", text: source, sha256: digest(source) }],
+  };
+  const { personalMap } = projectSitePersonal({
+    facts,
+    images: [],
+    sourceCorpus,
+    pages: [{ id: "p1", url, html }],
+  });
+  return parseWebsiteInput({
+    version: 1,
+    facts,
+    images: [],
+    sourceCorpus,
+    personalMap,
+    originals: [],
+    authorization: { id: "auth", site: url, images: false },
+  });
+}
+
+test("only a name typed on this machine is the owner's: a hosted project's, or none, is masked as any text (T3709)", async () => {
+  const typed = "Anna Berglund Barbers";
+  const long = "Anna Berglund Barbers cuts hair beside the old harbour every single day";
+  const input = namedSite(`${long}.`);
+  state.artifact = "/this-fixture-does-not-exist";
+  state.descriptions = [];
+  state.sampleRequests = [];
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  const make = async (name: { name?: string; nameTyped?: boolean }) => {
+    const dir = join(tempDir("website-typed-name-"), "app");
+    const made = await create(dir, quiet, "barbers", {
+      websiteInput: input,
+      ...name,
+      yes: true,
+      unattended: true,
+      admin: "owner@example.test",
+      pictureData: false,
+    });
+    expect(made).toBe(0);
+    const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
+    return new YamlEditor(spec).get(["app", "name"]);
+  };
+  try {
+    expect(input.personalMap?.entries.map((entry) => entry.original)).toContain("Anna Berglund");
+    expect(await make({ name: ` ${typed} `, nameTyped: true })).toBe(typed);
+    // What a model is asked never has it.
+    expect(JSON.stringify([state.descriptions, state.sampleRequests])).not.toContain("Berglund");
+    const hosted = await make({ name: typed });
+    expect(hosted).not.toContain("Berglund");
+    expect(hosted).toContain("Barbers");
+    expect(await make({})).toBe("Harbour");
+    // It stays even where it repeats a sentence of the source, which is rewritten anywhere else.
+    expect(await make({ name: long, nameTyped: true })).toBe(long);
+    expect(await make({ name: long })).not.toContain("cuts hair beside the old harbour");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("a resumed draft cannot say who typed its name: the owner types it again (T3709)", async () => {
+  const typed = "Anna Berglund Barbers";
+  state.artifact = "/this-fixture-does-not-exist";
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  const draft = async () => {
+    const dir = join(tempDir("website-typed-draft-"), "app");
+    const made = await create(dir, quiet, "barbers", {
+      websiteInput: namedSite("Haircuts by the harbour."),
+      name: typed,
+      nameTyped: true,
+      yes: true,
+      unattended: true,
+      admin: "owner@example.test",
+      pictureData: false,
+      stopAt: "content",
+    });
+    expect(made).toBe(0);
+    return dir;
+  };
+  const resume = async (dir: string, name?: string) => {
+    const errors: string[] = [];
+    const io = { out: () => {}, err: (message: string) => void errors.push(message) };
+    const code = await buildDraft(dir, io, name === undefined ? {} : { name });
+    return `${code} ${errors.join("")}`;
+  };
+  const saved = (dir: string) => {
+    const read = readDraft(dir);
+    if (typeof read === "string" || !read.website) throw new Error("no website draft");
+    return { ...read, website: read.website };
+  };
+  try {
+    const dir = await draft();
+    expect(saved(dir).website).not.toHaveProperty("authoritativeName");
+    const refused = /^1 .*still contains source contact details.*--name/s;
+    expect(await resume(dir)).toMatch(refused);
+    // Written into the draft by hand, or left by an older one: the same.
+    const tampered = saved(dir);
+    tampered.website.authoritativeName = typed;
+    writeDraft(dir, tampered);
+    expect(saved(dir).website.authoritativeName).toBe(typed);
+    expect(await resume(dir)).toMatch(refused);
+    // Another name than the draft's confirms nothing, and nothing is built.
+    expect(await resume(dir, "Anna Berglund")).toMatch(/^2 /);
+    expect(existsSync(join(dir, "package.json"))).toBe(false);
+    expect(await resume(dir, typed)).toMatch(/^0 /);
+    expect(
+      new YamlEditor(readFileSync(join(dir, "smithable.yml"), "utf8")).get(["app", "name"]),
+    ).toBe(typed);
   } finally {
     vi.unstubAllEnvs();
   }

@@ -22,6 +22,7 @@ import { hasSignIn } from "../auth.js";
 import { cancelNames, isMessageModel, reserveElement, savedToggle, trashNames } from "../data.js";
 import { hasKeys } from "../keys.js";
 import { nameFunction } from "../names.js";
+import { closing, movingKeys } from "../occupies.js";
 import "../payments.js";
 import {
   addable,
@@ -303,6 +304,8 @@ export function detailRoute(
           "row.id",
         )
       : undefined;
+  // Its time, shown unchanged once closed to its owner (appointments.md §10).
+  const closes = within ? undefined : closing(model, ir, auth);
   // The owner's own Cancel on a booking of someone's time (appointments.md §4).
   const cancelOwn = Boolean(auth && hasSignIn(auth) && !within && model.occupies?.cancel);
   if (cancelOwn) {
@@ -756,7 +759,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  // Never shown from an earli
 });
 
 function ${component}() {
-  const { row, canWrite, canDelete${sections.some((s) => s.includes("canAdd?.")) ? ", canAdd" : ""}${model.review ? ", review" : ""}${trash ? ", trashed" : ""}${options ? ", options" : ""}${favorite ? ", saved" : ""}${history ? ", history" : ""}${rowOptions.length ? ", rowOptions" : ""}${paid ? ", payments" : ""} } = Route.useLoaderData();${viewer ? "\n  const { viewer } = Route.useRouteContext();" : ""}
+  const { row, canWrite, canDelete${closes ? ", closed" : ""}${sections.some((s) => s.includes("canAdd?.")) ? ", canAdd" : ""}${model.review ? ", review" : ""}${trash ? ", trashed" : ""}${options ? ", options" : ""}${favorite ? ", saved" : ""}${history ? ", history" : ""}${rowOptions.length ? ", rowOptions" : ""}${paid ? ", payments" : ""} } = Route.useLoaderData();${viewer ? "\n  const { viewer } = Route.useRouteContext();" : ""}
   const navigate = useNavigate();${router ? "\n  const router = useRouter();" : ""}
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -894,7 +897,7 @@ ${sections
         app={app}
         schema={${n.schema}}${order}
         initial={row}
-        readOnly={!canWrite}
+        readOnly={!canWrite}${closes ? `\n        fixed={closed ? ${literal(movingKeys(closes.o))} : undefined}` : ""}
         hold={fetching}${!within && ux.pages[page.id]?.recordPictures ? `\n        pictures=${JSON.stringify(ux.pages[page.id]?.recordPictures)}` : ""}${tells.length ? `\n        tells={${JSON.stringify(tells)}}` : ""}
 ${options ? "        options={options}\n" : ""}        submitLabel={w.saveChanges}
         onSubmit={async (values) => {

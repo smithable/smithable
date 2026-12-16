@@ -22,6 +22,7 @@ import { actionNames, askedFields, askOptions } from "../../actions.js";
 import { hasSignIn } from "../../auth.js";
 import { savedToggle, trashNames } from "../../data.js";
 import { importNames } from "../../import-module.js";
+import { closing } from "../../occupies.js";
 import {
   addressOwned,
   attr,
@@ -283,6 +284,10 @@ export function listParts(
       );
   }
   const owner = ownerArg(Boolean(auth && hasSignIn(auth)), model, n);
+  // Delete is not offered on a record closed to its owner (appointments.md §10).
+  const closes = closing(model, ir, auth);
+  const late = closes ? ` && !${closes.stops(n.deleteRule, "row")}` : "";
+  if (closes && selecting) view.add(closes.module, closes.closed, closes.granted);
   const fits = (a: (typeof many)[number]) =>
     `allows(${actionNames(a).access}, viewer${owner}) && ${actionNames(a).fits}(row, viewer)`;
   view.add("#/generated/app", "app").add(n.module, n.ui).add("#/kit/words", "w");
@@ -353,7 +358,7 @@ ${actions.length || offered.length || importRoles || selecting || filtering?.min
   // The chosen rows, offered when the viewer may do something to at least one row.
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const chosen = rows.filter((row) => selected.has(row.id));
-  const selectable = rows.some(${owner || many.length ? "(row)" : "()"} => ${[...many.map(fits), `allows(${n.deleteRule}, viewer${owner})`].join(" || ")});`
+  const selectable = rows.some(${owner || late || many.length ? "(row)" : "()"} => ${[...many.map(fits), `allows(${n.deleteRule}, viewer${owner})${late}`].join(" || ")});`
         : ""
     }${
       favorites
@@ -496,7 +501,7 @@ ${merges.length ? "          extra={\n            <>\n" : ""}${merges
   )
   .join(
     "",
-  )}${merges.length ? "            </>\n          }\n" : ""}          deletable={chosen.filter(${owner ? "(row)" : "()"} => allows(${n.deleteRule}, viewer${owner})).length}
+  )}${merges.length ? "            </>\n          }\n" : ""}          deletable={chosen.filter(${owner || late ? "(row)" : "()"} => allows(${n.deleteRule}, viewer${owner})${late}).length}
           onDelete={(together) => ${n.removeMany}({ data: { ids: chosen.map((row) => row.id), together } })}${trash ? "\n          trash" : ""}
           onDone={async () => {
             setSelected(new Set());

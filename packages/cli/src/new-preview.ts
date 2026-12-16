@@ -1,18 +1,27 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { DraftedSamples } from "@smithable/ai";
 
 type Preview = {
   version: 1;
+  hasModel?: boolean;
   name: string;
   description: string;
   files: Record<string, string>;
   samples: DraftedSamples;
 };
 
-export function previewPath(dir: string, inputs: object): string {
+function previewPath(dir: string, inputs: object): string {
   const key = createHash("sha256")
     .update(JSON.stringify([resolve(dir), inputs]))
     .digest("hex");
@@ -24,11 +33,36 @@ export function previewPath(dir: string, inputs: object): string {
   );
 }
 
-export function readPreview(path: string): Preview | undefined {
+type PreviewPaths = { current: string; withModel: string; withoutModel: string };
+
+export function previewPaths(dir: string, inputs: object, drafting: object): PreviewPaths {
+  return {
+    current: previewPath(dir, { ...inputs, ...drafting }),
+    // An older CLI hashed model availability between these two groups of inputs.
+    withModel: previewPath(dir, { ...inputs, hasModel: true, ...drafting }),
+    withoutModel: previewPath(dir, { ...inputs, hasModel: false, ...drafting }),
+  };
+}
+
+export function readPreview(paths: PreviewPaths, hasModel: boolean): Preview | undefined {
   try {
+    const newest = [
+      { path: paths.current, madeWithModel: false },
+      { path: paths.withoutModel, madeWithModel: false },
+      { path: paths.withModel, madeWithModel: true },
+    ]
+      .flatMap((entry) => {
+        const modified = statSync(entry.path, { throwIfNoEntry: false })?.mtimeMs;
+        return modified === undefined ? [] : [{ ...entry, modified }];
+      })
+      .sort((a, b) => b.modified - a.modified)[0];
+    if (!newest) return;
+    const { path, madeWithModel } = newest;
     const draft = JSON.parse(readFileSync(path, "utf8")) as Preview;
     if (
       draft.version === 1 &&
+      (draft.hasModel === undefined || typeof draft.hasModel === "boolean") &&
+      (!hasModel || (draft.hasModel ?? madeWithModel)) &&
       typeof draft.name === "string" &&
       typeof draft.description === "string" &&
       typeof draft.files?.["smithable.yml"] === "string" &&
@@ -48,9 +82,17 @@ export function readPreview(path: string): Preview | undefined {
   }
 }
 
-export function writePreview(path: string, draft: Omit<Preview, "version">): void {
+export function removePreviews(paths: PreviewPaths): void {
+  for (const path of Object.values(paths)) rmSync(path, { force: true });
+}
+
+export function writePreview(
+  paths: PreviewPaths,
+  draft: Omit<Preview, "version" | "hasModel"> & { hasModel: boolean },
+): void {
   // A failed replacement must leave no older draft available for confirmation.
-  rmSync(path, { force: true });
+  removePreviews(paths);
+  const path = paths.current;
   const parent = dirname(path);
   mkdirSync(parent, { recursive: true, mode: 0o700 });
   const staging = mkdtempSync(join(parent, ".writing-"));

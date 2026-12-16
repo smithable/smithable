@@ -16,6 +16,7 @@ import {
 import { actionNames } from "./actions.js";
 import { hasSignIn } from "./auth.js";
 import { checksLoaded, hasLocks } from "./data.js";
+import { closing } from "./occupies.js";
 import {
   addressFrom,
   addressOwned,
@@ -418,6 +419,7 @@ ${
         plain,
         links,
         tables,
+        closing(model, ir, auth) !== undefined,
       )
 }`;
 }
@@ -438,6 +440,8 @@ function chosenCode(
   plain: boolean,
   links: (m: ModelIR, id: string) => string,
   tables: ModelIR[],
+  /** The change's check asks whether the record's time is closed to its owner (appointments.md §10). */
+  closes: boolean,
 ): string {
   const a = actionNames(action);
   return `
@@ -557,7 +561,7 @@ export async function ${a.run}(viewer: Viewer | null, ids: number[], given: Reco
       // fields read as get() shows them), and a
       // new file in a reviewed field waits for review.
       if (changed.length) {
-        const checked = ${n.data}.checkUpdate(tx, viewer, kept.id, values as never, ${filesBefore(model)}${checksLoaded(model) ? ", rows[0] as Record<string, unknown>" : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}` : ""});
+        const checked = ${n.data}.checkUpdate(tx, viewer, kept.id, values as never, ${filesBefore(model)}${checksLoaded(model) ? ", rows[0] as Record<string, unknown>" : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}${closes ? ", []" : ""}` : ""}${closes ? ", true" : ""});
         ${model.review ? "const after = " : ""}tx.update(${n.table}).set(checked as Partial<Raw>).where(eq(${n.table}.id, kept.id)).returning().get();${
           model.review
             ? `

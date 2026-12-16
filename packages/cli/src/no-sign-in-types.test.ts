@@ -1,8 +1,9 @@
 // An app without sign-in type-checks (T3691): no record has an owner there, so the generated code
 // may not name a row it does not read, write an owner column, or import a file only sign-in brings.
+// And a booking closed to its owner (T3699): every call of the change's check passes what it takes.
 // The real compiler reads the app's own files; its packages are not installed, so what is theirs is left out.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { generateApp } from "@smithable/adapter-tanstack";
@@ -17,8 +18,12 @@ import { expect, test } from "vitest";
 
 const TSC = resolve(import.meta.dirname, "../../../node_modules/.bin/tsc");
 
-/** A name declared and not read, a key written twice, or one of the app's own modules missing. */
-const OWN = /error TS(6133|6192|6196|6198|1117):|Cannot find module '(#|\.)/;
+/**
+ * A name declared and not read, a key written twice, a call with too few or too many values, or one
+ * of the app's own modules missing (the route tree and the stylesheet's address are the build's to make).
+ */
+const OWN =
+  /error TS(6133|6192|6196|6198|1117|2554):|Cannot find module '(#|\.)(?!\/(routeTree\.gen|styles\.css\?url)')/;
 
 const minimal = `smithable: 0.1
 app: { name: Timing Shop }
@@ -62,13 +67,81 @@ pages:
   plains: { crud: Plain }
 `;
 
-function generated(text: string, pages: string, models: string) {
+const closes = `smithable: 0.1
+app: { name: Barbers, timezone: Europe/Mariehamn }
+models:
+  Service: { fields: { name: string!, minutes: int! } }
+  Barber:
+    fields: { name: string! }
+    schedule: { hours: { mon-fri: "09:00-17:00" } }
+  Visit: { trash: true, fields: { name: string!, appointments: "Appointment[]" } }
+  Reminder: { fields: { text: string!, appointment: Appointment! } }
+  Appointment:
+    trash: true
+    fields:
+      service: Service!
+      barber: Barber!
+      visit: Visit!
+      startsAt: datetime!
+      phone: phone
+      status: { type: requested | confirmed | cancelled, by: app }
+    occupies:
+      resource: barber
+      starts: startsAt
+      duration: service.minutes
+      while: { status: [requested, confirmed] }
+      cancelUntil: 12h
+      closesChanges: true
+actions:
+  confirm: { on: Appointment, when: { status: requested }, set: { status: confirmed } }
+  drop: { on: Appointment, set: { status: cancelled } }
+  mergeAppointments: { merge: Appointment }
+  splitVisit: { split: Visit, move: appointments, copy: [name] }
+  tidy: { custom: true, input: { appointment: Appointment! }, touches: { writes: [Appointment] } }
+pages:
+  appointments: { crud: Appointment, actions: [confirm, drop, mergeAppointments] }
+  visits: { crud: Visit }
+`;
+
+/** The compiler's own words about the app's code in files. */
+function ownErrors(files: { path: string; content: string }[]): string[] {
+  const dir = mkdtempSync(join(tmpdir(), "smithable-types-"));
+  try {
+    for (const f of files) {
+      mkdirSync(dirname(join(dir, f.path)), { recursive: true });
+      writeFileSync(join(dir, f.path), f.content);
+    }
+    // Without its packages the compiler stops at the type libraries the app names, and reads no code.
+    const config = join(dir, "tsconfig.json");
+    const text = readFileSync(config, "utf8");
+    expect(text).toContain('"types": [');
+    writeFileSync(config, text.replace(/"types": \[[^\]]*\]/, '"types": []'));
+    const { stdout, error } = spawnSync(TSC, ["--noEmit", "--pretty", "false", "-p", dir], {
+      cwd: dir,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    expect(error).toBeUndefined();
+    // It did read the app: without its packages there is always something of theirs to report.
+    expect(stdout).toMatch(/^src\/generated\/.*error TS2307: Cannot find module 'drizzle-orm'/m);
+    expect(stdout).not.toContain("error TS2688");
+    return stdout.split("\n").filter((line) => OWN.test(line));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function generated(
+  text: string,
+  pages: string,
+  models: string,
+  signIn = `signIn: none\npublic: { pages: [${pages}], read: [${models}], create: [${models}] }`,
+) {
   const spec = validateSpec({ path: "smithable.yml", text });
   expect(spec.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   const ir = spec.ir as SpecIR;
-  const open = `public: { pages: [${pages}], read: [${models}], create: [${models}] }`;
   const auth = validateAuth(
-    { path: "smithable.auth.yml", text: `smithableAuth: 0.1\nsignIn: none\n${open}\n` },
+    { path: "smithable.auth.yml", text: `smithableAuth: 0.1\n${signIn}\n` },
     ir,
   ).auth as AuthIR;
   return generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() });
@@ -87,22 +160,20 @@ test.each([
   // The compiler cannot see an unknown column without the database's types.
   for (const f of files.filter((f) => f.path.startsWith("src/generated/")))
     expect(f.content, f.path).not.toContain("ownerId");
-  const dir = mkdtempSync(join(tmpdir(), "smithable-no-sign-in-"));
-  try {
-    for (const f of files) {
-      mkdirSync(dirname(join(dir, f.path)), { recursive: true });
-      writeFileSync(join(dir, f.path), f.content);
-    }
-    const { stdout, error } = spawnSync(TSC, ["--noEmit", "--pretty", "false", "-p", dir], {
-      cwd: dir,
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
-    });
-    expect(error).toBeUndefined();
-    // It did read the app: without its packages there is always something of theirs to report.
-    expect(stdout).toContain("error TS");
-    expect(stdout.split("\n").filter((line) => OWN.test(line))).toEqual([]);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  expect(ownErrors(files)).toEqual([]);
+});
+
+test.each([
+  ["nothing locked", closes],
+  [
+    "a locked field",
+    closes.replace("phone: phone", "phone: { type: phone, locked: { status: confirmed } }"),
+  ],
+])("a booking closed to its owner, %s", { timeout: 120_000 }, (_, text) => {
+  const signIn =
+    "signIn: { providers: [email] }\ndefaultAccess: private\nroles: { member: { pages: [appointments], create: [Appointment, Visit] } }\npublic: { read: [Service, Barber] }";
+  const files = generated(text, "", "", signIn);
+  for (const name of ["merge-appointments", "split-visit", "drop"])
+    expect(files.map((f) => f.path)).toContain(`src/generated/actions/${name}.server.ts`);
+  expect(ownErrors(files)).toEqual([]);
 });
