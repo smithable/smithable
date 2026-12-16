@@ -10,6 +10,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
+- The app's name in the public header is set larger in a narrow or low heading face, such as Instrument Serif or Zilla Slab, where it looked small; in a wide face it keeps its size (fix `header-name-size`).
 - In apps with Ask, the three stars' colours fill the button's circle about once a minute, for six seconds, and fade back. It stands still for whoever asks their system for less motion, and while the page is out of view (fix `ask-circle-colours`).
 - `smithable run`, `smithable preview`, `smithable static`, Studio's preview and the theme lab reach the app's dev server on a machine whose only IPv6 address is its loopback, such as a Docker container. The server is told to listen on 127.0.0.1 (Studio's on `--host` when that is given), and a port that another program holds on ::1 is refused by name; before, it listened on ::1 only and the command gave up after two minutes. The address shown is still `localhost`. `smithable run` opens the port its own server says it took, never another program's.
 - In an app without sign-in, the address of a page or a New form that is not open to visitors shows the refusal (403); it sent them to a sign-in page the app does not have (fix `no-sign-in-refusal`).
