@@ -504,6 +504,7 @@ function LandingLayoutView({
   const signedIn = Boolean(onSignOut);
   const row = useRef<HTMLDivElement>(null);
   const [tight, setTight] = useState(false);
+  const fit = useRef<() => void>(undefined);
   useEffect(() => {
     const bar = row.current;
     const [brand, middle] = bar?.children ?? [];
@@ -513,6 +514,8 @@ function LandingLayoutView({
     // The buttons are read while the menu is in the row, and kept: they change after.
     let buttons: number | undefined;
     const measure = () => {
+      // Opening the menu widens a compact bar: it keeps its button until the menu is closed.
+      if (menuButton.current?.ariaExpanded === "true") return;
       const { columnGap, paddingLeft, paddingRight } = getComputedStyle(bar);
       const room =
         bar.clientWidth - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight);
@@ -530,11 +533,18 @@ function LandingLayoutView({
       const need = whole + (buttons ?? 0) + Math.max(word, 96) + 2 * Number.parseFloat(columnGap);
       setTight(buttons !== undefined && need > room + 0.5);
     };
+    fit.current = measure;
     const seen = new ResizeObserver(measure);
     for (const part of [bar, brand, middle as Element, more]) seen.observe(part);
-    return () => seen.disconnect();
+    return () => {
+      fit.current = undefined;
+      seen.disconnect();
+    };
     // Other buttons are measured anew.
   }, [grouped, signedIn, link?.label]);
+  useEffect(() => {
+    if (!open) fit.current?.();
+  }, [open]);
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeByEscape = (e: React.KeyboardEvent) => {
     if (e.key !== "Escape") return;
