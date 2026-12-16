@@ -244,6 +244,11 @@ export async function create(
     }) => void;
     /** The app's name as someone typed it (the hosted form): it wins over a draft's own. */
     name?: string;
+    /**
+     * The name is the owner's own --name on this machine, so a website's app keeps it exactly. A
+     * hosted project's name may come from its site or a draft: it is used, and checked like any text.
+     */
+    nameTyped?: boolean;
     /** The administrator's address; without it, the Git user's (email-sign-in.md §3). */
     admin?: string;
     /** The app's time zone (the hosted service's, from the account); without it, the machine's. */
@@ -908,7 +913,12 @@ export async function create(
       });
     }
   }
-  if (options.name?.trim()) files = named(files, options.name.trim());
+  const ownName = options.name?.trim();
+  if (ownName) {
+    files = named(files, ownName);
+    const written = new YamlEditor(files["smithable.yml"] ?? "").get(["app", "name"]);
+    if (website && options.nameTyped && written === ownName) website.authoritativeName = ownName;
+  }
   // The app's first administrator is whoever makes it: a starter's sample address never
   // survives into a new project, where it would be someone else's way in.
   const admin = options.admin?.trim() || gitEmail();
@@ -1020,7 +1030,11 @@ export async function create(
               options.onDiagnostic?.(replaceSitePersonalText(message, website.personalMap)),
           );
     if (budgetFailed()) return 1;
-    repaired = replaceWebsitePersonalFiles(rewritten, website);
+    // A rewrite of what repeats the source never takes the owner's own name.
+    repaired = replaceWebsitePersonalFiles(
+      website.authoritativeName ? named(rewritten, website.authoritativeName) : rewritten,
+      website,
+    );
   }
   const site =
     options.measureLook && options.from && sourcePages
@@ -1097,10 +1111,11 @@ export async function create(
         const preview = writeDraft(at, {
           ...contentDraft,
           described: Boolean(options.describe),
-          ...(website ? { website } : {}),
+          // Not the typed name: a file anyone may change is no word of the owner's.
+          ...(website ? { website: { ...website, authoritativeName: undefined } } : {}),
         });
         io.out(
-          `\nDrafted ${dir}; nothing is built yet. See ${preview.split(at).join(dir)}, then: smithable new --from-draft ${dir}\n`,
+          `\nDrafted ${dir}; nothing is built yet. See ${preview.split(at).join(dir)}, then: smithable new --from-draft ${dir}${website?.authoritativeName ? " --name <the same name>" : ""}\n`,
         );
         return 0;
       }
@@ -1335,12 +1350,33 @@ function moveIn(
 export async function buildDraft(
   dir: string,
   io: Io,
-  options: { installed?: boolean } = {},
+  options: {
+    installed?: boolean /** The app's name, typed again by its owner. */;
+    name?: string;
+  } = {},
 ): Promise<number> {
   const draft = readDraft(dir);
   if (typeof draft === "string") {
     io.err(`${draft}\n`);
     return 1;
+  }
+  const typed = options.name?.trim();
+  if (typed) {
+    const spec = join(dir, "smithable.yml");
+    const name = existsSync(spec)
+      ? new YamlEditor(readFileSync(spec, "utf8")).get(["app", "name"])
+      : undefined;
+    if (name !== typed) {
+      io.err(
+        "--name with --from-draft confirms the draft's own name: type it as app.name has it.\n",
+      );
+      return 2;
+    }
+  }
+  // The draft's own word for who typed the name counts for nothing.
+  if (draft.website) {
+    delete draft.website.authoritativeName;
+    if (typed) draft.website.authoritativeName = typed;
   }
   // The draft waits outside the project while it is built, so the first commit never holds it
   // (a site's people map is in it), and comes back when the build fails, to try again.
@@ -1365,7 +1401,11 @@ export async function buildDraft(
     throw error;
   }
   if (built === 0) aside.drop();
-  else aside.restore();
+  else {
+    aside.restore();
+    if (draft.website && !typed)
+      io.err("If the app's name is your own choice, add --name with that same name.\n");
+  }
   return built;
 }
 

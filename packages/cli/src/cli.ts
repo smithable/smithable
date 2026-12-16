@@ -409,7 +409,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
           stopAt: "content",
           sampleData: values["sample-data"] !== false,
           ...(values.admin ? { admin: values.admin } : {}),
-          ...(values.name ? { name: values.name } : {}),
+          ...(values.name ? { name: values.name, nameTyped: true } : {}),
           ...(values.timezone ? { timezone: values.timezone } : {}),
           yes: values.yes === true,
         });
@@ -426,7 +426,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         stopAt: "content",
         sampleData: values["sample-data"] !== false,
         ...(values.admin ? { admin: values.admin } : {}),
-        ...(values.name ? { name: values.name } : {}),
+        ...(values.name ? { name: values.name, nameTyped: true } : {}),
         ...(values.timezone ? { timezone: values.timezone } : {}),
         yes: values.yes === true,
       });
@@ -474,11 +474,17 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         return 2;
       }
       if (values["from-draft"]) {
-        if (Object.keys(values).some((option) => option !== "from-draft")) {
-          io.err("--from-draft takes no other option: the draft holds what it was made with.\n");
+        if (Object.keys(values).some((option) => !["from-draft", "name"].includes(option))) {
+          io.err(
+            "--from-draft takes no other option than --name: the draft holds what it was made with.\n",
+          );
           return 2;
         }
-        return (await import("./new.js")).buildDraft(dir, io);
+        return (await import("./new.js")).buildDraft(
+          dir,
+          io,
+          values.name ? { name: values.name } : {},
+        );
       }
       return (await import("./new.js")).create(dir, io, values.starter, {
         ...(values.describe ? { describe: values.describe } : {}),
@@ -488,7 +494,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         ...(values.content ? { contentMode: values.content as "sample" | "full" } : {}),
         ...(values["max-calls"] ? { maxCalls: Number(values["max-calls"]) } : {}),
         ...(values["max-tokens"] ? { maxTokens: Number(values["max-tokens"]) } : {}),
-        ...(values.name ? { name: values.name } : {}),
+        ...(values.name ? { name: values.name, nameTyped: true } : {}),
         ...(values.admin ? { admin: values.admin } : {}),
         ...(values.timezone ? { timezone: values.timezone } : {}),
         withPictures: values["with-pictures"] === true,
