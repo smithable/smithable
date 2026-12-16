@@ -425,3 +425,37 @@ test("only a phrase built as a service's name is one", () => {
     for (const phrase of [`${name} Test`, `Theory ${name}`])
       expect(isServicePhrase(phrase), phrase).toBe(false);
 });
+
+test("a service's word is listed only where labels alone held it (T3678)", () => {
+  const label = ["Anna Car"];
+  expect(read(label).map.serviceWords).toEqual(["car"]);
+  // "Anna" and "Road" are no words of the trade, whoever held them.
+  expect(read(["Anna Road"]).map.serviceWords).toBeUndefined();
+  // Any sign of a person named so, from any place, and the word is no longer free.
+  const person = (name: string) =>
+    `<script type="application/ld+json">${JSON.stringify({ "@type": "Person", name })}</script>`;
+  for (const [text, extra] of [
+    [prose, person("Anna Car")],
+    [prose, person("Maria Car")],
+    [prose, '<div class="staff">Maria Car</div>'],
+    [`${prose} Meet Maria Car.`, ""],
+    [`${prose} Maria Car, owner.`, ""],
+  ] as const)
+    expect(read(label, text, extra).map.serviceWords, `${text} ${extra}`).toBeUndefined();
+});
+
+test("a saved map keeps its list, gains nothing from a word it held before, and loses to a person", () => {
+  const { map } = read(["Anna Car"]);
+  const saved = (): SitePersonalMap => JSON.parse(JSON.stringify(map));
+  expect(read(["Anna Car"], prose, "", saved()).map.serviceWords).toEqual(["car"]);
+  const older = saved();
+  delete older.serviceWords;
+  expect(read(["Anna Car"], prose, "", older).map.serviceWords).toBeUndefined();
+  expect(
+    read(["Anna Car"], `${prose} Meet Maria Car.`, "", saved()).map.serviceWords,
+  ).toBeUndefined();
+  for (const word of ["anna", "Car", "lessons", 1])
+    expect(() =>
+      read([], prose, "", { ...saved(), serviceWords: [word] } as SitePersonalMap),
+    ).toThrow("Invalid source service word.");
+});

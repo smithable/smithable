@@ -22,19 +22,24 @@ export function websitePrivateProviders(
   type Path = (string | number)[];
   const safeText = (text: string, context: Context) =>
     replaceSitePersonalText(text, map, { context });
+  /** An answer's own "lessons" is the service (T3678); a request is replaced without this. */
+  const answerText = (text: string, context: Context) =>
+    replaceSitePersonalText(text, map, { context, serviceWords: true });
   /** Every string of `value` replaced, each read as `contextAt` says of its place. */
   const safe = (
     value: unknown,
     contextAt: (path: Path, text: string) => Context,
     path: Path = [],
+    replace = safeText,
   ): unknown => {
-    if (typeof value === "string") return safeText(value, contextAt(path, value));
+    if (typeof value === "string") return replace(value, contextAt(path, value));
     if (typeof value === "number") {
       const text = String(value),
-        replaced = safeText(text, contextAt(path, text));
+        replaced = replace(text, contextAt(path, text));
       return replaced === text ? value : replaced;
     }
-    if (Array.isArray(value)) return value.map((child, i) => safe(child, contextAt, [...path, i]));
+    if (Array.isArray(value))
+      return value.map((child, i) => safe(child, contextAt, [...path, i], replace));
     if (!value || typeof value !== "object") return value;
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null) return value;
@@ -46,7 +51,7 @@ export function websitePrivateProviders(
         Object.hasOwn(result, target)
       )
         throw new Error("The website model data contains conflicting keys.");
-      result[target] = safe(child, contextAt, [...path, key]);
+      result[target] = safe(child, contextAt, [...path, key], replace);
     }
     return result;
   };
@@ -56,10 +61,14 @@ export function websitePrivateProviders(
     const answer = draftAnswer(parsed);
     declare(answer, declared);
     // A person's name field is one whatever else its place says.
-    return safe(answer, (path, text) =>
-      path.some((part) => PERSON_NAME.test(String(part)))
-        ? "name"
-        : answerContext(answer, path, text, declared),
+    return safe(
+      answer,
+      (path, text) =>
+        path.some((part) => PERSON_NAME.test(String(part)))
+          ? "name"
+          : answerContext(answer, path, text, declared),
+      [],
+      answerText,
     );
   };
   return providers.map((provider) => {
@@ -77,7 +86,7 @@ export function websitePrivateProviders(
           } catch {
             /* Non-JSON repair text still uses the same known-set pass. */
           }
-          const text = json ? JSON.stringify(safeAnswer(parsed)) : safeText(answer.text, "text");
+          const text = json ? JSON.stringify(safeAnswer(parsed)) : answerText(answer.text, "text");
           return { ...answer, text };
         } catch (error) {
           const clean = new Error("The website model request could not finish.");

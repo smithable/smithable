@@ -53,7 +53,7 @@ const CREDITS = "public/images/CREDITS.md";
 const CONTENT = "smithable.content.yml";
 
 /** A site whose picture label names a person, as this build knows it. */
-function site(label = "Anna Car"): WebsiteContext {
+function site(label = "Anna Road"): WebsiteContext {
   const html =
     `<script type="application/ld+json">${JSON.stringify({ "@type": "LocalBusiness", name: "Corner Driving School", url })}</script>` +
     `<img src="/1.jpg" alt="${label}"><p>Learn with us.</p>`;
@@ -164,7 +164,7 @@ async function build(change: Change = {}) {
   };
 }
 const STOPS = "source contact details";
-test("a library picture's own words pass beside a person Car, and stay as the library wrote them (T3692)", async () => {
+test("a library picture's own words pass beside a person Road, and stay as the library wrote them (T3692)", async () => {
   const { result, images, dir } = await build();
   expect(result).toBe("passes");
   expect(images.map((image) => image?.alt)).toEqual([alt, alt, alt]);
@@ -222,26 +222,26 @@ test("the record, the credits and the pictures prove nothing once they are chang
 
   for (const [what, fields] of Object.entries({
     "another description": { alt: `${alt}, Anna` },
-    "a reason that is no tag": { why: ["car", "Anna"] },
+    "a reason that is no tag": { why: ["road", "Anna"] },
     "another version": { version: "2026-11-20.1" },
     "another hash": { sha256: "0".repeat(64) },
-    "an extra field": { note: "Anna Car" },
+    "an extra field": { note: "Anna Road" },
   }))
     stops(what, PICTURES, () => save({ ...written, [first]: { ...written[first], ...fields } }));
   stops("another file's name", PICTURES, () =>
     save({ ...written, "other.webp": written[first] ?? {} }),
   );
-  stops("an added record", PICTURES, () => save({ ...written, "x.webp": { alt: "Anna Car" } }));
+  stops("an added record", PICTURES, () => save({ ...written, "x.webp": { alt: "Anna Road" } }));
   const edit = (file: string, from: string, to: string) => {
     const text = readFileSync(path(file), "utf8");
     expect(text).toContain(from);
     writeFileSync(path(file), text.replace(from, to));
   };
   stops("a key given twice", PICTURES, () =>
-    edit(PICTURES, '"alt":', '"alt": "Anna Car",\n    "alt":'),
+    edit(PICTURES, '"alt":', '"alt": "Anna Road",\n    "alt":'),
   );
-  stops("an added credit", CREDITS, () => edit(CREDITS, "- ", "- x.webp: Anna Car\n- "));
-  stops("a changed credit", CREDITS, () => edit(CREDITS, "Pat Example", "Anna Car"));
+  stops("an added credit", CREDITS, () => edit(CREDITS, "- ", "- x.webp: Anna Road\n- "));
+  stops("a changed credit", CREDITS, () => edit(CREDITS, "Pat Example", "Anna Road"));
 
   stops("other bytes", "public/images/", () => {
     for (const file of pictures) writeFileSync(path(file), "another picture");
@@ -271,7 +271,7 @@ test.each<[string, (editor: YamlEditor) => void]>([
         e.get(["pages", "home", "hero", "image"]) as never,
       ),
   ],
-  ["in a title of the picture", (e) => e.set(["pages", "home", "hero", "title"], "Anna Car")],
+  ["in a title of the picture", (e) => e.set(["pages", "home", "hero", "title"], "Anna Road")],
 ])(
   "the library's words %s are checked as any text",
   async (_, content) => {
@@ -286,15 +286,15 @@ test("only a picture of the library's, with its words, has words of the library'
     alt,
     bytes,
     entry,
-    why: ["car"],
+    why: ["road"],
     record: { version: "2026-11-20.2", entry: entry.id },
   };
   expect(libraryWords([picture]).size).toBe(1);
   const { entry: _, ...original } = picture;
   for (const other of [
     original,
-    { ...picture, alt: "Anna Car" },
-    { ...picture, why: ["car", "Anna"] },
+    { ...picture, alt: "Anna Road" },
+    { ...picture, why: ["road", "Anna"] },
     { ...picture, bytes: Buffer.from("another file") },
     { ...picture, record: { entry: entry.id } },
   ])
