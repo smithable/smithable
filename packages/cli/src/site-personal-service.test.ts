@@ -717,6 +717,15 @@ test("a service's name that also says the business or a person stays replaced in
   });
   // Nothing held in it: the rule says nothing, and the ordinary check keeps it.
   expect(isHeldService("Theory Lesson", map)).toBe(false);
+  // A longer label with a word that something else named a person by: that word stays theirs, and
+  // the label's other words are the service's still. Beside an ordinary name, none is.
+  const staff = '<div class="staff">Anna Training</div>';
+  const longer = read(["Training Motorway Lessons Refresher"], prose, staff).map;
+  expect(longer.serviceWords).toEqual(["lessons", "motorway", "refresher"]);
+  expect(isHeldService("Motorway Lesson", longer)).toBe(true);
+  expect(isHeldService("Training Lesson", longer)).toBe(false);
+  expect(isHeldService("Motorway Training", longer)).toBe(false);
+  expect(isHeldService("Motorway Lesson", read(["Training Motorway Anna"], prose).map)).toBe(false);
   // A label said in full inside a longer name.
   expect(isHeldService("Motorway Refresher Course", map)).toBe(false);
 }, 60_000);
