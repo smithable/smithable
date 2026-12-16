@@ -398,6 +398,18 @@ test("after a change the app alone is read again, and a page it lost has none", 
     page: "services",
   });
   expect(moved.app.looks.map((l) => l.path)).toEqual(["/", "/work"]);
+  // That page gone, the other at its first address is not the page made from it; a new one may be.
+  const gone = (id: string) =>
+    writeFileSync(
+      join(dir, "smithable.yml"),
+      spec.replace(/ {2}services: .*\n/u, `  ${id}: { route: /services, landing: { hero: {} } }\n`),
+    );
+  gone("other");
+  const lost = await measureAppAgain(dir, io().io, moved, deps);
+  expect(lost.map.find((entry) => entry.source === "/services")?.app).toBeNull();
+  gone("renamed");
+  const renamed = await measureAppAgain(dir, io().io, moved, deps);
+  expect(renamed.map.find((entry) => entry.source === "/services")?.page).toBe("renamed");
   writeFileSync(join(dir, "smithable.yml"), spec.replace(/ {2}services: .*\n/u, ""));
   opened.length = 0;
   const again = await measureAppAgain(dir, io().io, first, deps);

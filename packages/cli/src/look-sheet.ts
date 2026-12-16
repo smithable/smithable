@@ -33,6 +33,8 @@ export interface LookSheet {
     skipped: { path: string; reason: string }[];
   };
   app: {
+    /** Every page's id. */
+    pages?: string[];
     structure: StructurePage[];
     looks: PageLook[];
     skipped: { path: string; reason: string }[];
@@ -114,9 +116,19 @@ export type SourceRead = Pick<LookSheet["source"], "looks" | "skipped"> & {
 const routesOf = (ir: SpecIR) => new Map(ir.pages.map((page) => [page.id, normalPath(page.route)]));
 
 /** Each of the site's pages and the app's made from it, those `made` names first, else by their paths. */
-function matched(structure: StructurePage[], ir: SpecIR, made: [string, string][]) {
+function matched(
+  structure: StructurePage[],
+  ir: SpecIR,
+  made: [string, string][],
+  /** The app's pages when it was last measured: one that was there is no lost page's new one. */
+  were: string[] = [],
+) {
   const ids = new Map([...routesOf(ir)].map(([id, route]) => [route, id]));
-  return pageMap(structure, appStructure(ir), new Map(made)).map((entry) => {
+  const known = new Set(made.map(([, route]) => route));
+  const app = appStructure(ir).filter(
+    ({ path }) => known.has(path) || !were.includes(ids.get(path) ?? ""),
+  );
+  return pageMap(structure, app, new Map(made)).map((entry) => {
     const page = entry.app ? ids.get(entry.app) : undefined;
     return page ? { ...entry, page } : entry;
   });
@@ -190,8 +202,8 @@ export async function measureAppAgain(
   const { notMeasured: _, ...rest } = sheet;
   const again: LookSheet = {
     ...rest,
-    app: { structure, looks: [], skipped: [] },
-    map: matched(sheet.source.structure, ir, kept).map((entry) => {
+    app: { pages: [...routes.keys()], structure, looks: [], skipped: [] },
+    map: matched(sheet.source.structure, ir, kept, sheet.app.pages).map((entry) => {
       const reason = entry.app ? undefined : why.get(entry.source);
       return reason ? { ...entry, why: reason } : entry;
     }),
@@ -300,7 +312,7 @@ export async function measureFromWebsite(
       looks: [],
       skipped: [],
     },
-    app: { structure: app, looks: [], skipped: [] },
+    app: { pages: ir.pages.map((page) => page.id), structure: app, looks: [], skipped: [] },
     map,
   };
   const path = lookSheetPath(dir);

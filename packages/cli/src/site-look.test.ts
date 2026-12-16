@@ -104,7 +104,7 @@ test("the made app's page reaches its own server only: no redirect, nothing over
   try {
     const { context, send, sockets } = fake();
     const pictures: number[] = [];
-    await guardOrigin(context, origin, (bytes) => pictures.push(bytes));
+    await guardOrigin(context, origin, () => (bytes) => pictures.push(bytes));
     expect(sockets).toHaveLength(1);
     expect(await send(`${origin}/assets/app.css`)).toBe("fulfill 200 6");
     expect(await send(`${origin}/moved`)).toBe("abort");

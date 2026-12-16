@@ -10,6 +10,7 @@ import { join, resolve } from "node:path";
 import { MARKS, marks, marksFile, sentence } from "../packages/cli/dist/look-rules.js";
 import { afterOperation, scoreLines } from "../packages/cli/dist/look-score.js";
 import { lookSheetPath, measureAppAgain, writeSheet } from "../packages/cli/dist/look-sheet.js";
+import { op } from "../packages/cli/dist/op.js";
 import { changeTree } from "../packages/cli/dist/tree-files.js";
 import { undoableChanges } from "../packages/cli/dist/undo.js";
 import { cli } from "./dev-app.mjs";
@@ -69,32 +70,47 @@ const measure = () =>
   measureAppAgain(dir, { out: () => {}, err: (s) => process.stderr.write(s) }, sheet).catch(
     (error) => ({ notMeasured: error.message }),
   );
-const changes = () => undoableChanges(dir).map(({ sha }) => sha);
+const newest = () => undoableChanges(dir)[0]?.sha;
 
 let before = sheet;
 let change;
 if (operation.length) {
   // Measured now, not read from the sheet: what was changed since it is not this operation's doing.
+  const last = newest();
   before = await measure();
   if (before.notMeasured)
     fail(`The app was not measured (${before.notMeasured}); the operation was not applied.`);
-  const known = new Set(changes());
-  if (!smithable("op", ...operation)) fail("The operation was refused; nothing to measure.");
-  const made = changes().filter((sha) => !known.has(sha));
-  if (made.length !== 1)
+  // Both are asked while the project is locked, so the change is this operation's own.
+  let moved;
+  const code = await op(
+    dir,
+    { out: (s) => process.stdout.write(s), err: (s) => process.stderr.write(s) },
+    operation[0],
+    operation.slice(1),
+    {
+      yes: true,
+      projectCheck: () => {
+        // The first time: a refresh of the app's runtime is a change of the operation's own.
+        moved ??= newest() !== last;
+        return !moved;
+      },
+      onResult: ({ ok }) => {
+        if (ok && newest() !== last) change = newest();
+      },
+    },
+  );
+  if (moved) fail("Another change came while the app was measured; the operation was not applied.");
+  if (!change)
     fail(
-      made.length
-        ? "Another change came beside the operation: nothing is judged or undone."
-        : "The operation changed nothing; nothing to measure.",
+      code ? "The operation was refused." : "The operation changed nothing; nothing to measure.",
     );
-  [change] = made;
 }
 /** This operation and no other, also when a change came after it. */
 const takeBack = (why) => {
   if (!smithable("undo", "--change", change)) fail(`${why}\nIt could not be undone.`);
 };
 const now = await measure();
-const other = change && changes()[0] !== change && "another change came while it was measured";
+const other = change && newest() !== change && "another change came while it was measured";
 if (now.notMeasured || other) {
   const why = `The app was not measured (${now.notMeasured ?? other}).`;
   if (change) takeBack(why);
