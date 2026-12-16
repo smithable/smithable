@@ -39,6 +39,10 @@ test("a change of everyone's records leaves out a reference the role may not rea
   expect(staff).toContain("changeOthers: true");
   // Their own record points to a pet of their own, which they may read.
   expect(staff).toContain("visitData.update(viewer, own.id, visitValues(viewer.id))");
+  // Nor is a role refused for the reference when it may not change them.
+  const reader = testOf(visits, "  reader: { read: [Visit] }\n", "Visit", "reader");
+  expect(reader).toContain('others.id, without(visitValues(stranger.id), "petId"))');
+  expect(reader).toContain("changeOthers: false");
   // A role that may read it sends it.
   expect(testOf(visits, roles, "Visit", "vet")).toContain(
     "visitData.update(viewer, others.id, visitValues(stranger.id))",

@@ -135,7 +135,7 @@ function requiredOnTest(model: ModelIR, f: FieldIR): boolean {
 /**
  * A change of a stranger's record as `role` sends it: without the references to records it may not
  * read, which the server refuses in any change (checkReferences). Whether the role may change
- * everyone's records is what is asked.
+ * everyone's records is what is asked, so a refusal is never the reference's.
  */
 function othersChange(
   model: ModelIR,
@@ -146,7 +146,6 @@ function othersChange(
   record: string,
 ): string {
   const sent = keepLocked(model, values, record);
-  if (!expected(modelAccess(model, auth), role).changeOthers) return sent;
   const unread = references(model).filter(
     (f) =>
       (f.required || f.unique || requiredOnTest(model, f) || lockOf(model, f)) &&
