@@ -10,6 +10,8 @@ export interface SitePersonalMap {
   key: string;
   classification?: { business: boolean; person: boolean };
   nextPhoneOrdinal?: number;
+  /** Words of the names that the site's sentences use as ordinary ones (site-personal-ordinary.ts). */
+  ordinary?: string[];
   entries: {
     id: string;
     kind: SitePersonalKind;
