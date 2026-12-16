@@ -6,7 +6,7 @@ import {
   FONTS,
   THEME_PRESETS,
 } from "../packages/core/dist/index.js";
-import { bookingOptions } from "./booking-options.mjs";
+import { bookingOptions, bookingScore, bookingTrials } from "./booking-options.mjs";
 import { cases, checkCases } from "./option-sheet.mjs";
 
 test("the option sheet has exactly one case per registered look and font", () => {
@@ -43,4 +43,39 @@ test("booking options follow section moves and pick up new library entries offli
   const names = options.sections.map(({ name }) => name);
   expect(names.indexOf("faq")).toBe(names.indexOf("classes") - 1);
   expect(options.pictures.heroes).toEqual(["local-yoga"]);
+});
+
+test("booking trials keep the starter unchanged and exercise both full-width layouts", () => {
+  const files = projectFiles("examples/booking", []);
+  const original = structuredClone(files);
+  const { trials, rejected } = bookingTrials(files);
+  for (const item of rejected) expect(item.reason).toBeTruthy();
+  expect(files).toEqual(original);
+  expect(trials[0]).toMatchObject({ name: "control", steps: [] });
+  expect(new Set(trials.map((t) => t.digest)).size).toBe(trials.length);
+  for (const layout of ["cover", "photo"]) {
+    const trial = trials.find((t) => t.name === `coastal-${layout}`);
+    expect(trial.steps.at(-1)).toMatchObject({
+      op: "setSectionLook",
+      args: { key: "layout", value: layout },
+    });
+    expect(applyOperations(files, trial.steps).files).toEqual(trial.files);
+  }
+}, 30000);
+
+test("booking score needs twelve distinct usable views and measures action space", () => {
+  const views = ["home", "schedule", "member"].flatMap((page) =>
+    [390, 1440].flatMap((width) =>
+      ["dark", "light"].map((mode) => ({
+        key: [page, width, mode].join("-"),
+        height: 800,
+        bottom: 600,
+        issues: [],
+      })),
+    ),
+  );
+  expect(bookingScore(views)).toBe(25);
+  expect(() => bookingScore([...views.slice(1), views[1]])).toThrow(/Incomplete/);
+  expect(bookingScore(views.with(0, { ...views[0], issues: ["clipping"] }))).toBeNull();
+  expect(bookingScore(views.with(0, { ...views[0], bottom: null }))).toBeNull();
 });
