@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { webpSize } from "./picture-style.js";
 import { childOptions } from "./secrets.js";
 import { tempDir } from "./test-dir.js";
+import { writesWebp } from "./test-ffmpeg.js";
 import { parseAssetManifest, type WebsiteAsset } from "./website-assets.js";
 import { digest } from "./website-input.js";
 import { websiteWidths } from "./website-widths.js";
@@ -51,6 +52,18 @@ test("without FFmpeg an accepted photo larger than the copy cap keeps its review
     "Could not resize 1 website picture(s). Kept the original files.\n",
   );
 });
+test("an FFmpeg without the WebP encoder, or none, counts as one that cannot make copies", () => {
+  const dir = tempDir("ffmpeg-stand-in-");
+  const says = (encoder: string) => {
+    writeFileSync(join(dir, "ffmpeg"), `#!/bin/sh\necho ' V....D ${encoder}  an encoder'\n`);
+    chmodSync(join(dir, "ffmpeg"), 0o755);
+    return writesWebp(dir);
+  };
+  expect(says("png")).toBe(false);
+  expect(says("libwebp_anim")).toBe(false);
+  expect(says("libwebp")).toBe(true);
+  expect(writesWebp("/missing-ffmpeg")).toBe(false);
+});
 test("a width copy needs a matching reviewed parent", () => {
   const { assets } = photo(Buffer.from("photo"));
   const orphan = { ...assets[0], path: assets[0]?.path.replace(".png", "-480.webp") };
@@ -58,7 +71,7 @@ test("a width copy needs a matching reviewed parent", () => {
     "matching reviewed source",
   );
 });
-test.skipIf(spawnSync("ffmpeg", ["-version"]).status !== 0)(
+test.skipIf(!writesWebp())(
   "an invented raster has capped WebP copies with individual digests",
   async () => {
     const source = spawnSync(

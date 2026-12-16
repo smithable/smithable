@@ -96,6 +96,23 @@ export function words(text: string): string[] {
     .map(singular);
 }
 
+/**
+ * Words for how something is given, whatever it is: "driving lessons" is about driving. A hero
+ * with only such a word is no fit (T3784); a mark may be (a calendar for bookings, a cap for a
+ * course).
+ */
+const GENERAL = new Set(["lesson", "course", "class", "classes", "booking"].map(singular));
+
+/**
+ * A tag and its parts longer than three letters ("second-hand", "living-room"), singular; beside a
+ * general word a short part is the subject ("art-class").
+ */
+function tagParts(tag: string): string[] {
+  const split = tag.split("-");
+  const general = split.some((p) => GENERAL.has(singular(p)));
+  return [tag, ...split.filter((p) => p.length > 3 || general)].map(singular);
+}
+
 /** Words that mean a tag without saying it: a marketplace sells second-hand things. */
 const SYNONYMS: Record<string, string[]> = {
   sell: ["second-hand", "marketplace"],
@@ -111,6 +128,8 @@ interface Words {
   said: Map<string, number>;
   /** Model, field and choice names: they say less (every app with a Booking is not a yoga studio). */
   spec: Set<string>;
+  /** For a hero: a tag that only a general word says ("lesson") does not count. */
+  subjectsOnly?: true;
 }
 
 /**
@@ -126,7 +145,7 @@ function weights(entry: PictureEntry, w: Words): number[] {
   for (const tag of entry.tags) {
     const starter = tag.startsWith("starter-");
     const t = tag.replace(/^starter-/, "");
-    const parts = [t, ...t.split("-").filter((p) => p.length > 3)].map(singular);
+    const parts = tagParts(t).filter((p) => !(w.subjectsOnly && GENERAL.has(p)));
     const said = Math.max(0, ...parts.map((p) => w.said.get(p) ?? 0));
     const inSpec = parts.some((p) => w.spec.has(p));
     if (!said && !inSpec && !meant.has(t)) continue;
@@ -142,7 +161,7 @@ function matched(entry: PictureEntry, w: Words, own?: ReadonlySet<string>): stri
   for (const word of w.said.keys()) for (const t of SYNONYMS[word] ?? []) meant.add(t);
   return entry.tags.filter((tag) => {
     const t = tag.replace(/^starter-/, "");
-    const parts = [t, ...t.split("-").filter((p) => p.length > 3)].map(singular);
+    const parts = tagParts(t);
     return (
       !tag.startsWith("starter-") &&
       !GENERIC.has(t) &&
@@ -191,10 +210,6 @@ function asGood(entry: PictureEntry, best: PictureEntry, w: Words): boolean {
 
 /** A tag that names a subject: not a generic one, nor the starter a picture was made for. */
 const subject = (tag: string) => !tag.startsWith("starter-") && !GENERIC.has(tag);
-
-/** A tag and its parts longer than three letters ("second-hand", "living-room"), singular. */
-const tagParts = (tag: string) =>
-  [tag, ...tag.split("-").filter((p) => p.length > 3)].map(singular);
 
 /**
  * How many of an entry's subject tags a model's own words say: its name, labels and
@@ -260,10 +275,11 @@ export function eligiblePictures(index: readonly PictureEntry[], options: Pictur
     "hero",
     (e) => heroSubject === undefined || modelFit(e, primaryWords) > 0,
     heroSubject === undefined
-      ? wordSet
+      ? { ...wordSet, subjectsOnly: true }
       : {
           said: new Map([...primaryWords].map((word) => [word, 1])),
           spec: new Set<string>(),
+          subjectsOnly: true,
         },
   );
   const marks = fitting("logo", (e) => !e.tags.includes("monogram"));

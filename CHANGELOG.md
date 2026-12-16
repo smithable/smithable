@@ -10,6 +10,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
+- The picture chosen for a new app's hero follows its subject: a word such as lesson, course, class or booking no longer picks one by itself, so driving lessons get a road and not a music room. An app with nothing but such a word gets the plain hero.
 - `setSectionPicture` with a `library:` picture also makes its 480, 960 and 1600 wide copies, where the picture is wider and FFmpeg is installed, so a phone loads a small file, as with a website's hero.
 - A full session no longer offers a visitor "Sign in to book": it says that it is full, with a plain sign-in link for someone who has booked already (fix `full-session-visitor-sign-in`).
 ### Breaking
