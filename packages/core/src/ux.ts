@@ -51,6 +51,7 @@ export { ICONS, type Icon, pageIcon } from "./ux/icons.js";
 export { stagePage } from "./ux/sections.js";
 export { THEME_PRESETS, type ThemePreset } from "./ux/theme.js";
 
+import { checkSiteMenu } from "./site-menu.js";
 // The parts load after the modules above, which load in the order they always have: core's
 // modules import one another, and a part loaded first would reach them in another order.
 import { type BandAt, checkBands, checkFields, checkGlass, type FieldAt } from "./ux/contrast.js";
@@ -1440,5 +1441,7 @@ export function validateUx(
         (doc.getIn(["cards"], true) as ParsedNode) ??
         null),
   );
+  // The site's menu needs the frames, which are here, and who may open a page.
+  if (auth) checkSiteMenu(ctx, root, ir, auth, ux);
   return done();
 }

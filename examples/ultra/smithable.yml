@@ -389,3 +389,8 @@ navigation:
   main: [sessions, calendar, bookings, savedSessions, repairs, profile]
   benches: [benches, appointments, benchCalendar]
   desk: [repairDesk, guideDesk, messages, people, benchMaintenance, kits, kitOrders, uploadReview, team, workshopData]
+
+siteNavigation:                         # the public site's menu, in groups
+  learn: [sessions, calendar, guides]
+  repairs: [repairEstimate, kits, supplies]
+  workshop: [services, about, people]

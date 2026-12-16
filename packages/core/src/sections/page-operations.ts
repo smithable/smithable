@@ -27,7 +27,11 @@ export {
 export { crudOperations } from "./page-operations/crud.js";
 export { dashboardOperations } from "./page-operations/dashboard.js";
 export { landingOperations } from "./page-operations/landing.js";
-export { navigationOperations, pageOperations } from "./page-operations/pages.js";
+export {
+  navigationOperations,
+  pageOperations,
+  siteNavigationOperations,
+} from "./page-operations/pages.js";
 export {
   articlesOperations,
   calendarOperations,

@@ -3038,6 +3038,31 @@
           }
         }
       ]
+    },
+    "siteNavigation": {
+      "description": "The public site's menu: a list of pages, or named groups that each open a short list under their heading, with main for the links that stand alone. Without main, the site's pages no group names stand alone; defaults to every page of the site, side by side.",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z][A-Za-z0-9]*(?:-[a-z0-9]+)*$"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          }
+        }
+      ]
     }
   }
 }

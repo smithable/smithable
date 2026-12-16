@@ -110,7 +110,7 @@ export interface Note {
  * a choice value of a field, a landing section of a page. `label` is how Builder asks for it.
  */
 export type ArgRef = { label?: string } & (
-  | { ref: "model" | "page" | "menu" | "outgoing" | "incoming" | "timer" | "payment" }
+  | { ref: "model" | "page" | "menu" | "siteMenu" | "outgoing" | "incoming" | "timer" | "payment" }
   | { ref: "role" }
   /** What a grant names: pages, models or custom actions, by the argument `what` names. */
   | { ref: "grantNames"; what: string }
@@ -125,6 +125,7 @@ const REF_HINTS: Record<ArgRef["ref"], string> = {
   model: "A kind of record, e.g. Customer.",
   page: "A page's name, e.g. customers.",
   menu: 'A menu, usually "main".',
+  siteMenu: "A group of the site's menu, e.g. learn; main for the links on their own.",
   role: "Roles from smithable.auth.yml, e.g. admin sales.",
   grantNames: "Pages, kinds of record or custom actions, by what is granted; or all.",
   field: "A field of that kind of record, e.g. email.",

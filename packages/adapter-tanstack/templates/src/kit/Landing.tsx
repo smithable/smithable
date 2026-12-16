@@ -47,6 +47,12 @@ export interface LandingLink {
   access?: Rule;
 }
 
+/** A menu entry that opens a short list of links under its heading. */
+export interface LandingGroup {
+  label: string;
+  items: LandingLink[];
+}
+
 /** A hero's shortcut: a page, shown as a round icon with its title under it. */
 export interface LandingShortcut extends LandingLink {
   icon: LucideIcon;
@@ -66,22 +72,61 @@ export interface LandingFooter {
 export interface LandingSite {
   /** The landing page's address: the app's name leads there. */
   home?: LinkProps["to"];
-  menu: LandingLink[];
+  menu: (LandingLink | LandingGroup)[];
   /** The privacy page and the like: a footer line, not a menu entry. */
   legal?: LandingLink[];
   contact?: { address?: string; phone?: string; email?: string; hours?: string };
 }
 
+const isGroup = (m: LandingLink | LandingGroup): m is LandingGroup => "items" in m;
+
+/** One open list at a time, closed by Escape (back on its button) and once Tab has left it. */
+const listKeys = {
+  onKeyDown: (e: React.KeyboardEvent<HTMLDetailsElement>) => {
+    if (e.key !== "Escape" || !e.currentTarget.open) return;
+    e.currentTarget.open = false;
+    e.currentTarget.querySelector("summary")?.focus();
+  },
+  onBlur: (e: React.FocusEvent<HTMLDetailsElement>) => {
+    if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+  },
+};
+
+/** A list that would run off the screen's right edge is moved in, as it opens. */
+function keepInside(e: React.ToggleEvent<HTMLDetailsElement>) {
+  const list = e.currentTarget.lastElementChild as HTMLElement;
+  list.style.marginLeft = "";
+  const out = list.getBoundingClientRect().right + 8 - document.documentElement.clientWidth;
+  if (e.currentTarget.open && out > 0) list.style.marginLeft = `${-out}px`;
+}
+
 /**
  * The header's menu on one line. What does not fit the room the name and the buttons leave goes
- * under More, measured and again at each change of width. Before the script runs, the entries that
- * do not fit wrap to a second line, which is cut off.
+ * under More, a group whole with its heading, measured and again at each change of width. Before
+ * the script runs, the entries that do not fit wrap to a second line, which is cut off.
  */
-function SiteMenu({ menu, onField }: { menu: LandingLink[]; onField: boolean }) {
+function SiteMenu({
+  menu,
+  grouped,
+  onField,
+  onHero,
+  tight,
+}: {
+  menu: (LandingLink | LandingGroup)[];
+  /** The site has groups, also where this visitor may open none of their pages. */
+  grouped: boolean;
+  onField: boolean;
+  /** The bar stands on the hero: an open group keeps the bar's own color. */
+  onHero: boolean;
+  /** Not even More fits beside the name: out of sight, and still measured. */
+  tight: boolean;
+}) {
   const nav = useRef<HTMLElement>(null);
   const more = useRef<HTMLDetailsElement>(null);
   const [fits, setFits] = useState<number>();
   const count = menu.length;
+  const entryNames = menu.map((m) => m.label).join("\n");
+  // Other entries are measured anew.
   useEffect(() => {
     const bar = nav.current;
     if (!bar || !more.current) return;
@@ -100,10 +145,11 @@ function SiteMenu({ menu, onField }: { menu: LandingLink[]; onField: boolean }) 
     const seen = new ResizeObserver(measure);
     for (const part of [bar, more.current, ...entries]) seen.observe(part);
     return () => seen.disconnect();
-  }, [count]);
+  }, [entryNames]);
   useEffect(() => {
     const outside = (e: PointerEvent) => {
-      if (more.current && !more.current.contains(e.target as Node)) more.current.open = false;
+      for (const list of nav.current?.querySelectorAll("details") ?? [])
+        if (!list.contains(e.target as Node)) list.open = false;
     };
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
@@ -124,63 +170,200 @@ function SiteMenu({ menu, onField }: { menu: LandingLink[]; onField: boolean }) 
       {m.label}
     </Link>
   );
+  const closeLists = () => {
+    for (const list of nav.current?.querySelectorAll("details") ?? []) list.open = false;
+  };
+  // A line between two links, none after the last.
+  const links = (items: LandingLink[], label?: string) => (
+    <ul aria-label={label} className="divide-y">
+      {items.map((m) => (
+        <li key={String(m.to)}>{entry(m, "flex min-h-11 items-center px-3 py-2", closeLists)}</li>
+      ))}
+    </ul>
+  );
+  const panel =
+    "absolute top-full z-30 max-h-[70vh] w-max min-w-48 max-w-80 overflow-y-auto rounded-lg border bg-card p-2 text-card-foreground whitespace-normal shadow-md";
+  const listButton = cn(
+    "flex h-11 cursor-pointer list-none items-center gap-1 underline-offset-4 [&::-webkit-details-marker]:hidden",
+    // Wider than its word by the room the focus ring needs, and the ring inside: before the
+    // script runs, what stands out of the row is cut off.
+    grouped
+      ? "-mx-2 border-y-2 border-transparent px-2 -outline-offset-2 group-open:border-b-current"
+      : "hover:underline",
+    grouped && !onHero && "group-open:text-primary-text",
+  );
+  // Under More, in the menu's order: each group under its heading, links that stand side by side
+  // as one list, and one line between two of these.
+  const rest: { label?: string; items: LandingLink[] }[] = [];
+  for (const m of menu.slice(shown)) {
+    const last = rest.at(-1);
+    if (isGroup(m)) rest.push(m);
+    else if (last && !last.label) last.items.push(m);
+    else rest.push({ items: [m] });
+  }
+  const current = onField
+    ? "has-[[aria-current=page]]:[&>summary]:underline"
+    : "has-[[aria-current=page]]:[&>summary]:text-primary-text";
   return (
     <nav
       ref={nav}
       aria-label={w.site}
-      className="relative hidden min-w-24 flex-1 justify-center gap-x-6 text-sm font-medium whitespace-nowrap md:flex"
+      className={cn(
+        "relative hidden min-w-24 flex-1 justify-center gap-x-6 text-sm font-medium whitespace-nowrap md:flex",
+        grouped && "justify-end",
+        tight && "md:invisible md:absolute",
+      )}
     >
       <ul
         className={cn(
           "flex h-11 flex-wrap content-start gap-x-6",
           // Tab scrolls an entry on a hidden line into the row; room for its focus ring.
-          fits === undefined && "-mx-1 overflow-hidden px-1",
+          fits === undefined && "-mx-1 overflow-hidden px-1 has-[details[open]]:overflow-visible",
+          fits === undefined && grouped && "-mx-3 px-3",
           // Out of the row with nothing to show, and its entries still measured.
           shown === 0 && "absolute",
         )}
       >
         {menu.map((m, i) => (
           <li
-            key={String(m.to)}
+            key={isGroup(m) ? m.label : String(m.to)}
             data-part="menu-entry"
             // Out of the row, the tab order and a screen reader's list, and still measured.
             className={cn("flex h-11 items-center", i >= shown && "invisible absolute")}
           >
-            {entry(m)}
+            {isGroup(m) ? (
+              <details
+                name="site-menu"
+                data-part="menu-group"
+                className={cn("group relative", current)}
+                onToggle={keepInside}
+                {...listKeys}
+              >
+                <summary className={listButton}>
+                  {tx(m.label)}
+                  <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
+                </summary>
+                <div className={cn(panel, "left-0")}>{links(m.items, tx(m.label))}</div>
+              </details>
+            ) : (
+              entry(m)
+            )}
           </li>
         ))}
       </ul>
       <details
         ref={more}
+        name="site-menu"
         data-part="menu-more"
-        className={cn(
-          "group relative",
-          shown === count && "invisible absolute",
-          onField
-            ? "has-[[aria-current=page]]:[&>summary]:underline"
-            : "has-[[aria-current=page]]:[&>summary]:text-primary-text",
-        )}
-        onKeyDown={(e) => {
-          if (e.key !== "Escape" || !e.currentTarget.open) return;
-          e.currentTarget.open = false;
-          e.currentTarget.querySelector("summary")?.focus();
-        }}
+        className={cn("group relative", shown === count && "invisible absolute", current)}
+        {...listKeys}
       >
-        <summary className="flex h-11 cursor-pointer list-none items-center gap-1 underline-offset-4 hover:underline [&::-webkit-details-marker]:hidden">
+        <summary className={listButton}>
           {w.more}
           <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
         </summary>
-        <ul className="absolute top-full right-0 z-30 max-h-[70vh] min-w-48 overflow-y-auto rounded-md border bg-card p-1 text-card-foreground shadow-md">
-          {menu.slice(shown).map((m) => (
-            <li key={String(m.to)}>
-              {entry(m, "flex min-h-11 items-center rounded-sm px-3", () => {
-                if (more.current) more.current.open = false;
-              })}
-            </li>
-          ))}
-        </ul>
+        {grouped ? (
+          <div className={cn(panel, "right-0 divide-y")}>
+            {rest.map(({ label, items }) => (
+              <div key={label ?? String(items[0]?.to)} className="py-2 first:pt-0 last:pb-0">
+                {label && (
+                  <p
+                    aria-hidden
+                    className="px-3 pt-3 pb-1 text-xs font-semibold tracking-wide text-primary-text uppercase"
+                  >
+                    {tx(label)}
+                  </p>
+                )}
+                {links(items, label && tx(label))}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <ul className="absolute top-full right-0 z-30 max-h-[70vh] min-w-48 overflow-y-auto rounded-md border bg-card p-1 text-card-foreground shadow-md">
+            {rest[0]?.items.map((m) => (
+              <li key={String(m.to)}>
+                {entry(m, "flex min-h-11 items-center rounded-sm px-3", closeLists)}
+              </li>
+            ))}
+          </ul>
+        )}
       </details>
     </nav>
+  );
+}
+
+/** The phone menu's room: from the bar, also when that grows, to the foot of the screen. */
+const fillScreen = (menu: HTMLElement | null) => {
+  const bar = menu?.parentElement;
+  if (!menu || !bar) return;
+  const seen = new ResizeObserver(() => {
+    menu.style.maxHeight = `calc(100dvh - ${Math.max(0, menu.getBoundingClientRect().top)}px)`;
+  });
+  seen.observe(bar);
+  return () => seen.disconnect();
+};
+
+/** The phone menu's links with groups: each folds out in place, the one with this page open. */
+function GroupedMenu({
+  menu,
+  link,
+  onChoose,
+}: {
+  menu: (LandingLink | LandingGroup)[];
+  /** The way into the app, for one signed in: Sign out has its place in the bar. */
+  link?: LandingLink | undefined;
+  onChoose: () => void;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const here = list.current?.querySelector("[aria-current=page]")?.closest("details");
+    if (here) here.open = true;
+  }, []);
+  const one = (m: LandingLink, className: string) => (
+    <Link
+      to={m.to}
+      {...(m.page ? menuItemMarker(m.page) : {})}
+      onClick={onChoose}
+      className={className}
+      activeProps={{ "aria-current": "page", className: "text-primary-text" }}
+    >
+      {m.label}
+    </Link>
+  );
+  const row = "flex min-h-13 items-center text-base font-semibold";
+  return (
+    <ul
+      ref={list}
+      className="mx-auto max-w-(--landing-width) divide-y px-5 py-2 [overflow-wrap:anywhere]"
+    >
+      {menu.map((m) =>
+        isGroup(m) ? (
+          <li key={m.label}>
+            <details name="site-menu-phone" data-part="menu-group" className="group">
+              <summary
+                className={cn(
+                  row,
+                  "cursor-pointer list-none justify-between gap-4 border-b-2 border-transparent group-open:border-primary-text group-open:text-primary-text [&::-webkit-details-marker]:hidden",
+                )}
+              >
+                {tx(m.label)}
+                <ChevronDown aria-hidden className="size-4 shrink-0 group-open:rotate-180" />
+              </summary>
+              <ul className="divide-y pl-3">
+                {m.items.map((l) => (
+                  <li key={String(l.to)}>
+                    {one(l, "flex min-h-12 items-center px-2 py-2 font-medium")}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </li>
+        ) : (
+          <li key={String(m.to)}>{one(m, row)}</li>
+        ),
+      )}
+      {link && <li>{one(link, row)}</li>}
+    </ul>
   );
 }
 
@@ -295,7 +478,56 @@ function LandingLayoutView({
   }, [small, page]);
   /* end-inverse-header */
   const clear = onHero && !open && !small;
-  const menu = (site?.menu ?? []).filter((m) => !m.access || allows(m.access, viewer ?? null));
+  const opens = (m: LandingLink) => !m.access || allows(m.access, viewer ?? null);
+  const menu = (site?.menu ?? []).flatMap((m): (LandingLink | LandingGroup)[] => {
+    if (!isGroup(m)) return opens(m) ? [m] : [];
+    const items = m.items.filter(opens);
+    return items.length ? [{ ...m, items }] : [];
+  });
+  const menuPages = menu.flatMap((m) => (isGroup(m) ? m.items : [m]));
+  // With groups the account button (Sign in, or Sign out) stays in the bar on a phone, and a
+  // computer's bar without room for the whole name, that button and More has the phone's menu.
+  const grouped = Boolean(site?.menu?.some(isGroup));
+  const signedIn = Boolean(onSignOut);
+  const row = useRef<HTMLDivElement>(null);
+  const [tight, setTight] = useState(false);
+  useEffect(() => {
+    const bar = row.current;
+    const [brand, middle] = bar?.children ?? [];
+    const account = bar?.lastElementChild;
+    const more = middle?.querySelector('[data-part="menu-more"]');
+    if (!grouped || !bar || !brand || !account || !more) return setTight(false);
+    // The buttons are read while the menu is in the row, and kept: they change after.
+    let buttons = 0;
+    const measure = () => {
+      const { columnGap, paddingLeft, paddingRight } = getComputedStyle(bar);
+      const room =
+        bar.clientWidth - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight);
+      const word = more.getBoundingClientRect().width;
+      if (!word) return; // a phone
+      if (getComputedStyle(middle as Element).position !== "absolute")
+        buttons = account.getBoundingClientRect().width;
+      const name = brand as HTMLElement;
+      const { whiteSpace, flexShrink } = name.style;
+      name.style.whiteSpace = "nowrap";
+      name.style.flexShrink = "0";
+      const whole = name.getBoundingClientRect().width;
+      name.style.whiteSpace = whiteSpace;
+      name.style.flexShrink = flexShrink;
+      const need = whole + buttons + Math.max(word, 96) + 2 * Number.parseFloat(columnGap);
+      setTight(buttons > 0 && need > room + 0.5);
+    };
+    const seen = new ResizeObserver(measure);
+    for (const part of [bar, brand, middle as Element, more]) seen.observe(part);
+    return () => seen.disconnect();
+    // Other buttons are measured anew.
+  }, [grouped, signedIn, link?.label]);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const closeByEscape = (e: React.KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    setOpen(false);
+    menuButton.current?.focus();
+  };
   // On a phone the menu button holds the link and signing out too; two buttons alone fold as well.
   const folds = menu.length > 0 || Boolean(link && onSignOut);
   const contact = site?.contact;
@@ -329,6 +561,8 @@ function LandingLayoutView({
     "flex min-h-11 min-w-0 items-center gap-2 text-[length:calc(1.25rem*var(--wordmark-scale,1))] leading-[1.5625rem] font-bold wrap-break-word",
     appName.length > 24 &&
       "max-md:text-[length:calc(1rem*var(--wordmark-scale,1))] max-md:leading-5",
+    // The buttons go to a second row only where the name's longest word has no room beside them.
+    grouped && "max-md:min-w-min max-md:max-w-full max-md:flex-[1_1_8rem]",
   );
   const name = site?.home ? (
     <Link to={site.home} className={nameClass}>
@@ -411,18 +645,29 @@ function LandingLayoutView({
           />
         )}
         <div
+          ref={row}
           className={cn(
             "mx-auto flex min-h-18 max-w-(--landing-width) items-center justify-between gap-4 px-5",
+            grouped && "max-md:flex-wrap max-md:gap-y-0 max-md:py-2",
             compactOn &&
               "grow border border-transparent transition-[max-width,min-height,margin,background-color,border-color,box-shadow] duration-(--motion-slow) ease-(--motion-ease)",
             // The bar and its card grow only for a name of more lines than they hold.
             small &&
               "mx-3 min-h-14 max-w-3xl rounded-xl border-border bg-card text-card-foreground shadow-md sm:mx-auto",
+            small && grouped && "max-md:py-1",
           )}
         >
           {name}
-          {menu.length > 0 && <SiteMenu menu={menu} onField={over === "field" && clear} />}
-          <div className="flex shrink-0 items-center gap-2">
+          {menu.length > 0 && (
+            <SiteMenu
+              menu={menu}
+              grouped={grouped}
+              onField={over === "field" && clear}
+              onHero={Boolean(over) && clear}
+              tight={tight}
+            />
+          )}
+          <div className={cn("flex shrink-0 items-center gap-2", grouped && "ml-auto")}>
             {link && (
               <Link
                 to={link.to}
@@ -431,7 +676,8 @@ function LandingLayoutView({
                   // On a phone with a menu the link is in the menu; without one, a long app name in
                   // "Open …" wraps rather than push the bar wider than the screen.
                   "h-auto min-h-11 max-w-[45vw] py-1 whitespace-normal",
-                  folds && "hidden md:inline-flex",
+                  folds && (!grouped || onSignOut) && "hidden md:inline-flex",
+                  tight && onSignOut && "md:hidden",
                   // On the hero's wash the button keeps only its outline, in the wash's text color.
                   clear &&
                     over !== "field" &&
@@ -448,19 +694,24 @@ function LandingLayoutView({
                 type="button"
                 data-part="sign-out"
                 onClick={onSignOut}
-                className={cn(buttonVariants({ variant: "ghost" }), folds && "max-md:hidden")}
+                className={cn(
+                  buttonVariants({ variant: "ghost" }),
+                  folds && !grouped && "max-md:hidden",
+                )}
               >
                 {w.signOut}
               </button>
             )}
             {folds && (
               <button
+                ref={menuButton}
                 type="button"
                 aria-expanded={open}
                 aria-controls="site-menu"
                 aria-label={w.menu}
                 onClick={() => setOpen(!open)}
-                className={cn(buttonVariants({ variant: "ghost" }), "md:hidden")}
+                onKeyDown={grouped ? closeByEscape : undefined}
+                className={cn(buttonVariants({ variant: "ghost" }), !tight && "md:hidden")}
               >
                 {open ? (
                   <X aria-hidden className="size-5" />
@@ -471,10 +722,29 @@ function LandingLayoutView({
             )}
           </div>
         </div>
-        {open && folds && (
+        {open && grouped && (
+          // Over the page and scrolled by itself, so the close button stays in reach.
+          <nav
+            id="site-menu"
+            ref={fillScreen}
+            aria-label={w.site}
+            className={cn(
+              "absolute inset-x-0 top-full overflow-y-auto overscroll-contain rounded-b-xl border border-t-0 bg-card text-card-foreground shadow-md",
+              !tight && "md:hidden",
+            )}
+            onKeyDown={closeByEscape}
+          >
+            <GroupedMenu
+              menu={menu}
+              link={onSignOut ? link : undefined}
+              onChoose={() => setOpen(false)}
+            />
+          </nav>
+        )}
+        {open && folds && !grouped && (
           <nav id="site-menu" aria-label={w.site} className="border-t md:hidden">
             <ul className="mx-auto max-w-(--landing-width) px-5 py-2 [overflow-wrap:anywhere]">
-              {menu.map((m) => (
+              {menuPages.map((m) => (
                 <li key={String(m.to)}>
                   <Link
                     to={m.to}
@@ -579,7 +849,7 @@ function LandingLayoutView({
                 <nav aria-label={w.pages} className="space-y-2">
                   <p className="text-base font-semibold">{w.pages}</p>
                   <ul className="space-y-2">
-                    {menu.map((m) => (
+                    {menuPages.map((m) => (
                       <li key={String(m.to)}>
                         <Link
                           to={m.to}

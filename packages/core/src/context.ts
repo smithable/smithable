@@ -54,10 +54,10 @@ export class ParseContext {
   }
 
   /** Advice, with the operation that does it (docs/design/advice.md): the app is fine without. */
-  note(at: At, code: string, message: string, fix: Fix, hint?: string): void {
+  note(at: At, code: string, message: string, fix?: Fix, hint?: string): void {
     this.report("note", at, code, message, hint);
     const last = this.diagnostics[this.diagnostics.length - 1];
-    if (last) last.fix = fix;
+    if (last && fix) last.fix = fix;
   }
 
   /** Reports at a character offset, for YAML syntax errors that have no node. */

@@ -35,6 +35,7 @@ import {
   type SpecIR,
   type SpecPlugin,
   sectionImages,
+  siteMenus,
   stagePage,
   type ThemeIR,
   threadBindings,
@@ -845,5 +846,11 @@ export function explainSpec(
   lines.push(
     ux?.chrome ? `menu surface: ${ux.chrome} (chrome)` : "menu surface: the theme's (unsaid)",
   );
+  // The public site's menu (page-sections.md §4): its groups, or every page side by side.
+  const site = siteMenus(ir, auth, ux);
+  if (site.length)
+    lines.push(
+      `site menu: ${site.map((m) => (m.name === "main" ? m.pages.join(", ") : `${m.name} (${m.pages.join(", ")})`)).join(", ")} (${ir.siteNavigation ? "siteNavigation" : "the site's pages side by side, unsaid; group them with siteNavigation"})`,
+    );
   return `${lines.join("\n")}\n`;
 }
