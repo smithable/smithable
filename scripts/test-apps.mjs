@@ -8692,7 +8692,10 @@ async function siteHeaderFlow(base) {
       const entries = [...row.children].filter(seen);
       // Cut off before the script runs: an entry on the hidden second line.
       const edge = row.getBoundingClientRect().bottom;
-      const shown = entries.filter((e) => e.getBoundingClientRect().top < edge - 1);
+      const shown = entries
+        .filter((e) => e.getBoundingClientRect().top < edge - 1)
+        // A group by its button: its closed list is not in the row.
+        .map((e) => e.querySelector("summary") ?? e);
       const name = bar.querySelector('[data-part="wordmark"]');
       const words = [...bar.querySelectorAll("a, button, summary")].filter(
         (e) => seen(e) && e.textContent.trim() && !row.contains(e) && !e.contains(name),
