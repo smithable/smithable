@@ -5172,6 +5172,24 @@ async function restaurantFlow(base) {
       ))
     )
       throw new Error("the hero does not reach both sides of the screen");
+    // No top bar (T3868): the hero starts the page, and nothing leads to the page one is on.
+    const bar = page.locator('[data-kit="landing"] > [data-part="header"]');
+    const homeLink = page.locator('[data-part="home-link"]');
+    if ((await bar.count()) || (await homeLink.count()))
+      throw new Error("the start page has a top bar or a link to itself");
+    if (((await hero.boundingBox())?.y ?? 99) > 1)
+      throw new Error("room is kept for the hidden top bar");
+    await open(page, `${base}/menu`);
+    if (await bar.count()) throw new Error("the menu page has a top bar");
+    const tap = await homeLink.boundingBox();
+    if (!tap || tap.height < 44) throw new Error(`the way home is ${tap?.height} px high`);
+    await page.getByRole("contentinfo").getByRole("link", { name: "Home", exact: true }).waitFor();
+    await homeLink.focus();
+    await page.keyboard.press("Enter");
+    await page.waitForURL((url) => url.pathname === "/");
+    await open(page, `${base}/sign-in`);
+    await page.getByRole("heading", { level: 1 }).waitFor();
+    await open(page, base);
     await page.getByText("Alder Quay 1, Mariehamn, Åland", { exact: true }).waitFor();
     await page.getByText("Hours for the week", { exact: true }).click();
     await page.getByText("Sunday", { exact: true }).waitFor();

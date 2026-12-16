@@ -19,6 +19,7 @@ const TRY_ONS = [
   "resetThemeOverride",
   "setPictureStyle",
   "setAiBadge",
+  "setSiteHeader",
   "setSectionLook",
   "setSectionPicture",
   "setSectionFilm",

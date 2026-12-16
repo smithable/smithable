@@ -142,7 +142,7 @@
     min-height: calc(100svh - 4.5rem - var(--ask-lane, 0px)) !important;
     align-content: center;
   }
-  [data-header="over"] [data-hero][data-height="full"] {
+  :is([data-header="over"], [data-header="none"]) [data-hero][data-height="full"] {
     min-height: calc(100svh - var(--ask-lane, 0px)) !important;
   }
   [data-hero][data-height="auto"] {

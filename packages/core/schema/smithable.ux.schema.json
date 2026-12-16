@@ -1167,7 +1167,7 @@
     },
     "header": {
       "type": "object",
-      "description": "The header of every landing page, under what a page says of its own: its look.",
+      "description": "The public site's header: its look on every landing page, under what a page says of its own, and what of it is shown on every page of the site.",
       "additionalProperties": false,
       "properties": {
         "look": {
@@ -1177,6 +1177,18 @@
             "floating-glass"
           ],
           "description": "The look of every landing page's header, unless a page says its own (none, its own surface)."
+        },
+        "bar": {
+          "type": "boolean",
+          "description": "Whether the public site has its top bar (the default). Without it a page leads back to the start page by the site's name above its title; the footer stays."
+        },
+        "menu": {
+          "type": "boolean",
+          "description": "Whether the top bar has the menu of pages (the default). The footer lists them either way."
+        },
+        "signIn": {
+          "type": "boolean",
+          "description": "Whether the top bar offers Sign in to visitors (the default). It is always at /sign-in; who may sign in does not change."
         }
       }
     },
