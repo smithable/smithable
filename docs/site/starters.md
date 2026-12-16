@@ -98,7 +98,7 @@ See it live: coming soon.
 
 ![The kiosk starter, Kiosken: the public stop schedule under an evening photo of the truck](starters/kiosk-1.webp)
 ![The orders as the staff see them, with their status and Accept](starters/kiosk-2.webp)
-![The public catering enquiry form beside a garden-event photo](starters/kiosk-3.webp)
+![The public catering enquiry form beside a photo of burgers on a grill](starters/kiosk-3.webp)
 ![The ordering menu with pictured dishes, grouped by section](starters/kiosk-4.webp)
 
 For a food truck, a café's takeaway or a bakery's pre-orders. Visitors open the menu, grouped by section with a picture and price for each dish, add what they want, and send it with their name and phone; the order gets a number they can say at the hatch. The prices are read again on the server, a dish sold out in the meantime is refused, and outside the opening hours the menu says when it opens. Staff see today's orders, accept, mark them ready and collected, or decline with a reason; the customer is mailed when the order is accepted and when it is ready, if they gave an email. Marking a dish sold out and back is one button.
@@ -145,7 +145,7 @@ See it live: coming soon.
 
 *A painter's jobs by surface, indoors and out, and a quote asked for from any of them.*
 
-![Fairweather Painters landing page with a wide farmhouse photo and a grid of projects](starters/painter-3.webp)
+![Fairweather Painters landing page with its title and a grid of projects](starters/painter-3.webp)
 ![The public project list with photo covers and filters for surface and setting](starters/painter-1.webp)
 ![An example interior project with a large photo, thumbnails and a quote request](starters/painter-2.webp)
 
@@ -208,11 +208,11 @@ In **Service hours**, enter a serving window for each weekday and service you of
 
 *A small business's own site: what it does, its pictures, its people and how to reach it.*
 
-![The landing page of the business starter, Larkspur Flowers](starters/business-1.webp)
+![The landing page of the business starter, Northbay Accounting](starters/business-1.webp)
 ![The people of the business, as a visitor sees them](starters/business-2.webp)
 ![The messages visitors sent, with their status](starters/business-3.webp)
 
-For a shop or a firm that needs a site of its own more than a system. Larkspur Flowers, a florist, has a landing page with what the business does, a gallery, its people, and its address with a map link, phone, email and opening hours beside a contact form; each person has a page of their own. What visitors write arrives under **Messages**, where it is marked answered. It comes with a privacy page.
+For a shop or a firm that needs a site of its own more than a system. Northbay Accounting, an accounting firm, has a landing page with what the business does, a gallery, its people, and its address with a map link, phone, email and opening hours beside a contact form; each person has a page of their own. What visitors write arrives under **Messages**, where it is marked answered. It comes with a privacy page.
 
 ```sh
 smithable new my-site --starter business
