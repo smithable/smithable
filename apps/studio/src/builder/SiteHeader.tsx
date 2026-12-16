@@ -50,10 +50,12 @@ export function SiteHeader({
             type="button"
             variant="ghost"
             onClick={() =>
-              void navigator.clipboard?.writeText("/sign-in").then(
-                () => setCopied(true),
-                () => undefined,
-              )
+              void Promise.resolve()
+                .then(() => navigator.clipboard.writeText("/sign-in"))
+                .then(
+                  () => setCopied(true),
+                  () => setCopied(false),
+                )
             }
           >
             {copied ? "Copied" : "Copy /sign-in"}

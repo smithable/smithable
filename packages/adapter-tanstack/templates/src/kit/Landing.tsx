@@ -515,7 +515,9 @@ function LandingLayoutView({
     let buttons: number | undefined;
     const measure = () => {
       // Opening the menu widens a compact bar: it keeps its button until the menu is closed.
-      if (menuButton.current?.ariaExpanded === "true") return;
+      const button = menuButton.current;
+      const opened = button?.ariaExpanded === "true";
+      if (opened && button.offsetWidth) return;
       const { columnGap, paddingLeft, paddingRight } = getComputedStyle(bar);
       const room =
         bar.clientWidth - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight);
@@ -531,7 +533,10 @@ function LandingLayoutView({
       name.style.whiteSpace = whiteSpace;
       name.style.flexShrink = flexShrink;
       const need = whole + (buttons ?? 0) + Math.max(word, 96) + 2 * Number.parseFloat(columnGap);
-      setTight(buttons !== undefined && need > room + 0.5);
+      const folded = buttons !== undefined && need > room + 0.5;
+      setTight(folded);
+      // Opened on a phone that was turned: the whole menu is in the row.
+      if (opened && !folded) setOpen(false);
     };
     fit.current = measure;
     const seen = new ResizeObserver(measure);
