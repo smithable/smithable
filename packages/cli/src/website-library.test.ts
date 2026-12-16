@@ -128,7 +128,6 @@ async function build(change: Change = {}) {
   );
   expect(starter["smithable.yml"]).not.toBe(spec);
   const draft = new YamlEditor(starter[CONTENT] ?? "");
-  draft.set(["pages", "home", "gallery", "items"], [{ caption: "A view" }]);
   draft.add(["pages", "home"], "view", { title: "Our lessons", text: "We start on quiet roads." });
   starter[CONTENT] = draft.text;
   let files = replaceWebsitePersonalFiles(starter, context);
@@ -169,6 +168,13 @@ test("a library picture's own words pass beside a person Car, and stay as the li
   const { result, images, dir } = await build();
   expect(result).toBe("passes");
   expect(images.map((image) => image?.alt)).toEqual([alt, alt, alt]);
+  // The starter's own gallery, a list whose items begin with their picture, gave way to it (T3704).
+  const text = readFileSync(join(dir, CONTENT), "utf8");
+  expect(text).not.toContain("images/gallery/");
+  expect(new YamlEditor(text).get(["pages", "home", "gallery"])).toMatchObject({
+    title: "Inside the studio",
+    items: [{ image: { alt }, caption: "Concept image" }],
+  });
   const written = JSON.parse(readFileSync(join(dir, PICTURES), "utf8")) as Record<string, object>;
   for (const record of Object.values(written))
     expect(record).toMatchObject({ alt, entry: entry.id, sha256: entry.sha256 });
