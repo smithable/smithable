@@ -20,7 +20,7 @@ import {
   type SpecIR,
 } from "@smithable/core";
 import { openBrowser } from "./dev.js";
-import { devServer, type Io } from "./io.js";
+import { answersOnIpv6, devServer, type Io, portTaken } from "./io.js";
 import { mintLookTicket } from "./look-ticket.js";
 import { create } from "./new.js";
 import { runOperation } from "./op.js";
@@ -136,6 +136,11 @@ export async function themeLab(
   // The app shown: one given (tests reuse theirs), or the chosen starter's made now; the lab's
   // switch replaces it with another starter's on the same port.
   const previewPort = port + 1;
+  for (const asked of [port, previewPort])
+    if (await answersOnIpv6(asked)) {
+      io.err(portTaken(asked));
+      return 1;
+    }
   const preview = `http://localhost:${previewPort}`;
   let shown:
     | { starter?: string; app: string; ir: SpecIR; content?: ContentIR; child: ChildProcess }

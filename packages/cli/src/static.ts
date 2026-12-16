@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { FRAME_RUNTIME } from "./frame-runtime.js";
-import { devServer, type Io } from "./io.js";
+import { answersOnIpv6, devServer, type Io } from "./io.js";
 import { RECORD_PROBE } from "./preview-discovery.js";
 import { childOptions, loadsNoProjectCode } from "./secrets.js";
 import { loadSpec } from "./validate.js";
@@ -495,7 +495,8 @@ export async function startApp(
   io: Io,
   onStart?: (base: string) => void,
 ): Promise<{ base: string; stop(): void } | undefined> {
-  const port = await freePort();
+  let port = await freePort();
+  while (await answersOnIpv6(port)) port = await freePort();
   const base = `http://localhost:${port}`;
   onStart?.(base);
   const child = spawn(...devServer(app, port), {

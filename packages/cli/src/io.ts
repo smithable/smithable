@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { connect } from "node:net";
 import { join, resolve } from "node:path";
 import { lapped, marked } from "./change-timing.js";
 import { childOptions } from "./secrets.js";
@@ -58,6 +59,24 @@ export function devServer(
     "--strictPort",
   ]);
 }
+
+/**
+ * Whether another program answers on the port at ::1. The dev server listens on 127.0.0.1 and does
+ * not notice it, but a browser may take `localhost` there: the user would see that program.
+ */
+export const answersOnIpv6 = (port: number) =>
+  new Promise<boolean>((done) => {
+    const socket = connect({ host: "::1", port, timeout: 1000 });
+    const end = (answers: boolean) => {
+      socket.destroy();
+      done(answers);
+    };
+    socket.once("connect", () => end(true));
+    socket.once("timeout", () => end(false));
+    socket.once("error", () => end(false));
+  });
+export const portTaken = (port: number) =>
+  `Port ${port} is taken by another program. Stop it, or give another --port.\n`;
 
 /**
  * With SMITHABLE_TIMINGS set, how long each step since the last took, on stderr: for finding

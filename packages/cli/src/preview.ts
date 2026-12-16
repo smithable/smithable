@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { providersFor } from "./ask.js";
 import { prepareDevApp } from "./dev.js";
-import { devServer, type Io } from "./io.js";
+import { answersOnIpv6, devServer, type Io, portTaken } from "./io.js";
 import { doorAt, projectPeople } from "./sample-people.js";
 import { type FeedLine, sampleRunner } from "./sample-run.js";
 import { childOptions } from "./secrets.js";
@@ -54,6 +54,10 @@ export async function preview(
   if (secret === undefined) {
     io.err("SMITHABLE_DOOR_SECRET is not a secret: give 32 or more letters, digits, _ or -.\n");
     return 2;
+  }
+  if (await answersOnIpv6(options.port)) {
+    io.err(portTaken(options.port));
+    return 1;
   }
   const server = spawn(...devServer(dir, options.port), {
     cwd: dir,

@@ -35,7 +35,7 @@ import {
 import { asMade, git, ownRepository } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
 import { improvements } from "./improvements.js";
-import { devServer, type Io, lapFrom } from "./io.js";
+import { answersOnIpv6, devServer, type Io, lapFrom, portTaken } from "./io.js";
 import { MARKS } from "./look-rules.js";
 import { mcpServer } from "./mcp.js";
 import { hostedMediaSource, mediaSyncer } from "./media-cache.js";
@@ -232,6 +232,11 @@ export async function studio(
     return 1;
   }
   const previewPort = port + 1;
+  for (const asked of options.host ? [] : [port, previewPort])
+    if (await answersOnIpv6(asked)) {
+      io.err(portTaken(asked));
+      return 1;
+    }
   // The local Vite listener may resolve localhost to either loopback family.
   const localPreview = `http://localhost:${previewPort}`;
   const preview = options.previewUrl ?? localPreview;
