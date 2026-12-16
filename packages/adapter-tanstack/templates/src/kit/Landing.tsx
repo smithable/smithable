@@ -1052,10 +1052,12 @@ function HeroView({
       )}
       <h1
         className={cn(
-          "max-w-3xl leading-tight font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)]",
+          "max-w-3xl font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)]",
           !image && !logoMark
             ? "wrap-anywhere text-[calc(2.75rem*var(--heading-scale))] sm:text-[calc(4.5rem*var(--heading-scale))] lg:text-[calc(5.5rem*var(--heading-scale))]"
             : "text-[calc(2.25rem*var(--heading-scale))] sm:text-[calc(3rem*var(--heading-scale))] lg:text-[calc(3.75rem*var(--heading-scale))]",
+          // After the sizes: cn drops a line height that a font size follows.
+          "leading-tight",
         )}
         {...(logoMark ? {} : mark(texts, "title"))}
       >
