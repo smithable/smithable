@@ -25,6 +25,7 @@ import {
   lapped,
 } from "./change-timing.js";
 import { devServerEnv } from "./dev.js";
+import { withAppAddress } from "./dev-server.js";
 import {
   generationId,
   generationReceipt,
@@ -448,7 +449,7 @@ export async function studio(
       ...childOptions({ ...devServerEnv(previewEnv), BETTER_AUTH_URL: preview, NO_COLOR: "1" }),
       detached: true,
     });
-    child.stdout?.on("data", (d) => log(String(d)));
+    child.stdout?.on("data", (d) => log(options.host ? String(d) : withAppAddress(String(d))));
     child.stderr?.on("data", (d) => log(String(d)));
     // Once it answers, a preview that is stuck again later is a new failure to report.
     const { closed } = previewServer;
