@@ -545,6 +545,9 @@ test("any other name in a service's record stays a person's", async () => {
     [["Motorway Refresher"], "Motorway Refresher"],
     [["Motorway Refresher"], "Our Motorway Lesson Day"],
     [["Gale Motorway"], "Gale Lesson"],
+    // The word is in a person's name too, or only there.
+    [["Anna Motorway"], "Motorway Lesson"],
+    [["Motorway Refresher", "Anna Motorway"], "Motorway Lesson"],
   ] as [string[], string][]) {
     const { given, written } = await records(read(labels).map, drafted(name), school());
     expect(given.LessonType?.[0]?.name, name).toMatch(REPLACED);
