@@ -14,7 +14,7 @@
   border-color: transparent;
 }
 [data-part="header"][data-look="floating-glass"] > div:not([aria-hidden]) {
-  height: 3.5rem;
+  min-height: 3.5rem;
   margin: 0.5rem 0.75rem;
   max-width: min(var(--landing-width), 100% - 1.5rem);
   border: 1px solid transparent;
