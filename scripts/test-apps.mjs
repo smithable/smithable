@@ -1780,7 +1780,7 @@ async function kioskLandingFlow(dir, base) {
       if (done.code !== 0) throw new Error(`setSectionLook ${key} ${value}: ${done.out}`);
       changed++;
       const layout = key === "layout" ? value : "photo";
-      for (const width of [390, 768, 1440])
+      for (const width of [390, 640, 768, 1440])
         for (const colorScheme of ["light", "dark"]) {
           await page.setViewportSize({ width, height: 900 });
           await page.emulateMedia({ colorScheme });
@@ -1803,7 +1803,7 @@ async function kioskLandingFlow(dir, base) {
         }
     }
     console.log(
-      "  ✓ browser: a photo and a cover hero's words read on a white and a black picture at three widths, and a phone keeps its own point of it",
+      "  ✓ browser: a photo and a cover hero's words read on a white and a black picture at four widths with the picture in view, and a phone keeps its own point of it",
     );
   } catch (error) {
     console.log(
