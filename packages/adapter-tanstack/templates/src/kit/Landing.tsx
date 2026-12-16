@@ -124,7 +124,7 @@ function SiteMenu({
   const [fits, setFits] = useState<number>();
   const count = menu.length;
   const entryNames = menu.map((m) => m.label).join("\n");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: other entries are measured anew.
+  // Other entries are measured anew.
   useEffect(() => {
     const bar = nav.current;
     if (!bar || !more.current) return;
@@ -183,7 +183,10 @@ function SiteMenu({
     "absolute top-full z-30 max-h-[70vh] w-max min-w-48 max-w-80 overflow-y-auto rounded-lg border bg-card p-2 text-card-foreground whitespace-normal shadow-md";
   const listButton = cn(
     "flex h-11 cursor-pointer list-none items-center gap-1 underline-offset-4 [&::-webkit-details-marker]:hidden",
-    grouped ? "border-y-2 border-transparent group-open:border-b-current" : "hover:underline",
+    // Wider than its word by the room the focus ring needs.
+    grouped
+      ? "-mx-2 border-y-2 border-transparent px-2 group-open:border-b-current"
+      : "hover:underline",
     grouped && !onHero && "group-open:text-primary-text",
   );
   // Under More, what stood alone comes as one list and each group under its heading, one line
@@ -208,6 +211,7 @@ function SiteMenu({
           "flex h-11 flex-wrap content-start gap-x-6",
           // Tab scrolls an entry on a hidden line into the row; room for its focus ring.
           fits === undefined && "-mx-1 overflow-hidden px-1 has-[details[open]]:overflow-visible",
+          fits === undefined && grouped && "-mx-3 px-3",
           // Out of the row with nothing to show, and its entries still measured.
           shown === 0 && "absolute",
         )}

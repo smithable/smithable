@@ -8803,30 +8803,39 @@ async function siteHeaderFlow(base) {
     await learn.locator('[aria-current="page"]').waitFor({ state: "attached", timeout: 10000 * P });
     // Where not every group fits, the last ones are whole under More, each under its heading.
     await open(page, base);
-    await page.setViewportSize({ width: 768, height: 800 });
-    await page.waitForTimeout(300);
-    const inRow = await site.locator('[data-part="menu-entry"]:visible').count();
-    if (inRow < 3) {
-      await more.locator("summary").click();
-      const under = await more.getByRole("list").count();
-      if (under !== 3 - inRow || (await more.getByRole("link").count()) !== 3 * under)
-        throw new Error(`${inRow} groups in the row and ${under} under More are not the three`);
-      await page.keyboard.press("Escape");
-    }
-    // A name with no room beside it, the button and More: the phone's menu, the name still whole.
+    await page.setViewportSize({ width: 800, height: 800 });
     const name = page.getByRole("banner").locator('[data-part="wordmark"]');
     const was = await name.textContent();
-    await name.evaluate((e) => {
-      e.textContent =
-        "The Fallowglass Community Repair and Learning Workshop of the Northern Isles";
-    });
+    const rename = (text) =>
+      name.evaluate((e, to) => {
+        e.textContent = to;
+      }, text);
+    await rename("The Fallowglass Community Repair and Learning Workshop of Northern Åland");
+    await more.locator("summary").click();
+    const rest = await more.getByRole("list").count();
+    const inRow = await site.locator('[data-part="menu-entry"]:visible').count();
+    if (!rest || rest !== 3 - inRow || (await more.getByRole("link").count()) !== 3 * rest)
+      throw new Error(`${inRow} groups in the row and ${rest} under More are not the three`);
+    // One line between two groups, and none under the last.
+    const between = await more.evaluate((e) =>
+      [...e.lastElementChild.children].map((group) => {
+        const { borderTopWidth, borderBottomWidth } = getComputedStyle(group);
+        return [borderTopWidth, borderBottomWidth].filter((w) => Number.parseFloat(w) > 0).length;
+      }),
+    );
+    const doubled = await lines(more);
+    if (doubled.length || between.reduce((a, b) => a + b, 0) !== rest - 1)
+      throw new Error(`under More ${doubled.join(", ")} lines between groups: ${between}`);
+    await page.keyboard.press("Escape");
+    // A name with no room beside it, the button and More: the phone's menu, the name still whole.
+    await rename(
+      "The Fallowglass Community Repair and Learning Workshop and Library of the Northern Isles",
+    );
     const menuButton = page.getByRole("banner").getByRole("button", { name: "Menu" });
     await menuButton.waitFor();
     await menuButton.click();
     await page.locator("#site-menu").getByText("Workshop", { exact: true }).waitFor();
-    await name.evaluate((e, text) => {
-      e.textContent = text;
-    }, was);
+    await rename(was);
     await page.setViewportSize({ width: 390, height: 600 });
     await open(page, base);
     await menuButton.click();
