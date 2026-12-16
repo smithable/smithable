@@ -617,11 +617,13 @@ async function calendarFlow(base) {
     await page.waitForURL(
       (url) => url.searchParams.get("time") === "morning" && url.searchParams.has("classType"),
     );
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Any time", exact: true }).click();
     await (await types()).getByRole("button", { name: chosen }).click();
     await page.waitForURL(
       (url) => !url.searchParams.has("time") && !url.searchParams.has("classType"),
     );
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Previous" }).click();
     await page.waitForFunction(
       (text) => [...document.querySelectorAll("h2")].some((h) => h.textContent === text),
