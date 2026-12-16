@@ -4989,8 +4989,26 @@ async function kioskScheduleFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true });
   let heroChanges = 0;
-  const heroFontSize = (heading) =>
-    heading.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+  const checkHeroSizes = async (heading, layout) => {
+    const sizes = layout === "plain" ? [2.75, 4.5, 5.5] : [2.25, 3, 3.75];
+    // Check both sides of sm and lg, then leave the page at phone width.
+    for (const width of [639, 640, 1023, 1024, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const { actual, unit } = await heading.evaluate((element) => {
+        const style = getComputedStyle(element);
+        const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+        return {
+          actual: Number.parseFloat(style.fontSize),
+          unit: rem * Number(style.getPropertyValue("--heading-scale")),
+        };
+      });
+      const expected = unit * sizes[width < 640 ? 0 : width < 1024 ? 1 : 2];
+      if (!(Math.abs(actual - expected) < 0.01))
+        throw new Error(
+          `${layout} hero at ${width}px: expected ${expected}px heading, got ${actual}px`,
+        );
+    }
+  };
   const heroPhoto = () =>
     page.waitForFunction(() => {
       const image = document.querySelector("[data-hero] img");
@@ -5024,8 +5042,9 @@ async function kioskScheduleFlow(dir, base) {
       .getByRole("heading", { level: 3 });
     await showAt("2026-11-21T12:55:00.000Z");
     await heroPhoto();
-    const picturedSize = await heroFontSize(
+    await checkHeroSizes(
       page.locator("[data-hero]").getByRole("heading", { name: "Find the truck", exact: true }),
+      "pictured",
     );
     await venues.first().waitFor();
     if ((await venues.allTextContents()).join(",") !== "Saturday market,Sunday square")
@@ -5078,8 +5097,7 @@ async function kioskScheduleFlow(dir, base) {
     const plain = page.locator('[data-hero][data-layout="plain"]');
     const heading = plain.getByRole("heading", { name: title, exact: true });
     await heading.waitFor();
-    if ((await heroFontSize(heading)) <= picturedSize)
-      throw new Error("the image-free hero heading is no larger than the pictured heading");
+    await checkHeroSizes(heading, "plain");
     if (
       await heading.evaluate((element) => {
         // Clipped by a parent, the heading's own box could fit while it runs off the screen.
@@ -5128,13 +5146,18 @@ async function kioskScheduleFlow(dir, base) {
     );
     failures.push("kiosk schedule flow");
   } finally {
-    await browser.close();
-    while (heroChanges > 0) {
-      heroChanges--;
-      const back = smithable(dir, "undo", "--yes");
-      if (back.code !== 0) {
-        failures.push(`kiosk schedule put back: ${back.out}`);
-        break;
+    try {
+      await browser.close();
+    } catch (error) {
+      failures.push(`kiosk schedule close: ${error.message}`);
+    } finally {
+      while (heroChanges > 0) {
+        heroChanges--;
+        const back = smithable(dir, "undo", "--yes");
+        if (back.code !== 0) {
+          failures.push(`kiosk schedule put back: ${back.out}`);
+          break;
+        }
       }
     }
   }
