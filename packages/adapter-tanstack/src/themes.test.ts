@@ -90,6 +90,32 @@ test("the theme's motion is a few variables, all 0 for a visitor who asks for le
   );
 });
 
+test("subtle motion's variables keep a field's sway and name no entrance, on the app and on one page", () => {
+  const css = (app: "none" | "subtle" | "lively", page: "none" | "subtle" | "lively") =>
+    themeCss({
+      ...emptyUx(),
+      theme: { ...emptyUx().theme, motion: app },
+      pages: { home: { theme: { motion: page } } } as never,
+    });
+  const scope = (text: string, selector: string) =>
+    text.slice(text.indexOf(`${selector} {`)).split("\n}")[0] ?? "";
+  const page = '[data-page="home"]';
+  const still = scope(css("lively", "subtle"), page);
+  expect(still).toContain("--field-sway: kit-sway;");
+  for (const name of ["landing-motion", "landing-finish", "landing-draw"])
+    expect(still).toContain(`--${name}: none;`);
+  // The page's own setting stays on the page.
+  expect(scope(css("lively", "subtle"), ":root")).toContain("--landing-motion: kit-enter;");
+  expect(scope(css("subtle", "lively"), ":root")).toContain("--landing-motion: none;");
+  expect(scope(css("subtle", "subtle"), ":root")).toContain("--field-sway: kit-sway;");
+  expect(scope(css("lively", "none"), page)).toContain("--field-sway: none;");
+  expect(scope(css("none", "none"), ":root")).toContain("--field-sway: none;");
+  // A visitor who asks for less motion gets a still field on the page too.
+  expect(css("lively", "subtle")).toMatch(
+    /prefers-reduced-motion: reduce\) \{\s*:root,\s*\[data-page="home"\] \{[^}]*--field-sway: none;/,
+  );
+});
+
 test("only lively motion moves a landing page: the entry, the hero's leaving, a field that never settles", () => {
   const css = (motion: "none" | "subtle" | "lively") =>
     themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, motion } });
