@@ -24,7 +24,7 @@ export {
 
 import { allocateSamples, legacySample, parseSitePersonalMap } from "./site-personal-map.js";
 import { replaceSitePersonalText, searchable } from "./site-personal-replace.js";
-import { isServicePhrase, saysWhich } from "./site-personal-service.js";
+import { CONTACT_US, isServicePhrase, saysWhich } from "./site-personal-service.js";
 import {
   BUSINESS_WORD,
   canonical,
@@ -272,10 +272,12 @@ export function projectSitePersonal(
       const name = parts.join(" ");
       if (person) add("name", name);
       else if (
-        names ||
-        prefixed ||
-        beforeRole.test(text.slice(Math.max(0, at - 30), at)) ||
-        afterRole.test(text.slice(at + match[0].length, at + match[0].length + 30))
+        // After every sign of a person: a call to write is no label of one.
+        !CONTACT_US.test(match[0]) &&
+        (names ||
+          prefixed ||
+          beforeRole.test(text.slice(Math.max(0, at - 30), at)) ||
+          afterRole.test(text.slice(at + match[0].length, at + match[0].length + 30)))
       ) {
         labels.add(name);
       }

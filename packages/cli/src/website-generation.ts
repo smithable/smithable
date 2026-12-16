@@ -42,7 +42,21 @@ export function withoutFixedWords(inputs: string, map: WebsiteContext["personalM
     text.replace(/[\p{L}\p{M}]+/gu, (word) => (fixed.has(folded(word)) ? "~" : word));
 }
 
-/** Two pure compiler passes prove which output bytes depend only on the typed identity. */
+/** A named time zone ("Europe/London") the runtime knows; an offset or any other text is none. */
+function isTimeZone(zone: string): boolean {
+  if (!/^[A-Z][A-Za-z_]+(?:\/[A-Z][A-Za-z0-9_+-]+)+$/.test(zone)) return false;
+  try {
+    return Boolean(new Intl.DateTimeFormat("en", { timeZone: zone }));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Two pure compiler passes prove which output bytes depend only on the typed identity, and on the
+ * app's time zone: "London" may be in a person's name, and is no one's where the compiler wrote
+ * `app.timezone`. The same text from anywhere else is in both passes, and is checked.
+ */
 function compilerIdentity(
   dir: string,
   context: WebsiteContext,
@@ -86,10 +100,17 @@ function compilerIdentity(
         : address,
     ),
   };
+  const neutralZone = "UTC";
+  const zone =
+    ir.app.timezone &&
+    isTimeZone(ir.app.timezone) &&
+    replaceSitePersonalText(neutralZone, context.personalMap) === neutralZone
+      ? { timezone: neutralZone }
+      : {};
   const actual = generateApp(ir, options);
   const neutral = new Map(
     generateApp(
-      { ...ir, app: { ...ir.app, name: neutralName } },
+      { ...ir, app: { ...ir.app, name: neutralName, ...zone } },
       { ...options, auth: neutralAuth },
     ).map((file) => [file.path, file]),
   );
