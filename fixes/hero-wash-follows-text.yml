@@ -1,0 +1,8 @@
+id: hero-wash-follows-text
+title: The words over a page's top picture could be hard to read on a bright picture, on a phone above all.
+severity: fix
+exposure: Visitors could have trouble reading the title and the text over a bright picture.
+introduced: unknown
+affects:
+  kit: [src/kit/Landing.tsx]
+migration: none

@@ -37,6 +37,7 @@ import {
 } from "../packages/core/dist/index.js";
 import { killTree } from "./dev-app.mjs";
 import { startFakeModel } from "./fake-model.mjs";
+import { heroUnreadable } from "./hero-contrast.mjs";
 import { APP_OFFSETS, APP_PORT, checkPorts, claimPort } from "./ports.mjs";
 import { checkSignInButtons } from "./sign-in-checks.mjs";
 import { networkOnly, RETRIED, retriedNote } from "./test-apps-first-load.mjs";
@@ -1767,6 +1768,42 @@ async function kioskLandingFlow(dir, base) {
     }
     console.log(
       "  ✓ browser: a hero's height full fills the window under a header over it, and auto keeps it to its content",
+    );
+    // Its words read on a white and on a black picture, under either wash, in light and dark mode,
+    // where a phone's narrow column, a tablet's full one and a wide window's half end; and a phone
+    // keeps its own point of the picture (T3532).
+    for (const [key, value] of [
+      ["phoneFocal", "right"],
+      ["layout", "cover"],
+    ]) {
+      const done = smithable(dir, "op", "setSectionLook", "where", "hero", key, value);
+      if (done.code !== 0) throw new Error(`setSectionLook ${key} ${value}: ${done.out}`);
+      changed++;
+      const layout = key === "layout" ? value : "photo";
+      for (const width of [390, 640, 768, 1440])
+        for (const colorScheme of ["light", "dark"]) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.emulateMedia({ colorScheme });
+          const picture = page.locator(`[data-hero][data-layout="${layout}"] img.object-cover`);
+          const kept = width === 390 ? "100% 50%" : "50% 50%";
+          for (let i = 0; ; i++) {
+            await open(page, `${base}/where`).catch(() => {});
+            const at = await picture
+              .evaluate((e) => getComputedStyle(e).objectPosition, null, { timeout: 1000 })
+              .catch(() => "no such hero");
+            if (at === kept) break;
+            if (i === 40 * P) throw new Error(`the ${layout} picture keeps ${at} at ${width}px`);
+            await page.waitForTimeout(500);
+          }
+          const low = await heroUnreadable(page);
+          if (low.length)
+            throw new Error(
+              `the ${layout} hero at ${width}px, ${colorScheme}, is hard to read: ${low.join("; ")}`,
+            );
+        }
+    }
+    console.log(
+      "  ✓ browser: a photo and a cover hero's words read on a white and a black picture at four widths with the picture in view, and a phone keeps its own point of it",
     );
   } catch (error) {
     console.log(

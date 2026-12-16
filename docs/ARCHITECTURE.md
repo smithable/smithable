@@ -166,7 +166,7 @@ existing dashboard needs compact reading. These are separate from touch-target o
 | Growth question | Concrete reason |
 | --- | --- |
 | Common across applications? | A studio's story/team page and an operational briefing both need bounded section rhythm; booking and marketplace both need editorial image/text composition. |
-| Deterministic? | Three rhythm choices, two reading measures, fixed small-screen spacing reduction; named image fit/aspect/focal choices and split/stacked composition. No authored numeric margins or positions. |
+| Deterministic? | Three rhythm choices, two reading measures, fixed small-screen spacing reduction; named image fit/aspect/focal choices (a hero across the width may name another focal point for a phone, which cuts it tall) and split/stacked composition. No authored numeric margins or positions. |
 | Reduces ambiguity or AI use? | The same source selects repeatable spacing, crop and composition, and the editor explains/reset them through the same operation. |
 | Technology-neutral? | The spec holds static section identity, content holds image/text/link identity, UX holds finite presentation; CSS maps belong to the adapter. |
 | Better than scoped text plus custom code? | Two starter contexts share one component and lightbox instead of app-specific HTML/CSS forks; operation history preserves content, references, localization and access. |

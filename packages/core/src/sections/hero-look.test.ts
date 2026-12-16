@@ -51,6 +51,36 @@ test("a hero's inset layout, overlay, facts and line from the contact section (l
   expect(message("{ facts: [Teacher] }")).toBe('There is no model named "Teacher".');
 });
 
+test("a picture across the hero names its own point for a phone (T3532)", () => {
+  for (const layout of ["cover", "photo", "centered", "tiles"])
+    expect(read(`{ layout: ${layout}, phoneFocal: right }`).diagnostics, layout).not.toContainEqual(
+      expect.objectContaining({ code: "invalid-key" }),
+    );
+  expect(message("{ layout: split, phoneFocal: right }")).toBe(
+    '"phoneFocal" goes with cover, photo, centered, tiles, where the picture is cut to the hero\'s shape.',
+  );
+  expect(message("{ layout: photo, phoneFocal: 72% }")).toBe(
+    '"phoneFocal" of the look of hero on page "home" is one of center, top, bottom, left, right.',
+  );
+  const set = (ux: string, key: string, value: string) => {
+    const done = applyOperation({ spec, auth: authText, ux }, "setSectionLook", {
+      page: "home",
+      section: "hero",
+      key,
+      value,
+    });
+    if (!done.ok) throw new Error(done.message);
+    return done.files.ux as string;
+  };
+  const photo = set("smithableUx: 0.1\n", "layout", "photo");
+  const right = set(photo, "phoneFocal", "right");
+  expect(right).toContain("phoneFocal: right");
+  // Taken away by its default, and by a layout that does not cut the picture.
+  expect(set(right, "phoneFocal", "default")).toBe(photo);
+  expect(set(right, "layout", "cover")).toContain("phoneFocal: right");
+  expect(set(right, "layout", "split")).not.toContain("phoneFocal");
+});
+
 test("setSectionLook writes a hero's facts as a list of models", () => {
   const files = { spec, auth: authText, ux: "smithableUx: 0.1\n" };
   const set = applyOperation(files, "setSectionLook", {

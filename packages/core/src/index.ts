@@ -349,7 +349,13 @@ export {
 } from "./samples.js";
 export { buildJsonSchema } from "./schema.js";
 export type { JsonSchema, SectionKey, SpecSection } from "./section.js";
-export { drawsCards, MEDIA_LOOKS, READING_MEASURES, RHYTHMS } from "./section-looks.js";
+export {
+  drawsCards,
+  HERO_ACROSS,
+  MEDIA_LOOKS,
+  READING_MEASURES,
+  RHYTHMS,
+} from "./section-looks.js";
 export { DOCUMENT_BLOCKS, DOCUMENT_TEXTS } from "./sections/document.js";
 export { parseFieldShorthand } from "./sections/field-type.js";
 export { incomingText } from "./sections/incoming.js";
