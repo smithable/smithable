@@ -56,3 +56,42 @@ export function isServicePhrase(name: string): boolean {
   const what = words.pop() ?? "";
   return words.length > 0 && WHAT.has(what) && words.every((word) => WHICH.has(word));
 }
+
+/** A kind of service, as a model or a field names it: "LessonType", "drivingCourse". */
+const SERVICE_KIND =
+  /^(?:(?:block booking|driving|practical|theory|training) )?(?:class|course|lesson|service|training|treatment|workshop)(?: (?:category|kind|option|type))?$/;
+/** A field that may hold a person, or how to reach one: its record is no plain service. */
+const PERSON_FIELD =
+  /(?:e-?mail|phone|mobile|\btel\b|contact|customer|client|member|student|learner|pupil|guest|patient|person|people|user|owner|author|instructor|teacher|trainer|coach|tutor|host|staff|therapist|first name|last name|full name|given name|family name|surname|signature)/;
+const spaced = (name: string) =>
+  name
+    .replace(/(\p{Ll}|\d)(?=\p{Lu})/gu, "$1 ")
+    .replace(/[_-]+/g, " ")
+    .toLowerCase();
+
+/** Whether a model's or a field's own name says a service, and nothing that may be a person. */
+export const namesService = (name: string) => SERVICE_KIND.test(spaced(name));
+/** Whether a record with these fields may be a person's. */
+export const mayHoldPerson = (fields: string[]) =>
+  fields.some((field) => PERSON_FIELD.test(spaced(field)));
+
+/**
+ * Whether `value`, all of it, is a service's name that only labels held: "Motorway Lesson", held
+ * for a picture's "Motorway Refresher" (T3757). Every held word in it is on the map's list, so no
+ * text, staff list or structured data named a person so. The caller knows the place holds a service.
+ */
+export function isHeldService(
+  value: string,
+  map: { serviceWords?: string[]; entries: { kind: string; original: string }[] },
+): boolean {
+  if (!map.serviceWords?.length || !/^\p{L}+(?: \p{L}+)+$/u.test(value) || !isServicePhrase(value))
+    return false;
+  const words = value.toLowerCase().split(" ");
+  const held = new Set(
+    map.entries.map((entry) => entry.original.normalize("NFKC").toLowerCase().trim()),
+  );
+  return (
+    !held.has(words.join(" ")) &&
+    words.every((word) => !held.has(word) || map.serviceWords?.includes(word))
+  );
+}
