@@ -93,7 +93,12 @@ import type { SiteReadPage } from "./site-bundle.js";
 import { sampleSiteFocus } from "./site-facts.js";
 import { readSite } from "./site-fetch.js";
 import type { PageLook } from "./site-look.js";
-import { projectSitePersonal, replaceSitePersonalText } from "./site-personal.js";
+import {
+  isSitePersonNameShape,
+  parseSitePersonalMap,
+  projectSitePersonal,
+  replaceSitePersonalText,
+} from "./site-personal.js";
 import {
   OFFERED_STARTERS,
   STARTER_ASSETS,
@@ -1111,8 +1116,17 @@ export async function create(
         const preview = writeDraft(at, {
           ...contentDraft,
           described: Boolean(options.describe),
-          // Not the typed name: a file anyone may change is no word of the owner's.
-          ...(website ? { website: { ...website, authoritativeName: undefined } } : {}),
+          // Not who chose the name or the administrator: anyone may change this file.
+          ...(website
+            ? {
+                website: {
+                  ...website,
+                  authoritativeName: undefined,
+                  authoritativeAdmin: undefined,
+                  businessName: undefined,
+                },
+              }
+            : {}),
         });
         io.out(
           `\nDrafted ${dir}; nothing is built yet. See ${preview.split(at).join(dir)}, then: smithable new --from-draft ${dir}${website?.authoritativeName ? " --name <the same name>" : ""}\n`,
@@ -1346,13 +1360,66 @@ function moveIn(
   walk("");
 }
 
+/** The names and addresses of a draft that its site's people may share: app.name and the admins. */
+function draftIdentities(files: Record<string, string>) {
+  const at = (file: string, path: string[]) => new YamlEditor(files[file] ?? "").get(path);
+  const admins = at("smithable.auth.yml", ["admins"]);
+  return {
+    name: at("smithable.yml", ["app", "name"]),
+    admins: Array.isArray(admins) ? admins : [],
+  };
+}
+
+/**
+ * What a resumed draft may keep although its site holds it. The draft is a file anyone may change,
+ * so who chose its name or administrator is never read from it: an organization's ordinary name is
+ * kept for what it is, and the rest is typed again by the owner. Returns why the draft cannot be
+ * built yet, with nothing of the site in it.
+ */
+function confirmIdentities(
+  files: Record<string, string>,
+  website: WebsiteContext,
+  typed: { name?: string | undefined; admin?: string | undefined },
+): string[] {
+  delete website.authoritativeName;
+  delete website.authoritativeAdmin;
+  delete website.businessName;
+  website.personalMap = parseSitePersonalMap(website.personalMap);
+  const { name, admins } = draftIdentities(files);
+  if (typed.name) website.authoritativeName = typed.name;
+  else if (typeof name === "string" && !isSitePersonNameShape(name)) {
+    const others = website.personalMap.entries.filter(
+      (entry) => !(entry.kind === "identity" && entry.original === name),
+    );
+    const map = { ...website.personalMap, entries: others };
+    if (replaceSitePersonalText(name, map, { context: "text" }) === name)
+      website.businessName = name;
+  }
+  if (typed.admin) website.authoritativeAdmin = typed.admin.toLowerCase();
+  const kept = draftIdentities(replaceWebsitePersonalFiles(files, website));
+  const asked: string[] = [];
+  if (kept.name !== name)
+    asked.push(
+      "The app's name looks like a person of the site. If it is your own choice, add --name with that same name; else change app.name in smithable.yml.",
+    );
+  if (admins.some((address, i) => kept.admins[i] !== address))
+    asked.push(
+      typed.admin
+        ? "Another administrator's address looks like one of the site's. Change or remove it in smithable.auth.yml."
+        : "An administrator's address looks like one of the site's. If it is yours, add --admin with that same address; else change it in smithable.auth.yml.",
+    );
+  return asked;
+}
+
 /** `smithable new --from-draft <dir>`: build what `smithable content` drafted, as `new` would. */
 export async function buildDraft(
   dir: string,
   io: Io,
   options: {
-    installed?: boolean /** The app's name, typed again by its owner. */;
+    installed?: boolean;
+    /** The app's name and an administrator, typed again by the owner: each as the draft has it. */
     name?: string;
+    admin?: string;
   } = {},
 ): Promise<number> {
   const draft = readDraft(dir);
@@ -1360,23 +1427,38 @@ export async function buildDraft(
     io.err(`${draft}\n`);
     return 1;
   }
-  const typed = options.name?.trim();
-  if (typed) {
-    const spec = join(dir, "smithable.yml");
-    const name = existsSync(spec)
-      ? new YamlEditor(readFileSync(spec, "utf8")).get(["app", "name"])
-      : undefined;
-    if (name !== typed) {
-      io.err(
-        "--name with --from-draft confirms the draft's own name: type it as app.name has it.\n",
-      );
-      return 2;
-    }
+  const files = Object.fromEntries(
+    ["smithable.yml", "smithable.auth.yml"]
+      .filter((file) => existsSync(join(dir, file)))
+      .map((file) => [file, readFileSync(join(dir, file), "utf8")]),
+  );
+  const typed = { name: options.name?.trim(), admin: options.admin?.trim() };
+  if (typed.name && draftIdentities(files).name !== typed.name) {
+    io.err("--name with --from-draft confirms the draft's own name: type it as app.name has it.\n");
+    return 2;
   }
-  // The draft's own word for who typed the name counts for nothing.
-  if (draft.website) {
-    delete draft.website.authoritativeName;
-    if (typed) draft.website.authoritativeName = typed;
+  if (
+    typed.admin &&
+    !draftIdentities(files).admins.some(
+      (address) => String(address).toLowerCase() === typed.admin?.toLowerCase(),
+    )
+  ) {
+    io.err(
+      "--admin with --from-draft confirms an administrator the draft has, and changes none: type one of admins in smithable.auth.yml.\n",
+    );
+    return 2;
+  }
+  if (draft.website && draft.website.contentMode !== "full") {
+    let asked: string[];
+    try {
+      asked = confirmIdentities(files, draft.website, typed);
+    } catch {
+      asked = ["What the draft keeps of its site cannot be read. Make the draft again."];
+    }
+    if (asked.length) {
+      io.err(`${asked.join("\n")}\nNothing was built; the draft is as it was.\n`);
+      return 1;
+    }
   }
   // The draft waits outside the project while it is built, so the first commit never holds it
   // (a site's people map is in it), and comes back when the build fails, to try again.
@@ -1401,11 +1483,7 @@ export async function buildDraft(
     throw error;
   }
   if (built === 0) aside.drop();
-  else {
-    aside.restore();
-    if (draft.website && !typed)
-      io.err("If the app's name is your own choice, add --name with that same name.\n");
-  }
+  else aside.restore();
   return built;
 }
 

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   linkSync,
   lstatSync,
@@ -359,9 +360,10 @@ test("resumed owner-description fallback ignores ambiguous identity and original
 });
 
 /** A site called Harbour, with a person Anna Berglund and one long sentence. */
-function namedSite(source: string) {
+function namedSite(source: string, business = "Harbour", more = "") {
   const html =
-    '<meta property="og:site_name" content="Harbour"><script type="application/ld+json">{"@type":"Person","name":"Anna Berglund"}</script><h1>Harbour</h1><a href="tel:+3581812345">Call</a><a href="/haircuts">Haircuts</a><a href="/about">About</a>';
+    `<meta property="og:site_name" content="${business}">${more}` +
+    '<script type="application/ld+json">{"@type":"Person","name":"Anna Berglund"}</script><h1>Harbour</h1><a href="tel:+3581812345">Call</a><a href="/haircuts">Haircuts</a><a href="/about">About</a>';
   const url = "https://business.example/";
   const facts = extractSiteFacts(html, url);
   const sourceCorpus = {
@@ -424,54 +426,177 @@ test("only a name typed on this machine is the owner's: a hosted project's, or n
   }
 });
 
-test("a resumed draft cannot say who typed its name: the owner types it again (T3709)", async () => {
-  const typed = "Anna Berglund Barbers";
+/** A sample draft of that site, saved, and what its resume answers. */
+async function savedDraft(
+  given: { name?: string; admin?: string; business?: string; more?: string } = {},
+) {
   state.artifact = "/this-fixture-does-not-exist";
+  const dir = join(tempDir("website-saved-draft-"), "app");
+  const made = await create(dir, quiet, "barbers", {
+    websiteInput: namedSite("Haircuts by the harbour.", given.business, given.more),
+    ...(given.name ? { name: given.name, nameTyped: true } : {}),
+    yes: true,
+    unattended: true,
+    admin: given.admin ?? "owner@example.test",
+    pictureData: false,
+    stopAt: "content",
+  });
+  expect(made).toBe(0);
+  return dir;
+}
+const resume = async (dir: string, typed: { name?: string; admin?: string } = {}) => {
+  const errors: string[] = [];
+  const io = { out: () => {}, err: (message: string) => void errors.push(message) };
+  const code = await buildDraft(dir, io, typed);
+  const said = `${code} ${errors.join("")}`;
+  // Never a word of the site's people in what is said.
+  expect(said).not.toMatch(/Anna|Berglund|anna@|maria@/i);
+  return said;
+};
+const websiteOf = (dir: string) => {
+  const read = readDraft(dir);
+  if (typeof read === "string" || !read.website) throw new Error("no website draft");
+  return { ...read, website: read.website };
+};
+const inFile = (dir: string, file: string, path: string[]) =>
+  new YamlEditor(readFileSync(join(dir, file), "utf8")).get(path);
+const MAIL =
+  '<a href="mailto:anna@business.example">A</a><a href="mailto:maria@business.example">M</a>';
+
+test("a resumed draft's own word for its name counts for nothing: the owner types it again (T3709, T3723)", async () => {
+  const typed = "Anna Berglund Barbers";
   vi.stubEnv("SMITHABLE_DRAFT", "files");
-  const draft = async () => {
-    const dir = join(tempDir("website-typed-draft-"), "app");
-    const made = await create(dir, quiet, "barbers", {
-      websiteInput: namedSite("Haircuts by the harbour."),
-      name: typed,
-      nameTyped: true,
-      yes: true,
-      unattended: true,
-      admin: "owner@example.test",
-      pictureData: false,
-      stopAt: "content",
-    });
-    expect(made).toBe(0);
-    return dir;
-  };
-  const resume = async (dir: string, name?: string) => {
-    const errors: string[] = [];
-    const io = { out: () => {}, err: (message: string) => void errors.push(message) };
-    const code = await buildDraft(dir, io, name === undefined ? {} : { name });
-    return `${code} ${errors.join("")}`;
-  };
-  const saved = (dir: string) => {
-    const read = readDraft(dir);
-    if (typeof read === "string" || !read.website) throw new Error("no website draft");
-    return { ...read, website: read.website };
-  };
   try {
-    const dir = await draft();
-    expect(saved(dir).website).not.toHaveProperty("authoritativeName");
-    const refused = /^1 .*still contains source contact details.*--name/s;
+    const dir = await savedDraft({ name: typed });
+    for (const key of ["authoritativeName", "authoritativeAdmin", "businessName"])
+      expect(websiteOf(dir).website).not.toHaveProperty(key);
+    const refused = /^1 The app's name .*--name/;
     expect(await resume(dir)).toMatch(refused);
     // Written into the draft by hand, or left by an older one: the same.
-    const tampered = saved(dir);
-    tampered.website.authoritativeName = typed;
+    const tampered = websiteOf(dir);
+    Object.assign(tampered.website, { authoritativeName: typed, businessName: typed });
     writeDraft(dir, tampered);
-    expect(saved(dir).website.authoritativeName).toBe(typed);
+    expect(websiteOf(dir).website.businessName).toBe(typed);
     expect(await resume(dir)).toMatch(refused);
     // Another name than the draft's confirms nothing, and nothing is built.
-    expect(await resume(dir, "Anna Berglund")).toMatch(/^2 /);
+    expect(await resume(dir, { name: "Anna" })).toMatch(/^2 /);
     expect(existsSync(join(dir, "package.json"))).toBe(false);
-    expect(await resume(dir, typed)).toMatch(/^0 /);
-    expect(
-      new YamlEditor(readFileSync(join(dir, "smithable.yml"), "utf8")).get(["app", "name"]),
-    ).toBe(typed);
+    expect(await resume(dir, { name: typed })).toMatch(/^0 /);
+    expect(inFile(dir, "smithable.yml", ["app", "name"])).toBe(typed);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("an ordinary draft resumes with nothing typed, here, moved, or saved by an older engine (T3723)", async () => {
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  try {
+    const dir = await savedDraft();
+    expect(inFile(dir, "smithable.yml", ["app", "name"])).toBe("Harbour");
+    const moved = join(tempDir("website-moved-draft-"), "elsewhere");
+    cpSync(dir, moved, { recursive: true });
+    const older = join(tempDir("website-older-draft-"), "app");
+    cpSync(dir, older, { recursive: true });
+    const saved = websiteOf(older);
+    Object.assign(saved.website, {
+      businessName: "Harbour",
+      authoritativeAdmin: "owner@example.test",
+    });
+    writeDraft(older, saved);
+    for (const at of [dir, moved, older]) {
+      expect(await resume(at)).toMatch(/^0 /);
+      expect(inFile(at, "smithable.yml", ["app", "name"])).toBe("Harbour");
+      expect(inFile(at, "smithable.auth.yml", ["admins"])).toEqual(["owner@example.test"]);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("a sole trader's own name is confirmed by its owner (T3723)", async () => {
+  const name = "Greta Holm";
+  const declared = JSON.stringify({
+    "@type": "LocalBusiness",
+    name,
+    url: "https://business.example/",
+  });
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  try {
+    const dir = await savedDraft({
+      business: name,
+      more: `<script type="application/ld+json">${declared}</script>`,
+    });
+    expect(inFile(dir, "smithable.yml", ["app", "name"])).toBe(name);
+    const said = await resume(dir);
+    expect(said).toMatch(/^1 The app's name .*--name/);
+    expect(said).not.toContain("Greta");
+    expect(await resume(dir, { name })).toMatch(/^0 /);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("a draft without sign-in resumes, and has no administrator to confirm (T3723)", async () => {
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  try {
+    const dir = await savedDraft();
+    for (const [file, text] of Object.entries({
+      "smithable.yml":
+        "smithable: 0.1\napp: { name: Harbour }\nmodels:\n  Post: { fields: { title: string! } }\npages:\n  posts: { crud: Post }\n",
+      "smithable.auth.yml": "smithableAuth: 0.1\nsignIn: none\n",
+      "smithable.content.yml": "smithableContent: 0.1\n",
+    }))
+      writeFileSync(join(dir, file), text);
+    for (const file of ["samples", "smithable.ux.yml", "smithable.assets.json"])
+      rmSync(join(dir, file), { recursive: true, force: true });
+    expect(await resume(dir, { admin: "owner@example.test" })).toMatch(/^2 /);
+    expect(await resume(dir)).toMatch(/^0 /);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("an administrator with an address of the site is confirmed by typing it, and nothing is changed (T3723)", async () => {
+  const mine = "anna@business.example";
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  try {
+    const dir = await savedDraft({ admin: mine, more: MAIL });
+    const auth = () => readFileSync(join(dir, "smithable.auth.yml"), "utf8");
+    const before = auth();
+    const refused = /^1 An administrator's address .*--admin/;
+    expect(await resume(dir)).toMatch(refused);
+    const claimed = websiteOf(dir);
+    claimed.website.authoritativeAdmin = mine;
+    writeDraft(dir, claimed);
+    expect(await resume(dir)).toMatch(refused);
+    // One the draft does not have is refused, never added.
+    expect(await resume(dir, { admin: "other@example.test" })).toMatch(/^2 /);
+    expect(auth()).toBe(before);
+    // Only the confirmed entry: another address of the site beside it still stops.
+    writeFileSync(
+      join(dir, "smithable.auth.yml"),
+      before.replace(/^admins:.*(?:\n\s+-.*)*/m, `admins: [${mine}, maria@business.example]`),
+    );
+    expect(await resume(dir, { admin: mine })).toMatch(/^1 Another administrator's address/);
+    expect(existsSync(join(dir, "package.json"))).toBe(false);
+    writeFileSync(join(dir, "smithable.auth.yml"), before);
+    expect(await resume(dir, { admin: mine.toUpperCase() })).toMatch(/^0 /);
+    expect(auth()).toBe(before);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("a draft whose saved site data cannot be read is not built, and stays (T3723)", async () => {
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  try {
+    const dir = await savedDraft();
+    const broken = websiteOf(dir);
+    broken.website.personalMap.key = "none";
+    writeDraft(dir, broken);
+    expect(await resume(dir)).toMatch(/^1 What the draft keeps of its site cannot be read/);
+    expect(websiteOf(dir).website.personalMap.key).toBe("none");
+    expect(existsSync(join(dir, "package.json"))).toBe(false);
   } finally {
     vi.unstubAllEnvs();
   }

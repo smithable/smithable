@@ -474,17 +474,18 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         return 2;
       }
       if (values["from-draft"]) {
-        if (Object.keys(values).some((option) => !["from-draft", "name"].includes(option))) {
+        if (
+          Object.keys(values).some((option) => !["from-draft", "name", "admin"].includes(option))
+        ) {
           io.err(
-            "--from-draft takes no other option than --name: the draft holds what it was made with.\n",
+            "--from-draft takes no other option than --name and --admin: the draft holds what it was made with.\n",
           );
           return 2;
         }
-        return (await import("./new.js")).buildDraft(
-          dir,
-          io,
-          values.name ? { name: values.name } : {},
-        );
+        return (await import("./new.js")).buildDraft(dir, io, {
+          ...(values.name ? { name: values.name } : {}),
+          ...(values.admin ? { admin: values.admin } : {}),
+        });
       }
       return (await import("./new.js")).create(dir, io, values.starter, {
         ...(values.describe ? { describe: values.describe } : {}),

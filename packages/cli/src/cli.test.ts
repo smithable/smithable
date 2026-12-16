@@ -431,3 +431,18 @@ test("content's plain form takes the description first and the directory second 
     vi.unstubAllEnvs();
   }
 });
+
+test("--from-draft takes the owner's name and administrator again, and nothing else", async () => {
+  const project = await import("./new.js");
+  const build = vi.spyOn(project, "buildDraft").mockResolvedValue(0);
+  const io = captureIo();
+  try {
+    const typed = ["--name", "Harbour", "--admin", "a@example.test"];
+    expect(await run(["new", "app", "--from-draft", ...typed], io), io.stderr).toBe(0);
+    expect(build).toHaveBeenCalledWith("app", io, { name: "Harbour", admin: "a@example.test" });
+    expect(await run(["new", "app", "--from-draft", "--yes"], io)).toBe(2);
+    expect(build).toHaveBeenCalledTimes(1);
+  } finally {
+    build.mockRestore();
+  }
+});
