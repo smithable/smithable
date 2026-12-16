@@ -9,6 +9,7 @@ import {
   themeNames,
 } from "@smithable/core";
 import { expect, test } from "vitest";
+import { TEMPLATES } from "./templates.gen.js";
 import { FONT_PACKAGES, themeCss } from "./themes.js";
 
 test("the AI badge: every mark on, none (aiBadge: false), or by kind when unsaid", () => {
@@ -352,7 +353,39 @@ function checkAskColors(preset: string, themes: ThemeIR[] = []) {
     }
     const lighter = (key: string) => contrast(token(key), "#000000") > contrast(bg, "#000000");
     expect(lighter("ask-rim-end")).toBe(lighter("ask-rim"));
+    // The circle takes the stars' colours now and then: each mix on the way keeps the contrast, as
+    // all lie on one side of the page, or the circle stays still (T3824).
+    const colors = ["main", "upper", "lower", "rim", "rim-end"].map((key) => token(`ask-${key}`));
+    const still = !scope.includes("--ask-play: ask-colours;");
+    if (still) expect(scope).toContain("--ask-play: none;");
+    expect(
+      new Set(["main", "upper", "lower", "rim"].map((key) => lighter(`ask-${key}`))).size,
+    ).toBe(still ? 2 : 1);
+    if (still) {
+      expect(themes.length, `${preset} is built in and should play`).toBeGreaterThan(0);
+      continue;
+    }
+    for (const a of colors)
+      for (const b of colors)
+        for (const share of [0.25, 0.5, 0.75])
+          expect(contrast(linearMix(a, b, share), bg), `${preset} ${a} ${b}`).toBeGreaterThan(2.98);
   }
+}
+
+/** Two colours mixed in linear light, as CSS does in srgb-linear. */
+function linearMix(a: string, b: string, share: number) {
+  const part = (color: string, at: number) => {
+    const v = Number.parseInt(color.slice(at, at + 2), 16) / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const hex = [1, 3, 5].map((at) => {
+    const v = part(a, at) * (1 - share) + part(b, at) * share;
+    const s = v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055;
+    return Math.round(s * 255)
+      .toString(16)
+      .padStart(2, "0");
+  });
+  return `#${hex.join("")}`;
 }
 
 test("every built-in theme keeps all three Ask stars and the gradient rim visible", () => {
@@ -370,4 +403,35 @@ dark: { primary: "#646464", background: "#636363", foreground: "#ffffff" }
   });
   if (!theme) throw new Error("Missing custom theme");
   checkAskColors("middle", [theme]);
+});
+
+test("a theme whose circle and stars lie on both sides of the page keeps the circle still", () => {
+  const { theme } = parseTheme({
+    path: "themes/split.yml",
+    text: `smithableTheme: 0.1
+name: split
+light: { primary: "#ffffff", background: "#767676", foreground: "#000000" }
+dark: { primary: "#ffffff", background: "#101010", foreground: "#ffffff" }
+`,
+  });
+  if (!theme) throw new Error("Missing custom theme");
+  checkAskColors("split", [theme]);
+  const css = themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, preset: "split" } }, [theme]);
+  // The light mode alone: the dark one says that it plays, or it would inherit the none.
+  expect(css.match(/--ask-play: [^;]+;/g)).toEqual([
+    "--ask-play: none;",
+    "--ask-play: ask-colours;",
+  ]);
+});
+
+test("Ask's circle takes the stars' colours only where motion is welcome, and only when told to", () => {
+  const css = TEMPLATES["src/styles.css"] ?? "";
+  const uses = css.split("\n").filter((line) => line.includes("ask-colours"));
+  expect(uses.map((line) => line.trim())).toEqual(["@keyframes ask-colours {"]);
+  expect(css.split("var(--ask-play)")).toHaveLength(2);
+  const before = css.slice(0, css.indexOf("animation: var(--ask-play)"));
+  const media = before.slice(before.lastIndexOf("@media"));
+  expect(media).toMatch(
+    /^@media \(prefers-reduced-motion: no-preference\) \{\s+\[data-kit="ask-launch"\]\[data-colours\] \{[^}]*$/,
+  );
 });
