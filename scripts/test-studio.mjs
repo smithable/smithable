@@ -1009,8 +1009,22 @@ try {
                   const lit = ring.getBoundingClientRect();
                   return (
                     box.width > 0 &&
-                    Math.abs(lit.left - box.left + 4) < 2 &&
-                    Math.abs(lit.top - box.top + 4) < 2
+                    Math.abs(lit.left - Math.max(box.left - 4, 0)) < 2 &&
+                    Math.abs(lit.top - Math.max(box.top - 4, 0)) < 2 &&
+                    // All four sides are on top: nothing, Smith's panel included, covers them
+                    // (T3974). The frame takes no clicks, so it is let to for the look.
+                    [
+                      [lit.left + lit.width / 2, lit.top + 1],
+                      [lit.left + lit.width / 2, lit.bottom - 1],
+                      [lit.left + 1, lit.top + lit.height / 2],
+                      [lit.right - 1, lit.top + lit.height / 2],
+                    ].every(([x, y]) => {
+                      ring.style.pointerEvents = "auto";
+                      const top = document.elementFromPoint(x, y);
+                      ring.style.pointerEvents = "";
+                      // The guide's own card may lie over a side of a place as large as the window.
+                      return top === ring || Boolean(top?.closest("[data-guide-card]"));
+                    })
                   );
                 },
                 at,

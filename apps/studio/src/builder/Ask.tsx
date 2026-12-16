@@ -904,16 +904,14 @@ export function Ask({
         {/* While presenting, the greeting goes right before the parts it announces ("here is what
             it is"), so a change made before (the starter's theme) comes first. */}
         {ready && !making && !greetsParts && (
-          <Greeting ready={ready} presenting={false} sound={speech.canSpeak} />
+          <Greeting ready={ready} presenting={false} speech={speech} />
         )}
         {beta && !making && <BetaLines beta={beta} left={left} />}
         {/* The presentation where it was said: after the lines before it, before the ones since. */}
         {trace && (
           <Thread trace={trace} said={said} words={words} showMe={showMe} upTo={show?.startedAt} />
         )}
-        {ready && !making && greetsParts && (
-          <Greeting ready={ready} presenting sound={speech.canSpeak} />
-        )}
+        {ready && !making && greetsParts && <Greeting ready={ready} presenting speech={speech} />}
         {ready && !making && show && partsSaid > 0 && (
           <Presentation
             parts={parts.slice(0, partsSaid)}

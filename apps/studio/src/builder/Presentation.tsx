@@ -21,15 +21,16 @@ export function greetingText(appName: string | undefined, presenting: boolean, s
 export function Greeting({
   ready,
   presenting,
-  sound,
+  speech,
 }: {
   ready: Ready;
   presenting: boolean;
-  sound: boolean;
+  /** The line about his voice is true only when he can speak and the sound is on. */
+  speech: { canSpeak: boolean; sound: boolean };
 }) {
   return (
     <div className={cx(SMITHS, "space-y-1")}>
-      {greetingText(ready.appName, presenting, sound).map((line) => (
+      {greetingText(ready.appName, presenting, speech.canSpeak && speech.sound).map((line) => (
         <p key={line}>{line}</p>
       ))}
     </div>
