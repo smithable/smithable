@@ -130,8 +130,9 @@ export function validateSpec(file: SpecFile, options: ValidateOptions = {}): Val
       ctx.error(root, "missing-key", `The spec needs "${section.key}".`);
       continue;
     }
-    // Each section returns the IR value for its own key.
-    (parsed as Record<string, unknown>)[section.key] = section.parse(ctx, entry?.value, parsed);
+    // Each section returns the IR value for its own key, or nothing where unsaid means just that.
+    const value = section.parse(ctx, entry?.value, parsed);
+    if (value !== undefined) (parsed as Record<string, unknown>)[section.key] = value;
   }
   unfilled(ctx, parsed);
   triggersReachable(ctx, parsed);
