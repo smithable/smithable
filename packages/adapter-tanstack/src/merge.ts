@@ -25,10 +25,10 @@ import {
   literal,
   modelNamed,
   names,
+  ownerArg,
   ownerExpr,
   ownerInsert,
   ownerKey,
-  ownerOf,
   SCHEMA_IMPORT,
   sequenceEntries,
   shownTitleKey,
@@ -142,7 +142,7 @@ export function mergeActionServer(
   const merge = action.merge ?? { into: "chosen", fields: {} as Record<string, string> };
   const into = merge.into;
   const signedIn = hasSignIn(auth);
-  const owner = (m: ModelIR, row: string) => (signedIn ? `, ${ownerOf(m, names(m, t), row)}` : "");
+  const owner = (m: ModelIR, row: string) => ownerArg(signedIn, m, names(m, t), row);
   const referrers = referrersOf(ir, model.name);
   // Each field's rule, by its stored key; what the spec does not name, the person decides.
   const rules = Object.fromEntries(
@@ -445,9 +445,9 @@ function chosenCode(
 function rights(viewer: Viewer | null, rows: { id: number${signedIn ? `; ${ownerKey(model)}: string | null` : ""} }[]) {
   const others = rows.slice(1);
   // A merge changes each of them: write on all.
-  if (!rows.every((row) => allows(${n.access}.write, viewer${owner(model, "row")}))) throw new AccessDenied(true);
+  if (!rows.every(${signedIn ? "(row)" : "()"} => allows(${n.access}.write, viewer${owner(model, "row")}))) throw new AccessDenied(true);
   // A record the viewer may not delete stays, emptied of what moved.
-  return new Set(others.filter((other) => allows(${n.access}.delete, viewer${owner(model, "other")})).map((o) => o.id));
+  return new Set(others.filter(${signedIn ? "(other)" : "()"} => allows(${n.access}.delete, viewer${owner(model, "other")})).map((o) => o.id));
 }
 
 /** What the merge does, worked out on the records as they are: refused here when it cannot be done. */
@@ -612,7 +612,7 @@ function combineCode(
 function removable(${refers.length ? "tx" : "_tx"}: Tx, viewer: Viewer | null, records: Raw[]): boolean {
 ${refers.length ? "  const ids = records.map((r) => r.id);\n" : ""}  const sameApart = Object.keys(RULES).every((key) => RULES[key]?.rule === "add" || RULES[key]?.rule === "append" || new Set(records.map((r) => JSON.stringify(r[key as keyof Raw] ?? null))).size === 1);
   const referred = ${refers.length ? refers.join(" || ") : "false"};
-  return sameApart && !referred && records.every((record) => allows(${n.access}.delete, viewer${owner(model, "record")}));
+  return sameApart && !referred && records.every(${signedIn ? "(record)" : "()"} => allows(${n.access}.delete, viewer${owner(model, "record")}));
 }
 
 /** What combining them would do, as the viewer may see it: the new record's values, what is left empty, and whether they may go. */
@@ -665,7 +665,7 @@ export async function ${a.run}(viewer: Viewer | null, ids: number[], given: Reco
         }
       // Made as any new record is (A 153): its rules, its numbers counting up; theirs who ran it.
       const values = ${n.data}.checkCreate(tx, viewer, valuesOf(raw, chosen, remove) as never);
-      const created = tx.insert(${n.table}).values({ ...values${signedIn ? ownerInsert(model, n, "values", addressFrom(model, "raw[0]")) : ""}${numbered} } as never).returning().get() as Raw;
+      const created = tx.insert(${n.table}).values({ ...values${ownerInsert(signedIn, model, n, "values", addressFrom(model, "raw[0]"))}${numbered} } as never).returning().get() as Raw;
       audit(tx, viewer, { action: ${JSON.stringify(action.name)}, model: ${JSON.stringify(model.name)}, record: created.id, details: { from: raw.map((r) => r.id), removed: remove } });
       return created;
     });
@@ -763,7 +763,7 @@ function unmerge(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], viewer
   // A value the merge gave the kept one, still as it left it, goes back to what it was.
   const kept = tx.select().from(${n.table}).where(eq(${n.table}.id, merged.into)).get();
   // Only by one who may change the kept record.
-  if (kept && !allows(${n.access}.write, viewer${signedIn ? `, ${ownerOf(model, n, "kept")}` : ""})) stayed += Object.keys(merged.after ?? {}).length;
+  if (kept && !allows(${n.access}.write, viewer${ownerArg(signedIn, model, n, "kept")})) stayed += Object.keys(merged.after ?? {}).length;
   else if (kept) {
     // Dates were written as text in the line: compared as the line has them.
     const now = JSON.parse(JSON.stringify(kept)) as Record<string, unknown>;

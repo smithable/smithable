@@ -697,7 +697,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
     key: "auth",
     kit: [
       {
-        files: [...SIGN_IN_KIT, "src/kit/person-time.server.ts"],
+        files: SIGN_IN_KIT,
         used: ({ auth }) => hasSignIn(auth),
       },
     ],

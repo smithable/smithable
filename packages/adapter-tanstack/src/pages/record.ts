@@ -50,8 +50,8 @@ import {
   modelNamed,
   names,
   optionsFor,
+  ownerArg,
   ownerKey,
-  ownerOf,
   quotedText,
   references,
   splitActions,
@@ -108,7 +108,7 @@ export function recordPageRoute(
     .add("#/kit/ModelForm", "ModelForm")
     .add("#/kit/words", "w")
     .add("#/lib/viewer.server", "currentViewer");
-  const writeCheck = `allows(${n.access}.write, viewer${hasSignIn(auth) ? `, ${ownerOf(model, n)}` : ""})`;
+  const writeCheck = `allows(${n.access}.write, viewer${ownerArg(hasSignIn(auth), model, n)})`;
   const server = `
 /** The viewer's ${inert(n.label.toLowerCase())}: the first one they may read. */
 const ${fn} = createServerFn().handler(async () => {
@@ -635,7 +635,7 @@ export function detailRoute(
   const buttons = [
     ...offered.map(
       (a) =>
-        `{allows(${a.name}Access, viewer, ${ownerOf(model, n)}) && ${a.name}Fits(row, viewer) && (
+        `{allows(${a.name}Access, viewer${ownerArg(Boolean(auth && hasSignIn(auth)), model, n)}) && ${a.name}Fits(row, viewer) && (
               ${actionButton(a, "row", page.route, t, ir)}
             )}`,
     ),

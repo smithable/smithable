@@ -28,6 +28,7 @@ import {
   addressOwned,
   creatorOwned,
   dataKey,
+  dropUnused,
   keyOf,
   lists as listFields,
   literal,
@@ -1216,7 +1217,8 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
           `import { run${pascal(a.name)}${overMany.has(a.name) ? `, run${pascal(a.name)}Many` : ""} } from "./actions/${kebab(a.name)}.server";`,
       ),
   ];
-  return `${HEADER}// For every model and role: which records a user can read, create, change and delete.
+  return dropUnused(
+    `${HEADER}// For every model and role: which records a user can read, create, change and delete.
 // "Own" records are owned by the user; "others" by someone else.
 ${orm.length ? `import { ${orm.join(", ")} } from "drizzle-orm";\n` : ""}import { ${hasCompound ? "afterEach, beforeEach, " : ""}describe, expect, test } from "vitest";
 import { db } from "#/db";
@@ -1373,5 +1375,7 @@ function settle(owner: string | null) {
 }
 
 ${describes.join("\n\n")}
-`;
+`,
+    ["eq"],
+  );
 }
