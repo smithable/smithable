@@ -34,6 +34,21 @@ export function stillFollowed(project: string, id: string): boolean {
   }
 }
 
+/**
+ * Whether the followed person is really gone from the sample users. The list this tab has may be older
+ * than a follow in another, so it is read again, and what is kept is looked at after the read.
+ */
+export async function followedNow(
+  project: string,
+  id: string,
+  read: () => Promise<{ project: string; ids: string[] }>,
+): Promise<"here" | "gone" | "elsewhere"> {
+  const { project: of, ids } = await read();
+  // Another project's list by now says nothing of this one's people.
+  if (of !== project || !stillFollowed(project, id)) return "elsewhere";
+  return ids.includes(id) ? "here" : "gone";
+}
+
 /** Tells of each change another tab makes; returns how to stop listening. */
 export function onFollowedElsewhere(project: string, tell: (id?: string) => void): () => void {
   const listen = (e: StorageEvent) => {

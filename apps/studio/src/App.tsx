@@ -51,7 +51,7 @@ import { type Spec, useSpec } from "./engine";
 import { FeedbackDialog } from "./Feedback";
 import { FirstLook } from "./FirstLook";
 import type { LookSession } from "./first-look";
-import { keepFollowed, keptFollowed, onFollowedElsewhere, stillFollowed } from "./followed";
+import { followedNow, keepFollowed, keptFollowed, onFollowedElsewhere } from "./followed";
 import type { GuideLine, ShownChange } from "./GuideTour";
 import { guideOff, TOURS } from "./guide";
 import { grouped, line } from "./history";
@@ -271,12 +271,37 @@ export function App() {
   // is on a sign-in page (the door refused, or they signed out of a page that needs a session).
   useEffect(() => {
     if (!followed || !people || previewingAs) return;
-    // Another tab signed out, or in as someone else: that stays, and nobody is signed in over it.
-    if (!stillFollowed(followKey, followed)) return setFollowedNow(keptFollowed(followKey));
-    setFollowed(undefined);
-    // The preview's session is still the removed person's: its sign-in page, opened for the owner,
-    // signs in as the administrator again (T3786). Without ?redirect=, which a session goes straight on to.
-    setGo((g) => ({ path: "/sign-in?__sm_owner=1", key: (g?.key ?? 0) + 1 }));
+    let current = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let fresh: PeopleState | undefined;
+    const look = (tries: number): void => {
+      followedNow(followKey, followed, async () => {
+        fresh = await api.people();
+        return {
+          project: onboardingProject(await api.project()),
+          ids: fresh.people.map((p) => p.id),
+        };
+      }).then(
+        (now) => {
+          if (!current) return;
+          if (now === "here") return setPeople(fresh);
+          // Another tab signed out, or in as someone else: that stays, and nobody is signed in over it.
+          if (now === "elsewhere") return setFollowedNow(keptFollowed(followKey));
+          setFollowed(undefined);
+          // The preview's session is still the removed person's: its sign-in page, opened for the owner,
+          // signs in as the administrator again (T3786). Without ?redirect=, which a session goes straight on to.
+          setGo((g) => ({ path: "/sign-in?__sm_owner=1", key: (g?.key ?? 0) + 1 }));
+        },
+        () => {
+          if (current && tries > 0) timer = setTimeout(() => look(tries - 1), 2000);
+        },
+      );
+    };
+    look(3);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
   }, [followed, people, previewingAs, setFollowed, followKey]);
   // The sample users are read again after each change while one is followed: the panel reads them
   // only while open, and a change made with it closed (removeSampleUser) must still clear this.

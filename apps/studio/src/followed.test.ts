@@ -1,5 +1,11 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { keepFollowed, keptFollowed, onFollowedElsewhere, stillFollowed } from "./followed";
+import {
+  followedNow,
+  keepFollowed,
+  keptFollowed,
+  onFollowedElsewhere,
+  stillFollowed,
+} from "./followed";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -75,4 +81,39 @@ test("another tab's sign-out or follow is heard, and the person followed here no
   expect(stillFollowed("/apps/shop", "sample-emil")).toBe(false);
   stop();
   expect(heard).toEqual([]);
+});
+
+test("gone is said only after a fresh read of this project, with what is kept looked at after it (T3805)", async () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+    removeItem: (key: string) => storage.delete(key),
+  });
+  const shop = "/apps/shop";
+  const read =
+    (ids: string[], project = shop, meanwhile = () => {}) =>
+    async () => {
+      await Promise.resolve();
+      meanwhile();
+      return { project, ids };
+    };
+  // Followed in another tab a moment ago: this tab's list was older, the fresh one knows them.
+  keepFollowed(shop, "sample-emil");
+  expect(await followedNow(shop, "sample-emil", read(["sample-emil"]))).toBe("here");
+  // Really removed.
+  expect(await followedNow(shop, "sample-emil", read([]))).toBe("gone");
+  // Replaced, or signed out, in another tab while the list was read.
+  const replaced = read([], shop, () => keepFollowed(shop, "sample-maja"));
+  expect(await followedNow(shop, "sample-emil", replaced)).toBe("elsewhere");
+  const signedOut = read([], shop, () => keepFollowed(shop));
+  expect(await followedNow(shop, "sample-maja", signedOut)).toBe("elsewhere");
+  // Another project was opened meanwhile.
+  keepFollowed(shop, "sample-maja");
+  expect(await followedNow(shop, "sample-maja", read([], "/apps/other"))).toBe("elsewhere");
+  // A read that fails says nothing.
+  await expect(
+    followedNow(shop, "sample-maja", () => Promise.reject(new Error("503"))),
+  ).rejects.toThrow("503");
+  expect(keptFollowed(shop)).toBe("sample-maja");
 });
