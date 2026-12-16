@@ -304,6 +304,11 @@ pages:
   // Light ones, and a key the table lacks, keep the starter's look.
   expect(bands(site({ blocks: [block("hero", { dark: true }), block("cards")] }))).toEqual([]);
   expect(bands(site({}))).toEqual([]);
+  // Two dark blocks in a row give one band, and a site that is dark all over none.
+  const night = { ...home({}).light, background: "#101418" };
+  const two = [block("cards", { dark: true }), block("prose", { dark: true })];
+  expect(bands(site({ blocks: two }))).toEqual(["features band inverse"]);
+  expect(bands(site({ blocks: two, light: night }))).toEqual([]);
   // One rhythm for every section that takes one, so not the hero.
   expect(bands(site({ gaps: [50, 60, 64] }))).toEqual([
     "features rhythm compact",

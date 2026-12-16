@@ -234,7 +234,8 @@ export const LOOK_MARK = "data-smithable-look";
 /**
  * The blocks of a page marked in a browser, by the same rules as its structure, and the empty space
  * between each two that follow each other, in pixels. A hero has a height of its own, so the space
- * at it is left out, as is one with something else in it.
+ * at it is left out, as is one where the ground changes (each ground's own edge) or with something
+ * else in it.
  */
 export function blockLooks(html: string): { blocks: BlockLook[]; gaps: number[] } {
   const { body, blocks } = blocksOf(parse(html, { comment: false }));
@@ -250,9 +251,9 @@ export function blockLooks(html: string): { blocks: BlockLook[]; gaps: number[] 
     .map(read);
   const gaps = shown.slice(1).flatMap(([element, kind], at) => {
     const [before, kindBefore] = shown[at] as [HTMLElement, BlockKind];
-    const top = read(before).bottom;
-    const { top: bottom } = read(element);
-    if (kind === "hero" || kindBefore === "hero" || bottom <= top) return [];
+    const { bottom: top, dark: darkBefore } = read(before);
+    const { top: bottom, dark } = read(element);
+    if (dark !== darkBefore || kind === "hero" || kindBefore === "hero" || bottom <= top) return [];
     return drawn.some((d) => d.bottom > top + 1 && d.top < bottom - 1) ? [] : [bottom - top];
   });
   return {

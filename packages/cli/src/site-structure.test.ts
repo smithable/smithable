@@ -276,6 +276,6 @@ test("the blocks of a page marked in a browser, and the space between them", () 
     "prose false false none",
     "cards false false shadow",
   ]);
-  // Not at the hero, nor where a picture stands between.
-  expect(gaps).toEqual([80, 80]);
+  // Not at the hero, where the ground changes, nor where a picture stands between.
+  expect(gaps).toEqual([80]);
 });

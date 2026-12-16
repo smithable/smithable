@@ -152,7 +152,7 @@ seen, but reported only as "even spacing between sections", since it is not some
 asked for.
 
 As built: the empty space between the content of blocks that follow each other (not at a hero, whose
-height is its own) on the site's home. Its middle value gives every landing section one `rhythm`:
+height is its own, nor where a dark ground meets a light one) on the site's home. Its middle value gives every landing section one `rhythm`:
 compact to 80 px, airy from 155 px, else the sections' own. Fewer than three such spaces say nothing.
 The check passes when the widest and the narrowest differ by at most 72 px.
 
@@ -193,8 +193,10 @@ step that changes what a section looks like beyond the theme, and it only ever p
 looks.
 
 As built (`LOOKS` in look-rules.ts): a dark hero with a picture behind its text takes the photo
-layout with the dark overlay, and a dark block without a picture the inverse band. The sections of
-the app's home are paired with the blocks of the site's home by kind, in order. A look that a section
+layout with the dark overlay, and a dark block without a picture the inverse band, but not a form (the red
+of its marks and errors is faint there). The sections of
+the app's home are paired with the blocks of the site's home by kind, in order. No band follows
+another (each fades from the page and back), and a site that is dark all over gets none. A look that a section
 does not take, or that leaves a text hard to read in the app's colours, is left out.
 
 ### 2.8 What is not changed

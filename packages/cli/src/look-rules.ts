@@ -147,7 +147,7 @@ const DARK_PICTURE = { layout: "photo", overlay: "dark" };
 /**
  * A section's named look by what is measured of the site's block: its kind, dark or light, a
  * picture behind its text, and its cards' edge (§2.7). A key that is not here keeps the starter's
- * look; there is no nearest.
+ * look; there is no nearest. A dark form is not: the red of its marks and errors is faint on the band.
  */
 const LOOKS: Partial<Record<Ground, Record<string, string>>> = {
   "hero dark picture none": DARK_PICTURE,
@@ -157,7 +157,6 @@ const LOOKS: Partial<Record<Ground, Record<string, string>>> = {
   "pictureProse dark plain none": DARK_BAND,
   "gallery dark plain none": DARK_BAND,
   "list dark plain none": DARK_BAND,
-  "form dark plain none": DARK_BAND,
   "prose dark plain none": DARK_BAND,
 };
 
@@ -180,16 +179,23 @@ export function sectionLooks(
       : [],
   );
   const start = landings.find(({ route }) => route === "/") ?? landings[0];
+  // On a site that is dark all over, a dark block is no band: the theme has that ground.
+  const ground = home.light.background;
+  const darkSite = ground !== null && rgbToOklch(hexToRgb(ground))[0] < 0.5;
   const left = [...(home.blocks ?? [])];
+  let banded = false;
   const looked = (start?.sections ?? []).flatMap(({ name, kind }) => {
     // The first of the site's blocks of its kind that no section before it took.
     const at = left.findIndex((block) => block.kind === sectionBlock(kind));
     const [block] = at < 0 ? [] : left.splice(at, 1);
-    const look =
+    const named =
       block &&
       LOOKS[
         `${block.kind} ${block.dark ? "dark" : "light"} ${block.picture ? "picture" : "plain"} ${block.edge}`
       ];
+    // A band fades from the page and back: one right after another leaves a page-wide gap.
+    const look = named === DARK_BAND && (banded || darkSite) ? undefined : named;
+    banded = look === DARK_BAND;
     return Object.entries(look ?? {}).map(([key, value]) => ({
       page: start?.id ?? "",
       section: name,
