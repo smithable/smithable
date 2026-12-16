@@ -243,16 +243,18 @@ function LandingLayoutView({
   // in to a smaller card in the same space (no layout moves), and back at the top it widens.
   // Only a sticky header stays to be drawn in; a scrolling one has gone with the page.
   const compactOn = header?.compact === "scroll" && header.position !== "scrolling";
-  // The height the header had, kept while it is drawn in: whatever lines its name takes in the card,
+  // The height of the bar and its line, without an open menu, kept while it is drawn in: whatever lines its name takes in the card,
   // the page under it does not move. 0 at the top.
   const [compact, setCompact] = useState(0);
   useEffect(() => {
     if (!compactOn) return;
     const top = document.querySelector("[data-compact-from]");
-    const bar = document.querySelector<HTMLElement>('[data-part="header"]');
+    const bar = document.querySelector<HTMLElement>(
+      '[data-part="header"] > div:not([aria-hidden])',
+    );
     if (!top || !bar) return;
     const seen = new IntersectionObserver(([entry]) =>
-      setCompact((height) => (entry?.isIntersecting ? 0 : height || bar.offsetHeight)),
+      setCompact((height) => (entry?.isIntersecting ? 0 : height || bar.offsetHeight + 1)),
     );
     seen.observe(top);
     return () => seen.disconnect();
