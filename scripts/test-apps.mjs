@@ -40,6 +40,7 @@ import { startFakeModel } from "./fake-model.mjs";
 import { heroUnreadable } from "./hero-contrast.mjs";
 import { APP_OFFSETS, APP_PORT, checkPorts, claimPort, devServerArgs } from "./ports.mjs";
 import { checkSignInButtons } from "./sign-in-checks.mjs";
+import { commitIn } from "./test-apps-commit.mjs";
 import { networkOnly, RETRIED, retriedNote } from "./test-apps-first-load.mjs";
 import { upgradeFlow } from "./upgrade-flow.mjs";
 import { walkRecord } from "./walk-record.mjs";
@@ -400,7 +401,7 @@ function write(dir, sql) {
 async function detachFlow(dir, port) {
   step("smithable detach leaves an ordinary project", () => {
     run("git", ["add", "-A"], dir);
-    run("git", ["commit", "-q", "--allow-empty", "-m", "work before detaching"], dir);
+    commitIn(dir, ["-q", "--allow-empty", "-m", "work before detaching"]);
     const out = smithable(dir, "detach");
     if (out.code !== 0) throw new Error(out.out);
     // One change, left to review: detach says how to keep it or take it back.
@@ -9355,21 +9356,8 @@ function ownEdits(dir) {
   const status = spawnSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" });
   if (status.status !== 0 || !status.stdout.trim()) return;
   spawnSync("git", ["add", "-A"], { cwd: dir });
-  // An identity of its own, so a machine without one configured commits too.
-  spawnSync(
-    "git",
-    [
-      "-c",
-      "user.name=Test",
-      "-c",
-      "user.email=test@smithable.invalid",
-      "commit",
-      "-q",
-      "-m",
-      "test: the developer's own edits",
-    ],
-    { cwd: dir },
-  );
+  // Not checked here: when it fails, the operation that follows refuses the edits and says so.
+  commitIn(dir, ["-q", "-m", "test: the developer's own edits"], { check: false });
 }
 
 // The project folder for every command but new, which takes it as its argument and refuses
@@ -9919,7 +9907,7 @@ function operationsFlow(dir) {
         readFileSync(page, "utf8").replace("This page is yours", "Plan the week"),
       );
       run("pnpm", ["typecheck"], dir);
-      run("git", ["commit", "-qam", "Write the planner"], dir);
+      commitIn(dir, ["-qam", "Write the planner"]);
       expectOk(smithable(dir, "op", "removePage", "planner"));
       if (!readFileSync(page, "utf8").includes("Plan the week"))
         throw new Error("the page's code went");
@@ -10017,7 +10005,7 @@ function operationsFlow(dir) {
     "customize page:customers gives the page its own component; regeneration leaves it alone; a spec change it no longer fits fails the type-check; undo reverts it",
     () => {
       run("git", ["add", "-A"], dir);
-      run("git", ["commit", "-q", "-m", "custom action and its test"], dir);
+      commitIn(dir, ["-q", "-m", "custom action and its test"]);
       expectOk(smithable(dir, "customize", "page:customers"));
       const custom = join(dir, "src/custom/pages/customers.tsx");
       writeFileSync(
@@ -12199,20 +12187,7 @@ async function teachFlow(dir) {
   // A person edits the spec and commits, as in any project under Git.
   if (spawnSync("git", ["rev-parse"], { cwd: dir }).status !== 0) run("git", ["init", "-q"], dir);
   run("git", ["add", "-A"], dir);
-  run(
-    "git",
-    [
-      "-c",
-      "user.name=Test",
-      "-c",
-      "user.email=test@example.com",
-      "commit",
-      "-q",
-      "-m",
-      "Add a newsletter section by hand",
-    ],
-    dir,
-  );
+  commitIn(dir, ["-q", "-m", "Add a newsletter section by hand"]);
   await asyncStep("an unknown section is an error that suggests teaching Smithable", async () => {
     const result = spawnSync("node", [cli, "validate", dir], { encoding: "utf8" });
     const out = `${result.stdout}${result.stderr}`;
