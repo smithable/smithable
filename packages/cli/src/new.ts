@@ -244,6 +244,11 @@ export async function create(
     }) => void;
     /** The app's name as someone typed it (the hosted form): it wins over a draft's own. */
     name?: string;
+    /**
+     * The name is the owner's own --name on this machine, so a website's app keeps it exactly. A
+     * hosted project's name may come from its site or a draft: it is used, and checked like any text.
+     */
+    nameTyped?: boolean;
     /** The administrator's address; without it, the Git user's (email-sign-in.md §3). */
     admin?: string;
     /** The app's time zone (the hosted service's, from the account); without it, the machine's. */
@@ -898,7 +903,12 @@ export async function create(
       });
     }
   }
-  if (options.name?.trim()) files = named(files, options.name.trim());
+  const ownName = options.name?.trim();
+  if (ownName) {
+    files = named(files, ownName);
+    const written = new YamlEditor(files["smithable.yml"] ?? "").get(["app", "name"]);
+    if (website && options.nameTyped && written === ownName) website.authoritativeName = ownName;
+  }
   // The app's first administrator is whoever makes it: a starter's sample address never
   // survives into a new project, where it would be someone else's way in.
   const admin = options.admin?.trim() || gitEmail();
@@ -1010,7 +1020,11 @@ export async function create(
               options.onDiagnostic?.(replaceSitePersonalText(message, website.personalMap)),
           );
     if (budgetFailed()) return 1;
-    repaired = replaceWebsitePersonalFiles(rewritten, website);
+    // A rewrite of what repeats the source never takes the owner's own name.
+    repaired = replaceWebsitePersonalFiles(
+      website.authoritativeName ? named(rewritten, website.authoritativeName) : rewritten,
+      website,
+    );
   }
   const site =
     options.measureLook && options.from && sourcePages

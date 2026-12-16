@@ -30,6 +30,8 @@ export interface WebsiteContext {
   personal: ReturnType<typeof projectSitePersonal>["model"]["personal"];
   /** Set only from local admin selection after drafting, never from website input. */
   authoritativeAdmin?: string;
+  /** Set only from the --name the owner typed, never from a draft, a page or a hosted project. */
+  authoritativeName?: string;
   /** The reader-approved organizational identity, never a raw Person-only name. */
   businessName?: string;
   /** Bounded offering evidence from the sample projection, not the drafted app's wording. */

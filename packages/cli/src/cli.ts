@@ -409,7 +409,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
           stopAt: "content",
           sampleData: values["sample-data"] !== false,
           ...(values.admin ? { admin: values.admin } : {}),
-          ...(values.name ? { name: values.name } : {}),
+          ...(values.name ? { name: values.name, nameTyped: true } : {}),
           ...(values.timezone ? { timezone: values.timezone } : {}),
           yes: values.yes === true,
         });
@@ -426,7 +426,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         stopAt: "content",
         sampleData: values["sample-data"] !== false,
         ...(values.admin ? { admin: values.admin } : {}),
-        ...(values.name ? { name: values.name } : {}),
+        ...(values.name ? { name: values.name, nameTyped: true } : {}),
         ...(values.timezone ? { timezone: values.timezone } : {}),
         yes: values.yes === true,
       });
@@ -488,7 +488,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         ...(values.content ? { contentMode: values.content as "sample" | "full" } : {}),
         ...(values["max-calls"] ? { maxCalls: Number(values["max-calls"]) } : {}),
         ...(values["max-tokens"] ? { maxTokens: Number(values["max-tokens"]) } : {}),
-        ...(values.name ? { name: values.name } : {}),
+        ...(values.name ? { name: values.name, nameTyped: true } : {}),
         ...(values.admin ? { admin: values.admin } : {}),
         ...(values.timezone ? { timezone: values.timezone } : {}),
         withPictures: values["with-pictures"] === true,

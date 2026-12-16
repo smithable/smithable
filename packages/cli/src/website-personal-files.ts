@@ -108,7 +108,7 @@ export function replaceWebsitePersonalFiles(
       ...files,
       "smithable.website.json": `${JSON.stringify({ version: 1, contentMode: "full", personal: context.personal, sampleFields: [] }, null, 2)}\n`,
     };
-  const businessName = context.businessName;
+  const appName = context.authoritativeName ?? context.businessName;
   const replacePersonal = personalReplacer(context.personalMap);
   const output: Record<string, string> = {};
   const previous = files["smithable.website.json"]
@@ -175,7 +175,7 @@ export function replaceWebsitePersonalFiles(
             path.length === 2 &&
             path[0] === "app" &&
             path[1] === "name" &&
-            value === businessName
+            value === appName
           )
             return value;
           if (

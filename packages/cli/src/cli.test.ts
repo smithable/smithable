@@ -109,13 +109,29 @@ test("new accepts --no-pictures with a full website import", async () => {
   const io = captureIo();
   try {
     const site = "https://example.test";
-    const args = ["new", "app", "--from", site, "--content", "full", "--no-pictures"];
+    const args = [
+      "new",
+      "app",
+      "--from",
+      site,
+      "--content",
+      "full",
+      "--no-pictures",
+      "--name",
+      "Harbour",
+    ];
     expect(await run(args, io), io.stderr).toBe(0);
     expect(create).toHaveBeenCalledWith(
       "app",
       io,
       undefined,
-      expect.objectContaining({ from: site, contentMode: "full", noPictures: true }),
+      expect.objectContaining({
+        from: site,
+        contentMode: "full",
+        noPictures: true,
+        name: "Harbour",
+        nameTyped: true,
+      }),
     );
   } finally {
     create.mockRestore();

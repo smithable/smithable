@@ -24,6 +24,7 @@ import { create } from "./new.js";
 import { replaceProject, sync } from "./replace.js";
 import { extractSiteFacts } from "./site-facts.js";
 import { readSite } from "./site-fetch.js";
+import { projectSitePersonal } from "./site-personal.js";
 import { STARTERS } from "./starters.gen.js";
 import { tempDir } from "./test-dir.js";
 import { assetReview } from "./website-assets.js";
@@ -351,6 +352,68 @@ test("resumed owner-description fallback ignores ambiguous identity and original
     expect(existsSync(join(dir, "public/images/originals"))).toBe(false);
     expect(existsSync(join(dir, "smithable.assets.json"))).toBe(true);
     expect(assetReview(dir).diagnostics).toEqual([]);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("only a name typed on this machine is the owner's: a hosted project's, or none, is masked as any text (T3709)", async () => {
+  const typed = "Anna Berglund Barbers";
+  const html =
+    '<meta property="og:site_name" content="Harbour"><script type="application/ld+json">{"@type":"Person","name":"Anna Berglund"}</script><h1>Harbour</h1><a href="tel:+3581812345">Call</a><a href="/haircuts">Haircuts</a><a href="/about">About</a>';
+  const url = "https://business.example/";
+  const long = "Anna Berglund Barbers cuts hair beside the old harbour every single day";
+  const source = `${long}.`;
+  const facts = extractSiteFacts(html, url);
+  const sourceCorpus = {
+    version: 1 as const,
+    pages: [{ id: "p1", text: source, sha256: digest(source) }],
+  };
+  const { personalMap } = projectSitePersonal({
+    facts,
+    images: [],
+    sourceCorpus,
+    pages: [{ id: "p1", url, html }],
+  });
+  const input = parseWebsiteInput({
+    version: 1,
+    facts,
+    images: [],
+    sourceCorpus,
+    personalMap,
+    originals: [],
+    authorization: { id: "auth", site: url, images: false },
+  });
+  state.artifact = "/this-fixture-does-not-exist";
+  state.descriptions = [];
+  state.sampleRequests = [];
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  const make = async (name: { name?: string; nameTyped?: boolean }) => {
+    const dir = join(tempDir("website-typed-name-"), "app");
+    const made = await create(dir, quiet, "barbers", {
+      websiteInput: input,
+      ...name,
+      yes: true,
+      unattended: true,
+      admin: "owner@example.test",
+      pictureData: false,
+    });
+    expect(made).toBe(0);
+    const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
+    return new YamlEditor(spec).get(["app", "name"]);
+  };
+  try {
+    expect(input.personalMap?.entries.map((entry) => entry.original)).toContain("Anna Berglund");
+    expect(await make({ name: ` ${typed} `, nameTyped: true })).toBe(typed);
+    // What a model is asked never has it.
+    expect(JSON.stringify([state.descriptions, state.sampleRequests])).not.toContain("Berglund");
+    const hosted = await make({ name: typed });
+    expect(hosted).not.toContain("Berglund");
+    expect(hosted).toContain("Barbers");
+    expect(await make({})).toBe("Harbour");
+    // It stays even where it repeats a sentence of the source, which is rewritten anywhere else.
+    expect(await make({ name: long, nameTyped: true })).toBe(long);
+    expect(await make({ name: long })).not.toContain("cuts hair beside the old harbour");
   } finally {
     vi.unstubAllEnvs();
   }
