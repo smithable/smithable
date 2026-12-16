@@ -2,7 +2,13 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { type LookSheet, lookSheetPath, measureFromWebsite, pagesToRead } from "./look-sheet.js";
+import {
+  type LookSheet,
+  lookSheetPath,
+  measureAppAgain,
+  measureFromWebsite,
+  pagesToRead,
+} from "./look-sheet.js";
 import type { SiteReadPage } from "./site-bundle.js";
 import type { Look, LookBrowser } from "./site-look.js";
 
@@ -320,4 +326,80 @@ test("the app's pages are read only for the site's pages that were", async () =>
   expect(sheet?.source.skipped.map((s) => s.path)).toEqual(["/services"]);
   expect(sheet?.app.looks.map((l) => l.path)).toEqual(["/"]);
   expect(opened.some((href) => href === "http://localhost:5999/services")).toBe(false);
+});
+
+test("a page the build gave another address is matched as the build made it", async () => {
+  const sheet = await measureFromWebsite(
+    dir,
+    io().io,
+    {
+      ...site,
+      made: [
+        { url: "https://joinery.example/careers", page: "services" },
+        { url: "https://joinery.example/private", page: "gone" },
+      ],
+    },
+    { browser: async () => undefined },
+  );
+  // /services is the careers page's here, so the site's own /services has none.
+  expect(sheet?.map).toEqual([
+    { source: "/", app: "/" },
+    { source: "/services", app: null },
+    { source: "/careers", app: "/services" },
+    { source: "/private", app: null },
+  ]);
+});
+
+test("after a change the app alone is read again, and a page it lost has none", async () => {
+  const opened: string[] = [];
+  let status = 200;
+  const browser = {
+    newContext: async () => ({
+      route: async () => {},
+      routeWebSocket: async () => {},
+      newPage: async () => {
+        let at = "";
+        return {
+          emulateMedia: async () => {},
+          goto: async (href: string) => {
+            at = href;
+            opened.push(href);
+            return { status: () => status };
+          },
+          waitForLoadState: async () => {},
+          evaluate: async () => look("#ffffff"),
+          url: () => at,
+          close: async () => {},
+        };
+      },
+    }),
+    close: async () => {},
+  } as unknown as LookBrowser;
+  const deps = {
+    browser: async () => ({ launch: async () => browser }),
+    robots: async () => true,
+    resolve: async (url: URL) => url,
+    start: async () => ({ base: "http://localhost:5999", stop: () => {} }),
+  };
+  const first = await measureFromWebsite(dir, io().io, site, deps);
+  if (!first) throw new Error("not measured");
+  expect(first.app.looks.map((l) => l.path)).toEqual(["/", "/services"]);
+  const kept = readFileSync(lookSheetPath(dir), "utf8");
+  const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
+  writeFileSync(join(dir, "smithable.yml"), spec.replace(/ {2}services: .*\n/u, ""));
+  opened.length = 0;
+  const again = await measureAppAgain(dir, io().io, first, deps);
+  expect(opened.length).toBeGreaterThan(0);
+  expect(opened.every((href) => href.startsWith("http://localhost:5999/"))).toBe(true);
+  expect(again.source).toEqual(first.source);
+  expect(again.map.find((entry) => entry.source === "/services")?.app).toBeNull();
+  expect(again.app.looks.map((l) => l.path)).toEqual(["/"]);
+  expect(again.notMeasured).toBeUndefined();
+  // Not written: the caller decides whether the change stays.
+  expect(readFileSync(lookSheetPath(dir), "utf8")).toBe(kept);
+  // A page that cannot be read now is no measurement to compare.
+  status = 500;
+  expect((await measureAppAgain(dir, io().io, first, deps)).notMeasured).toBe(
+    "/: the page answered 500",
+  );
 });

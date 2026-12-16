@@ -359,6 +359,7 @@ export async function create(
   let layout: ReturnType<typeof sourceLayout> = [];
   let sourcePages: SiteReadPage[] | undefined;
   let leftOut: string[] = [];
+  let madePages: { url: string; page: string }[] = [];
   if (options.from) {
     const { ownPictures } = siteConsent(options);
     const consent = await askSiteConsent(io, options);
@@ -803,8 +804,12 @@ export async function create(
       }).ir;
       if (draftSpec)
         files = replaceWebsitePersonalFiles(
-          placeWebsitePages(files, draftSpec, pages, fullWebsiteImport, (left) => {
+          placeWebsitePages(files, draftSpec, pages, fullWebsiteImport, (left, made) => {
             leftOut = left.flatMap((index) => sourcePages?.[index]?.url ?? []);
+            madePages = [...made].flatMap(([index, page]) => {
+              const url = sourcePages?.[index]?.url;
+              return url ? [{ url, page }] : [];
+            });
             if (left.length)
               io.out(
                 `Read ${pages.length} pages of the site; ${left.length} had only filler to show as samples, so no page was made of them.\n`,
@@ -1056,7 +1061,13 @@ export async function create(
   }
   const site =
     options.measureLook && options.from && sourcePages
-      ? { url: options.from, pages: sourcePages, leftOut }
+      ? {
+          url: options.from,
+          pages: sourcePages,
+          leftOut,
+          made: madePages,
+          ...(options.contentMode === "full" ? {} : { sample: true as const }),
+        }
       : undefined;
   // Made in a folder of its own and moved in only when built (T2561).
   const built = await buildAside(

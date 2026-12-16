@@ -6,11 +6,13 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import type { SpecIR } from "@smithable/core";
 import type { Io } from "./io.js";
 import type { SiteReadPage } from "./site-bundle.js";
 import { type LookBrowser, type PageLook, readLooks, robotsAllow } from "./site-look.js";
 import {
   appStructure,
+  normalPath,
   pageKey,
   pageMap,
   type StructurePage,
@@ -23,6 +25,8 @@ export interface LookSheet {
   version: 1;
   source: {
     url: string;
+    /** The app was made with sample content: the site's logo and words are not in it. */
+    sample?: true;
     structure: StructurePage[];
     looks: PageLook[];
     /** Pages not read, each with why (robots.txt, an error). */
@@ -50,12 +54,37 @@ export function lookSheetPath(dir: string): string {
   return join(cache, "smithable", "look-sheets", `${basename(project)}-${id}`, "sheet.json");
 }
 
+/** Keeps a project's sheet, in the user's cache. */
+export function writeSheet(dir: string, sheet: LookSheet): void {
+  const path = lookSheetPath(dir);
+  // Checked on the real folders: a link on the way must not lead into the project, before any
+  // folder is made (the nearest that exists) and after.
+  const project = realpathSync(resolve(dir));
+  const into = (folder: string) => {
+    const real = realpathSync(folder);
+    if (real === project || real.startsWith(`${project}${sep}`))
+      throw new Error("the cache folder leads into the project");
+  };
+  let existing = dirname(path);
+  while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
+  into(existing);
+  mkdirSync(dirname(path), { recursive: true });
+  into(dirname(path));
+  // A new file renamed into place: a link left at the sheet's name is replaced, never followed.
+  const temporary = `${path}.${process.pid}.${Date.now()}`;
+  writeFileSync(temporary, `${JSON.stringify(sheet, null, 2)}\n`, { flag: "wx" });
+  renameSync(temporary, path);
+}
+
 /** The pages whose look is read: the home, then up to two more the app has a page for. */
 export function pagesToRead(map: LookSheet["map"], startPath: string, count = 3) {
   const home = map.find((entry) => entry.source === startPath) ?? map[0];
   const rest = map.filter((entry) => entry !== home && entry.app);
   return [...(home ? [home] : []), ...rest].slice(0, count);
 }
+
+const chromiumOf = (dir: string) =>
+  browserOf(dir) as Promise<{ launch(): Promise<LookBrowser> } | undefined>;
 
 const NO_BROWSER =
   "The look was not measured: it needs a browser (npm install -g playwright && npx playwright install chromium).";
@@ -71,12 +100,101 @@ interface Site {
   pages: SiteReadPage[];
   /** The addresses of the pages a sample had nothing to show for: not lost, left out. */
   leftOut?: string[];
+  /** The app's page (its id) the build made from each address, where it knows. */
+  made?: { url: string; page: string }[];
+  /** Made with sample content. */
+  sample?: true;
 }
 /** The source's side: the pages chosen for this app that were read, and those left out. */
 export type SourceRead = Pick<LookSheet["source"], "looks" | "skipped"> & {
   /** The look of its home page, when that was read. */
   home?: PageLook;
 };
+
+/** Each of the site's pages and the app's made from it: as the build made them, else by their paths. */
+function mapOf(site: Site, structure: StructurePage[], ir: SpecIR): LookSheet["map"] {
+  const routes = new Map(ir.pages.map((page) => [page.id, normalPath(page.route)]));
+  const made = (site.made ?? []).flatMap(({ url, page }): [string, string][] => {
+    const route = routes.get(page);
+    return route ? [[pageKey(url), route]] : [];
+  });
+  return pageMap(structure, appStructure(ir), new Map(made));
+}
+
+/** The app's pages made from those of the site that were read, opened on its own dev server. */
+async function readAppSide(
+  browser: LookBrowser,
+  dir: string,
+  io: Io,
+  sheet: LookSheet,
+  start: typeof startApp = startApp,
+): Promise<void> {
+  // Each app page measured has its pair.
+  const paths = sheet.map.flatMap(({ source, app }) =>
+    app && sheet.source.looks.some((look) => look.path === source) ? [app] : [],
+  );
+  const running = paths.length ? await start(dir, io) : undefined;
+  if (running) {
+    try {
+      const made = await readLooks(
+        browser,
+        running.base,
+        paths.map((path) => ({ path, address: path })),
+        false,
+      );
+      sheet.app.looks = made.looks;
+      sheet.app.skipped.push(...made.failed);
+    } finally {
+      running.stop();
+    }
+  } else if (paths.length) sheet.notMeasured = "the app did not start";
+  // A side with no page read has nothing to compare: not a measurement, whatever each page said.
+  if (!sheet.source.looks.length) sheet.notMeasured ??= "none of the site's pages could be read";
+  else if (!sheet.app.looks.length)
+    sheet.notMeasured ??= paths.length
+      ? "none of the new app's pages could be read"
+      : "the new app has no page made from those read";
+}
+
+/**
+ * The sheet with the app's side read again, after a change to the app; the site's side is the one
+ * kept, so the site is not visited. Not written: the caller decides whether the change stays.
+ */
+export async function measureAppAgain(
+  dir: string,
+  io: Io,
+  sheet: LookSheet,
+  deps: Pick<Deps, "browser" | "start"> = {},
+): Promise<LookSheet> {
+  const { ir } = loadSpec(dir, io);
+  if (!ir) throw new Error("the app's spec does not validate");
+  const structure = appStructure(ir);
+  const routes = new Set(structure.map((page) => page.path));
+  const kept = sheet.map.flatMap(({ source, app }): [string, string][] =>
+    app && routes.has(app) ? [[source, app]] : [],
+  );
+  const why = new Map(sheet.map.map((entry) => [entry.source, entry.why]));
+  const { notMeasured: _, ...rest } = sheet;
+  const again: LookSheet = {
+    ...rest,
+    app: { structure, looks: [], skipped: [] },
+    map: pageMap(sheet.source.structure, structure, new Map(kept)).map((entry) => {
+      const reason = entry.app ? undefined : why.get(entry.source);
+      return reason ? { ...entry, why: reason } : entry;
+    }),
+  };
+  const browser = await (await (deps.browser ?? (() => chromiumOf(dir)))())?.launch();
+  if (!browser) throw new Error("no browser: install Playwright in the app or globally");
+  try {
+    await readAppSide(browser, dir, io, again, deps.start);
+  } finally {
+    await browser.close().catch(() => {});
+  }
+  // A page that cannot be read takes its figures out of both sides: no comparison with the last.
+  const [failed] = again.app.skipped;
+  if (failed) again.notMeasured = `${failed.path}: ${failed.reason}`;
+  return again;
+}
 
 /** The site's pages the app has a page for, read as a visitor. */
 async function readSourceSide(
@@ -126,13 +244,10 @@ export async function readSourceLook(
   if (!ir) return undefined;
   let browser: LookBrowser | undefined;
   try {
-    const chromium = await (
-      deps.browser ??
-      (() => browserOf(dir) as Promise<{ launch(): Promise<LookBrowser> } | undefined>)
-    )();
+    const chromium = await (deps.browser ?? (() => chromiumOf(dir)))();
     browser = await chromium?.launch();
     if (!browser) return undefined;
-    const map = pageMap(sourceStructure(site.pages, site.url), appStructure(ir));
+    const map = mapOf(site, sourceStructure(site.pages, site.url), ir);
     return await readSourceSide(browser, site, map, deps);
   } catch {
     return undefined;
@@ -158,42 +273,27 @@ export async function measureFromWebsite(
   const structure = sourceStructure(site.pages, site.url);
   const app = appStructure(ir);
   const leftOut = new Set(site.leftOut?.map(pageKey));
-  const map = pageMap(structure, app).map((entry) =>
+  const map = mapOf(site, structure, ir).map((entry) =>
     !entry.app && leftOut.has(entry.source)
       ? { ...entry, why: "only filler as a sample, so no page was made" }
       : entry,
   );
   const sheet: LookSheet = {
     version: 1,
-    source: { url: site.url, structure, looks: [], skipped: [] },
+    source: {
+      url: site.url,
+      ...(site.sample ? { sample: true as const } : {}),
+      structure,
+      looks: [],
+      skipped: [],
+    },
     app: { structure: app, looks: [], skipped: [] },
     map,
   };
   const path = lookSheetPath(dir);
-  const write = () => {
-    // Checked on the real folders: a link on the way must not lead into the project, before any
-    // folder is made (the nearest that exists) and after.
-    const project = realpathSync(resolve(dir));
-    const into = (folder: string) => {
-      const real = realpathSync(folder);
-      if (real === project || real.startsWith(`${project}${sep}`))
-        throw new Error("the cache folder leads into the project");
-    };
-    let existing = dirname(path);
-    while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
-    into(existing);
-    mkdirSync(dirname(path), { recursive: true });
-    into(dirname(path));
-    // A new file renamed into place: a link left at the sheet's name is replaced, never followed.
-    const temporary = `${path}.${process.pid}.${Date.now()}`;
-    writeFileSync(temporary, `${JSON.stringify(sheet, null, 2)}\n`, { flag: "wx" });
-    renameSync(temporary, path);
-  };
+  const write = () => writeSheet(dir, sheet);
   // The app's Playwright or a global one; its page and context are the ones the reader names.
-  const chromium = await (
-    deps.browser ??
-    (() => browserOf(dir) as Promise<{ launch(): Promise<LookBrowser> } | undefined>)
-  )();
+  const chromium = await (deps.browser ?? (() => chromiumOf(dir)))();
   if (!chromium) {
     sheet.notMeasured = "no browser";
     write();
@@ -216,31 +316,7 @@ export async function measureFromWebsite(
     const read = source ?? (await readSourceSide(browser, site, map, deps));
     sheet.source.looks = read.looks;
     sheet.source.skipped.push(...read.skipped);
-    // Only the pages made from those that were read: each app page measured has its pair.
-    const appPaths = pagesToRead(map, pageKey(site.url)).flatMap((entry) =>
-      entry.app && read.looks.some((look) => look.path === entry.source) ? [entry.app] : [],
-    );
-    const running = appPaths.length ? await (deps.start ?? startApp)(dir, quiet) : undefined;
-    if (running) {
-      try {
-        const made = await readLooks(
-          browser,
-          running.base,
-          appPaths.map((path) => ({ path, address: path })),
-          false,
-        );
-        sheet.app.looks = made.looks;
-        sheet.app.skipped.push(...made.failed);
-      } finally {
-        running.stop();
-      }
-    } else if (appPaths.length) sheet.notMeasured = "the app did not start";
-    // A side with no page read has nothing to compare: not a measurement, whatever each page said.
-    if (!sheet.source.looks.length) sheet.notMeasured ??= "none of the site's pages could be read";
-    else if (!sheet.app.looks.length)
-      sheet.notMeasured ??= appPaths.length
-        ? "none of the new app's pages could be read"
-        : "the new app has no page made from those read";
+    await readAppSide(browser, dir, quiet, sheet, deps.start);
   } catch (error) {
     // An older Playwright (no WebSocket routes) or any failure on the way: said, the sheet kept.
     sheet.notMeasured = (error as Error).message.split("\n")[0] ?? "an error";

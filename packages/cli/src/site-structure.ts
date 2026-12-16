@@ -258,19 +258,22 @@ const stem = (path: string) =>
     .replace(/s$/u, "");
 
 /**
- * Each source page and the app page made from it, or none (§5 step 1): the same path, else the
- * same last word; the home to the only landing page. A source page is matched once, in the crawl's order, so the map is the same
+ * Each source page and the app page made from it, or none (§5 step 1): the one `made` names where
+ * the build knows it, else the same path, else the same last word; the home to the only landing page. A source page is matched once, in the crawl's order, so the map is the same
  * for the same input.
  */
 export function pageMap(
   source: StructurePage[],
   app: StructurePage[],
+  made: Map<string, string> = new Map(),
 ): { source: string; app: string | null }[] {
   // An app page has no query: a source page is matched by its path alone. Same paths first, so
   // a page that is the app page's own is never beaten to it by a page with a similar word.
   const bare = (path: string) => path.split("?")[0] ?? path;
-  const taken = new Set<string>();
+  const taken = new Set(made.values());
   const matched = source.map(({ path }) => {
+    const known = made.get(path);
+    if (known) return known;
     const found = app.find((page) => page.path === bare(path) && !taken.has(page.path));
     if (found) taken.add(found.path);
     return found?.path ?? null;

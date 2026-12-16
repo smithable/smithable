@@ -230,11 +230,17 @@ operation makes it better. Today it judges "better" by eye. With this note:
    Any regression makes the day a gap whatever the rest says. An operation that leaves any check
    *regressed* that was not before is undone (`smithable undo`) and written down as a gap, even
    when it also improved another; the run then tries the next operation. The run stops when the
-   last operation kept raised no count of *improved* and lowered none of *still failing*.
+   last operation kept made no check pass that did not (a *regressed* one put right counts too).
 4. **Identity kept**: the brand hue within a small distance, the logo, the section order. A fail
    here is a gap even when the counts are good.
 5. **The list of §3 is checked** against the sheets: every line is an *improved* check with its
    figures; an *already passed* check is never listed as an improvement.
+
+Built as `node scripts/from-website-score.mjs <app> -- <operation> …` (docs/development.md), one
+operation a run: it is applied, the app alone is measured again (the site's figures are those the
+build kept), and it is undone or kept by point 3. The hero, the heaviest picture (at most 512 KB, as
+the import writes them) and the site's pages without one in the app are checks beside §2's. On the
+sample track the logo is not judged: the site's pictures are not used there unless asked for.
 
 The three gaps of the run of 2026-12-13, and where they land:
 
@@ -266,7 +272,7 @@ The three gaps of the run of 2026-12-13, and where they land:
    With step 2's five checks no part passes five lines, so "All improvements" comes with the step
    that adds a sixth.
 4. Hero (§2.4), source pages as pages (§4's first gap), pictures (§2.5).
-5. The daily run's score (§4), so the steps after it are measured.
+5. The daily run's score (§4), so the steps after it are measured (built 2026-12-16).
 6. Mobile (§2.6), spacing (§2.3), named looks per section (§2.7).
 
 The CLI wording points of §4 are independent and small; they can go first.

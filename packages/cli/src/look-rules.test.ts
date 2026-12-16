@@ -86,6 +86,8 @@ test("each check marked from the two sides, over the pages read on both", () => 
       { source: "/old", app: null },
     ],
     source: {
+      url: "https://site.example/",
+      structure: [],
       looks: [
         look("/", {
           colors: failing(14),
@@ -221,7 +223,7 @@ test("a figure one side lacks makes the other neither better nor worse", () => {
   const of = (source: PageLook[], app: PageLook[]) =>
     marks({
       map: ["/", "/info"].map((path) => ({ source: path, app: path })),
-      source: { looks: source },
+      source: { url: "https://site.example/", structure: [], looks: source },
       app: { looks: app },
     } as unknown as LookSheet);
   // Only /info has the figures on both sides, whichever side of / lacks them.
@@ -243,7 +245,7 @@ test("the marks are kept as figures and sentences, with nothing of the site", ()
   const look = { ...home({}), colors: colors({ contrast: { checked: 9, failing: 4, lowest: 2 } }) };
   const sheet = {
     map: [{ source: "/", app: "/" }],
-    source: { url: "https://site.example/", looks: [look] },
+    source: { url: "https://site.example/", structure: [], looks: [look] },
     app: { looks: [{ ...look, colors: colors() }] },
   } as unknown as LookSheet;
   const kept = marksFile(sheet);

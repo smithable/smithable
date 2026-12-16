@@ -134,15 +134,16 @@ function mainAction(pages: Page[]) {
 /**
  * The site's pages and blocks in the draft. A sample has none of the source's words, so there a
  * page or a section is placed only where a visitor finds something: a form the draft lacks, or a
- * section the draft wrote itself (T3720). `leftOut` is given the crawl's numbers of the pages not
- * made for that reason. The full track places every page and block.
+ * section the draft wrote itself (T3720). `placed` is given the crawl's numbers of the pages not
+ * made for that reason, and the app's page for each one that was. The full track places every page
+ * and block.
  */
 export function placeWebsitePages(
   files: Record<string, string>,
   ir: SpecIR,
   pages: Page[],
   full: boolean,
-  leftOut: (pages: number[]) => void = () => {},
+  placed: (leftOut: number[], made: Map<number, string>) => void = () => {},
 ) {
   if (!pages.length) return files;
   if (pages.reduce((n, p) => n + p.blocks.length, 0) > 200)
@@ -189,6 +190,7 @@ export function placeWebsitePages(
           ),
       )?.id;
   const left: number[] = [];
+  const made = new Map<number, string>();
   let home = "",
     hero = "";
   for (const source of pages) {
@@ -213,6 +215,7 @@ export function placeWebsitePages(
     }
     const page = existing?.id ?? unique(`website${source.index + 1}`);
     assigned.set(source.path, page);
+    made.set(source.index, page);
     if (!existing) addPage(page, path);
     if (!menu.includes(page)) menu.push(page);
     const at = ["pages", page];
@@ -360,7 +363,7 @@ export function placeWebsitePages(
       result.diagnostics.find((d) => d.severity === "error")?.message ?? result.message;
     throw new Error(`Could not place the website sections in the draft. ${reason}`);
   }
-  leftOut(left);
+  placed(left, made);
   return {
     ...files,
     "smithable.yml": result.files.spec,

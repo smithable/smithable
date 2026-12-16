@@ -17,6 +17,9 @@ test("what got better is told in two parts with its figures, and what the app ca
   const parts = improvements(
     kept(
       check("contrast", 14, 0),
+      check("hero", 0, 1),
+      check("pictures", 2_400_000, 180_000),
+      check("pages", 0, 0),
       check("titleSizes", 3, 1),
       check("bodySize", 14, 16),
       check("leading", 1.2000001, 1.625),
@@ -28,6 +31,7 @@ test("what got better is told in two parts with its figures, and what the app ca
     {
       title: "Better on the pages compared, and you can see it",
       lines: [
+        "A clear start: the first screen has a title with a button; your site's lacked one or both.",
         "Even headings: the same kind of heading came in up to 3 sizes on your site, now in one.",
         "Larger text to read: 14 pixels on your site, 16 now.",
         "More air between the lines: 1.2 times the text's size on your site, 1.63 now.",
@@ -38,6 +42,7 @@ test("what got better is told in two parts with its figures, and what the app ca
       title: "Better on the pages compared, though not seen at once",
       lines: [
         "Text that stands out from its background: 14 texts were hard to read on your site, none now.",
+        "Lighter pictures: the heaviest was 2344 KB on your site, 176 KB now.",
       ],
     },
     {
