@@ -449,6 +449,8 @@ export const w = {
   shortcuts: "Shortcuts",
   openInGoogleMaps: "Open in Google Maps",
   signIn: "Sign in",
+  /** On a full session, before a link to sign in. */
+  bookedAlready: "Booked?",
   signInCodes: "sign-in codes",
   signInFirst: "Please sign in first.",
   signInToBook: "Sign in to book",

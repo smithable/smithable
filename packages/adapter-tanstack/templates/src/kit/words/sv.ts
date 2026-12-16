@@ -432,6 +432,7 @@ export const w = {
   shortcuts: "Genvägar",
   openInGoogleMaps: "Öppna i Google Maps",
   signIn: "Logga in",
+  bookedAlready: "Har du bokat?",
   signInCodes: "inloggningskoder",
   signInFirst: "Logga in först.",
   signInToBook: "Logga in för att boka",
