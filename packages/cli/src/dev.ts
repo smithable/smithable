@@ -4,7 +4,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { appAddress, portSaid, wholeLines, withAppAddress } from "./dev-server.js";
 import { generateStandalone } from "./generate.js";
-import { answersOnIpv6, DEV_HOST, type Io } from "./io.js";
+import { answersOnIpv6, DEV_HOST, fixedPort, type Io } from "./io.js";
 import { projectCommand } from "./project-command.js";
 import { childOptions } from "./secrets.js";
 
@@ -58,10 +58,10 @@ async function portFor(dir: string): Promise<number> {
  * the address keeps it, and the server finds its port as before.
  */
 async function placeOf(dir: string): Promise<{ args: string[]; env: NodeJS.ProcessEnv }> {
-  if (ownAddress(dir)) return { args: [], env: {} };
+  if (ownAddress(dir)) return { args: ["--host", DEV_HOST], env: {} };
   const port = await portFor(dir);
   return {
-    args: ["--port", String(port), "--strictPort"],
+    args: fixedPort(port),
     env: { BETTER_AUTH_URL: `http://localhost:${port}` },
   };
 }
@@ -71,7 +71,7 @@ export async function runDev(dir: string, io: Io, open: boolean): Promise<number
   const code = await prepareDevApp(dir, io);
   if (code !== 0) return code;
   const place = await placeOf(dir);
-  const server = spawn("pnpm", ["dev", "--host", DEV_HOST, ...place.args], {
+  const server = spawn("pnpm", ["dev", ...place.args], {
     cwd: dir,
     ...childOptions({
       ...devServerEnv(process.env),

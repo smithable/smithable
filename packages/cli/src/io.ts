@@ -42,6 +42,15 @@ export function tool(dir: string, name: string, args: string[]): [string, string
 /** Where an app's dev server listens when nobody chose a host. The address shown stays http://localhost, which sign-in and cookies are bound to. */
 export const DEV_HOST = "127.0.0.1";
 
+/** Holds a dev server to one port and one host. */
+export const fixedPort = (port: number, host = DEV_HOST): string[] => [
+  "--port",
+  String(port),
+  "--strictPort",
+  "--host",
+  host,
+];
+
 /**
  * The command for the app's dev server on a fixed port. It always gets a host, 127.0.0.1 unless one
  * is asked for: where the machine's only IPv6 address is its loopback (a Docker container), Vite
@@ -56,11 +65,7 @@ export function devServer(
     "dev",
     ...(config ? ["--config", config] : []),
     // The port first: scripts/test-studio.mjs finds the preview's process by its config and port.
-    "--port",
-    String(port),
-    "--strictPort",
-    "--host",
-    host,
+    ...fixedPort(port, host),
   ]);
 }
 

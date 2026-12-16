@@ -12,7 +12,7 @@ import { expect, it } from "vitest";
 // command line calls into, a spawn inside a template literal's ${}, and child processes started
 // by other means than node:child_process (execa, cross-spawn, node-pty and the like).
 const ALLOWED: Record<string, string> = {
-  "io.ts:131":
+  "io.ts:136":
     "the spread after childOptions() is spawned()'s { shell?: boolean }, typed to carry nothing else",
 };
 
