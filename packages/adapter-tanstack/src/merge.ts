@@ -292,7 +292,7 @@ const KEYS: Record<string, string> = ${literal(
   )};
 /** A reference the person decides, shown by its title: the row's field and the title's key. */
 const REFS: Record<string, [string, string]> = ${literal(refs)};
-${combine ? "" : `/** The models whose records move, as the form names them. */\nconst COUNTED = ${counted};\n`}
+${combine ? "" : `/** The models whose records move, as the form names them. */\nconst COUNTED${others.length ? "" : ": { model: string; label: string; plural: string }[]"} = ${counted};\n`}
 /** The database or a transaction in it: what the plan reads with. */
 type Tx = Pick<typeof db, "select">;
 type Raw = typeof ${n.table}.$inferSelect;
@@ -519,7 +519,10 @@ export async function ${a.run}(viewer: Viewer | null, ids: number[], given: Reco
       const [kept, ...others] = raw as [Raw, ...Raw[]];
       const free = others.every((o) => goes.has(o.id));
       const plan = planOf(tx, viewer, kept, others, goes);
-      for (const m of plan.moved) {
+${
+  // Nothing refers to the model: no record moves, is cleared or goes along.
+  tables.length
+    ? `      for (const m of plan.moved) {
         const table = TABLES[m.model];
         tx.update(table).set({ [m.key]: kept.id }).where(eq(table.id, m.id)).run();
       }
@@ -537,7 +540,9 @@ export async function ${a.run}(viewer: Viewer | null, ids: number[], given: Reco
           .map(([m, l]) => `\n        if (d.model === ${JSON.stringify(m.name)}) ${l.trim()}`)
           .join("")}
       }
-      // Each field the person decides must be decided: a program or Ask asks for the missing one.
+`
+    : ""
+}      // Each field the person decides must be decided: a program or Ask asks for the missing one.
       const chosen = choicesOf(raw, given);
       const missing = asked(raw, free).find((key) => chosen[key] === undefined);
       if (missing !== undefined) throw new Conflict(w.mergeChoiceMissing(${n.ui}.fields.find((f) => f.name === missing || f.relation?.key === missing)?.label ?? missing));
@@ -649,8 +654,7 @@ export async function ${a.preview}(viewer: Viewer | null, ids: number[]) {
  */
 export async function ${a.run}(viewer: Viewer | null, ids: number[], given: Record<string, number | string> = {}, remove = false): Promise<number> {
   const rows = await picked(viewer, ids);
-  const when = new Date();
-  let made: Raw;
+${model.trash ? "  const when = new Date();\n" : ""}  let made: Raw;
   try {
     made = db.transaction((tx) => {
       const raw = rawOf(tx, rows.map((r) => r.id));

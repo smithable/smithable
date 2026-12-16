@@ -482,6 +482,11 @@ function signedIn(role: string): Viewer {
 /** Owns the records that are someone else's. */
 const stranger = signedIn("member");
 
+/** A change without some of its values: what it leaves out stays as it was. */
+function without<T extends object, K extends keyof T>(values: T, ...keys: K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(values).filter(([key]) => !(keys as string[]).includes(key))) as Omit<T, K>;
+}
+
 /** Whether the action is allowed; any other failure fails the test. */
 async function can(action: () => unknown): Promise<boolean> {
   try {
@@ -718,7 +723,7 @@ describe("Task", () => {
       readOthers: await reads(taskData, viewer, others.id),
       readOwn: false,
       create: await can(() => taskData.create(viewer, taskValues(null))),
-      changeOthers: await can(() => taskData.update(viewer, others.id, taskValues(stranger.id))),
+      changeOthers: await can(() => taskData.update(viewer, others.id, without(taskValues(stranger.id), "projectId"))),
       changeOwn: false,
       deleteOthers: await can(() => taskData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -821,7 +826,7 @@ describe("Note", () => {
       readOthers: await reads(noteData, viewer, others.id),
       readOwn: false,
       create: await can(() => noteData.create(viewer, noteValues(null))),
-      changeOthers: await can(() => noteData.update(viewer, others.id, noteValues(stranger.id))),
+      changeOthers: await can(() => noteData.update(viewer, others.id, without(noteValues(stranger.id), "projectId"))),
       changeOwn: false,
       deleteOthers: await can(() => noteData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -14385,7 +14390,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "99ac7850 generated",
   "src/db/seed.ts": "224df43d generated",
-  "src/generated/access.test.ts": "28dcd4da generated",
+  "src/generated/access.test.ts": "14fb49f4 generated",
   "src/generated/actions/complete.server.ts": "8885128f generated",
   "src/generated/actions/complete.ts": "cdd6a4a8 generated",
   "src/generated/actions/reopen.server.ts": "3e08eb91 generated",
@@ -53529,6 +53534,11 @@ function signedIn(role: string): Viewer {
 /** Owns the records that are someone else's. */
 const stranger = signedIn("sales");
 
+/** A change without some of its values: what it leaves out stays as it was. */
+function without<T extends object, K extends keyof T>(values: T, ...keys: K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(values).filter(([key]) => !(keys as string[]).includes(key))) as Omit<T, K>;
+}
+
 /** Whether the action is allowed; any other failure fails the test. */
 async function can(action: () => unknown): Promise<boolean> {
   try {
@@ -53718,7 +53728,7 @@ describe("Order", () => {
       readOthers: await reads(orderData, viewer, others.id),
       readOwn: false,
       create: await can(() => orderData.create(viewer, orderValues(null))),
-      changeOthers: await can(() => orderData.update(viewer, others.id, orderValues(stranger.id))),
+      changeOthers: await can(() => orderData.update(viewer, others.id, without(orderValues(stranger.id), "customerId"))),
       changeOwn: false,
       deleteOthers: await can(() => orderData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -53788,7 +53798,7 @@ describe("FollowUp", () => {
       readOthers: await reads(followUpData, viewer, others.id),
       readOwn: false,
       create: await can(() => followUpData.create(viewer, followUpValues(null))),
-      changeOthers: await can(() => followUpData.update(viewer, others.id, followUpValues(stranger.id))),
+      changeOthers: await can(() => followUpData.update(viewer, others.id, without(followUpValues(stranger.id), "customerId"))),
       changeOwn: false,
       deleteOthers: await can(() => followUpData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -63097,7 +63107,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "53da9b50 generated",
   "src/db/seed.ts": "962bef0c generated",
-  "src/generated/access.test.ts": "0e8a6036 generated",
+  "src/generated/access.test.ts": "d35b178c generated",
   "src/generated/actions/merge-customers.server.ts": "dedbb075 generated",
   "src/generated/actions/merge-customers.ts": "68575f8a generated",
   "src/generated/actions/schedule-follow-ups.input.ts": "5ecb6336 generated",
@@ -63830,6 +63840,11 @@ function signedIn(role: string): Viewer {
 /** Owns the records that are someone else's. */
 const stranger = signedIn("member");
 
+/** A change without some of its values: what it leaves out stays as it was. */
+function without<T extends object, K extends keyof T>(values: T, ...keys: K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(values).filter(([key]) => !(keys as string[]).includes(key))) as Omit<T, K>;
+}
+
 /** Whether the action is allowed; any other failure fails the test. */
 async function can(action: () => unknown): Promise<boolean> {
   try {
@@ -64081,7 +64096,7 @@ describe("Invoice", () => {
       readOthers: await reads(invoiceData, viewer, others.id),
       readOwn: await reads(invoiceData, viewer, own.id),
       create: await can(() => invoiceData.create(viewer, invoiceValues(viewer.id))),
-      changeOthers: await can(() => invoiceData.update(viewer, others.id, { ...invoiceValues(stranger.id), number: others.number, clientId: others.clientId, issuedOn: others.issuedOn, dueOn: others.dueOn, deliveryDate: others.deliveryDate, vatNote: others.vatNote })),
+      changeOthers: await can(() => invoiceData.update(viewer, others.id, without({ ...invoiceValues(stranger.id), number: others.number, clientId: others.clientId, issuedOn: others.issuedOn, dueOn: others.dueOn, deliveryDate: others.deliveryDate, vatNote: others.vatNote }, "clientId"))),
       changeOwn: await can(() => invoiceData.update(viewer, own.id, { ...invoiceValues(viewer.id), number: own.number, clientId: own.clientId, issuedOn: own.issuedOn, dueOn: own.dueOn, deliveryDate: own.deliveryDate, vatNote: own.vatNote })),
       deleteOthers: await can(() => invoiceData.remove(viewer, others.id)),
       deleteOwn: await can(() => invoiceData.remove(viewer, own.id)),
@@ -64103,7 +64118,7 @@ describe("Invoice", () => {
       readOthers: await reads(invoiceData, viewer, others.id),
       readOwn: false,
       create: await can(() => invoiceData.create(viewer, invoiceValues(null))),
-      changeOthers: await can(() => invoiceData.update(viewer, others.id, { ...invoiceValues(stranger.id), number: others.number, clientId: others.clientId, issuedOn: others.issuedOn, dueOn: others.dueOn, deliveryDate: others.deliveryDate, vatNote: others.vatNote })),
+      changeOthers: await can(() => invoiceData.update(viewer, others.id, without({ ...invoiceValues(stranger.id), number: others.number, clientId: others.clientId, issuedOn: others.issuedOn, dueOn: others.dueOn, deliveryDate: others.deliveryDate, vatNote: others.vatNote }, "clientId"))),
       changeOwn: false,
       deleteOthers: await can(() => invoiceData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -64157,7 +64172,7 @@ describe("InvoiceLine", () => {
       readOthers: await reads(invoiceLineData, viewer, others.id),
       readOwn: await reads(invoiceLineData, viewer, own.id),
       create: await can(() => invoiceLineData.create(viewer, invoiceLineValues(viewer.id))),
-      changeOthers: await can(() => invoiceLineData.update(viewer, others.id, invoiceLineValues(stranger.id))),
+      changeOthers: await can(() => invoiceLineData.update(viewer, others.id, without(invoiceLineValues(stranger.id), "invoiceId"))),
       changeOwn: await can(() => invoiceLineData.update(viewer, own.id, invoiceLineValues(viewer.id))),
       deleteOthers: await can(() => invoiceLineData.remove(viewer, others.id)),
       deleteOwn: await can(() => invoiceLineData.remove(viewer, own.id)),
@@ -64179,7 +64194,7 @@ describe("InvoiceLine", () => {
       readOthers: await reads(invoiceLineData, viewer, others.id),
       readOwn: false,
       create: await can(() => invoiceLineData.create(viewer, invoiceLineValues(null))),
-      changeOthers: await can(() => invoiceLineData.update(viewer, others.id, invoiceLineValues(stranger.id))),
+      changeOthers: await can(() => invoiceLineData.update(viewer, others.id, without(invoiceLineValues(stranger.id), "invoiceId"))),
       changeOwn: false,
       deleteOthers: await can(() => invoiceLineData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -73748,7 +73763,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "f2084aa0 generated",
   "src/db/seed.ts": "f2caa039 generated",
-  "src/generated/access.test.ts": "da3be3a9 generated",
+  "src/generated/access.test.ts": "0b816213 generated",
   "src/generated/actions/mark-overdue.server.ts": "f50317d2 generated",
   "src/generated/actions/mark-overdue.ts": "0a89cc21 generated",
   "src/generated/actions/mark-paid.server.ts": "0d3507ba generated",
@@ -74659,6 +74674,11 @@ function signedIn(role: string): Viewer {
 /** Owns the records that are someone else's. */
 const stranger = signedIn("staff");
 
+/** A change without some of its values: what it leaves out stays as it was. */
+function without<T extends object, K extends keyof T>(values: T, ...keys: K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(values).filter(([key]) => !(keys as string[]).includes(key))) as Omit<T, K>;
+}
+
 /** Whether the action is allowed; any other failure fails the test. */
 async function can(action: () => unknown): Promise<boolean> {
   try {
@@ -74951,7 +74971,7 @@ describe("OrderLine", () => {
       readOthers: await reads(orderLineData, viewer, others.id),
       readOwn: false,
       create: await can(() => orderLineData.create(viewer, orderLineValues(null))),
-      changeOthers: await can(() => orderLineData.update(viewer, others.id, orderLineValues(stranger.id))),
+      changeOthers: await can(() => orderLineData.update(viewer, others.id, without(orderLineValues(stranger.id), "orderId"))),
       changeOwn: false,
       deleteOthers: await can(() => orderLineData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -85795,7 +85815,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "0ae89fec generated",
   "src/db/seed.ts": "5a610c35 generated",
-  "src/generated/access.test.ts": "0226bc9f generated",
+  "src/generated/access.test.ts": "f986d8c7 generated",
   "src/generated/actions/accept.server.ts": "e8e070ab generated",
   "src/generated/actions/accept.ts": "38e5215d generated",
   "src/generated/actions/back-on.server.ts": "2a47eeb1 generated",
@@ -104704,6 +104724,11 @@ function signedIn(role: string): Viewer {
 /** Owns the records that are someone else's. */
 const stranger = signedIn("staff");
 
+/** A change without some of its values: what it leaves out stays as it was. */
+function without<T extends object, K extends keyof T>(values: T, ...keys: K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(values).filter(([key]) => !(keys as string[]).includes(key))) as Omit<T, K>;
+}
+
 /** Whether the action is allowed; any other failure fails the test. */
 async function can(action: () => unknown): Promise<boolean> {
   try {
@@ -104916,7 +104941,7 @@ describe("Dish", () => {
       readOthers: await reads(dishData, viewer, others.id),
       readOwn: false,
       create: await can(() => dishData.create(viewer, dishValues(null))),
-      changeOthers: await can(() => dishData.update(viewer, others.id, dishValues(stranger.id))),
+      changeOthers: await can(() => dishData.update(viewer, others.id, without(dishValues(stranger.id), "menuId"))),
       changeOwn: false,
       deleteOthers: await can(() => dishData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -111632,7 +111657,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "97d5231d generated",
   "src/db/seed.ts": "5c4bd419 generated",
-  "src/generated/access.test.ts": "ba79057d generated",
+  "src/generated/access.test.ts": "75f50e34 generated",
   "src/generated/activity.server.ts": "1c3531e4 generated",
   "src/generated/app.ts": "460919da generated",
   "src/generated/custom.ts": "5801b2b0 generated",
@@ -127241,6 +127266,11 @@ function signedIn(role: string): Viewer {
 /** Owns the records that are someone else's. */
 const stranger = signedIn("agent");
 
+/** A change without some of its values: what it leaves out stays as it was. */
+function without<T extends object, K extends keyof T>(values: T, ...keys: K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(values).filter(([key]) => !(keys as string[]).includes(key))) as Omit<T, K>;
+}
+
 /** Whether the action is allowed; any other failure fails the test. */
 async function can(action: () => unknown): Promise<boolean> {
   try {
@@ -127426,7 +127456,7 @@ describe("Message", () => {
       readOthers: await reads(messageData, viewer, others.id),
       readOwn: false,
       create: await can(() => messageData.create(viewer, messageValues(null))),
-      changeOthers: await can(() => messageData.update(viewer, others.id, messageValues(stranger.id))),
+      changeOthers: await can(() => messageData.update(viewer, others.id, without(messageValues(stranger.id), "supportCaseId"))),
       changeOwn: false,
       deleteOthers: await can(() => messageData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -135030,7 +135060,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "f7e7e706 generated",
   "src/db/seed.ts": "59920618 generated",
-  "src/generated/access.test.ts": "4f8e17db generated",
+  "src/generated/access.test.ts": "05a05b48 generated",
   "src/generated/actions/assign-to-me.server.ts": "53216508 generated",
   "src/generated/actions/assign-to-me.ts": "7f1c30db generated",
   "src/generated/actions/assign-to.server.ts": "af50fb9b generated",
@@ -136260,6 +136290,11 @@ const mailOf = (id: string) => \`\${id.replace("test-user-", "user")}@example.co
 /** Owns the records that are someone else's. */
 const stranger = signedIn("member");
 
+/** A change without some of its values: what it leaves out stays as it was. */
+function without<T extends object, K extends keyof T>(values: T, ...keys: K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(values).filter(([key]) => !(keys as string[]).includes(key))) as Omit<T, K>;
+}
+
 /** Whether the action is allowed; any other failure fails the test. */
 async function can(action: () => unknown): Promise<boolean> {
   try {
@@ -137370,7 +137405,7 @@ describe("RepairUpdate", () => {
       readOthers: await reads(repairUpdateData, viewer, others.id),
       readOwn: await reads(repairUpdateData, viewer, own.id),
       create: await can(() => repairUpdateData.create(viewer, repairUpdateValues(viewer.id))),
-      changeOthers: await can(() => repairUpdateData.update(viewer, others.id, { ...repairUpdateValues(stranger.id), repairId: others.repairId })),
+      changeOthers: await can(() => repairUpdateData.update(viewer, others.id, without({ ...repairUpdateValues(stranger.id), repairId: others.repairId }, "repairId"))),
       changeOwn: await can(() => repairUpdateData.update(viewer, own.id, { ...repairUpdateValues(viewer.id), repairId: own.repairId })),
       deleteOthers: await can(() => repairUpdateData.remove(viewer, others.id)),
       deleteOwn: await can(() => repairUpdateData.remove(viewer, own.id)),
@@ -137393,7 +137428,7 @@ describe("RepairUpdate", () => {
       readOthers: await reads(repairUpdateData, viewer, others.id),
       readOwn: await reads(repairUpdateData, viewer, own.id),
       create: await can(() => repairUpdateData.create(viewer, repairUpdateValues(viewer.id))),
-      changeOthers: await can(() => repairUpdateData.update(viewer, others.id, { ...repairUpdateValues(stranger.id), repairId: others.repairId })),
+      changeOthers: await can(() => repairUpdateData.update(viewer, others.id, without({ ...repairUpdateValues(stranger.id), repairId: others.repairId }, "repairId"))),
       changeOwn: await can(() => repairUpdateData.update(viewer, own.id, { ...repairUpdateValues(viewer.id), repairId: own.repairId })),
       deleteOthers: await can(() => repairUpdateData.remove(viewer, others.id)),
       deleteOwn: await can(() => repairUpdateData.remove(viewer, own.id)),
@@ -137415,7 +137450,7 @@ describe("RepairUpdate", () => {
       readOthers: await reads(repairUpdateData, viewer, others.id),
       readOwn: false,
       create: await can(() => repairUpdateData.create(viewer, repairUpdateValues(null))),
-      changeOthers: await can(() => repairUpdateData.update(viewer, others.id, { ...repairUpdateValues(stranger.id), repairId: others.repairId })),
+      changeOthers: await can(() => repairUpdateData.update(viewer, others.id, without({ ...repairUpdateValues(stranger.id), repairId: others.repairId }, "repairId"))),
       changeOwn: false,
       deleteOthers: await can(() => repairUpdateData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -137647,7 +137682,7 @@ describe("BenchMaintenance", () => {
       readOthers: await reads(benchMaintenanceData, viewer, others.id),
       readOwn: false,
       create: await can(() => benchMaintenanceData.create(viewer, benchMaintenanceValues(null))),
-      changeOthers: await can(() => benchMaintenanceData.update(viewer, others.id, benchMaintenanceValues(stranger.id))),
+      changeOthers: await can(() => benchMaintenanceData.update(viewer, others.id, without(benchMaintenanceValues(stranger.id), "benchId"))),
       changeOwn: false,
       deleteOthers: await can(() => benchMaintenanceData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -137763,7 +137798,7 @@ describe("Appointment", () => {
       readOthers: await reads(appointmentData, viewer, others.id),
       readOwn: false,
       create: await can(() => appointmentData.create(viewer, appointmentValues(null))),
-      changeOthers: await can(() => appointmentData.update(viewer, others.id, { ...appointmentValues(stranger.id), benchId: others.benchId })),
+      changeOthers: await can(() => appointmentData.update(viewer, others.id, without({ ...appointmentValues(stranger.id), benchId: others.benchId }, "benchId"))),
       changeOwn: false,
       deleteOthers: await can(() => appointmentData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -138081,7 +138116,7 @@ describe("KitLine", () => {
       readOthers: await reads(kitLineData, viewer, others.id),
       readOwn: await reads(kitLineData, viewer, own.id),
       create: await can(() => kitLineData.create(viewer, kitLineValues(viewer.id))),
-      changeOthers: await can(() => kitLineData.update(viewer, others.id, kitLineValues(stranger.id))),
+      changeOthers: await can(() => kitLineData.update(viewer, others.id, without(kitLineValues(stranger.id), "orderId"))),
       changeOwn: await can(() => kitLineData.update(viewer, own.id, kitLineValues(viewer.id))),
       deleteOthers: await can(() => kitLineData.remove(viewer, others.id)),
       deleteOwn: await can(() => kitLineData.remove(viewer, own.id)),
@@ -138104,7 +138139,7 @@ describe("KitLine", () => {
       readOthers: await reads(kitLineData, viewer, others.id),
       readOwn: await reads(kitLineData, viewer, own.id),
       create: await can(() => kitLineData.create(viewer, kitLineValues(viewer.id))),
-      changeOthers: await can(() => kitLineData.update(viewer, others.id, kitLineValues(stranger.id))),
+      changeOthers: await can(() => kitLineData.update(viewer, others.id, without(kitLineValues(stranger.id), "orderId"))),
       changeOwn: await can(() => kitLineData.update(viewer, own.id, kitLineValues(viewer.id))),
       deleteOthers: await can(() => kitLineData.remove(viewer, others.id)),
       deleteOwn: await can(() => kitLineData.remove(viewer, own.id)),
@@ -138126,7 +138161,7 @@ describe("KitLine", () => {
       readOthers: await reads(kitLineData, viewer, others.id),
       readOwn: false,
       create: await can(() => kitLineData.create(viewer, kitLineValues(null))),
-      changeOthers: await can(() => kitLineData.update(viewer, others.id, kitLineValues(stranger.id))),
+      changeOthers: await can(() => kitLineData.update(viewer, others.id, without(kitLineValues(stranger.id), "orderId"))),
       changeOwn: false,
       deleteOthers: await can(() => kitLineData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -173905,7 +173940,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "cfc78479 generated",
   "src/db/seed.ts": "bce57779 generated",
-  "src/generated/access.test.ts": "34dac78c generated",
+  "src/generated/access.test.ts": "75b88837 generated",
   "src/generated/actions/answered.server.ts": "dbbce8c1 generated",
   "src/generated/actions/answered.ts": "b5d24732 generated",
   "src/generated/actions/begin-repair.server.ts": "6094aa94 generated",

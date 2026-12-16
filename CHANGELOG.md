@@ -36,6 +36,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 - A form's submit button waits until its page is ready, what was typed or ticked before then is kept, and forms are sent by POST (fix `forms-wait-until-ready`).
 - A change of a booking that names the field its places are counted by without a value no longer passes as a cancellation: it could take a place in a full session (fix `full-session-unnamed-status`).
+- A correct app passes its own checks in more cases (fix `own-checks-pass`). Its type check: a merge of a model nothing refers to, a split or a merge without a trash, a custom action without a record, a field locked whatever the record says. Its access tests: a role that changes everyone's records but may not read one they refer to, a customer's own message in a conversation, a locked field of a model with a trash. And an app without sign-in and trash is built with the bar its list needs to merge records or run a custom action on those picked.
 - An app without sign-in passes its own type check again, and can be built when one of its models refers to another; its trash, merges, splits, copies and actions that add records no longer name an owner no record has (fix `no-sign-in-builds`).
 - Lively landing pages do less style work near the bottom while finishing text and divider animations (fix `landing-entry-restyle`).
 - Lively landing pages finish bringing text and dividers into place when a visitor reaches the bottom (fix `landing-entry-finishes`).

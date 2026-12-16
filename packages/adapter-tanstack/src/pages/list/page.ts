@@ -481,7 +481,7 @@ ${merges.length ? "          extra={\n            <>\n" : ""}${merges
                 sides={chosen.slice(0, 50).map((row) => ({ id: row.id, title: String(${shownTitle(model, `row.${titleField(model) === "id" ? "id" : keyOf(model, titleField(model))}`)}) }))}
                 preview={(ids) => ${actionNames(a).previewFn}({ data: { ids } })}
                 run={(ids, choices${a.merge?.into === "new" ? ", remove" : ""}) => ${a.name}({ data: { ids, choices${a.merge?.into === "new" ? ", remove" : ""} } })}
-                onDone={async (merged) => {
+                onDone={async (${a.merge?.into === "new" || model.trash ? "merged" : ""}) => {
                   setSelected(new Set());${
                     a.merge?.into === "new"
                       ? `
