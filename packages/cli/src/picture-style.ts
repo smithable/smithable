@@ -775,6 +775,12 @@ function reseedPicturesHere(dir: string, swaps: PlacedStyle["swaps"]): number {
   return changed;
 }
 
+/** A photograph's line in CREDITS.md. */
+export function creditLine(file: string, credit: PictureCredit): string {
+  const { author, licence, licenceUrl, page, fetched } = credit;
+  return `- ${file}: ${author}, ${licenceUrl ? `[${licence}](${licenceUrl})` : licence}, from ${page} (fetched ${fetched})`;
+}
+
 /** CREDITS.md from the records: a line for each credited photograph; empty when none. */
 export function creditsText(records: PictureRecords): string {
   const credited = Object.entries(records).filter(([, r]) => r.credit);
@@ -784,10 +790,7 @@ export function creditsText(records: PictureRecords): string {
     "",
     "The photographs in this folder, from the Smithable image library. Written by Smithable from the library's index.",
     "",
-    ...credited.map(([file, { credit: c }]) => {
-      const licence = c?.licenceUrl ? `[${c.licence}](${c.licenceUrl})` : c?.licence;
-      return `- ${file}: ${c?.author}, ${licence}, from ${c?.page} (fetched ${c?.fetched})`;
-    }),
+    ...credited.map(([file, { credit }]) => creditLine(file, credit as PictureCredit)),
     "",
   ].join("\n");
 }

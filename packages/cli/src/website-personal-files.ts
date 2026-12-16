@@ -9,6 +9,7 @@ import {
 import { type Declared, declare, fieldAt, ofType, ofValue } from "./website-answer.js";
 import type { WebsiteContext } from "./website-context.js";
 import { writeWebsiteValues } from "./website-copy.js";
+import { type LibraryProof, libraryProof, saysLibraryWords } from "./website-library.js";
 
 export const inertSampleContactText = (text: string) =>
   text
@@ -100,6 +101,7 @@ export function personalReplacer(map: SitePersonalMap) {
 export function replaceWebsitePersonalFiles(
   files: Record<string, string>,
   context: WebsiteContext,
+  library: LibraryProof | undefined = libraryProof(context),
 ): Record<string, string> {
   if (context.contentMode === "full")
     return {
@@ -249,6 +251,8 @@ export function replaceWebsitePersonalFiles(
         if (Array.isArray(value)) return value.map((child, i) => clean(child, [...path, i]));
         if (!value || typeof value !== "object") return value;
         const result: Record<string, unknown> = Object.create(null);
+        const libraryWords =
+          file === "smithable.content.yml" && saysLibraryWords(library, path, value);
         for (const [key, child] of Object.entries(value)) {
           const target = replacePersonal(key, "key");
           if (
@@ -258,7 +262,7 @@ export function replaceWebsitePersonalFiles(
             throw new Error("The sanitized website has conflicting content keys.");
           if (target !== key) renames.push({ path: [...path, key], key: target });
           const before = unlinked.length;
-          result[target] = clean(child, [...path, key]);
+          result[target] = libraryWords && key === "alt" ? child : clean(child, [...path, key]);
           if (unlinked.length > before && key === "link") delete result[target];
         }
         return result;

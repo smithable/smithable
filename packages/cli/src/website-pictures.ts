@@ -7,6 +7,7 @@ import { isSitePersonNameShape, replaceSitePersonalText } from "./site-personal.
 import { WEBSITE_PLACEHOLDER, type WebsiteAsset } from "./website-assets.js";
 import type { WebsiteContext } from "./website-context.js";
 import { digest, rasterType } from "./website-input.js";
+import { libraryWords, proveLibrary } from "./website-library.js";
 import { websiteWidths } from "./website-widths.js";
 
 /** Apply image selection through the same YAML operation layer as owner edits. */
@@ -313,7 +314,11 @@ export async function websitePictures(options: {
     return parent[key] as Record<string, unknown>;
   };
   const pages = child(text, "pages");
+  const places: { path: (string | number)[]; file: string }[] = [];
+  const place = (src: string, ...path: (string | number)[]) =>
+    places.push({ path: ["pages", ...path], file: src.slice("images/".length) });
   const photographs = assets.filter((asset) => !["logo", "icon"].includes(asset.role));
+  const words = libraryWords(pictures);
   const sizes = await websiteWidths(pictures, assets, (message) => options.io.out(message));
   // The hero shows the business's own picture or one of its subject, or none: its text on the
   // theme's field. A placeholder is no picture of anything, so the hero never takes it (T3205).
@@ -334,6 +339,7 @@ export async function websitePictures(options: {
         alt: picture.alt,
         ...(picture.generated ? { generated: true } : {}),
       };
+      place(shown.path, landing.id, hero.name, "image");
       if (shown.concept) section.eyebrow = "Concept image";
     }
     if (samples)
@@ -348,6 +354,8 @@ export async function websitePictures(options: {
       const page = child(pages, entry.id);
       if (section.kind === "gallery") {
         const target = child(page, section.name);
+        for (const [i, asset] of photographs.slice(0, 8).entries())
+          place(asset.path, entry.id, section.name, "items", i, "image");
         target.items = photographs.slice(0, 8).map((asset) => ({
           image: {
             src: asset.path,
@@ -369,6 +377,7 @@ export async function websitePictures(options: {
           alt: picture.alt,
           ...(picture.generated ? { generated: true } : {}),
         };
+        place(asset.path, entry.id, section.name, "image");
         if (asset.concept) target.caption = "Concept image";
       }
     }
@@ -385,5 +394,6 @@ export async function websitePictures(options: {
     text.logo = { src: logo.path, alt: picture.alt };
   }
   options.files["smithable.content.yml"] = writeWebsiteContent(originalContent, text);
+  proveLibrary(options.context, words, pictures, places);
   return { pictures, assets };
 }
