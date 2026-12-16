@@ -1,7 +1,7 @@
 id: forms-wait-until-ready
 title: A form could be sent before its page was ready, and what was typed was not saved.
 severity: security
-exposure: What someone sent from a form before the page was ready was lost, and could have been kept where it does not belong.
+exposure: Information entered in a form may not have stayed private.
 introduced: unknown
 affects:
   kit:
