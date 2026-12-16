@@ -60,6 +60,25 @@ export function keeping(model: ModelIR, auth?: AuthIR): string {
   return `viewer != null && ${JSON.stringify(roles)}.includes(viewer.role)`;
 }
 
+/**
+ * The fields a filter has nothing to sort out by for some of a list's viewers, as the read rule gives
+ * them one value only (`public: read: - Session: { where: { listed: true } }`), and who reads more:
+ * the roles that read every record, and whoever may have records of their own.
+ */
+export function fixedFor(model: ModelIR, auth?: AuthIR): { fields: string[]; more: string } {
+  if (!auth) return { fields: [], more: "false" };
+  const { read, create } = modelAccess(model, auth);
+  const fields = Object.entries(read.where ?? {}).flatMap(([name, want]) =>
+    Array.isArray(want) && want.length > 1 ? [] : [name],
+  );
+  if (!hasSignIn(auth)) return { fields, more: "false" };
+  if (read.owner && (model.ownerKind || create.public)) return { fields, more: "viewer != null" };
+  const roles = auth.roles
+    .map((r) => r.name)
+    .filter((r) => read.roles.includes(r) || (read.owner && create.roles.includes(r)));
+  return { fields, more: `viewer != null && ${JSON.stringify(roles)}.includes(viewer.role)` };
+}
+
 export function filterCode(
   page: PageIR,
   model: ModelIR,
@@ -219,6 +238,7 @@ export function filterCode(
           label,
           kind: "range",
           input: when ? "date" : "number",
+          ...(kind === "datetime" ? { moments: true } : {}),
           ...fold(name),
         });
       }
@@ -240,7 +260,14 @@ export function filterCode(
       conditions.push(
         `${value} ? inRange(${n.table}.${auto.key}, ${value}, "instant", 1, personZone(app.timeZone)) : undefined`,
       );
-      controls.push({ name, label: auto.label, kind: "range", input: "date", ...fold(name) });
+      controls.push({
+        name,
+        label: auto.label,
+        kind: "range",
+        input: "date",
+        moments: true,
+        ...fold(name),
+      });
       continue;
     }
     if (!field) continue;
@@ -361,6 +388,7 @@ const ${v} = createServerFn()
           label,
           kind: "range",
           input: kind === "date" || kind === "datetime" ? "date" : "number",
+          ...(kind === "datetime" ? { moments: true } : {}),
           ...fold(name),
         });
       } else if (kind === "bool") {

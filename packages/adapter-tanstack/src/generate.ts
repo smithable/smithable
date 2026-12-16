@@ -813,7 +813,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
     kit: [
       {
         // A list's filters and sort control (marketplace.md §2.2), where a page has them,
-        files: ["src/kit/Filters.tsx", "src/kit/filter.ts"],
+        files: ["src/kit/Filters.tsx", "src/kit/date-range.ts", "src/kit/filter.ts"],
         // and the Saved view's tabs (§2.3); a dashboard's period (reports.md §2.4) and a list mail's
         // dates (`when`) take their range from it too.
         // A list of a windowed model filters by where its records stand (show-window.md §5), and a

@@ -11,7 +11,7 @@ export const setFiltersShown: Operation<{ page: string; fields?: string[] }> = {
   name: "setFiltersShown",
   sets: ["smithable.ux.yml:pages.*.filters.shown", "smithable.ux.yml:pages.*.filters.shown.*"],
   summary:
-    'Which of a page\'s filters show when the list is first reached; the rest fold behind "More filters" (no fields: every filter shows).',
+    "Which of a page's filters show when the list is first reached; the rest wait behind the filter icon (no fields: every filter shows).",
   schema: {
     type: "object",
     required: ["page"],
