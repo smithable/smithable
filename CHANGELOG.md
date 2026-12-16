@@ -10,6 +10,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
+- In an app without sign-in, the address of a page or a New form that is not open to visitors shows the refusal (403); it sent them to a sign-in page the app does not have (fix `no-sign-in-refusal`).
 - `setSectionPicture` with a `library:` picture also makes its 480, 960 and 1600 wide copies, where the picture is wider and FFmpeg is installed, so a phone loads a small file, as with a website's hero.
 - A full session no longer offers a visitor "Sign in to book": it says that it is full, with a plain sign-in link for someone who has booked already (fix `full-session-visitor-sign-in`).
 ### Breaking

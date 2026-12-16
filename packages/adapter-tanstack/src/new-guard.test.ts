@@ -21,8 +21,12 @@ pages:
 `;
 
 /** The generated route at path, for the sign-in file's text. */
-function route(path: string, auth: string): string {
-  const { ir, diagnostics } = validateSpec({ path: "smithable.yml", text: spec });
+const route = (path: string, auth: string) => file(`src/routes/${path}`, auth);
+
+function file(path: string, auth: string): string {
+  // A page of the app's own data is for administrators: an app without sign-in cannot have one.
+  const text = auth.startsWith("signIn: none") ? spec.replace(/^ {2}records:.*\n/m, "") : spec;
+  const { ir, diagnostics } = validateSpec({ path: "smithable.yml", text });
   expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   const checked = validateAuth(
     { path: "smithable.auth.yml", text: `smithableAuth: 0.1\n${auth}\n` },
@@ -34,7 +38,7 @@ function route(path: string, auth: string): string {
     auth: checked.auth as AuthIR,
     content: emptyContent(),
   });
-  const found = files.find((f) => f.path === `src/routes/${path}`);
+  const found = files.find((f) => f.path === path);
   expect(found, path).toBeDefined();
   return found?.content as string;
 }
@@ -74,4 +78,20 @@ test("a public page: a visitor who may not add is asked to sign in, one who may 
   const open = `${roles}\npublic: { pages: [posts, ideas], read: [Post, Idea], create: [Post] }`;
   expect(route("ideas/new.tsx", open)).toContain(adds('"admin", "editor", "member"'));
   expect(route("posts/new.tsx", open)).not.toContain("guardPage({");
+});
+
+test("without sign-in the guard refuses, and names no sign-in page; with it a visitor is sent there", () => {
+  const none = "signIn: none\npublic: { pages: [posts], read: [Post, Idea], create: [Idea] }";
+  // The public page whose records nobody may add, and a page that is not public: both ask the guard.
+  expect(route("posts/new.tsx", none)).toContain(adds(""));
+  expect(route("ideas/new.tsx", none)).toContain(page("ideas"));
+  const refuses = file("src/kit/page-guard.ts", none);
+  expect(refuses).not.toMatch(/redirect|\/sign-in/);
+  expect(refuses).toContain(`  if (allows(rule, viewer)) return;
+  // Rendered on the server, the page answers 403 as it shows the refusal (A 214).
+  refusedStatus();
+  throw new AccessDenied(true);`);
+  expect(file("src/kit/page-guard.ts", roles)).toContain(
+    "if (!viewer) throw redirect({ href: `/sign-in?redirect=${encodeURIComponent(href)}` });",
+  );
 });
