@@ -218,7 +218,13 @@ export async function applyAndCheckpoint(
     io.err("The project changed during recovery. Reload the file before saving.\n");
     return 1;
   }
-  const runtime = await runtimePreflight(dir, io, flags.setup, flags.runtimeChecking);
+  const runtime = await runtimePreflight(
+    dir,
+    io,
+    flags.setup,
+    flags.runtimeChecking,
+    flags.runtimeProgress,
+  );
   if (runtime.update && flags.outcome)
     flags.outcome.runtime = { commit: runtime.update.commit, revision: projectRevision(dir) };
   if (!runtime.ok) {
@@ -243,6 +249,7 @@ export async function applyAndCheckpoint(
         ? { confirmation: { ...flags.confirmation, mediaChoice: false } }
         : {}),
     };
+    flags.runtimeProgress?.("applying-edit");
   }
   if (typeof given === "function") {
     const built = given(dir);

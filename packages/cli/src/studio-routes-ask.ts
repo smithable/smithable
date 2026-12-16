@@ -156,6 +156,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       applyProposal(dir, io, confirmed.request, proposal, confirmed.base, {
         outcome,
         runtimeChecking: ctx.runtimeChecking,
+        runtimeProgress: ctx.runtimeProgress,
       }),
     );
     const retry =

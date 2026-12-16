@@ -228,7 +228,22 @@ async function runOperationLocked(
     },
   };
   const result: { r?: OperationResult } = {};
-  const code = await applyAndCheckpoint(dir, kept, name, given.args, given.flags, plan, result);
+  const progress = given.flags.runtimeProgress;
+  let runtimeActive = false;
+  if (progress)
+    given.flags = {
+      ...given.flags,
+      runtimeProgress(stage) {
+        runtimeActive = stage !== null;
+        progress(stage);
+      },
+    };
+  let code: number;
+  try {
+    code = await applyAndCheckpoint(dir, kept, name, given.args, given.flags, plan, result);
+  } finally {
+    if (runtimeActive) progress?.(null);
+  }
   if (code === 0 && flags.onSuccessRevision) flags.onSuccessRevision(projectRevision(dir));
   if (result.r) flags.onResult?.(result.r);
   if (code !== FAILED) return code;
