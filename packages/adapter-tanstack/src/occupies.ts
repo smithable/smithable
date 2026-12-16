@@ -205,6 +205,8 @@ export function closing(model: ModelIR, ir: SpecIR, auth: AuthIR | undefined) {
     closed,
     granted,
     module: `#/generated/${kebab(model.name)}.closes`,
+    /** How long before the start it closes, in minutes. */
+    minutes: windowMinutes(o.occupies.cancelUntil),
     /** The record's own keys the answer is read from. */
     keys: [...new Set([o.startsKey, ...Object.keys(o.occupies.while ?? {})])],
     /** Whether the viewer is stopped, as code: the rule is theirs as the owner only, and it is late. */
@@ -232,7 +234,7 @@ export function ${c.granted}(rule: Rule, viewer: { role: string; system?: boolea
 /** Whether the time a record holds is closed to its owner now, by its stored start. */
 export function ${c.closed}(row: { ${c.keys.map((k) => `${k}?: unknown`).join("; ")} }): boolean {
   if (row.${o.startsKey} == null${holds.length ? ` || !(${holds.join(" && ")})` : ""}) return false;
-  return now().getTime() >= new Date(row.${o.startsKey} as Date).getTime() - ${windowMinutes(o.occupies.cancelUntil)} * 60_000;
+  return now().getTime() >= new Date(row.${o.startsKey} as Date).getTime() - ${c.minutes} * 60_000;
 }
 `;
 }

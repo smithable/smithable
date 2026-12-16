@@ -45,12 +45,14 @@ models:
       duration: service.minutes  # the service's length, one reference away
       while: { status: [requested, confirmed] }
       cancelUntil: 12h
+      closesChanges: true
 ```
 
 - **`resource`** is a required reference to a model with a `schedule`.
 - **`starts`** is a date-and-time field, and **`duration`** the minutes, on the record or one reference away.
 - **`while`** says which records take the time: a cancelled appointment frees it.
 - **`cancelUntil`** gives the customer a **Cancel booking** button on their appointment until that long before it starts (`30m`, `12h`, `2d`). After that the button is replaced by a line saying to contact the shop. It sets the status to the value outside `while`; with several outside it, `cancelTo` says which.
+- **`closesChanges: true`** lets the same deadline close the customer's other changes: from then on they cannot move or delete the appointment either, only change its notes and contact details. The form shows the time without letting it be changed. You and your staff still can. A new booking gets it by itself; an app made earlier keeps working as it did until you add the line, or ask for it: *"Customers cannot move or delete an appointment after the cancelling time"*.
 
 In words: *"An appointment takes its barber's time"*. The start and the length are found by shape: the model's one date-and-time field, and its one whole-number field (or one on a record it refers to). When there are more, say them in the file, or ask in your own words.
 

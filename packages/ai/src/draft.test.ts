@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   checkSpecFiles,
   choiceWithoutBang,
+  closesBookings,
   closestStarter,
   draftProject,
   quoteTexts,
@@ -149,6 +150,16 @@ describe("starting from a sentence", () => {
     expect(choiceWithoutBang("      unit: g | kg | pieces!\n      name: string!\n")).toBe(
       "      unit: g | kg | pieces\n      name: string!\n",
     );
+  });
+
+  test("a drafted booking with a deadline says it closes its owner's changes too", () => {
+    const barbers = load("barbers")["smithable.yml"] as string;
+    expect(closesBookings(barbers)).toBe(barbers);
+    const unsaid = barbers.replace(/ +closesChanges: true.*\n/, "");
+    expect(unsaid).not.toBe(barbers);
+    expect(closesBookings(unsaid)).toMatch(/cancelUntil: 12h.*\n +closesChanges: true\n/);
+    const off = unsaid.replace(/( +)cancelUntil: 12h.*\n/, "$&$1closesChanges: false\n");
+    expect(closesBookings(off)).toBe(off);
   });
 
   test("quoting leaves quoted, flow and block values alone", () => {

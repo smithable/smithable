@@ -23,9 +23,17 @@ test("every surface says a refusal in words, never its code (T1010)", () => {
   expect(said("no-value:Total")).toMatch(/Total/);
   expect(said("closed")).toBe("Booking for this has closed.");
   expect(said("cancel-closed")).toMatch(/too late to cancel/);
+  expect(said("change-closed")).toMatch(/too late to move or cancel/);
   expect(said("booked:3")).toMatch(/^3 are already taken/);
   expect(said("not-free:2026-11-20T09:00:00Z", { timeZone: "UTC" })).toMatch(/09:00|9:00/);
-  for (const code of ["taken:email", "in-use", "no-value:Total", "booked:3", "cancel-closed"])
+  for (const code of [
+    "taken:email",
+    "in-use",
+    "no-value:Total",
+    "booked:3",
+    "cancel-closed",
+    "change-closed",
+  ])
     expect(said(code)).not.toContain(code);
   // Anything else is said as it came, and nothing at all as the surface's own fallback.
   expect(said("The order is already sent.")).toBe("The order is already sent.");

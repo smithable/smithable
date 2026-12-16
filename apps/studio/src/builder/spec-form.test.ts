@@ -394,6 +394,17 @@ test("a schedule, what a booking occupies and fields unique together, each throu
     operationFor("smithable.yml", [...occupies, "cancelUntil"], undefined, spec),
   ).toBeUndefined();
   expect(operationFor("smithable.yml", [...occupies, "starts"], undefined, spec)).toBeUndefined();
+  expect(operationFor("smithable.yml", [...occupies, "closesChanges"], true, spec)).toEqual([
+    "setOccupies",
+    {
+      model: "Visit",
+      resource: "barber",
+      starts: "startsAt",
+      duration: "minutes",
+      cancelUntil: "12h",
+      closesChanges: true,
+    },
+  ]);
   const unique = ["models", "Visit", "unique"];
   expect(
     operationFor(

@@ -202,7 +202,7 @@ export function closesBookings(yaml: string): string {
   for (const model of validateSpec({ path: "smithable.yml", text: yaml }).ir?.models ?? []) {
     const path = ["models", model.name, "occupies"];
     if (model.occupies?.cancelUntil && !spec.has([...path, "closesChanges"]))
-      spec.set([...path, "closesChanges"], true);
+      spec.put([...path, "closesChanges"], true);
   }
   return spec.text;
 }
