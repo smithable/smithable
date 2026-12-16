@@ -17,8 +17,19 @@ import { fileURLToPath } from "node:url";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const gate = here("./gate.sh");
-// The machine's own load must not hold the gate up (T2817).
+// The machine's own work must not hold these gates up, as in gate-idle.test.mjs: not its load
+// (T2817), not the folders left in its /tmp (with an old one there gate.sh reads every process's
+// open files, half a minute on a quiet machine: T3281, T3694), not its boot's clean-up.
 process.env.GATE_LOAD_WAIT = "0";
+const ownTmp = mkdtempSync(join(tmpdir(), "smithable-worktree-busy-tmp-"));
+process.env.TMPDIR = ownTmp;
+process.on("exit", () => rmSync(ownTmp, { recursive: true, force: true }));
+const ownBin = join(ownTmp, "bin");
+mkdirSync(ownBin);
+writeFileSync(join(ownBin, "systemctl"), "#!/bin/sh\necho active\n", { mode: 0o755 });
+process.env.PATH = `${ownBin}:${process.env.PATH}`;
+// Only to end a test that hangs: a loaded machine must never reach it.
+const HANG = 300_000;
 const env = Object.fromEntries(
   Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_") && k !== "SMITHABLE_BUSY_PIDS"),
 );
@@ -63,7 +74,7 @@ function repository(t) {
       cwd,
       env: { ...env, GATE_HOME: home, SESSION: "t", GATE_RUN: script },
       encoding: "utf8",
-      timeout: 60000,
+      timeout: HANG,
     });
   return { main, wt, git, ok, during };
 }

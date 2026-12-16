@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { stubPictureCatalogue } from "./first-look-checks.mjs";
+import { write } from "./studio-fixture.mjs";
 import {
   checkAppOwnsPhoneSwipe,
   codeModeOn,
@@ -195,13 +196,12 @@ async function checkMobileAsk(page) {
 }
 
 async function checkChatReload(page, base) {
-  const post = (path, data) =>
-    page.request.post(`${base}${path}`, { headers: { "X-Smithable": "1" }, data });
+  const post = (path, data) => write(`${base}${path}`, { body: JSON.stringify(data) });
   const kept = await post("/api/said", {
     request: "What is here?",
     reply: "Your conversation is still here.",
   });
-  assert.ok(kept.ok());
+  assert.ok(kept.ok);
   const asked = await post("/api/ask", { request: "Add a date" });
   assert.equal((await asked.json()).kind, "question");
   const question = page.getByText("A date on what?", { exact: true });

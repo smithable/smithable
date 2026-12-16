@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
-import { op, stop, studioEnv } from "./studio-fixture.mjs";
+import { op, stop, studioEnv, write } from "./studio-fixture.mjs";
 
 test("the fixture's environment holds no keys, mail or Smithable settings, and its own config", () => {
   process.env.SMITHABLE_FIXTURE_PROBE = "1";
@@ -44,6 +44,31 @@ test("op sends what Studio's client sends and fails on a refusal", async () => {
       header: "1",
       body: { name: "addField", args: { model: "A" } },
     });
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("a write has a connection of its own and is sent once, also when that is reset (T3712)", async () => {
+  const ports = [];
+  const server = createServer((request, response) => {
+    ports.push(request.socket.remotePort);
+    if (request.url === "/reset") return request.socket.resetAndDestroy();
+    response.statusCode = 409;
+    response.end(JSON.stringify({ method: request.method }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    for (const method of ["POST", "DELETE"]) {
+      const answer = await write(`${base}/api/op`, { method, body: "{}" });
+      assert.equal(answer.ok, false);
+      assert.equal(answer.status, 409);
+      assert.deepEqual(await answer.json(), { method });
+    }
+    assert.notEqual(ports[0], ports[1]);
+    await assert.rejects(write(`${base}/reset`), { code: "ECONNRESET" });
+    assert.equal(ports.length, 3);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

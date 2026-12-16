@@ -2,6 +2,7 @@
 // and stopped with its whole process group. The scripts' own checks stay in each script.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { request as httpRequest } from "node:http";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -70,13 +71,47 @@ export async function startStudio({ dir, port, env }) {
   }
 }
 
+/**
+ * A write to Studio from Node, always on a connection of its own. Studio closes a connection idle
+ * for five seconds; a client that keeps its connections (Playwright's page.request and route.fetch,
+ * Node's fetch) can send on one just closed and gets ECONNRESET, and a write is never sent twice on
+ * a guess. Answers as fetch does, with a Response.
+ */
+export function write(url, { method = "POST", headers = {}, body = "" } = {}) {
+  return new Promise((resolve, reject) => {
+    const sent = httpRequest(
+      url,
+      {
+        method,
+        agent: false,
+        headers: {
+          "content-type": "application/json",
+          "x-smithable": "1",
+          ...headers,
+          "content-length": Buffer.byteLength(body),
+        },
+      },
+      (answer) => {
+        const chunks = [];
+        answer.on("data", (chunk) => chunks.push(chunk));
+        answer.on("error", reject);
+        answer.on("end", () => {
+          const { statusCode: status } = answer;
+          const empty = status === 204 || status === 304;
+          const kept = new Headers();
+          for (const [name, value] of Object.entries(answer.headers)) kept.set(name, String(value));
+          resolve(new Response(empty ? null : Buffer.concat(chunks), { status, headers: kept }));
+        });
+      },
+    );
+    sent.on("error", reject);
+    sent.end(body);
+  });
+}
+
 /** One operation through Studio's /api/op, as Studio's own client sends it; a refusal fails. */
 export async function op(base, name, args) {
-  const response = await fetch(`${base}/api/op`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-smithable": "1" },
-    body: JSON.stringify({ name, args }),
-  });
+  const response = await write(`${base}/api/op`, { body: JSON.stringify({ name, args }) });
   const result = await response.json();
   assert.ok(result.ok, result.output);
   return result;
