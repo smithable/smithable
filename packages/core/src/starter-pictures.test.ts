@@ -47,9 +47,9 @@ const sections = raw(
 type Obj = Record<string, any>;
 // The collection and status pages use text without an explicit hero layout.
 const TEXT_HERO = new Set(["records/home", "status/home"]);
-// A teacher and a post of the booking starter, never on one page; and a hero that shows the
-// marketplace's catalog in place of its picture (layout: stage), so the picture is seen once.
-const TWICE = new Set(["booking: 0.webp", "marketplace/home: images/hero.webp"]);
+// A hero that shows the marketplace's catalog in place of its picture (layout: stage), so the
+// picture is seen once.
+const TWICE = new Set(["marketplace/home: images/hero.webp"]);
 const name = (path: string) => path.split("/examples/")[1]?.split("/")[0] ?? path;
 const pictures = new Set(
   Object.keys(

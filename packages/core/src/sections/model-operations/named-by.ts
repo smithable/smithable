@@ -28,7 +28,7 @@ const setNamedBy: Operation<{ model: string; parts?: string[]; field?: string; n
       },
     },
   },
-  positional: ["model", "parts"],
+  positional: ["model", "...parts"],
   describe: ({ model, parts, field, none }) =>
     none
       ? `Let the rule say what names a ${model}`
