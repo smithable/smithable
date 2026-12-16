@@ -8813,16 +8813,16 @@ async function siteHeaderFlow(base) {
         e.textContent = to;
       }, text);
     await rename("The Fallowglass Community Repair and Learning Workshop of Northern Åland");
-    // Narrower until it is there: how wide the name is, is the theme's.
+    // Narrower until two groups are there: how wide the name is, is the theme's.
     for (let width = 1280; width >= 768; width -= 32) {
       await page.setViewportSize({ width, height: 800 });
       await page.waitForTimeout(300);
-      if (await more.isVisible()) break;
+      if ((await more.isVisible()) && (await more.locator("ul").count()) > 1) break;
     }
     await more.locator("summary").click();
     const rest = await more.getByRole("list").count();
     const inRow = await site.locator('[data-part="menu-entry"]:visible').count();
-    if (!rest || rest !== 3 - inRow || (await more.getByRole("link").count()) !== 3 * rest)
+    if (rest < 2 || rest !== 3 - inRow || (await more.getByRole("link").count()) !== 3 * rest)
       throw new Error(`${inRow} groups in the row and ${rest} under More are not the three`);
     // One line between two groups, and none under the last.
     const between = await more.evaluate((e) =>
