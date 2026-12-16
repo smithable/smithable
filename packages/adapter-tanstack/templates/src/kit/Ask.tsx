@@ -174,7 +174,7 @@ export function Ask({
           sheet.current?.showModal();
         }}
       >
-        <AskIcon />
+        <LauncherIcon />
       </ChatLauncher>
       <dialog
         ref={sheet}
@@ -295,6 +295,35 @@ export function Ask({
   );
 }
 
+/**
+ * The icon on the button. About once a minute, while the page is in view, the stars' colours fill the
+ * button's circle and fade back (ask-colours in styles.css); between two plays nothing runs.
+ */
+function LauncherIcon() {
+  const at = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const button = at.current?.closest<HTMLElement>('[data-kit="ask-launch"]');
+    if (!button) return;
+    const still = () => button.removeAttribute("data-colours");
+    const timer = setInterval(() => {
+      if (!document.hidden && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+        button.setAttribute("data-colours", "");
+    }, 60_000);
+    button.addEventListener("animationend", still);
+    return () => {
+      clearInterval(timer);
+      button.removeEventListener("animationend", still);
+      still();
+    };
+  }, []);
+  return (
+    <span ref={at} className="contents">
+      <AskIcon />
+    </span>
+  );
+}
+
+/** Ask's icon, drawn here alone: on the button and beside the name. */
 function AskIcon() {
   return (
     <svg data-ask-icon aria-hidden="true" viewBox="0 0 24 24" fill="none">
