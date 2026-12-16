@@ -322,6 +322,7 @@ test("the walks' files are what their entries import, without the support they s
   assert.deepEqual(files("scripts/test-apps.mjs").sort(), [
     "scripts/hero-contrast.mjs",
     "scripts/sign-in-checks.mjs",
+    "scripts/test-apps-commit.mjs",
     "scripts/test-apps-first-load.mjs",
     "scripts/test-apps.mjs",
     "scripts/upgrade-flow.mjs",
