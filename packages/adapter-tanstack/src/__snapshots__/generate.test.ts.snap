@@ -14488,7 +14488,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
-  "src/kit/params.ts": "65a69da0 kit",
+  "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "78a1bc4e kit",
@@ -14506,7 +14506,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "6f1bba13 kit",
+  "src/kit/words/en.ts": "be2dd337 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -22672,7 +22672,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "eee07a06 kit",
+  "src/kit/Filters.tsx": "ef143d74 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "3c5780c0 kit",
@@ -22702,7 +22702,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
-  "src/kit/date-range.ts": "4c02c31f kit",
+  "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -22721,7 +22721,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/outgoing.server.ts": "14d20b55 kit",
   "src/kit/outgoing.ts": "7018c495 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
-  "src/kit/params.ts": "65a69da0 kit",
+  "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "78a1bc4e kit",
@@ -22737,7 +22737,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "6f1bba13 kit",
+  "src/kit/words/en.ts": "be2dd337 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "5ed656f4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -37504,7 +37504,7 @@ import { inArray, and } from "drizzle-orm";
 import { inRange, orderOf } from "#/kit/filter";
 import { asPerson, personZone } from "#/kit/person-time.server";
 import { app } from "#/generated/app";
-import { withDefaults, type Search, count, listQuery, optional, text } from "#/kit/params";
+import { withDefaults, periodSort, type Search, count, listQuery, optional, text } from "#/kit/params";
 import { classTypeData } from "#/generated/class-type.server";
 import { instructorData } from "#/generated/instructor.server";
 import { currentViewer } from "#/lib/viewer.server";
@@ -37537,8 +37537,8 @@ const searchSessions = createServerFn()
       pickInstructorMany ? (pickInstructorChosen.length ? inArray(schema.sessions.instructorId, pickInstructorChosen.map((r) => Number(r.value))) : undefined) : data.f?.instructor ? inArray(schema.sessions.instructorId, data.f?.instructor.split(",").map(Number).filter(Number.isInteger)) : undefined,
       data.f?.startsAt ? inRange(schema.sessions.startsAt, data.f?.startsAt, "instant", 1, personZone(app.timeZone)) : undefined,
     );
-    // The order the viewer chose, among the fields the page offers; else the newest first.
-    const order = orderOf({ startsAt: schema.sessions.startsAt, capacity: schema.sessions.capacity }, data.sort);
+    // The order the viewer chose, among the fields the page offers; else upcoming from the soonest and past from the latest; else the newest first.
+    const order = orderOf({ startsAt: schema.sessions.startsAt, capacity: schema.sessions.capacity }, data.sort) ?? orderOf({ startsAt: schema.sessions.startsAt }, periodSort(["startsAt"], data.f));
     return {
       ...(await sessionData.page(viewer, where, order, data.all ? 1 : data.page, data.all ? (viewer ? 10000 : 500) : undefined)),
       canCreate: allows(sessionAccess.create, viewer),
@@ -37571,6 +37571,7 @@ export const Route = createFileRoute("/sessions/")({
 function SessionsPage() {
   const { rows, canCreate, total, page: at, size, options } = Route.useLoaderData();
   const { q, sort, page: _page, ...values } = Route.useSearch();
+  const byPeriod = periodSort(["startsAt"], values, { startsAt: "upcoming" });
   const { viewer } = Route.useRouteContext();
   const navigate = useNavigate({ from: "/sessions/" });
   const router = useRouter();
@@ -37627,6 +37628,7 @@ function SessionsPage() {
   { value: "-capacity", label: "Capacity, high to low" },
 ]}
         sort={sort}
+        periodSort={byPeriod}
         count={total}
         noun={[sessionUi.label, sessionUi.pluralLabel]}
         timeZone={app.timeZone}
@@ -37655,7 +37657,7 @@ function SessionsPage() {
         app={app}
         exportRows={async () => (await searchSessions({ data: { q, sort, f: values, all: true } }))} exportName="sessions"
         rows={rows}
-        sorting={{ keys: { startsAt: "startsAt", capacity: "capacity" }, value: sort, onChange: (next) => navigate({ to: "/sessions", search: (prev) => ({ ...prev, sort: next, page: undefined }), replace: true, resetScroll: false }) }}
+        sorting={{ keys: { startsAt: "startsAt", capacity: "capacity" }, value: sort ?? byPeriod, onChange: (next) => navigate({ to: "/sessions", search: (prev) => ({ ...prev, sort: next, page: undefined }), replace: true, resetScroll: false }) }}
         selection={selectable ? { ids: selected, onChange: setSelected } : undefined}
         emptyMessage={q || Object.values(values).some(Boolean) ? "No sessions match the search and filters." : undefined}
         emptyAction={newButton || undefined}
@@ -38609,7 +38611,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "eee07a06 kit",
+  "src/kit/Filters.tsx": "ef143d74 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
@@ -38647,7 +38649,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
-  "src/kit/date-range.ts": "4c02c31f kit",
+  "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -38667,7 +38669,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/outgoing.server.ts": "14d20b55 kit",
   "src/kit/outgoing.ts": "7018c495 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
-  "src/kit/params.ts": "65a69da0 kit",
+  "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "78a1bc4e kit",
@@ -38686,7 +38688,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "6f1bba13 kit",
+  "src/kit/words/en.ts": "be2dd337 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -38755,7 +38757,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/robots[.]txt.ts": "2d5317f1 generated",
   "src/routes/schedule/index.tsx": "c66b40c7 generated",
   "src/routes/sessions/$id.tsx": "c8c55cad generated",
-  "src/routes/sessions/index.tsx": "aacce7f5 generated",
+  "src/routes/sessions/index.tsx": "e1e2603c generated",
   "src/routes/sessions/new.tsx": "55613a12 generated",
   "src/routes/sign-in.tsx": "64dbc342 generated",
   "src/routes/sitemap[.]xml.ts": "018df36b generated",
@@ -47283,7 +47285,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "eee07a06 kit",
+  "src/kit/Filters.tsx": "ef143d74 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "3c5780c0 kit",
@@ -47313,7 +47315,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
-  "src/kit/date-range.ts": "4c02c31f kit",
+  "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -47329,7 +47331,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
-  "src/kit/params.ts": "65a69da0 kit",
+  "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "78a1bc4e kit",
@@ -47343,7 +47345,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "6f1bba13 kit",
+  "src/kit/words/en.ts": "be2dd337 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -53020,7 +53022,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "eee07a06 kit",
+  "src/kit/Filters.tsx": "ef143d74 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "3c5780c0 kit",
@@ -53048,7 +53050,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
-  "src/kit/date-range.ts": "4c02c31f kit",
+  "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -53064,7 +53066,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
-  "src/kit/params.ts": "65a69da0 kit",
+  "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "78a1bc4e kit",
@@ -53078,7 +53080,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "6f1bba13 kit",
+  "src/kit/words/en.ts": "be2dd337 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f0288b9b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -63226,7 +63228,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
-  "src/kit/Filters.tsx": "eee07a06 kit",
+  "src/kit/Filters.tsx": "ef143d74 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
@@ -63260,7 +63262,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
-  "src/kit/date-range.ts": "4c02c31f kit",
+  "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -63277,7 +63279,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
-  "src/kit/params.ts": "65a69da0 kit",
+  "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/refusal.ts": "e7a22bdc kit",
@@ -63293,7 +63295,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "6f1bba13 kit",
+  "src/kit/words/en.ts": "be2dd337 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -73902,7 +73904,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Document.tsx": "697cd7bc kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "eee07a06 kit",
+  "src/kit/Filters.tsx": "ef143d74 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
@@ -73939,7 +73941,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
-  "src/kit/date-range.ts": "4c02c31f kit",
+  "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -73959,7 +73961,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/outgoing.server.ts": "14d20b55 kit",
   "src/kit/outgoing.ts": "7018c495 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
-  "src/kit/params.ts": "65a69da0 kit",
+  "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "78a1bc4e kit",
@@ -73978,7 +73980,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "6f1bba13 kit",
+  "src/kit/words/en.ts": "be2dd337 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "b135197f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -84829,8 +84831,8 @@ import { inArray, and } from "drizzle-orm";
 import { inRange, orderOf } from "#/kit/filter";
 import { app } from "#/generated/app";
 import { personZone } from "#/kit/person-time.server";
+import { periodSort, type Search, count, listQuery, optional, text } from "#/kit/params";
 import { currentViewer } from "#/lib/viewer.server";
-import { type Search, count, listQuery, optional, text } from "#/kit/params";
 import { buttonVariants } from "#/components/ui/button";
 import { csvName, csvOf, download } from "#/kit/csv";
 import { ImportDialog } from "#/kit/ImportDialog";
@@ -84854,8 +84856,8 @@ const searchStops = createServerFn()
       data.f?.startsAt ? inRange(schema.stops.startsAt, data.f?.startsAt, "instant", 1, personZone(app.timeZone)) : undefined,
       data.f?.status ? inArray(schema.stops.status, data.f?.status.split(",").filter((v) => ["draft", "confirmed", "cancelled"].includes(v)) as ("draft" | "confirmed" | "cancelled")[]) : undefined,
     );
-    // The order the viewer chose, among the fields the page offers; else the newest first.
-    const order = orderOf({ startsAt: schema.stops.startsAt }, data.sort);
+    // The order the viewer chose, among the fields the page offers; else upcoming from the soonest and past from the latest; else the newest first.
+    const order = orderOf({ startsAt: schema.stops.startsAt }, data.sort) ?? orderOf({ startsAt: schema.stops.startsAt }, periodSort(["startsAt"], data.f));
     return {
       ...(await stopData.page(viewer, where, order, data.all ? 1 : data.page, data.all ? (viewer ? 10000 : 500) : undefined)),
       canCreate: allows(stopAccess.create, viewer),
@@ -84878,6 +84880,7 @@ export const Route = createFileRoute("/stops/")({
 function StopsPage() {
   const { rows, canCreate, total, page: at, size } = Route.useLoaderData();
   const { q, sort, page: _page, ...values } = Route.useSearch();
+  const byPeriod = periodSort(["startsAt"], values);
   const { viewer } = Route.useRouteContext();
   const navigate = useNavigate({ from: "/stops/" });
   const router = useRouter();
@@ -84924,6 +84927,7 @@ function StopsPage() {
   { value: "-startsAt", label: "Starts at, newest first" },
 ]}
         sort={sort}
+        periodSort={byPeriod}
         count={total}
         noun={[stopUi.label, stopUi.pluralLabel]}
         timeZone={app.timeZone}
@@ -84952,7 +84956,7 @@ function StopsPage() {
         app={app}
         exportRows={async () => (await searchStops({ data: { q, sort, f: values, all: true } }))} exportName="stops"
         rows={rows}
-        sorting={{ keys: { startsAt: "startsAt" }, value: sort, onChange: (next) => navigate({ to: "/stops", search: (prev) => ({ ...prev, sort: next, page: undefined }), replace: true, resetScroll: false }) }}
+        sorting={{ keys: { startsAt: "startsAt" }, value: sort ?? byPeriod, onChange: (next) => navigate({ to: "/stops", search: (prev) => ({ ...prev, sort: next, page: undefined }), replace: true, resetScroll: false }) }}
         icon={List}
         selection={selectable ? { ids: selected, onChange: setSelected } : undefined}
         emptyMessage={q || Object.values(values).some(Boolean) ? "No stops match the search and filters." : undefined}
@@ -85991,7 +85995,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "eee07a06 kit",
+  "src/kit/Filters.tsx": "ef143d74 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "3c5780c0 kit",
@@ -86022,7 +86026,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
-  "src/kit/date-range.ts": "4c02c31f kit",
+  "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -86042,7 +86046,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/outgoing.server.ts": "14d20b55 kit",
   "src/kit/outgoing.ts": "7018c495 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
-  "src/kit/params.ts": "65a69da0 kit",
+  "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/push-browser.test.ts": "7b43fe8f kit",
@@ -86062,7 +86066,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "6f1bba13 kit",
+  "src/kit/words/en.ts": "be2dd337 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "75666ed2 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -86101,7 +86105,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/sign-in.tsx": "11f3b277 generated",
   "src/routes/sitemap[.]xml.ts": "2e83acd6 generated",
   "src/routes/stops/$id.tsx": "f8b78b88 generated",
-  "src/routes/stops/index.tsx": "6e2ca1c0 generated",
+  "src/routes/stops/index.tsx": "a68ea293 generated",
   "src/routes/stops/new.tsx": "18b933d1 generated",
   "src/routes/team/activity.tsx": "8822160b generated",
   "src/routes/team/index.tsx": "d0aa5bca generated",
@@ -91614,7 +91618,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/ContactOwner.tsx": "5a62d07b kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "eee07a06 kit",
+  "src/kit/Filters.tsx": "ef143d74 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
@@ -91646,7 +91650,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
-  "src/kit/date-range.ts": "4c02c31f kit",
+  "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -91663,7 +91667,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
-  "src/kit/params.ts": "65a69da0 kit",
+  "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "78a1bc4e kit",
@@ -91682,7 +91686,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "6f1bba13 kit",
+  "src/kit/words/en.ts": "be2dd337 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -98793,7 +98797,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "eee07a06 kit",
+  "src/kit/Filters.tsx": "ef143d74 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "3c5780c0 kit",
@@ -98822,7 +98826,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
-  "src/kit/date-range.ts": "4c02c31f kit",
+  "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -98838,7 +98842,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
-  "src/kit/params.ts": "65a69da0 kit",
+  "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "78a1bc4e kit",
@@ -98852,7 +98856,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "6f1bba13 kit",
+  "src/kit/words/en.ts": "be2dd337 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "fa86ab68 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -100051,7 +100055,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/page-guard.ts": "81f50b18 kit",
-  "src/kit/params.ts": "65a69da0 kit",
+  "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/refusal.ts": "e7a22bdc kit",
@@ -100063,7 +100067,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "6f1bba13 kit",
+  "src/kit/words/en.ts": "be2dd337 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -104238,7 +104242,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
-  "src/kit/Filters.tsx": "eee07a06 kit",
+  "src/kit/Filters.tsx": "ef143d74 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
@@ -104268,7 +104272,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
-  "src/kit/date-range.ts": "4c02c31f kit",
+  "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -104285,7 +104289,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
-  "src/kit/params.ts": "65a69da0 kit",
+  "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/refusal.ts": "e7a22bdc kit",
@@ -104301,7 +104305,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "6f1bba13 kit",
+  "src/kit/words/en.ts": "be2dd337 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "57b7eaca generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -111850,7 +111854,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
-  "src/kit/Filters.tsx": "eee07a06 kit",
+  "src/kit/Filters.tsx": "ef143d74 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "3c5780c0 kit",
@@ -111876,7 +111880,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
-  "src/kit/date-range.ts": "4c02c31f kit",
+  "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -111892,7 +111896,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
-  "src/kit/params.ts": "65a69da0 kit",
+  "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/refusal.ts": "e7a22bdc kit",
@@ -111904,7 +111908,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "6f1bba13 kit",
+  "src/kit/words/en.ts": "be2dd337 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -126773,7 +126777,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
-  "src/kit/Filters.tsx": "eee07a06 kit",
+  "src/kit/Filters.tsx": "ef143d74 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
@@ -126809,7 +126813,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
-  "src/kit/date-range.ts": "4c02c31f kit",
+  "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -126827,7 +126831,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
-  "src/kit/params.ts": "65a69da0 kit",
+  "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/refusal.ts": "e7a22bdc kit",
@@ -126843,7 +126847,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "6f1bba13 kit",
+  "src/kit/words/en.ts": "be2dd337 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -135271,7 +135275,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "eee07a06 kit",
+  "src/kit/Filters.tsx": "ef143d74 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
@@ -135304,7 +135308,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
-  "src/kit/date-range.ts": "4c02c31f kit",
+  "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -135324,7 +135328,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/outgoing.server.ts": "14d20b55 kit",
   "src/kit/outgoing.ts": "7018c495 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
-  "src/kit/params.ts": "65a69da0 kit",
+  "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "78a1bc4e kit",
@@ -135343,7 +135347,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "6f1bba13 kit",
+  "src/kit/words/en.ts": "be2dd337 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -164427,9 +164431,9 @@ import { inArray, and } from "drizzle-orm";
 import { inRange, orderOf } from "#/kit/filter";
 import { asPerson, personZone } from "#/kit/person-time.server";
 import { app } from "#/generated/app";
+import { periodSort, type Search, count, listQuery, optional, text } from "#/kit/params";
 import { benchData } from "#/generated/bench.server";
 import { currentViewer } from "#/lib/viewer.server";
-import { type Search, count, listQuery, optional, text } from "#/kit/params";
 import { buttonVariants } from "#/components/ui/button";
 import { csvName, csvOf, download } from "#/kit/csv";
 import { ImportDialog } from "#/kit/ImportDialog";
@@ -164454,8 +164458,8 @@ const searchBenchMaintenances = createServerFn()
       pickBenchMany ? (pickBenchChosen.length ? inArray(schema.benchMaintenances.benchId, pickBenchChosen.map((r) => Number(r.value))) : undefined) : data.f?.bench ? inArray(schema.benchMaintenances.benchId, data.f?.bench.split(",").map(Number).filter(Number.isInteger)) : undefined,
       data.f?.startsAt ? inRange(schema.benchMaintenances.startsAt, data.f?.startsAt, "instant", 1, personZone(app.timeZone)) : undefined,
     );
-    // The order the viewer chose, among the fields the page offers; else the newest first.
-    const order = orderOf({ startsAt: schema.benchMaintenances.startsAt }, data.sort);
+    // The order the viewer chose, among the fields the page offers; else upcoming from the soonest and past from the latest; else the newest first.
+    const order = orderOf({ startsAt: schema.benchMaintenances.startsAt }, data.sort) ?? orderOf({ startsAt: schema.benchMaintenances.startsAt }, periodSort(["startsAt"], data.f));
     return {
       ...(await benchMaintenanceData.page(viewer, where, order, data.all ? 1 : data.page, data.all ? (viewer ? 10000 : 500) : undefined)),
       canCreate: allows(benchMaintenanceAccess.create, viewer),
@@ -164483,6 +164487,7 @@ export const Route = createFileRoute("/bench-maintenance/")({
 function BenchMaintenancePage() {
   const { rows, canCreate, total, page: at, size, options } = Route.useLoaderData();
   const { q, sort, page: _page, ...values } = Route.useSearch();
+  const byPeriod = periodSort(["startsAt"], values);
   const { viewer } = Route.useRouteContext();
   const navigate = useNavigate({ from: "/bench-maintenance/" });
   const router = useRouter();
@@ -164529,6 +164534,7 @@ function BenchMaintenancePage() {
   { value: "-startsAt", label: "Starts at, newest first" },
 ]}
         sort={sort}
+        periodSort={byPeriod}
         count={total}
         noun={[benchMaintenanceUi.label, benchMaintenanceUi.pluralLabel]}
         timeZone={app.timeZone}
@@ -164557,7 +164563,7 @@ function BenchMaintenancePage() {
         app={app}
         exportRows={async () => (await searchBenchMaintenances({ data: { q, sort, f: values, all: true } }))} exportName="benchMaintenance"
         rows={rows}
-        sorting={{ keys: { startsAt: "startsAt" }, value: sort, onChange: (next) => navigate({ to: "/bench-maintenance", search: (prev) => ({ ...prev, sort: next, page: undefined }), replace: true, resetScroll: false }) }}
+        sorting={{ keys: { startsAt: "startsAt" }, value: sort ?? byPeriod, onChange: (next) => navigate({ to: "/bench-maintenance", search: (prev) => ({ ...prev, sort: next, page: undefined }), replace: true, resetScroll: false }) }}
         selection={selectable ? { ids: selected, onChange: setSelected } : undefined}
         emptyMessage={q || Object.values(values).some(Boolean) ? "No bench maintenances match the search and filters." : undefined}
         emptyAction={newButton || undefined}
@@ -168181,7 +168187,7 @@ import { inArray, and, eq, or, isNull } from "drizzle-orm";
 import { inRange, orderOf } from "#/kit/filter";
 import { app } from "#/generated/app";
 import { personZone } from "#/kit/person-time.server";
-import { withDefaults, type Search, count, listQuery, optional, text } from "#/kit/params";
+import { withDefaults, periodSort, type Search, count, listQuery, optional, text } from "#/kit/params";
 import { currentViewer } from "#/lib/viewer.server";
 import { buttonVariants } from "#/components/ui/button";
 import { beginRepair, beginRepairAccess, beginRepairFits, beginRepairMany } from "#/generated/actions/begin-repair";
@@ -168215,8 +168221,8 @@ const searchRepairs = createServerFn()
       data.f?.receivedOn ? inRange(schema.repairs.receivedOn, data.f?.receivedOn, "date", 1, personZone(app.timeZone)) : undefined,
       data.f?.estimate ? inRange(schema.repairs.estimate, data.f?.estimate, "number", 100) : undefined,
     );
-    // The order the viewer chose, among the fields the page offers; else the newest first.
-    const order = orderOf({ number: schema.repairs.number, receivedOn: schema.repairs.receivedOn, estimate: schema.repairs.estimate }, data.sort);
+    // The order the viewer chose, among the fields the page offers; else upcoming from the soonest and past from the latest; else the newest first.
+    const order = orderOf({ number: schema.repairs.number, receivedOn: schema.repairs.receivedOn, estimate: schema.repairs.estimate }, data.sort) ?? orderOf({ receivedOn: schema.repairs.receivedOn }, periodSort(["receivedOn"], data.f));
     return {
       ...(await repairData.page(viewer, where, order, data.all ? 1 : data.page, data.all ? (viewer ? 10000 : 500) : undefined)),
       canCreate: allows(repairAccess.create, viewer),
@@ -168239,6 +168245,7 @@ export const Route = createFileRoute("/repairs/")({
 function RepairsPage() {
   const { rows, canCreate, total, page: at, size, options } = Route.useLoaderData();
   const { q, sort, page: _page, ...values } = Route.useSearch();
+  const byPeriod = periodSort(["receivedOn"], values, { status: "received,working,ready" });
   const { viewer } = Route.useRouteContext();
   const navigate = useNavigate({ from: "/repairs/" });
   const router = useRouter();
@@ -168290,6 +168297,7 @@ function RepairsPage() {
   { value: "-estimate", label: "Estimate, high to low" },
 ]}
         sort={sort}
+        periodSort={byPeriod}
         count={total}
         noun={[repairUi.label, repairUi.pluralLabel]}
         timeZone={app.timeZone}
@@ -168344,7 +168352,7 @@ function RepairsPage() {
         app={app}
         exportRows={async () => (await searchRepairs({ data: { q, sort, f: values, all: true } }))} exportName="repairs"
         rows={rows}
-        sorting={{ keys: { number: "number", receivedOn: "receivedOn", estimate: "estimate" }, value: sort, onChange: (next) => navigate({ to: "/repairs", search: (prev) => ({ ...prev, sort: next, page: undefined }), replace: true, resetScroll: false }) }}
+        sorting={{ keys: { number: "number", receivedOn: "receivedOn", estimate: "estimate" }, value: sort ?? byPeriod, onChange: (next) => navigate({ to: "/repairs", search: (prev) => ({ ...prev, sort: next, page: undefined }), replace: true, resetScroll: false }) }}
         selection={selectable ? { ids: selected, onChange: setSelected } : undefined}
         rowActions={(row) => (
           <Overflow inRow>
@@ -169014,7 +169022,7 @@ import { contains } from "#/kit/search";
 import { inRange, orderOf } from "#/kit/filter";
 import { app } from "#/generated/app";
 import { personZone } from "#/kit/person-time.server";
-import { withDefaults, type Search, count, listQuery, oneOf, optional, text } from "#/kit/params";
+import { withDefaults, periodSort, type Search, count, listQuery, oneOf, optional, text } from "#/kit/params";
 import { employeeData } from "#/generated/employee.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { buttonVariants } from "#/components/ui/button";
@@ -169044,8 +169052,8 @@ const searchSessions = createServerFn()
       data.f?.listed === "true" || data.f?.listed === "false" ? eq(schema.sessions.listed, data.f?.listed === "true") : undefined,
       data.f?.startsAt ? inRange(schema.sessions.startsAt, data.f?.startsAt, "instant", 1, personZone(app.timeZone)) : undefined,
     );
-    // The order the viewer chose, among the fields the page offers; else the newest first.
-    const order = orderOf({ startsAt: schema.sessions.startsAt, durationMinutes: schema.sessions.durationMinutes, seats: schema.sessions.seats }, data.sort);
+    // The order the viewer chose, among the fields the page offers; else upcoming from the soonest and past from the latest; else the newest first.
+    const order = orderOf({ startsAt: schema.sessions.startsAt, durationMinutes: schema.sessions.durationMinutes, seats: schema.sessions.seats }, data.sort) ?? orderOf({ startsAt: schema.sessions.startsAt }, periodSort(["startsAt"], data.f));
     return {
       ...(await sessionData.page(viewer, where, order, data.all ? 1 : data.page, data.all ? (viewer ? 10000 : 500) : undefined)),
       canCreate: allows(sessionAccess.create, viewer),
@@ -169069,6 +169077,7 @@ export const Route = createFileRoute("/sessions/")({
 function SessionsPage() {
   const { rows, canCreate, total, page: at, size, saved } = Route.useLoaderData();
   const { q, sort, view, page: _page, ...values } = Route.useSearch();
+  const byPeriod = periodSort(["startsAt"], values, { startsAt: "upcoming" });
   const { viewer } = Route.useRouteContext();
   const navigate = useNavigate({ from: "/sessions/" });
   const router = useRouter();
@@ -169136,6 +169145,7 @@ function SessionsPage() {
   { value: "-seats", label: "Seats, high to low" },
 ]}
         sort={sort}
+        periodSort={byPeriod}
         count={total}
         noun={[sessionUi.label, sessionUi.pluralLabel]}
         timeZone={app.timeZone}
@@ -169170,7 +169180,7 @@ function SessionsPage() {
         app={app}
         exportRows={async () => (await searchSessions({ data: { q, sort, view, f: values, all: true } }))} exportName="sessions"
         rows={rows}
-        sorting={{ keys: { startsAt: "startsAt", durationMinutes: "durationMinutes", seats: "seats" }, value: sort, onChange: (next) => navigate({ to: "/sessions", search: (prev) => ({ ...prev, sort: next, page: undefined }), replace: true, resetScroll: false }) }}
+        sorting={{ keys: { startsAt: "startsAt", durationMinutes: "durationMinutes", seats: "seats" }, value: sort ?? byPeriod, onChange: (next) => navigate({ to: "/sessions", search: (prev) => ({ ...prev, sort: next, page: undefined }), replace: true, resetScroll: false }) }}
         icon={Calendar}
         saved={{ ids: saved, onToggle: toggleSaved }}
         selection={selectable ? { ids: selected, onChange: setSelected } : undefined}
@@ -174342,7 +174352,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/FakeCheckout.tsx": "7a713fd7 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "eee07a06 kit",
+  "src/kit/Filters.tsx": "ef143d74 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
@@ -174392,7 +174402,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
-  "src/kit/date-range.ts": "4c02c31f kit",
+  "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -174414,7 +174424,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/outgoing.server.ts": "14d20b55 kit",
   "src/kit/outgoing.ts": "7018c495 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
-  "src/kit/params.ts": "65a69da0 kit",
+  "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/payments-providers.server.ts": "a5e5be72 kit",
   "src/kit/payments.server.ts": "f97dd771 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
@@ -174438,7 +174448,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "6f1bba13 kit",
+  "src/kit/words/en.ts": "be2dd337 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "0e591211 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -174467,7 +174477,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/appointments/new.tsx": "5cc52e28 generated",
   "src/routes/bench-calendar/index.tsx": "b7d7f2ea generated",
   "src/routes/bench-maintenance/$id.tsx": "9ce21bdb generated",
-  "src/routes/bench-maintenance/index.tsx": "8e5b7a88 generated",
+  "src/routes/bench-maintenance/index.tsx": "e72db720 generated",
   "src/routes/bench-maintenance/new.tsx": "401a9d72 generated",
   "src/routes/benches/$id.tsx": "77cae459 generated",
   "src/routes/benches/index.tsx": "786641e9 generated",
@@ -174513,7 +174523,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/repair-estimate/index.tsx": "4ca14f01 generated",
   "src/routes/repairs/$id.tsx": "76da23ac generated",
   "src/routes/repairs/$id_.document.tsx": "b1b6f35b generated",
-  "src/routes/repairs/index.tsx": "f41812a0 generated",
+  "src/routes/repairs/index.tsx": "c8080d5b generated",
   "src/routes/repairs/new.tsx": "b195385f generated",
   "src/routes/robots[.]txt.ts": "7cf690ef generated",
   "src/routes/saved-sessions/$id.tsx": "933fa8aa generated",
@@ -174521,7 +174531,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/saved-sessions/new.tsx": "26e410c5 generated",
   "src/routes/services/index.tsx": "39452879 generated",
   "src/routes/sessions/$id.tsx": "03386ef5 generated",
-  "src/routes/sessions/index.tsx": "67596365 generated",
+  "src/routes/sessions/index.tsx": "ddda6842 generated",
   "src/routes/sessions/new.tsx": "2381ea0f generated",
   "src/routes/sign-in.tsx": "1dedd1c4 generated",
   "src/routes/sitemap[.]xml.ts": "d693fe98 generated",

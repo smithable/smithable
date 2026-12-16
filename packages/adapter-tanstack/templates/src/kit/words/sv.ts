@@ -312,6 +312,8 @@ export const w = {
     `${count} ${noun} har ${name} som ${field}.`,
   newerArticles: "Nyare artiklar",
   newestFirst: "Nyast först",
+  soonestFirst: "Närmast först",
+  latestFirst: "Senast först",
   next: "Nästa",
   nextPicture: "Nästa bild",
   no: "Nej",
@@ -319,6 +321,8 @@ export const w = {
   showValues: "Visa siffrorna",
   noShares: "Siffrorna är inte delar av en helhet, så de ritas inte.",
   nobodyLeaveEmpty: "Ingen (lämna tomt)",
+  noStart: "Ingen start",
+  noEnd: "Inget slut",
   noAnswer: "Det vet jag inte. Det här kan jag svara på:",
   noModelToAsk:
     "Appens assistent har ingen modell än som kan svara på det här; fråga den som driver appen.",
