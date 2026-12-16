@@ -5,6 +5,8 @@
 // given. No model is called.
 // Run after `pnpm build`: `node scripts/hero-pairs.mjs [starter…] [--copy <dir>]` (`--lines` only
 // checks every pair's lines). Not part of `check`.
+// `--2x --copy <dir>` takes a round for review at double sharpness instead, as <starter>@2x.png in that
+// folder alone: the site's pictures and pairs.json keep their size and are not written.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -21,11 +23,16 @@ const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     copy: { type: "string" },
+    "2x": { type: "boolean", default: false },
     // Only check every pair's lines, with no app and no browser.
     lines: { type: "boolean" },
     port: { type: "string", default: process.env.STARTER_SHOTS_PORT ?? "8403" },
   },
 });
+
+const twice = opts["2x"];
+if (twice && !opts.copy)
+  throw new Error("--2x takes a round for review: name its folder with --copy.");
 
 // The pairs in the loop's order, "Code" and "No code" in turn. A "Code" pair names the model and
 // the fields to show, then the page and its keys, each line as the starter has it (comments
@@ -197,21 +204,25 @@ try {
       // The hero shows the picture about 800 pixels wide: a desktop's page in 1600 by 1040 pixels.
       const context = await pictureContext(browser, {
         viewport: { width: 1280, height: 832 },
-        deviceScaleFactor: 1.25,
+        deviceScaleFactor: twice ? 2 : 1.25,
         colorScheme: "light",
       });
       const page = await context.newPage();
       if (who !== "visitor") await signIn(page, base, who, dir);
       await open(page, `${base}${path}`);
       await page.waitForTimeout(500); // pictures and fonts settle
-      const file = join(out, `${pair.starter}.webp`);
-      writeFileSync(file, await webp(browser, await page.screenshot({ animations: "disabled" })));
-      if (opts.copy) copyFileSync(file, join(opts.copy, `${pair.starter}.webp`));
+      const png = await page.screenshot({ animations: "disabled" });
+      const file = twice
+        ? join(opts.copy, `${pair.starter}@2x.png`)
+        : join(out, `${pair.starter}.webp`);
+      writeFileSync(file, twice ? png : await webp(browser, png));
+      if (opts.copy && !twice) copyFileSync(file, join(opts.copy, `${pair.starter}.webp`));
       console.log(`${file}  (${path} as ${who}, ${lines.length} lines)`);
       await context.close();
     } finally {
       stop();
     }
+    if (twice) continue;
     const entry = {
       starter: pair.starter,
       tag: pair.code ? "Code" : "No code",
@@ -226,6 +237,7 @@ try {
 } finally {
   await browser.close();
 }
+if (twice) process.exit(0);
 const order = (w) => PAIRS.findIndex((p) => p.starter === w.starter);
 written.sort((a, b) => order(a) - order(b));
 writeFileSync(jsonFile, `${JSON.stringify(written, null, 2)}\n`);
