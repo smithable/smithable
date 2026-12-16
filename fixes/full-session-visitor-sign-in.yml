@@ -1,0 +1,8 @@
+id: full-session-visitor-sign-in
+title: A visitor was asked to sign in to book a session that was already full.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Reserve.tsx]
+migration: none
