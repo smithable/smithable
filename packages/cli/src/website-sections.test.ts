@@ -50,7 +50,9 @@ function place(full: boolean) {
   expect(access.auth?.public.create).toEqual(["WebsiteEnquiry"]);
   expect(access.auth?.public.read).toEqual([]);
   const visit = made.pages.find((p) => p.route === (full ? "/visit" : "/website2"));
-  expect(visit?.sections.map((s) => s.kind)).toEqual(["hero", "contact", "features", "footer"]);
+  expect(visit?.sections.map((s) => s.kind)).toEqual(
+    full ? ["hero", "contact", "features", "footer"] : ["hero", "contact", "footer"],
+  );
   const hero = made.pages[0]?.sections[0];
   expect(hero?.button).toBe(visit?.id);
   expect(hero?.secondButton).toBeUndefined();
@@ -116,9 +118,10 @@ test("sample cards and illustrated prose retain their kind without names or copy
 });
 
 const intro = "<h1>Workshop</h1><p>Oak tables</p>";
-for (const full of [true, false]) {
+{
+  const full = true;
   test.each(Object.entries(STARTERS))(
-    `places a phone action, a simple home and a heading block on %s (${full ? "full" : "sample"})`,
+    "places a phone action, a simple home and a heading block on %s",
     (_, files) => {
       const ir = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).ir;
       if (!ir) throw new Error("Missing starter");
@@ -154,3 +157,127 @@ test("a failed placement names the refused operation and reason", () => {
     /setHeroButtons.*: .+/,
   );
 });
+
+/** A sample placed on these files, checked whole, with what a visitor can open and send. */
+function sample(files: Record<string, string>, pages: Parameters<typeof websitePages>[0]) {
+  const before = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).ir;
+  if (!before) throw new Error("Missing draft");
+  let left: number[] = [];
+  const run = () =>
+    placeWebsitePages(files, before, websitePages(pages, false), false, (out) => {
+      left = out;
+    });
+  const placed = run();
+  expect(run()).toEqual(placed);
+  const spec = validateSpec({ path: "smithable.yml", text: placed["smithable.yml"] ?? "" });
+  expect(spec.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  if (!spec.ir) throw new Error("Invalid sample");
+  const { ir } = spec;
+  const access = (from: Record<string, string>, of: typeof ir) =>
+    validateAuth({ path: "smithable.auth.yml", text: from["smithable.auth.yml"] ?? "" }, of).auth;
+  const ids = new Set(ir.pages.map((p) => p.id));
+  for (const page of ir.pages)
+    for (const s of page.sections)
+      for (const to of [s.button, s.secondButton]) if (to) expect(ids).toContain(to);
+  const content = placed["smithable.content.yml"] ?? "";
+  expect(content).not.toMatch(
+    /Overview \d|Ask us for more information|Contact us for details|Service \d|More information/,
+  );
+  return {
+    placed,
+    left,
+    before,
+    ir,
+    content: new YamlEditor(content),
+    menu: ir.navigation.find((n) => n.name === "main")?.pages ?? [],
+    was: access(files, before)?.public,
+    now: access(placed, ir)?.public,
+  };
+}
+const filler = (path: string) =>
+  page(path, "<main><h1>Oak</h1><p>Wide</p><h2>Ash</h2><ul><li>Elm</li></ul><img></main>");
+const write = (path: string) =>
+  page(path, "<main><h1>Oak</h1><p>Wide</p><h2>Ash</h2><form><input></form></main>");
+const withForm = {
+  ...draft,
+  "smithable.yml":
+    "smithable: 0.1\napp: { name: Workshop }\nmodels:\n  Message: { fields: { name: string!, text: text! } }\npages:\n  home:\n    route: /\n    landing: { hero: {}, footer: {} }\n  ask:\n    route: /ask\n    landing: { hero: {}, contact: { form: Message }, footer: {} }\nnavigation: { main: [home, ask] }\n",
+  "smithable.auth.yml":
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\nadmins: [a@example.com]\npublic: { pages: [home, ask], create: [Message] }\n",
+};
+
+test("a sample makes no page or section of filler, and grants nothing for it (T3720)", () => {
+  const made = sample(withForm, [filler("/"), filler("/a"), page("/b", "<p>Bare</p>")]);
+  expect(made.left).toEqual([1, 2]);
+  expect(made.ir.pages.map((p) => p.id)).toEqual(["home", "ask"]);
+  expect(made.ir.pages[0]?.sections.map((s) => s.kind)).toEqual(["hero", "footer"]);
+  expect(made.menu).toEqual(["home", "ask"]);
+  expect(made.now).toEqual(made.was);
+});
+
+test("a sample's form gets its page only where a visitor cannot write yet", () => {
+  const [first, second] = [write("/a"), write("/b")];
+  const made = sample(draft, [filler("/"), first, second]);
+  // The second form, like the filler, has nothing new; the first keeps the address it had.
+  expect(made.left).toEqual([2]);
+  const form = made.ir.pages.find((p) => p.route === "/website2");
+  expect(form?.sections.map((s) => s.kind)).toEqual(["hero", "contact", "footer"]);
+  expect(made.menu).toContain(form?.id);
+  expect(made.now?.create).toEqual(["WebsiteEnquiry"]);
+  expect(made.content.get(["pages", form?.id ?? "", "title"])).toBe("Get in touch");
+
+  const has = sample(withForm, [filler("/"), first]);
+  expect(has.left).toEqual([1]);
+  expect(has.ir.models.map((m) => m.name)).toEqual(["Message"]);
+  expect(has.now).toEqual(has.was);
+});
+
+test("a sample's main action leads to the form that is there, or where the draft said", () => {
+  const visit = '<header><a href="/book">Go</a></header><main><h1>Oak</h1></main>';
+  const button = (files: Record<string, string>, html: string) =>
+    sample(files, [page("/", html), write("/book")]).ir.pages[0]?.sections[0]?.button;
+  expect(button(withForm, visit)).toBe("ask");
+  expect(button(withForm, '<main><h1>Oak</h1><a href="tel:+15550123">Call</a></main>')).toBe("ask");
+  expect(
+    sample(draft, [
+      page("/", '<header><a href="/book">Go</a></header><h1>Oak</h1>'),
+      filler("/book"),
+    ]).ir.pages[0]?.sections[0]?.button,
+  ).toBe("info");
+});
+
+test("a section the draft wrote keeps its words, in the source's order", () => {
+  const files = {
+    ...draft,
+    "smithable.yml": draft["smithable.yml"].replace(
+      "secondButton: info }, footer",
+      "secondButton: info }, about: { text }, list: { features }, footer",
+    ),
+    "smithable.content.yml":
+      "smithableContent: 0.1\npages:\n  home:\n    hero: { title: Sample, secondButton: Another }\n    about: { title: Ours, text: Drafted. }\n    list: { title: Drafted list, items: [{ title: One }] }\n",
+  };
+  const made = sample(files, [
+    page("/", "<main><h1>Oak</h1><h2>Ash</h2><ul><li>Elm</li></ul><h2>Fir</h2><p>Wide</p></main>"),
+  ]);
+  expect(made.ir.pages[0]?.sections.map((s) => s.name)).toEqual([
+    "hero",
+    "list",
+    "about",
+    "footer",
+  ]);
+  expect(made.content.get(["pages", "home", "about"])).toEqual({ title: "Ours", text: "Drafted." });
+  expect(made.content.get(["pages", "home", "list", "title"])).toBe("Drafted list");
+});
+
+test.each(Object.entries(STARTERS))(
+  "a sample of filler leaves %s its own pages, menu and public list",
+  (_, files) => {
+    const made = sample(files, [filler("/"), filler("/a")]);
+    const rooted = made.before.pages.some((p) => p.route === "/");
+    expect(made.ir.pages.length).toBe(made.before.pages.length + (rooted ? 0 : 1));
+    expect(made.ir.models.length).toBe(made.before.models.length);
+    expect(made.now?.create).toEqual(made.was?.create);
+    expect(made.now?.read).toEqual(made.was?.read);
+    if (rooted) expect(made.now?.pages).toEqual(made.was?.pages);
+  },
+);

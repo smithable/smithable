@@ -131,11 +131,18 @@ function mainAction(pages: Page[]) {
   )[0];
 }
 
+/**
+ * The site's pages and blocks in the draft. A sample has none of the source's words, so there a
+ * page or a section is placed only where a visitor finds something: a form the draft lacks, or a
+ * section the draft wrote itself (T3720). `leftOut` is given the crawl's numbers of the pages not
+ * made for that reason. The full track places every page and block.
+ */
 export function placeWebsitePages(
   files: Record<string, string>,
   ir: SpecIR,
   pages: Page[],
   full: boolean,
+  leftOut: (pages: number[]) => void = () => {},
 ) {
   if (!pages.length) return files;
   if (pages.reduce((n, p) => n + p.blocks.length, 0) > 200)
@@ -168,11 +175,28 @@ export function placeWebsitePages(
   const menu = ir.navigation.find((n) => n.name === "main")?.pages.slice() ?? [];
   const create = auth?.public.create.slice() ?? [];
   const action = mainAction(pages);
+  const isPublic = (id: string) =>
+    !auth || auth.signIn === "none" || auth.public.pages.includes(id);
+  // Where a visitor can write already: one form is enough for a sample.
+  let formPage = full
+    ? undefined
+    : ir.pages.find(
+        (p) =>
+          isPublic(p.id) &&
+          p.sections.some(
+            (s) =>
+              s.form && (!auth || auth.signIn === "none" || auth.public.create.includes(s.form)),
+          ),
+      )?.id;
+  const left: number[] = [];
   let home = "",
     hero = "";
   for (const source of pages) {
     const first = source.index === 0;
-    if (!first && !source.blocks.length) continue;
+    if (!first && !source.blocks.length) {
+      if (!full) left.push(source.index);
+      continue;
+    }
     const path = first ? "/" : full ? source.path : `/website${source.index + 1}`;
     const existing = ir.pages.find(
       (p) =>
@@ -181,6 +205,12 @@ export function placeWebsitePages(
         (!auth || auth.signIn === "none" || auth.public.pages.includes(p.id)) &&
         !Array.from(assigned.values()).includes(p.id),
     );
+    const form = source.blocks.some((b) => b.form) && !formPage;
+    // The start page is made even so when the draft has none at "/".
+    if (!full && !existing && !form && !(first && !routes.has("/"))) {
+      left.push(source.index);
+      continue;
+    }
     const page = existing?.id ?? unique(`website${source.index + 1}`);
     assigned.set(source.path, page);
     if (!existing) addPage(page, path);
@@ -214,7 +244,10 @@ export function placeWebsitePages(
         });
     }
     const lead = source.blocks[0]?.lead ? source.blocks[0] : undefined;
-    const title = lead?.title || source.blocks[0]?.title || `Overview ${source.index + 1}`;
+    const title =
+      lead?.title ||
+      source.blocks[0]?.title ||
+      (full ? `Overview ${source.index + 1}` : first ? ir.app.name : "Get in touch");
     if (!existing) content.put([...at, "title"], title);
     if (!existing || lead?.title || !content.has([...at, heading, "title"]))
       content.put([...at, heading, "title"], title);
@@ -235,6 +268,7 @@ export function placeWebsitePages(
       const match = sections.find(
         (s) => !used.has(s.name) && s.kind === kind && (kind !== "contact" || s.form),
       );
+      if (!full && !match && (kind !== "contact" || formPage)) continue;
       let section = match?.name ?? `block${i + 1}`;
       if (!match) {
         while (sections.some((s) => s.name === section) || used.has(section)) section += "x";
@@ -259,6 +293,9 @@ export function placeWebsitePages(
       used.add(section);
       previous = section;
       const node = [...at, section];
+      // What the draft wrote for its own section is the sample.
+      if (!full && match) continue;
+      if (!full) formPage = page;
       const sample = {
         features: "Services",
         contact: "Get in touch",
@@ -267,19 +304,18 @@ export function placeWebsitePages(
         text: "More information",
       }[kind];
       content.put([...node, "title"], block.title || sample);
-      if (block.lines.length || !full)
-        content.put([...node, "text"], block.lines.join("\n\n") || "Ask us for more information.");
+      if (block.lines.length) content.put([...node, "text"], block.lines.join("\n\n"));
       if (kind === "features")
         content.put(
           [...node, "items"],
           block.items.map((text, j) => ({
             title: text || `Service ${j + 1}`,
-            ...(full ? {} : { text: "Contact us for details." }),
           })) as YamlValue,
         );
     }
   }
-  if (action?.phone !== undefined) {
+  // A page for a number nobody may see yet is of use only where a visitor cannot write.
+  if (action?.phone !== undefined && !formPage) {
     const contact = unique("websiteContact");
     addPage(contact, "/website-contact");
     add("addSection", { page: contact, section: "contact" });
@@ -292,8 +328,10 @@ export function placeWebsitePages(
       },
     });
     assigned.set("tel", contact);
+    if (!full && !home) menu.push(contact);
   }
-  const target = action && assigned.get(action.path);
+  const target =
+    action && (assigned.get(action.path) ?? (formPage === home ? undefined : formPage));
   const current = ir.pages.find((p) => p.id === home)?.sections.find((s) => s.kind === "hero");
   const button =
     target ??
@@ -322,6 +360,7 @@ export function placeWebsitePages(
       result.diagnostics.find((d) => d.severity === "error")?.message ?? result.message;
     throw new Error(`Could not place the website sections in the draft. ${reason}`);
   }
+  leftOut(left);
   return {
     ...files,
     "smithable.yml": result.files.spec,
