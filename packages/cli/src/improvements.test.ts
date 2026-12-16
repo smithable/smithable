@@ -120,6 +120,10 @@ test("a part shows five lines, the rest behind All improvements", () => {
   expect(hidden?.lines).toContain(
     "Easier to tap on a phone: 1 link or button was too small on your site, none now.",
   );
+  const heavy = improvements(kept(check("pictures", 8 * 1024 * 1024 + 1, 180_000)), undefined);
+  expect(heavy?.[0]?.lines).toEqual([
+    "Lighter pictures: the heaviest was over 8192 KB on your site, 176 KB now.",
+  ]);
   expect(hidden?.more).toEqual(["Larger text on a phone: 13 pixels on your site, 16 now."]);
   expect(improvementLines(parts)).toContain("  1 more in Studio, under All improvements.\n");
 });

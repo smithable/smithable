@@ -15,7 +15,7 @@ import {
   validateUx,
 } from "@smithable/core";
 import { type LookSheet, pagesToRead } from "./look-sheet.js";
-import type { ColorSheet, PageLook, TypeSheet } from "./site-look.js";
+import { type ColorSheet, type PageLook, RESOURCE_CAP, type TypeSheet } from "./site-look.js";
 import { type BlockKind, type BlockLook, pageKey, sectionBlock } from "./site-structure.js";
 import { matchSiteFont, themeFromLook } from "./theme-from.js";
 import { sourceFontTheme } from "./website-layout.js";
@@ -393,8 +393,9 @@ export function marks(sheet: LookSheet): Check[] {
   return [...looks, { check: "pages", mark: mark(true, !missing), before: 0, after: missing }];
 }
 
-/** Bytes as whole kilobytes, rounded up: one just over the cap never reads as at it. */
-export const kilobytes = (bytes: number) => Math.ceil(bytes / 1024);
+/** Bytes as whole kilobytes, rounded up: one just over the cap never reads as at it. A file is read no further than RESOURCE_CAP. */
+export const kilobytes = (bytes: number) =>
+  bytes > RESOURCE_CAP ? `over ${RESOURCE_CAP / 1024} KB` : `${Math.ceil(bytes / 1024)} KB`;
 
 const SENTENCES: Record<Check["check"], (check: Check) => string> = {
   hero: ({ before, after }) =>
@@ -410,7 +411,7 @@ const SENTENCES: Record<Check["check"], (check: Check) => string> = {
   darkMode: ({ after, before }) =>
     `Dark mode: ${before ? "the site has one" : "the site has none"}, ${after ? "the new app has one" : "the new app has none"}.`,
   pictures: ({ before, after }) =>
-    `The heaviest picture: ${kilobytes(before)} KB on the site, ${kilobytes(after)} KB in the new app.`,
+    `The heaviest picture: ${kilobytes(before)} on the site, ${kilobytes(after)} in the new app.`,
   spacing: ({ before, after }) =>
     `How much the space between sections differs: ${before} pixels on the site, ${after} in the new app.`,
   sideways: ({ before, after }) =>

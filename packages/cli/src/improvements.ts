@@ -61,7 +61,7 @@ const LINES: Partial<
   pictures: {
     part: "hidden",
     line: ({ before, after }) =>
-      `Lighter pictures: the heaviest was ${kilobytes(before)} KB on your site, ${kilobytes(after)} KB now.`,
+      `Lighter pictures: the heaviest was ${kilobytes(before)} on your site, ${kilobytes(after)} now.`,
   },
   sideways: {
     part: "hidden",

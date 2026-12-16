@@ -607,7 +607,7 @@ export interface LookPage {
 }
 
 /** The most a resource read for a look may be. */
-const RESOURCE_CAP = 8 * 1024 * 1024;
+export const RESOURCE_CAP = 8 * 1024 * 1024;
 /** Headers that describe the connection, not the resource: not passed on. */
 const HOP = new Set(["connection", "keep-alive", "transfer-encoding", "content-length"]);
 
