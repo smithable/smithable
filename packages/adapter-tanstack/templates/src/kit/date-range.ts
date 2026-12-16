@@ -38,7 +38,10 @@ export function endsOf(value: string | undefined, filter: RangeKind, timeZone?: 
   return { from, to };
 }
 
-/** The two fields as a value: a period where the dates are one's, whether picked or written. */
+/**
+ * The two fields as a value: a period where the dates are one's. Upcoming and past split a day with
+ * moments in it at this very moment, so dates, which are whole days, are never those two there.
+ */
 export function rangeOf(
   { from, to }: Ends,
   filter: RangeKind,
@@ -48,11 +51,20 @@ export function rangeOf(
   if (filter.input !== "date") return `${from}..${to}`;
   const [first, last] = from && to && from > to ? [to, from] : [from, to];
   const period = (filter.relative ?? RELATIVE).find((r) => {
+    if (filter.moments && (r === "upcoming" || r === "past")) return false;
     const days = daysOf(r, filter, timeZone);
     return days.from === first && days.to === last;
   });
   return period ?? `${first}..${last}`;
 }
+
+/** A value as it is sent and said: a period stays itself, and dates that are a period's become it. */
+export const settled = (
+  value: string | undefined,
+  filter: RangeKind,
+  timeZone?: string,
+): string | undefined =>
+  isRelative(value) ? value : rangeOf(endsOf(value, filter, timeZone), filter, timeZone);
 
 /** Two dates in words: "9–20 Dec", "From 9 Dec", "Until 20 Dec", with the year unless it is this one. */
 export function datesText({ from, to }: Ends, timeZone?: string): string {

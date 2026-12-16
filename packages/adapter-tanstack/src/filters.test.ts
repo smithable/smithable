@@ -24,6 +24,7 @@ interface Ends {
 const range = (await import(rangePath)) as {
   endsOf(value: string | undefined, filter: Kind, timeZone?: string): Ends;
   rangeOf(ends: Ends, filter: Kind, timeZone?: string): string | undefined;
+  settled(value: string | undefined, filter: Kind, timeZone?: string): string | undefined;
   datesText(ends: Ends, timeZone?: string): string;
 };
 const zoned = (await import(zonedPath)) as {
@@ -283,18 +284,35 @@ test("a period fills the two dates, and dates that are a period's are that perio
   for (const [period, [from = "", to = ""]] of Object.entries(periods))
     for (const kind of [day, moment]) {
       expect(range.endsOf(period, kind, "UTC"), period).toEqual({ from, to });
-      expect(range.rangeOf({ from, to }, kind, "UTC"), period).toBe(period);
+      expect(range.settled(period, kind, "UTC"), period).toBe(period);
+      if (period !== "upcoming" || kind === day)
+        expect(range.rangeOf({ from, to }, kind, "UTC"), period).toBe(period);
     }
   // A day before today; a moment before now, which today has too.
   expect(range.endsOf("past", day, "UTC")).toEqual({ from: "", to: "2026-12-15" });
   expect(range.endsOf("past", moment, "UTC")).toEqual({ from: "", to: "2026-12-16" });
-  expect(range.rangeOf({ from: "", to: "2026-12-16" }, moment, "UTC")).toBe("past");
+  expect(range.rangeOf({ from: "", to: "2026-12-15" }, day, "UTC")).toBe("past");
   // Dates of one's own stay dates, the earlier first; numbers are left as they are.
   expect(range.rangeOf({ from: "2026-12-20", to: "2026-12-09" }, day, "UTC")).toBe(
     "2026-12-09..2026-12-20",
   );
   expect(range.rangeOf({ from: "50", to: "" }, { input: "number" })).toBe("50..");
   expect(range.rangeOf({ from: "", to: "" }, day)).toBeUndefined();
+});
+
+test("from today is the whole of today, which upcoming is not where a day has moments (T3845)", () => {
+  // At noon: upcoming leaves out the morning's, and past the evening's; whole days have them all.
+  vi.useFakeTimers({ now: new Date("2026-12-16T12:00:00Z") });
+  const moment: Kind = { input: "date", moments: true };
+  for (const days of ["2026-12-16..", "..2026-12-16"])
+    expect(range.settled(days, moment, "UTC")).toBe(days);
+  expect(range.datesText(range.endsOf("2026-12-16..", moment), "UTC")).toBe("From 16 Dec");
+  // The period itself stays, though its fields show the same days.
+  for (const period of ["upcoming", "past"])
+    expect(range.settled(period, moment, "UTC")).toBe(period);
+  // Whole days against whole days are the same either way.
+  expect(range.settled("2026-12-16..", { input: "date" }, "UTC")).toBe("upcoming");
+  expect(range.settled("2026-12-16..2026-12-16", moment, "UTC")).toBe("today");
 });
 
 test("a range of one's own is said in dates, the year only when it is not this one (T3845)", () => {

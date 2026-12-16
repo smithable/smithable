@@ -11,7 +11,7 @@ import { Input, Label } from "#/components/ui/input";
 import { cn } from "#/lib/utils";
 import { AiMarked, type PictureKind } from "./AiMark";
 import { Combobox } from "./Combobox";
-import { datesText, type Ends, endsOf, isRelative, rangeOf } from "./date-range";
+import { datesText, type Ends, endsOf, isRelative, settled } from "./date-range";
 import { withDefaults } from "./params";
 import { tx, w } from "./words";
 import { RELATIVE, type Relative } from "./zoned";
@@ -732,16 +732,17 @@ const optionsOf = (filter: FilterUi): NonNullable<FilterUi["options"]> => [
 function Range({ filter, value, timeZone, grouped, onChange }: FieldProps & { grouped: boolean }) {
   const id = useId();
   const first = useRef<HTMLInputElement>(null);
-  const [typed, setTyped] = useState<Ends>();
+  // What is chosen here and not sent yet: a period, or the two fields as they are.
+  const [draft, setDraft] = useState<string>();
   // A change from elsewhere (a reset, the address) replaces what was typed, or the typed range
   // would come straight back; the range these fields sent themselves does not.
   const [seen, setSeen] = useState({ value, sent: value });
   if (value !== seen.value) {
     setSeen({ ...seen, value });
-    if (value !== seen.sent) setTyped(undefined);
+    if (value !== seen.sent) setDraft(undefined);
   }
-  const ends = typed ?? endsOf(value, filter, timeZone);
-  const next = typed ? rangeOf(typed, filter, timeZone) : value;
+  const ends = endsOf(draft ?? value, filter, timeZone);
+  const next = draft === undefined ? value : settled(draft, filter, timeZone);
   const send = (range: string | undefined) => {
     setSeen((s) => ({ ...s, sent: range }));
     if (range !== value) onChange(range);
@@ -765,7 +766,10 @@ function Range({ filter, value, timeZone, grouped, onChange }: FieldProps & { gr
         step={date ? undefined : "any"}
         aria-label={name}
         value={ends[side]}
-        onChange={(e) => setTyped({ ...ends, [side]: e.target.value })}
+        onChange={(e) => {
+          const { from, to } = { ...ends, [side]: e.target.value };
+          setDraft(`${from}..${to}`);
+        }}
         onBlur={() => grouped && send(next)}
       />
     </div>
@@ -796,7 +800,7 @@ function Range({ filter, value, timeZone, grouped, onChange }: FieldProps & { gr
             onChange={(picked) => {
               // Dates of one's own start in the first field.
               if (picked === "custom") return first.current?.focus();
-              setTyped(endsOf(picked, filter, timeZone));
+              setDraft(picked);
               if (grouped) send(picked || undefined);
             }}
           />
@@ -814,7 +818,7 @@ function Range({ filter, value, timeZone, grouped, onChange }: FieldProps & { gr
             className="disabled:bg-transparent"
             disabled={!value && !next}
             onClick={(e) => {
-              setTyped(undefined);
+              setDraft(undefined);
               send(undefined);
               closePanel(e.currentTarget);
             }}
@@ -832,13 +836,10 @@ function Range({ filter, value, timeZone, grouped, onChange }: FieldProps & { gr
 function describe(filter: FilterUi, value: string, timeZone?: string): string {
   if (filter.kind === "toggle") return value === "true" ? w.yes : w.no;
   if (filter.kind === "range") {
-    if (isRelative(value)) return relativeWord(value);
-    const ends = endsOf(value, filter);
-    if (filter.input === "date") {
-      const range = rangeOf(ends, filter, timeZone);
-      return isRelative(range) ? relativeWord(range) : datesText(endsOf(range, filter), timeZone);
-    }
-    const { from, to } = ends;
+    const range = settled(value, filter, timeZone);
+    if (isRelative(range)) return relativeWord(range);
+    const { from, to } = endsOf(range, filter);
+    if (filter.input === "date") return datesText({ from, to }, timeZone);
     return from && to ? `${from}–${to}` : from ? w.fromValue(from) : w.upToValue(to);
   }
   const options = optionsOf(filter);
