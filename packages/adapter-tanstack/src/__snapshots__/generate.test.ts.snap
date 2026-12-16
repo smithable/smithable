@@ -14452,7 +14452,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "c399c2c3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/SearchBox.tsx": "7861f45a kit",
+  "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
   "src/kit/Together.tsx": "66a45263 kit",
@@ -14506,8 +14506,8 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "fbc4dac3 kit",
-  "src/kit/zoned.ts": "60f51d96 kit",
+  "src/kit/words/en.ts": "196a76b5 kit",
+  "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -20757,6 +20757,8 @@ function AppointmentsPage() {
   },
 ]}
         values={values}
+        count={total}
+        noun={[appointmentUi.label, appointmentUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/appointments", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -22506,6 +22508,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   "kit: src/kit/contact-href.ts",
   "kit: src/kit/csv-read.ts",
   "kit: src/kit/csv.ts",
+  "kit: src/kit/date-range.ts",
   "kit: src/kit/dev-door.server.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
@@ -22669,7 +22672,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "91c6ce46 kit",
+  "src/kit/Filters.tsx": "f63f035b kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "41e1039c kit",
@@ -22682,7 +22685,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "c399c2c3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/SearchBox.tsx": "7861f45a kit",
+  "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Slots.tsx": "2dc8163f kit",
@@ -22699,6 +22702,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/date-range.ts": "4c02c31f kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -22733,8 +22737,8 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "fbc4dac3 kit",
-  "src/kit/zoned.ts": "60f51d96 kit",
+  "src/kit/words/en.ts": "196a76b5 kit",
+  "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "5ed656f4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -22750,7 +22754,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/appointments/$id.tsx": "8c84f37f generated",
-  "src/routes/appointments/index.tsx": "cd21fa11 generated",
+  "src/routes/appointments/index.tsx": "043b099a generated",
   "src/routes/appointments/new.tsx": "cf4771c5 generated",
   "src/routes/barbers/$id.tsx": "749d656b generated",
   "src/routes/barbers/index.tsx": "a318eada generated",
@@ -35509,6 +35513,7 @@ function BookingsPage() {
     label: "Session: starts at",
     kind: "range",
     input: "date",
+    moments: true,
   },
   {
     name: "session.classType",
@@ -35519,6 +35524,9 @@ function BookingsPage() {
 ]}
         values={values}
         defaults={{ "session.startsAt": "today" }}
+        count={total}
+        noun={[bookingUi.label, bookingUi.pluralLabel]}
+        timeZone={app.timeZone}
         onChange={(_, change) => navigate({ to: "/bookings", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -35828,6 +35836,8 @@ function ClassTypesPage() {
   },
 ]}
         values={values}
+        count={total}
+        noun={[classTypeUi.label, classTypeUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/class-types", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -37042,9 +37052,12 @@ function PostsPage() {
     label: "Status",
     kind: "chips",
     options: postUi.fields.find((f) => f.name === "status")?.choices,
+    hidden: !(viewer != null && ["admin"].includes(viewer.role)),
   },
 ]}
         values={values}
+        count={total}
+        noun={[postUi.label, postUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/posts", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -37312,6 +37325,7 @@ function SchedulePage() {
   },
 ]}
         values={{ classType: search.classType, instructor: search.instructor }}
+        timeZone={app.timeZone}
         onChange={(_, change) => navigate({ to: "/schedule", search: (now) => ({ ...now, ...change(now), open: undefined }), replace: true, resetScroll: false })}
       />
       <Calendar
@@ -37596,7 +37610,13 @@ function SessionsPage() {
     options: options.instructor,
     search: options.instructorSearch ? (text: string) => pickInstructor({ data: { text } }) : undefined,
   },
-  { name: "startsAt", label: "Starts at", kind: "range", input: "date" },
+  {
+    name: "startsAt",
+    label: "Starts at",
+    kind: "range",
+    input: "date",
+    moments: true,
+  },
 ]}
         values={values}
         defaults={{ startsAt: "upcoming" }}
@@ -37607,6 +37627,9 @@ function SessionsPage() {
   { value: "-capacity", label: "Capacity, high to low" },
 ]}
         sort={sort}
+        count={total}
+        noun={[sessionUi.label, sessionUi.pluralLabel]}
+        timeZone={app.timeZone}
         onChange={(_, change) => navigate({ to: "/sessions", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -38363,6 +38386,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   "kit: src/kit/contact-href.ts",
   "kit: src/kit/csv-read.ts",
   "kit: src/kit/csv.ts",
+  "kit: src/kit/date-range.ts",
   "kit: src/kit/dev-door.server.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
@@ -38585,7 +38609,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "91c6ce46 kit",
+  "src/kit/Filters.tsx": "f63f035b kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
@@ -38602,7 +38626,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/PictureInput.tsx": "c399c2c3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/Reserve.tsx": "150ae22f kit",
-  "src/kit/SearchBox.tsx": "7861f45a kit",
+  "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
@@ -38623,6 +38647,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/date-range.ts": "4c02c31f kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -38661,8 +38686,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "fbc4dac3 kit",
-  "src/kit/zoned.ts": "60f51d96 kit",
+  "src/kit/words/en.ts": "196a76b5 kit",
+  "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -38702,10 +38727,10 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/blog/$address.tsx": "0fa31fdc generated",
   "src/routes/blog/index.tsx": "9ff11305 generated",
   "src/routes/bookings/$id.tsx": "17fd9fa1 generated",
-  "src/routes/bookings/index.tsx": "64cdab3f generated",
+  "src/routes/bookings/index.tsx": "593c3d4f generated",
   "src/routes/bookings/new.tsx": "09aebe1c generated",
   "src/routes/class-types/$id.tsx": "4979a890 generated",
-  "src/routes/class-types/index.tsx": "6d9262c6 generated",
+  "src/routes/class-types/index.tsx": "15d9f60b generated",
   "src/routes/class-types/new.tsx": "d4e202b3 generated",
   "src/routes/events.ts": "98860b46 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
@@ -38724,13 +38749,13 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/my-bookings/index.tsx": "126a117f generated",
   "src/routes/my-bookings/new.tsx": "574871aa generated",
   "src/routes/posts/$id.tsx": "a1a35500 generated",
-  "src/routes/posts/index.tsx": "2a76bccf generated",
+  "src/routes/posts/index.tsx": "2a4bead4 generated",
   "src/routes/posts/new.tsx": "7be9f470 generated",
   "src/routes/privacy/index.tsx": "6236ed29 generated",
   "src/routes/robots[.]txt.ts": "2d5317f1 generated",
-  "src/routes/schedule/index.tsx": "13c4f62f generated",
+  "src/routes/schedule/index.tsx": "c66b40c7 generated",
   "src/routes/sessions/$id.tsx": "c8c55cad generated",
-  "src/routes/sessions/index.tsx": "8a8de37b generated",
+  "src/routes/sessions/index.tsx": "aacce7f5 generated",
   "src/routes/sessions/new.tsx": "55613a12 generated",
   "src/routes/sign-in.tsx": "64dbc342 generated",
   "src/routes/sitemap[.]xml.ts": "018df36b generated",
@@ -45196,11 +45221,6 @@ function EnquiriesPage() {
         title={pageUi["enquiries"].title}
         actions={<>{importButton}{newButton}</>}
       />
-      <SearchBox
-        value={q ?? ""}
-        placeholder="Search by name, email or message"
-        onSearch={(text) => navigate({ to: "/enquiries", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
-      />
       <Filters
         filters={[
   {
@@ -45219,8 +45239,16 @@ function EnquiriesPage() {
   { value: "-followUpOn", label: "Follow up on, newest first" },
 ]}
         sort={sort}
+        count={total}
+        noun={[enquiryUi.label, enquiryUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/enquiries", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
-      />
+      >
+        <SearchBox
+          value={q ?? ""}
+          placeholder="Search by name, email or message"
+          onSearch={(text) => navigate({ to: "/enquiries", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
+        />
+      </Filters>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -45788,6 +45816,8 @@ function ProjectsPage() {
   { value: "-year", label: "Year, Z to A" },
 ]}
         sort={sort}
+        count={total}
+        noun={[projectUi.label, projectUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/projects", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -47092,6 +47122,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   "kit: src/kit/contact-href.ts",
   "kit: src/kit/csv-read.ts",
   "kit: src/kit/csv.ts",
+  "kit: src/kit/date-range.ts",
   "kit: src/kit/dev-door.server.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
@@ -47252,7 +47283,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "91c6ce46 kit",
+  "src/kit/Filters.tsx": "f63f035b kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "41e1039c kit",
@@ -47264,7 +47295,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "c399c2c3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/SearchBox.tsx": "7861f45a kit",
+  "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/ShowWindow.tsx": "bdad6100 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
@@ -47282,6 +47313,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/date-range.ts": "4c02c31f kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -47311,8 +47343,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "fbc4dac3 kit",
-  "src/kit/zoned.ts": "60f51d96 kit",
+  "src/kit/words/en.ts": "196a76b5 kit",
+  "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -47328,7 +47360,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/enquiries/$id.tsx": "52913e46 generated",
-  "src/routes/enquiries/index.tsx": "7b3042e4 generated",
+  "src/routes/enquiries/index.tsx": "c727fbac generated",
   "src/routes/enquiries/new.tsx": "14abb828 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
@@ -47337,7 +47369,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/index.tsx": "9b0e63e8 generated",
   "src/routes/privacy/index.tsx": "66a357d1 generated",
   "src/routes/projects/$id.tsx": "8ac2988b generated",
-  "src/routes/projects/index.tsx": "3743437b generated",
+  "src/routes/projects/index.tsx": "6a1457ce generated",
   "src/routes/projects/new.tsx": "3bbf2923 generated",
   "src/routes/robots[.]txt.ts": "11965935 generated",
   "src/routes/services/$id.tsx": "e03608a3 generated",
@@ -51508,11 +51540,6 @@ function MessagesPage() {
         title={pageUi["messages"].title}
         actions={<>{importButton}{newButton}</>}
       />
-      <SearchBox
-        value={q ?? ""}
-        placeholder="Search by name, email or message"
-        onSearch={(text) => navigate({ to: "/messages", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
-      />
       <Filters
         filters={[
   {
@@ -51529,8 +51556,16 @@ function MessagesPage() {
   { value: "-createdAt", label: "Added, newest first" },
 ]}
         sort={sort}
+        count={total}
+        noun={[messageUi.label, messageUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/messages", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
-      />
+      >
+        <SearchBox
+          value={q ?? ""}
+          placeholder="Search by name, email or message"
+          onSearch={(text) => navigate({ to: "/messages", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
+        />
+      </Filters>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -51825,6 +51860,8 @@ function PeoplePage() {
   { value: "-name", label: "Name, Z to A" },
 ]}
         sort={sort}
+        count={total}
+        noun={[employeeUi.label, employeeUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/people", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -52841,6 +52878,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   "kit: src/kit/contact-href.ts",
   "kit: src/kit/csv-read.ts",
   "kit: src/kit/csv.ts",
+  "kit: src/kit/date-range.ts",
   "kit: src/kit/dev-door.server.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
@@ -52982,7 +53020,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "91c6ce46 kit",
+  "src/kit/Filters.tsx": "f63f035b kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "41e1039c kit",
@@ -52994,7 +53032,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "c399c2c3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/SearchBox.tsx": "7861f45a kit",
+  "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "66a45263 kit",
@@ -53010,6 +53048,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/date-range.ts": "4c02c31f kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -53039,8 +53078,8 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "fbc4dac3 kit",
-  "src/kit/zoned.ts": "60f51d96 kit",
+  "src/kit/words/en.ts": "196a76b5 kit",
+  "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f0288b9b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -53062,10 +53101,10 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "830226c4 generated",
   "src/routes/messages/$id.tsx": "74691aa2 generated",
-  "src/routes/messages/index.tsx": "b86fb47c generated",
+  "src/routes/messages/index.tsx": "25a8d098 generated",
   "src/routes/messages/new.tsx": "09a8fde8 generated",
   "src/routes/people/$id.tsx": "ff5d2954 generated",
-  "src/routes/people/index.tsx": "5662a505 generated",
+  "src/routes/people/index.tsx": "e79c8c74 generated",
   "src/routes/people/new.tsx": "9be71cdd generated",
   "src/routes/privacy/index.tsx": "6fe857b5 generated",
   "src/routes/robots[.]txt.ts": "2a450a7d generated",
@@ -61100,11 +61139,6 @@ function CustomersPage() {
         title={pageUi["customers"].title}
         actions={<>{scheduleFollowUpsButton}{importButton}{newButton}</>}
       />
-      <SearchBox
-        value={q ?? ""}
-        placeholder="Search by name or email"
-        onSearch={(text) => navigate({ to: "/customers", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
-      />
       <Filters
         filters={[]}
         values={values}
@@ -61115,8 +61149,16 @@ function CustomersPage() {
   { value: "-createdAt", label: "Added, newest first" },
 ]}
         sort={sort}
+        count={total}
+        noun={[customerUi.label, customerUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/customers", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
-      />
+      >
+        <SearchBox
+          value={q ?? ""}
+          placeholder="Search by name or email"
+          onSearch={(text) => navigate({ to: "/customers", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
+        />
+      </Filters>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -61485,11 +61527,6 @@ function FollowUpsPage() {
         title={pageUi["followUps"].title}
         actions={<>{importButton}{newButton}</>}
       />
-      <SearchBox
-        value={q ?? ""}
-        placeholder="Search by customer or note"
-        onSearch={(text) => navigate({ to: "/follow-ups", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
-      />
       <Filters
         filters={[{ name: "done", label: "Done", kind: "toggle" }]}
         values={values}
@@ -61498,8 +61535,16 @@ function FollowUpsPage() {
   { value: "-dueOn", label: "Due on, newest first" },
 ]}
         sort={sort}
+        count={total}
+        noun={[followUpUi.label, followUpUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/follow-ups", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
-      />
+      >
+        <SearchBox
+          value={q ?? ""}
+          placeholder="Search by customer or note"
+          onSearch={(text) => navigate({ to: "/follow-ups", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
+        />
+      </Filters>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -61921,11 +61966,6 @@ function OrdersPage() {
         title={pageUi["orders"].title}
         actions={<>{importButton}{newButton}</>}
       />
-      <SearchBox
-        value={q ?? ""}
-        placeholder="Search by number or customer"
-        onSearch={(text) => navigate({ to: "/orders", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
-      />
       <Filters
         filters={[
   {
@@ -61945,8 +61985,16 @@ function OrdersPage() {
   { value: "-number", label: "Number, Z to A" },
 ]}
         sort={sort}
+        count={total}
+        noun={[orderUi.label, orderUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/orders", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
-      />
+      >
+        <SearchBox
+          value={q ?? ""}
+          placeholder="Search by number or customer"
+          onSearch={(text) => navigate({ to: "/orders", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
+        />
+      </Filters>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -63015,6 +63063,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code 1`] 
   "kit: src/kit/contact-href.ts",
   "kit: src/kit/csv-read.ts",
   "kit: src/kit/csv.ts",
+  "kit: src/kit/date-range.ts",
   "kit: src/kit/dev-door.server.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
@@ -63177,7 +63226,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
-  "src/kit/Filters.tsx": "91c6ce46 kit",
+  "src/kit/Filters.tsx": "f63f035b kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
@@ -63189,7 +63238,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/SearchBox.tsx": "7861f45a kit",
+  "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
@@ -63211,6 +63260,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/date-range.ts": "4c02c31f kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -63243,8 +63293,8 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "fbc4dac3 kit",
-  "src/kit/zoned.ts": "60f51d96 kit",
+  "src/kit/words/en.ts": "196a76b5 kit",
+  "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -63263,17 +63313,17 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/customers/$id.tsx": "a6d59a47 generated",
   "src/routes/customers/actions/schedule-follow-ups.tsx": "0fb22ed7 generated",
-  "src/routes/customers/index.tsx": "f46cfa7c generated",
+  "src/routes/customers/index.tsx": "bdb3a77c generated",
   "src/routes/customers/new.tsx": "101540c3 generated",
   "src/routes/customers/trash.tsx": "7848b304 generated",
   "src/routes/follow-ups/$id.tsx": "b99b70c0 generated",
-  "src/routes/follow-ups/index.tsx": "b0441804 generated",
+  "src/routes/follow-ups/index.tsx": "16aa08fa generated",
   "src/routes/follow-ups/new.tsx": "e6b35f58 generated",
   "src/routes/follow-ups/trash.tsx": "182e9c79 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "7f70752a generated",
   "src/routes/orders/$id.tsx": "b6da0225 generated",
-  "src/routes/orders/index.tsx": "95697ee1 generated",
+  "src/routes/orders/index.tsx": "8fcb07df generated",
   "src/routes/orders/new.tsx": "c9d034f0 generated",
   "src/routes/orders/trash.tsx": "80862bb0 generated",
   "src/routes/robots[.]txt.ts": "c64e7261 generated",
@@ -72067,11 +72117,6 @@ function ClientsPage() {
         title={pageUi["clients"].title}
         actions={<>{importButton}{newButton}</>}
       />
-      <SearchBox
-        value={q ?? ""}
-        placeholder="Search by name or email"
-        onSearch={(text) => navigate({ to: "/clients", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
-      />
       <Filters
         filters={[]}
         values={values}
@@ -72082,8 +72127,16 @@ function ClientsPage() {
   { value: "-createdAt", label: "Added, newest first" },
 ]}
         sort={sort}
+        count={total}
+        noun={[clientUi.label, clientUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/clients", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
-      />
+      >
+        <SearchBox
+          value={q ?? ""}
+          placeholder="Search by name or email"
+          onSearch={(text) => navigate({ to: "/clients", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
+        />
+      </Filters>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -72570,11 +72623,6 @@ function InvoicesPage() {
         title={pageUi["invoices"].title}
         actions={<>{importButton}{newButton}</>}
       />
-      <SearchBox
-        value={q ?? ""}
-        placeholder="Search by number or client"
-        onSearch={(text) => navigate({ to: "/invoices", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
-      />
       <Filters
         filters={[
   {
@@ -72601,8 +72649,16 @@ function InvoicesPage() {
   { value: "-number", label: "Number, Z to A" },
 ]}
         sort={sort}
+        count={total}
+        noun={[invoiceUi.label, invoiceUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/invoices", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
-      />
+      >
+        <SearchBox
+          value={q ?? ""}
+          placeholder="Search by number or client"
+          onSearch={(text) => navigate({ to: "/invoices", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
+        />
+      </Filters>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -72799,6 +72855,8 @@ function OverviewPage() {
       <Filters
         filters={[{ name: "period", label: w.period, kind: "range", input: "date", relative: ["thisWeek", "thisMonth", "lastMonth", "thisYear"] }]}
         values={{ period }}
+        timeZone={app.timeZone}
+        inView
         onChange={(next) => navigate({ to: "/overview", search: { period: next.period } })}
       />
       {data.empty ? (
@@ -73669,6 +73727,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   "kit: src/kit/contact-href.ts",
   "kit: src/kit/csv-read.ts",
   "kit: src/kit/csv.ts",
+  "kit: src/kit/date-range.ts",
   "kit: src/kit/dev-door.server.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
@@ -73843,7 +73902,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Document.tsx": "697cd7bc kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "91c6ce46 kit",
+  "src/kit/Filters.tsx": "f63f035b kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
@@ -73858,7 +73917,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "c399c2c3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/SearchBox.tsx": "7861f45a kit",
+  "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
@@ -73880,6 +73939,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/date-range.ts": "4c02c31f kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -73918,8 +73978,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "fbc4dac3 kit",
-  "src/kit/zoned.ts": "60f51d96 kit",
+  "src/kit/words/en.ts": "196a76b5 kit",
+  "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "b135197f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -73936,7 +73996,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/clients/$id.tsx": "693414af generated",
-  "src/routes/clients/index.tsx": "ded99c8b generated",
+  "src/routes/clients/index.tsx": "5c472f95 generated",
   "src/routes/clients/new.tsx": "1194d3e4 generated",
   "src/routes/events.ts": "2a5e5b78 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
@@ -73946,9 +74006,9 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/index.tsx": "c2dc8302 generated",
   "src/routes/invoices/$id.tsx": "cf2e010f generated",
   "src/routes/invoices/$id_.document.tsx": "3a477458 generated",
-  "src/routes/invoices/index.tsx": "df643e55 generated",
+  "src/routes/invoices/index.tsx": "1e52667f generated",
   "src/routes/invoices/new.tsx": "8fcd2b9f generated",
-  "src/routes/overview/index.tsx": "98c60493 generated",
+  "src/routes/overview/index.tsx": "bc87f063 generated",
   "src/routes/privacy/index.tsx": "6ef06b81 generated",
   "src/routes/robots[.]txt.ts": "21d2d615 generated",
   "src/routes/settings/index.tsx": "af7393f3 generated",
@@ -83367,6 +83427,8 @@ function DishesPage() {
   { name: "available", label: "Available", kind: "toggle" },
 ]}
         values={values}
+        count={total}
+        noun={[dishUi.label, dishUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/dishes", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -83736,6 +83798,8 @@ function EnquiriesPage() {
   { value: "-followUpOn", label: "Follow up on, newest first" },
 ]}
         sort={sort}
+        count={total}
+        noun={[cateringEnquiryUi.label, cateringEnquiryUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/enquiries", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -84301,6 +84365,8 @@ function OrdersPage() {
   { value: "-wanted", label: "Wanted, newest first" },
 ]}
         sort={sort}
+        count={total}
+        noun={[orderUi.label, orderUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/orders", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -84837,12 +84903,19 @@ function StopsPage() {
       />
       <Filters
         filters={[
-  { name: "startsAt", label: "Starts at", kind: "range", input: "date" },
+  {
+    name: "startsAt",
+    label: "Starts at",
+    kind: "range",
+    input: "date",
+    moments: true,
+  },
   {
     name: "status",
     label: "Status",
     kind: "chips",
     options: stopUi.fields.find((f) => f.name === "status")?.choices,
+    hidden: !(viewer != null && ["admin","staff"].includes(viewer.role)),
   },
 ]}
         values={values}
@@ -84851,6 +84924,9 @@ function StopsPage() {
   { value: "-startsAt", label: "Starts at, newest first" },
 ]}
         sort={sort}
+        count={total}
+        noun={[stopUi.label, stopUi.pluralLabel]}
+        timeZone={app.timeZone}
         onChange={(_, change) => navigate({ to: "/stops", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -85716,6 +85792,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code 1`
   "kit: src/kit/contact-href.ts",
   "kit: src/kit/csv-read.ts",
   "kit: src/kit/csv.ts",
+  "kit: src/kit/date-range.ts",
   "kit: src/kit/dev-door.server.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
@@ -85914,7 +85991,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "91c6ce46 kit",
+  "src/kit/Filters.tsx": "f63f035b kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "41e1039c kit",
@@ -85928,7 +86005,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/PictureInput.tsx": "c399c2c3 kit",
   "src/kit/PushChoices.tsx": "c4014d3b kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/SearchBox.tsx": "7861f45a kit",
+  "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "66a45263 kit",
@@ -85945,6 +86022,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/date-range.ts": "4c02c31f kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -85984,8 +86062,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "fbc4dac3 kit",
-  "src/kit/zoned.ts": "60f51d96 kit",
+  "src/kit/words/en.ts": "196a76b5 kit",
+  "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "75666ed2 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -86003,10 +86081,10 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
   "src/routes/catering/index.tsx": "f37d7ecd generated",
   "src/routes/dishes/$id.tsx": "0e3de8f6 generated",
-  "src/routes/dishes/index.tsx": "cb010edb generated",
+  "src/routes/dishes/index.tsx": "23672064 generated",
   "src/routes/dishes/new.tsx": "7aa588df generated",
   "src/routes/enquiries/$id.tsx": "d0f4e631 generated",
-  "src/routes/enquiries/index.tsx": "be34e2d8 generated",
+  "src/routes/enquiries/index.tsx": "6d245707 generated",
   "src/routes/enquiries/new.tsx": "20d6dfa3 generated",
   "src/routes/events.ts": "e5bcb4f0 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
@@ -86017,13 +86095,13 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "f89691ae generated",
   "src/routes/orders/$id.tsx": "0c7061df generated",
-  "src/routes/orders/index.tsx": "41b3d008 generated",
+  "src/routes/orders/index.tsx": "7886cba1 generated",
   "src/routes/orders/new.tsx": "1739d5ad generated",
   "src/routes/robots[.]txt.ts": "63cfc100 generated",
   "src/routes/sign-in.tsx": "11f3b277 generated",
   "src/routes/sitemap[.]xml.ts": "2e83acd6 generated",
   "src/routes/stops/$id.tsx": "f8b78b88 generated",
-  "src/routes/stops/index.tsx": "4a06cd3e generated",
+  "src/routes/stops/index.tsx": "6e2ca1c0 generated",
   "src/routes/stops/new.tsx": "18b933d1 generated",
   "src/routes/team/activity.tsx": "8822160b generated",
   "src/routes/team/index.tsx": "d0aa5bca generated",
@@ -89984,11 +90062,6 @@ function CatalogPage() {
         title={pageUi["catalog"].title}
         actions={<>{importButton}{newButton}</>}
       />
-      <SearchBox
-        value={q ?? ""}
-        placeholder="Search by title, description or place"
-        onSearch={(text) => navigate({ to: "/", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
-      />
       {viewer && (
         <SavedTabs
           saved={view === "saved"}
@@ -90020,8 +90093,16 @@ function CatalogPage() {
   { value: "-createdAt", label: "Added, newest first" },
 ]}
         sort={sort}
+        count={total}
+        noun={[itemUi.label, itemUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
-      />
+      >
+        <SearchBox
+          value={q ?? ""}
+          placeholder="Search by title, description or place"
+          onSearch={(text) => navigate({ to: "/", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
+        />
+      </Filters>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -91387,6 +91468,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   "kit: src/kit/contact-href.ts",
   "kit: src/kit/csv-read.ts",
   "kit: src/kit/csv.ts",
+  "kit: src/kit/date-range.ts",
   "kit: src/kit/dev-door.server.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
@@ -91532,7 +91614,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/ContactOwner.tsx": "5a62d07b kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "91c6ce46 kit",
+  "src/kit/Filters.tsx": "f63f035b kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
@@ -91545,7 +91627,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/PictureInput.tsx": "c399c2c3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/Review.tsx": "3dc198b3 kit",
-  "src/kit/SearchBox.tsx": "7861f45a kit",
+  "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
@@ -91564,6 +91646,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/date-range.ts": "4c02c31f kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -91599,8 +91682,8 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "fbc4dac3 kit",
-  "src/kit/zoned.ts": "60f51d96 kit",
+  "src/kit/words/en.ts": "196a76b5 kit",
+  "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -91621,7 +91704,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/index.tsx": "fce6c009 generated",
+  "src/routes/index.tsx": "a513bf1d generated",
   "src/routes/my-items/$id.tsx": "28cd403a generated",
   "src/routes/my-items/index.tsx": "131555d3 generated",
   "src/routes/my-items/new.tsx": "d513e438 generated",
@@ -96970,11 +97053,6 @@ function EnquiriesPage() {
         title={pageUi["enquiries"].title}
         actions={<>{importButton}{newButton}</>}
       />
-      <SearchBox
-        value={q ?? ""}
-        placeholder="Search by name, email or message"
-        onSearch={(text) => navigate({ to: "/enquiries", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
-      />
       <Filters
         filters={[
   {
@@ -96993,8 +97071,16 @@ function EnquiriesPage() {
   { value: "-followUpOn", label: "Follow up on, newest first" },
 ]}
         sort={sort}
+        count={total}
+        noun={[enquiryUi.label, enquiryUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/enquiries", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
-      />
+      >
+        <SearchBox
+          value={q ?? ""}
+          placeholder="Search by name, email or message"
+          onSearch={(text) => navigate({ to: "/enquiries", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
+        />
+      </Filters>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -97514,6 +97600,8 @@ function JobsPage() {
   { value: "-year", label: "Year, Z to A" },
 ]}
         sort={sort}
+        count={total}
+        noun={[jobUi.label, jobUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/jobs", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -98553,6 +98641,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   "kit: src/kit/contact-href.ts",
   "kit: src/kit/csv-read.ts",
   "kit: src/kit/csv.ts",
+  "kit: src/kit/date-range.ts",
   "kit: src/kit/dev-door.server.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
@@ -98704,7 +98793,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "91c6ce46 kit",
+  "src/kit/Filters.tsx": "f63f035b kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "41e1039c kit",
@@ -98716,7 +98805,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "c399c2c3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/SearchBox.tsx": "7861f45a kit",
+  "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "66a45263 kit",
@@ -98733,6 +98822,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/date-range.ts": "4c02c31f kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -98762,8 +98852,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "fbc4dac3 kit",
-  "src/kit/zoned.ts": "60f51d96 kit",
+  "src/kit/words/en.ts": "196a76b5 kit",
+  "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "fa86ab68 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -98779,7 +98869,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/enquiries/$id.tsx": "c26f7785 generated",
-  "src/routes/enquiries/index.tsx": "7602842e generated",
+  "src/routes/enquiries/index.tsx": "912936de generated",
   "src/routes/enquiries/new.tsx": "6dbd7a5c generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
@@ -98787,7 +98877,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "6d135f0c generated",
   "src/routes/jobs/$id.tsx": "9d421cd4 generated",
-  "src/routes/jobs/index.tsx": "44a3b1b0 generated",
+  "src/routes/jobs/index.tsx": "f572964f generated",
   "src/routes/jobs/new.tsx": "2bba833f generated",
   "src/routes/privacy/index.tsx": "d583618f generated",
   "src/routes/robots[.]txt.ts": "e65ef773 generated",
@@ -99934,7 +100024,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/SearchBox.tsx": "7861f45a kit",
+  "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/Together.tsx": "66a45263 kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
@@ -99973,8 +100063,8 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "fbc4dac3 kit",
-  "src/kit/zoned.ts": "60f51d96 kit",
+  "src/kit/words/en.ts": "196a76b5 kit",
+  "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
   "src/looks.css": "2bf83922 generated",
@@ -103371,11 +103461,6 @@ function ItemsPage() {
         title={pageUi["items"].title}
         actions={<>{importButton}{newButton}</>}
       />
-      <SearchBox
-        value={q ?? ""}
-        placeholder="Search by name or summary"
-        onSearch={(text) => navigate({ to: "/items", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
-      />
       <Filters
         filters={[
   {
@@ -103386,8 +103471,16 @@ function ItemsPage() {
   },
 ]}
         values={values}
+        count={total}
+        noun={[itemUi.label, itemUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/items", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
-      />
+      >
+        <SearchBox
+          value={q ?? ""}
+          placeholder="Search by name or summary"
+          onSearch={(text) => navigate({ to: "/items", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
+        />
+      </Filters>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -104017,6 +104110,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   "kit: src/kit/contact-href.ts",
   "kit: src/kit/csv-read.ts",
   "kit: src/kit/csv.ts",
+  "kit: src/kit/date-range.ts",
   "kit: src/kit/dev-door.server.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
@@ -104144,7 +104238,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
-  "src/kit/Filters.tsx": "91c6ce46 kit",
+  "src/kit/Filters.tsx": "f63f035b kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
@@ -104155,7 +104249,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/SearchBox.tsx": "7861f45a kit",
+  "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
@@ -104174,6 +104268,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/date-range.ts": "4c02c31f kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -104206,8 +104301,8 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "fbc4dac3 kit",
-  "src/kit/zoned.ts": "60f51d96 kit",
+  "src/kit/words/en.ts": "196a76b5 kit",
+  "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "57b7eaca generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -104226,7 +104321,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "781b7593 generated",
   "src/routes/items/$id.tsx": "9385cb5d generated",
-  "src/routes/items/index.tsx": "b1939eda generated",
+  "src/routes/items/index.tsx": "d14b170a generated",
   "src/routes/items/new.tsx": "a6974492 generated",
   "src/routes/robots[.]txt.ts": "472c1e51 generated",
   "src/routes/sign-in.tsx": "563d1820 generated",
@@ -109909,6 +110004,8 @@ function DishesPage() {
   },
 ]}
         values={values}
+        count={total}
+        noun={[dishUi.label, dishUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/dishes", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -110301,6 +110398,8 @@ function MenusPage() {
   },
 ]}
         values={values}
+        count={total}
+        noun={[menuUi.label, menuUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/menus", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -110599,6 +110698,8 @@ function ServiceHoursPage() {
   },
 ]}
         values={values}
+        count={total}
+        noun={[serviceHourUi.label, serviceHourUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/service-hours", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -111602,6 +111703,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   "kit: src/kit/contact-href.ts",
   "kit: src/kit/csv-read.ts",
   "kit: src/kit/csv.ts",
+  "kit: src/kit/date-range.ts",
   "kit: src/kit/dev-door.server.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
@@ -111748,7 +111850,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
-  "src/kit/Filters.tsx": "91c6ce46 kit",
+  "src/kit/Filters.tsx": "f63f035b kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "41e1039c kit",
@@ -111758,7 +111860,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/SearchBox.tsx": "7861f45a kit",
+  "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "66a45263 kit",
@@ -111774,6 +111876,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/date-range.ts": "4c02c31f kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -111801,8 +111904,8 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "fbc4dac3 kit",
-  "src/kit/zoned.ts": "60f51d96 kit",
+  "src/kit/words/en.ts": "196a76b5 kit",
+  "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -111818,17 +111921,17 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/dishes/$id.tsx": "b194179f generated",
-  "src/routes/dishes/index.tsx": "7e0ffa26 generated",
+  "src/routes/dishes/index.tsx": "25e968b5 generated",
   "src/routes/dishes/new.tsx": "eb5a9a82 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "4acae87e generated",
   "src/routes/menu/index.tsx": "f3c9fe97 generated",
   "src/routes/menus/$id.tsx": "d9d0bfec generated",
-  "src/routes/menus/index.tsx": "b8590c03 generated",
+  "src/routes/menus/index.tsx": "f81437e0 generated",
   "src/routes/menus/new.tsx": "b1591c18 generated",
   "src/routes/robots[.]txt.ts": "82e4d36e generated",
   "src/routes/service-hours/$id.tsx": "aab512b2 generated",
-  "src/routes/service-hours/index.tsx": "702ceed7 generated",
+  "src/routes/service-hours/index.tsx": "1b774212 generated",
   "src/routes/service-hours/new.tsx": "bb3fae1a generated",
   "src/routes/sign-in.tsx": "11f3b277 generated",
   "src/routes/sitemap[.]xml.ts": "29e35b26 generated",
@@ -124543,6 +124646,8 @@ function IncidentsPage() {
   },
 ]}
         values={values}
+        count={total}
+        noun={[incidentUi.label, incidentUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/incidents", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -126484,6 +126589,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code 1
   "kit: src/kit/contact-href.ts",
   "kit: src/kit/csv-read.ts",
   "kit: src/kit/csv.ts",
+  "kit: src/kit/date-range.ts",
   "kit: src/kit/dev-door.server.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
@@ -126667,7 +126773,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
-  "src/kit/Filters.tsx": "91c6ce46 kit",
+  "src/kit/Filters.tsx": "f63f035b kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
@@ -126681,7 +126787,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/SearchBox.tsx": "7861f45a kit",
+  "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
@@ -126703,6 +126809,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/date-range.ts": "4c02c31f kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -126736,8 +126843,8 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "fbc4dac3 kit",
-  "src/kit/zoned.ts": "60f51d96 kit",
+  "src/kit/words/en.ts": "196a76b5 kit",
+  "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -126770,7 +126877,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/history/$address.tsx": "971802d2 generated",
   "src/routes/history/index.tsx": "21415972 generated",
   "src/routes/incidents/$id.tsx": "3f2d6373 generated",
-  "src/routes/incidents/index.tsx": "428184e0 generated",
+  "src/routes/incidents/index.tsx": "f27a0c49 generated",
   "src/routes/incidents/new.tsx": "a9f07576 generated",
   "src/routes/incoming/chatCommand.ts": "07df9545 generated",
   "src/routes/index.tsx": "d3ea4725 generated",
@@ -133593,11 +133700,6 @@ function CasesPage() {
         title={pageUi["cases"].title}
         actions={<>{importButton}{newButton}</>}
       />
-      <SearchBox
-        value={q ?? ""}
-        placeholder="Search by subject or customer email"
-        onSearch={(text) => navigate({ to: "/cases", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
-      />
       <Filters
         filters={[
   {
@@ -133622,8 +133724,16 @@ function CasesPage() {
   { value: "-createdAt", label: "Added, newest first" },
 ]}
         sort={sort}
+        count={total}
+        noun={[supportCaseUi.label, supportCaseUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/cases", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
-      />
+      >
+        <SearchBox
+          value={q ?? ""}
+          placeholder="Search by subject or customer email"
+          onSearch={(text) => navigate({ to: "/cases", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
+        />
+      </Filters>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -135004,6 +135114,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   "kit: src/kit/contact-href.ts",
   "kit: src/kit/csv-read.ts",
   "kit: src/kit/csv.ts",
+  "kit: src/kit/date-range.ts",
   "kit: src/kit/dev-door.server.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
@@ -135160,7 +135271,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "91c6ce46 kit",
+  "src/kit/Filters.tsx": "f63f035b kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
@@ -135172,7 +135283,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "c399c2c3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/SearchBox.tsx": "7861f45a kit",
+  "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
@@ -135193,6 +135304,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/date-range.ts": "4c02c31f kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -135231,8 +135343,8 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "fbc4dac3 kit",
-  "src/kit/zoned.ts": "60f51d96 kit",
+  "src/kit/words/en.ts": "196a76b5 kit",
+  "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -135249,7 +135361,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/cases/$id.tsx": "1c6c7c54 generated",
-  "src/routes/cases/index.tsx": "c68a5587 generated",
+  "src/routes/cases/index.tsx": "c6f9d367 generated",
   "src/routes/cases/new.tsx": "435e42db generated",
   "src/routes/events.ts": "f683a575 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
@@ -163956,6 +164068,8 @@ function AppointmentsPage() {
   { value: "-startsAt", label: "Starts at, newest first" },
 ]}
         sort={sort}
+        count={total}
+        noun={[appointmentUi.label, appointmentUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/appointments", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -164150,6 +164264,7 @@ function BenchCalendarPage() {
   },
 ]}
         values={{ bench: search.bench, status: search.status }}
+        timeZone={app.timeZone}
         onChange={(_, change) => navigate({ to: "/bench-calendar", search: (now) => ({ ...now, ...change(now), open: undefined }), replace: true, resetScroll: false })}
       />
       <Calendar
@@ -164385,7 +164500,13 @@ function BenchMaintenancePage() {
     options: options.bench,
     search: options.benchSearch ? (text: string) => pickBench({ data: { text } }) : undefined,
   },
-  { name: "startsAt", label: "Starts at", kind: "range", input: "date" },
+  {
+    name: "startsAt",
+    label: "Starts at",
+    kind: "range",
+    input: "date",
+    moments: true,
+  },
 ]}
         values={values}
         sorts={[
@@ -164393,6 +164514,9 @@ function BenchMaintenancePage() {
   { value: "-startsAt", label: "Starts at, newest first" },
 ]}
         sort={sort}
+        count={total}
+        noun={[benchMaintenanceUi.label, benchMaintenanceUi.pluralLabel]}
+        timeZone={app.timeZone}
         onChange={(_, change) => navigate({ to: "/bench-maintenance", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -164956,9 +165080,13 @@ function BookingsPage() {
     label: "Session: starts at",
     kind: "range",
     input: "date",
+    moments: true,
   },
 ]}
         values={values}
+        count={total}
+        noun={[bookingUi.label, bookingUi.pluralLabel]}
+        timeZone={app.timeZone}
         onChange={(_, change) => navigate({ to: "/bookings", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -165146,6 +165274,7 @@ function CalendarPage() {
   },
 ]}
         values={{ topic: search.topic, mentor: search.mentor }}
+        timeZone={app.timeZone}
         onChange={(_, change) => navigate({ to: "/calendar", search: (now) => ({ ...now, ...change(now), open: undefined }), replace: true, resetScroll: false })}
       />
       <Calendar
@@ -165413,11 +165542,6 @@ function GuideDeskPage() {
         title={pageUi["guideDesk"].title}
         actions={<>{importButton}{newButton}</>}
       />
-      <SearchBox
-        value={q ?? ""}
-        placeholder="Search by title or summary"
-        onSearch={(text) => navigate({ to: "/guide-desk", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
-      />
       <Filters
         filters={[
   {
@@ -165425,6 +165549,7 @@ function GuideDeskPage() {
     label: "Status",
     kind: "chips",
     options: guideUi.fields.find((f) => f.name === "status")?.choices,
+    hidden: !(viewer != null && ["admin","staff"].includes(viewer.role)),
   },
 ]}
         values={values}
@@ -165435,8 +165560,16 @@ function GuideDeskPage() {
   { value: "-title", label: "Title, Z to A" },
 ]}
         sort={sort}
+        count={total}
+        noun={[guideUi.label, guideUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/guide-desk", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
-      />
+      >
+        <SearchBox
+          value={q ?? ""}
+          placeholder="Search by title or summary"
+          onSearch={(text) => navigate({ to: "/guide-desk", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
+        />
+      </Filters>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -166342,6 +166475,8 @@ function KitOrdersPage() {
   { value: "-number", label: "Number, high to low" },
 ]}
         sort={sort}
+        count={total}
+        noun={[kitOrderUi.label, kitOrderUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/kit-orders", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -166652,14 +166787,14 @@ function KitsPage() {
         title={pageUi["kits"].title}
         actions={<>{importButton}{newButton}</>}
       />
-      <SearchBox
-        value={q ?? ""}
-        placeholder="Search by name or description"
-        onSearch={(text) => navigate({ to: "/kits", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
-      />
       <Filters
         filters={[
-  { name: "available", label: "Available", kind: "toggle" },
+  {
+    name: "available",
+    label: "Available",
+    kind: "toggle",
+    hidden: !(viewer != null && ["admin","staff"].includes(viewer.role)),
+  },
   { name: "price", label: "Price", kind: "range", input: "number" },
 ]}
         values={values}
@@ -166670,8 +166805,16 @@ function KitsPage() {
   { value: "-price", label: "Price, high to low" },
 ]}
         sort={sort}
+        count={total}
+        noun={[repairKitUi.label, repairKitUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/kits", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
-      />
+      >
+        <SearchBox
+          value={q ?? ""}
+          placeholder="Search by name or description"
+          onSearch={(text) => navigate({ to: "/kits", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
+        />
+      </Filters>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -166991,11 +167134,6 @@ function MessagesPage() {
         title={pageUi["messages"].title}
         actions={<>{importButton}{newButton}</>}
       />
-      <SearchBox
-        value={q ?? ""}
-        placeholder="Search by name, email or message"
-        onSearch={(text) => navigate({ to: "/messages", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
-      />
       <Filters
         filters={[
   {
@@ -167012,8 +167150,16 @@ function MessagesPage() {
   { value: "-createdAt", label: "Added, newest first" },
 ]}
         sort={sort}
+        count={total}
+        noun={[messageUi.label, messageUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/messages", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
-      />
+      >
+        <SearchBox
+          value={q ?? ""}
+          placeholder="Search by name, email or message"
+          onSearch={(text) => navigate({ to: "/messages", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
+        />
+      </Filters>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -167426,6 +167572,8 @@ function PeoplePage() {
   { value: "-name", label: "Name, Z to A" },
 ]}
         sort={sort}
+        count={total}
+        noun={[employeeUi.label, employeeUi.pluralLabel]}
         onChange={(_, change) => navigate({ to: "/people", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
       />
       {selectable && (
@@ -167703,6 +167851,8 @@ function RepairDeskPage() {
       <Filters
         filters={[{ name: "period", label: w.period, kind: "range", input: "date", relative: ["thisWeek", "thisMonth", "lastMonth", "thisYear"] }]}
         values={{ period }}
+        timeZone={app.timeZone}
+        inView
         onChange={(next) => navigate({ to: "/repair-desk", search: { period: next.period } })}
       />
       {data.empty ? (
@@ -168097,11 +168247,6 @@ function RepairsPage() {
         title={pageUi["repairs"].title}
         actions={<>{importButton}{newButton}</>}
       />
-      <SearchBox
-        value={q ?? ""}
-        placeholder="Search by item or condition"
-        onSearch={(text) => navigate({ to: "/repairs", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
-      />
       <Filters
         filters={[
   {
@@ -168130,8 +168275,17 @@ function RepairsPage() {
   { value: "-estimate", label: "Estimate, high to low" },
 ]}
         sort={sort}
+        count={total}
+        noun={[repairUi.label, repairUi.pluralLabel]}
+        timeZone={app.timeZone}
         onChange={(_, change) => navigate({ to: "/repairs", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
-      />
+      >
+        <SearchBox
+          value={q ?? ""}
+          placeholder="Search by item or condition"
+          onSearch={(text) => navigate({ to: "/repairs", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
+        />
+      </Filters>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -168928,11 +169082,6 @@ function SessionsPage() {
         title={pageUi["sessions"].title}
         actions={<>{newButton}</>}
       />
-      <SearchBox
-        value={q ?? ""}
-        placeholder="Search by title or mentor"
-        onSearch={(text) => navigate({ to: "/sessions", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
-      />
       {viewer && (
         <SavedTabs
           saved={view === "saved"}
@@ -168947,8 +169096,19 @@ function SessionsPage() {
     kind: "chips",
     options: sessionUi.fields.find((f) => f.name === "topic")?.choices,
   },
-  { name: "listed", label: "Listed", kind: "toggle" },
-  { name: "startsAt", label: "Starts at", kind: "range", input: "date" },
+  {
+    name: "listed",
+    label: "Listed",
+    kind: "toggle",
+    hidden: !(viewer != null && ["admin","staff","mentor"].includes(viewer.role)),
+  },
+  {
+    name: "startsAt",
+    label: "Starts at",
+    kind: "range",
+    input: "date",
+    moments: true,
+  },
 ]}
         values={values}
         defaults={{ startsAt: "upcoming" }}
@@ -168961,8 +169121,17 @@ function SessionsPage() {
   { value: "-seats", label: "Seats, high to low" },
 ]}
         sort={sort}
+        count={total}
+        noun={[sessionUi.label, sessionUi.pluralLabel]}
+        timeZone={app.timeZone}
         onChange={(_, change) => navigate({ to: "/sessions", search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
-      />
+      >
+        <SearchBox
+          value={q ?? ""}
+          placeholder="Search by title or mentor"
+          onSearch={(text) => navigate({ to: "/sessions", search: (prev) => ({ ...prev, q: text || undefined, page: undefined }), replace: true, resetScroll: false })}
+        />
+      </Filters>
       {selectable && (
         <SelectionBar
           count={chosen.length}
@@ -173795,6 +173964,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code 1`
   "kit: src/kit/contact-href.ts",
   "kit: src/kit/csv-read.ts",
   "kit: src/kit/csv.ts",
+  "kit: src/kit/date-range.ts",
   "kit: src/kit/dev-door.server.ts",
   "kit: src/kit/file-address.ts",
   "kit: src/kit/filter.ts",
@@ -174157,7 +174327,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/FakeCheckout.tsx": "7a713fd7 kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
-  "src/kit/Filters.tsx": "91c6ce46 kit",
+  "src/kit/Filters.tsx": "f63f035b kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
@@ -174181,7 +174351,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/Reserve.tsx": "150ae22f kit",
   "src/kit/Review.tsx": "3dc198b3 kit",
-  "src/kit/SearchBox.tsx": "7861f45a kit",
+  "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Slots.tsx": "2dc8163f kit",
@@ -174207,6 +174377,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/date-range.ts": "4c02c31f kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
@@ -174252,8 +174423,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "fbc4dac3 kit",
-  "src/kit/zoned.ts": "60f51d96 kit",
+  "src/kit/words/en.ts": "196a76b5 kit",
+  "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "0e591211 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
@@ -174277,25 +174448,25 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/api/v1/sessions[.]csv.ts": "d8e61020 generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/appointments/$id.tsx": "8390eb2c generated",
-  "src/routes/appointments/index.tsx": "ae81a08b generated",
+  "src/routes/appointments/index.tsx": "aeeba468 generated",
   "src/routes/appointments/new.tsx": "5cc52e28 generated",
-  "src/routes/bench-calendar/index.tsx": "d0f9ac4a generated",
+  "src/routes/bench-calendar/index.tsx": "b7d7f2ea generated",
   "src/routes/bench-maintenance/$id.tsx": "9ce21bdb generated",
-  "src/routes/bench-maintenance/index.tsx": "10adde84 generated",
+  "src/routes/bench-maintenance/index.tsx": "8e5b7a88 generated",
   "src/routes/bench-maintenance/new.tsx": "401a9d72 generated",
   "src/routes/benches/$id.tsx": "77cae459 generated",
   "src/routes/benches/index.tsx": "786641e9 generated",
   "src/routes/benches/new.tsx": "05c01971 generated",
   "src/routes/bookings/$id.tsx": "2f2a4a02 generated",
-  "src/routes/bookings/index.tsx": "99ddba38 generated",
+  "src/routes/bookings/index.tsx": "8efa8a86 generated",
   "src/routes/bookings/new.tsx": "7770c591 generated",
-  "src/routes/calendar/index.tsx": "b5e8d7ad generated",
+  "src/routes/calendar/index.tsx": "c75796a5 generated",
   "src/routes/events.ts": "666c3b68 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/guide-desk/$id.tsx": "c33be32e generated",
-  "src/routes/guide-desk/index.tsx": "1046b60e generated",
+  "src/routes/guide-desk/index.tsx": "c2c2047e generated",
   "src/routes/guide-desk/new.tsx": "e02f9b0e generated",
   "src/routes/guide-desk/trash.tsx": "faef78a4 generated",
   "src/routes/guides/$address.tsx": "5dbc5d7c generated",
@@ -174306,28 +174477,28 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/index.tsx": "04b01fde generated",
   "src/routes/kit-orders/$id.tsx": "fe48e651 generated",
   "src/routes/kit-orders/$id_.document.tsx": "68294d80 generated",
-  "src/routes/kit-orders/index.tsx": "62fb16f4 generated",
+  "src/routes/kit-orders/index.tsx": "692fef23 generated",
   "src/routes/kit-orders/new.tsx": "064d8087 generated",
   "src/routes/kits/$id.tsx": "baa67f75 generated",
-  "src/routes/kits/index.tsx": "b78f5c9c generated",
+  "src/routes/kits/index.tsx": "9fc6fb0e generated",
   "src/routes/kits/new.tsx": "370dda6e generated",
   "src/routes/mcp.ts": "7c8c0be0 generated",
   "src/routes/messages/$id.tsx": "e675aff8 generated",
-  "src/routes/messages/index.tsx": "b86fb47c generated",
+  "src/routes/messages/index.tsx": "25a8d098 generated",
   "src/routes/messages/new.tsx": "09a8fde8 generated",
   "src/routes/payments/$id.back.tsx": "689c9cf2 generated",
   "src/routes/payments/fake.$id.tsx": "f8e46614 generated",
   "src/routes/payments/index.tsx": "edae8a1f generated",
   "src/routes/people/$id.tsx": "de33b0a9 generated",
-  "src/routes/people/index.tsx": "5662a505 generated",
+  "src/routes/people/index.tsx": "e79c8c74 generated",
   "src/routes/people/new.tsx": "9be71cdd generated",
   "src/routes/privacy/index.tsx": "6c3b966b generated",
   "src/routes/profile/index.tsx": "4e2668cb generated",
-  "src/routes/repair-desk/index.tsx": "e1ee315c generated",
+  "src/routes/repair-desk/index.tsx": "f3d2aca6 generated",
   "src/routes/repair-estimate/index.tsx": "4ca14f01 generated",
   "src/routes/repairs/$id.tsx": "76da23ac generated",
   "src/routes/repairs/$id_.document.tsx": "b1b6f35b generated",
-  "src/routes/repairs/index.tsx": "10d6b828 generated",
+  "src/routes/repairs/index.tsx": "f41812a0 generated",
   "src/routes/repairs/new.tsx": "b195385f generated",
   "src/routes/robots[.]txt.ts": "7cf690ef generated",
   "src/routes/saved-sessions/$id.tsx": "933fa8aa generated",
@@ -174335,7 +174506,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/saved-sessions/new.tsx": "26e410c5 generated",
   "src/routes/services/index.tsx": "39452879 generated",
   "src/routes/sessions/$id.tsx": "03386ef5 generated",
-  "src/routes/sessions/index.tsx": "5a98d57d generated",
+  "src/routes/sessions/index.tsx": "67596365 generated",
   "src/routes/sessions/new.tsx": "2381ea0f generated",
   "src/routes/sign-in.tsx": "1dedd1c4 generated",
   "src/routes/sitemap[.]xml.ts": "d693fe98 generated",
