@@ -20,7 +20,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { git, gitRead } from "./git.js";
-import { tool } from "./io.js";
+import { devServer } from "./io.js";
 import { childOptions, treeText } from "./secrets.js";
 import { changeTree, writeTreeFile } from "./tree-files.js";
 
@@ -329,10 +329,12 @@ if (typeof window !== "undefined") {
     }
     // The worktree's own vite, started directly so it leads its process group and closing stops
     // it: pnpm exec would start it in a group of its own, out of reach. On the copy's own host.
-    const child = spawn(
-      ...tool(folder, "vite", ["dev", "--host", OLD_HOST, "--port", String(port), "--strictPort"]),
-      { cwd: folder, ...childOptions(env), detached: true, stdio: ["ignore", "pipe", "pipe"] },
-    );
+    const child = spawn(...devServer(folder, port, { host: OLD_HOST }), {
+      cwd: folder,
+      ...childOptions(env),
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     children.add(child);
     child.stdout?.on("data", (d) => options.log?.(String(d)));
     child.stderr?.on("data", (d) => options.log?.(String(d)));

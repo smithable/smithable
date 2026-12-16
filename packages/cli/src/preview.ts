@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { providersFor } from "./ask.js";
 import { prepareDevApp } from "./dev.js";
-import { type Io, tool } from "./io.js";
+import { answersOnIpv6, devServer, type Io, portTaken } from "./io.js";
 import { doorAt, projectPeople } from "./sample-people.js";
 import { type FeedLine, sampleRunner } from "./sample-run.js";
 import { childOptions } from "./secrets.js";
@@ -55,16 +55,17 @@ export async function preview(
     io.err("SMITHABLE_DOOR_SECRET is not a secret: give 32 or more letters, digits, _ or -.\n");
     return 2;
   }
-  const server = spawn(
-    ...tool(dir, "vite", ["dev", "--port", String(options.port), "--strictPort"]),
-    {
-      cwd: dir,
-      ...childOptions({ ...process.env, DEV_DOOR_SECRET: secret, BETTER_AUTH_URL: base }),
-      // With sample users acting, the server's own lines (a line per request) would bury theirs.
-      stdio: ["ignore", options.live ? "ignore" : "inherit", "inherit"],
-      detached: true,
-    },
-  );
+  if (await answersOnIpv6(options.port)) {
+    io.err(portTaken(options.port));
+    return 1;
+  }
+  const server = spawn(...devServer(dir, options.port), {
+    cwd: dir,
+    ...childOptions({ ...process.env, DEV_DOOR_SECRET: secret, BETTER_AUTH_URL: base }),
+    // With sample users acting, the server's own lines (a line per request) would bury theirs.
+    stdio: ["ignore", options.live ? "ignore" : "inherit", "inherit"],
+    detached: true,
+  });
   const exited = new Promise<number>((resolve) =>
     server.on("exit", (status) => resolve(status ?? 0)),
   );

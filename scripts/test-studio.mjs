@@ -895,6 +895,12 @@ try {
       }
       await drawer.press("Escape");
       await drawer.waitFor({ state: "hidden" });
+      // Studio loaded again still knows whom the preview is signed in as (T3805).
+      await page.reload();
+      await page
+        .getByRole("status")
+        .filter({ hasText: "Previewing as Maja, sales" })
+        .waitFor({ timeout: 60000 * P });
       // The first read after the removal fails; Studio reads again, and the badge still goes (T1752).
       let failed = 0;
       await page.route("**/api/people", (route) =>

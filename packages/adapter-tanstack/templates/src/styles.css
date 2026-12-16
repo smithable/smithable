@@ -494,7 +494,7 @@
           var(--ask-first)
         )
         border-box;
-      animation: var(--ask-play, ask-colours) 6s ease-in-out;
+      animation: var(--ask-play) 6s ease-in-out;
     }
   }
 }

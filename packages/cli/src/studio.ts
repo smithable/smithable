@@ -35,7 +35,7 @@ import {
 import { asMade, git, ownRepository } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
 import { improvements } from "./improvements.js";
-import { type Io, lapFrom, tool } from "./io.js";
+import { answersOnIpv6, devServer, type Io, lapFrom, portTaken } from "./io.js";
 import { MARKS } from "./look-rules.js";
 import { mcpServer } from "./mcp.js";
 import { hostedMediaSource, mediaSyncer } from "./media-cache.js";
@@ -232,6 +232,11 @@ export async function studio(
     return 1;
   }
   const previewPort = port + 1;
+  for (const asked of options.host ? [] : [port, previewPort])
+    if (await answersOnIpv6(asked)) {
+      io.err(portTaken(asked));
+      return 1;
+    }
   // The local Vite listener may resolve localhost to either loopback family.
   const localPreview = `http://localhost:${previewPort}`;
   const preview = options.previewUrl ?? localPreview;
@@ -438,22 +443,11 @@ export async function studio(
     );
   writePreviewConfig();
   const previewServer = previewProcess(() => {
-    const child = spawn(
-      ...tool(dir, "vite", [
-        "dev",
-        "--config",
-        config,
-        "--port",
-        String(previewPort),
-        "--strictPort",
-        ...(options.host ? ["--host", options.host] : []),
-      ]),
-      {
-        cwd: dir,
-        ...childOptions({ ...devServerEnv(previewEnv), BETTER_AUTH_URL: preview, NO_COLOR: "1" }),
-        detached: true,
-      },
-    );
+    const child = spawn(...devServer(dir, previewPort, { config, host: options.host }), {
+      cwd: dir,
+      ...childOptions({ ...devServerEnv(previewEnv), BETTER_AUTH_URL: preview, NO_COLOR: "1" }),
+      detached: true,
+    });
     child.stdout?.on("data", (d) => log(String(d)));
     child.stderr?.on("data", (d) => log(String(d)));
     // Once it answers, a preview that is stuck again later is a new failure to report.

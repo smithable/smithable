@@ -356,7 +356,8 @@ function checkAskColors(preset: string, themes: ThemeIR[] = []) {
     // The circle takes the stars' colours now and then: each mix on the way keeps the contrast, as
     // all lie on one side of the page, or the circle stays still (T3824).
     const colors = ["main", "upper", "lower", "rim", "rim-end"].map((key) => token(`ask-${key}`));
-    const still = scope.includes("--ask-play: none;");
+    const still = !scope.includes("--ask-play: ask-colours;");
+    if (still) expect(scope).toContain("--ask-play: none;");
     expect(
       new Set(["main", "upper", "lower", "rim"].map((key) => lighter(`ask-${key}`))).size,
     ).toBe(still ? 2 : 1);
@@ -416,17 +417,19 @@ dark: { primary: "#ffffff", background: "#101010", foreground: "#ffffff" }
   if (!theme) throw new Error("Missing custom theme");
   checkAskColors("split", [theme]);
   const css = themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, preset: "split" } }, [theme]);
-  expect(css.match(/--ask-play: none;/g)).toHaveLength(1);
+  // The light mode alone: the dark one says that it plays, or it would inherit the none.
+  expect(css.match(/--ask-play: [^;]+;/g)).toEqual([
+    "--ask-play: none;",
+    "--ask-play: ask-colours;",
+  ]);
 });
 
 test("Ask's circle takes the stars' colours only where motion is welcome, and only when told to", () => {
   const css = TEMPLATES["src/styles.css"] ?? "";
   const uses = css.split("\n").filter((line) => line.includes("ask-colours"));
-  expect(uses.map((line) => line.trim())).toEqual([
-    "animation: var(--ask-play, ask-colours) 6s ease-in-out;",
-    "@keyframes ask-colours {",
-  ]);
-  const before = css.slice(0, css.indexOf("var(--ask-play"));
+  expect(uses.map((line) => line.trim())).toEqual(["@keyframes ask-colours {"]);
+  expect(css.split("var(--ask-play)")).toHaveLength(2);
+  const before = css.slice(0, css.indexOf("animation: var(--ask-play)"));
   const media = before.slice(before.lastIndexOf("@media"));
   expect(media).toMatch(
     /^@media \(prefers-reduced-motion: no-preference\) \{\s+\[data-kit="ask-launch"\]\[data-colours\] \{[^}]*$/,

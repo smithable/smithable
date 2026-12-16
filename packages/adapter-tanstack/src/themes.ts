@@ -359,9 +359,10 @@ function askColors(tokens: { background: string; primary: string; accent: string
     // Linear RGB between stops on the same side of the surface keeps the whole rim in contrast.
     "ask-rim-end": visible(tokens.accent, lighter(rim)),
     // The stars' colours on the other side of the page would cross its own on their way into the rim.
-    ...(Object.values(stars).some((star) => lighter(star) !== lighter(rim)) && {
-      "ask-play": "none",
-    }),
+    // Said in every mode, as a dark one would inherit the light one's none (T3834).
+    "ask-play": Object.values(stars).some((star) => lighter(star) !== lighter(rim))
+      ? "none"
+      : "ask-colours",
   };
 }
 
