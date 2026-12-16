@@ -42,5 +42,5 @@ test("a form a script sends has the kit's submit button, which waits until the p
     expect(submits("button"), path).toEqual([]);
   }
   const button = Object.entries(TEMPLATES).find(([path]) => path.endsWith("ui/button.tsx"))?.[1];
-  expect(button).toContain('disabled={disabled || (props.type === "submit" && !ready)}');
+  expect(button).toContain("disabled={disabled || !ready}");
 });

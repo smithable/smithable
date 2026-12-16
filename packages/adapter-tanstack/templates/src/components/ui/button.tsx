@@ -34,7 +34,8 @@ function takeOver(form: HTMLFormElement) {
     .filter((field) => field.type !== "file")
     .filter((field) =>
       field instanceof HTMLInputElement && ticks(field)
-        ? field.checked !== field.defaultChecked
+        ? // Of a group's radio buttons the one chosen says it all.
+          field.checked !== field.defaultChecked && (field.type !== "radio" || field.checked)
         : field.value !== field.defaultValue,
     )
     .map((field) => ({ field, typed: field.value }));
@@ -62,23 +63,30 @@ export function Button({
 }: React.ComponentProps<"button"> & VariantProps<typeof buttonVariants>) {
   const own = React.useRef<HTMLButtonElement>(null);
   React.useImperativeHandle(ref, () => own.current as HTMLButtonElement);
-  const ready = React.useSyncExternalStore(
+  const here = React.useSyncExternalStore(
     never,
     () => true,
     () => false,
   );
   // Only a form that came with the page can have been filled in before it was ready.
-  const [early] = React.useState(!ready && props.type === "submit");
+  const [early] = React.useState(!here && props.type === "submit");
+  const [ready, setReady] = React.useState(!early);
   React.useEffect(() => {
     if (!early) return;
-    const soon = setTimeout(() => own.current?.form && takeOver(own.current.form));
+    const soon = setTimeout(() => {
+      try {
+        if (own.current?.form) takeOver(own.current.form);
+      } finally {
+        setReady(true);
+      }
+    });
     return () => clearTimeout(soon);
   }, [early]);
   return (
     <button
       ref={own}
       className={cn(buttonVariants({ variant, size, className }))}
-      disabled={disabled || (props.type === "submit" && !ready)}
+      disabled={disabled || !ready}
       {...props}
     />
   );
