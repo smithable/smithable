@@ -96,6 +96,13 @@ export function words(text: string): string[] {
     .map(singular);
 }
 
+/**
+ * Words for how something is given, whatever it is: "driving lessons" is about driving. A hero
+ * with only such a word is no fit (T3784); a mark may be (a calendar for bookings, a cap for a
+ * course).
+ */
+const GENERAL = new Set(["lesson", "course", "class", "classes", "booking"].map(singular));
+
 /** Words that mean a tag without saying it: a marketplace sells second-hand things. */
 const SYNONYMS: Record<string, string[]> = {
   sell: ["second-hand", "marketplace"],
@@ -111,6 +118,8 @@ interface Words {
   said: Map<string, number>;
   /** Model, field and choice names: they say less (every app with a Booking is not a yoga studio). */
   spec: Set<string>;
+  /** For a hero: a tag that only a general word says ("lesson") counts as little as a generic one. */
+  subjectsOnly?: true;
 }
 
 /**
@@ -130,7 +139,11 @@ function weights(entry: PictureEntry, w: Words): number[] {
     const said = Math.max(0, ...parts.map((p) => w.said.get(p) ?? 0));
     const inSpec = parts.some((p) => w.spec.has(p));
     if (!said && !inSpec && !meant.has(t)) continue;
-    if (starter || GENERIC.has(t)) all.push(0.1);
+    const general =
+      w.subjectsOnly &&
+      !meant.has(t) &&
+      parts.every((p) => GENERAL.has(p) || !(w.said.has(p) || w.spec.has(p)));
+    if (starter || GENERIC.has(t) || general) all.push(0.1);
     else if (said || meant.has(t)) all.push(1 + 0.25 * Math.min(2, Math.max(0, said - 1)));
     else all.push(0.3);
   }
@@ -260,10 +273,11 @@ export function eligiblePictures(index: readonly PictureEntry[], options: Pictur
     "hero",
     (e) => heroSubject === undefined || modelFit(e, primaryWords) > 0,
     heroSubject === undefined
-      ? wordSet
+      ? { ...wordSet, subjectsOnly: true }
       : {
           said: new Map([...primaryWords].map((word) => [word, 1])),
           spec: new Set<string>(),
+          subjectsOnly: true,
         },
   );
   const marks = fitting("logo", (e) => !e.tags.includes("monogram"));

@@ -48,6 +48,27 @@ test("a sample website hero needs a subject tag from the primary offering", () =
   expect(pickPictures([incidental], { description, heroSubject: "" }).hero).toBeUndefined();
 });
 
+test("a general word is no subject: driving lessons get the road, music lessons the music room (T3784)", () => {
+  const heroes = [
+    entry("hero-music", "hero", ["hero", "music", "piano", "lesson", "class", "course"]),
+    entry("open-road", "hero", ["hero", "road", "driving", "outdoor"]),
+    entry("logo-cap", "logo", ["logo", "lesson", "course"]),
+  ];
+  // A build from a website gives its offering; any other app its description.
+  for (const site of [false, true]) {
+    const pick = (description: string) =>
+      pickPictures(heroes, { description, ...(site ? { heroSubject: description } : {}) });
+    for (const what of ["lessons", "courses", "classes", "lesson booking, class and course"]) {
+      expect(pick(`Driving ${what}`).hero?.id, what).toBe("open-road");
+      expect(pick(`Music ${what}`).hero?.id, what).toBe("hero-music");
+      // With the general word alone, the page's plain hero: no music room for swimming.
+      expect(pick(`Swimming ${what}`).hero, what).toBeUndefined();
+    }
+    // A mark for lessons fits any of them.
+    expect(pick("Driving lessons").logo?.id).toBe("logo-cap");
+  }
+});
+
 test("a sample the library marks fit for a hero may be the hero", () => {
   const harbour = {
     ...entry("harbour-boats", "sample", ["sample", "harbour", "boats"]),
