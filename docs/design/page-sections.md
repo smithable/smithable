@@ -156,8 +156,9 @@ a bar on one page and none on the next.
   Studio gives the owner that address to copy once nothing links to it.
 - **No one is stranded.** Without the bar every page but the start page has the site's name above
   its title as the way home (the start page's address, not the browser's back: a guest may have
-  come from a QR code), the footer lists the pages with Home first, and someone signed in finds
-  their way to the workspace and Sign out there.
+  come from a QR code) and Home among its footer's pages: first, or where `siteNavigation` puts
+  it. The start page does not link to itself, so a site of one page gets no list of one. Someone
+  signed in finds their way to the workspace and Sign out in the footer.
 - **The other two keep their values** while the bar is hidden, and `siteNavigation` its groups.
 - Operation `setSiteHeader bar|menu|signIn show|hide`. Studio has the three in Look, where they
   stay in reach without a bar to select, and in the top bar's own panel.
