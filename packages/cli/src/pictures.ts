@@ -16,6 +16,7 @@ import { type PictureCredit, type PictureEntry, pickPictures } from "@smithable/
 import { type ContentIR, kebab, type SpecIR, YamlEditor } from "@smithable/core";
 import type { Io } from "./io.js";
 import {
+  creditLine,
   creditsText,
   type LibraryVersion,
   libraryVersion,
@@ -109,6 +110,8 @@ export interface PlacedPicture {
   sourceUrl?: string;
   /** Which library entry of which version it is, for public/images/pictures.json (first-look §4.2). */
   record?: Omit<PictureRecord, "generated">;
+  /** The version's own entry, to prove which words about the picture are the library's (T3692). */
+  entry?: VersionEntry;
 }
 
 /** Whether an index entry was made by an image model: an index from before photographs says nothing. */
@@ -211,6 +214,7 @@ export async function addLibraryPictures(options: {
       ...(entry.credit ? { credit: entry.credit } : {}),
       ...(versioned && hash
         ? {
+            entry: entry as VersionEntry,
             record: {
               version: versioned.version,
               entry: entry.id,
@@ -462,10 +466,7 @@ function writeCredits(
       "",
       "The photographs in this folder, from the Smithable image library. Written by Smithable from the library's index.",
       "",
-      ...credited.map(({ file, credit: c }) => {
-        const licence = c?.licenceUrl ? `[${c.licence}](${c.licenceUrl})` : c?.licence;
-        return `- ${file}: ${c?.author}, ${licence}, from ${c?.page} (fetched ${c?.fetched})`;
-      }),
+      ...credited.map(({ file, credit }) => creditLine(file, credit as PictureCredit)),
       "",
     ].join("\n"),
   );

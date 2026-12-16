@@ -9,6 +9,13 @@ import { replaceSitePersonalText } from "./site-personal.js";
 import { loadSpec } from "./validate.js";
 import { VERSION } from "./version.js";
 import { digest } from "./website-input.js";
+import {
+  besideLibraryRecords,
+  type LibraryProof,
+  NO_LIBRARY,
+  proofOnDisk,
+  withoutLibraryWords,
+} from "./website-library.js";
 
 export { prepareWebsiteContext, type WebsiteContext } from "./website-context.js";
 export { replaceWebsitePersonalFiles } from "./website-personal-files.js";
@@ -60,6 +67,7 @@ function isTimeZone(zone: string): boolean {
 function compilerIdentity(
   dir: string,
   context: WebsiteContext,
+  library: LibraryProof | undefined,
 ): { files: Map<string, { actual: string; neutral: string }>; inputs: string } {
   const { ir, auth, content, ux, themes, plugins, samples, people } = loadSpec(dir, {
     out: () => {},
@@ -107,11 +115,14 @@ function compilerIdentity(
     replaceSitePersonalText(neutralZone, context.personalMap) === neutralZone
       ? { timezone: neutralZone }
       : {};
+  // Nor are the image library's words about its picture anyone's, where this build placed them.
+  const neutralContent = content && withoutLibraryWords(content, library, neutralName);
+  const neutralOptions = { ...options, ...(neutralContent ? { content: neutralContent } : {}) };
   const actual = generateApp(ir, options);
   const neutral = new Map(
     generateApp(
       { ...ir, app: { ...ir.app, name: neutralName, ...zone } },
-      { ...options, auth: neutralAuth },
+      { ...neutralOptions, auth: neutralAuth },
     ).map((file) => [file.path, file]),
   );
   if (actual.length > 10000) throw new Error("Too many generated website files to check.");
@@ -134,7 +145,7 @@ function compilerIdentity(
         : [];
     }),
   );
-  return { files, inputs: folded(JSON.stringify([ir, options])) };
+  return { files, inputs: folded(JSON.stringify([ir, neutralOptions])) };
 }
 
 /**
@@ -380,7 +391,8 @@ export function replaceWebsitePersonalArtifacts(
   trustedCompilerOutput = false,
 ): void {
   if (context.contentMode === "full") return;
-  const compiler = trustedCompilerOutput ? compilerIdentity(dir, context) : undefined;
+  const library = trustedCompilerOutput ? proofOnDisk(dir, context) : undefined;
+  const compiler = trustedCompilerOutput ? compilerIdentity(dir, context, library) : undefined;
   const withoutFixed = compiler && withoutFixedWords(compiler.inputs, context.personalMap);
   const replacePersonal = personalReplacer(context.personalMap);
   let count = 0;
@@ -417,6 +429,7 @@ export function replaceWebsitePersonalArtifacts(
               ...(existsSync(metadata) ? { "smithable.website.json": treeText(metadata) } : {}),
             },
             context,
+            library ?? NO_LIBRARY,
           );
           const next = checked[name];
           if (trustedCompilerOutput && next !== undefined && next !== source)
@@ -436,7 +449,10 @@ export function replaceWebsitePersonalArtifacts(
           starterSources()[name] !== source
         ) {
           const expected = compiler?.files.get(name);
-          const checkedSource = expected?.actual === source ? expected.neutral : source;
+          const checkedSource =
+            expected?.actual === source
+              ? expected.neutral
+              : besideLibraryRecords(name, source, library);
           const matchContext = expected?.actual !== source ? fileMatchContext(name) : "code";
           const personal = /\.(?:[cm]?[jt]sx?|json)$/i.test(name)
             ? programHasPersonalText(
