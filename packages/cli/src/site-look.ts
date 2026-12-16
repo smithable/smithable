@@ -417,7 +417,7 @@ ${COLOR_HELPERS}${CONTRAST}  const body = document.querySelector("main") ?? docu
   for (const [el, [top, bottom]] of extents) {
     let dark = 0, picture = 0, edge = "none";
     if (holders.has(el)) {
-      const title = el.matches("h1, h2, h3") ? el : el.querySelector("h1, h2, h3") ?? el;
+      const title = el.matches("h1, h2, h3") ? el : el.querySelector(":is(h1, h2, h3):not(svg *)") ?? el;
       const box = title.getBoundingClientRect();
       picture = behind.some(([, r]) => covers(r, box)) ? 1 : 0;
       for (let e = title; !picture && e && e !== body.parentElement; e = e.parentElement) {
@@ -427,7 +427,7 @@ ${COLOR_HELPERS}${CONTRAST}  const body = document.querySelector("main") ?? docu
       }
       const text = parse(getComputedStyle(title).color) ?? [0, 0, 0];
       dark = (picture ? luminance(text) > 0.5 : luminance(text) > luminance(backgroundOf(title))) ? 1 : 0;
-      const cards = [...el.querySelectorAll("div, article, li, a, section")].slice(0, 400).filter((c) => {
+      const cards = [...el.querySelectorAll(":is(div, article, li, a, section):not(svg *)")].slice(0, 400).filter((c) => {
         const r = c.getBoundingClientRect();
         return r.width >= 160 && r.height >= 80 && r.width < innerWidth * 0.6 && visible(c);
       }).map((c) => getComputedStyle(c));
