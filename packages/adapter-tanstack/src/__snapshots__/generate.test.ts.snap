@@ -13894,6 +13894,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -13949,6 +13950,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
@@ -14553,8 +14555,8 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/team/activity.tsx": "f071bc95 generated",
   "src/routes/team/index.tsx": "c1b1e9fc generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "5283c1b0 kit",
-  "src/theme.css": "536167ad generated",
+  "src/styles.css": "df7d6e40 kit",
+  "src/theme.css": "9a81f4dd generated",
   "tests/smoke.spec.ts": "da71eb59 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -21961,6 +21963,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -22016,6 +22019,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
@@ -22621,8 +22625,8 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/time-off/index.tsx": "84deb182 generated",
   "src/routes/time-off/new.tsx": "007c55c8 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "5283c1b0 kit",
-  "src/theme.css": "536167ad generated",
+  "src/styles.css": "df7d6e40 kit",
+  "src/theme.css": "9a81f4dd generated",
   "tests/smoke.spec.ts": "55a80551 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -37731,6 +37735,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -37786,6 +37791,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
@@ -38557,8 +38563,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "64dbc342 generated",
   "src/routes/sitemap[.]xml.ts": "018df36b generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "5283c1b0 kit",
-  "src/theme.css": "536167ad generated",
+  "src/styles.css": "df7d6e40 kit",
+  "src/theme.css": "9a81f4dd generated",
   "tests/smoke.spec.ts": "2cfd60c9 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -46521,6 +46527,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -46576,6 +46583,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
@@ -47163,8 +47171,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "6b0a8c76 generated",
   "src/routes/team/index.tsx": "66862ce0 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "5283c1b0 kit",
-  "src/theme.css": "536167ad generated",
+  "src/styles.css": "df7d6e40 kit",
+  "src/theme.css": "9a81f4dd generated",
   "tests/smoke.spec.ts": "3f79461b generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -52295,6 +52303,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -52350,6 +52359,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
@@ -52881,8 +52891,8 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/team/activity.tsx": "ea69a859 generated",
   "src/routes/team/index.tsx": "19a15a14 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "5283c1b0 kit",
-  "src/theme.css": "536167ad generated",
+  "src/styles.css": "df7d6e40 kit",
+  "src/theme.css": "9a81f4dd generated",
   "tests/smoke.spec.ts": "f792de40 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -62425,6 +62435,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -62480,6 +62491,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
@@ -63079,8 +63091,8 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/team/index.tsx": "6349287f generated",
   "src/routes/team/trash.tsx": "bbce40d6 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "5283c1b0 kit",
-  "src/theme.css": "536167ad generated",
+  "src/styles.css": "df7d6e40 kit",
+  "src/theme.css": "9a81f4dd generated",
   "tests/smoke.spec.ts": "7b346047 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -73050,6 +73062,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -73105,6 +73118,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
@@ -73744,8 +73758,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
   "src/routes/welcome/index.tsx": "ad2a6a87 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "5283c1b0 kit",
-  "src/theme.css": "536167ad generated",
+  "src/styles.css": "df7d6e40 kit",
+  "src/theme.css": "9a81f4dd generated",
   "tests/smoke.spec.ts": "733dba3b generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -85081,6 +85095,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -85136,6 +85151,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
@@ -85804,8 +85820,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/team/index.tsx": "d0aa5bca generated",
   "src/routes/where/index.tsx": "7e80c6dc generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "5283c1b0 kit",
-  "src/theme.css": "536167ad generated",
+  "src/styles.css": "df7d6e40 kit",
+  "src/theme.css": "9a81f4dd generated",
   "tests/smoke.spec.ts": "57405fb7 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -90800,6 +90816,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -90855,6 +90872,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
@@ -91403,8 +91421,8 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/sitemap[.]xml.ts": "abb491ed generated",
   "src/routes/welcome/index.tsx": "427e81bc generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "5283c1b0 kit",
-  "src/theme.css": "536167ad generated",
+  "src/styles.css": "df7d6e40 kit",
+  "src/theme.css": "9a81f4dd generated",
   "tests/smoke.spec.ts": "0dc63634 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -97944,6 +97962,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -97999,6 +98018,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
@@ -98556,8 +98576,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "5a20d270 generated",
   "src/routes/team/index.tsx": "a6bc2c30 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "5283c1b0 kit",
-  "src/theme.css": "536167ad generated",
+  "src/styles.css": "df7d6e40 kit",
+  "src/theme.css": "9a81f4dd generated",
   "tests/smoke.spec.ts": "334de5a0 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -99358,6 +99378,7 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -99413,6 +99434,7 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
@@ -99742,8 +99764,8 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/routes/sample/index.tsx": "2b0ef5ea generated",
   "src/routes/sitemap[.]xml.ts": "50b9a783 generated",
   "src/start.ts": "eeabe564 kit",
-  "src/styles.css": "5283c1b0 kit",
-  "src/theme.css": "536167ad generated",
+  "src/styles.css": "df7d6e40 kit",
+  "src/theme.css": "9a81f4dd generated",
   "tests/smoke.spec.ts": "2b88b7a9 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -103442,6 +103464,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -103497,6 +103520,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
@@ -103977,8 +104001,8 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "563d1820 generated",
   "src/routes/sitemap[.]xml.ts": "8c1882fb generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "5283c1b0 kit",
-  "src/theme.css": "536167ad generated",
+  "src/styles.css": "df7d6e40 kit",
+  "src/theme.css": "9a81f4dd generated",
   "tests/smoke.spec.ts": "22e07c3e generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -110959,6 +110983,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -111014,6 +111039,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
@@ -111572,8 +111598,8 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/team/index.tsx": "9781ccd6 generated",
   "src/routes/venue/index.tsx": "5574d5f6 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "5283c1b0 kit",
-  "src/theme.css": "536167ad generated",
+  "src/styles.css": "df7d6e40 kit",
+  "src/theme.css": "9a81f4dd generated",
   "tests/smoke.spec.ts": "7ca39fcb generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -125806,6 +125832,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -125861,6 +125888,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
@@ -126520,8 +126548,8 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/updates/index.tsx": "bb375f29 generated",
   "src/routes/updates/new.tsx": "ac78941b generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "5283c1b0 kit",
-  "src/theme.css": "536167ad generated",
+  "src/styles.css": "df7d6e40 kit",
+  "src/theme.css": "9a81f4dd generated",
   "tests/smoke.spec.ts": "2e2e1eea generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -134376,6 +134404,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -134431,6 +134460,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
@@ -134986,8 +135016,8 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "468cb15a generated",
   "src/routes/team/index.tsx": "b9305ec9 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "5283c1b0 kit",
-  "src/theme.css": "536167ad generated",
+  "src/styles.css": "df7d6e40 kit",
+  "src/theme.css": "9a81f4dd generated",
   "tests/smoke.spec.ts": "39de9f19 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -172796,6 +172826,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -172851,6 +172882,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
@@ -174082,8 +174114,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/workshop-data/sessions/index.tsx": "11bceb66 generated",
   "src/routes/workshop-data/sessions/new.tsx": "a2c81174 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "5283c1b0 kit",
-  "src/theme.css": "536167ad generated",
+  "src/styles.css": "df7d6e40 kit",
+  "src/theme.css": "9a81f4dd generated",
   "tests/smoke.spec.ts": "6bf6c334 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
