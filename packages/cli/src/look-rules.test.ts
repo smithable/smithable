@@ -304,6 +304,26 @@ pages:
   // Light ones, and a key the table lacks, keep the starter's look.
   expect(bands(site({ blocks: [block("hero", { dark: true }), block("cards")] }))).toEqual([]);
   expect(bands(site({}))).toEqual([]);
+  // Only the home takes them, and a section of a kind the site's blocks do not have takes none.
+  const away = { ...ir, pages: ir.pages.map((p) => ({ ...p, route: `/about${p.route}` })) };
+  expect(sectionLooks(dark, away)).toEqual([]);
+  const other = ir.pages.map((p) =>
+    p.pattern.kind === "landing"
+      ? {
+          ...p,
+          pattern: {
+            ...p.pattern,
+            sections: p.pattern.sections.map((s) =>
+              s.kind === "features" ? { ...s, kind: "stats" as typeof s.kind } : s,
+            ),
+          },
+        }
+      : p,
+  );
+  const prose = site({ blocks: [block("prose", { dark: true })] });
+  expect(sectionLooks(prose, { ...ir, pages: other }).map((l) => l.section)).toEqual([
+    "callToAction",
+  ]);
   // Two dark blocks in a row give one band, and a site that is dark all over none.
   const night = { ...home({}).light, background: "#101418" };
   const two = [block("cards", { dark: true }), block("prose", { dark: true })];

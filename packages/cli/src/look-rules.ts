@@ -16,7 +16,7 @@ import {
 } from "@smithable/core";
 import { type LookSheet, pagesToRead } from "./look-sheet.js";
 import { type ColorSheet, type PageLook, RESOURCE_CAP, type TypeSheet } from "./site-look.js";
-import { type BlockKind, type BlockLook, pageKey, sectionBlock } from "./site-structure.js";
+import { type BlockKind, type BlockLook, pageKey, SECTION_BLOCKS } from "./site-structure.js";
 import { matchSiteFont, themeFromLook } from "./theme-from.js";
 import { sourceFontTheme } from "./website-layout.js";
 import { PICTURE_CAP } from "./website-widths.js";
@@ -178,7 +178,8 @@ export function sectionLooks(
         )
       : [],
   );
-  const start = landings.find(({ route }) => route === "/") ?? landings[0];
+  // The app's home alone: another landing page is not the site's home.
+  const start = landings.find(({ route }) => route === "/");
   // On a site that is dark all over, a dark block is no band: the theme has that ground.
   const ground = home.light.background;
   const darkSite = ground !== null && rgbToOklch(hexToRgb(ground))[0] < 0.5;
@@ -186,7 +187,7 @@ export function sectionLooks(
   let banded = false;
   const looked = (start?.sections ?? []).flatMap(({ name, kind }) => {
     // The first of the site's blocks of its kind that no section before it took.
-    const at = left.findIndex((block) => block.kind === sectionBlock(kind));
+    const at = left.findIndex((block) => block.kind === SECTION_BLOCKS[kind]);
     const [block] = at < 0 ? [] : left.splice(at, 1);
     const named =
       block &&

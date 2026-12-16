@@ -369,12 +369,13 @@ ${COLOR_HELPERS}  const top = (el) => el.getBoundingClientRect().top + scrollY;
 /**
  * Runs in the page: marks what a block can be (what holds a heading, a form or a picture) with
  * where its content is drawn, whether it is light text on a dark ground, whether a picture is
- * behind it, and what its cards stand out by; then gives the page's HTML for the host to find the
- * blocks in, and takes the marks off.
+ * behind it, and what its cards stand out by; then gives the elements' bare outline with those
+ * marks, no text or address, for the host to find the blocks in. Nothing for a page of more than
+ * OUTLINE_CAP elements: the host reads the outline after the browser's deadline.
  */
+const OUTLINE_CAP = 8000;
 export const BLOCK_SAMPLE = `(() => {
-${COLOR_HELPERS}${CONTRAST}  const mark = "${LOOK_MARK}";
-  const body = document.querySelector("main") ?? document.body;
+${COLOR_HELPERS}${CONTRAST}  const body = document.querySelector("main") ?? document.body;
   const extents = new Map();
   const add = (el, top, bottom) => {
     for (let e = el; e && body.contains(e); e = e.parentElement) {
@@ -403,7 +404,7 @@ ${COLOR_HELPERS}${CONTRAST}  const mark = "${LOOK_MARK}";
   const holders = new Set();
   for (const el of body.querySelectorAll("h1, h2, h3, form, img"))
     for (let e = el; e && e !== body && holders.size < 2000; e = e.parentElement) holders.add(e);
-  const marked = [];
+  const marks = new Map();
   for (const [el, [top, bottom]] of extents) {
     let dark = 0, picture = 0, edge = "none";
     if (holders.has(el)) {
@@ -425,13 +426,25 @@ ${COLOR_HELPERS}${CONTRAST}  const mark = "${LOOK_MARK}";
       const borders = cards.filter((s) => ["Top", "Right", "Bottom", "Left"].every((side) => parseFloat(s["border" + side + "Width"]) > 0)).length;
       if (Math.max(shadows, borders) >= 2) edge = shadows >= borders ? "shadow" : "border";
     }
-    el.setAttribute(mark, [Math.round(top), Math.round(bottom), dark, picture, edge].join(" "));
-    marked.push(el);
+    marks.set(el, [Math.round(top), Math.round(bottom), dark, picture, edge].join(" "));
   }
-  const copy = document.documentElement.cloneNode(true);
-  for (const el of marked) el.removeAttribute(mark);
-  for (const el of copy.querySelectorAll("script, style, svg > *")) el.remove();
-  return copy.outerHTML;
+  // The elements the blocks are found by keep their names; any other is a div.
+  const named = /^(main|section|article|header|footer|nav|form|h[1-3]|p|li|ul|ol|img)$/;
+  let count = 0;
+  const outline = (el, depth) => {
+    if (++count > ${OUTLINE_CAP} || depth > 200) throw new Error("too large");
+    if (el.matches('script, style, template, [hidden], [aria-hidden="true"]')) return "";
+    const name = named.test(el.localName) ? el.localName : "div";
+    const look = marks.has(el) ? ' ${LOOK_MARK}="' + marks.get(el) + '"' : "";
+    if (name === "img") return "<img" + look + ">";
+    const inside = el.localName === "svg" ? "" : [...el.children].map((child) => outline(child, depth + 1)).join("");
+    return "<" + name + look + ">" + inside + "</" + name + ">";
+  };
+  try {
+    return "<main>" + [...body.children].map((child) => outline(child, 1)).join("") + "</main>";
+  } catch {
+    return null;
+  }
 })()`;
 
 /**
@@ -453,24 +466,28 @@ ${COLOR_HELPERS}${TEXT_RUNS}  const root = document.documentElement;
     const around = el.closest("p, li, dd, td, blockquote");
     return Boolean(around) && around.textContent.trim().length > el.textContent.trim().length * 2;
   };
-  const reach = (el) => {
-    const boxes = [el, ...(el.labels ?? [])].map((e) => e.getBoundingClientRect());
-    return [Math.max(...boxes.map((r) => r.width)) * shown, Math.max(...boxes.map((r) => r.height)) * shown];
-  };
+  // Half a pixel is a rounding, not a small target. One box, its own or a label's, is large both ways.
+  const small = (el) => ![el, ...(el.labels ?? [])].some((e) => {
+    const r = e.getBoundingClientRect();
+    return Math.min(r.width, r.height) * shown >= 43.5;
+  });
   const onScreen = (el) => {
     const r = el.getBoundingClientRect();
     return r.right > 0 && r.left < wide && r.width > 1 && r.height > 1 && getComputedStyle(el).opacity !== "0";
   };
-  // Half a pixel is a rounding, not a small target.
   const targets = [...document.querySelectorAll('a[href], button, select, textarea, input:not([type="hidden"]), [role="button"]')]
-    .filter((el) => visible(el) && onScreen(el) && !inSentence(el) && reach(el).some((size) => size < 43.5)).length;
+    .filter((el) => visible(el) && onScreen(el) && !inSentence(el) && small(el)).length;
   const scrolls = (el) => {
     for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) if (/^(auto|scroll)$/.test(getComputedStyle(e).overflowX)) return true;
     return false;
   };
-  const menuOver = [...document.querySelectorAll("header a, header button, nav a, nav button")].some((el) => {
+  // An item over either edge, or outside it whole beside one that shows; a closed drawer is outside with all it holds.
+  const items = [...document.querySelectorAll("header a, header button, nav a, nav button")].filter((el) => visible(el) && !scrolls(el));
+  const row = (el) => (el.closest("li") ?? el).parentElement;
+  const rows = new Set(items.filter(onScreen).map(row));
+  const menuOver = items.some((el) => {
     const r = el.getBoundingClientRect();
-    return visible(el) && !scrolls(el) && r.right > wide + 1 && (r.left < wide || (!cut && over > 1 && r.right <= root.scrollWidth + 1));
+    return (r.right > wide + 1 || r.left < -1) && (onScreen(el) || rows.has(row(el)));
   });
   return { sideways: cut || over <= 1 ? 0 : over, targets, text: middle ? Math.round(middle[0] * 10) / 10 : null, menuOver };
 })()`;
@@ -819,13 +836,15 @@ export async function readPageLook(
   }
 }
 
-/** The same page on a phone, read once more in a context of its own (PHONE). Bounded as above. */
-async function readPhone(page: LookPage, href: string): Promise<PhoneSheet> {
+/** The same page on a phone, read once more in a context of its own (PHONE). Bounded as above, its opening too. */
+async function readPhone(open: () => Promise<LookPage>, href: string): Promise<PhoneSheet> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error("the page took too long")), PAGE_LIMIT);
   });
+  const opened = open();
   const read = async () => {
+    const page = await opened;
     const response = await page.goto(href, { timeout: 15000, waitUntil: "domcontentloaded" });
     const status = response?.status() ?? 0;
     if (status >= 400) throw new Error(`the page answered ${status}`);
@@ -838,6 +857,7 @@ async function readPhone(page: LookPage, href: string): Promise<PhoneSheet> {
     return await Promise.race([read(), late]);
   } finally {
     clearTimeout(timer);
+    opened.then((page) => page.close()).catch(() => {});
   }
 }
 
@@ -932,14 +952,21 @@ export async function readLooks(
   let open = 0;
   if (visitor) await guardVisitor(context, base, pictures);
   else await guardOrigin(context, origin, pictures);
-  const phone = await browser.newContext({ ...own, ...PHONE });
-  if (visitor) await guardVisitor(phone, base);
-  else await guardOrigin(phone, origin);
+  const openPhone = async () => {
+    const phone = await browser.newContext({ ...own, ...PHONE });
+    if (visitor) await guardVisitor(phone, base);
+    else await guardOrigin(phone, origin);
+    return phone;
+  };
+  let phone: ReturnType<typeof openPhone> | undefined;
+  const onPhone = async () => {
+    phone ??= openPhone();
+    return (await phone).newPage();
+  };
   const looks: PageLook[] = [];
   const failed: { path: string; reason: string }[] = [];
   for (const { path, address } of pages) {
     let page: LookPage | undefined;
-    let onPhone: LookPage | undefined;
     try {
       const url = new URL(address, base);
       // The app's own server only; a site's pages anywhere on the same site (http or https, www).
@@ -971,7 +998,6 @@ export async function readLooks(
       };
       looks.push(look);
       // Its look stands when the phone's reading fails, which is said beside it.
-      onPhone = await phone.newPage();
       look.phone = await readPhone(onPhone, target.href);
     } catch (error) {
       failed.push({ path, reason: (error as Error).message.split("\n")[0] ?? "" });
@@ -987,7 +1013,6 @@ export async function readLooks(
       page = undefined;
     } finally {
       page?.close().catch(() => {});
-      onPhone?.close().catch(() => {});
     }
   }
   return { looks, failed };

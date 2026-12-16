@@ -118,7 +118,7 @@ test("a part shows five lines, the rest behind All improvements", () => {
   const [hidden] = parts;
   expect(hidden?.lines).toHaveLength(5);
   expect(hidden?.lines).toContain(
-    "Easier to tap on a phone: 1 link or button was too small on your site, none now.",
+    "Easier to tap on a phone: 1 link, button or field was too small on your site, none now.",
   );
   const heavy = improvements(kept(check("pictures", 8 * 1024 * 1024 + 1, 180_000)), undefined);
   expect(heavy?.[0]?.lines).toEqual([

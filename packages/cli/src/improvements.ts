@@ -75,7 +75,7 @@ const LINES: Partial<
   targets: {
     part: "hidden",
     line: ({ before }) =>
-      `Easier to tap on a phone: ${before === 1 ? "1 link or button was" : `${figure(before)} links and buttons were`} too small on your site, none now.`,
+      `Easier to tap on a phone: ${before === 1 ? "1 link, button or field was" : `${figure(before)} links, buttons and fields were`} too small on your site, none now.`,
   },
   phoneText: {
     part: "hidden",

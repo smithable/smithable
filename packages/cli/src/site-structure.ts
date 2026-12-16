@@ -270,7 +270,8 @@ export function blockLooks(html: string): { blocks: BlockLook[]; gaps: number[] 
   };
 }
 
-const SECTION_BLOCKS: Partial<Record<string, BlockKind>> = {
+/** The kind of block a section of the app is, by its own kind; one that is not here is like no block of a site. */
+export const SECTION_BLOCKS: Partial<Record<string, BlockKind>> = {
   hero: "hero",
   features: "cards",
   pricing: "cards",
@@ -283,9 +284,6 @@ const SECTION_BLOCKS: Partial<Record<string, BlockKind>> = {
   text: "prose",
   callToAction: "prose",
 };
-
-/** The kind of block a section of the app is. */
-export const sectionBlock = (kind: string): BlockKind => SECTION_BLOCKS[kind] ?? "prose";
 
 /** The structure of the made app's landing pages, from its spec. */
 export function appStructure(ir: SpecIR): StructurePage[] {
@@ -304,7 +302,7 @@ export function appStructure(ir: SpecIR): StructurePage[] {
         path: normalPath(page.route),
         headings: sections.length,
         form: sections.some((section) => section.kind === "contact"),
-        blocks: sections.map((section) => sectionBlock(section.kind)),
+        blocks: sections.map((section) => SECTION_BLOCKS[section.kind] ?? "prose"),
         buttons,
       },
     ];
