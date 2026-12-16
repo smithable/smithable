@@ -932,7 +932,12 @@ function LandingLayoutView({
                 </div>
               )}
             </div>
-            <div className="mt-10 flex flex-wrap justify-between gap-4 border-t pt-6 text-muted-foreground">
+            <div
+              className={cn(
+                "mt-10 flex flex-wrap justify-between gap-4 border-t pt-6 text-muted-foreground",
+                account && "items-center",
+              )}
+            >
               <p>
                 © {new Date().getFullYear()} {appName}
               </p>
