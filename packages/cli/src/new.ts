@@ -84,7 +84,7 @@ import {
   withoutSampleDomains,
   withTimeZone,
 } from "./new-files.js";
-import { previewPath, readPreview, writePreview } from "./new-preview.js";
+import { previewPaths, readPreview, removePreviews, writePreview } from "./new-preview.js";
 import { askQuestions, starterSummaries, withLanguage } from "./new-questions.js";
 import { sampleSpec } from "./new-site-samples.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
@@ -306,27 +306,31 @@ export async function create(
     !hostedLevel()
       ? providersFor()
       : undefined;
+  const hasPreviewModel = (previewProviders?.length ?? 0) > 0;
   const cache = previewProviders
-    ? previewPath(dir, {
-        description: options.describe,
-        starter,
-        answers: options.answers,
-        name: options.name,
-        admin: options.admin,
-        timezone: options.timezone,
-        sampleData: options.sampleData,
-        pictureData: options.pictureData,
-        // A starter preview made without a model must not replace a model-backed draft.
-        hasModel: previewProviders.length > 0,
-        draftMode: process.env.SMITHABLE_DRAFT,
-        repairs: process.env.SMITHABLE_REPAIRS,
-        harness: process.env.SMITHABLE_HARNESS,
-        samples: process.env.SMITHABLE_NO_SAMPLES,
-        pictures: process.env.SMITHABLE_NO_PICTURES,
-        today: process.env.SMITHABLE_TODAY,
-      })
+    ? previewPaths(
+        dir,
+        {
+          description: options.describe,
+          starter,
+          answers: options.answers,
+          name: options.name,
+          admin: options.admin,
+          timezone: options.timezone,
+          sampleData: options.sampleData,
+          pictureData: options.pictureData,
+        },
+        {
+          draftMode: process.env.SMITHABLE_DRAFT,
+          repairs: process.env.SMITHABLE_REPAIRS,
+          harness: process.env.SMITHABLE_HARNESS,
+          samples: process.env.SMITHABLE_NO_SAMPLES,
+          pictures: process.env.SMITHABLE_NO_PICTURES,
+          today: process.env.SMITHABLE_TODAY,
+        },
+      )
     : undefined;
-  const cached = cache && options.yes ? readPreview(cache) : undefined;
+  const cached = cache && options.yes ? readPreview(cache, hasPreviewModel) : undefined;
   const saved = cached && Object.hasOwn(STARTERS, cached.name) ? cached : undefined;
   const preview = cache && !options.yes && !process.stdin.isTTY ? cache : undefined;
   // A page as the starting point: what it says is the description (first-build.md §2.8).
@@ -860,7 +864,13 @@ export async function create(
       }
       if (preview) {
         try {
-          writePreview(preview, { name, description, files, samples: draftedSamples });
+          writePreview(preview, {
+            name,
+            description,
+            files,
+            samples: draftedSamples,
+            hasModel: hasPreviewModel,
+          });
         } catch {
           io.err(
             "Could not save this preview. Run the preview command again before using --yes.\n",
@@ -1121,7 +1131,7 @@ export async function create(
   );
   if (built === 0 && saved && cache) {
     try {
-      rmSync(cache, { force: true });
+      removePreviews(cache);
     } catch {
       io.err("The saved preview could not be removed.\n");
     }

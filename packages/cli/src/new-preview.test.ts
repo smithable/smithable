@@ -1,7 +1,18 @@
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { run } from "./cli.js";
+import { previewPaths, readPreview } from "./new-preview.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 
@@ -125,6 +136,67 @@ test("new --yes adapts the app when a model was set up after a no-model preview"
   expect(confirmed.stdout).not.toContain("Using the saved draft");
   expect(model.draft).toHaveBeenCalledTimes(1);
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toContain(previewName);
+});
+
+test("new --yes applies the last model-made preview after the model is removed", async () => {
+  const dir = join(tempDir(), "project");
+  const args = ["new", dir, "--describe", description, "--starter", "records"];
+  model.providers.mockReturnValue([]);
+  expect(await run(args, captureIo())).toBe(1);
+
+  const syntheticCredential = "synthetic-preview-provider-credential";
+  vi.stubEnv("OPENAI_API_KEY", syntheticCredential);
+  model.providers.mockReturnValue([{ name: "fixture", apiKey: syntheticCredential }]);
+  const preview = captureIo();
+  expect(await run(args, preview)).toBe(1);
+  expect(preview.stdout).toContain(previewName);
+
+  const storage = join(process.env.XDG_CACHE_HOME ?? "", "smithable", "new-previews");
+  const entries = readdirSync(storage);
+  expect(entries).toHaveLength(1);
+  const bytes = readFileSync(join(storage, entries[0] ?? ""), "utf8");
+  expect(JSON.parse(bytes)).toHaveProperty("hasModel", true);
+  expect(bytes).not.toContain(syntheticCredential);
+
+  vi.clearAllMocks();
+  vi.stubEnv("OPENAI_API_KEY", "");
+  model.providers.mockReturnValue([]);
+  const confirmed = captureIo();
+  expect(await run([...args, "--yes"], confirmed), confirmed.stderr).toBe(0);
+  expect(confirmed.stdout).toContain("Using the saved draft");
+  expect(model.clarify).not.toHaveBeenCalled();
+  expect(model.draft).not.toHaveBeenCalled();
+  expect(model.samples).not.toHaveBeenCalled();
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toContain(previewName);
+  expect(readFileSync(join(dir, "samples", "Artifact.yml"), "utf8")).toContain("Survey flask");
+  expect(readdirSync(storage)).toEqual([]);
+});
+
+test("a legacy preview still uses the newest draft and its model availability", () => {
+  const paths = previewPaths(join(tempDir(), "project"), { description }, { pictures: "1" });
+  mkdirSync(dirname(paths.current), { recursive: true });
+  const put = (path: string, app: string, time: number) => {
+    writeFileSync(
+      path,
+      JSON.stringify({
+        version: 1,
+        name: "records",
+        description,
+        files: draft(app).files,
+        samples: {},
+      }),
+      { mode: 0o600 },
+    );
+    utimesSync(path, time, time);
+  };
+  put(paths.withModel, previewName, 1000);
+  expect(readPreview(paths, false)?.files["smithable.yml"]).toContain(previewName);
+  expect(readPreview(paths, true)?.files["smithable.yml"]).toContain(previewName);
+
+  const fallbackName = "Records Preview";
+  put(paths.withoutModel, fallbackName, 1001);
+  expect(readPreview(paths, false)?.files["smithable.yml"]).toContain(fallbackName);
+  expect(readPreview(paths, true)).toBeUndefined();
 });
 
 test("new --yes redrafts after the description or an option changes", async () => {
