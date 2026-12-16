@@ -669,15 +669,16 @@ type Banded = {
  * take the whole width, it stands on the text's own box and clears above it, from --text-top, the
  * text's distance from the wash's top; from there on it runs from the start side to the end of the
  * text's measure (--text-end) and then clears slowly at first, so that no crease shows on a pale
- * picture. At least 65% black, or the primary itself (in dark mode the background tinted
- * with it).
+ * picture (--wash-mid: the part of that stretch left when half is cleared; the solid primary needs
+ * a slower start than the black). At least 65% black, or the primary itself (in dark mode the
+ * background tinted with it).
  */
 const HERO_WASH = {
   across:
-    "absolute inset-x-0 bottom-0 -z-10 bg-linear-to-t via-[calc(100%_-_var(--text-top))] lg:top-0 [--text-end:max(45rem,calc(50%_-_var(--landing-width)/2_+_45rem))] [--wash-to:right] rtl:[--wash-to:left] lg:bg-[linear-gradient(to_var(--wash-to),var(--tw-gradient-from),var(--tw-gradient-via)_var(--text-end),calc(60%_+_var(--text-end)*0.4),var(--tw-gradient-to))]",
-  dark: "from-black/90 via-black/65 to-transparent lg:from-black/85 lg:to-black/5",
+    "absolute inset-x-0 bottom-0 -z-10 bg-linear-to-t via-[calc(100%_-_var(--text-top))] lg:top-0 [--text-end:max(45rem,calc(50%_-_var(--landing-width)/2_+_45rem))] [--wash-to:right] rtl:[--wash-to:left] lg:bg-[linear-gradient(to_var(--wash-to),var(--tw-gradient-from),var(--tw-gradient-via)_var(--text-end),calc(100%_-_(100%_-_var(--text-end))*var(--wash-mid)),var(--tw-gradient-to))]",
+  dark: "[--wash-mid:0.4] from-black/90 via-black/65 to-transparent lg:from-black/85 lg:to-black/5",
   brand:
-    "from-primary via-primary to-transparent lg:to-primary/10 [--cover-wash:color-mix(in_oklch,var(--primary)_35%,var(--background))] dark:from-(--cover-wash) dark:via-(--cover-wash) dark:lg:to-(--cover-wash)/10",
+    "[--wash-mid:0.3] from-primary via-primary to-transparent lg:to-primary/10 [--cover-wash:color-mix(in_oklch,var(--primary)_35%,var(--background))] dark:from-(--cover-wash) dark:via-(--cover-wash) dark:lg:to-(--cover-wash)/10",
 };
 /**
  * Up to lg the brand's wash hides the picture behind the text, so the text leaves it room above:
