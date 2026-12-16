@@ -92,7 +92,28 @@ test.skipIf(spawnSync("ffmpeg", ["-version"]).status !== 0)(
     for (const [i, p] of pictures.entries()) {
       expect(assets[i]?.sha256).toBe(digest(p.bytes));
       expect(p.bytes.length).toBeLessThanOrEqual(512 * 1024);
-      // The length the file says, without which no browser shows it.
+      // It decodes whole, and says its own length, without which no browser shows it.
+      const decoded = spawnSync(
+        "ffmpeg",
+        [
+          "-v",
+          "error",
+          "-f",
+          "image2pipe",
+          "-c:v",
+          "webp",
+          "-i",
+          "pipe:0",
+          "-f",
+          "rawvideo",
+          "-pix_fmt",
+          "gray",
+          "pipe:1",
+        ],
+        { input: p.bytes, maxBuffer: 2 ** 24 },
+      );
+      const width = webpSize(p.bytes)?.width ?? 0;
+      expect(decoded.stdout.length, String(decoded.stderr)).toBe((width * width) / 2);
       expect(Buffer.from(p.bytes).readUInt32LE(4) + 8).toBe(p.bytes.length);
     }
   },
@@ -109,6 +130,8 @@ type Plan = {
   flood?: "stdout" | "stderr";
   /** Answers and ends without reading its input. */
   early?: boolean;
+  /** The length its files say, when not their own. */
+  says?: number;
   bytes?: number;
 };
 const STAND_IN = `#!${process.execPath}
@@ -123,7 +146,7 @@ const copy = (name) => {
   b.write("WEBPVP8X", 8);
   b.writeUIntLE(width - 1, 24, 3);
   const file = Buffer.concat([b, Buffer.from(name + " " + width)]);
-  file.writeUInt32LE(file.length - 8, 4);
+  file.writeUInt32LE((plan.says ?? file.length) - 8, 4);
   return file;
 };
 const answer = (name) => process.stdout.write(copy(name), () => { log("end"); process.exit(0); });
@@ -253,6 +276,27 @@ describe("with a stand-in ffmpeg", () => {
       expect(sizes.size).toBe(1);
       expect(said).toContain(kept(1));
       expect(pictures[0]?.file).toMatch(/\.png$/);
+    },
+  );
+
+  test.each([
+    ["none, as FFmpeg's webp format leaves it in a pipe", 8],
+    ["more than there is", 4000],
+  ])(
+    "copies whose files say a wrong length, %s, are not used: the original stays as it was (T3745)",
+    async (_, says) => {
+      standIn();
+      const { pictures: originals } = given({ name: "wrong", says });
+      const { said, sizes, pictures, assets } = await made([
+        { name: "wrong", says },
+        { name: "good" },
+      ]);
+      expect(said).toContain(kept(1));
+      expect(sizes.size).toBe(1);
+      expect(pictures[0]).toEqual(originals[0]);
+      expect(assets[0]?.sha256).toBe(digest(originals[0]?.bytes ?? new Uint8Array()));
+      expect(assets[0]?.path).toBe(`images/${pictures[0]?.file}`);
+      expect(assets).toHaveLength(4);
     },
   );
 
