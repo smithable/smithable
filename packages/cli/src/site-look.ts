@@ -773,8 +773,8 @@ export async function readLooks(
       own.heaviest = Math.max(own.heaviest, bytes);
     };
   };
-  // A page that failed and would not close may still ask for pictures in the next one's time.
-  let open = false;
+  // Pages that failed and have not closed: one may still ask for pictures in the next one's time.
+  let open = 0;
   if (visitor) await guardVisitor(context, base, pictures);
   else await guardOrigin(context, origin, pictures);
   const looks: PageLook[] = [];
@@ -801,22 +801,26 @@ export async function readLooks(
       // A page of its own each time: one that hangs or moves itself does not spoil the next.
       page = await context.newPage();
       weighed = { heaviest: 0 };
+      const alone = !open;
       const read = await readPageLook(page, target.href, { type: true });
       const { heaviest } = weighed;
       looks.push({
         path,
         ...read,
         type: read.type ?? {},
-        ...(heaviest && !open ? { heaviest } : {}),
+        ...(heaviest && alone ? { heaviest } : {}),
       });
     } catch (error) {
       failed.push({ path, reason: (error as Error).message.split("\n")[0] ?? "" });
       // Waited for a moment only: a page that hangs may not close before its browser does.
-      const closed = page?.close().then(
-        () => true,
-        () => false,
+      open++;
+      const closed = Promise.resolve(page?.close()).then(
+        () => {
+          open--;
+        },
+        () => {},
       );
-      if (closed && !(await Promise.race([closed, sleep(2000, false)]))) open = true;
+      await Promise.race([closed, sleep(2000)]);
       page = undefined;
     } finally {
       page?.close().catch(() => {});

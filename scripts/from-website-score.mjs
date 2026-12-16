@@ -66,7 +66,7 @@ const smithable = (...args) => {
 };
 // It opens a browser: not beside another heavy job.
 walkGuard();
-const measure = () =>
+const measure = (sheet) =>
   measureAppAgain(dir, { out: () => {}, err: (s) => process.stderr.write(s) }, sheet).catch(
     (error) => ({ notMeasured: error.message }),
   );
@@ -77,7 +77,7 @@ let change;
 if (operation.length) {
   // Measured now, not read from the sheet: what was changed since it is not this operation's doing.
   const last = newest();
-  before = await measure();
+  before = await measure(sheet);
   if (before.notMeasured)
     fail(`The app was not measured (${before.notMeasured}); the operation was not applied.`);
   // Both are asked while the project is locked, so the change is this operation's own.
@@ -109,7 +109,8 @@ if (operation.length) {
 const takeBack = (why) => {
   if (!smithable("undo", "--change", change)) fail(`${why}\nIt could not be undone.`);
 };
-const now = await measure();
+// Against the measurement before it, which knows the pages the app had then.
+const now = await measure(before);
 const other = change && newest() !== change && "another change came while it was measured";
 if (now.notMeasured || other) {
   const why = `The app was not measured (${now.notMeasured ?? other}).`;
