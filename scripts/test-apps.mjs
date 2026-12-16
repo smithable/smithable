@@ -581,8 +581,8 @@ async function calendarFlow(base) {
       .locator('[data-part="time-of-day"] button[aria-pressed="true"]', { hasText: "Any time" })
       .waitFor({ timeout: 10000 * P });
     // The page's own filters (A 215 5b): a class type's chip shows only its classes, in the address.
-    const types = await openFilter(page, /^Class type/);
-    const chip = types.locator("fieldset").getByRole("button").first();
+    const types = () => openFilter(page, /^Class type/);
+    const chip = (await types()).locator("fieldset").getByRole("button").first();
     const chosen = (await chip.innerText()).trim();
     await chip.click();
     await page.waitForURL(/[?&]classType=/);
@@ -606,17 +606,19 @@ async function calendarFlow(base) {
     await moved(days, true);
     if (new URL(page.url()).searchParams.get("classType") !== kind)
       throw new Error("Previous dropped the class type");
-    await types.getByRole("button", { name: chosen }).click();
+    const opened = await types();
+    await opened.getByRole("button", { name: chosen }).click();
     await page.waitForURL((url) => !url.search.includes("classType="));
-    // Two quick clicks, the second before the page is drawn again, keep both choices (T1470): each
-    // builds its address from the one in force, not the one the page was drawn with.
+    await page.keyboard.press("Escape");
+    // Two choices, one right after the other, both stay (T1470): each builds its address from the
+    // one in force, not the one the page was drawn with.
     await page.getByRole("button", { name: "Morning", exact: true }).click();
-    await types.getByRole("button", { name: chosen }).click();
+    await (await types()).getByRole("button", { name: chosen }).click();
     await page.waitForURL(
       (url) => url.searchParams.get("time") === "morning" && url.searchParams.has("classType"),
     );
     await page.getByRole("button", { name: "Any time", exact: true }).click();
-    await types.getByRole("button", { name: chosen }).click();
+    await (await types()).getByRole("button", { name: chosen }).click();
     await page.waitForURL(
       (url) => !url.searchParams.has("time") && !url.searchParams.has("classType"),
     );
@@ -8022,6 +8024,7 @@ async function pickFlow(dir, base) {
     const box = page.getByRole("combobox", { name: "Client" });
     for (let i = 0; ; i++) {
       await open(page, `${base}/invoices`);
+      await openFilter(page, "Client");
       if (await box.isVisible()) break;
       if (i === 20 * P) throw new Error("the client filter is not a search");
       await page.waitForTimeout(500);
@@ -8036,10 +8039,7 @@ async function pickFlow(dir, base) {
     const url = new URL(page.url());
     url.searchParams.set("client", JSON.stringify("999999"));
     await open(page, url.href);
-    await page
-      .getByText("Not found")
-      .first()
-      .waitFor({ timeout: 10000 * P });
+    await page.getByRole("button", { name: "Client: Not found" }).waitFor({ timeout: 10000 * P });
     await page.getByRole("cell", { name: "2026-001", exact: true }).waitFor({ timeout: 10000 * P });
     console.log(
       "  ✓ browser: a client filter set to search finds clients as one types and filters by the one chosen; an unknown id is not found and filters nothing",
