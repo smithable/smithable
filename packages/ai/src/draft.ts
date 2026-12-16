@@ -13,6 +13,7 @@ import {
   validateSpec,
   validateUx,
   words,
+  YamlEditor,
 } from "@smithable/core";
 import { completeDraftJson } from "./draft-json.js";
 import { languageNote } from "./language.js";
@@ -192,6 +193,20 @@ export function choiceWithoutBang(yaml: string): string {
   return yaml.replace(/^(\s*[\w-]+:[ \t]+[^#\n]*\|[^#\n]*?)!([ \t]*(#.*)?)$/gm, "$1$2");
 }
 
+/**
+ * A new app's bookings say that their deadline closes the owner's other changes too
+ * (appointments.md §10): written out in the file, unless the draft says otherwise.
+ */
+export function closesBookings(yaml: string): string {
+  const spec = new YamlEditor(yaml);
+  for (const model of validateSpec({ path: "smithable.yml", text: yaml }).ir?.models ?? []) {
+    const path = ["models", model.name, "occupies"];
+    if (model.occupies?.cancelUntil && !spec.has([...path, "closesChanges"]))
+      spec.set([...path, "closesChanges"], true);
+  }
+  return spec.text;
+}
+
 /** Files a draft can do without: the app falls back to its default presentation and texts. */
 const OPTIONAL = ["smithable.ux.yml", "smithable.content.yml"];
 
@@ -288,7 +303,10 @@ export async function draftProject(options: {
         for (const file of new Set(errors.map((e) => e.file ?? ""))) delete kept[file];
         errors = checkSpecFiles(kept);
       }
-      if (errors.length === 0) return { kind: "draft", files: kept, usage };
+      if (errors.length === 0) {
+        kept["smithable.yml"] = closesBookings(kept["smithable.yml"] ?? "");
+        return { kind: "draft", files: kept, usage };
+      }
       problem = errors.map(formatDiagnostic).join("\n");
       // The model fixes its own draft rather than starting over.
       const previous = Object.entries(kept)

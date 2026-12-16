@@ -45,6 +45,7 @@ import { incomingRoute, incomingStub } from "./incoming.js";
 import { hasKeys, keysModule, keysTestSource } from "./keys.js";
 import { mergeActionModule, mergeActionServer } from "./merge.js";
 import { named, nameModule } from "./names.js";
+import { closesModule, closing } from "./occupies.js";
 import {
   linkEntries,
   linkedModels,
@@ -1030,6 +1031,10 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         return [
           generated(`${base}.ts`, modelModule(model, t, ir, auth, ux)),
           generated(`${base}.schema.ts`, modelSchemaModule(model, t, auth)),
+          // When a booking is closed to its owner (appointments.md §10), for server and page.
+          ...[closing(model, ir, auth)].flatMap((c) =>
+            c ? [generated(`${base}.closes.ts`, closesModule(model, c))] : [],
+          ),
           // A name made of parts (docs/design/record-names.md): its function, for server and page.
           ...(named(ir, ux, model)
             ? [generated(`${base}.name.ts`, nameModule(ir, model, t, ux))]
@@ -1084,7 +1089,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
               ),
               generated(
                 `src/generated/actions/${kebab(action.name)}.server.ts`,
-                customActionServer(action, ir, t),
+                customActionServer(action, ir, t, auth),
               ),
               custom(`src/custom/actions/${kebab(action.name)}.ts`, actionStub(action)),
               // Its examples, as the test the app runs its code by (intents.md §6).

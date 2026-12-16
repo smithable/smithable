@@ -557,7 +557,7 @@ export async function ${a.run}(viewer: Viewer | null, ids: number[], given: Reco
       // fields read as get() shows them), and a
       // new file in a reviewed field waits for review.
       if (changed.length) {
-        const checked = ${n.data}.checkUpdate(tx, viewer, kept.id, values as never, ${filesBefore(model)}${checksLoaded(model) ? ", rows[0] as Record<string, unknown>" : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}` : ""});
+        const checked = ${n.data}.checkUpdate(tx, viewer, kept.id, values as never, ${filesBefore(model)}${checksLoaded(model) ? ", rows[0] as Record<string, unknown>" : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}` : ""}${signedIn && model.occupies?.closesChanges ? ", true" : ""});
         ${model.review ? "const after = " : ""}tx.update(${n.table}).set(checked as Partial<Raw>).where(eq(${n.table}.id, kept.id)).returning().get();${
           model.review
             ? `

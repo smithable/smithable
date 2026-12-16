@@ -1,8 +1,18 @@
 // One person's time in the generated app (docs/design/appointments.md §4): the parts of a model
 // that `occupies` a scheduled model's time, for its data module (the check in the write's
 // transaction, the free times) and its client module (the picker's server function).
-import type { FieldIR, ModelIR, OccupiesIR, SpecIR } from "@smithable/core";
-import { dataKey, inert, literal, modelNamed, tableRef } from "./shared.js";
+import {
+  type ActionIR,
+  type AuthIR,
+  camel,
+  type FieldIR,
+  kebab,
+  type ModelIR,
+  type OccupiesIR,
+  type SpecIR,
+} from "@smithable/core";
+import { hasSignIn } from "./auth.js";
+import { dataKey, HEADER, inert, literal, modelNamed, tableRef } from "./shared.js";
 
 /** What an occupying model's modules need, all read from the spec once. */
 export interface Occupying {
@@ -69,16 +79,20 @@ import { addDays, around, fits as fitsTime, freeTimes, type Schedule, type Taken
 import { wallTime } from "#/kit/zoned";
 `;
 
+/** Whether a record `row` holds its time, as code: each field of `while` with one of its values. */
+const holdsCode = (o: Occupying) =>
+  Object.entries(o.occupies.while ?? {}).map(([k, v]) =>
+    typeof v === "boolean"
+      ? `Boolean(row.${k}) === ${v}`
+      : `${JSON.stringify([v].flat())}.includes(String(row.${k}))`,
+  );
+
 /** Module-level helpers in the data module: the schedule, what holds time, what is taken. */
 export function occupiesHelpers(model: ModelIR, ir: SpecIR, o: Occupying): string {
   const table = tableRef(model);
   const schedule = o.resource.schedule;
   if (!schedule) return "";
-  const holds = Object.entries(o.occupies.while ?? {}).map(([k, v]) =>
-    typeof v === "boolean"
-      ? `Boolean(row.${k}) === ${v}`
-      : `${JSON.stringify([v].flat())}.includes(String(row.${k}))`,
-  );
+  const holds = holdsCode(o);
   const holdsSql = Object.entries(o.occupies.while ?? {}).map(([k, v]) =>
     Array.isArray(v)
       ? `inArray(${table}.${k}, ${JSON.stringify(v)})`
@@ -177,6 +191,81 @@ const windowMinutes = (text?: string) =>
   text ? Number(text.slice(0, -1)) * ({ m: 1, h: 60, d: 1440 }[text.slice(-1)] ?? 0) : 0;
 
 /**
+ * What a model whose `closesChanges` is on asks before its owner moves or releases the time
+ * (appointments.md §10), or undefined: the names of its module's functions, and the fields.
+ */
+export function closing(model: ModelIR, ir: SpecIR, auth: AuthIR | undefined) {
+  const o = model.occupies?.closesChanges && auth && hasSignIn(auth) && occupying(model, ir);
+  if (!o) return undefined;
+  const own = camel(model.name);
+  const closed = `${own}Closed`;
+  const granted = `${own}Granted`;
+  return {
+    o,
+    closed,
+    granted,
+    module: `#/generated/${kebab(model.name)}.closes`,
+    /** The record's own keys the answer is read from. */
+    keys: [...new Set([o.startsKey, ...Object.keys(o.occupies.while ?? {})])],
+    /** Whether the viewer is stopped, as code: the rule is theirs as the owner only, and it is late. */
+    stops: (rule: string, row: string) => `(!${granted}(${rule}, viewer) && ${closed}(${row}))`,
+  };
+}
+export type Closing = NonNullable<ReturnType<typeof closing>>;
+
+/** `src/generated/<model>.closes.ts`: when a record's time is closed to its owner, for server and pages. */
+export function closesModule(model: ModelIR, c: Closing): string {
+  const { o } = c;
+  const holds = holdsCode(o);
+  return `${HEADER}// From ${o.occupies.cancelUntil} before its start, a record that holds its ${o.occupies.resource}'s time is closed to its
+// owner (smithable.yml, models.${model.name}.occupies.closesChanges): not moved, released or deleted.
+// Roles with a grant of their own go on. The server asks this in each write's transaction; pages
+// read the same answer.
+import type { Rule } from "#/kit/access";
+import { now } from "#/kit/now";
+
+/** Whether a rule lets the viewer act on anyone's record, not only as its owner. */
+export function ${c.granted}(rule: Rule, viewer: { role: string; system?: boolean } | null): boolean {
+  return viewer !== null && (Boolean(viewer.system) || rule.roles.includes(viewer.role));
+}
+
+/** Whether the time a record holds is closed to its owner now, by its stored start. */
+export function ${c.closed}(row: { ${c.keys.map((k) => `${k}?: unknown`).join("; ")} }): boolean {
+  if (row.${o.startsKey} == null${holds.length ? ` || !(${holds.join(" && ")})` : ""}) return false;
+  return now().getTime() >= new Date(row.${o.startsKey} as Date).getTime() - ${windowMinutes(o.occupies.cancelUntil)} * 60_000;
+}
+`;
+}
+
+/** In checkUpdate: the owner's change that moves or releases a closed record's time is refused. */
+export const closedChange = (
+  c: Closing,
+): string => `    // Closed to its owner (appointments.md §10): the time it holds stays as it is; the rest may change.
+    if (!granted && ${c.closed}(before)) {
+      const after: Record<string, unknown> = { ...before, ...Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined)) };
+      const held = (r: Record<string, unknown>) => [
+        r.${c.o.resourceKey},
+        // To the minute, as the form writes it back.
+        r.${c.o.startsKey} == null ? null : Math.floor(new Date(r.${c.o.startsKey} as Date).getTime() / 60_000),
+        ${c.o.lengthOf("r")},
+      ];
+      if (!holdsTime(after) || JSON.stringify(held(after)) !== JSON.stringify(held(before))) throw new Conflict("change-closed");
+    }
+`;
+
+/** Whether an action may move or release the time: it sets the resource, start or length, or takes a `while` field out of it. */
+export function actionCloses(action: ActionIR, model: ModelIR): boolean {
+  const o = model.occupies;
+  if (action.custom || !o) return false;
+  return (action.set ?? []).some((v) => {
+    const wanted = o.while?.[v.field];
+    if (wanted === undefined)
+      return [o.resource, o.starts, o.duration.split(".")[0]].includes(v.field);
+    return !("value" in v) || ![wanted].flat().some((w) => w === v.value);
+  });
+}
+
+/**
  * The data module's members for the owner's Cancel (appointments.md §4): whether the viewer may
  * cancel a record now, and the cancel itself, which sets the `while` field to the value outside it.
  */
@@ -185,6 +274,7 @@ export function cancelMembers(
   model: ModelIR,
   n: { table: string; data: string; values: string; label: string },
   owner: string,
+  closes?: Closing,
 ): string {
   const cancel = o.occupies.cancel;
   if (!cancel) return "";
@@ -194,13 +284,24 @@ export function cancelMembers(
     if (!viewer) return null;
     const row = db.select().from(${n.table}).where(and(eq(${n.table}.id, id), ${n.data}.readable(viewer))).get();
     if (!row || row.${owner} !== viewer.id || !holdsTime(row)) return null;
-    const closes = row.${o.startsKey}.getTime() - ${windowMinutes(o.occupies.cancelUntil)} * 60_000;
-    return { can: Date.now() < closes, late: Date.now() >= closes };
+    ${
+      closes
+        ? `const late = ${closes.closed}(row);
+    return { can: !late, late };`
+        : `const closes = row.${o.startsKey}.getTime() - ${windowMinutes(o.occupies.cancelUntil)} * 60_000;
+    return { can: Date.now() < closes, late: Date.now() >= closes };`
+    }
   },
 
   /** Cancels the viewer's own ${label} while they may: ${model.name}.${cancel.field} becomes ${cancel.to}. */
   async cancelOwn(viewer: Viewer | null, id: number) {
-    if (!${n.data}.cancelState(viewer, id)?.can) throw new AccessDenied(viewer !== null);
+    ${
+      closes
+        ? `const state = ${n.data}.cancelState(viewer, id);
+    if (state?.late) throw new Conflict("change-closed");
+    if (!state?.can) throw new AccessDenied(viewer !== null);`
+        : `if (!${n.data}.cancelState(viewer, id)?.can) throw new AccessDenied(viewer !== null);`
+    }
     return ${n.data}.update(viewer, id, { ${cancel.field}: ${JSON.stringify(cancel.to)} }, "cancelled");
   },
 
@@ -211,7 +312,7 @@ export function cancelMembers(
 export const TEST_MINUTES = 30;
 
 /**
- * A wall time in the week of Monday 12 January 2026 that a booking of TEST_MINUTES fits, the
+ * A wall time in the week of Monday 12 January 2026 (2099 with closesChanges, a Monday too) that a booking of TEST_MINUTES fits, the
  * first in the schedule's hours outside its breaks: the generated tests book it.
  */
 export function testStart(model: ModelIR, ir: SpecIR): string | undefined {
@@ -219,11 +320,13 @@ export function testStart(model: ModelIR, ir: SpecIR): string | undefined {
   const schedule = o?.resource.schedule;
   if (!schedule) return undefined;
   const days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+  // Far ahead where a record's time closes to its owner, so the tests change and delete their own.
+  const year = model.occupies?.closesChanges ? 2099 : 2026;
   for (const [i, day] of days.entries())
     for (const [opens, closes] of schedule.hours[day] ?? [])
       for (let m = opens; m + TEST_MINUTES <= closes; m += 15)
         if (!schedule.breaks.some(([a, b]) => m < b && m + TEST_MINUTES > a))
-          return `2026-01-${String(12 + i).padStart(2, "0")}T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+          return `${year}-01-${String(12 + i).padStart(2, "0")}T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
   return undefined;
 }
 

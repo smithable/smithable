@@ -118,6 +118,7 @@ const setOccupies: Operation<{
   duration?: string;
   while?: Record<string, string | boolean | string[]>;
   cancelUntil?: string;
+  closesChanges?: boolean;
   cancelTo?: string;
 }> = {
   name: "setOccupies",
@@ -128,6 +129,7 @@ const setOccupies: Operation<{
     "smithable.yml:models.*.occupies.duration",
     "smithable.yml:models.*.occupies.while",
     "smithable.yml:models.*.occupies.cancelUntil",
+    "smithable.yml:models.*.occupies.closesChanges",
     "smithable.yml:models.*.occupies.cancelTo",
   ],
   summary:
@@ -160,6 +162,11 @@ const setOccupies: Operation<{
         type: "string",
         description: 'How long before the start its owner may cancel it: "30m", "12h" or "2d".',
       },
+      closesChanges: {
+        type: "boolean",
+        description:
+          "From cancelUntil on, its owner may not move or delete it either. Unsaid: on for a new booking with cancelUntil, as it is for one already there.",
+      },
       cancelTo: {
         type: "string",
         description: "The value the owner's Cancel sets, when several are outside while.",
@@ -187,6 +194,14 @@ const setOccupies: Operation<{
     const conditions = conditionArgs(args.while ?? {});
     if (Object.keys(conditions).length) value.while = conditions;
     if (cancelUntil) value.cancelUntil = cancelUntil;
+    // Written out on a new booking; one already there keeps what it says (appointments.md §10).
+    const closes =
+      args.closesChanges ?? (spec.has(path) ? spec.get([...path, "closesChanges"]) : true);
+    if (args.closesChanges && !cancelUntil)
+      throw new OperationError(
+        '"closesChanges" needs "cancelUntil": say how long before the start.',
+      );
+    if (cancelUntil && typeof closes === "boolean") value.closesChanges = closes;
     if (cancelTo) value.cancelTo = cancelTo;
     spec.put(path, value);
     return [];

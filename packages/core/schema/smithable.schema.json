@@ -797,6 +797,10 @@
                 "pattern": "^[1-9][0-9]*[mhd]$",
                 "description": "How long before the start the record's owner may cancel it: \"30m\", \"12h\" or \"2d\". Without it, until the start."
               },
+              "closesChanges": {
+                "type": "boolean",
+                "description": "true: from cancelUntil on, the owner may not move or delete it either (needs cancelUntil); notes and contact details stay open, and so do the roles with write or delete. Written on every new booking; without it only the Cancel closes."
+              },
               "cancelTo": {
                 "type": "string",
                 "description": "The value the owner's Cancel sets, outside while; needed when several values are outside it."

@@ -53,6 +53,7 @@ models:
       duration: service.minutes
       while: { status: [requested, confirmed] }
       cancelUntil: 12h                  # the customer cancels online until 12 hours before
+      closesChanges: true               # and from then on cannot move or delete it either
 
 actions:
   confirm:
