@@ -143,6 +143,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 ### The engine
 
 - A website's menu words and picture labels are no longer taken for people when the whole phrase is built as a service's name ("Theory Test", "Class Booking Discounts", "Driver Instructor Training"), so an app with a model `Booking` can be built from such a site (`--from`). Any other label, and one with a sign of a person, is replaced as before, with every word of it.
+- An app made from a website (`--from`) with a place name in one of its labels no longer stops on the app's own time zone (`Europe/London`), nor on the phrases "Pass Plus", "Pay As You Learn" and "Show Me Tell Me".
 - A draft from a website with its details replaced (`--from`) keeps the names of its models, fields and pages when a picture's label or a heading holds the same word: `Booking` stays `Booking` beside a label such as "Class Booking Discounts". Visible texts are replaced as before. The last check lets the engine's own words pass, and still stops an app whose names hold a word of a person's name.
 
 - Local website imports turn heading blocks into ordered landing sections on both content tracks, choose a main action and look for a hero picture by trade. Website photos get smaller screen sizes when a WebP encoder is available.

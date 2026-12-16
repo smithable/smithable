@@ -27,6 +27,12 @@ const WHAT = new Set(
 const OCCUPATION_TRAINING =
   /^(?:driver|driving|fitness|swimming|yoga) instructor (?:training|courses?)$/u;
 
+/** Names of lessons and ways to pay that no rule builds, each whole and as it stands. */
+const PHRASES = new Set(["pass plus", "pay as you learn", "show me tell me"]);
+
+/** "Contact Us Before it is too late": a call to write, whose last two words are no name. */
+export const CONTACT_US = /^contact us (?:before|now|today)$/iu;
+
 /** Whether a word says which service: a role after it is an occupation's ("Driving Instructor"). */
 export const saysWhich = (word: string) =>
   WHICH.has(word.toLowerCase()) || word.toLowerCase() === "driver";
@@ -34,7 +40,7 @@ export const saysWhich = (word: string) =>
 /** Whether a label of two words or more is a service's name as a whole. */
 export function isServicePhrase(name: string): boolean {
   const phrase = name.toLowerCase().replace(/^(?:our|the|your) /u, "");
-  if (OCCUPATION_TRAINING.test(phrase)) return true;
+  if (OCCUPATION_TRAINING.test(phrase) || PHRASES.has(phrase)) return true;
   const words = phrase
     // "Block" and "Line" are last names: they count only in these two terms.
     .replace(/\bblock booking\b/u, "block-booking")

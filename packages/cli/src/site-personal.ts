@@ -24,7 +24,7 @@ export {
 
 import { allocateSamples, legacySample, parseSitePersonalMap } from "./site-personal-map.js";
 import { replaceSitePersonalText, searchable } from "./site-personal-replace.js";
-import { isServicePhrase, saysWhich } from "./site-personal-service.js";
+import { CONTACT_US, isServicePhrase, saysWhich } from "./site-personal-service.js";
 import {
   BUSINESS_WORD,
   canonical,
@@ -233,6 +233,7 @@ export function projectSitePersonal(
     for (const match of text.matchAll(
       /(?<![\p{L}\p{N}])\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+){1,4}/gu,
     )) {
+      if (CONTACT_US.test(match[0])) continue;
       const at = match.index ?? 0,
         parts = match[0].split(" ");
       let prefixed = false,
