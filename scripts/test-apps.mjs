@@ -2519,6 +2519,13 @@ async function barbersFlow(dir, base) {
       await new Promise((r) => setTimeout(r, 200));
     if (one(`select status from appointments where id = ${later.id}`).status !== "cancelled")
       throw new Error("the later appointment was not cancelled");
+    // The shop is told of it, the customer who cancelled is not.
+    const told = (entry) =>
+      one(
+        `select count(*) as n from outgoing_mail where entry = '${entry}' and record_id = ${later.id}`,
+      ).n;
+    if (!told("appointmentCancelled") || told("appointmentCancelledOwner"))
+      throw new Error("a customer's own cancellation should be mailed to the shop, and only there");
     // Within 12 hours: no Cancel, a line to contact the shop.
     const soon = one("select id, starts_at from appointments where name = 'Pia Wall'");
     await open(page, `${base}/appointments/${soon.id}`);
@@ -2576,7 +2583,7 @@ async function barbersFlow(dir, base) {
       .getByText("Pia Wall", { exact: true })
       .waitFor({ timeout: 15000 * P });
     console.log(
-      `  ✓ barbers: the shop's map loads only when asked, in its sandboxed frame; the earliest time with Elin (${earliest}) is booked and no longer offered; a booking days ahead is cancelled online, one within 12 hours says to contact the shop, shows its time unchanged without Delete, saves a note and refuses a form sent too late; Confirm and Cancel are the barber's, not the customer's; the shop's day shows it in Elin's column; the shop, with its list open, saw the booking live and the list refresh`,
+      `  ✓ barbers: the shop's map loads only when asked, in its sandboxed frame; the earliest time with Elin (${earliest}) is booked and no longer offered; a booking days ahead is cancelled online and the shop mailed, one within 12 hours says to contact the shop, shows its time unchanged without Delete, saves a note and refuses a form sent too late; Confirm and Cancel are the barber's, not the customer's; the shop's day shows it in Elin's column; the shop, with its list open, saw the booking live and the list refresh`,
     );
   } catch (error) {
     console.log(

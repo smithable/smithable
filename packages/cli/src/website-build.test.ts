@@ -602,6 +602,46 @@ test("a draft whose saved site data cannot be read is not built, and stays (T372
   }
 });
 
+test("a saved draft with pages of filler builds as it was saved (T3720)", async () => {
+  state.artifact = "/this-fixture-does-not-exist";
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  const dir = join(tempDir("website-older-draft-"), "app");
+  const SPEC = ["smithable.yml", "smithable.auth.yml", "smithable.content.yml"];
+  const read = () => Object.fromEntries(SPEC.map((f) => [f, readFileSync(join(dir, f), "utf8")]));
+  try {
+    const made = await create(dir, quiet, "barbers", {
+      websiteInput: namedSite("Haircuts by the harbour."),
+      name: "Corner Barbers",
+      nameTyped: true,
+      yes: true,
+      unattended: true,
+      admin: "owner@example.test",
+      pictureData: false,
+      stopAt: "content",
+    });
+    expect(made).toBe(0);
+    // As an older engine placed a source page: its own page, public, with the fixed words.
+    const files = read();
+    const result = applyOperations(
+      { spec: files["smithable.yml"] ?? "", auth: files["smithable.auth.yml"] },
+      [{ op: "addLandingPage", args: { page: "website2", route: "/website2" } }],
+    );
+    if (!result.ok || !result.files.auth) throw new Error("Could not make the older draft");
+    const content = new YamlEditor(files["smithable.content.yml"] ?? "");
+    content.put(["pages", "website2"], { title: "Overview 2", hero: { title: "Overview 2" } });
+    writeFileSync(join(dir, "smithable.yml"), result.files.spec);
+    writeFileSync(join(dir, "smithable.auth.yml"), result.files.auth);
+    writeFileSync(join(dir, "smithable.content.yml"), content.text);
+    const saved = read();
+    expect(saved["smithable.yml"]).toContain("website2");
+    expect(await buildDraft(dir, quiet, { name: "Corner Barbers" })).toBe(0);
+    expect(existsSync(join(dir, "package.json"))).toBe(true);
+    expect(read()).toEqual(saved);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 test("a build stopped on the source's contact in generated code names the file and removes only what it made (T2561)", async () => {
   const { extractSiteFacts } = await import("./site-facts.js");
   const { parseWebsiteInput } = await import("./website-input.js");
