@@ -767,7 +767,7 @@ function Range({ filter, value, timeZone, grouped, onChange }: FieldProps & { gr
         aria-label={name}
         value={ends[side]}
         onChange={(e) => {
-          const { from, to } = { ...ends, [side]: e.target.value };
+          const { from, to }: Ends = { ...ends, [side]: e.target.value };
           setDraft(`${from}..${to}`);
         }}
         onBlur={() => grouped && send(next)}
