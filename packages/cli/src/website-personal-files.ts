@@ -6,7 +6,8 @@ import {
   type SitePersonalMap,
   sitePersonalReplacer,
 } from "./site-personal.js";
-import { isHeldService, mayHoldPerson, namesService } from "./site-personal-service.js";
+import { isHeldService } from "./site-personal-held.js";
+import { mayHoldPerson, namesService } from "./site-personal-service.js";
 import { type Declared, declare, fieldAt, ofType, ofValue } from "./website-answer.js";
 import type { WebsiteContext } from "./website-context.js";
 import { writeWebsiteValues } from "./website-copy.js";

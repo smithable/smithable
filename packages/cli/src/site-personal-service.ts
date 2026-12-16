@@ -74,35 +74,3 @@ export const namesService = (name: string) => SERVICE_KIND.test(spaced(name));
 /** Whether a record with these fields may be a person's. */
 export const mayHoldPerson = (fields: string[]) =>
   fields.some((field) => PERSON_FIELD.test(spaced(field)));
-
-/**
- * Whether `value`, all of it, is a service's name that only labels held: "Motorway Lesson", held
- * for a picture's "Motorway Refresher" (T3757). Every held word in it is on the map's list, so no
- * text, staff list or structured data named a person so, and no held name has it beside another
- * kind of word ("Anna Motorway"). The caller knows the place holds a service.
- */
-export function isHeldService(
-  value: string,
-  map: { serviceWords?: string[]; entries: { kind: string; original: string }[] },
-): boolean {
-  if (!map.serviceWords?.length || !/^\p{L}+(?: \p{L}+)+$/u.test(value) || !isServicePhrase(value))
-    return false;
-  const words = value.toLowerCase().split(" ");
-  const held = map.entries
-    .filter((entry) => entry.kind === "name")
-    .map(
-      (entry) =>
-        entry.original
-          .normalize("NFKC")
-          .toLowerCase()
-          .match(/[\p{L}\p{M}]+/gu) ?? [],
-    )
-    .filter((name) => name.some((word) => words.includes(word)));
-  return held.every(
-    (name) =>
-      name.join(" ") !== words.join(" ") &&
-      (name.length === 1
-        ? map.serviceWords?.includes(name[0] as string)
-        : name.every((word) => isServiceWord(word))),
-  );
-}

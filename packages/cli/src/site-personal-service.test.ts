@@ -14,12 +14,8 @@ import {
   replaceSitePersonalText,
   type SitePersonalMap,
 } from "./site-personal.js";
-import {
-  isHeldService,
-  isServicePhrase,
-  mayHoldPerson,
-  namesService,
-} from "./site-personal-service.js";
+import { isHeldService } from "./site-personal-held.js";
+import { isServicePhrase, mayHoldPerson, namesService } from "./site-personal-service.js";
 import { STARTERS } from "./starters.gen.js";
 import { tempDir } from "./test-dir.js";
 import { loadSpec } from "./validate.js";
@@ -29,6 +25,7 @@ import {
   replaceWebsitePersonalArtifacts,
   replaceWebsitePersonalFiles,
 } from "./website-generation.js";
+import { withoutHeldServices } from "./website-personal-files.js";
 import { websitePrivateProviders } from "./website-providers.js";
 
 const url = "https://school.example/";
@@ -36,10 +33,16 @@ const prose =
   "Learn with us. Every class is one to one, and a booking takes a minute. We give discounts on " +
   "block bookings. Revise the theory first, then take a test near the car park. Our prices include the car.";
 /** The names found on a page with these picture labels, this text and this extra markup. */
-function read(labels: string[], text = prose, extra = "", personalMap?: SitePersonalMap) {
+function read(
+  labels: string[],
+  text = prose,
+  extra = "",
+  personalMap?: SitePersonalMap,
+  business = "Corner Driving School",
+) {
   const html =
-    `<script type="application/ld+json">${JSON.stringify({ "@type": "LocalBusiness", name: "Corner Driving School", url })}</script>` +
-    '<meta property="og:site_name" content="Corner Driving School">' +
+    `<script type="application/ld+json">${JSON.stringify({ "@type": "LocalBusiness", name: business, url })}</script>` +
+    `<meta property="og:site_name" content="${business}">` +
     labels.map((alt, i) => `<img src="/${i}.jpg" alt="${alt}">`).join("") +
     `${extra}<p>${text}</p>`;
   const input = {
@@ -612,7 +615,11 @@ test("which names say a service, and which fields may hold a person", () => {
 });
 
 /** What the last check says of the school's compiled app, with the drafted records as files. */
-function compiledSchool(after?: (dir: string) => void, spec = school()) {
+function compiledSchool(
+  after?: (dir: string) => void,
+  spec = school(),
+  map = read(["Motorway Refresher"]).map,
+) {
   const dir = tempDir("website-school-");
   const write = (files: Record<string, string>) => {
     for (const [file, text] of Object.entries(files)) {
@@ -623,7 +630,7 @@ function compiledSchool(after?: (dir: string) => void, spec = school()) {
   const context = {
     contentMode: "sample",
     personal: { version: 1, counts: { name: 1, email: 0, phone: 0, address: 0, identity: 0 } },
-    personalMap: read(["Motorway Refresher"]).map,
+    personalMap: map,
     authoritativeName: "Corner Driving School",
     authoritativeAdmin: "a@example.test",
   } as unknown as WebsiteContext;
@@ -672,4 +679,44 @@ test("a kept service's name passes the last check from its own record alone (T37
   expect(
     compiledSchool(undefined, school("name: string!, summary: text, teacher: string")),
   ).toContain("source contact details");
+}, 60_000);
+
+test("a service's name that also says the business or a person stays replaced in all three checks (T3757)", async () => {
+  const held = (labels: string[], business?: string) =>
+    read(labels, "Our services are open daily.", "", undefined, business).map;
+  const samples = { LessonType: [{ name: "Motorway Lesson" }] };
+  for (const [labels, business] of [
+    // Held as the business alone: no label's word is in it.
+    [["Booking Refresher"], "Motorway Lesson"],
+    [["Booking Refresher"], "Motorway"],
+    // And beside a label that has the word too.
+    [["Motorway Refresher"], "Motorway Lesson"],
+    [["Motorway Refresher"], "Motorway"],
+    // A person's name with the word, beside such a label.
+    [["Motorway Refresher", "Anna Motorway"], undefined],
+  ] as [string[], string | undefined][]) {
+    const map = held(labels, business);
+    const which = `${labels} / ${business}`;
+    expect(isHeldService("Motorway Lesson", map), which).toBe(false);
+    const { given, written } = await records(map, drafted(), school());
+    for (const rows of [(model: string) => given[model] ?? [], written]) {
+      expect(rows("LessonType")[0]?.name, which).not.toContain("Motorway");
+      expect(rows("Session")[0]?.lessonType, which).not.toContain("Motorway");
+    }
+    expect(compiledSchool(undefined, undefined, map), which).toContain("source contact details");
+    // Nor does the compiled files' neutral copy take it for a service's.
+    expect(withoutHeldServices(samples, school(), map, "Q"), which).toEqual(samples);
+  }
+  // The same site without them keeps it, so each case above is stopped by what it adds.
+  const map = held(["Motorway Refresher"]);
+  expect((await records(map, drafted(), school())).written("LessonType")[0]?.name).toBe(
+    "Motorway Lesson",
+  );
+  expect(withoutHeldServices(samples, school(), map, "Q")).toEqual({
+    LessonType: [{ name: "Q0" }],
+  });
+  // Nothing held in it: the rule says nothing, and the ordinary check keeps it.
+  expect(isHeldService("Theory Lesson", map)).toBe(false);
+  // A label said in full inside a longer name.
+  expect(isHeldService("Motorway Refresher Course", map)).toBe(false);
 }, 60_000);

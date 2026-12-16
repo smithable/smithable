@@ -2,7 +2,8 @@
 
 import type { Provider } from "@smithable/ai";
 import { replaceSitePersonalText, type SitePersonalMap } from "./site-personal.js";
-import { isHeldService, mayHoldPerson, namesService } from "./site-personal-service.js";
+import { isHeldService } from "./site-personal-held.js";
+import { mayHoldPerson, namesService } from "./site-personal-service.js";
 import { answerContext, type Declared, declare, draftAnswer } from "./website-answer.js";
 
 /**
