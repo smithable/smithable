@@ -72,6 +72,9 @@ test("a general word is no subject: driving lessons get the road, music lessons 
     const room = entry("hero-room", "hero", ["hero", "music-lesson"]);
     expect(pick("Swimming lessons", [room]).hero).toBeUndefined();
     expect(pick("Music lessons", [room]).hero?.id).toBe("hero-room");
+    const art = entry("hero-art", "hero", ["hero", "art-class"]);
+    expect(pick("Art classes", [art]).hero?.id).toBe("hero-art");
+    expect(pick("Dance classes", [art]).hero).toBeUndefined();
     // A mark for lessons fits any of them.
     expect(pick("Driving lessons").logo?.id).toBe("logo-cap");
   }
