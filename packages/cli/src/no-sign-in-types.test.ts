@@ -103,6 +103,36 @@ pages:
   visits: { crud: Visit }
 `;
 
+const places = `smithable: 0.1
+app: { name: Studio }
+models:
+  Session: { trash: true, fields: { name: string!, startsAt: datetime! } }
+  Series: { trash: true, fields: { name: string!, bookings: "Booking[]" } }
+  Log: { fields: { text: string!, booking: Booking! } }
+  Booking:
+    trash: true
+    fields:
+      session: Session! unique
+      series: Series!
+      phone: phone
+      status: confirmed | canceled
+    capacity:
+      per: session
+      max: 2
+      where: { status: confirmed }
+      cancelUntil: 2 hours before session.startsAt
+      closesChanges: true
+actions:
+  drop: { on: Booking, set: { status: canceled } }
+  noted: { on: Booking, set: { status: canceled }, add: { Log: { text: dropped } } }
+  mergeBookings: { merge: Booking }
+  splitSeries: { split: Series, move: bookings, copy: [name] }
+  tidy: { custom: true, input: { booking: Booking! }, touches: { writes: [Booking] } }
+pages:
+  bookings: { crud: Booking, actions: [drop, noted, mergeBookings] }
+  series: { crud: Series }
+`;
+
 /** The compiler's own words about the app's code in files. */
 function ownErrors(files: { path: string; content: string }[]): string[] {
   const dir = mkdtempSync(join(tmpdir(), "smithable-types-"));
@@ -174,6 +204,21 @@ test.each([
     "signIn: { providers: [email] }\ndefaultAccess: private\nroles: { member: { pages: [appointments], create: [Appointment, Visit] } }\npublic: { read: [Service, Barber] }";
   const files = generated(text, "", "", signIn);
   for (const name of ["merge-appointments", "split-visit", "drop"])
+    expect(files.map((f) => f.path)).toContain(`src/generated/actions/${name}.server.ts`);
+  expect(ownErrors(files)).toEqual([]);
+});
+
+test.each([
+  ["nothing locked", places],
+  [
+    "a locked field",
+    places.replace("phone: phone", "phone: { type: phone, locked: { status: confirmed } }"),
+  ],
+])("a place kept by its owner, %s", { timeout: 120_000 }, (_, text) => {
+  const signIn =
+    "signIn: { providers: [email] }\ndefaultAccess: private\nroles: { member: { pages: [bookings], create: [Booking, Series, Log] } }\npublic: { read: [Session] }";
+  const files = generated(text, "", "", signIn);
+  for (const name of ["merge-bookings", "split-series", "drop", "noted"])
     expect(files.map((f) => f.path)).toContain(`src/generated/actions/${name}.server.ts`);
   expect(ownErrors(files)).toEqual([]);
 });

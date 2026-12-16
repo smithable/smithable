@@ -34,6 +34,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- A change of a booking that names the field its places are counted by without a value no longer passes as a cancellation: it could take a place in a full session (fix `full-session-unnamed-status`).
 - An app without sign-in passes its own type check again, and can be built when one of its models refers to another; its trash, merges, splits, copies and actions that add records no longer name an owner no record has (fix `no-sign-in-builds`).
 - Lively landing pages do less style work near the bottom while finishing text and divider animations (fix `landing-entry-restyle`).
 - Lively landing pages finish bringing text and dividers into place when a visitor reaches the bottom (fix `landing-entry-finishes`).
@@ -141,6 +142,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### The spec
 
+- `closesChanges: true` in a model's `capacity`, beside `cancelUntil`: from that time on a booking's owner can no longer move it to another session either, which gave the place back after the deadline; the roles that change everyone's go on. `setCapacity`, a drafted app and the booking starter write it on new places; an app without the key keeps its moves, and its summary and `validate --explain` say so. In every app the exact moment of `closes` and `cancelUntil` is now closed on the server too, as its pages already said (it was open for that one millisecond).
 - `closesChanges: true` in a model's `occupies`, beside `cancelUntil`: from that time on the booking's owner can no longer move or delete it either, only change its notes and contact details; the roles that change or delete everyone's go on. `setOccupies`, a drafted app and the Barbers starter write it on a new booking; an app without the key works as before, and its summary and `validate --explain` say what its customers can still do.
 - A theme names two more fonts (look plugins step 3): `fonts.brand`, the app's name where the header and footer show it as text, and `fonts.cards`, a card's title and its figures. Each falls to the headings' face, so no theme of today changes. Four faces at most in one theme, since each is a download for the visitor: a fifth is refused with that reason, by the operations that add or change a theme and at generation. Studio's Look tab and the theme lab show both. The kit's card carries `data-slot="card"`, nothing visible.
 - A record's mail may hold `{pay}`: a link of each recipient's own to a page where someone without an account pays the record, through the payments entry that pays an existing record of the mail's model (`validate --explain` names it). The page shows the entry's description and the amount bound when the mail was written, nothing else of the record, and works for 60 days while the record fits, is unpaid and asks for that amount (docs/design/payments.md §4.1).

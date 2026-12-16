@@ -42,6 +42,7 @@ import {
   cancelMembers,
   closedChange,
   closing,
+  deadlineMs,
   freeTimesMember,
   keepsPlace,
   movingKeys,
@@ -521,18 +522,17 @@ export const ${n.get} = createServerFn()
       model.fields.some((f) => threadLists(model, ir, ux).includes(f.name)) && hasSignIn(auth)
         ? `\n    // Opening its page reads its conversation (conversation.md §2).\n    ${n.data}.markRead(viewer, id);`
         : ""
-    }
-${
-  keeps
-    ? `
+    }${
+      keeps
+        ? `
     // Its place, kept from the deadline on (booking.md §7): its owner is offered no move and no Delete.
     const late = ${n.data}.closedSince(id);
     const closed = Boolean(late?.holds) && !${byRole(`${n.access}.write`)}${closes ? ` || ${closes.stops(`${n.access}.write`, "row")}` : ""};
     const deletes = allows(${n.access}.delete, viewer, ${ownerOf(model, n)});
     const canDelete = deletes && !(late && !${byRole(`${n.access}.delete`)})${closes ? ` && !${closes.stops(`${n.access}.delete`, "row")}` : ""};
     const canWrite = allows(${n.access}.write, viewer, ${ownerOf(model, n)});`
-    : ""
-}
+        : ""
+    }
     return {
       row,${model.trash ? "\n      trashed: null," : ""}${model.review ? `\n      // Its files waiting for review, or rejected with the reason: for its owner and the reviewers.\n      review: ${n.data}.reviewNotes(viewer, id),` : ""}${
         hasFavorites(model, ir, auth)
@@ -979,11 +979,7 @@ export function dataModule(
     const deadline = capacity?.[key];
     if (!deadline || !perTarget) return "undefined";
     const field = deadline.field.split(".")[1];
-    const ms = deadline.before
-      ? deadline.before.amount *
-        { minutes: 60_000, hours: 3_600_000, days: 86_400_000 }[deadline.before.unit]
-      : 0;
-    return `(() => { const at = tx.select({ t: ${perTarget}.${field} }).from(${perTarget}).where(eq(${perTarget}.id, ${perId})).get()?.t; return at ? new Date(at.getTime() - ${ms}) : undefined; })()`;
+    return `(() => { const at = tx.select({ t: ${perTarget}.${field} }).from(${perTarget}).where(eq(${perTarget}.id, ${perId})).get()?.t; return at ? new Date(at.getTime() - ${deadlineMs(deadline)}) : undefined; })()`;
   };
   /** From `closes` on, only a role that changes everyone's records adds one. */
   const closedCheck = capacity?.closes
@@ -3289,7 +3285,7 @@ ${updateBody}
 ${
   keeps
     ? `
-  /** Since when a ${inert(n.label.toLowerCase())} is kept by its owner's own hand (booking.md §7), from its stored ${keeps.per}, and whether it holds a place; nothing before. */
+  /** Since when a ${inert(n.label.toLowerCase())} is closed to its owner (booking.md §7), from its stored ${keeps.per}, and whether it holds a place; nothing before. */
   closedSince(id: number, from: Tx | typeof db = db): { at: Date; holds: boolean } | undefined {
     const r = from.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
     const at = r && ${deadlineOf("cancelUntil", `r.${keeps.per}Id`).replaceAll("tx.", "from.")};

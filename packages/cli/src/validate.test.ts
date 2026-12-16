@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { run } from "./cli.js";
@@ -301,6 +301,24 @@ test("validate --explain names the owner of a record only for the roles that run
   expect(ultra.stdout).toContain(
     "its owner cancels until 12h before its start, and can still move or delete it after that (by rule: closesChanges: true in occupies closes that too)",
   );
+
+  // Places: the booking starter's are kept; without the key the way round is said, but not for
+  // Ultra, whose reference is locked: nothing moves there.
+  const booking = captureIo();
+  expect(await run(["validate", join(examples, "booking"), "--explain"], booking)).toBe(0);
+  expect(booking.stdout).toContain(
+    "  closed to its owner from session.startsAt: delete, and a move to another session (closesChanges)\n",
+  );
+  const copy = tempDir();
+  cpSync(join(examples, "booking"), copy, { recursive: true });
+  const text = readFileSync(join(copy, "smithable.yml"), "utf8");
+  writeFileSync(join(copy, "smithable.yml"), text.replace(/ +closesChanges: true.*\n/, ""));
+  const open = captureIo();
+  expect(await run(["validate", copy, "--explain"], open)).toBe(0);
+  expect(open.stdout).toContain(
+    "  its owner deletes it until session.startsAt, and can still move it to another session after that (by rule: closesChanges: true in capacity closes that too)\n",
+  );
+  expect(ultra.stdout).not.toContain("to another session");
 
   const dir = tempDir();
   writeFileSync(

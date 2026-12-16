@@ -6,6 +6,7 @@ import {
   type AuthIR,
   type Condition,
   camel,
+  type DeadlineIR,
   type FieldIR,
   kebab,
   type ModelIR,
@@ -221,6 +222,10 @@ export function keepsPlace(model: ModelIR, auth: AuthIR | undefined) {
   const { capacity } = model;
   return capacity?.closesChanges && auth && hasSignIn(auth) ? capacity : undefined;
 }
+
+/** How long before its date-time a capacity's deadline is, in milliseconds. */
+export const deadlineMs = ({ before }: DeadlineIR): number =>
+  before ? before.amount * { minutes: 60_000, hours: 3_600_000, days: 86_400_000 }[before.unit] : 0;
 
 /** As code: whether a rule lets the viewer act on anyone's record, not only as its owner. */
 export const byRole = (rule: string): string =>

@@ -173,3 +173,81 @@ test("a reference to a record that is not there is bad input naming its field, n
   expect(log).toContain('if (!missing) return new Conflict("in-use");');
   expect(log).toContain("return new BadInput(field ? w.notThere(field) : w.someNotThere);");
 });
+
+test("closesChanges: a counted place is kept by the stored session's deadline; without it, nothing of it", () => {
+  const CAPACITY =
+    "capacity: { per: session, max: session.capacity, where: { status: confirmed }, cancelUntil: 2 hours before session.startsAt, closesChanges: true }";
+  // A member who reads the sessions changes their own bookings.
+  const members = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: private\nroles: { member: { pages: [bookings], read: [Session], create: [Booking] } }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const app = (capacity: string) => {
+    const read = validateSpec({
+      path: "smithable.yml",
+      text: spec
+        .replace(/capacity: \{ per.*\}/, capacity)
+        .replace(
+          "pages:\n",
+          "actions:\n  drop: { on: Booking, set: { status: canceled } }\n  confirm: { on: Booking, set: { status: confirmed } }\n  tidy: { custom: true, touches: { writes: [Booking] } }\npages:\n",
+        )
+        .replace("{ crud: Booking }", "{ crud: Booking, actions: [drop, confirm] }"),
+    }).ir as SpecIR;
+    const all = generateApp(read, {
+      smithableVersion: "0.0.0",
+      auth: members,
+      content: emptyContent(),
+    });
+    return (path: string) => all.find((f) => f.path === path)?.content ?? "";
+  };
+  const on = app(CAPACITY);
+  const data = on("src/generated/booking.server.ts");
+  const role = "(!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role)))";
+  expect(data).toContain("if (was && (!will || moving) && !granted) {");
+  expect(data).toContain("eq(schema.sessions.id, before.sessionId)");
+  expect(data).toContain('throw new Conflict(moving ? "change-closed" : "cancel-closed")');
+  expect(data).toContain(`byGrant || ${role}`);
+  // The place given up is asked before the one taken.
+  expect(data.indexOf("!granted)")).toBeLessThan(data.indexOf("if (will && (moving || !was)) {"));
+  // An action goes on by its own grant, a custom one was granted by name; a delete keeps its own.
+  expect(on("src/generated/actions/drop.server.ts")).toContain(
+    "dropAccess.roles.includes(viewer.role))",
+  );
+  expect(on("src/generated/actions/tidy.server.ts")).toContain(
+    "undefined, undefined, undefined, undefined, true)",
+  );
+  expect(on("src/generated/actions/tidy.server.ts")).not.toContain("seen, true)");
+  // Its page: no move, no Delete, since when; the action that gives it up is not offered, the other is.
+  const page = on("src/routes/bookings/$id.tsx");
+  expect(page).toContain('fixed={closed ? ["sessionId", "status"] : undefined}');
+  expect(page).toContain("{closedAt && <PlaceClosed at={closedAt} timeZone={app.timeZone} />}");
+  expect(page).toMatch(/dropFits\(row, viewer\) && !\(closed && !/);
+  expect(page).not.toMatch(/confirmFits\(row, viewer\) && !\(closed/);
+  expect(on("src/generated/booking.ts")).toContain("bookingData.closedSince(id)");
+  expect(on("src/generated/access.test.ts")).toContain(
+    "Booking keeps its place from 2 hours before",
+  );
+
+  const off = app(CAPACITY.replace("closesChanges: true", "closesChanges: false"));
+  const unsaid = app(CAPACITY.replace(", closesChanges: true", ""));
+  for (const path of [
+    "src/generated/booking.server.ts",
+    "src/generated/booking.ts",
+    "src/generated/actions/drop.server.ts",
+    "src/generated/actions/tidy.server.ts",
+    "src/generated/access.test.ts",
+    "src/routes/bookings/$id.tsx",
+  ]) {
+    expect(off(path)).toBe(unsaid(path));
+    expect(off(path)).not.toMatch(/closedSince|closedAt|change-closed|granted|byGrant/);
+  }
+  // Both deadlines are closed at their own moment, with the key or without.
+  expect(unsaid("src/generated/booking.server.ts")).not.toContain("> cancelUntilAt.getTime()");
+});
+
+test("a counted field sent as undefined stays as stored: it frees no place and skips no check", () => {
+  expect(file("src/generated/booking.server.ts")).toContain("filter(([, v]) => v !== undefined)");
+});

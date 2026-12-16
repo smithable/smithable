@@ -1,0 +1,8 @@
+id: full-session-unnamed-status
+title: A hand-made request could move a booking into a full session.
+severity: fix
+exposure: Someone signed in could take one place more than a session has.
+introduced: unknown
+affects:
+  kit: [src/kit/Reserve.tsx]
+migration: none

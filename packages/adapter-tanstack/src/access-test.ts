@@ -3,6 +3,8 @@ import {
   actionAccess,
   camel,
   conditionText,
+  type DeadlineIR,
+  deadlineText,
   type FieldIR,
   humanize,
   isUpload,
@@ -22,7 +24,15 @@ import {
 import { askedKeys } from "./actions.js";
 import { lockOf, looks, systemKeys } from "./data.js";
 import { aggregatedLists } from "./formulas.js";
-import { type Closing, closing, isTestLength, TEST_MINUTES, testStart } from "./occupies.js";
+import {
+  type Closing,
+  closing,
+  deadlineMs,
+  isTestLength,
+  keepsPlace,
+  TEST_MINUTES,
+  testStart,
+} from "./occupies.js";
 import { settingsModel } from "./pages/document.js";
 import {
   addressOwned,
@@ -32,8 +42,10 @@ import {
   keyOf,
   lists as listFields,
   literal,
+  modelNamed,
   ownerKey,
   references,
+  tableRef,
   threadLists,
   userFields,
 } from "./shared.js";
@@ -1255,6 +1267,64 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
   });
 });`);
   }
+  // A place its owner keeps from the cancelling deadline on (booking.md §7), to the millisecond too.
+  const keepers = ir.models.flatMap((m) => {
+    const c = keepsPlace(m, auth);
+    const per = c && m.fields.find((f) => f.name === c.per);
+    if (
+      !c?.cancelUntil ||
+      per?.type.kind !== "relation" ||
+      per.locked ||
+      systemKeys(m).includes(dataKey(per))
+    )
+      return [];
+    const target = modelNamed(ir, per.type.model);
+    const at = target.fields.find((f) => f.name === c.cancelUntil?.field.split(".")[1]);
+    const { write, delete: remove } = modelAccess(m, auth);
+    const read = modelAccess(target, auth).read;
+    // Who changes their own only, and may read the record they would move to.
+    const role = roles.find(
+      (r) =>
+        r !== null &&
+        write.owner &&
+        remove.owner &&
+        !write.roles.includes(r) &&
+        !remove.roles.includes(r) &&
+        read.roles.includes(r),
+    );
+    return role && at?.required ? [{ m, c, target, at, role }] : [];
+  });
+  for (const { m, c, target, at, role } of keepers) {
+    const data = `${camel(m.name)}Data`;
+    const holds = JSON.stringify(
+      Object.fromEntries(
+        Object.entries(c.where ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
+      ),
+    );
+    const key = `${c.per}Id`;
+    describes.push(`describe("${m.name} keeps its place from ${deadlineText(c.cancelUntil as DeadlineIR)} on", () => {
+  test("not moved to another ${c.per} or deleted by its owner from then on, and who may change everyone's goes on", async () => {
+    const viewer = signedIn(${JSON.stringify(role)});
+    const row = insert${m.name}(viewer.id, ${holds});
+    const other = insert${target.name}(viewer.id).id;
+    const closes = (db.select().from(${tableRef(target)}).all().find((r) => r.id === row.${key})?.${at.name} as Date).getTime() - ${deadlineMs(c.cancelUntil as DeadlineIR)};
+    try {
+      for (const at of [closes, closes + 1]) {
+        setClockAt(at);
+        await expect(${data}.update(viewer, row.id, { ${key}: other })).rejects.toThrow("change-closed");
+        await expect(${data}.remove(viewer, row.id)).rejects.toThrow("cancel-closed");
+      }
+      // The same one sent back moves nothing.
+      await ${data}.update(viewer, row.id, { ${key}: row.${key} });
+      await ${data}.update(signedIn("admin"), row.id, { ${key}: other });
+      setClockAt(closes - 1);
+      await ${data}.remove(viewer, insert${m.name}(viewer.id, ${holds}).id);
+    } finally {
+      setClockOffset(0);
+    }
+  });
+});`);
+  }
   const imports = [
     ...ir.models.map((m) => `import { ${camel(m.name)}Data } from "./${kebab(m.name)}.server";`),
     // A split has no test here (above): nothing of it is imported.
@@ -1272,7 +1342,7 @@ ${orm.length ? `import { ${orm.join(", ")} } from "drizzle-orm";\n` : ""}import 
 import { db } from "#/db";
 ${signedIn || audited ? `import { ${[...(signedIn ? ["user"] : []), ...(audited ? ["auditLog"] : [])].sort().join(", ")} } from "#/db/schema";\n` : ""}import * as schema from "#/db/schema";
 import { AccessDenied${singletonMergeChecks ? ", Conflict" : ""}${signedIn ? ", type Viewer" : ""} } from "#/kit/access";
-${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${
+${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${
   ir.models.some((m) => m.window)
     ? `
 import { traced } from "#/kit/trace.server";
