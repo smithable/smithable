@@ -183,7 +183,7 @@
           },
           "filters": {
             "type": "object",
-            "description": "A list page's filters: shown, the ones shown when the list is first reached; the rest fold behind \"More filters\".",
+            "description": "A list page's filters: shown, the ones shown when the list is first reached; the rest wait behind the filter icon.",
             "additionalProperties": false,
             "properties": {
               "shown": {

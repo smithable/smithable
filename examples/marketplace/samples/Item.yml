@@ -3,7 +3,7 @@
 # public/images/CREDITS.md. The first picture of each record is its cover.
 - title: Wooden sideboard
   photos:
-    - { file: market-sideboard-1.webp, alt: "A wooden sideboard in a blue room with a colourful painting and bookshelves", generated: false }
+    - { file: market-sideboard-1.webp, alt: "A teak sideboard with two doors and four drawers against a white wall", generated: true }
   description: Wooden sideboard with two doors and four central drawers.
   price: 180
   category: furniture
@@ -51,7 +51,7 @@
   place: Saltvik
 - title: Silver laptop
   photos:
-    - { file: market-laptop-1.webp, alt: "A laptop and an open notebook with a pen on a wooden desk", generated: false }
+    - { file: market-laptop-1.webp, alt: "A silver laptop open on a wooden kitchen table", generated: true }
   description: 8 GB memory, 256 GB disk. Battery lasts about six hours. Charger included.
   price: 290
   category: electronics
@@ -81,10 +81,10 @@
   category: other
   condition: good
   place: Sund
-- title: Four wooden rowing boats
+- title: Wooden rowing boat
   photos:
-    - { file: market-rowboat-1.webp, alt: "Four wooden rowing boats moored on a misty lake", generated: false }
-  description: Set of four wooden rowing boats, offered together. Ready for the summer.
+    - { file: market-rowboat-1.webp, alt: "A wooden rowing boat moored at a jetty", generated: true }
+  description: Varnished wooden rowing boat with three thwarts. Ready for the summer.
   price: 600
   category: sports
   condition: good

@@ -167,7 +167,7 @@ export const UX_SCHEMA: JsonSchema = {
           filters: {
             type: "object",
             description:
-              'A list page\'s filters: shown, the ones shown when the list is first reached; the rest fold behind "More filters".',
+              "A list page's filters: shown, the ones shown when the list is first reached; the rest wait behind the filter icon.",
             additionalProperties: false,
             properties: {
               shown: strings(

@@ -37,7 +37,7 @@ export function SiteHeader({
       ))}
       <p className="text-xs text-quiet">
         {noBar
-          ? "A page leads home by the site's name above its title, and the footer lists the pages. The two choices under it are kept for when the bar is shown again."
+          ? "A page leads home by the site's name above its title, and the footer lists the pages. The other two choices are kept for when the bar is shown again."
           : "The footer lists the pages either way."}
       </p>
       {signIn && (noBar || header?.signIn === false) && (
