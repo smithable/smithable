@@ -1,0 +1,8 @@
+id: no-sign-in-builds
+title: An app without sign-in failed its own type check, and could not be built when one kind of record refers to another.
+severity: fix
+exposure: A new version of such an app could not be built or changed in Studio; what visitors already used and its data were not touched.
+introduced: unknown
+affects:
+  features: [auth:none]
+migration: none
