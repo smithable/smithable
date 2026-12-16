@@ -24,7 +24,7 @@ export {
 
 import { allocateSamples, legacySample, parseSitePersonalMap } from "./site-personal-map.js";
 import { replaceSitePersonalText, searchable } from "./site-personal-replace.js";
-import { CONTACT_US, isServicePhrase, saysWhich } from "./site-personal-service.js";
+import { CONTACT_US, isServicePhrase, isServiceWord, saysWhich } from "./site-personal-service.js";
 import {
   BUSINESS_WORD,
   canonical,
@@ -107,6 +107,10 @@ export function projectSitePersonal(
       personalMap: map,
     };
   const pending = new Map<string, { kind: SitePersonalKind; original: string }>();
+  // Every word of a name that something other than a label gave.
+  const evident = new Set<string>();
+  let evidence = true;
+  const known = new Set(map.entries.map((entry) => canonical(entry.original)));
   const add = (kind: SitePersonalKind, value: string) => {
     let original = normalizeSitePersonalText(value);
     if (kind === "email") {
@@ -126,6 +130,8 @@ export function projectSitePersonal(
       return;
     }
     if (original.length > 1000) throw new Error("A source identifier exceeds its bound.");
+    if (kind === "name" && evidence)
+      for (const part of original.split(/[\s.-]+/u)) evident.add(canonical(part));
     if (kind === "phone" && original.replace(/\D/g, "").length < 7) return;
     if (
       !map.entries.some((entry) => canonical(entry.original) === canonical(original)) &&
@@ -288,8 +294,10 @@ export function projectSitePersonal(
     for (const match of normalized.matchAll(/\+?\d[\d\s().-]{1,38}\d/g))
       if (match[0].replace(/\D/g, "").length >= 7) add("phone", match[0]);
   };
+  evidence = false;
   for (const entry of map.entries.filter((entry) => entry.kind === "name"))
     add("name", entry.original);
+  evidence = true;
   const allFacts = [
     ...input.facts.fields,
     ...input.facts.navigation,
@@ -451,6 +459,7 @@ export function projectSitePersonal(
     for (const fact of input.facts.fields.filter((fact) => fact.kind === "name"))
       for (const part of normalizeSitePersonalText(fact.value).split(/[\s.-]+/u))
         if (nameToken(part, true)) add("name", part);
+  evidence = false;
   for (const name of labels) if (!isServicePhrase(name)) add("name", name);
   for (const { kind, original } of [...pending.values()].sort((a, b) =>
     keyed(map.key, a.kind, canonical(a.original)).localeCompare(
@@ -476,6 +485,16 @@ export function projectSitePersonal(
     });
   }
   map.entries = allocateSamples(map.entries);
+  // A word held before this reading was judged with what was read then.
+  const before = new Set(map.serviceWords);
+  const serviceWords = map.entries
+    .filter((entry) => entry.kind === "name")
+    .map((entry) => canonical(entry.original))
+    .filter(
+      (word) => isServiceWord(word) && !evident.has(word) && (before.has(word) || !known.has(word)),
+    );
+  delete map.serviceWords;
+  if (serviceWords.length) map.serviceWords = serviceWords.sort();
   const opaque = (value: string) => {
     wellFormed(value);
     if (value.length > 4096) throw new Error("A source URL exceeds its bound.");

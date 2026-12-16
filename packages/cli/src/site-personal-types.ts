@@ -10,6 +10,11 @@ export interface SitePersonalMap {
   key: string;
   classification?: { business: boolean; person: boolean };
   nextPhoneOrdinal?: number;
+  /**
+   * Held words that are also the trade's ("lessons"), where only a label ever held them and no
+   * person did. Lower case. Without this list, none is.
+   */
+  serviceWords?: string[];
   entries: {
     id: string;
     kind: SitePersonalKind;

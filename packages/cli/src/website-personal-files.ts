@@ -78,7 +78,10 @@ function replaceYamlComments(source: string, map: SitePersonalMap): string {
   for (const { start, end } of new YamlEditor(source).commentRanges().reverse())
     output =
       output.slice(0, start) +
-      replaceSitePersonalText(output.slice(start, end), map, { context: "text" }) +
+      replaceSitePersonalText(output.slice(start, end), map, {
+        context: "text",
+        serviceWords: true,
+      }) +
       output.slice(end);
   return output;
 }
@@ -90,7 +93,9 @@ export function personalReplacer(map: SitePersonalMap) {
   return (value: string, context: "text" | "name" | "key" | "code") => {
     let replace = built.get(context);
     if (!replace) {
-      replace = sitePersonalReplacer(map, { context });
+      // A draft's "lessons" is the service, also where a label's word is held (T3678). What goes to
+      // a model is replaced elsewhere, without this.
+      replace = sitePersonalReplacer(map, { context, serviceWords: true });
       built.set(context, replace);
     }
     return replace(value);

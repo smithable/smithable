@@ -37,6 +37,13 @@ export const CONTACT_US = /^contact us (?:before|now|today)$/iu;
 export const saysWhich = (word: string) =>
   WHICH.has(word.toLowerCase()) || word.toLowerCase() === "driver";
 
+/**
+ * Whether a word alone is the trade's own, as running text writes it: "lessons", never "Lessons".
+ * A label with it stays a person's whole; this only says what its one word means in lower case.
+ */
+export const isServiceWord = (word: string) =>
+  WHICH.has(word) || WHAT.has(word) || word === "driver" || word === "school";
+
 /** Whether a label of two words or more is a service's name as a whole. */
 export function isServicePhrase(name: string): boolean {
   const phrase = name.toLowerCase().replace(/^(?:our|the|your) /u, "");
