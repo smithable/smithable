@@ -192,7 +192,7 @@ function SiteMenu({
   // Under More, what stood alone comes as one list and each group under its heading, one line
   // between two of them.
   const rest = menu.slice(shown);
-  const alone = rest.filter((m) => !isGroup(m));
+  const alone = rest.filter((m): m is LandingLink => !isGroup(m));
   const current = onField
     ? "has-[[aria-current=page]]:[&>summary]:underline"
     : "has-[[aria-current=page]]:[&>summary]:text-primary-text";
