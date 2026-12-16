@@ -109,6 +109,7 @@ test("subtle motion's variables keep a field's sway and name no entrance, on the
   expect(scope(css("subtle", "lively"), ":root")).toContain("--landing-motion: none;");
   expect(scope(css("subtle", "subtle"), ":root")).toContain("--field-sway: kit-sway;");
   expect(scope(css("lively", "none"), page)).toContain("--field-sway: none;");
+  expect(scope(css("none", "none"), ":root")).toContain("--field-sway: none;");
   // A visitor who asks for less motion gets a still field on the page too.
   expect(css("lively", "subtle")).toMatch(
     /prefers-reduced-motion: reduce\) \{\s*:root,\s*\[data-page="home"\] \{[^}]*--field-sway: none;/,
