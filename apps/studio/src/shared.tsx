@@ -79,6 +79,8 @@ function matchesRoute(path: string, route: string) {
 export function Preview({
   url,
   version,
+  quiet,
+  onQuietReady,
   updating,
   checkingRuntime,
   runtimeProgress,
@@ -96,6 +98,9 @@ export function Preview({
 }: {
   url: string;
   version: number;
+  /** Keep already has its own waiting state, and the frame on screen has the tried theme. */
+  quiet?: boolean;
+  onQuietReady?: () => void;
   /** A change went through and the preview is about to reload with it. */
   updating?: boolean;
   checkingRuntime?: boolean;
@@ -200,6 +205,14 @@ export function Preview({
   // Only across a change to the app: after Go the page asked for comes, not the last one (whose
   // location messages would otherwise put the old address back).
   const stale = shown && shown.key !== frameKey && shown.opened === opened ? shown : undefined;
+  const announced = useRef<number>(undefined);
+  const quietlyReplacing = quiet && announced.current !== version;
+  useEffect(() => {
+    if (quiet && shown?.key === frameKey && announced.current !== version) {
+      announced.current = version;
+      onQuietReady?.();
+    }
+  }, [quiet, shown, frameKey, version, onQuietReady]);
   useEffect(() => {
     let stopped = false;
     (async () => {
@@ -685,7 +698,10 @@ export function Preview({
                   src={stale.src}
                   // Dimmed only when the new page takes a while: a change the app takes in
                   // without restarting (an undo) reloads in about a second, with nothing to see.
-                  className="pointer-events-none absolute inset-0 h-full w-full border-0 opacity-60 transition-opacity delay-500 duration-200"
+                  className={cx(
+                    "pointer-events-none absolute inset-0 h-full w-full border-0",
+                    !quietlyReplacing && "opacity-60 transition-opacity delay-500 duration-200",
+                  )}
                 />
               )}
               {server === "up" && (
@@ -705,7 +721,7 @@ export function Preview({
                   className={cx("absolute inset-0 h-full w-full border-0", stale && "opacity-0")}
                 />
               )}
-              {(runtimeProgress || checkingRuntime || stale) && (
+              {(runtimeProgress || checkingRuntime || (stale && !quietlyReplacing)) && (
                 <p
                   role="status"
                   className="appear-late absolute top-3 left-1/2 -translate-x-1/2 rounded-full bg-fg/80 px-3 py-1 text-xs text-panel"

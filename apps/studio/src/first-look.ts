@@ -144,12 +144,71 @@ export class LookSession {
 export async function keepLook(
   revision: string,
   steps: ((revision: string) => Promise<LookChange>)[],
+  recorded?: (change: string) => void,
 ): Promise<void> {
   let at = revision;
   for (const step of steps) {
     const result = await step(at);
     if (!result.ok) throw new Error(result.output);
     if (result.revision) at = result.revision;
+    if (result.change) recorded?.(result.change);
+  }
+}
+
+/** Once Keep has written the look, only the last operation needs its own preview reload. */
+export class FirstLookReload {
+  private saving = true;
+  private changes: string[] = [];
+  private early: (string | undefined)[] = [];
+  private final?: string;
+  private waiting?: () => void;
+
+  constructor(private reload: (quiet: boolean) => void) {}
+
+  record(change: string) {
+    this.changes.push(change);
+  }
+
+  /** The daemon reports a short commit. Its notice can arrive before the operation response. */
+  changed(change: string | undefined) {
+    if (this.saving) {
+      this.early.push(change);
+      return true;
+    }
+    const index = change ? this.changes.findIndex((id) => id.startsWith(change)) : -1;
+    if (index < 0) return false;
+    const [seen] = this.changes.splice(index, 1);
+    if (seen === this.final) this.reload(true);
+    return true;
+  }
+
+  finish(kept: boolean, pictures = false): Promise<void> {
+    this.saving = false;
+    this.final = kept ? this.changes.at(-1) : undefined;
+    if (!this.final) this.changes = [];
+    const wait =
+      this.final && pictures
+        ? new Promise<void>((resolve) => {
+            const timer = setTimeout(() => this.ready(), 4000);
+            this.waiting = () => {
+              clearTimeout(timer);
+              resolve();
+            };
+          })
+        : Promise.resolve();
+    // If Keep refused, replay any already announced changes as a normal refresh. With a saved
+    // look, the one refresh fetches the latest project, including changes announced meanwhile.
+    if (this.final) {
+      for (const change of this.early) this.changed(change);
+    } else if (this.early.length) this.reload(false);
+    this.early = [];
+    return wait;
+  }
+
+  ready() {
+    const waiting = this.waiting;
+    this.waiting = undefined;
+    waiting?.();
   }
 }
 

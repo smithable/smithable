@@ -6,7 +6,7 @@ import { BADGE_WORDS, KIND_WORDS } from "./badge-words";
 import { SMITHS } from "./builder/chat-style";
 import { SmithFace } from "./builder/SmithFace";
 import type { Spec } from "./engine";
-import { keepLook, type LookChange, triedThemeCss } from "./first-look";
+import { type LookChange, triedThemeCss } from "./first-look";
 import { letGoTriedTheme, tryThemeInPreview } from "./preview";
 import { ThemeCards } from "./ThemeCards";
 import { Button, cx } from "./ui";
@@ -22,6 +22,7 @@ export function FirstLook({
   preset: opening,
   aiBadge,
   onRefresh,
+  onKeep,
   onClose,
 }: {
   project: Project;
@@ -30,6 +31,11 @@ export function FirstLook({
   /** smithable.ux.yml's aiBadge: unsaid is by each picture's kind. */
   aiBadge: boolean | undefined;
   onRefresh: () => Promise<void>;
+  onKeep: (
+    revision: string,
+    steps: ((revision: string) => Promise<LookChange>)[],
+    pictures: boolean,
+  ) => Promise<boolean>;
   onClose: (options: { error?: string; kept?: boolean }) => void;
 }) {
   // The theme as the picker opened: what Keep compares the choice with.
@@ -129,6 +135,7 @@ export function FirstLook({
           revision,
           lookProject,
           pictures?.offer ?? "",
+          { quiet: true },
         );
         if (result.ok) {
           picturesKept.current = style;
@@ -143,7 +150,7 @@ export function FirstLook({
     tried.current++;
     letGoTriedTheme(false);
     try {
-      await keepLook(project.revision ?? "", steps);
+      kept.current = await onKeep(project.revision ?? "", steps, changingPictures);
     } catch (reason) {
       const message = (reason as Error).message;
       if (failing.step === "pictures") setPictureError(message);
@@ -153,8 +160,6 @@ export function FirstLook({
       await onRefresh();
       return;
     }
-    // With nothing changed no new page comes, so the tried theme is taken off this one.
-    kept.current = steps.length > 0;
     await onRefresh();
     onClose({ kept: true });
   };
