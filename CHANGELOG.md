@@ -34,6 +34,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- A form's submit button waits until its page is ready, what was typed or ticked before then is kept, and forms are sent by POST (fix `forms-wait-until-ready`).
 - A change of a booking that names the field its places are counted by without a value no longer passes as a cancellation: it could take a place in a full session (fix `full-session-unnamed-status`).
 - An app without sign-in passes its own type check again, and can be built when one of its models refers to another; its trash, merges, splits, copies and actions that add records no longer name an owner no record has (fix `no-sign-in-builds`).
 - Lively landing pages do less style work near the bottom while finishing text and divider animations (fix `landing-entry-restyle`).

@@ -453,7 +453,7 @@ function YourName({
         className="m-auto w-[calc(100%-2.5rem)] max-w-md bg-transparent p-0 text-foreground backdrop:bg-black/50"
       >
         <Card className="rounded-xl p-card">
-          <form onSubmit={save} className="space-y-4">
+          <form method="post" onSubmit={save} className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor={inputId}>
                 {w.yourName}

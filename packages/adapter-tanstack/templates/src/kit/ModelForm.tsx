@@ -501,6 +501,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   return (
     <Card data-kit="model-form" className="max-w-3xl">
       <form
+        method="post"
         onSubmit={submit}
         noValidate
         className="space-y-6 p-card"

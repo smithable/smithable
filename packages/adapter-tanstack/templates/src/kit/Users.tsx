@@ -274,7 +274,11 @@ export function Users({
         </a>
       </p>
       <Card className="p-card">
-        <form onSubmit={invite} className="flex flex-col gap-4 sm:flex-row sm:items-end">
+        <form
+          method="post"
+          onSubmit={invite}
+          className="flex flex-col gap-4 sm:flex-row sm:items-end"
+        >
           <div className="flex-1 space-y-1.5">
             <Label htmlFor="invite-email">
               {w.emailAddress}

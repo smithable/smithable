@@ -82,7 +82,12 @@ export function ContactOwner({
           {form((kept) => setState(kept ? "kept" : "sent"), button ?? w.send)}
         </div>
       ) : (
-        <form onSubmit={send} aria-labelledby={`${id}-title`} className="mt-4 space-y-4">
+        <form
+          method="post"
+          onSubmit={send}
+          aria-labelledby={`${id}-title`}
+          className="mt-4 space-y-4"
+        >
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor={`${id}-name`}>{w.yourName}</Label>
@@ -92,7 +97,7 @@ export function ContactOwner({
                 maxLength={200}
                 readOnly={Boolean(viewer)}
                 value={values.name}
-                onChange={(e) => setValues({ ...values, name: e.target.value })}
+                onChange={(e) => setValues((now) => ({ ...now, name: e.target.value }))}
               />
             </div>
             <div className="space-y-2">
@@ -104,7 +109,7 @@ export function ContactOwner({
                 maxLength={200}
                 readOnly={Boolean(viewer)}
                 value={values.email}
-                onChange={(e) => setValues({ ...values, email: e.target.value })}
+                onChange={(e) => setValues((now) => ({ ...now, email: e.target.value }))}
               />
             </div>
           </div>
@@ -116,7 +121,7 @@ export function ContactOwner({
               maxLength={2000}
               rows={4}
               value={values.message}
-              onChange={(e) => setValues({ ...values, message: e.target.value })}
+              onChange={(e) => setValues((now) => ({ ...now, message: e.target.value }))}
               className="w-full rounded-md border border-input bg-card px-3 py-2"
             />
           </div>
