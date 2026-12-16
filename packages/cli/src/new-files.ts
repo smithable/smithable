@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { type Assumption, closeShared, type DraftedSamples } from "@smithable/ai";
+import { type Assumption, closeShared, type DraftedSamples, sampledModels } from "@smithable/ai";
 import {
+  fitSamples,
   reservedDomain,
   type SpecIR,
   sampleFileText,
@@ -125,6 +126,30 @@ export function named(files: Record<string, string>, name: string): Record<strin
   if (!spec.has(["app", "name"])) return files;
   spec.set(["app", "name"], name);
   return { ...files, "smithable.yml": spec.text };
+}
+
+/**
+ * The example records of a drafted app: only those drafted for it and that fit its models. The
+ * note says once when a kind of record a first build fills has none, so generated rows take
+ * its place; it names no model, as a site's words may be in one.
+ */
+export function exampleRecords(
+  samples: DraftedSamples,
+  ir: SpecIR,
+  pictures: Parameters<typeof sampleFiles>[2],
+  fromPage = false,
+): { files: { path: string; text: string }[]; note: string } {
+  const files = fitSamples(sampleFiles(samples, ir, pictures, fromPage), ir);
+  const written = new Set(files.map((f) => sampleModel(f.path)));
+  const wanted = sampledModels(ir);
+  const missing = wanted.filter((m) => !written.has(m.name)).length;
+  const note =
+    missing === 0
+      ? ""
+      : missing === wanted.length
+        ? "No example records could be written for this app, so it starts with simple made-up ones.\n"
+        : `No example records could be written for ${missing} of its ${wanted.length} kinds of records, so ${missing === 1 ? "that one starts" : "those start"} with simple made-up ones.\n`;
+  return { files, note };
 }
 
 /**
