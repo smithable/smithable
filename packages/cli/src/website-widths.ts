@@ -123,6 +123,19 @@ async function resize(input: Uint8Array, width: number, ms: number, end: AbortCo
 
 type Version = { bytes: Buffer; width: number };
 
+/** One picture's narrower copies, narrowest first; its own file stays as it is. None without FFmpeg. */
+export async function narrowerCopies(bytes: Uint8Array, width: number): Promise<Version[]> {
+  const end = new AbortController();
+  const copies: Version[] = [];
+  for (const size of SIZES) {
+    if (size >= width) continue;
+    const copy = await resize(bytes, size, ATTEMPT_MS, end);
+    if (copy && copy.width < width && !copies.some((c) => c.width === copy.width))
+      copies.unshift(copy);
+  }
+  return copies;
+}
+
 /**
  * Each photo's versions, widest first, in the photos' order whichever is done first. A photo still
  * unfinished when the time is up has none, so it keeps its original file.
