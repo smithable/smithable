@@ -2,8 +2,8 @@
 # Generates example apps and a fixture (custom action inputs, average charts) and type-checks them
 # (T1790, T1791): a type error in a kit template or in generated code shows in no other step of a
 # pull request's CI. Run after "pnpm build".
-#   scripts/typecheck-app.sh [example…]   booking, kiosk and invoicing when none is named: between
-#                                         them the most kit files for the time
+#   scripts/typecheck-app.sh [example…]   booking, kiosk, invoicing, custom-action-inputs and
+#                                         product (without sign-in) when none is named
 #   scripts/typecheck-app.sh --lock-only [example]   booking when none is named; no type check
 # The first example's lockfile (everything its install pulled in) is read against the registry's
 # release times (stack-release-age.mjs --lock, T2118): a version under a day old fails an install.
@@ -17,7 +17,7 @@ export npm_config_frozen_lockfile=false pnpm_config_frozen_lockfile=false
 lock_only=no
 if [ "${1:-}" = --lock-only ]; then lock_only=yes; shift; fi
 if [ $# -eq 0 ]; then
-  if [ $lock_only = yes ]; then set -- booking; else set -- booking kiosk invoicing custom-action-inputs; fi
+  if [ $lock_only = yes ]; then set -- booking; else set -- booking kiosk invoicing custom-action-inputs product; fi
 fi
 first=$1
 for example; do
