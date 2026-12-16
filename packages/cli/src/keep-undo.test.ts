@@ -160,12 +160,38 @@ test.skipIf(spawnSync("ffmpeg", ["-version"]).status !== 0)(
       expect(pages).toContain(`/images/section-${hash}${width}.webp`);
     expect(await undo(dir, captureIo(), undefined, { yes: true })).toBe(0);
     expect(files.filter((file) => existsSync(file))).toEqual([]);
+    expect(await redo(dir, captureIo())).toBe(0);
+    expect(image()).toEqual(placed);
+    expect(files.map((file) => webpSize(readFileSync(file))?.width)).toEqual([1536, 480, 960]);
     // Set again where the copies are there: the same picture, nothing refused.
     await set();
     await op(dir, captureIo(), "setSectionPicture", ["home", "hero"], { yes: true });
     expect(files.filter((file) => existsSync(file))).toEqual(files);
     await set();
     expect(image()).toEqual(placed);
+    // Undo takes back the change alone: the files were there before it.
+    expect(await undo(dir, captureIo(), undefined, { yes: true })).toBe(0);
+    expect(image()).toBeUndefined();
+    expect(files.filter((file) => existsSync(file))).toEqual(files);
+    // A file of another content under a copy's name is neither offered nor written over.
+    writeFileSync(files[1] as string, "another file");
+    ensureRepository(dir);
+    spawnSync("git", ["-C", dir, "commit", "-qam", "another file"]);
+    await set();
+    expect(image()).toEqual({ ...placed, widths: [960] });
+    expect(readFileSync(files[1] as string, "utf8")).toBe("another file");
+    // The sizes are the host's to say: a person's or a model's are refused, whatever stands beside.
+    for (const from of [undefined, "model"] as const) {
+      const io = captureIo();
+      const given = { page: "home", section: "hero", src: placed.src, alt: "A car" };
+      const sizes = { generated: false, rendition: { width: 4000, widths: [100] } };
+      const flags = { yes: true, ...(from ? { from } : {}) };
+      expect(await runOperation(dir, io, "setSectionPicture", { ...given, ...sizes }, flags)).toBe(
+        2,
+      );
+      expect(io.stderr).toContain("from the host's own record only");
+    }
+    expect(image()).toEqual({ ...placed, widths: [960] });
   },
 );
 

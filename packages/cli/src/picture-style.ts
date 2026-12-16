@@ -553,10 +553,10 @@ export async function sectionLibraryPicture(dir: string, selector: string, fetch
     const { narrowerCopies } = await import("./website-widths.js");
     for (const copy of await narrowerCopies(bytes, size.width)) {
       const path = `public/${imageAt(`images/${file}`, copy.width)}`;
-      // One that is there was made from this same picture: its name holds the hash.
-      const made = lstatSync(join(dir, path), { throwIfNoEntry: false });
-      if (made && !made.isFile()) continue;
-      if (!made) files.push({ path, bytes: copy.bytes, fresh: true });
+      // One that is there is offered only as this very copy; any other file is left alone.
+      if (!lstatSync(join(dir, path), { throwIfNoEntry: false }))
+        files.push({ path, bytes: copy.bytes, fresh: true });
+      else if (!readTreeOrNone(join(dir, path), MAX_PICTURE)?.equals(copy.bytes)) continue;
       widths.push(copy.width);
     }
   }
