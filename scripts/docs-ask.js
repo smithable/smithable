@@ -2,9 +2,9 @@
 // /ask.js). The header's "Ask Smith" opens it; without script the button stays hidden, as the
 // search box does. A question goes to the site's endpoint (POST /site-assistant, JSON in,
 // NDJSON out: first the parts the docs' search found, then the answer), on smithable.eu when the
-// tab came from there, so a .eu visitor stays on the EU route. The answer is shown as text; a
-// link is made only for an https address with no user part on smithable.ai, smithable.eu or
-// docs.smithable.ai, and anything else stays words. Nothing is stored but the tab's route.
+// tab came from there, so a .eu visitor stays on the EU route. The answer is shown as text above
+// its titled link. Links require https with no user part on smithable.ai, smithable.eu or
+// docs.smithable.ai. Nothing is stored but the tab's route.
 (() => {
   const button = document.querySelector("header button.ask");
   if (!button || !window.fetch || !window.TextDecoder || !window.ReadableStream) return;
@@ -52,16 +52,26 @@
     e.append(...children);
     return e;
   };
-  /** Text with the safe addresses in it made links; every other character stays text. */
-  const words = (text) => {
-    const p = el("p");
-    for (const piece of String(text).split(/(https?:\/\/[^\s<>"'`]+)/)) {
-      const m = /^(https?:\/\/[^\s<>"'`]*?)([.,;:!?)\]]*)$/.exec(piece);
-      const href = m && safe(m[1]);
-      if (href) p.append(el("a", { href, textContent: m[1] }), m[2]);
-      else if (piece) p.append(piece);
-    }
-    return p;
+  const withoutHints = (text) =>
+    text.replace(/(?:<!--|&lt;!--)\s*asked as:[\s\S]*?(?:-->|--&gt;)/gi, "");
+
+  /** Older service builds have no final view. Keep the answer and useful links during rollout. */
+  const legacyView = ({ answer, kind }, earlyParts) => {
+    let cited;
+    const text = withoutHints(answer)
+      .replace(/\bhttps?:\/\/[^\s<>"'`)\]]+/gi, (found) => {
+        const address = found.replace(/[.,;:!?]+$/, "");
+        const href = safe(address);
+        cited ??= earlyParts.find((part) => href && safe(part?.url) === href);
+        return found.slice(address.length);
+      })
+      .replace(/[ \t]+([.,;:!?])/g, "$1")
+      .trim();
+    if (kind === "none" || /the docs (?:don.?t|do not) say/i.test(text))
+      return { text, links: [{ title: "Contact", url: `https://${host}/contact` }] };
+    if (kind === "no-index")
+      return { text, links: [{ title: "Smithable docs", url: "https://docs.smithable.ai/" }] };
+    return { text, links: cited ? [cited, ...earlyParts] : earlyParts };
   };
 
   const notice = el("p", {
@@ -167,22 +177,25 @@
     return el("div", { className: "thumb" }, said);
   };
 
-  const parts = (list) => {
+  const sources = (links, kind) => {
     const ul = el("ul", { className: "parts" });
-    for (const part of list ?? []) {
-      const href = safe(part.url);
+    const limit = kind === "fallback" ? 3 : 1;
+    const seen = new Set();
+    for (const part of links) {
+      const href = typeof part?.url === "string" && safe(part.url);
+      const title = typeof part?.title === "string" && withoutHints(part.title).trim();
+      if (!href || !title || seen.has(href)) continue;
+      seen.add(href);
       ul.append(
         el(
           "li",
           {},
-          href
-            ? el("a", { href, textContent: part.title || href })
-            : el("span", { textContent: part.title || "" }),
-          part.line ? el("span", { className: "line", textContent: ` ${part.line}` }) : "",
+          el("a", { href, textContent: kind === "answer" ? `Read more: ${title}` : title }),
         ),
       );
+      if (seen.size === limit) break;
     }
-    return ul;
+    return seen.size ? ul : undefined;
   };
 
   async function ask(question) {
@@ -195,6 +208,8 @@
     ready();
     let answer = "";
     let shown;
+    let links;
+    let earlyParts = [];
     const mine = new AbortController();
     asking = mine;
     try {
@@ -210,10 +225,11 @@
           said = await res.json();
         } catch {}
         status.replaceWith(
-          words(
-            said?.message ||
+          el("p", {
+            textContent:
+              said?.message ||
               "Smith could not answer just now. The search box above finds pages too.",
-          ),
+          }),
         );
         if (said?.reason === "start-again") turns = Array(TURNS).fill(null);
         return;
@@ -232,13 +248,20 @@
         if (!msg || typeof msg !== "object") return;
         if (Array.isArray(msg.parts)) {
           status.textContent = msg.parts.length ? "Writing an answer…" : "";
-          item.append(parts(msg.parts));
+          earlyParts = msg.parts;
         } else if (typeof msg.answer === "string") {
-          answer = msg.answer;
-          const text = words(answer);
-          text.className = `a${KINDS.includes(msg.kind) ? ` ${msg.kind}` : ""}`;
+          const kind = KINDS.includes(msg.kind) ? msg.kind : undefined;
+          const view =
+            typeof msg.view?.text === "string" && Array.isArray(msg.view.links)
+              ? msg.view
+              : legacyView(msg, earlyParts);
+          answer = withoutHints(view.text).trim();
+          const text = el("p", { className: `a${kind ? ` ${kind}` : ""}`, textContent: answer });
           (shown ?? status).replaceWith(text);
           shown = text;
+          links?.remove();
+          links = sources(view.links, kind);
+          if (links) item.append(links);
         }
       };
       for (;;) {
@@ -259,7 +282,9 @@
       if (mine.signal.aborted) return;
       if (status.isConnected)
         status.replaceWith(
-          words("Smith could not be reached. The search box above finds pages too."),
+          el("p", {
+            textContent: "Smith could not be reached. The search box above finds pages too.",
+          }),
         );
     } finally {
       if (asking === mine) asking = undefined;
