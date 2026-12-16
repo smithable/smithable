@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { runDev } from "./dev.js";
-import { appAddress, portSaid, withAppAddress } from "./dev-server.js";
+import { appAddress, portSaid, wholeLines, withAppAddress } from "./dev-server.js";
 
 // `smithable run` with a real Vite and real servers beside it. Only the browser is not opened: the
 // address it was to open is noted.
@@ -144,6 +144,46 @@ test("with another program on ::1 that Vite did not see, the server's own addres
   const line = `  ➜  Local:   http://127.0.0.1:${port}/\n`;
   expect(withAppAddress(line, await appAddress(port))).toBe(line);
 });
+
+test("the address is taken from a whole line, wherever the output is cut", async () => {
+  const line = "  ➜  Local:   http://127.0.0.1:30127/\n";
+  const banner = `\n  VITE  ready in 9 ms\n\n${line}  ➜  press h`;
+  for (let cut = 0; cut <= banner.length; cut++) {
+    const pieces = (async function* () {
+      yield banner.slice(0, cut);
+      yield banner.slice(cut);
+    })();
+    const said: string[] = [];
+    for await (const lines of wholeLines(pieces)) said.push(lines);
+    expect(said.join("")).toBe(banner);
+    expect(said.map(portSaid).filter((found) => found !== undefined)).toEqual([30127]);
+    expect(said.map((lines) => withAppAddress(lines)).join("")).toContain("localhost:30127/");
+  }
+});
+
+test("run takes the port of a server whose output comes in pieces", async () => {
+  // Vite's own write, one character at a time.
+  writeFileSync(
+    join(dir, "pieces.cjs"),
+    `const write = process.stdout.write.bind(process.stdout);
+process.stdout.write = (said, ...rest) => {
+  for (const c of String(said)) require("node:fs").writeSync(1, c);
+  return write("", ...rest);
+};
+`,
+  );
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({
+      name: "app",
+      private: true,
+      scripts: { dev: `node -r ./pieces.cjs node_modules/.bin/vite dev --port ${port}` },
+    }),
+  );
+  const { said, opened } = await runUntilReady();
+  expect(opened).toBe(`http://localhost:${port}`);
+  expect(said).toMatch(new RegExp(`Local:\\s+${opened}/`));
+}, 60_000);
 
 test("the port is read from the server's own line, in colour or not", () => {
   expect(portSaid("  ➜  Local:   http://127.0.0.1:3001/\n")).toBe(3001);

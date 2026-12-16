@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { providersFor } from "./ask.js";
 import { prepareDevApp } from "./dev.js";
-import { withAppAddress } from "./dev-server.js";
+import { sayAsApp } from "./dev-server.js";
 import { answersOnIpv6, devServer, type Io, portTaken } from "./io.js";
 import { doorAt, projectPeople } from "./sample-people.js";
 import { type FeedLine, sampleRunner } from "./sample-run.js";
@@ -73,7 +73,7 @@ export async function preview(
     stdio: ["ignore", options.live ? "ignore" : "pipe", "inherit"],
     detached: true,
   });
-  server.stdout?.setEncoding("utf8").on("data", (said: string) => io.out(withAppAddress(said)));
+  void sayAsApp(server.stdout, io.out);
   const exited = new Promise<number>((resolve) =>
     server.on("exit", (status) => resolve(status ?? 0)),
   );

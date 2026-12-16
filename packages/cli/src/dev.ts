@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { appAddress, portSaid, withAppAddress } from "./dev-server.js";
+import { appAddress, portSaid, wholeLines, withAppAddress } from "./dev-server.js";
 import { generateStandalone } from "./generate.js";
 import { DEV_HOST, type Io } from "./io.js";
 import { projectCommand } from "./project-command.js";
@@ -49,12 +49,12 @@ export async function runDev(dir: string, io: Io, open: boolean): Promise<number
  * names: it takes the next one when another program has the app's, on either loopback address.
  */
 async function passOn(
-  lines: AsyncIterable<string>,
+  output: AsyncIterable<string>,
   io: Io,
   listening: (port: number, address: string) => void,
 ): Promise<void> {
   let address: string | undefined;
-  for await (const said of lines) {
+  for await (const said of wholeLines(output)) {
     const port = portSaid(said);
     const first = address === undefined;
     if (port !== undefined) address = await appAddress(port);
