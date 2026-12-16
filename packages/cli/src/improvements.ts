@@ -9,7 +9,12 @@ import { type Check, kilobytes } from "./look-rules.js";
 export interface ImprovementPart {
   title: string;
   lines: string[];
+  /** The lines after the first five, shown behind "All improvements". */
+  more?: string[];
 }
+
+/** The most lines of a part shown at first. */
+const FIRST = 5;
 
 const figure = (n: number) => String(Math.round(n * 100) / 100);
 
@@ -44,6 +49,10 @@ const LINES: Partial<
     part: "see",
     line: () => "A dark mode for those who prefer one: your site had none.",
   },
+  spacing: {
+    part: "see",
+    line: () => "Even spacing between the sections.",
+  },
   contrast: {
     part: "hidden",
     line: ({ before }) =>
@@ -53,6 +62,25 @@ const LINES: Partial<
     part: "hidden",
     line: ({ before, after }) =>
       `Lighter pictures: the heaviest was ${kilobytes(before)} KB on your site, ${kilobytes(after)} KB now.`,
+  },
+  sideways: {
+    part: "hidden",
+    line: ({ before }) =>
+      `Fits a phone's screen: a page on your site scrolled ${figure(before)} pixels sideways, none does now.`,
+  },
+  menu: {
+    part: "hidden",
+    line: () => "A menu that fits a phone: your site's ran over the edge of the screen.",
+  },
+  targets: {
+    part: "hidden",
+    line: ({ before }) =>
+      `Easier to tap on a phone: ${before === 1 ? "1 link or button was" : `${figure(before)} links and buttons were`} too small on your site, none now.`,
+  },
+  phoneText: {
+    part: "hidden",
+    line: ({ before, after }) =>
+      `Larger text on a phone: ${figure(before)} pixels on your site, ${figure(after)} now.`,
   },
 };
 
@@ -93,12 +121,25 @@ export function improvements(
     { title: "Better on the pages compared, and you can see it", lines: told.see },
     { title: "Better on the pages compared, though not seen at once", lines: told.hidden },
     { title: "What your new site can do", lines: can },
-  ].filter(({ lines }) => lines.length);
+  ].flatMap(({ title, lines }) =>
+    lines.length
+      ? [
+          {
+            title,
+            lines: lines.slice(0, FIRST),
+            ...(lines.length > FIRST ? { more: lines.slice(FIRST) } : {}),
+          },
+        ]
+      : [],
+  );
 }
 
 /** The list as the CLI's last lines. */
 export function improvementLines(parts: ImprovementPart[]): string {
   return parts
-    .map(({ title, lines }) => `${title}:\n${lines.map((line) => `  - ${line}\n`).join("")}`)
+    .map(
+      ({ title, lines, more }) =>
+        `${title}:\n${lines.map((line) => `  - ${line}\n`).join("")}${more ? `  ${more.length} more in Studio, under All improvements.\n` : ""}`,
+    )
     .join("");
 }

@@ -100,7 +100,7 @@ export function Presentation({
               <div data-part={p.part} className={cx(SMITHS, "space-y-2")}>
                 <p>{p.text}</p>
                 {i === 0 &&
-                  improvements.map(({ title, lines }) => (
+                  improvements.map(({ title, lines, more }) => (
                     <div key={title} data-improvements className="space-y-1">
                       <p className="font-semibold">{title}</p>
                       <ul className="list-disc space-y-0.5 pl-5">
@@ -108,6 +108,16 @@ export function Presentation({
                           <li key={line}>{line}</li>
                         ))}
                       </ul>
+                      {more && (
+                        <details>
+                          <summary className="cursor-pointer">All improvements</summary>
+                          <ul className="list-disc space-y-0.5 pl-5">
+                            {more.map((line) => (
+                              <li key={line}>{line}</li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
                     </div>
                   ))}
                 {current && !overlay && (

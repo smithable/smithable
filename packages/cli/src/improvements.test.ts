@@ -101,3 +101,25 @@ test("nothing is told without a file, with one that cannot be read, or when noth
   ])
     expect(improvements(text, undefined), text).toBeUndefined();
 });
+
+test("a part shows five lines, the rest behind All improvements", () => {
+  const parts =
+    improvements(
+      kept(
+        check("contrast", 14, 0),
+        check("pictures", 2_400_000, 180_000),
+        check("sideways", 120, 0),
+        check("menu", 1, 0),
+        check("targets", 1, 0),
+        check("phoneText", 13, 16),
+      ),
+      undefined,
+    ) ?? [];
+  const [hidden] = parts;
+  expect(hidden?.lines).toHaveLength(5);
+  expect(hidden?.lines).toContain(
+    "Easier to tap on a phone: 1 link or button was too small on your site, none now.",
+  );
+  expect(hidden?.more).toEqual(["Larger text on a phone: 13 pixels on your site, 16 now."]);
+  expect(improvementLines(parts)).toContain("  1 more in Studio, under All improvements.\n");
+});

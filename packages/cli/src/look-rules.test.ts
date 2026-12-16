@@ -12,12 +12,16 @@ import {
   hostedFont,
   marks,
   marksFile,
+  nearestRhythm,
   nearestScale,
+  sectionLooks,
+  siteSections,
   siteTheme,
   textColor,
 } from "./look-rules.js";
 import type { LookSheet } from "./look-sheet.js";
 import type { ColorSheet, PageLook } from "./site-look.js";
+import type { BlockLook } from "./site-structure.js";
 
 const colors = (some: Partial<ColorSheet> = {}): ColorSheet => ({
   themeColor: null,
@@ -257,4 +261,60 @@ test("the marks are kept as figures and sentences, with nothing of the site", ()
     text: "Texts that are hard to read against their background: 4 on the site, 0 in the new app.",
   });
   expect(kept).not.toContain("site.example");
+});
+
+test("the sections' rhythm by the site's middle space, and none where too little says it", () => {
+  expect(nearestRhythm([50, 64, 70])).toBe("compact");
+  expect(nearestRhythm([90, 120, 400])).toBeUndefined();
+  expect(nearestRhythm([160, 200, 210])).toBe("airy");
+  expect(nearestRhythm([50, 64])).toBeUndefined();
+  expect(nearestRhythm(undefined)).toBeUndefined();
+});
+
+test("a section takes the named look of the site's block of its kind, and no nearest", () => {
+  const spec = `smithable: 0.1
+app: { name: Made up }
+models:
+  Message:
+    fields: { text: text }
+pages:
+  home:
+    route: /
+    landing:
+      hero: {}
+      features: {}
+      callToAction: {}
+`;
+  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
+  if (!ir) throw new Error("the spec did not validate");
+  const block = (kind: BlockLook["kind"], some: Partial<BlockLook> = {}): BlockLook => ({
+    kind,
+    dark: false,
+    picture: false,
+    edge: "none",
+    ...some,
+  });
+  const site = (some: Partial<PageLook>) => ({ ...home({}), ...some });
+  const bands = (page: PageLook) =>
+    sectionLooks(page, ir).map(({ section, key, value }) => `${section} ${key} ${value}`);
+  const dark = site({
+    blocks: [block("hero", { dark: true, picture: true }), block("cards", { dark: true })],
+  });
+  expect(bands(dark)).toEqual(["hero layout photo", "hero overlay dark", "features band inverse"]);
+  // Light ones, and a key the table lacks, keep the starter's look.
+  expect(bands(site({ blocks: [block("hero", { dark: true }), block("cards")] }))).toEqual([]);
+  expect(bands(site({}))).toEqual([]);
+  // One rhythm for every section that takes one, so not the hero.
+  expect(bands(site({ gaps: [50, 60, 64] }))).toEqual([
+    "features rhythm compact",
+    "callToAction rhythm compact",
+  ]);
+  const ux = "smithableUx: 0.1\ntheme: { preset: minimal }\n";
+  const made = siteSections({ ...dark, gaps: [50, 60, 64] }, { spec, ux }, ir);
+  expect(made).toContain("inverse");
+  expect(made).toContain("compact");
+  expect(
+    validateUx({ path: "smithable.ux.yml", text: made }, ir).diagnostics.map((d) => d.message),
+  ).toEqual([]);
+  expect(siteSections(site({}), { spec, ux }, ir)).toBe(ux);
 });

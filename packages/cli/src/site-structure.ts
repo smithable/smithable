@@ -93,6 +93,61 @@ function outerBlock(heading: HTMLElement): HTMLElement | undefined {
   return block;
 }
 
+/** A page's blocks in its own order, each with its kind, from its parsed HTML; what every page repeats is taken out. */
+function blocksOf(root: HTMLElement): {
+  body: HTMLElement;
+  headings: HTMLElement[];
+  blocks: [HTMLElement, BlockKind][];
+} {
+  // What is not shown, and what every page repeats: its navigation and its footer.
+  for (const element of root.querySelectorAll(
+    'script, style, template, [hidden], [aria-hidden="true"], nav, footer',
+  ))
+    element.remove();
+  const body = root.querySelector("main") ?? root.querySelector("body") ?? root;
+  const headings = body.querySelectorAll(HEADINGS);
+  // A heading inside a block already taken (a card's title) is part of it, not a block.
+  const covered = new Set<HTMLElement>();
+  const found = new Map<HTMLElement, BlockKind>();
+  for (const heading of headings) {
+    if (found.size >= BLOCK_CAP) break;
+    if (covered.has(heading)) continue;
+    const block = outerBlock(heading);
+    covered.add(heading);
+    for (const inside of block?.querySelectorAll(HEADINGS) ?? []) covered.add(inside);
+    const first = found.size === 0;
+    if (block) found.set(block, blockKind(block, first));
+    else found.set(heading, first && heading.tagName === "H1" ? "hero" : "prose");
+  }
+  // A form or a row of pictures with no heading, in none of those blocks, is one of its own.
+  const alone = (element: HTMLElement) => {
+    if (element.closest("header") || element.querySelector(HEADINGS)) return false;
+    let around: HTMLElement | null = element;
+    while (around && !found.has(around)) around = around.parentNode;
+    return !around;
+  };
+  for (const form of body.querySelectorAll("form"))
+    if (found.size < BLOCK_CAP && alone(form)) found.set(form, "form");
+  const rows = new Set<HTMLElement>();
+  for (const picture of body.querySelectorAll("img")) {
+    // Up through what wraps one picture (a link, a figure, a list item) to what holds the row.
+    let row = picture.parentNode;
+    for (let step = 0; step < 5 && row && !rows.has(row); step++) {
+      rows.add(row);
+      if (pictureRow(row)) {
+        if (found.size < BLOCK_CAP && !row.querySelector("p") && alone(row))
+          found.set(row, "gallery");
+        break;
+      }
+      row = row === body ? null : row.parentNode;
+    }
+  }
+  // In the page's own order.
+  const order = new Map([body, ...body.querySelectorAll("*")].map((element, at) => [element, at]));
+  const blocks = [...found].sort(([a], [b]) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+  return { body, headings, blocks };
+}
+
 /** What a page's relative links are relative to: its `<base>` when it names one, else itself. */
 function baseOf(root: HTMLElement, page: string): string {
   const named = root.querySelector("base[href]")?.getAttribute("href") ?? "";
@@ -143,57 +198,8 @@ export function sourceStructure(
     if (seen.has(path)) return [];
     seen.add(path);
     const root = parse(html, { comment: false });
-    // What is not shown, and what every page repeats: its navigation and its footer.
-    for (const element of root.querySelectorAll(
-      'script, style, template, [hidden], [aria-hidden="true"], nav, footer',
-    ))
-      element.remove();
-    const body = root.querySelector("main") ?? root.querySelector("body") ?? root;
-    const headings = body.querySelectorAll(HEADINGS);
-    // A heading inside a block already taken (a card's title) is part of it, not a block.
-    const covered = new Set<HTMLElement>();
-    const found = new Map<HTMLElement, BlockKind>();
-    for (const heading of headings) {
-      if (found.size >= BLOCK_CAP) break;
-      if (covered.has(heading)) continue;
-      const block = outerBlock(heading);
-      covered.add(heading);
-      for (const inside of block?.querySelectorAll(HEADINGS) ?? []) covered.add(inside);
-      const first = found.size === 0;
-      if (block) found.set(block, blockKind(block, first));
-      else found.set(heading, first && heading.tagName === "H1" ? "hero" : "prose");
-    }
-    // A form or a row of pictures with no heading, in none of those blocks, is one of its own.
-    const alone = (element: HTMLElement) => {
-      if (element.closest("header") || element.querySelector(HEADINGS)) return false;
-      let around: HTMLElement | null = element;
-      while (around && !found.has(around)) around = around.parentNode;
-      return !around;
-    };
-    for (const form of body.querySelectorAll("form"))
-      if (found.size < BLOCK_CAP && alone(form)) found.set(form, "form");
-    const rows = new Set<HTMLElement>();
-    for (const picture of body.querySelectorAll("img")) {
-      // Up through what wraps one picture (a link, a figure, a list item) to what holds the row.
-      let row = picture.parentNode;
-      for (let step = 0; step < 5 && row && !rows.has(row); step++) {
-        rows.add(row);
-        if (pictureRow(row)) {
-          if (found.size < BLOCK_CAP && !row.querySelector("p") && alone(row))
-            found.set(row, "gallery");
-          break;
-        }
-        row = row === body ? null : row.parentNode;
-      }
-    }
-    // In the page's own order.
-    const order = new Map(
-      [body, ...body.querySelectorAll("*")].map((element, at) => [element, at]),
-    );
-    const blocks = [...found]
-      .sort(([a], [b]) => (order.get(a) ?? 0) - (order.get(b) ?? 0))
-      .map(([, kind]) => kind);
     const base = baseOf(root, url);
+    const { body, headings, blocks } = blocksOf(root);
     const buttons = body.querySelectorAll("a[href], form[action]").flatMap((element) => {
       const to = target(element.getAttribute("href") ?? element.getAttribute("action"), url, base);
       return to ? [to] : [];
@@ -204,11 +210,63 @@ export function sourceStructure(
         ...(page === led ? { home: true as const } : {}),
         headings: headings.length,
         form: Boolean(body.querySelector("form")),
-        blocks,
+        blocks: blocks.map(([, kind]) => kind),
         buttons,
       },
     ];
   });
+}
+
+/** How one block of a page looks, from a browser (site-look.ts, BLOCK_SAMPLE). */
+export interface BlockLook {
+  kind: BlockKind;
+  /** Light text on a dark ground. */
+  dark: boolean;
+  /** A picture behind its text. */
+  picture: boolean;
+  /** What its cards stand out by; none when it has none, or they have neither. */
+  edge: "shadow" | "border" | "none";
+}
+
+/** The attribute BLOCK_SAMPLE marks elements with: top, bottom, dark, picture and edge. */
+export const LOOK_MARK = "data-smithable-look";
+
+/**
+ * The blocks of a page marked in a browser, by the same rules as its structure, and the empty space
+ * between each two that follow each other, in pixels. A hero has a height of its own, so the space
+ * at it is left out, as is one with something else in it.
+ */
+export function blockLooks(html: string): { blocks: BlockLook[]; gaps: number[] } {
+  const { body, blocks } = blocksOf(parse(html, { comment: false }));
+  const read = (element: HTMLElement) => {
+    const [top, bottom, dark, picture, edge] = (element.getAttribute(LOOK_MARK) ?? "").split(" ");
+    return { top: Number(top), bottom: Number(bottom), dark, picture, edge };
+  };
+  const shown = blocks.filter(([element]) => element.hasAttribute(LOOK_MARK));
+  // What is drawn itself: no marked element inside it.
+  const drawn = body
+    .querySelectorAll(`[${LOOK_MARK}]`)
+    .filter((element) => !element.querySelector(`[${LOOK_MARK}]`))
+    .map(read);
+  const gaps = shown.slice(1).flatMap(([element, kind], at) => {
+    const [before, kindBefore] = shown[at] as [HTMLElement, BlockKind];
+    const top = read(before).bottom;
+    const { top: bottom } = read(element);
+    if (kind === "hero" || kindBefore === "hero" || bottom <= top) return [];
+    return drawn.some((d) => d.bottom > top + 1 && d.top < bottom - 1) ? [] : [bottom - top];
+  });
+  return {
+    blocks: shown.map(([element, kind]) => {
+      const { dark, picture, edge } = read(element);
+      return {
+        kind,
+        dark: dark === "1",
+        picture: picture === "1",
+        edge: edge === "shadow" || edge === "border" ? edge : "none",
+      };
+    }),
+    gaps,
+  };
 }
 
 const SECTION_BLOCKS: Partial<Record<string, BlockKind>> = {
@@ -224,6 +282,9 @@ const SECTION_BLOCKS: Partial<Record<string, BlockKind>> = {
   text: "prose",
   callToAction: "prose",
 };
+
+/** The kind of block a section of the app is. */
+export const sectionBlock = (kind: string): BlockKind => SECTION_BLOCKS[kind] ?? "prose";
 
 /** The structure of the made app's landing pages, from its spec. */
 export function appStructure(ir: SpecIR): StructurePage[] {
@@ -242,7 +303,7 @@ export function appStructure(ir: SpecIR): StructurePage[] {
         path: normalPath(page.route),
         headings: sections.length,
         form: sections.some((section) => section.kind === "contact"),
-        blocks: sections.map((section) => SECTION_BLOCKS[section.kind] ?? "prose"),
+        blocks: sections.map((section) => sectionBlock(section.kind)),
         buttons,
       },
     ];
