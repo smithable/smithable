@@ -4,6 +4,7 @@ import type { OperationArgs, Verification } from "@smithable/core";
 import type { ChangeTiming } from "./change-timing.js";
 import type { Io } from "./io.js";
 import type { MediaSource } from "./media-cache.js";
+import type { OpFlags } from "./op-flags.js";
 import type { LibraryVersion } from "./picture-style.js";
 import type { sampleRunner } from "./sample-run.js";
 import type { StudioInkWash } from "./studio-ink-wash.js";
@@ -55,6 +56,7 @@ export interface StudioContext {
   /** Resolves once the preview has answered again after a change and Studio was told. */
   changed: (data: unknown, timing?: ChangeTiming) => Promise<void>;
   runtimeChecking?: (checking: boolean) => void;
+  runtimeProgress?: OpFlags["runtimeProgress"];
   /** "offer" when Studio offers the report of a failure recorded since then. */
   offerReport: (since?: string) => "offer" | undefined;
   /** The preview's last 500 log lines, for a failure's report. */

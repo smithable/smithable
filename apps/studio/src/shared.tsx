@@ -8,6 +8,7 @@ import { type PartChange, summaryDiff } from "./builder/change-diff";
 import { entryText, grouped, numbers, restores, summary as summaryOf } from "./history";
 import { isPreviewMessage, previewFollowContext, previewTarget, setPreview } from "./preview";
 import { ReportDialog } from "./Report";
+import { type RuntimeProgress, RuntimeProgressText } from "./RuntimeProgress";
 import { receipt } from "./receipt";
 import { Button, cx, Input, Panel } from "./ui";
 import { useVerified, Verified } from "./Verified";
@@ -80,6 +81,7 @@ export function Preview({
   version,
   updating,
   checkingRuntime,
+  runtimeProgress,
   selecting,
   shiftSelecting,
   inCode,
@@ -97,6 +99,7 @@ export function Preview({
   /** A change went through and the preview is about to reload with it. */
   updating?: boolean;
   checkingRuntime?: boolean;
+  runtimeProgress?: RuntimeProgress | null;
   /** Select mode: clicking in the preview selects a part of the spec instead of using the app. */
   selecting?: boolean;
   /** The Shift key is held in Studio around the preview. */
@@ -702,12 +705,18 @@ export function Preview({
                   className={cx("absolute inset-0 h-full w-full border-0", stale && "opacity-0")}
                 />
               )}
-              {(checkingRuntime || stale) && (
+              {(runtimeProgress || checkingRuntime || stale) && (
                 <p
                   role="status"
                   className="appear-late absolute top-3 left-1/2 -translate-x-1/2 rounded-full bg-fg/80 px-3 py-1 text-xs text-panel"
                 >
-                  {checkingRuntime ? "Checking runtime update…" : "Updating the preview…"}
+                  {runtimeProgress ? (
+                    <RuntimeProgressText progress={runtimeProgress} />
+                  ) : checkingRuntime ? (
+                    "Checking runtime update…"
+                  ) : (
+                    "Updating the preview…"
+                  )}
                 </p>
               )}
             </div>

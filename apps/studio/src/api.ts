@@ -790,18 +790,32 @@ export const api = {
     call<{ ok: boolean; waiting: string[] }>("/api/waiting", change),
   events(
     onEvent: (
-      event: "changed" | "log" | "open" | "making" | "waiting" | "beta" | "people" | "runtime",
+      event:
+        | "changed"
+        | "log"
+        | "open"
+        | "disconnect"
+        | "making"
+        | "waiting"
+        | "beta"
+        | "people"
+        | "runtime"
+        | "runtime-progress",
       data: unknown,
     ) => void,
   ): () => void {
     const source = new EventSource("/api/events");
     // Also after a reconnect: whatever changed meanwhile is fetched again.
     source.addEventListener("open", () => onEvent("open", null));
+    source.addEventListener("error", () => onEvent("disconnect", null));
     source.addEventListener("changed", (e) =>
       onEvent("changed", JSON.parse((e as MessageEvent).data)),
     );
     source.addEventListener("runtime", (e) =>
       onEvent("runtime", (e as MessageEvent).data === "true"),
+    );
+    source.addEventListener("runtime-progress", (e) =>
+      onEvent("runtime-progress", JSON.parse((e as MessageEvent).data)),
     );
     source.addEventListener("log", (e) => onEvent("log", JSON.parse((e as MessageEvent).data)));
     source.addEventListener("making", (e) =>

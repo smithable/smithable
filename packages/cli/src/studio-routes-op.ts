@@ -305,6 +305,7 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
           reportLater: true,
           outcome,
           runtimeChecking: ctx.runtimeChecking,
+          runtimeProgress: ctx.runtimeProgress,
           where: "studio",
           trace: traceIdOf(req.headers.traceparent),
           ...(given && bytes

@@ -55,7 +55,8 @@ export const setTheme: Operation<{
       motion: {
         type: "string",
         enum: ["none", "subtle", "lively"],
-        description: "How much the app moves; a visitor's reduced-motion setting always wins.",
+        description:
+          "How much the app moves. subtle: a field's rays sway and nothing enters on scroll (use it for moving light with still cards); lively adds the entrances. A visitor's reduced-motion setting always wins.",
       },
       page: refTo(
         { ref: "page", label: "Landing page" },

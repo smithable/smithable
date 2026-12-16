@@ -85,6 +85,7 @@ import { projectShown } from "./project-shown";
 import { usePublishCheck } from "./publish-check";
 import { PublishConfirmation, ReleaseReview } from "./ReleaseReview";
 import { ReportDialog } from "./Report";
+import { type RuntimeProgress, readRuntimeProgress } from "./RuntimeProgress";
 import { needsLook, releaseProgress, trustedRelease } from "./release-review";
 import { type Bounds, type LayerMode, SmithLayer, sideFor, useSmithPlace } from "./SmithLayer";
 import { StudioHelp } from "./StudioHelp";
@@ -368,6 +369,7 @@ export function App() {
   // A change went through and the preview will reload with it (EXPECT_RELOAD), until "changed".
   const [updating, setUpdating] = useState(false);
   const [checkingRuntime, setCheckingRuntime] = useState(false);
+  const [runtimeProgress, setRuntimeProgress] = useState<RuntimeProgress | null>(null);
   useEffect(() => {
     // The daemon says "changed" within seconds; a reload that never comes ends the wait anyway.
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -733,6 +735,11 @@ export function App() {
     return api.events((event, data) => {
       if (event === "changed") refresh();
       else if (event === "runtime") setCheckingRuntime(data === true);
+      else if (event === "runtime-progress") setRuntimeProgress(readRuntimeProgress(data));
+      else if (event === "disconnect") {
+        setCheckingRuntime(false);
+        setRuntimeProgress(null);
+      }
       // A described app being made: its stage, then null once it is in place ("changed" follows).
       else if (event === "making")
         setProject((p) => p && { ...p, making: (data as MakingState | null) ?? undefined });
@@ -2087,6 +2094,7 @@ export function App() {
                     version={version}
                     updating={updating || busy}
                     checkingRuntime={checkingRuntime}
+                    runtimeProgress={runtimeProgress}
                     selecting={selecting}
                     shiftSelecting={shiftSelect}
                     inCode={selectingCode}

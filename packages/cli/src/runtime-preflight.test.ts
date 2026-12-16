@@ -17,6 +17,7 @@ import { type GenerateFlags, generateProject } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import { runtimeDrift, templateKitRevision } from "./maintenance.js";
 import { type Outcome, runOperation } from "./op.js";
+import type { RuntimeStage } from "./op-flags.js";
 import { beginOp, runtimeDependencyBackup } from "./op-recovery.js";
 import { projectRevision } from "./project-revision.js";
 import { captureIo } from "./test-io.js";
@@ -94,7 +95,7 @@ if (process.env.COREPACK_HOME !== '/opt/corepack' || process.env.COREPACK_ENABLE
   process.exit(1);
 }
 const phase = process.argv[2];
-if (phase === ${JSON.stringify(phase)}) {
+if (phase === ${JSON.stringify(phase)} && !fs.existsSync(require('node:path').join(__dirname, 'checks-recovered'))) {
   console.error('fixture check failed');
   process.exit(1);
 }
@@ -132,6 +133,8 @@ test("runtime undo keeps the current runtime on install failure and retries the 
   const before = head(dir);
   const originalLock = readFileSync(join(dir, "smithable.lock"), "utf8");
   const outcome: Outcome = {};
+  const stages: (RuntimeStage | null)[] = [];
+  const checking = vi.fn();
   const io = captureIo();
   expect(
     await runOperation(dir, io, "applyTheme", theme, {
@@ -139,9 +142,22 @@ test("runtime undo keeps the current runtime on install failure and retries the 
       expectedRevision: projectRevision(dir),
       requestId: "runtime_undo",
       outcome,
+      runtimeChecking: checking,
+      runtimeProgress: (stage) => stages.push(stage),
     }),
     io.stderr,
   ).toBe(0);
+  expect(checking.mock.calls).toEqual([[true], [false]]);
+  expect(stages).toEqual([
+    "preparing",
+    "dependencies",
+    "routes",
+    "typecheck",
+    "tests",
+    "publishing",
+    "applying-edit",
+    null,
+  ]);
   const runtime = outcome.runtime?.commit;
   if (!runtime) throw new Error("No runtime commit was reported");
   expect(runtime).toBe(git(dir, ["rev-parse", "HEAD^"]).out);
@@ -243,6 +259,43 @@ test.each(["install", "typecheck", "test"])(
     expect(installed(dir)).toBe("1.0.0");
   },
 );
+
+test("failed checks clear progress and a retry starts again at the first step", async () => {
+  const dir = fixture("typecheck");
+  const runtimeProgress = vi.fn();
+  const io = captureIo();
+  expect(await runOperation(dir, io, "applyTheme", theme, { yes: true, runtimeProgress })).toBe(1);
+  expect(io.stderr).toContain("fixture check failed");
+  expect(runtimeProgress.mock.calls).toEqual([
+    ["preparing"],
+    ["dependencies"],
+    ["routes"],
+    ["typecheck"],
+    [null],
+  ]);
+  runtimeProgress.mockClear();
+  writeFileSync(join(dir, "..", "bin", "checks-recovered"), "");
+  expect(await runOperation(dir, io, "applyTheme", theme, { yes: true, runtimeProgress })).toBe(0);
+  expect(runtimeProgress.mock.calls[0]).toEqual(["preparing"]);
+  expect(runtimeProgress.mock.calls.slice(-2)).toEqual([["applying-edit"], [null]]);
+});
+
+test("a normal edit with no runtime drift never emits runtime progress", async () => {
+  const dir = fixture(undefined, {});
+  const runtimeProgress = vi.fn();
+  const runtimeChecking = vi.fn();
+  const io = captureIo();
+  expect(
+    await runOperation(dir, io, "applyTheme", theme, {
+      yes: true,
+      runtimeProgress,
+      runtimeChecking,
+    }),
+    io.stderr,
+  ).toBe(0);
+  expect(runtimeProgress).not.toHaveBeenCalled();
+  expect(runtimeChecking).not.toHaveBeenCalled();
+});
 
 test("preserves local edits and directs standalone writers to a checked upgrade", async () => {
   const dir = fixture();
