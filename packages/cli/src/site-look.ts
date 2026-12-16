@@ -2,6 +2,7 @@
 // say, in light and dark, with its type per role. Reads as `theme --from` does: as a visitor,
 // with Smithable's own user agent, robots.txt obeyed, private addresses refused. It needs a
 // browser (Playwright); the caller says what happens without one.
+import { setTimeout as sleep } from "node:timers/promises";
 import { allowedByRobots, get } from "./from-page.js";
 import { sameSiteAddress } from "./site-fetch-policy.js";
 import { pageKey } from "./site-structure.js";
@@ -305,6 +306,10 @@ export interface ColorSheet {
 export interface PageLook {
   path: string;
   light: Look;
+  /** Whether its first screen has a title with a button of its own, and whether a logo shows. */
+  first?: { hero: boolean; logo: boolean };
+  /** The bytes of the heaviest picture it loaded; missing when it loaded none. */
+  heaviest?: number;
   /** Missing when the page has no dark mode of its own. */
   dark?: Look;
   type: TypeSheet;
@@ -313,6 +318,36 @@ export interface PageLook {
   /** The same of its dark mode, when it has one. */
   darkColors?: ColorSheet;
 }
+
+/**
+ * Runs in the page: a hero is a large title on the first screen with a button beside or below it
+ * (a link with a fill or a border of its own), not the menu's or a notice's that floats over it. It
+ * is in the title's own section (where the title has none, in no other), and no form's that asks for
+ * an email address alone: that signs up for news.
+ */
+export const FIRST_SAMPLE = `(() => {
+${COLOR_HELPERS}  const top = (el) => el.getBoundingClientRect().top + scrollY;
+  const floats = (el) => {
+    for (let e = el; e; e = e.parentElement) if (/^(fixed|sticky)$/.test(getComputedStyle(e).position)) return true;
+    return false;
+  };
+  const here = (el) => visible(el) && top(el) < innerHeight && !el.closest("nav, dialog, [role=dialog]") && !floats(el);
+  const title = [...document.querySelectorAll("h1, h2")].find((el) => here(el) && parseFloat(getComputedStyle(el).fontSize) >= 24);
+  const section = title && title.closest("section");
+  const signsUp = (form) => {
+    const fields = [...form.querySelectorAll("input, select, textarea")].filter((el) => visible(el) && !/^(submit|button|image|checkbox)$/.test(el.type));
+    return fields.length === 1 && fields[0].type === "email";
+  };
+  const own = (el) => (section ? section.contains(el) : !el.closest("section")) && !(el.closest("form") && signsUp(el.closest("form")));
+  const button = title && [...document.querySelectorAll('a, button, [role="button"], input[type="submit"]')].some((el) => {
+    if (!here(el) || !own(el) || top(el) < top(title) || (el.textContent || el.value || "").trim().length < 2) return false;
+    const s = getComputedStyle(el);
+    const fill = parse(s.backgroundColor);
+    return (fill && hex(fill) !== hex(backgroundOf(el.parentElement ?? el))) || parseFloat(s.borderTopWidth) > 0;
+  });
+  const logos = 'header img, [data-part="logo"], [class*="logo" i] img, img[class*="logo" i], img[alt*="logo" i], [class*="logo" i] svg';
+  return { hero: Boolean(button), logo: [...document.querySelectorAll(logos)].some(visible) };
+})()`;
 
 /** Runs in the page: each role's most used size by text length, and every size the role has. */
 export const TYPE_SAMPLE = `(() => {
@@ -466,11 +501,16 @@ async function closeSockets(context: LookContext): Promise<void> {
  * and a page only on its own site. Service workers are blocked when the context is made, and
  * WebSockets are closed.
  */
-export async function guardVisitor(context: LookContext, site: string): Promise<void> {
+export async function guardVisitor(
+  context: LookContext,
+  site: string,
+  pictures: () => (bytes: number) => void = () => () => {},
+): Promise<void> {
   const robots = new Map<string, Promise<string | boolean>>();
   await closeSockets(context);
   await context.route("**/*", (route) => {
     void (async () => {
+      const picture = pictures();
       const request = route.request();
       let url: URL;
       try {
@@ -502,6 +542,8 @@ export async function guardVisitor(context: LookContext, site: string): Promise<
           return fetched(next, left - 1);
         };
         const { response, url: end } = await fetched(url, hops);
+        const isPicture =
+          response.ok && /^image\//iu.test(response.headers.get("content-type") ?? "");
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const c of response.stream) {
@@ -509,10 +551,13 @@ export async function guardVisitor(context: LookContext, site: string): Promise<
           size += chunk.length;
           if (size > RESOURCE_CAP) {
             response.stream.destroy();
+            // Not shown to the page, and heavier than any picture that is.
+            if (isPicture) picture(size);
             return route.abort();
           }
           chunks.push(chunk);
         }
+        if (isPicture) picture(size);
         const headers: Record<string, string> = {};
         for (const [name, value] of Object.entries(response.stream.headers))
           if (value !== undefined && !HOP.has(name))
@@ -539,10 +584,15 @@ export async function guardVisitor(context: LookContext, site: string): Promise<
 }
 
 /** Every request of the made app's page to its own server only. */
-export async function guardOrigin(context: LookContext, origin: string): Promise<void> {
+export async function guardOrigin(
+  context: LookContext,
+  origin: string,
+  pictures: () => (bytes: number) => void = () => () => {},
+): Promise<void> {
   await closeSockets(context);
   await context.route("**/*", (route) => {
     void (async () => {
+      const picture = pictures();
       let url: URL | undefined;
       try {
         url = new URL(route.request().url());
@@ -564,16 +614,21 @@ export async function guardOrigin(context: LookContext, origin: string): Promise
         await response.body?.cancel();
         return route.abort();
       }
+      const isPicture =
+        response.ok && /^image\//iu.test(response.headers.get("content-type") ?? "");
       const chunks: Buffer[] = [];
       let size = 0;
       for await (const chunk of response.body ?? []) {
         size += chunk.length;
         if (size > RESOURCE_CAP) {
+          // Not shown to the page, and heavier than any picture that is.
+          if (isPicture) picture(size);
           await response.body?.cancel().catch(() => {});
           return route.abort();
         }
         chunks.push(Buffer.from(chunk));
       }
+      if (isPicture) picture(size);
       const headers: Record<string, string> = {};
       response.headers.forEach((value, name) => {
         if (!HOP.has(name) && name !== "content-encoding" && name !== "set-cookie")
@@ -670,6 +725,7 @@ async function samplePage(page: LookPage, href: string, withType: boolean): Prom
   const light = await read("light");
   const type = withType ? ((await sample(TYPE_SAMPLE)) as TypeSheet) : undefined;
   const colors = withType ? ((await sample(COLOR_SAMPLE)) as ColorSheet) : undefined;
+  const first = withType ? ((await sample(FIRST_SAMPLE)) as PageLook["first"]) : undefined;
   let dark: Look | undefined = await read("dark");
   if (dark.background === light.background) {
     await page.evaluate(DARK_CLASS);
@@ -685,6 +741,7 @@ async function samplePage(page: LookPage, href: string, withType: boolean): Prom
     ...(dark ? { dark } : {}),
     ...(type ? { type } : {}),
     ...(colors ? { colors } : {}),
+    ...(first ? { first } : {}),
     ...(darkColors ? { darkColors } : {}),
   };
 }
@@ -708,8 +765,18 @@ export async function readLooks(
     serviceWorkers: "block",
     viewport: { width: 1280, height: 900 },
   });
-  if (visitor) await guardVisitor(context, base);
-  else await guardOrigin(context, origin);
+  // Each picture counts for the page that was open when it was asked for.
+  let weighed = { heaviest: 0 };
+  const pictures = () => {
+    const own = weighed;
+    return (bytes: number) => {
+      own.heaviest = Math.max(own.heaviest, bytes);
+    };
+  };
+  // Pages that failed and have not closed: one may still ask for pictures in the next one's time.
+  let open = 0;
+  if (visitor) await guardVisitor(context, base, pictures);
+  else await guardOrigin(context, origin, pictures);
   const looks: PageLook[] = [];
   const failed: { path: string; reason: string }[] = [];
   for (const { path, address } of pages) {
@@ -733,12 +800,29 @@ export async function readLooks(
       }
       // A page of its own each time: one that hangs or moves itself does not spoil the next.
       page = await context.newPage();
+      weighed = { heaviest: 0 };
+      const alone = !open;
       const read = await readPageLook(page, target.href, { type: true });
-      looks.push({ path, ...read, type: read.type ?? {} });
+      const { heaviest } = weighed;
+      looks.push({
+        path,
+        ...read,
+        type: read.type ?? {},
+        ...(heaviest && alone ? { heaviest } : {}),
+      });
     } catch (error) {
       failed.push({ path, reason: (error as Error).message.split("\n")[0] ?? "" });
+      // Waited for a moment only: a page that hangs may not close before its browser does.
+      open++;
+      const closed = Promise.resolve(page?.close()).then(
+        () => {
+          open--;
+        },
+        () => {},
+      );
+      await Promise.race([closed, sleep(2000)]);
+      page = undefined;
     } finally {
-      // Not waited for: a page that hangs may not close before its browser does.
       page?.close().catch(() => {});
     }
   }

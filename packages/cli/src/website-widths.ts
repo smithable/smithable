@@ -7,7 +7,9 @@ import { childOptions } from "./secrets.js";
 import type { WebsiteAsset } from "./website-assets.js";
 import { digest, rasterType } from "./website-input.js";
 
-const cap = 512 * 1024;
+/** The most one picture of an import may be, in bytes. */
+export const PICTURE_CAP = 512 * 1024;
+const cap = PICTURE_CAP;
 const SIZES = [1600, 960, 480];
 /** FFmpeg processes at once, each on one thread. */
 const AT_ONCE = 2;

@@ -3,7 +3,7 @@
 // list for the CLI's last lines and Studio's first screen. The sentences are made here from the
 // figures; no text kept in the project's folder is shown.
 import type { AuthIR } from "@smithable/core";
-import type { Check } from "./look-rules.js";
+import { type Check, kilobytes } from "./look-rules.js";
 
 /** One part of the list, with its heading. */
 export interface ImprovementPart {
@@ -17,7 +17,14 @@ const figure = (n: number) => String(Math.round(n * 100) / 100);
  * Each check's line and its part, in the order they are told: what an owner notices first. At most
  * the home and two more pages are measured, which the parts' headings say.
  */
-const LINES: Record<Check["check"], { part: "see" | "hidden"; line: (c: Figures) => string }> = {
+const LINES: Partial<
+  Record<Check["check"], { part: "see" | "hidden"; line: (c: Figures) => string }>
+> = {
+  hero: {
+    part: "see",
+    line: () =>
+      "A clear start: the first screen has a title with a button; your site's lacked one or both.",
+  },
   titleSizes: {
     part: "see",
     line: ({ before }) =>
@@ -41,6 +48,11 @@ const LINES: Record<Check["check"], { part: "see" | "hidden"; line: (c: Figures)
     part: "hidden",
     line: ({ before }) =>
       `Text that stands out from its background: ${before === 1 ? "1 text was" : `${figure(before)} texts were`} hard to read on your site, none now.`,
+  },
+  pictures: {
+    part: "hidden",
+    line: ({ before, after }) =>
+      `Lighter pictures: the heaviest was ${kilobytes(before)} KB on your site, ${kilobytes(after)} KB now.`,
   },
 };
 

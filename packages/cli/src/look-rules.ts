@@ -11,10 +11,12 @@ import {
   type ThemeIR,
   validateUx,
 } from "@smithable/core";
-import type { LookSheet } from "./look-sheet.js";
+import { type LookSheet, pagesToRead } from "./look-sheet.js";
 import type { ColorSheet, PageLook, TypeSheet } from "./site-look.js";
+import { pageKey } from "./site-structure.js";
 import { matchSiteFont, themeFromLook } from "./theme-from.js";
 import { sourceFontTheme } from "./website-layout.js";
+import { PICTURE_CAP } from "./website-widths.js";
 
 /** The site's brand colour and what named it, in the order they are trusted; none when all is grey. */
 export function brandColor(
@@ -126,7 +128,15 @@ export function siteTheme(
 
 export type Mark = "already passed" | "improved" | "regressed" | "still failing";
 export interface Check {
-  check: "contrast" | "titleSizes" | "bodySize" | "leading" | "darkMode";
+  check:
+    | "hero"
+    | "contrast"
+    | "titleSizes"
+    | "bodySize"
+    | "leading"
+    | "darkMode"
+    | "pictures"
+    | "pages";
   mark: Mark;
   /** The figure on the site and in the new app. */
   before: number;
@@ -143,13 +153,22 @@ const sum = (all: number[]) => all.reduce((total, n) => total + n, 0);
  * whether that passes.
  */
 const CHECKS: Record<
-  Check["check"],
+  Exclude<Check["check"], "pages">,
   {
+    /** Read on the home page alone. */
+    home?: true;
     of: (look: PageLook) => (number | undefined)[];
     over: (figures: number[]) => number;
     passes: (figure: number) => boolean;
   }
 > = {
+  // A first screen with a title and a button.
+  hero: {
+    home: true,
+    of: ({ first }) => [first && Number(first.hero)],
+    over: sum,
+    passes: (pages) => pages > 0,
+  },
   // Texts that do not stand out enough from what is behind them.
   contrast: {
     of: ({ colors }) => [colors?.contrast.checked ? colors.contrast.failing : undefined],
@@ -174,10 +193,33 @@ const CHECKS: Record<
   },
   // Pages with a dark mode of their own.
   darkMode: { of: ({ dark }) => [dark ? 1 : 0], over: sum, passes: (pages) => pages > 0 },
+  // The bytes of the heaviest picture.
+  pictures: {
+    of: ({ heaviest }) => [heaviest],
+    over: (sizes) => Math.max(...sizes),
+    passes: (size) => size <= PICTURE_CAP,
+  },
 };
 
+/** The site's home in the sheet. */
+export const homeOf = (sheet: LookSheet): string | undefined =>
+  pagesToRead(sheet.map, pageKey(sheet.source.url))[0]?.source;
+
 /**
- * Every check of §2.1 and §2.2, marked from the two sheets. A figure counts only where the site's
+ * The site's pages with blocks of their own that the app has no page for; those a sample had
+ * nothing to show for are left out, as the map says why.
+ */
+export const pagesWithout = (sheet: LookSheet): string[] =>
+  sheet.map.flatMap(({ source, app, why }) =>
+    !app &&
+    !why &&
+    sheet.source.structure.some((page) => page.path === source && page.blocks.length)
+      ? [source]
+      : [],
+  );
+
+/**
+ * Every check of §2 and §4 that is measured, marked from the two sheets. A figure counts only where the site's
  * page and the app's both have it (a heading level too), so what one side lacks is never better or
  * worse; a check with no such figure is left out.
  */
@@ -185,11 +227,13 @@ export function marks(sheet: LookSheet): Check[] {
   const pairs = sheet.map.flatMap(({ source, app }) => {
     const before = sheet.source.looks.find((look) => look.path === source);
     const after = app ? sheet.app.looks.find((look) => look.path === app) : undefined;
-    return before && after ? [{ before, after }] : [];
+    return before && after ? [{ source, before, after }] : [];
   });
-  return (Object.keys(CHECKS) as Check["check"][]).flatMap((check) => {
-    const { of, over, passes } = CHECKS[check];
+  const start = homeOf(sheet);
+  const looks = (Object.keys(CHECKS) as (keyof typeof CHECKS)[]).flatMap((check): Check[] => {
+    const { home, of, over, passes } = CHECKS[check];
     const both = pairs.flatMap((pair) => {
+      if (home && pair.source !== start) return [];
       const there = of(pair.after);
       return of(pair.before).flatMap((before, at) => {
         const after = there[at];
@@ -201,9 +245,18 @@ export function marks(sheet: LookSheet): Check[] {
     const after = over(both.map((figure) => figure.after));
     return [{ check, mark: mark(passes(before), passes(after)), before, after }];
   });
+  if (!sheet.source.structure.some((page) => page.blocks.length)) return looks;
+  // The site has all its pages, so this one is kept or lost, never improved.
+  const missing = pagesWithout(sheet).length;
+  return [...looks, { check: "pages", mark: mark(true, !missing), before: 0, after: missing }];
 }
 
+/** Bytes as whole kilobytes, rounded up: one just over the cap never reads as at it. */
+export const kilobytes = (bytes: number) => Math.ceil(bytes / 1024);
+
 const SENTENCES: Record<Check["check"], (check: Check) => string> = {
+  hero: ({ before, after }) =>
+    `A title with a button on the first screen: ${before ? "the site has both" : "the site lacks one or both"}, ${after ? "the new app has both" : "the new app lacks one or both"}.`,
   contrast: ({ before, after }) =>
     `Texts that are hard to read against their background: ${before} on the site, ${after} in the new app.`,
   titleSizes: ({ before, after }) =>
@@ -214,13 +267,20 @@ const SENTENCES: Record<Check["check"], (check: Check) => string> = {
     `Space between lines: ${before} times the text's size on the site, ${after} in the new app.`,
   darkMode: ({ after, before }) =>
     `Dark mode: ${before ? "the site has one" : "the site has none"}, ${after ? "the new app has one" : "the new app has none"}.`,
+  pictures: ({ before, after }) =>
+    `The heaviest picture: ${kilobytes(before)} KB on the site, ${kilobytes(after)} KB in the new app.`,
+  pages: ({ after }) =>
+    `The site's pages with content of their own that the new app has no page for: ${after}.`,
 };
+
+/** A check in a sentence, with its figures. */
+export const sentence = (check: Check): string => SENTENCES[check.check](check);
 
 /** Where the marks are kept: in the project's own data, not in Git, for Studio and the CLI to show. */
 export const MARKS = "data/.smithable/from-website.json";
 
 /** The marks as they are kept: figures and sentences, never an address or a word of the site. */
 export function marksFile(sheet: LookSheet): string {
-  const checks = marks(sheet).map((check) => ({ ...check, text: SENTENCES[check.check](check) }));
+  const checks = marks(sheet).map((check) => ({ ...check, text: sentence(check) }));
   return `${JSON.stringify({ version: 1, checks }, null, 2)}\n`;
 }
