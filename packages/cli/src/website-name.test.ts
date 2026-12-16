@@ -144,3 +144,21 @@ test("a saved map checks the typed name the same", () => {
     "website content still contains source contact details",
   );
 }, 60_000);
+
+test("only the administrator's own entry loses its sample mark, or one that is gone (T3723)", () => {
+  const context = site();
+  context.authoritativeAdmin = "boss@example.com";
+  const field = (index: number) => ({ file: "smithable.auth.yml", path: ["admins", index] });
+  const marks = (admins: string) => {
+    const files = replaceWebsitePersonalFiles(
+      {
+        "smithable.auth.yml": `smithableAuth: 0.1\nadmins: [${admins}]\n`,
+        "smithable.website.json": JSON.stringify({ sampleFields: [field(0), field(1)] }),
+      },
+      context,
+    );
+    return JSON.parse(files["smithable.website.json"] ?? "").sampleFields;
+  };
+  expect(marks("boss@example.com, second@example.com")).toEqual([field(1)]);
+  expect(marks("Boss@example.com")).toEqual([]);
+});

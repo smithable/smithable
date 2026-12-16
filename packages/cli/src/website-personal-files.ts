@@ -102,6 +102,12 @@ export function personalReplacer(map: SitePersonalMap) {
   };
 }
 
+function adminsOf(source: string | undefined): string[] | undefined {
+  if (source === undefined) return undefined;
+  const list = new YamlEditor(source).get(["admins"]);
+  return Array.isArray(list) ? list.map(String) : [];
+}
+
 /** Local-only known-set pass; only the typed specification name may retain business identity. */
 export function replaceWebsitePersonalFiles(
   files: Record<string, string>,
@@ -124,6 +130,7 @@ export function replaceWebsitePersonalFiles(
   if (!previous || typeof previous !== "object" || Array.isArray(previous))
     throw new Error("The website sample metadata is invalid.");
   const sampleFields: { file: string; path: (string | number)[] }[] = [];
+  const admins = adminsOf(files["smithable.auth.yml"]);
   if (previous.sampleFields !== undefined) {
     if (!Array.isArray(previous.sampleFields) || previous.sampleFields.length > 1000)
       throw new Error("The website sample metadata is invalid.");
@@ -141,10 +148,15 @@ export function replaceWebsitePersonalFiles(
         )
       )
         throw new Error("The website sample metadata is invalid.");
+      // No sample: the administrator's own entry, or one that is no longer there.
       if (
         field.file === "smithable.auth.yml" &&
         field.path[0] === "admins" &&
-        context.authoritativeAdmin
+        context.authoritativeAdmin &&
+        admins &&
+        [undefined, context.authoritativeAdmin].includes(
+          admins[Number(field.path[1])]?.toLowerCase(),
+        )
       )
         continue;
       sampleFields.push({
