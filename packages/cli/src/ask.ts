@@ -411,7 +411,7 @@ export async function applyProposal(
   proposal: Extract<Proposal, { kind: "change" }>,
   /** The revision the proposal was made against. */
   base = projectRevision(dir),
-  status?: Pick<OpFlags, "outcome" | "runtimeChecking">,
+  status?: Pick<OpFlags, "outcome" | "runtimeChecking" | "runtimeProgress">,
 ): Promise<number> {
   const tokens = proposal.usage.reduce((sum, u) => sum + u.inputTokens + u.outputTokens, 0);
   const cost = proposal.usage.reduce((sum, u) => sum + u.cost, 0);

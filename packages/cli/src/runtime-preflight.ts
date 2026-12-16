@@ -6,6 +6,7 @@ import { generate, readRecord } from "./generate.js";
 import { git, gitRead, ownRepository, trailer } from "./git.js";
 import type { Io } from "./io.js";
 import { runtimeDrift, runtimeUpgradeInstruction } from "./maintenance.js";
+import type { RuntimeStage } from "./op-flags.js";
 import {
   beginOp,
   endOp,
@@ -51,6 +52,7 @@ export async function runtimePreflight(
   io: Io,
   setup?: boolean,
   onChecking?: (checking: boolean) => void,
+  onStage?: (stage: RuntimeStage) => void,
 ): Promise<Preflight> {
   const { compatible, differences } = runtimeDrift(dir);
   if (!differences.length) return { ok: true };
@@ -74,6 +76,7 @@ export async function runtimePreflight(
   let scratch: string | undefined;
   onChecking?.(true);
   try {
+    onStage?.("preparing");
     if (!head.ok) throw new Error(head.out);
     scratch = scratchDir("smithable-runtime-", true);
     const app = join(scratch, "app");
@@ -118,6 +121,7 @@ export async function runtimePreflight(
     // candidate from the same package cache when those links cannot travel with the copy.
     const sharedStore = process.env.pnpm_config_virtual_store_dir;
     const reuseModules = existsSync(modules) && !changedInputs && !sharedStore;
+    onStage?.("dependencies");
     if (reuseModules) copyCoderPackages(modules, join(app, "node_modules"));
     else {
       const finishInstall = staged.watch(() => [join(app, "pnpm-lock.yaml")]);
@@ -133,6 +137,7 @@ export async function runtimePreflight(
       finishInstall();
     }
     const finishRoutes = staged.watch(() => [join(app, "src/routeTree.gen.ts")]);
+    onStage?.("routes");
     await check(app, "route generation", ["exec", "tsr", "generate"]);
     finishRoutes();
     if (filesDigest(app, installInputs) !== beforeTools)
@@ -141,7 +146,9 @@ export async function runtimePreflight(
     const paths = staged.changedPaths();
     const checkedFiles = [...new Set([...tracked, ...paths])];
     const beforeCheck = filesDigest(app, checkedFiles);
+    onStage?.("typecheck");
     await check(app, "type check", ["typecheck"]);
+    onStage?.("tests");
     await check(app, "tests", ["test"]);
     sealScratch(scratch);
     if (filesDigest(app, checkedFiles) !== beforeCheck)
@@ -160,6 +167,7 @@ export async function runtimePreflight(
     const backup = dependencies === "present" ? runtimeDependencyBackup(dir) : undefined;
     if (backup && lstatSync(backup, { throwIfNoEntry: false }))
       throw new Error("a prior package backup needs to be recovered before retrying.");
+    onStage?.("publishing");
     const writes = new ProjectWrites(dir);
     if (
       !beginOp(dir, { id: randomUUID(), snapshot: false, importing: false, runtime: dependencies })

@@ -44,6 +44,7 @@ import type { ModelProgress } from "./model-progress.js";
 import { openQuestions } from "./new.js";
 import { closeOldVersion, OLD_HOST, oldVersionsOffered } from "./old-version.js";
 import { projectFiles } from "./op.js";
+import type { RuntimeStage } from "./op-flags.js";
 import { declaredPlugins, loadPlugins, pluginPath } from "./plugins.js";
 import {
   PREVIEW_TOKEN_DIGEST,
@@ -280,6 +281,8 @@ export async function studio(
   const logs: string[] = [];
   const clients = new Set<ServerResponse>();
   let checkingRuntime = false;
+  let runtimeProgress: { stage: RuntimeStage; startedAt: number } | null = null;
+  const runtimeSnapshot = () => runtimeProgress && { ...runtimeProgress, observedAt: Date.now() };
   const send = (event: string, data: unknown) => {
     for (const client of clients)
       client.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -915,6 +918,10 @@ export async function studio(
       checkingRuntime = checking;
       send("runtime", checking);
     },
+    runtimeProgress(stage) {
+      runtimeProgress = stage ? { stage, startedAt: Date.now() } : null;
+      send("runtime-progress", runtimeSnapshot());
+    },
     offerReport,
     logs,
     pending,
@@ -987,6 +994,7 @@ export async function studio(
         });
         res.write(": connected\n\n");
         res.write(`event: runtime\ndata: ${checkingRuntime}\n\n`);
+        res.write(`event: runtime-progress\ndata: ${JSON.stringify(runtimeSnapshot())}\n\n`);
         clients.add(res);
         res.once("close", () => clients.delete(res));
         return;

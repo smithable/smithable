@@ -2,6 +2,15 @@ import type { Depth, OperationResult } from "@smithable/core";
 import type { PlacedStyle } from "./picture-style.js";
 import type { Where } from "./verify.js";
 
+export type RuntimeStage =
+  | "preparing"
+  | "dependencies"
+  | "routes"
+  | "typecheck"
+  | "tests"
+  | "publishing"
+  | "applying-edit";
+
 /** What a change did, filled in for a host to read instead of its printed words. */
 export interface Outcome {
   /** The checked runtime commit, even if the user's change stopped afterwards. */
@@ -83,4 +92,6 @@ export interface OpFlags {
   outcome?: Outcome;
   /** Progress while the locked operation checks a candidate runtime. */
   runtimeChecking?: (checking: boolean) => void;
+  /** Named runtime steps through the pending edit, then null when the operation stops. */
+  runtimeProgress?: (stage: RuntimeStage | null) => void;
 }
