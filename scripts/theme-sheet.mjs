@@ -5,6 +5,7 @@
 // and a dialog in light and dark, laid out on one page per theme.
 // Run after `pnpm build`: `node scripts/theme-sheet.mjs [preset | themes/<name>.yml …] [--out <dir>]`.
 // Without themes it shoots the four presets. Use --all for every built-in theme. Not part of `check`.
+// `--2x` takes a theme's sheet at double sharpness, as <theme>@2x.png, for a round for review.
 // `--options --out <new folder>` checks the full registry (scripts/option-sheet.mjs).
 // `--looks` shoots the looks' sheet instead (scripts/look-sheet.mjs): every named field look of the
 // registry on the product starter, desktop and phone, light and dark; `--glass` the glass sheet:
@@ -33,6 +34,7 @@ const { values: opts, positionals } = parseArgs({
     looks: { type: "boolean" },
     options: { type: "boolean" },
     glass: { type: "boolean" },
+    "2x": { type: "boolean", default: false },
     out: { type: "string" },
     port: { type: "string", default: process.env.THEME_SHEET_PORT ?? "8402" },
   },
@@ -43,6 +45,11 @@ const themes = opts.all
   : positionals.length
     ? positionals
     : ["modern", "minimal", "playful", "corporate"];
+const scale = opts["2x"] ? 2 : 1;
+if (opts["2x"] && (opts.options || opts.looks || opts.glass))
+  throw new Error("--2x goes with the themes' own sheets only.");
+if (opts["2x"] && !opts.out)
+  throw new Error("--2x takes a round for review: name its folder with --out.");
 const port = Number(opts.port);
 const base = `http://localhost:${port}`;
 if (opts.options) {
@@ -121,7 +128,10 @@ try {
     const stop = await serve();
     let context;
     try {
-      context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      context = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        deviceScaleFactor: scale,
+      });
       const page = await context.newPage();
       // Signed in as an admin, so the list, form and dialog are open to the camera.
       await signIn(page, base, "admin");
@@ -180,12 +190,15 @@ try {
             .join("")}</div>`,
       )
       .join("")}</main>`;
-      const sheet = await browser.newPage({ viewport: { width: 2600, height: 1200 } });
+      const sheet = await browser.newPage({
+        viewport: { width: 2600, height: 1200 },
+        deviceScaleFactor: scale,
+      });
       await sheet.setContent(html);
       await sheet.locator("h1").evaluate((heading, title) => {
         heading.textContent = title;
       }, name);
-      const file = join(opts.out, `${name}.png`);
+      const file = join(opts.out, `${name}${opts["2x"] ? "@2x" : ""}.png`);
       await sheet.screenshot({ path: file, fullPage: true });
       await sheet.close();
       console.log(file);
