@@ -243,17 +243,22 @@ function LandingLayoutView({
   // in to a smaller card in the same space (no layout moves), and back at the top it widens.
   // Only a sticky header stays to be drawn in; a scrolling one has gone with the page.
   const compactOn = header?.compact === "scroll" && header.position !== "scrolling";
-  const [compact, setCompact] = useState(false);
+  // The height the header had, kept while it is drawn in: whatever lines its name takes in the card,
+  // the page under it does not move. 0 at the top.
+  const [compact, setCompact] = useState(0);
   useEffect(() => {
     if (!compactOn) return;
     const top = document.querySelector("[data-compact-from]");
-    if (!top) return;
-    const seen = new IntersectionObserver(([entry]) => setCompact(!entry?.isIntersecting));
+    const bar = document.querySelector<HTMLElement>('[data-part="header"]');
+    if (!top || !bar) return;
+    const seen = new IntersectionObserver(([entry]) =>
+      setCompact((height) => (entry?.isIntersecting ? 0 : height || bar.offsetHeight)),
+    );
     seen.observe(top);
     return () => seen.disconnect();
   }, [compactOn]);
   // An open phone menu stands on the bar's own surface, not on the picture; so does the card.
-  const small = compactOn && compact && !open;
+  const small = compactOn && compact > 0 && !open;
   /* inverse-header */
   useEffect(() => {
     if (!small) return;
@@ -367,12 +372,11 @@ function LandingLayoutView({
         data-position={header?.position}
         data-over={over && clear ? over : undefined}
         data-compact={small ? "" : undefined}
+        style={small ? { height: compact } : undefined}
         data-look={header?.look}
         className={cn(
           "border-b",
-          // The card stands in the middle of the bar's own height (its line included), so that drawing in
-          // moves nothing on the page.
-          small && "flex min-h-[calc(4.5rem+1px)] items-center border-transparent! bg-transparent!",
+          small && "flex items-center border-transparent! bg-transparent!",
           over
             ? cn(
                 "inset-x-0 top-0 z-30 transition-[background-color,color,border-color] duration-(--motion-slow) ease-(--motion-ease)",
