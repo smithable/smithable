@@ -505,6 +505,31 @@ function LandingLayoutView({
   const grouped = !hides("menu") && Boolean(site?.menu?.some(isGroup));
   const signedIn = Boolean(onSignOut);
   const row = useRef<HTMLDivElement>(null);
+  const landingRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const phoneMenu = useRef<HTMLElement>(null);
+  const sticky = !noBar && header?.position !== "scrolling";
+  useEffect(() => {
+    const landing = landingRef.current;
+    const bar = headerRef.current;
+    const line = row.current;
+    if (!sticky || !landing || !bar || !line) return;
+    const measure = () => {
+      // The in-flow phone menu adds to the header's box. A compact bar opens at full size.
+      const menuHeight = phoneMenu.current?.getBoundingClientRect().height ?? 0;
+      const height =
+        open && compactOn && compact ? compact : bar.getBoundingClientRect().height - menuHeight;
+      landing.style.setProperty("--landing-anchor-margin", `${height}px`);
+    };
+    measure();
+    const size = new ResizeObserver(measure);
+    size.observe(bar, { box: "border-box" });
+    size.observe(line, { box: "border-box" });
+    return () => {
+      size.disconnect();
+      landing.style.removeProperty("--landing-anchor-margin");
+    };
+  }, [sticky, open, compactOn, compact]);
   const [tight, setTight] = useState(false);
   const fit = useRef<() => void>(undefined);
   useEffect(() => {
@@ -644,6 +669,7 @@ function LandingLayoutView({
   return (
     // A sticky header stays over the page as it scrolls; a part reached by its anchor stops below it.
     <div
+      ref={landingRef}
       data-kit="landing"
       data-width={width}
       data-header={noBar ? "none" : over ? "over" : undefined}
@@ -654,11 +680,12 @@ function LandingLayoutView({
       }
       className={cn(
         "relative flex min-h-screen flex-col",
-        !noBar && header?.position !== "scrolling" && "[&_[id]]:scroll-mt-20",
+        sticky && "[&_[id]]:scroll-mt-[var(--landing-anchor-margin,5rem)]",
       )}
     >
       {!noBar && (
         <header
+          ref={headerRef}
           {...(page ? navigationMarker(page) : {})}
           data-part="header"
           data-position={header?.position}
@@ -798,7 +825,7 @@ function LandingLayoutView({
             </nav>
           )}
           {open && folds && !grouped && (
-            <nav id="site-menu" aria-label={w.site} className="border-t md:hidden">
+            <nav ref={phoneMenu} id="site-menu" aria-label={w.site} className="border-t md:hidden">
               <ul className="mx-auto max-w-(--landing-width) px-5 py-2 [overflow-wrap:anywhere]">
                 {barMenu.length > 0 &&
                   menuPages.map((m) => (

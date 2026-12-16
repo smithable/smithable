@@ -24,6 +24,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 - The public site's top bar can be left out, or only its page menu or its Sign in (`header: { bar, menu, signIn }` in `smithable.ux.yml`, `setSiteHeader`, three switches in Studio's Look). Without the bar a page leads home by the site's name above its title, and the footer lists the pages. Nothing is hidden unless you say so; the restaurant example now has no bar.
 - In a date filter, a side that is open says so: To shows No end for Upcoming, and From shows No start for Past. It showed an empty date, as if one were missing (fix `open-date-side`).
 - A list whose date filter is on Upcoming has the soonest first, and on Past the latest first, until its viewer sorts it. A `table.sort` on another field is kept (fix `period-order`).
+- Cards in a landing section on the inverse or the primary band take the band's colours. They kept the page's card colour under the band's text, which could not be read (fix `band-cards-readable`).
 ### Breaking
 
 - **The engine**: Smithable is built for and tested on Node 26, the long-term version since October 2026 (it was Node 24), and the packages say so (`engines`). Node 26 comes without Corepack, so install pnpm yourself: `npm install -g pnpm`. A generated app takes Node 26 in its Dockerfile, where pnpm is installed at the version `package.json` pins, and the Node 26 types. An app whose packages were installed under another Node version cannot open its database until `pnpm rebuild better-sqlite3` is run in its folder.
