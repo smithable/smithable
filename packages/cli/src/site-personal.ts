@@ -233,7 +233,6 @@ export function projectSitePersonal(
     for (const match of text.matchAll(
       /(?<![\p{L}\p{N}])\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+){1,4}/gu,
     )) {
-      if (CONTACT_US.test(match[0])) continue;
       const at = match.index ?? 0,
         parts = match[0].split(" ");
       let prefixed = false,
@@ -273,10 +272,12 @@ export function projectSitePersonal(
       const name = parts.join(" ");
       if (person) add("name", name);
       else if (
-        names ||
-        prefixed ||
-        beforeRole.test(text.slice(Math.max(0, at - 30), at)) ||
-        afterRole.test(text.slice(at + match[0].length, at + match[0].length + 30))
+        // After every sign of a person: a call to write is no label of one.
+        !CONTACT_US.test(match[0]) &&
+        (names ||
+          prefixed ||
+          beforeRole.test(text.slice(Math.max(0, at - 30), at)) ||
+          afterRole.test(text.slice(at + match[0].length, at + match[0].length + 30)))
       ) {
         labels.add(name);
       }

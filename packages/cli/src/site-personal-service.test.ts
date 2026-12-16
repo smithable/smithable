@@ -364,6 +364,29 @@ test("a call to contact us names nobody, and a person beside it stays one", () =
     ["Contact Before Stone today.", "Before"],
   ] as const)
     expect(read([], text).text(`Ask ${name}.`), text).not.toBe(`Ask ${name}.`);
+  // Where the page itself says it names a person, it does: whole and alone, beside such a call too.
+  for (const word of ["Before", "Today", "Now"]) {
+    const call = `Contact Us ${word}`;
+    const person = { "@type": "Person", name: `Us ${word}` };
+    for (const [text, extra] of [
+      ["", `<a rel="author">${call}</a>`],
+      ["", `<div class="staff">${call}</div>`],
+      ["", `<div itemscope itemtype="https://schema.org/Person">${call}</div>`],
+      ["", `<script type="application/ld+json">${JSON.stringify(person)}</script>`],
+      [`Instructor: ${call}.`, ""],
+      [`${call}, our founder, drives.`, ""],
+    ] as const) {
+      const found = read([], `${call} its too late. ${text}`, extra);
+      const where = `${word}: ${text}${extra}`;
+      expect(found.names, where).toContain(`Us ${word}`);
+      for (const value of [`Us ${word}`, `Ask ${word}.`])
+        expect(found.text(value), where).not.toBe(value);
+      const saved = parseSitePersonalMap(JSON.parse(JSON.stringify(found.map)));
+      expect(read([], `${call} its too late.`, "", saved).text(`Ask ${word}.`), where).not.toBe(
+        `Ask ${word}.`,
+      );
+    }
+  }
 });
 
 test("only a phrase built as a service's name is one", () => {
