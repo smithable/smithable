@@ -1,12 +1,20 @@
-import { isSeq } from "yaml";
+import { isSeq, type ParsedNode } from "yaml";
 import { mapEntries, type ParseContext, readNameList } from "../context.js";
 import type { MenuIR } from "../ir.js";
 import { patternInfo } from "../patterns.js";
 import type { SpecSection } from "../section.js";
 import { NAME_PATTERN, nameRule } from "./names.js";
-import { navigationOperations } from "./page-operations.js";
+import { navigationOperations, siteNavigationOperations } from "./page-operations.js";
 
 const pageList = { type: "array", items: { type: "string" }, uniqueItems: true };
+const menusSchema = [
+  pageList,
+  {
+    type: "object",
+    propertyNames: { pattern: NAME_PATTERN.source },
+    additionalProperties: pageList,
+  },
+];
 
 export const navigationSection: SpecSection<"navigation"> = {
   key: "navigation",
@@ -15,14 +23,7 @@ export const navigationSection: SpecSection<"navigation"> = {
   schema: {
     description:
       "Menus: a list of pages (the main menu), or named menus. Defaults to all pages but landing and onboarding pages, in order.",
-    oneOf: [
-      pageList,
-      {
-        type: "object",
-        propertyNames: { pattern: NAME_PATTERN.source },
-        additionalProperties: pageList,
-      },
-    ],
+    oneOf: menusSchema,
   },
   parse(ctx, node, parsed) {
     // By default every page is in the main menu, except landing and onboarding pages: they are ways in.
@@ -33,18 +34,51 @@ export const navigationSection: SpecSection<"navigation"> = {
           pages: (parsed.pages ?? []).filter((p) => patternInfo(p).inMenu).map((p) => p.id),
         },
       ];
-    if (isSeq(node)) return [readMenu(ctx, "main", node)];
-    const menus: MenuIR[] = [];
-    for (const { key, keyNode, value } of mapEntries(ctx, node, `"navigation"`) ?? []) {
-      if (!NAME_PATTERN.test(key)) {
-        ctx.error(keyNode, "invalid-name", nameRule("menu", key));
-        continue;
+    return readMenus(ctx, "navigation", node);
+  },
+};
+
+/** The public site's menu, in `navigation`'s own form (docs/design/page-sections.md §4). */
+export const siteNavigationSection: SpecSection<"siteNavigation"> = {
+  key: "siteNavigation",
+  required: false,
+  operations: siteNavigationOperations,
+  schema: {
+    description:
+      "The public site's menu: a list of pages, or named groups that each open a short list under their heading, with main for the links that stand alone. Without main, the site's pages no group names stand alone; defaults to every page of the site, side by side.",
+    oneOf: menusSchema,
+  },
+  parse(ctx, node) {
+    if (node === undefined) return undefined;
+    const menus = readMenus(ctx, "siteNavigation", node);
+    const seen = new Map<string, string>();
+    for (const menu of menus)
+      for (const page of menu.pages) {
+        const first = seen.get(page);
+        if (first)
+          ctx.warning(
+            node,
+            "duplicate-menu-item",
+            `Page "${page}" is in the site menu's "${first}" and in its "${menu.name}".`,
+          );
+        else seen.set(page, menu.name);
       }
-      menus.push(readMenu(ctx, key, value));
-    }
     return menus;
   },
 };
+
+function readMenus(ctx: ParseContext, key: string, node: ParsedNode | null): MenuIR[] {
+  if (isSeq(node)) return [readMenu(ctx, "main", node)];
+  const menus: MenuIR[] = [];
+  for (const { key: name, keyNode, value } of mapEntries(ctx, node, `"${key}"`) ?? []) {
+    if (!NAME_PATTERN.test(name)) {
+      ctx.error(keyNode, "invalid-name", nameRule("menu", name));
+      continue;
+    }
+    menus.push(readMenu(ctx, name, value));
+  }
+  return menus;
+}
 
 function readMenu(
   ctx: ParseContext,

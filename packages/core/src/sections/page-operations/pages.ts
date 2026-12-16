@@ -1,5 +1,6 @@
 // The operations on pages of every pattern (../page-operations.ts): renaming and removing a page,
 // and the menus' pages.
+import { LANGUAGES } from "../../content.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
 import { NAME_PATTERN, nameRule } from "../names.js";
 
@@ -22,19 +23,21 @@ const removePage: Operation<{ page: string }> = {
     if (ir.pages.length === 1) throw new OperationError("An app needs at least one page.");
     spec.removeAndPrune(["pages", page], 0);
     // Out of every menu: a list (the main menu) or named menus.
-    const navigation = spec.get(["navigation"]);
-    if (Array.isArray(navigation))
-      spec.set(
-        ["navigation"],
-        (navigation as string[]).filter((p) => p !== page),
-      );
-    else if (navigation && typeof navigation === "object")
-      for (const [menu, pages] of Object.entries(navigation as Record<string, string[]>))
-        if (pages.includes(page))
-          spec.set(
-            ["navigation", menu],
-            pages.filter((p) => p !== page),
-          );
+    for (const key of ["navigation", "siteNavigation"]) {
+      const navigation = spec.get([key]);
+      if (Array.isArray(navigation))
+        spec.set(
+          [key],
+          (navigation as string[]).filter((p) => p !== page),
+        );
+      else if (navigation && typeof navigation === "object")
+        for (const [menu, pages] of Object.entries(navigation as Record<string, string[]>))
+          if (pages.includes(page))
+            spec.set(
+              [key, menu],
+              pages.filter((p) => p !== page),
+            );
+    }
     // Its texts and presentation go with it (the companions follow the effect).
     return [{ kind: "remove-page", page }];
   },
@@ -115,7 +118,74 @@ const setNavigation: Operation<{ menu: string; pages: string[] }> = {
   },
 };
 
+const setSiteNavigation: Operation<{ menu: string; pages?: string[] }> = {
+  name: "setSiteNavigation",
+  summary:
+    "Group links of the public site's menu: the named group opens a list of these pages, in order; main is the links that stand alone. The list replaces the group; a page in another group moves; no pages takes the group away. Its heading is the text menus.<group>.label.",
+  sets: ["smithable.yml:siteNavigation", "smithable.yml:siteNavigation.*"],
+  schema: {
+    type: "object",
+    required: ["menu"],
+    additionalProperties: false,
+    properties: {
+      menu: refTo({ ref: "siteMenu", label: "Group" }),
+      pages: refTo({ ref: "page", label: "Pages" }, {}, true),
+    },
+  },
+  positional: ["menu", "...pages"],
+  describe: ({ menu, pages = [] }, ir) => {
+    const now = ir.siteNavigation ?? [];
+    const dropped = (now.find((m) => m.name === menu)?.pages ?? []).filter(
+      (p) => !pages.includes(p),
+    );
+    // With `main` said the menu is exactly what is listed: a page that leaves its group is gone.
+    const where = now.some((m) => m.name === "main") ? "no longer in the menu" : "on its own again";
+    return `${pages.length ? `Set the site menu's ${menu} to ${pages.join(", ")}` : `Take ${menu} out of the site menu`}${dropped.length ? ` (${menu === "main" ? "no longer on its own" : where}: ${dropped.join(", ")})` : ""}`;
+  },
+  destructive: () => false,
+  apply({ spec, content, translations }, { menu, pages = [] }, ir) {
+    if (!NAME_PATTERN.test(menu)) throw new OperationError(nameRule("menu", menu));
+    const unknown = pages.filter((p) => !ir.pages.some((page) => page.id === p));
+    if (unknown.length)
+      throw new OperationError(
+        `Unknown page${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")}.`,
+      );
+    const now = ir.siteNavigation ?? [];
+    if (!pages.length && !now.some((m) => m.name === menu))
+      throw new OperationError(`The site menu has no group named "${menu}".`);
+    // A list is the links that stand alone: named, so that a group can stand beside it.
+    const list = spec.get(["siteNavigation"]);
+    if (Array.isArray(list)) {
+      if (menu === "main" && pages.length) {
+        spec.set(["siteNavigation"], pages);
+        return [];
+      }
+      spec.set(["siteNavigation"], { main: list as string[] });
+    }
+    for (const other of now)
+      if (other.name !== menu && other.pages.some((p) => pages.includes(p))) {
+        const rest = other.pages.filter((p) => !pages.includes(p));
+        // An emptied main stays said: without it every other page of the site would come in.
+        if (other.name === "main") spec.put(["siteNavigation", "main"], rest);
+        else setGroup(other.name, rest);
+      }
+    setGroup(menu, pages);
+    return [];
+
+    function setGroup(name: string, listed: string[]) {
+      if (listed.length) return spec.put(["siteNavigation", name], listed);
+      spec.removeAndPrune(["siteNavigation", name], 0);
+      // Its heading goes with it, unless a menu of the app has the same name.
+      if (ir.navigation.some((m) => m.name === name)) return;
+      for (const texts of [content, ...LANGUAGES.map((l) => translations.get(l))])
+        if (texts?.has(["menus", name])) texts.removeAndPrune(["menus", name], 0);
+    }
+  },
+};
+
 /** Operations on pages of every pattern. */
 export const pageOperations: AnyOperation[] = [renamePage, removePage];
 
 export const navigationOperations: AnyOperation[] = [setNavigation];
+
+export const siteNavigationOperations: AnyOperation[] = [setSiteNavigation];

@@ -9,7 +9,7 @@ import { actionsSection } from "./sections/actions.js";
 import { appSection } from "./sections/app.js";
 import { incomingSection } from "./sections/incoming.js";
 import { modelsSection } from "./sections/models.js";
-import { navigationSection } from "./sections/navigation.js";
+import { navigationSection, siteNavigationSection } from "./sections/navigation.js";
 import { outgoingSection } from "./sections/outgoing.js";
 import { pagesSection } from "./sections/pages.js";
 import { paymentModels, paymentsSection } from "./sections/payments.js";
@@ -33,6 +33,7 @@ export const SECTIONS: readonly SpecSection[] = [
   incomingSection,
   pagesSection,
   navigationSection,
+  siteNavigationSection,
 ];
 
 export interface SpecFile {

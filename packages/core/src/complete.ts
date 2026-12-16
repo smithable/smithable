@@ -318,7 +318,7 @@ function ownNames(place: Place, text: string, known: Known, keys: boolean): stri
   }
   const key = place.key;
   const kinds = [...models.keys()];
-  if (depth === 0 && key === "navigation") return [...pages.keys()];
+  if (depth === 0 && (key === "navigation" || key === "siteNavigation")) return [...pages.keys()];
   if (depth === 1 && section === "app" && key === "timezone") return [...TIME_ZONES];
   if (section === "models") {
     if (part === "fields" && (depth === 3 || (depth === 4 && key === "type")))

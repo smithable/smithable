@@ -76,8 +76,8 @@ export function derivedTexts(ir: SpecIR): Map<string, string> {
     }
   }
   for (const page of ir.pages) derived.set(`pages.${page.id}.title`, humanize(page.id));
-  // A menu's heading in the navigation (the main menu has none).
-  for (const menu of ir.navigation)
+  // A menu's heading in the navigation, the app's or the site's (the main menu has none).
+  for (const menu of [...ir.navigation, ...(ir.siteNavigation ?? [])])
     if (menu.name !== "main") derived.set(`menus.${menu.name}.label`, humanize(menu.name));
   for (const action of ir.actions)
     derived.set(`actions.${action.name}.label`, humanize(action.name));
