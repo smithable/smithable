@@ -38,7 +38,7 @@ import {
 import { killTree } from "./dev-app.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { heroUnreadable } from "./hero-contrast.mjs";
-import { APP_OFFSETS, APP_PORT, checkPorts, claimPort } from "./ports.mjs";
+import { APP_OFFSETS, APP_PORT, checkPorts, claimPort, devServerArgs } from "./ports.mjs";
 import { checkSignInButtons } from "./sign-in-checks.mjs";
 import { networkOnly, RETRIED, retriedNote } from "./test-apps-first-load.mjs";
 import { upgradeFlow } from "./upgrade-flow.mjs";
@@ -148,9 +148,7 @@ process.on("exit", () => {
 
 /** Starts `pnpm start` (production) or the Vite dev server; returns a stop function. */
 async function serve(dir, port, mode, env = {}) {
-  // A fixed port: Vite would otherwise move to another one while the old server is stopping.
-  const args =
-    mode === "dev" ? ["exec", "vite", "dev", "--port", String(port), "--strictPort"] : ["start"];
+  const args = mode === "dev" ? ["exec", "vite", ...devServerArgs(port)] : ["start"];
   await claimPort(port, dir, 10_000 * P);
   const server = spawn("pnpm", args, {
     cwd: dir,

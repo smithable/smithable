@@ -6,6 +6,7 @@ import { mkdtempSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { devServerArgs } from "./ports.mjs";
 
 // How long the waits are, times TEST_PATIENCE (the gate sets it from the machine's load, 1 to 3):
 // a check that waits a minute on a quiet machine waits three under load, so a slow answer is
@@ -46,7 +47,7 @@ export function killTree(pid, signal = "SIGTERM") {
 
 /** Starts the app's dev server on the port and waits for it; returns a stop function. */
 export async function serveDev(dir, port, env = {}) {
-  const server = spawn("pnpm", ["exec", "vite", "dev", "--port", String(port), "--strictPort"], {
+  const server = spawn("pnpm", ["exec", "vite", ...devServerArgs(port)], {
     cwd: dir,
     env: { ...process.env, ...env, PORT: String(port) },
   });

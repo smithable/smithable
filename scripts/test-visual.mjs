@@ -12,7 +12,7 @@ import { builtInThemes, YamlEditor } from "../packages/core/dist/index.js";
 import { themeText } from "../packages/look-editor/dist/theme-text.js";
 import { cli, newApp, run } from "./dev-app.mjs";
 import { P } from "./patience.mjs";
-import { checkPorts } from "./ports.mjs";
+import { checkPorts, devServerArgs } from "./ports.mjs";
 import { checkLoadedFont } from "./theme-lab-checks.mjs";
 import {
   assertVisualFixture,
@@ -310,7 +310,7 @@ async function serve() {
   // own group, and stop() reaches it and everything it started.
   const vite = createRequire(join(dir, "package.json")).resolve("vite/package.json");
   const bin = join(dirname(vite), JSON.parse(readFileSync(vite, "utf8")).bin.vite);
-  const server = spawn(process.execPath, [bin, "dev", "--port", String(port), "--strictPort"], {
+  const server = spawn(process.execPath, [bin, ...devServerArgs(port)], {
     cwd: dir,
     detached: true,
     env: { ...env, PORT: String(port), TZ: "UTC" },
