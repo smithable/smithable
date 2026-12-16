@@ -607,3 +607,66 @@ test("which names say a service, and which fields may hold a person", () => {
   expect(isHeldService("Motorway Lesson", map)).toBe(true);
   expect(isHeldService("Motorway Lesson", { ...map, serviceWords: ["refresher"] })).toBe(false);
 });
+
+/** What the last check says of the school's compiled app, with the drafted records as files. */
+function compiledSchool(after?: (dir: string) => void, spec = school()) {
+  const dir = tempDir("website-school-");
+  const write = (files: Record<string, string>) => {
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), text);
+    }
+  };
+  const context = {
+    contentMode: "sample",
+    personal: { version: 1, counts: { name: 1, email: 0, phone: 0, address: 0, identity: 0 } },
+    personalMap: read(["Motorway Refresher"]).map,
+    authoritativeName: "Corner Driving School",
+    authoritativeAdmin: "a@example.test",
+  } as unknown as WebsiteContext;
+  write({
+    "smithable.yml": spec,
+    "smithable.auth.yml":
+      "smithableAuth: 0.1\nsignIn:\n  providers: [email]\ndefaultAccess: shared\nadmins: [a@example.test]\n",
+    "samples/LessonType.yml": "- name: Motorway Lesson\n  summary: Join and leave safely.\n",
+    "samples/Session.yml": '- lessonType: Motorway Lesson\n  startsAt: "2026-12-16 11:00"\n',
+  });
+  mkdirSync(join(dir, "public"), { recursive: true });
+  const { ir, auth, content, samples } = loadSpec(dir, { out() {}, err() {} });
+  if (!ir || !auth || !samples) throw new Error("school spec invalid");
+  const app = generateApp(ir, {
+    smithableVersion: VERSION,
+    kitRevision: templateKitRevision,
+    auth,
+    cardFiles: cardFiles(dir, content ?? {}),
+    samples,
+  });
+  write(Object.fromEntries(app.map((file) => [file.path, file.content])));
+  expect(readFileSync(join(dir, "src/db/seed.ts"), "utf8")).toContain('"Motorway Lesson"');
+  after?.(dir);
+  try {
+    replaceWebsitePersonalArtifacts(dir, context, true);
+    return "passes";
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
+test("a kept service's name passes the last check from its own record alone (T3757)", () => {
+  expect(compiledSchool()).toBe("passes");
+  const add = (file: string, text: string) => (dir: string) => {
+    const path = join(dir, file);
+    writeFileSync(path, `${readFileSync(path, "utf8")}${text}`);
+  };
+  for (const after of [
+    add("src/db/seed.ts", '// "Motorway Lesson"\n'),
+    add("src/generated/app.ts", 'export const other = "Motorway Lesson";\n'),
+    add("samples/LessonType.yml", "- name: Other Lesson\n  summary: Ask Motorway Lesson.\n"),
+    add("samples/LessonType.yml", "- name: Motorway\n  summary: Join.\n"),
+  ])
+    expect(compiledSchool(after)).toContain("source contact details");
+  // The same words in a record that may be a person's.
+  expect(
+    compiledSchool(undefined, school("name: string!, summary: text, teacher: string")),
+  ).toContain("source contact details");
+}, 60_000);

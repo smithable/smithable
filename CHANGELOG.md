@@ -150,6 +150,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 ### The engine
 
 - A website's menu words and picture labels are no longer taken for people when the whole phrase is built as a service's name ("Theory Test", "Class Booking Discounts", "Driver Instructor Training"), so an app with a model `Booking` can be built from such a site (`--from`). Any other label, and one with a sign of a person, is replaced as before, with every word of it.
+- A website's sample records keep a service's own name ("Motorway Lesson") where it was replaced by a sample person because a picture's label held one of its words. Only the whole name counts, in a record the spec shows to be a service with no field for a person, and only when nothing on the site named a person so. Every other text is replaced as before.
 - An app made from a website (`--from`) with a place name in one of its labels no longer stops on the app's own time zone (`Europe/London`), nor on the phrases "Pass Plus", "Pay As You Learn" and "Show Me Tell Me".
 - A draft from a website with its details replaced (`--from`) keeps the names of its models, fields and pages when a picture's label or a heading holds the same word: `Booking` stays `Booking` beside a label such as "Class Booking Discounts". Visible texts are replaced as before. The last check lets the engine's own words pass, and still stops an app whose names hold a word of a person's name.
 

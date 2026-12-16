@@ -140,6 +140,43 @@ function serviceRecords(spec: string | undefined) {
   };
 }
 
+/**
+ * The samples with each kept service's name as a neutral one, the same in every place that says
+ * it, so the compiled files show which of their words came from there and from nowhere else.
+ */
+export function withoutHeldServices<T>(
+  samples: Record<string, T[]>,
+  spec: string | undefined,
+  map: SitePersonalMap,
+  neutralName: string,
+): Record<string, T[]> {
+  const ofService = serviceRecords(spec);
+  const names = new Map<string, string>();
+  const neutral = (value: string) => {
+    if (!names.has(value)) names.set(value, `${neutralName}${names.size}`);
+    return names.get(value) as string;
+  };
+  return Object.fromEntries(
+    Object.entries(samples).map(([model, rows]) => [
+      model,
+      rows.map((row, at) =>
+        row && typeof row === "object"
+          ? (Object.fromEntries(
+              Object.entries(row).map(([field, value]) => [
+                field,
+                typeof value === "string" &&
+                ofService(`samples/${model}.yml`, [at, field]) &&
+                isHeldService(value, map)
+                  ? neutral(value)
+                  : value,
+              ]),
+            ) as T)
+          : row,
+      ),
+    ]),
+  );
+}
+
 function adminsOf(source: string | undefined): string[] | undefined {
   if (source === undefined) return undefined;
   const list = new YamlEditor(source).get(["admins"]);
@@ -151,6 +188,8 @@ export function replaceWebsitePersonalFiles(
   files: Record<string, string>,
   context: WebsiteContext,
   library: LibraryProof | undefined = libraryProof(context),
+  /** The app's spec, when `files` holds another file alone. */
+  spec: string | undefined = files["smithable.yml"],
 ): Record<string, string> {
   if (context.contentMode === "full")
     return {
@@ -168,7 +207,7 @@ export function replaceWebsitePersonalFiles(
   if (!previous || typeof previous !== "object" || Array.isArray(previous))
     throw new Error("The website sample metadata is invalid.");
   const sampleFields: { file: string; path: (string | number)[] }[] = [];
-  const ofService = serviceRecords(files["smithable.yml"]);
+  const ofService = serviceRecords(spec);
   const admins = adminsOf(files["smithable.auth.yml"]);
   if (previous.sampleFields !== undefined) {
     if (!Array.isArray(previous.sampleFields) || previous.sampleFields.length > 1000)
