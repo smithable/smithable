@@ -2261,7 +2261,7 @@ ${
       .from(${n.table})
       .where(and(inArray(${n.table}.id, ids), ${self}.readable(viewer)))
       .all()
-      .filter((row) => allows(${n.access}.delete, viewer, ${rowOwner}));
+      .filter(${signedIn ? "(row)" : "()"} => allows(${n.access}.delete, viewer, ${rowOwner}));
     db.transaction((tx) => {${trashing ? "\n      const when = new Date();" : ""}
       for (const row of rows)
         try {
@@ -3700,7 +3700,10 @@ ${members
       : ""
   }`;
   const trashedRows = `and(isNotNull(${n.table}.deletedAt), ${held.length ? `${self}.unheld(viewer), ` : ""}${self}.scoped(viewer))`;
-  const allowed = `.filter((row) => allows(${n.access}.delete, viewer, ${rowOwner}))`;
+  // Without sign-in no record has an owner, so nothing of the row is read; its id is already selected.
+  const each = signedIn ? "(row)" : "()";
+  const idFirst = signedIn ? `id: ${n.table}.id, ` : "";
+  const allowed = `.filter(${each} => allows(${n.access}.delete, viewer, ${rowOwner}))`;
   const named = signedIn
     ? `
     const ids = [...new Set(rows.map((row) => row.deletedBy).filter((id): id is string => Boolean(id)))];
@@ -3733,8 +3736,7 @@ ${members
       where: and(eq(${n.table}.id, id), ${trashedRows}),${withClause(getWith, "      ")}
     });
     const row = fetched && ${shownOne("fetched")};
-    if (!row || !allows(${n.access}.delete, viewer, ${rowOwner})) return null;
-    const rows = [row];${named.replace(/\n {4}/g, "\n    ")}
+    if (!row || !allows(${n.access}.delete, viewer, ${rowOwner})) return null;${signedIn ? "\n    const rows = [row];" : ""}${named.replace(/\n {4}/g, "\n    ")}
     const shown = ${ownedAuto ? "shownTo(viewer, row)" : "row"};
     return {
       row: ${compute(veils.length ? "veiled(viewer, [shown])[0]" : "shown")},
@@ -3747,7 +3749,7 @@ ${members
   /** Takes the chosen ${inert(n.pluralLabel.toLowerCase())} out of the trash, those the viewer may delete. */
   restore(viewer: Viewer | null, ids: number[]): { restored: number; skipped: number${unmerge ? "; stayed: number" : ""} } {
     const rows = db
-      .select(${selectOwner.replace("{ ", `{ id: ${n.table}.id, ${roots.length ? `deletedWith: ${n.table}.deletedWith, ` : ""}${unmerge || sends ? `deletedAt: ${n.table}.deletedAt, ` : ""}`)})
+      .select(${selectOwner.replace("{ ", `{ ${idFirst}${roots.length ? `deletedWith: ${n.table}.deletedWith, ` : ""}${unmerge || sends ? `deletedAt: ${n.table}.deletedAt, ` : ""}`)})
       .from(${n.table})
       .where(and(inArray(${n.table}.id, ids), ${trashedRows}))
       .all()${allowed};${
@@ -3789,7 +3791,7 @@ ${members.map((m) => `          ${dataOf(m)}.restoreWith(tx, viewer, \`${model.n
   /** Removes the chosen ${inert(n.pluralLabel.toLowerCase())} in the trash for good, with their pictures and documents. */
   removeForGood(viewer: Viewer | null, ids: number[]): { deleted: number; skipped: number } {
     const rows = db
-      .select(${selectOwner.replace("{ ", `{ id: ${n.table}.id, `)})
+      .select(${selectOwner.replace("{ ", `{ ${idFirst}`)})
       .from(${n.table})
       .where(and(inArray(${n.table}.id, ids), ${trashedRows}))
       .all()${allowed};
@@ -3826,11 +3828,11 @@ ${eraseMembers}`
         : ""
     }
     const rows = tx
-      .select(${selectOwner.replace("{ ", `{ id: ${n.table}.id, `)})
+      .select(${selectOwner.replace("{ ", `{ ${idFirst}`)})
       .from(${n.table})
       .where(and(inArray(${n.table}.id, ids), isNotNull(${n.table}.deletedAt)))
       .all();
-    if (!app && rows.some((row) => !allows(${n.access}.delete, viewer, ${rowOwner}))) throw new AccessDenied(viewer !== null);
+    if (!app && rows.some(${each} => !allows(${n.access}.delete, viewer, ${rowOwner}))) throw new AccessDenied(viewer !== null);
     for (const row of rows) {
       const gone = tx.delete(${n.table}).where(eq(${n.table}.id, row.id)).returning().get();
       if (gone) audit(tx, viewer, { action: "removed", model: "${model.name}", record: row.id, title: ${longTitle(model) ? `titleOf(gone.${titleKey})` : `gone.${titleKey}`} });${sends ? `\n      if (gone) removeCopies(tx, "${model.name}", row.id);` : ""}
@@ -3869,7 +3871,7 @@ ${dropPictures(
    */
   trashWith(tx: Tx, viewer: Viewer | null, fits: SQL, tag: string, when: Date): void {
     const rows = tx.select().from(${n.table}).where(and(fits, isNull(${n.table}.deletedAt))).all();
-    for (const row of rows)
+    ${signedIn ? "for (const row of rows)" : "if (rows.length)"}
       if (!allows(${n.access}.delete, viewer, ${rowOwner})) throw new Conflict(${JSON.stringify(`no-right:${n.label}`)});
     if (rows.length === 0) return;
     tx.update(${n.table}).set({ deletedAt: when, deletedBy: personOf(viewer), deletedWith: tag }).where(and(fits, isNull(${n.table}.deletedAt))).run();

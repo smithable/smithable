@@ -34,6 +34,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- An app without sign-in passes its own type check again, and can be built when one of its models refers to another; its trash, merges, splits, copies and actions that add records no longer name an owner no record has (fix `no-sign-in-builds`).
 - Lively landing pages finish bringing text and dividers into place when a visitor reaches the bottom (fix `landing-entry-finishes`).
 - Generated apps clear optional record choices when the user deletes the text, start a fresh search immediately when the list reopens, and offer a way forward from a page error (fix `kit-search-and-route-recovery`).
 - Generated apps distinguish failed record searches from empty results, respect reduced motion on landing pages, give visitors a next step after generic errors, and announce sign-in failures (fix `kit-search-motion-feedback`).

@@ -39,7 +39,7 @@ import {
   longTitle,
   mergeActions,
   names,
-  ownerOf,
+  ownerArg,
   paramsUsed,
   quotedText,
   shownTitle,
@@ -282,9 +282,9 @@ export function listParts(
         ...(a.input.length > 1 ? [actionNames(a).askUi, actionNames(a).asks] : []),
       );
   }
-  const owner = ownerOf(model, n);
+  const owner = ownerArg(Boolean(auth && hasSignIn(auth)), model, n);
   const fits = (a: (typeof many)[number]) =>
-    `allows(${actionNames(a).access}, viewer, ${owner}) && ${actionNames(a).fits}(row, viewer)`;
+    `allows(${actionNames(a).access}, viewer${owner}) && ${actionNames(a).fits}(row, viewer)`;
   view.add("#/generated/app", "app").add(n.module, n.ui).add("#/kit/words", "w");
   if (!within) view.add("#/generated/pages", "pageUi");
   if (actions.length)
@@ -353,7 +353,7 @@ ${actions.length || offered.length || importRoles || selecting || filtering?.min
   // The chosen rows, offered when the viewer may do something to at least one row.
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const chosen = rows.filter((row) => selected.has(row.id));
-  const selectable = rows.some((row) => ${[...many.map(fits), `allows(${n.deleteRule}, viewer, ${owner})`].join(" || ")});`
+  const selectable = rows.some(${owner || many.length ? "(row)" : "()"} => ${[...many.map(fits), `allows(${n.deleteRule}, viewer${owner})`].join(" || ")});`
         : ""
     }${
       favorites
@@ -496,7 +496,7 @@ ${merges.length ? "          extra={\n            <>\n" : ""}${merges
   )
   .join(
     "",
-  )}${merges.length ? "            </>\n          }\n" : ""}          deletable={chosen.filter((row) => allows(${n.deleteRule}, viewer, ${owner})).length}
+  )}${merges.length ? "            </>\n          }\n" : ""}          deletable={chosen.filter(${owner ? "(row)" : "()"} => allows(${n.deleteRule}, viewer${owner})).length}
           onDelete={(together) => ${n.removeMany}({ data: { ids: chosen.map((row) => row.id), together } })}${trash ? "\n          trash" : ""}
           onDone={async () => {
             setSelected(new Set());
@@ -552,7 +552,7 @@ ${
               .map(
                 (
                   a,
-                ) => `{allows(${actionNames(a).access}, viewer, ${owner}) && ${actionNames(a).fits}(row, viewer) && (
+                ) => `{allows(${actionNames(a).access}, viewer${owner}) && ${actionNames(a).fits}(row, viewer) && (
               ${actionButton(a, "row", page.route, t, ir)}
             )}`,
               )

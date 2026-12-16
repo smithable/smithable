@@ -212,8 +212,7 @@ export async function ${a.run}(viewer: Viewer | null, id: number, picked: number
   if (chosen.some((c) => !on.some((o) => o.id === c))) throw new AccessDenied(true);
   if (chosen.length >= on.length) throw new Conflict(w.splitLeaveOne(${cn.ui}.label));
   // Each record that moves is the viewer's to change.
-  for (const c of on.filter((o) => chosen.includes(o.id)))
-    if (!allows(${cn.access}.write, viewer${signedIn ? ", c.owner" : ""})) throw new Conflict(w.splitMayNotChange(${cn.ui}.pluralLabel));
+  ${signedIn ? "for (const c of on.filter((o) => chosen.includes(o.id)))\n    " : ""}if (!allows(${cn.access}.write, viewer${signedIn ? ", c.owner" : ""})) throw new Conflict(w.splitMayNotChange(${cn.ui}.pluralLabel));
 ${load("chosen")}  let created: typeof ${n.table}.$inferSelect;
   try {
     // The copied fields as the viewer sees them, as a new record takes them (its defaults fill the rest).
@@ -221,7 +220,7 @@ ${load("chosen")}  let created: typeof ${n.table}.$inferSelect;
     const values = ${n.schema}.parse({ ${copied.map((k) => `${k}: shown.${k}`).join(", ")} });
     created = db.transaction((tx) => {
       // Made as any new record is (A 153): its rules, its numbers counting up.
-      const made = tx.insert(${n.table}).values({ ...${n.data}.checkCreate(tx, viewer, values)${ownerInsert(model, n, "values", addressFrom(model, "row"))}${numbered} }).returning().get();
+      const made = tx.insert(${n.table}).values({ ...${n.data}.checkCreate(tx, viewer, values)${ownerInsert(signedIn, model, n, "values", addressFrom(model, "row"))}${numbered} }).returning().get();
       // Only those still on it: one moved meanwhile stays where it went.
       ${move("made.id", "id", "chosen")}
       // What moved, so the split can be undone (by ids, never values).
