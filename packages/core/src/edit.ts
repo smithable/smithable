@@ -136,7 +136,7 @@ export class YamlEditor {
 
   /**
    * Removes the entry at `path` and then any parent mapping it leaves empty, up to
-   * `keepDepth` levels (e.g. 1 keeps the top-level key).
+   * `keepDepth` levels (e.g. 1 keeps the top-level key). An item of a list stays, as {}.
    */
   removeAndPrune(path: Path, keepDepth: number): void {
     this.remove(path);
@@ -145,7 +145,7 @@ export class YamlEditor {
       const value = this.get(parent);
       const empty =
         value === null || (typeof value === "object" && Object.keys(value as object).length === 0);
-      if (!empty) return;
+      if (!empty || this.isItem(parent)) return;
       this.remove(parent);
     }
   }
@@ -166,8 +166,29 @@ export class YamlEditor {
       this.splice(before ? key.range[0] - before[0].length : key.range[0], end, "");
       return;
     }
+    const at = key.range[0];
+    const first = /^\s*(?:-\s+)+$/.test(this.source.slice(this.lineStart(at), at));
+    const only = this.parentMap(path).items.length === 1;
+    if (only && this.isItem(path.slice(0, -1))) {
+      // The item keeps its place in the list, so the items after it keep theirs.
+      this.splice(at, this.lineEnd(this.itemEnd(value ?? key) - 1), "{}");
+      return;
+    }
+    if (first) {
+      // The line's "- " begins the item, not this entry: what follows in the item moves up to it.
+      const next = this.lineEnd(this.itemEnd(value ?? key) - 1);
+      this.splice(at, next + (/^\s*/.exec(this.source.slice(next))?.[0].length ?? 0), "");
+      return;
+    }
     const [start, stop] = this.blockEntry(pair);
     this.splice(start, stop, "");
+  }
+
+  /** Whether the node at `path` is an item of a list. */
+  private isItem(path: Path): boolean {
+    if (!path.length) return false;
+    const parent = path.length === 1 ? this.doc.contents : this.doc.getIn(path.slice(0, -1), true);
+    return isSeq(parent);
   }
 
   /**
