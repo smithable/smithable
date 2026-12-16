@@ -14,7 +14,7 @@ import {
 import { hasSignIn } from "../auth.js";
 import { checksLoaded, hasLocks, ownerRuled } from "../data.js";
 import { formulaCompiler, formulasName } from "../formulas.js";
-import { actionCloses, closing } from "../occupies.js";
+import { actionCloses, byRole, closing, keepsPlace } from "../occupies.js";
 import { OUTGOING_IMPORT, toldAbout } from "../outgoing.js";
 import {
   addressFrom,
@@ -274,11 +274,15 @@ export function standardActionServer(
   const owned = ownerRuled(model, hasSignIn(auth));
   // Closed to its owner (appointments.md §10): only a grant of the action itself goes on.
   const closes = closing(model, ir, auth);
+  // A place its owner keeps (booking.md §7): that grant, or write on the model.
+  const granted = closes
+    ? `${closes.granted}(${a.access}, viewer)`
+    : keepsPlace(model, auth) && byRole(a.access);
   const writes = (p: string) => `{
       const before = tx.select().from(${n.table}).where(eq(${n.table}.id, ${p}.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, ${p}.seen);
-      const checked = ${n.data}.checkUpdate(tx, viewer, ${p}.id, ${owned ? `${n.data}.ownedAfter(viewer, ${p}.values, before)` : `${p}.values`}, before${checksLoaded(model) ? `, ${p}.loaded` : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}, ${JSON.stringify(frees)}` : ""}${closes ? `, ${closes.granted}(${a.access}, viewer)` : ""});
+      const checked = ${n.data}.checkUpdate(tx, viewer, ${p}.id, ${owned ? `${n.data}.ownedAfter(viewer, ${p}.values, before)` : `${p}.values`}, before${checksLoaded(model) ? `, ${p}.loaded` : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}, ${JSON.stringify(frees)}` : ""}${granted ? `, ${granted}${closes ? "" : ` || ${byRole(`${n.access}.write`)}`}` : ""});
       const changed = tx.update(${n.table}).set(checked).where(eq(${n.table}.id, ${p}.id)).returning().get();
       audit(tx, viewer, { action: ${JSON.stringify(action.name)}, model: ${JSON.stringify(model.name)}, record: changed.id, fields: ${setFields} });${tell(model.name, JSON.stringify(action.name), "changed", "before")}
       const inserted = [
@@ -300,7 +304,7 @@ import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
 ${sequenced ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${[model.name, ...adds.map((x) => x.target.name)].some((m) => toldAbout(ir, m)) ? `${OUTGOING_IMPORT}\n` : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${[...imports].map((m) => `import { ${formulasName(m)} } from "#/generated/${kebab(m.name)}.formulas";\n`).join("")}import { afterChange } from "#/generated/hooks";
 import { ${n.settable} } from "${n.module}.schema";
-import { ${n.data} } from "${n.module}.server";
+import { ${granted && !closes && !adds.some(({ tn }) => tn.data === n.data) ? `${n.access}, ` : ""}${n.data} } from "${n.module}.server";
 ${closes ? `import { ${[...(actionCloses(action, model) ? [closes.closed] : []), closes.granted].join(", ")} } from "${closes.module}";\n` : ""}${[...new Map(adds.map(({ target, tn }) => [target.name, tn])).values()].map((tn) => `import { ${tn.settable} } from "${tn.module}.schema";\n${tn.data === n.data ? `import { ${tn.access} } from "${tn.module}.server";` : `import { ${tn.access}, ${tn.data} } from "${tn.module}.server";`}\n`).join("")}import { ${a.access}, ${a.fits}${asked ? `, type ${a.asks}` : ""} } from "./${kebab(action.name)}";
 ${asked ? 'import type { z } from "zod";\n' : ""}
 type Row = NonNullable<Awaited<ReturnType<typeof ${n.data}.get>>>;
@@ -348,7 +352,7 @@ ${hooks("written")}
     guard?.(tx);
     const now = tx.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
     if (now) unchanged(now, seen);
-  }${closes ? `, undefined, ${closes.granted}(${a.access}, viewer)` : ""});`
+  }${granted ? `, undefined, ${granted}` : ""});`
 }
 }
 

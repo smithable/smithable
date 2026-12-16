@@ -4,6 +4,7 @@
 import {
   type ActionIR,
   type AuthIR,
+  type Condition,
   camel,
   type FieldIR,
   kebab,
@@ -215,6 +216,20 @@ export function closing(model: ModelIR, ir: SpecIR, auth: AuthIR | undefined) {
 }
 export type Closing = NonNullable<ReturnType<typeof closing>>;
 
+/** A model's capacity when its `closesChanges` is on (booking.md §7): its owner keeps a counted place from `cancelUntil` on. */
+export function keepsPlace(model: ModelIR, auth: AuthIR | undefined) {
+  const { capacity } = model;
+  return capacity?.closesChanges && auth && hasSignIn(auth) ? capacity : undefined;
+}
+
+/** As code: whether a rule lets the viewer act on anyone's record, not only as its owner. */
+export const byRole = (rule: string): string =>
+  `(!!viewer && (!!viewer.system || ${rule}.roles.includes(viewer.role)))`;
+
+/** Whether a model's checkUpdate asks if the change was granted, not only the owner's own. */
+export const asksGrant = (model: ModelIR, ir: SpecIR, auth: AuthIR | undefined): boolean =>
+  Boolean(closing(model, ir, auth) || keepsPlace(model, auth));
+
 /** `src/generated/<model>.closes.ts`: when a record's time is closed to its owner, for server and pages. */
 export function closesModule(model: ModelIR, c: Closing): string {
   const { o } = c;
@@ -255,16 +270,28 @@ export const closedChange = (
     }
 `;
 
+/** Whether an action sets one of the fields, or a condition's field to anything outside it. */
+function setsOutside(action: ActionIR, fields: (string | undefined)[], held?: Condition): boolean {
+  if (action.custom) return false;
+  return (action.set ?? []).some((v) => {
+    const wanted = held?.[v.field];
+    if (wanted === undefined) return fields.includes(v.field);
+    return !("value" in v) || ![wanted].flat().some((w) => w === v.value);
+  });
+}
+
 /** Whether an action may move or release the time: it sets the resource, start or length, or takes a `while` field out of it. */
 export function actionCloses(action: ActionIR, model: ModelIR): boolean {
   const o = model.occupies;
-  if (action.custom || !o) return false;
-  return (action.set ?? []).some((v) => {
-    const wanted = o.while?.[v.field];
-    if (wanted === undefined)
-      return [o.resource, o.starts, o.duration.split(".")[0]].includes(v.field);
-    return !("value" in v) || ![wanted].flat().some((w) => w === v.value);
-  });
+  return Boolean(
+    o && setsOutside(action, [o.resource, o.starts, o.duration.split(".")[0]], o.while),
+  );
+}
+
+/** Whether an action may give up a counted place: it sets the reference, or takes a `where` field out of the count. */
+export function actionGivesUp(action: ActionIR, model: ModelIR): boolean {
+  const c = model.capacity;
+  return Boolean(c && setsOutside(action, [c.per], c.where));
 }
 
 /**

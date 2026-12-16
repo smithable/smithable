@@ -162,6 +162,8 @@ export interface CapacityIR {
   closes?: DeadlineIR;
   /** Until when a record's owner may delete it; roles that delete everyone's pass. */
   cancelUntil?: DeadlineIR;
+  /** From `cancelUntil` on, the owner's own changes that give up the counted place are closed too. */
+  closesChanges?: true;
 }
 
 /** A deadline: a date-time field of the referenced record ("session.startsAt"), as it is or a period before it. */

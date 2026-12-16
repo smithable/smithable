@@ -49,6 +49,7 @@ models:
       max: session.capacity
       closes: session.startsAt          # booking until the class starts
       cancelUntil: session.startsAt     # and cancelling (e.g. "2 hours before session.startsAt")
+      closesChanges: true               # from then on a member cannot move it to another class either
 
   Post:
     description: News and articles on the studio's blog.

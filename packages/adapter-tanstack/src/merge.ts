@@ -16,7 +16,7 @@ import {
 import { actionNames } from "./actions.js";
 import { hasSignIn } from "./auth.js";
 import { checksLoaded, hasLocks } from "./data.js";
-import { closing } from "./occupies.js";
+import { asksGrant } from "./occupies.js";
 import {
   addressFrom,
   addressOwned,
@@ -419,7 +419,7 @@ ${
         plain,
         links,
         tables,
-        closing(model, ir, auth) !== undefined,
+        asksGrant(model, ir, auth),
       )
 }`;
 }

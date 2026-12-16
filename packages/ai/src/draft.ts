@@ -195,14 +195,21 @@ export function choiceWithoutBang(yaml: string): string {
 
 /**
  * A new app's bookings say that their deadline closes the owner's other changes too
- * (appointments.md §10): written out in the file, unless the draft says otherwise.
+ * (appointments.md §10, booking.md §7): written out in the file, unless the draft says otherwise.
  */
 export function closesBookings(yaml: string): string {
   const spec = new YamlEditor(yaml);
   for (const model of validateSpec({ path: "smithable.yml", text: yaml }).ir?.models ?? []) {
-    const path = ["models", model.name, "occupies"];
-    if (model.occupies?.cancelUntil && !spec.has([...path, "closesChanges"]))
-      spec.put([...path, "closesChanges"], true);
+    const { capacity } = model;
+    // Places on a reference that is locked move nowhere (booking.md §7).
+    const movable = model.fields.find((f) => f.name === capacity?.per)?.locked !== true;
+    for (const [key, deadline] of [
+      ["occupies", model.occupies?.cancelUntil],
+      ["capacity", movable && capacity?.cancelUntil],
+    ] as const) {
+      const path = ["models", model.name, key, "closesChanges"];
+      if (deadline && !spec.has(path)) spec.put(path, true);
+    }
   }
   return spec.text;
 }
