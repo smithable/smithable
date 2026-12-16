@@ -51,7 +51,7 @@ import { type Spec, useSpec } from "./engine";
 import { FeedbackDialog } from "./Feedback";
 import { FirstLook } from "./FirstLook";
 import type { LookSession } from "./first-look";
-import { keepFollowed, keptFollowed } from "./followed";
+import { keepFollowed, keptFollowed, onFollowedElsewhere, stillFollowed } from "./followed";
 import type { GuideLine, ShownChange } from "./GuideTour";
 import { guideOff, TOURS } from "./guide";
 import { grouped, line } from "./history";
@@ -262,18 +262,22 @@ export function App() {
   );
   // With the project, so before the preview's first page can say that its session is gone.
   useEffect(() => {
-    if (followKey) setFollowedNow(keptFollowed(followKey));
+    if (!followKey) return;
+    setFollowedNow(keptFollowed(followKey));
+    return onFollowedElsewhere(followKey, setFollowedNow);
   }, [followKey]);
   const previewingAs = people?.people.find((p) => p.id === followed);
   // Not said once it may be untrue: the person is gone from the sample users, or the preview
   // is on a sign-in page (the door refused, or they signed out of a page that needs a session).
   useEffect(() => {
     if (!followed || !people || previewingAs) return;
+    // Another tab signed out, or in as someone else: that stays, and nobody is signed in over it.
+    if (!stillFollowed(followKey, followed)) return setFollowedNow(keptFollowed(followKey));
     setFollowed(undefined);
     // The preview's session is still the removed person's: its sign-in page, opened for the owner,
     // signs in as the administrator again (T3786). Without ?redirect=, which a session goes straight on to.
     setGo((g) => ({ path: "/sign-in?__sm_owner=1", key: (g?.key ?? 0) + 1 }));
-  }, [followed, people, previewingAs, setFollowed]);
+  }, [followed, people, previewingAs, setFollowed, followKey]);
   // The sample users are read again after each change while one is followed: the panel reads them
   // only while open, and a change made with it closed (removeSampleUser) must still clear this.
   // Keyed on the revision, which every change moves: the sample users (samples/people.yml) are
