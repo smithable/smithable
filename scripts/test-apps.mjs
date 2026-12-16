@@ -4218,6 +4218,59 @@ async function newLinkFlow(base, route, label) {
 }
 
 /**
+ * A New page reached by its address (T3768), where members open the list but only administrators
+ * add: a member gets the refusal, answered 403, and no form to fill in; a visitor is asked to sign
+ * in; an administrator gets the form. A record's own address shows a member the record, not a form
+ * they could save.
+ */
+async function newAddressFlow(base) {
+  const browser = await chromium.launch();
+  let page = await browser.newPage();
+  try {
+    await page.goto(`${base}/items/new`);
+    await page.waitForURL((url) => url.pathname === "/sign-in", { timeout: 15000 * P });
+    if (new URL(page.url()).searchParams.get("redirect") !== "/items/new")
+      throw new Error(`a visitor is sent to ${page.url()}, which does not lead back to the form`);
+
+    await signInAs(page, base, "member");
+    const refused = await page.goto(`${base}/items/new`);
+    if (refused?.status() !== 403)
+      throw new Error(`a member at /items/new is answered ${refused?.status()}, not 403`);
+    await page.getByRole("heading", { name: "Not for your role" }).waitFor({ timeout: 15000 * P });
+    if (await page.locator("main form").count()) throw new Error("a member still gets the form");
+
+    await open(page, `${base}/items`);
+    if (await page.getByRole("link", { name: "New card", exact: true }).count())
+      throw new Error("the list offers a member New");
+    const record = await page.locator('main a[href^="/items/"]').first().getAttribute("href");
+    const shown = await page.goto(`${base}${record}`);
+    if (shown?.status() !== 200)
+      throw new Error(`a member at ${record} is answered ${shown?.status()}, not 200`);
+    await page.locator("main").waitFor({ timeout: 15000 * P });
+    if (await page.getByRole("button", { name: /^(Save changes|Delete|Move to trash)$/ }).count())
+      throw new Error("a member may save or delete a record that is not theirs to change");
+
+    await page.close();
+    page = await (await browser.newContext()).newPage();
+    await signInAs(page, base, "admin");
+    const answer = await page.goto(`${base}/items/new`);
+    if (answer?.status() !== 200)
+      throw new Error(`an admin at /items/new is answered ${answer?.status()}, not 200`);
+    await page.locator("main form").waitFor({ timeout: 15000 * P });
+    console.log(
+      "  ✓ browser: a New page by its address refuses a member who may not add (403), asks a visitor to sign in and shows an admin the form; a record's address is read-only for the member",
+    );
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("new address flow");
+  } finally {
+    await browser.close();
+  }
+}
+
+/**
  * The production build, signed in (a demo's sign-in, DEMO_SIGN_IN=1): an administrator opens a new
  * customer straight from its address and gets the form, the account manager's choices loaded on
  * the server. One server function calling another failed there with "Server function info not
@@ -11929,7 +11982,10 @@ test("the session cookie's name and attributes", async () => {
       await legalCheck(dir, base);
       await logoCheck(dir, base);
       await aiMarkCheck(dir, base);
-      if (example === "records") await newLinkFlow(base, "/items", "card");
+      if (example === "records") {
+        await newLinkFlow(base, "/items", "card");
+        await newAddressFlow(base);
+      }
       if (example === "crm") {
         await browserFlow(dir, base);
         await filtersFlow(base);

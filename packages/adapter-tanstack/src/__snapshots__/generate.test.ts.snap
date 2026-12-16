@@ -45836,7 +45836,11 @@ import { w } from "#/kit/words";
 import { count, optional, type Search } from "#/kit/params";
 
 export const Route = createFileRoute("/projects/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["projects"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["projects"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "crew"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("projects", w.newOne("project")),
   validateSearch: (s: Search) => optional({ service: count(s.service) }),
   loader: async () => ({ options: { serviceId: await serviceOptions(), ...((await projectWindowOptions()) === null ? { windowFrom: null, windowUntil: null } : {}) } }),
@@ -47326,7 +47330,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/privacy/index.tsx": "66a357d1 generated",
   "src/routes/projects/$id.tsx": "8ac2988b generated",
   "src/routes/projects/index.tsx": "3743437b generated",
-  "src/routes/projects/new.tsx": "b5b607b0 generated",
+  "src/routes/projects/new.tsx": "3bbf2923 generated",
   "src/routes/robots[.]txt.ts": "11965935 generated",
   "src/routes/services/$id.tsx": "e03608a3 generated",
   "src/routes/services/index.tsx": "9ae0d207 generated",
@@ -51864,7 +51868,11 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/people/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["people"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["people"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "staff"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("people", w.newOne("employee")),
   component: NewEmployeePage,
 });
@@ -53048,7 +53056,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/messages/new.tsx": "09a8fde8 generated",
   "src/routes/people/$id.tsx": "ff5d2954 generated",
   "src/routes/people/index.tsx": "5662a505 generated",
-  "src/routes/people/new.tsx": "b284d877 generated",
+  "src/routes/people/new.tsx": "9be71cdd generated",
   "src/routes/privacy/index.tsx": "6fe857b5 generated",
   "src/routes/robots[.]txt.ts": "2a450a7d generated",
   "src/routes/services/index.tsx": "865cf84b generated",
@@ -84880,7 +84888,11 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/stops/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["stops"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["stops"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "staff"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("stops", w.newOne("stop")),
   component: NewStopPage,
 });
@@ -85996,7 +86008,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/sitemap[.]xml.ts": "2e83acd6 generated",
   "src/routes/stops/$id.tsx": "f8b78b88 generated",
   "src/routes/stops/index.tsx": "4a06cd3e generated",
-  "src/routes/stops/new.tsx": "0033752d generated",
+  "src/routes/stops/new.tsx": "18b933d1 generated",
   "src/routes/team/activity.tsx": "8822160b generated",
   "src/routes/team/index.tsx": "d0aa5bca generated",
   "src/routes/where/index.tsx": "7e80c6dc generated",
@@ -90301,7 +90313,11 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["catalog"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["catalog"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "member"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("catalog", w.newOne("item")),
   component: NewItemPage,
 });
@@ -91591,7 +91607,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/my-items/$id.tsx": "28cd403a generated",
   "src/routes/my-items/index.tsx": "131555d3 generated",
   "src/routes/my-items/new.tsx": "d513e438 generated",
-  "src/routes/new.tsx": "f7a5182d generated",
+  "src/routes/new.tsx": "1d03a21b generated",
   "src/routes/review/file.$id.ts": "e0b138f6 generated",
   "src/routes/review/index.tsx": "3fc62105 generated",
   "src/routes/robots[.]txt.ts": "cbf1bff5 generated",
@@ -97531,7 +97547,11 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/jobs/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["jobs"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["jobs"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "crew"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("jobs", w.newOne("job")),
   component: NewJobPage,
 });
@@ -98748,7 +98768,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/index.tsx": "6d135f0c generated",
   "src/routes/jobs/$id.tsx": "9d421cd4 generated",
   "src/routes/jobs/index.tsx": "44a3b1b0 generated",
-  "src/routes/jobs/new.tsx": "65893714 generated",
+  "src/routes/jobs/new.tsx": "2bba833f generated",
   "src/routes/privacy/index.tsx": "d583618f generated",
   "src/routes/robots[.]txt.ts": "e65ef773 generated",
   "src/routes/sign-in.tsx": "fc26205e generated",
@@ -103393,7 +103413,11 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/items/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["items"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["items"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("items", w.newOne("item")),
   component: NewItemPage,
 });
@@ -104179,7 +104203,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/index.tsx": "781b7593 generated",
   "src/routes/items/$id.tsx": "9385cb5d generated",
   "src/routes/items/index.tsx": "b1939eda generated",
-  "src/routes/items/new.tsx": "6d8d9bc4 generated",
+  "src/routes/items/new.tsx": "a6974492 generated",
   "src/routes/robots[.]txt.ts": "472c1e51 generated",
   "src/routes/sign-in.tsx": "563d1820 generated",
   "src/routes/sitemap[.]xml.ts": "8c1882fb generated",
@@ -164667,7 +164691,11 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/benches/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["benches"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["benches"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "staff"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("benches", w.newOne("bench")),
   component: NewBenchPage,
 });
@@ -166663,7 +166691,11 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/kits/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["kits"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["kits"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "staff"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("kits", w.newOne("repair kit")),
   component: NewRepairKitPage,
 });
@@ -167415,7 +167447,11 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/people/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["people"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["people"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "staff"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("people", w.newOne("employee")),
   component: NewEmployeePage,
 });
@@ -168170,7 +168206,11 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/repairs/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["repairs"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["repairs"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "staff"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("repairs", w.newOne("repair")),
   loader: async () => ({ options: { assigneeId: await repairUserOptions(), ...((await repairOwnerOptions()) === null ? { memberEmail: null } : {}) } }),
   component: NewRepairPage,
@@ -168517,7 +168557,11 @@ import { instantOf } from "#/kit/zoned";
 import { count, optional, type Search, text } from "#/kit/params";
 
 export const Route = createFileRoute("/saved-sessions/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["savedSessions"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["savedSessions"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "staff", "mentor"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("savedSessions", w.newOne("session")),
   validateSearch: (s: Search) => optional({ startsAt: text(s.startsAt, 40), mentor: count(s.mentor) }),
   loader: async () => ({ options: { mentorId: await employeeOptions() } }),
@@ -168942,7 +168986,11 @@ import { instantOf } from "#/kit/zoned";
 import { count, optional, type Search, text } from "#/kit/params";
 
 export const Route = createFileRoute("/sessions/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["sessions"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["sessions"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "staff", "mentor"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("sessions", w.newOne("session")),
   validateSearch: (s: Search) => optional({ startsAt: text(s.startsAt, 40), mentor: count(s.mentor) }),
   loader: async () => ({ options: { mentorId: await employeeOptions() } }),
@@ -174205,7 +174253,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/bench-maintenance/new.tsx": "401a9d72 generated",
   "src/routes/benches/$id.tsx": "77cae459 generated",
   "src/routes/benches/index.tsx": "786641e9 generated",
-  "src/routes/benches/new.tsx": "58ef74b7 generated",
+  "src/routes/benches/new.tsx": "05c01971 generated",
   "src/routes/bookings/$id.tsx": "2f2a4a02 generated",
   "src/routes/bookings/index.tsx": "99ddba38 generated",
   "src/routes/bookings/new.tsx": "7770c591 generated",
@@ -174230,7 +174278,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/kit-orders/new.tsx": "064d8087 generated",
   "src/routes/kits/$id.tsx": "baa67f75 generated",
   "src/routes/kits/index.tsx": "b78f5c9c generated",
-  "src/routes/kits/new.tsx": "1df0d224 generated",
+  "src/routes/kits/new.tsx": "370dda6e generated",
   "src/routes/mcp.ts": "7c8c0be0 generated",
   "src/routes/messages/$id.tsx": "e675aff8 generated",
   "src/routes/messages/index.tsx": "b86fb47c generated",
@@ -174240,7 +174288,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/payments/index.tsx": "edae8a1f generated",
   "src/routes/people/$id.tsx": "de33b0a9 generated",
   "src/routes/people/index.tsx": "5662a505 generated",
-  "src/routes/people/new.tsx": "b284d877 generated",
+  "src/routes/people/new.tsx": "9be71cdd generated",
   "src/routes/privacy/index.tsx": "6c3b966b generated",
   "src/routes/profile/index.tsx": "4e2668cb generated",
   "src/routes/repair-desk/index.tsx": "e1ee315c generated",
@@ -174248,15 +174296,15 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/repairs/$id.tsx": "76da23ac generated",
   "src/routes/repairs/$id_.document.tsx": "b1b6f35b generated",
   "src/routes/repairs/index.tsx": "10d6b828 generated",
-  "src/routes/repairs/new.tsx": "7d567225 generated",
+  "src/routes/repairs/new.tsx": "b195385f generated",
   "src/routes/robots[.]txt.ts": "7cf690ef generated",
   "src/routes/saved-sessions/$id.tsx": "933fa8aa generated",
   "src/routes/saved-sessions/index.tsx": "2ceb36f6 generated",
-  "src/routes/saved-sessions/new.tsx": "06f0c8ae generated",
+  "src/routes/saved-sessions/new.tsx": "26e410c5 generated",
   "src/routes/services/index.tsx": "39452879 generated",
   "src/routes/sessions/$id.tsx": "03386ef5 generated",
   "src/routes/sessions/index.tsx": "5a98d57d generated",
-  "src/routes/sessions/new.tsx": "cdb33db2 generated",
+  "src/routes/sessions/new.tsx": "2381ea0f generated",
   "src/routes/sign-in.tsx": "1dedd1c4 generated",
   "src/routes/sitemap[.]xml.ts": "d693fe98 generated",
   "src/routes/supplies/index.tsx": "d9418439 generated",
