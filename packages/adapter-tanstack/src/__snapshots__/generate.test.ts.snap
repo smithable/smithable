@@ -13942,6 +13942,13 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
 }
 
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
+}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root {
@@ -14563,7 +14570,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/team/index.tsx": "c1b1e9fc generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "715833ef kit",
-  "src/theme.css": "e54db9f7 generated",
+  "src/theme.css": "73f6a281 generated",
   "tests/smoke.spec.ts": "da71eb59 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -22152,6 +22159,13 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
 }
 
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
+}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root {
@@ -22778,7 +22792,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/time-off/new.tsx": "007c55c8 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "715833ef kit",
-  "src/theme.css": "e54db9f7 generated",
+  "src/theme.css": "73f6a281 generated",
   "tests/smoke.spec.ts": "55a80551 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -37973,6 +37987,13 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
 }
 
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
+}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root {
@@ -38763,7 +38784,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/sitemap[.]xml.ts": "018df36b generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "715833ef kit",
-  "src/theme.css": "e54db9f7 generated",
+  "src/theme.css": "73f6a281 generated",
   "tests/smoke.spec.ts": "2cfd60c9 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -46778,6 +46799,13 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
 }
 
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
+}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root {
@@ -47384,7 +47412,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/team/index.tsx": "66862ce0 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "715833ef kit",
-  "src/theme.css": "e54db9f7 generated",
+  "src/theme.css": "73f6a281 generated",
   "tests/smoke.spec.ts": "3f79461b generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -52567,6 +52595,13 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
 }
 
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
+}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root {
@@ -53117,7 +53152,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/team/index.tsx": "19a15a14 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "715833ef kit",
-  "src/theme.css": "e54db9f7 generated",
+  "src/theme.css": "73f6a281 generated",
   "tests/smoke.spec.ts": "f792de40 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -62717,6 +62752,13 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
 }
 
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
+}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root {
@@ -63335,7 +63377,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/team/trash.tsx": "bbce40d6 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "715833ef kit",
-  "src/theme.css": "e54db9f7 generated",
+  "src/theme.css": "73f6a281 generated",
   "tests/smoke.spec.ts": "7b346047 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -73361,6 +73403,13 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
 }
 
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
+}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root {
@@ -74019,7 +74068,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/welcome/index.tsx": "ad2a6a87 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "715833ef kit",
-  "src/theme.css": "e54db9f7 generated",
+  "src/theme.css": "73f6a281 generated",
   "tests/smoke.spec.ts": "733dba3b generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -85425,6 +85474,13 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
 }
 
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
+}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root {
@@ -86112,7 +86168,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/where/index.tsx": "7e80c6dc generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "715833ef kit",
-  "src/theme.css": "e54db9f7 generated",
+  "src/theme.css": "73f6a281 generated",
   "tests/smoke.spec.ts": "57405fb7 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -91157,6 +91213,13 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
 }
 
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
+}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root {
@@ -91724,7 +91787,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/welcome/index.tsx": "427e81bc generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "715833ef kit",
-  "src/theme.css": "e54db9f7 generated",
+  "src/theme.css": "73f6a281 generated",
   "tests/smoke.spec.ts": "0dc63634 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -98316,6 +98379,13 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
 }
 
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
+}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root {
@@ -98892,7 +98962,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/team/index.tsx": "a6bc2c30 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "715833ef kit",
-  "src/theme.css": "e54db9f7 generated",
+  "src/theme.css": "73f6a281 generated",
   "tests/smoke.spec.ts": "334de5a0 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -99736,6 +99806,13 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
 }
 
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
+}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root {
@@ -100084,7 +100161,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/routes/sitemap[.]xml.ts": "50b9a783 generated",
   "src/start.ts": "eeabe564 kit",
   "src/styles.css": "715833ef kit",
-  "src/theme.css": "e54db9f7 generated",
+  "src/theme.css": "73f6a281 generated",
   "tests/smoke.spec.ts": "2b88b7a9 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -103833,6 +103910,13 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
 }
 
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
+}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root {
@@ -104332,7 +104416,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/sitemap[.]xml.ts": "8c1882fb generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "715833ef kit",
-  "src/theme.css": "e54db9f7 generated",
+  "src/theme.css": "73f6a281 generated",
   "tests/smoke.spec.ts": "22e07c3e generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -111367,6 +111451,13 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
 }
 
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
+}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root {
@@ -111944,7 +112035,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/venue/index.tsx": "5574d5f6 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "715833ef kit",
-  "src/theme.css": "e54db9f7 generated",
+  "src/theme.css": "73f6a281 generated",
   "tests/smoke.spec.ts": "7ca39fcb generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -126222,6 +126313,13 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
 }
 
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
+}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root {
@@ -126900,7 +126998,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/updates/new.tsx": "ac78941b generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "715833ef kit",
-  "src/theme.css": "e54db9f7 generated",
+  "src/theme.css": "73f6a281 generated",
   "tests/smoke.spec.ts": "2e2e1eea generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -134806,6 +134904,13 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
 }
 
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
+}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root {
@@ -135380,7 +135485,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/team/index.tsx": "b9305ec9 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "715833ef kit",
-  "src/theme.css": "e54db9f7 generated",
+  "src/theme.css": "73f6a281 generated",
   "tests/smoke.spec.ts": "39de9f19 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -173339,6 +173444,13 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
 }
 
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
+}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root {
@@ -174589,7 +174701,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/workshop-data/sessions/new.tsx": "a2c81174 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "715833ef kit",
-  "src/theme.css": "e54db9f7 generated",
+  "src/theme.css": "73f6a281 generated",
   "tests/smoke.spec.ts": "6bf6c334 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",

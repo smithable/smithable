@@ -404,7 +404,16 @@ export function themeCss(ux: UxIR, themes: readonly ThemeIR[] = []): string {
     const font = look.font;
     const density = DENSITY[from.theme.density];
     const motion = MOTION[from.theme.motion];
+    const style = styleVariables(theme, font);
+    const onBand = ["inverse", "primary"].map(
+      (band) => `${selector === ":root" ? "" : `${selector} `}[data-band="${band}"] > *`,
+    );
     return {
+      // Said again where a band has its own card and line: worked out on the page, they hold its.
+      bands: `${onBand.join(",\n")} {
+  --card-surface: ${style["card-surface"]};
+  --card-border-color: ${style["card-border-color"]};
+}`,
       light: `${selector} {
 ${block(look.tokens.light, "  ")}
 ${block(askColors(look.tokens.light, false), "  ")}
@@ -433,7 +442,7 @@ ${block(askColors(look.tokens.light, false), "  ")}
   }
   --field-motion: ${from.theme.motion === "none" ? "none" : from.theme.motion === "lively" ? "kit-wander" : "kit-drift"};
   --field-sway: ${from.theme.motion === "none" ? "none" : "kit-sway"};
-${block(styleVariables(theme, font), "  ")}${
+${block(style, "  ")}${
   named.brand && !theme.style.brandFont ? "\n  --font-brand: var(--font-heading);" : ""
 }${named.cards && !theme.style.cardsFont ? "\n  --font-cards: var(--font-heading);" : ""}${
   named.larger && wordmarkScale(theme.style, font) === 1 ? "\n  --wordmark-scale: 1;" : ""
@@ -483,6 +492,9 @@ ${HOVER.dark}
 /* Theme: ${app.comment} */
 ${app.light}
 ${pages.map((p) => `\n/* The ${p.id} page's own theme: ${p.comment} */\n${p.light}\n`).join("")}${named.brand ? BRAND_RULE : ""}${named.cards ? CARDS_RULE : ""}
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+${[app.bands, ...pages.map((p) => p.bands)].join("\n")}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root${pages.map((p) => `,\n  [data-page="${p.id}"]`).join("")} {
