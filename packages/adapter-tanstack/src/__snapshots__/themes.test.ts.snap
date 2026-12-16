@@ -96,6 +96,13 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
 }
 
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: color-mix(in oklab, var(--card) 65%, transparent);
+  --card-border-color: color-mix(in oklab, var(--card-foreground) 14%, transparent);
+}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root {
@@ -271,6 +278,13 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
 }
 
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
+}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root {
@@ -444,6 +458,13 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
 }
 
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
+}
+
 /* Touch screens get 44 px targets whatever the density. */
 @media (pointer: coarse) {
   :root {
@@ -612,6 +633,13 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+}
+
+/* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
+[data-band="inverse"] > *,
+[data-band="primary"] > * {
+  --card-surface: var(--card);
+  --card-border-color: var(--border);
 }
 
 /* Touch screens get 44 px targets whatever the density. */
