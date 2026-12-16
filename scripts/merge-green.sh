@@ -511,13 +511,23 @@ for attempt in 1 2 3 4 5 6 7 8; do
   # A pull request opened with two labels starts several runs on one head, and the newest cancels the
   # others: one of those can leave GitHub blocking a head whose own run is green, also when it was
   # cancelled before it made a job, so it is in no list of checks, only among the head's runs (T3657).
+  # Only runs of the workflow a required check comes from count, known by its id: a run's name can be
+  # the workflow's own title for it, and another workflow's cancelled run owes nothing.
   if [ "$(gh pr view "$pr" "${repo[@]}" --json mergeStateStatus -q .mergeStateStatus 2>/dev/null || true)" = BLOCKED ]; then
-    cancelled=$(gh api "repos/$nwo/actions/runs?head_sha=$read_head&per_page=100" --jq '.workflow_runs[] | select(.conclusion == "cancelled") | "\(.id) (\(.name))"' 2>/dev/null || true)
-    if [ -n "$cancelled" ]; then
-      echo "#$pr: its checks are green, yet GitHub blocks the merge. Runs of this head that were cancelled, which may still owe it a check:"
-      printf '%s\n' "$cancelled" | sed 's/^/  /'
-      refuse "run the first again (gh run rerun ${cancelled%% *}), and merge again when it has passed."
-    fi
+    while IFS=$'\t' read -r required run; do
+      [ -n "$run" ] || continue
+      workflow=$(gh api "repos/$nwo/actions/runs/$run" --jq .workflow_id 2>/dev/null || true)
+      [[ $workflow =~ ^[0-9]+$ ]] || continue
+      cancelled=$(gh api "repos/$nwo/actions/runs?head_sha=$read_head&per_page=100" --jq ".workflow_runs[] | select(.conclusion == \"cancelled\" and .workflow_id == $workflow) | .id" 2>/dev/null || true)
+      [ -n "$cancelled" ] || continue
+      # One cancelled before it made a job is the likeliest: rerunning another did not free #1913.
+      owes=
+      for id in $cancelled; do
+        [ "$(gh api "repos/$nwo/actions/runs/$id/jobs?filter=all" --jq .total_count 2>/dev/null || true)" = 0 ] && { owes=$id; break; }
+      done
+      echo "#$pr: its checks passed, yet GitHub blocks the merge. Cancelled runs on this head of the workflow that gives the required check \"$required\": $(echo $cancelled)"
+      refuse "one of them may still owe GitHub that check: run ${owes:-${cancelled%%$'\n'*}} again (gh run rerun ${owes:-${cancelled%%$'\n'*}} --repo $nwo), and merge again when it has passed."
+    done < <(gh pr checks "$pr" "${repo[@]}" --required --json name,link --jq '.[] | "\(.name)\t\(.link | capture("/actions/runs/(?<id>[0-9]+)").id)"' 2>/dev/null || true)
   fi
   echo "#$pr is green but not merged (behind main again?): going round again."
 done

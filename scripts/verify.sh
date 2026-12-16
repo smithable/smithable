@@ -71,6 +71,11 @@ changed_checks() {
     fi
   fi
   grep -qE '^(apps/studio|examples)/' <<<"$changed" || return 0
+  # A walk outside the gate's queue is none of the gate's: asked for itself, as the starter tests are refused beside it too.
+  if walk_runs; then
+    echo "verify: Studio's walk runs: the build and the starter tests are left to CI."
+    return 0
+  fi
   scripts/gate.sh --idle || idle=$?
   if [ "$idle" = 1 ]; then
     echo "verify: a gate runs or waits: the build and the starter tests are left to CI."

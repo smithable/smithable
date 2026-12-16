@@ -35,7 +35,13 @@ echo "$a" >> "$d/calls"
 head() { [ -n "$EMPTY_AFTER_ARM" ] && [ -e "$d/armed" ] && return 1; [ -n "$PUSH_AFTER_ARM" ] && [ -e "$d/armed" ] && echo pushed; [ -n "$PUSH_AFTER_ARM" ] && [ -e "$d/armed" ] && return; [ -e "$d/updated" ] && echo new || echo old; }
 case "$a" in
   *"--json state,isDraft,mergeable"*) echo "OPEN false MERGEABLE" ;;
-  "api repos/o/r/actions/runs?head_sha=new"*) printf '%s' "$CANCELLED" ;;
+  *"--required --json name,link"*) printf 'check\\t100\\n' ;;
+  "api repos/o/r/actions/runs/100 --jq .workflow_id") echo 7 ;;
+  # The head's runs, "id workflow conclusion jobs" a line, read as the query asks.
+  "api repos/o/r/actions/runs?head_sha=new"*)
+    w=$(sed -n 's/.*workflow_id == \\([0-9]*\\).*/\\1/p' <<<"$a"); awk -v w="$w" '$2 == w && $3 == "cancelled" { print $1 }' <<<"$RUNS" ;;
+  "api repos/o/r/actions/runs/"*"/jobs"*)
+    i=\${a#*runs/}; awk -v i="\${i%%/*}" '$1 == i { print $4 }' <<<"$RUNS" ;;
   *"--json mergeStateStatus"*) [ -e "$d/updated" ] && echo BLOCKED || echo BEHIND ;;
   *"--json headRefOid"*) head ;;
   "api repos/o/r/pulls/587 --jq "*.changed_files*)
@@ -520,19 +526,28 @@ test("a head merge-green did not see read is refused: the update of the branch b
   assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--auto/);
 });
 
-test("green and still blocked, it names the head's cancelled runs and the one to run again, and merges nothing (T3657)", () => {
-  const CANCELLED = "101 (CI)\n102 (CI)\n";
-  const { run, dir } = mergeGreen({ BLOCKED: "1", CANCELLED });
-  assert.equal(run.status, 1, run.stdout + run.stderr);
-  assert.match(run.stdout, /cancelled.*\n {2}101 \(CI\)\n {2}102 \(CI\)\n/);
-  assert.match(run.stdout + run.stderr, /gh run rerun 101\)/);
-  assert.ok(existsSync(join(dir, "disarmed")), "the armed merge is disarmed");
-  assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--admin/);
+test("green and still blocked, it names the required check's cancelled runs and one to run again, and merges nothing (T3657)", () => {
+  const blocked = (...runs) =>
+    mergeGreen({ BLOCKED: "1", RUNS: ["100 7 success 3", ...runs].join("\n") });
+  const said = ({ run }) => run.stdout + run.stderr;
+  // Another workflow's cancelled run (8) comes first in the list and is never named.
+  const mixed = blocked("90 8 cancelled 1", "101 7 cancelled 2", "102 7 cancelled 1");
+  assert.equal(mixed.run.status, 1, said(mixed));
+  assert.match(said(mixed), /required check "check": 101 102\n/);
+  assert.match(said(mixed), /gh run rerun 101 --repo o\/r\)/);
+  assert.doesNotMatch(said(mixed), /\b90\b/);
+  assert.ok(existsSync(join(mixed.dir, "disarmed")), "the armed merge is disarmed");
+  assert.doesNotMatch(readFileSync(join(mixed.dir, "calls"), "utf8"), /--admin/);
+  // One cancelled before it made a job is the one to run again.
+  assert.match(
+    said(blocked("101 7 cancelled 2", "102 7 cancelled 0")),
+    /gh run rerun 102 --repo o\/r\)/,
+  );
+  // Only another workflow's was cancelled, or none: it goes round again, as before.
+  for (const runs of [["90 8 cancelled 1"], []])
+    assert.match(said(blocked(...runs)), /still not merged after eight rounds/);
   // Cancelled runs alone stop nothing: GitHub merged it.
-  assert.equal(mergeGreen({ CANCELLED }).run.status, 0);
-  // Blocked with none cancelled: it goes round again, as before.
-  const other = mergeGreen({ BLOCKED: "1" }).run;
-  assert.match(other.stdout + other.stderr, /still not merged after eight rounds/);
+  assert.equal(mergeGreen({ RUNS: "101 7 cancelled 0" }).run.status, 0);
 });
 
 test("the merge is armed for the read head only (T2231)", () => {

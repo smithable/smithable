@@ -202,6 +202,13 @@ test("--lint leaves the schemas to CI while Studio's walk runs, and still leaves
   assert.deepEqual(beside.calls, ["lint", "marked"]);
   assert.match(beside.out, /Studio's walk runs.*left to CI/);
   assert.equal(run("packages/core/src/ux.ts", guard("undefined")).calls.length, 3);
+  // A walk outside the queue: the gate says it is idle, and the starter tests would be refused.
+  for (const changed of ["examples/barbers/smithable.yml", "apps/studio/src/a.ts"]) {
+    const unqueued = run(changed, { ...guard('"a walk"'), gate: 0 });
+    assert.equal(unqueued.status, 0, unqueued.err);
+    assert.deepEqual(unqueued.calls, ["lint", "marked"]);
+    assert.match(unqueued.out, /the build and the starter tests are left to CI/);
+  }
 });
 
 test("CLAUDE.md names the lint that leaves the push hook's record, the one the hook asks for (T3542)", () => {
