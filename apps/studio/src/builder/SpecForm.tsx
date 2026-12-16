@@ -395,6 +395,7 @@ export const AREAS: Record<string, { label: string; icon: string }> = {
   actions: { label: "Actions", icon: "M13 3 5 14h6l-1 7 8-11h-6l1-7Z" },
   pages: { label: "Pages", icon: "M7 3h7l4 4v14H7zM14 3v4h4" },
   navigation: { label: "Menus", icon: "M5 7h14M5 12h14M5 17h14" },
+  siteNavigation: { label: "Site menu", icon: "M3 5h18v14H3zM3 9h18M7 7h.01M13 7h5" },
   // Every area has its own (Johan, 2026-10-27): a clock, a paper plane, a tray, a magnifier.
   timers: { label: "Timers", icon: "M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM12 9v4l2.5 1.5M10 2h4" },
   outgoing: { label: "Outgoing", icon: "M21 3 3 10.5l7 2.5 2.5 7L21 3ZM10 13l5-5" },
@@ -526,7 +527,8 @@ function Value({
                   Array.isArray(next) &&
                   !next.length &&
                   !required &&
-                  path[0] !== "navigation"
+                  path[0] !== "navigation" &&
+                  path[0] !== "siteNavigation"
                   ? undefined
                   : next,
               )

@@ -8709,9 +8709,10 @@ async function legalCheck(dir, base) {
 }
 
 /**
- * The site's header with nine menu entries (T3599): the name, the buttons and each entry in the
- * row whole and on one line at every width, the rest under More, signed out and in, and before the
- * script runs.
+ * The site's header with nine links in three groups (T3599, T3846): the name, the account button
+ * and each group in the row whole and on one line at every width, the rest under More with their
+ * headings, the same groups on a phone, by keyboard, signed out and in, with a name too long for
+ * the bar, and before the script runs.
  */
 async function siteHeaderFlow(base) {
   const browser = await chromium.launch();
@@ -8735,7 +8736,10 @@ async function siteHeaderFlow(base) {
       const entries = [...row.children].filter(seen);
       // Cut off before the script runs: an entry on the hidden second line.
       const edge = row.getBoundingClientRect().bottom;
-      const shown = entries.filter((e) => e.getBoundingClientRect().top < edge - 1);
+      const shown = entries
+        .filter((e) => e.getBoundingClientRect().top < edge - 1)
+        // A group by its button: its closed list is not in the row.
+        .map((e) => e.querySelector("summary") ?? e);
       const name = bar.querySelector('[data-part="wordmark"]');
       const words = [...bar.querySelectorAll("a, button, summary")].filter(
         (e) => seen(e) && e.textContent.trim() && !row.contains(e) && !e.contains(name),
@@ -8782,7 +8786,8 @@ async function siteHeaderFlow(base) {
         r.overlap.length ||
         r.sideways ||
         r.name !== "Fallowglass Workshop" ||
-        (width >= 768 && (r.nameLines !== 1 || !r.words.includes(button) || !r.shown));
+        !r.words.includes(button) ||
+        (width >= 768 && (r.nameLines !== 1 || !r.shown));
       if (wrong) throw new Error(`${who} at ${width}: ${JSON.stringify(r)}`);
     }
   };
@@ -8795,34 +8800,123 @@ async function siteHeaderFlow(base) {
     await page.waitForTimeout(300);
     const site = page.getByRole("banner").getByRole("navigation", { name: "Site" });
     const more = site.locator('[data-part="menu-more"]');
-    const inRow = await site.locator('[data-part="menu-entry"]:visible').count();
-    await more.locator("summary").focus();
+    const groups = site.locator('[data-part="menu-group"]');
+    const list = (group) =>
+      group.evaluate((e) => [...e.querySelectorAll("a")].map((a) => a.textContent));
+    const all = [];
+    for (const group of await groups.all()) all.push(...(await list(group)));
+    if ((await groups.count()) !== 3 || all.length !== 9)
+      throw new Error(
+        `${await groups.count()} groups hold ${all.length} links, not three with nine`,
+      );
+    // Nothing but the words in a link, a line between two of them and none after the last.
+    const lines = (scope) =>
+      scope.evaluate((e) =>
+        [...e.querySelectorAll("ul")].flatMap((ul) => [
+          ...(ul.querySelector("a svg") ? ["an icon in a link"] : []),
+          ...(Number.parseFloat(getComputedStyle(ul.lastElementChild).borderBottomWidth) > 0 ||
+          Number.parseFloat(getComputedStyle(ul).borderBottomWidth) > 0
+            ? [`a line under ${ul.lastElementChild.textContent}`]
+            : []),
+        ]),
+      );
+    const learn = groups.first();
+    await learn.locator("summary").focus();
     await page.keyboard.press("Enter");
-    const rest = more.getByRole("link");
-    if (inRow + (await rest.count()) !== 9)
-      throw new Error(`${inRow} in the row and ${await rest.count()} under More are not the nine`);
+    await learn.getByRole("link").first().waitFor();
     await page.keyboard.press("Tab");
-    if (!(await rest.first().evaluate((e) => e === document.activeElement)))
-      throw new Error("Tab from More does not reach its first entry");
+    if (
+      !(await learn
+        .getByRole("link")
+        .first()
+        .evaluate((e) => e === document.activeElement))
+    )
+      throw new Error("Tab from a group does not reach its first link");
     await page.keyboard.press("Escape");
-    await rest.first().waitFor({ state: "hidden" });
-    await more.locator("summary").click();
-    await rest.last().click();
+    await learn.getByRole("link").first().waitFor({ state: "hidden" });
+    if (!(await learn.locator("summary").evaluate((e) => e === document.activeElement)))
+      throw new Error("Escape does not return to the group's button");
+    await page.keyboard.press("Space");
+    await learn.getByRole("link").first().waitFor();
+    // Tab past the last link closes the list it leaves.
+    for (let n = 0; n < 4; n++) await page.keyboard.press("Tab");
+    await learn.getByRole("link").first().waitFor({ state: "hidden" });
+    const found = await lines(site);
+    if (found.length) throw new Error(found.join(", "));
+    await learn.locator("summary").click();
+    await learn.getByRole("link").last().click();
     await page.waitForURL((url) => url.pathname !== "/");
-    if (await more.evaluate((e) => e.open)) throw new Error("More stays open after a choice");
-    // The page open is marked under More too.
-    await more.locator('[aria-current="page"]').waitFor({ state: "attached", timeout: 10000 * P });
+    if (await learn.evaluate((e) => e.open)) throw new Error("the group stays open after a choice");
+    await learn.locator('[aria-current="page"]').waitFor({ state: "attached", timeout: 10000 * P });
+    // Where not every group fits, the last ones are whole under More, each under its heading.
+    await open(page, base);
+    const name = page.getByRole("banner").locator('[data-part="wordmark"]');
+    const was = await name.textContent();
+    const rename = (text) =>
+      name.evaluate((e, to) => {
+        e.textContent = to;
+      }, text);
+    await rename("The Fallowglass Community Repair and Learning Workshop of Northern Åland");
+    // Narrower until two groups are there: how wide the name is, is the theme's.
+    for (let width = 1280; width >= 768; width -= 32) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(300);
+      if ((await more.isVisible()) && (await more.locator("ul").count()) > 1) break;
+    }
+    await more.locator("summary").click();
+    const rest = await more.getByRole("list").count();
+    const inRow = await site.locator('[data-part="menu-entry"]:visible').count();
+    if (rest < 2 || rest !== 3 - inRow || (await more.getByRole("link").count()) !== 3 * rest)
+      throw new Error(`${inRow} groups in the row and ${rest} under More are not the three`);
+    // One line between two groups, and none under the last.
+    const between = await more.evaluate((e) =>
+      [...e.lastElementChild.children].map((group) => {
+        const { borderTopWidth, borderBottomWidth } = getComputedStyle(group);
+        return [borderTopWidth, borderBottomWidth].filter((w) => Number.parseFloat(w) > 0).length;
+      }),
+    );
+    const doubled = await lines(more);
+    if (doubled.length || between.reduce((a, b) => a + b, 0) !== rest - 1)
+      throw new Error(`under More ${doubled.join(", ")} lines between groups: ${between}`);
+    await page.keyboard.press("Escape");
+    // A name with no room beside it, the button and More: the phone's menu, the name still whole.
+    await page.setViewportSize({ width: 800, height: 800 });
+    await rename(
+      "The Fallowglass Community Repair and Learning Workshop and Library of the Northern Isles",
+    );
+    const menuButton = page.getByRole("banner").getByRole("button", { name: "Menu" });
+    await menuButton.waitFor();
+    await menuButton.click();
+    await page.locator("#site-menu").getByText("Workshop", { exact: true }).waitFor();
+    await rename(was);
+    await page.setViewportSize({ width: 390, height: 600 });
+    await open(page, base);
+    const phone = page.locator("#site-menu");
+    // Escape closes it from its own button too, where the focus is when it opens.
+    await menuButton.press("Enter");
+    await phone.waitFor();
+    await page.keyboard.press("Escape");
+    await phone.waitFor({ state: "hidden" });
+    await menuButton.click();
+    const heads = phone.locator("summary");
+    if ((await heads.count()) !== 3) throw new Error(`${await heads.count()} groups on a phone`);
+    await heads.first().focus();
+    await page.keyboard.press("Enter");
+    await phone.getByRole("link", { name: "Guides" }).waitFor();
+    const under = await lines(phone);
+    if (under.length) throw new Error(`on a phone ${under.join(", ")}`);
+    await page.keyboard.press("Escape");
+    await phone.waitFor({ state: "hidden" });
+    if (!(await menuButton.evaluate((e) => e === document.activeElement)))
+      throw new Error("Escape does not return to the menu button");
     console.log(
-      "  ✓ browser: nine menu entries: the name and Sign in whole at every width, the rest under More, by keyboard too",
+      "  ✓ browser: nine links in three groups: the name and Sign in whole at every width, the rest under More, on a phone and by keyboard too",
     );
 
     await signInAs(page, base, "admin");
     await open(page, base);
     await check("signed in", [320, 390, ...wide], "Sign out");
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole("button", { name: "Menu" }).click();
-    await page.locator("#site-menu").getByRole("button", { name: "Sign out" }).waitFor();
-    console.log("  ✓ browser: signed in, the same; on a phone Sign out is in the menu");
+    console.log("  ✓ browser: signed in, the same, with Sign out in the bar on a phone too");
 
     await page.close();
     page = await browser.newPage({ javaScriptEnabled: false });
@@ -8840,7 +8934,7 @@ async function siteHeaderFlow(base) {
           const row = e.closest('[data-part="menu-entry"]')?.parentElement.getBoundingClientRect();
           if (!row) return;
           const { left, right, top, bottom } = e.getBoundingClientRect();
-          const ring = 2;
+          const ring = Math.max(0, 2 + (Number.parseFloat(getComputedStyle(e).outlineOffset) || 0));
           return {
             entry: e.textContent,
             whole:
@@ -8855,11 +8949,11 @@ async function siteHeaderFlow(base) {
           throw new Error(`without the script, ${at.entry} is focused out of sight at ${width}`);
         if (at) reached.add(at.entry);
       }
-      if (reached.size !== 9)
-        throw new Error(`without the script, Tab reaches ${reached.size} of nine at ${width}`);
+      if (reached.size !== 3)
+        throw new Error(`without the script, Tab reaches ${reached.size} of three at ${width}`);
     }
     console.log(
-      "  ✓ browser: before the script runs nothing in the header is cut either, and Tab shows each of the nine entries whole",
+      "  ✓ browser: before the script runs nothing in the header is cut either, and Tab shows each of the three groups whole",
     );
   } catch (error) {
     console.log(

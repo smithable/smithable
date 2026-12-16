@@ -396,7 +396,7 @@ export function validateContent(
         ctx,
         value,
         `"menus"`,
-        ir.navigation.map((m) => m.name),
+        [...ir.navigation, ...(ir.siteNavigation ?? [])].map((m) => m.name),
         "menu",
       )) {
         content.menus[menu.key] = readTexts(ctx, menu.value, `menu "${menu.key}"`, ["label"]);

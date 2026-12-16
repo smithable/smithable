@@ -129,3 +129,36 @@ navigation:
   // The members' page is in the site's menu for those who may open it.
   expect(file("src/generated/site.ts")).toContain('access: pageAccess["mine"]');
 });
+
+// The site's menu in groups (§4): each with its links and their access, in the spec's order.
+test("siteNavigation's groups are in the site's frame, with who may open each link", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+pages:
+  about: { sections: { story: { text: } } }
+  prices: { sections: { list: { text: } } }
+  mine: { sections: { own: { text: } } }
+siteNavigation:
+  studio: [prices, mine]
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\nroles: { admin: all, member: { pages: [mine] } }\npublic: { pages: [about, prices] }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const text = "smithableUx: 0.1\npages:\n  about: { frame: site }\n  mine: { frame: site }\n";
+  const ux = validateUx({ path: "smithable.ux.yml", text }, ir, [], auth).ux;
+  const site = generateApp(ir, { smithableVersion: "0.0.0", auth, ux }).find(
+    (f) => f.path === "src/generated/site.ts",
+  )?.content;
+  expect(site).toMatch(/menu: \[\s*\{ to: "\/about"/);
+  expect(site).toMatch(
+    /label: "Studio",\s*items: \[\s*\{ to: "\/prices"[^}]*\},\s*\{[^}]*to: "\/mine"/,
+  );
+  expect(site).toContain('import { pageAccess, pageUi } from "#/generated/pages";');
+});

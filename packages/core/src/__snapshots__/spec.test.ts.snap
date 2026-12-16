@@ -10639,6 +10639,32 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
     },
   ],
   "queries": [],
+  "siteNavigation": [
+    {
+      "name": "learn",
+      "pages": [
+        "sessions",
+        "calendar",
+        "guides",
+      ],
+    },
+    {
+      "name": "repairs",
+      "pages": [
+        "repairEstimate",
+        "kits",
+        "supplies",
+      ],
+    },
+    {
+      "name": "workshop",
+      "pages": [
+        "services",
+        "about",
+        "people",
+      ],
+    },
+  ],
   "specVersion": "0.1",
   "timers": [
     {

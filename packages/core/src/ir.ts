@@ -27,6 +27,8 @@ export interface SpecIR {
   queries: QueryIR[];
   pages: PageIR[];
   navigation: MenuIR[];
+  /** The public site's menu: its groups, and `main` for the links that stand alone; unsaid, flat. */
+  siteNavigation?: MenuIR[];
   /** The values of plugin sections, by key (ARCHITECTURE §5.1). */
   extensions?: Record<string, unknown>;
 }

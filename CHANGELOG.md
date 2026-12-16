@@ -21,6 +21,8 @@ The entries are filled in from the merged pull requests at each release. A fix t
 - `setSectionPicture` with a `library:` picture also makes its 480, 960 and 1600 wide copies, where the picture is wider and FFmpeg is installed, so a phone loads a small file, as with a website's hero.
 - A full session no longer offers a visitor "Sign in to book": it says that it is full, with a plain sign-in link for someone who has booked already (fix `full-session-visitor-sign-in`).
 - `smithable run` tells the app the port it really got. With port 3000 taken, sign-in and the links in the app's mail still pointed to 3000. An address set in `BETTER_AUTH_URL`, in the environment or in the project's `.env`, stays.
+- In a date filter, a side that is open says so: To shows No end for Upcoming, and From shows No start for Past. It showed an empty date, as if one were missing (fix `open-date-side`).
+- A list whose date filter is on Upcoming has the soonest first, and on Past the latest first, until its viewer sorts it. A `table.sort` on another field is kept (fix `period-order`).
 ### Breaking
 
 - **The engine**: Smithable is built for and tested on Node 26, the long-term version since October 2026 (it was Node 24), and the packages say so (`engines`). Node 26 comes without Corepack, so install pnpm yourself: `npm install -g pnpm`. A generated app takes Node 26 in its Dockerfile, where pnpm is installed at the version `package.json` pins, and the Node 26 types. An app whose packages were installed under another Node version cannot open its database until `pnpm rebuild better-sqlite3` is run in its folder.

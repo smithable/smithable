@@ -21,6 +21,7 @@ import {
   plural,
   SECTION_LOOKS,
   type SpecIR,
+  siteMenus,
   stagePage,
   storesPictures,
   type UxIR,
@@ -982,26 +983,22 @@ function contactFooterEnabled(ir: SpecIR, auth: AuthIR, ux: UxIR, t: Texts, page
 export function siteModule(ir: SpecIR, t: Texts, auth: AuthIR, ux: UxIR): string {
   const home = homeForSite(ir, auth);
   // With the pages in the site frame (page-sections.md §4): one visitors may not open is in the
-  // menu of those who may.
-  const inSite = (p: PageIR) => ux.pages[p.id]?.frame === "site";
-  const menu = ir.pages
-    .filter(
-      (p) =>
-        (auth.public.pages.includes(p.id) || inSite(p)) &&
-        p.pattern.kind !== "landing" &&
-        p.pattern.kind !== "legal" &&
-        !["app", "none"].includes(ux.pages[p.id]?.frame ?? "") &&
-        !p.route.includes("$"),
-    )
-    .map((p) => ({
-      to: p.route,
-      label: code(t.pageTitleOf(p.id)),
-      page: p.id,
-      ...(auth.public.pages.includes(p.id)
-        ? {}
-        : { access: code(`pageAccess[${JSON.stringify(p.id)}]`) }),
-    }));
-  const guarded = menu.some((m) => "access" in m);
+  // menu of those who may. The named groups each hold their links; main's stand alone.
+  const link = (id: string) => ({
+    to: ir.pages.find((p) => p.id === id)?.route ?? "/",
+    label: code(t.pageTitleOf(id)),
+    page: id,
+    ...(auth.public.pages.includes(id)
+      ? {}
+      : { access: code(`pageAccess[${JSON.stringify(id)}]`) }),
+  });
+  const menus = siteMenus(ir, auth, ux);
+  const menu = menus.flatMap((m): object[] =>
+    m.name === "main"
+      ? m.pages.map(link)
+      : [{ label: t.menuLabel(m.name) ?? m.name, items: m.pages.map(link) }],
+  );
+  const guarded = menus.some((m) => m.pages.some((id) => !auth.public.pages.includes(id)));
   // The privacy page: a footer line, beside the cookie settings.
   const legal = ir.pages
     .filter((p) => p.pattern.kind === "legal" && auth.public.pages.includes(p.id))

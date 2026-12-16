@@ -105,6 +105,8 @@ export function filterCode(
   const controls: Record<string, unknown>[] = [];
   // A date filter's relative values are read in the app's time zone.
   let dated = false;
+  // The model's own dates among the filters: upcoming and past may order the list by one.
+  const dates: string[] = [];
   const fold = (name: string) => (shown && !shown.includes(name) ? { folded: true } : {});
   const options: string[] = [];
   const modules: { module: string; data: string }[] = [];
@@ -257,6 +259,7 @@ export function filterCode(
     if (auto) {
       ranges = true;
       dated = true;
+      dates.push(name);
       conditions.push(
         `${value} ? inRange(${n.table}.${auto.key}, ${value}, "instant", 1, personZone(app.timeZone)) : undefined`,
       );
@@ -379,7 +382,10 @@ const ${v} = createServerFn()
       if (["int", "decimal", "money", "date", "datetime"].includes(kind)) {
         ranges = true;
         const how = kind === "date" ? '"date"' : kind === "datetime" ? '"instant"' : '"number"';
-        if (kind === "date" || kind === "datetime") dated = true;
+        if (kind === "date" || kind === "datetime") {
+          dated = true;
+          dates.push(name);
+        }
         conditions.push(
           `${value} ? inRange(${n.table}.${dataKey(field)}, ${value}, ${how}${kind === "money" ? ", 100" : kind === "date" || kind === "datetime" ? ", 1, personZone(app.timeZone)" : ""}) : undefined`,
         );
@@ -426,6 +432,7 @@ const ${v} = createServerFn()
     picks,
     modules,
     sorts,
+    dates,
     // A table's sortable columns, by the field's name: their key in the address.
     headers: Object.fromEntries(
       (page.sortable ?? []).flatMap((name) => {

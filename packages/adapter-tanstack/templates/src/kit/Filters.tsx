@@ -11,7 +11,7 @@ import { Input, Label } from "#/components/ui/input";
 import { cn } from "#/lib/utils";
 import { AiMarked, type PictureKind } from "./AiMark";
 import { Combobox } from "./Combobox";
-import { datesText, type Ends, endsOf, isRelative, settled } from "./date-range";
+import { datesText, type Ends, endsOf, isRelative, openSide, settled } from "./date-range";
 import { withDefaults } from "./params";
 import { tx, w } from "./words";
 import { RELATIVE, type Relative } from "./zoned";
@@ -106,6 +106,7 @@ export function Filters({
   values,
   sorts = [],
   sort,
+  periodSort,
   signedIn = false,
   keeping = false,
   defaults = {},
@@ -120,6 +121,8 @@ export function Filters({
   values: FilterValues;
   sorts?: SortUi[];
   sort?: string;
+  /** The order a date filter gives until the viewer picks one (params.ts). */
+  periodSort?: string;
   /** Whether the viewer is signed in: only then is there a "Mine". */
   signedIn?: boolean;
   /** Whether the viewer keeps some of the records: only then is there a show window's filter. */
@@ -205,6 +208,12 @@ export function Filters({
     </Button>
   );
   const sorted = sorts.find((s) => s.value === sort);
+  // What the list is in while the viewer has picked no order.
+  const unsorted = !periodSort
+    ? w.newestFirst
+    : periodSort.startsWith("-")
+      ? w.latestFirst
+      : w.soonestFirst;
   return (
     <div data-kit="filters" className="group/row mb-6 flex flex-wrap items-center gap-2.5">
       {counted && (
@@ -269,14 +278,16 @@ export function Filters({
             }}
             className="absolute inset-0 size-full cursor-pointer appearance-none bg-card text-base text-foreground opacity-0"
           >
-            <option value="">{w.newestFirst}</option>
+            <option value="">{unsorted}</option>
             {sorts.map((s) => (
               <option key={s.value} value={s.value}>
                 {s.label}
               </option>
             ))}
           </select>
-          <Tip end>{sorted ? `${w.sortBy}: ${sorted.label}` : w.sortBy}</Tip>
+          <Tip end>
+            {sorted || periodSort ? `${w.sortBy}: ${sorted?.label ?? unsorted}` : w.sortBy}
+          </Tip>
         </div>
       )}
     </div>
@@ -756,24 +767,42 @@ function Range({ filter, value, timeZone, grouped, onChange }: FieldProps & { gr
   }, [grouped, next, value]);
   const date = filter.input === "date";
   const type = date ? "date" : "number";
-  const end = (side: keyof Ends, label: string, name: string) => (
-    <div className="min-w-0 flex-1 basis-38 space-y-1">
-      <Label htmlFor={`${id}-${side}`}>{label}</Label>
-      <Input
-        ref={side === "from" ? first : undefined}
-        id={`${id}-${side}`}
-        type={type}
-        step={date ? undefined : "any"}
-        aria-label={name}
-        value={ends[side]}
-        onChange={(e) => {
-          const { from, to }: Ends = { ...ends, [side]: e.target.value };
-          setDraft(`${from}..${to}`);
-        }}
-        onBlur={() => grouped && send(next)}
-      />
-    </div>
-  );
+  const end = (side: keyof Ends, label: string, name: string) => {
+    // A browser shows an empty date as one still to fill in: an open side says what it is instead,
+    // until the field is being used.
+    const open = date ? openSide(ends, side) : undefined;
+    return (
+      <div className="min-w-0 flex-1 basis-38 space-y-1">
+        <Label htmlFor={`${id}-${side}`}>{label}</Label>
+        <div className="relative">
+          <Input
+            ref={side === "from" ? first : undefined}
+            id={`${id}-${side}`}
+            type={type}
+            step={date ? undefined : "any"}
+            aria-label={name}
+            aria-describedby={open && `${id}-${side}-open`}
+            className={cn("peer", open && "not-focus:text-transparent")}
+            value={ends[side]}
+            onChange={(e) => {
+              const { from, to }: Ends = { ...ends, [side]: e.target.value };
+              setDraft(`${from}..${to}`);
+            }}
+            onBlur={() => grouped && send(next)}
+          />
+          {open && (
+            <span
+              id={`${id}-${side}-open`}
+              data-part="open-side"
+              className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-base peer-focus:hidden md:text-sm forced-colors:hidden"
+            >
+              {open}
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  };
   return (
     <form
       method="post"
