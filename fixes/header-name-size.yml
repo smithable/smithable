@@ -1,0 +1,8 @@
+id: header-name-size
+title: In a narrow or low heading face, such as Instrument Serif or Zilla Slab, the app's name in the public header looked small beside the same name in other faces; it is now set larger by the face.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Landing.tsx, src/kit/looks/bar.css]
+migration: none

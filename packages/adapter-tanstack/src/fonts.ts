@@ -79,6 +79,33 @@ export const FONT_ADVANCE: Record<(typeof FONTS)[number], readonly [number, numb
   Chivo: [0.67, 0.56, 0.62],
 };
 
+/** Each face's height in em of its capitals and small letters (Bungee's small letters are
+ *  capitals): with the widths above, how large a name in it looks (T3839). Measured the same way. */
+export const FONT_HEIGHT: Record<(typeof FONTS)[number], readonly [number, number]> = {
+  Inter: [0.73, 0.55],
+  "Nunito Sans": [0.71, 0.48],
+  "Source Sans 3": [0.66, 0.48],
+  "Source Serif 4": [0.67, 0.48],
+  Fraunces: [0.7, 0.48],
+  "Archivo Narrow": [0.69, 0.53],
+  "DM Sans": [0.7, 0.5],
+  Outfit: [0.68, 0.46],
+  "Hanken Grotesk": [0.7, 0.49],
+  "Instrument Sans": [0.72, 0.51],
+  "Mona Sans": [0.73, 0.52],
+  "Bricolage Grotesque": [0.66, 0.53],
+  Oswald: [0.81, 0.58],
+  "Big Shoulders Display": [0.8, 0.6],
+  "Instrument Serif": [0.72, 0.51],
+  "Young Serif": [0.75, 0.5],
+  Newsreader: [0.67, 0.43],
+  "Bodoni Moda": [0.75, 0.46],
+  "Zilla Slab": [0.65, 0.45],
+  "JetBrains Mono": [0.73, 0.55],
+  Bungee: [0.72, 0.72],
+  Chivo: [0.69, 0.51],
+};
+
 export const FONT_ASSET_VERSION = 1;
 export interface FontAsset {
   font: string;
