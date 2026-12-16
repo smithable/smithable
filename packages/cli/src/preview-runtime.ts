@@ -731,6 +731,13 @@ if (typeof window !== "undefined" && window.parent !== window) {
       return false;
     }
   };
+  // Studio opened the sign-in page for the owner (?__sm_owner=, the followed sample user was removed,
+  // T3786): a Sign out from before they followed anyone no longer keeps it there.
+  if (location.pathname === "/sign-in" && new URLSearchParams(location.search).has("__sm_owner"))
+    try {
+      sessionStorage.setItem(SIGNING_OUT, "");
+      sessionStorage.setItem(SIGNED_OUT, "");
+    } catch {}
   // Only the first page loaded after the click may count it; any other page uses the mark up.
   if (location.pathname === "/sign-in" && signingOut()) signedOut();
   else

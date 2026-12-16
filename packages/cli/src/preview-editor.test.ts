@@ -408,6 +408,21 @@ test("Follow's sign-in page (?as=) is left to sign in as the sample user, never 
   expect(follow.clicked).toEqual([]);
 });
 
+test("opened for the owner after a followed sample user was removed, the sign-in page signs in as admin, also after an earlier Sign out (T3786)", () => {
+  const signedOut = () => ({ "smithable:signed-out": "1" });
+  const kept = page("/sign-in", signedOut());
+  kept.tick();
+  expect(kept.clicked).toEqual([]);
+  const owner = page("/sign-in", signedOut(), false, [], "?__sm_owner=1");
+  owner.tick();
+  expect(owner.clicked).toEqual(["sign-in"]);
+  // Only on the sign-in page.
+  const elsewhere = page("/customers", signedOut(), false, [], "?__sm_owner=1");
+  elsewhere.navigate("/sign-in?redirect=%2Fcustomers");
+  elsewhere.tick();
+  expect(elsewhere.clicked).toEqual([]);
+});
+
 test("sent to sign-in by the app itself, the preview signs in again (T3621)", () => {
   const p = page("/customers");
   p.tick();

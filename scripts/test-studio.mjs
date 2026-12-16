@@ -913,6 +913,34 @@ try {
       } finally {
         await page.unroute("**/api/people");
       }
+      // The preview is the owner's again by itself, nobody signed out: an administrator's session,
+      // on a page of theirs alone, and nothing says it is anyone else's (T3786).
+      let who;
+      for (const late = Date.now() + 60000 * P; who?.role !== "admin"; ) {
+        if (Date.now() > late)
+          throw new Error(`the preview is still signed in as ${JSON.stringify(who)}`);
+        await new Promise((r) => setTimeout(r, 500));
+        // The page may be leaving as it is asked: asked again.
+        who = await preview
+          .locator("body")
+          .evaluate(
+            async () => {
+              const user = (await (await fetch("/api/auth/get-session")).json())?.user;
+              return user && { name: user.name, role: user.role };
+            },
+            undefined,
+            { timeout: 5000 * P },
+          )
+          .catch(() => undefined);
+      }
+      if (who.name === "Maja") throw new Error("the administrator's session is Maja's");
+      await openPreview("/team");
+      await preview
+        .getByRole("heading", { name: "Team", exact: true })
+        .waitFor({ timeout: 60000 * P });
+      if (await page.getByRole("status").filter({ hasText: "Previewing as" }).count())
+        throw new Error("Studio still says Previewing as");
+      await openPreview("/");
     },
   );
   await step(
@@ -1200,16 +1228,6 @@ try {
   await step(
     "the preview opens with the owner signed in as an administrator (finding 15)",
     async () => {
-      // The preview is still signed in as Maja, the sample user of an earlier step: that session ends,
-      // as when the server starts again.
-      await preview.locator("body").evaluate(async () => {
-        const answer = await fetch("/api/auth/sign-out", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: "{}",
-        });
-        if (!answer.ok) throw new Error(`the sign-out answered ${answer.status}`);
-      });
       // Signed in by Studio, without a click: the customers page, which needs sign-in, opens.
       await openPreview("/customers");
       await preview.getByRole("heading", { name: "Customers" }).waitFor({ timeout: 120000 * P });

@@ -254,7 +254,11 @@ export function App() {
   // Not said once it may be untrue: the person is gone from the sample users, or the preview
   // is on a sign-in page (the door refused, or they signed out of a page that needs a session).
   useEffect(() => {
-    if (followed && people && !previewingAs) setFollowed(undefined);
+    if (!followed || !people || previewingAs) return;
+    setFollowed(undefined);
+    // The preview's session is still the removed person's: its sign-in page, opened for the owner,
+    // signs in as the administrator again (T3786). Without ?redirect=, which a session goes straight on to.
+    setGo((g) => ({ path: "/sign-in?__sm_owner=1", key: (g?.key ?? 0) + 1 }));
   }, [followed, people, previewingAs]);
   // The sample users are read again after each change while one is followed: the panel reads them
   // only while open, and a change made with it closed (removeSampleUser) must still clear this.
