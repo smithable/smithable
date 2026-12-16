@@ -12,6 +12,7 @@ import { webpSize } from "./picture-style.js";
 import { libraryBase } from "./pictures.js";
 import { redo } from "./redo.js";
 import { releaseReview } from "./release-review.js";
+import { writesWebp } from "./test-ffmpeg.js";
 import { captureIo } from "./test-io.js";
 import { undo } from "./undo.js";
 import { loadSpec } from "./validate.js";
@@ -84,7 +85,7 @@ test.each(["bowling-lanes", "bowling alley"])(
   },
 );
 
-test.skipIf(spawnSync("ffmpeg", ["-version"]).status !== 0)(
+test.skipIf(!writesWebp())(
   "a library picture set by the operation gets the phone copies, once, and undo takes them (T3770)",
   async () => {
     const dir = mkdtempSync(join(tmpdir(), "smithable-library-copies-"));
