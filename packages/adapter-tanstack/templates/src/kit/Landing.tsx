@@ -383,15 +383,15 @@ function LandingLayoutView({
         )}
       >
         {over && over !== "field" && (
-          // The hero's wash under the bar, faded out as the bar takes its own surface. On a phone
-          // the hero's own clears above its text, so the bar's is whole behind its words.
+          // The hero's wash under the bar, faded out as the bar takes its own surface. Below lg the
+          // hero's own clears above its text, so the bar's is whole behind its words.
           <div
             aria-hidden
             className={cn(
-              "pointer-events-none absolute inset-0 -z-10 bg-linear-to-b max-sm:-bottom-8 max-sm:via-[3.5rem] transition-opacity duration-(--motion-slow) ease-(--motion-ease)",
+              "pointer-events-none absolute inset-0 -z-10 bg-linear-to-b max-lg:-bottom-8 max-lg:via-[3.5rem] transition-opacity duration-(--motion-slow) ease-(--motion-ease)",
               over === "dark"
-                ? "from-black/60 to-transparent max-sm:from-black/65 max-sm:via-black/65"
-                : "from-primary to-primary/0 max-sm:via-primary dark:from-(--cover-wash,var(--background)) dark:to-transparent dark:max-sm:via-(--cover-wash,var(--background))",
+                ? "from-black/60 to-transparent max-lg:from-black/65 max-lg:via-black/65"
+                : "from-primary to-primary/0 max-lg:via-primary dark:from-(--cover-wash,var(--background)) dark:to-transparent dark:max-lg:via-(--cover-wash,var(--background))",
               clear ? "opacity-100" : "opacity-0",
             )}
           />
@@ -651,16 +651,18 @@ type Banded = {
 
 /**
  * A cover or photo hero's wash follows its text: over the text it is strong enough to read on any
- * picture, white or black, and past it the picture clears. On a phone it stands on the text's own
- * box and clears above it; from the sm width it runs from the start side to the end of the text's
- * measure. At least 65% black, or the primary itself (in dark mode the background tinted with it).
+ * picture, white or black, and past it the picture clears. Up to the lg width, where the text may
+ * take the whole width, it stands on the text's own box and clears above it, from --text-top, the
+ * text's distance from the wash's top; from there on it runs from the start side to the end of the
+ * text's measure. At least 65% black, or the primary itself (in dark mode the background tinted
+ * with it).
  */
 const HERO_WASH = {
   across:
-    "absolute inset-x-0 bottom-0 -z-10 bg-linear-to-t via-[calc(100%_-_6rem)] sm:top-0 sm:bg-linear-to-r sm:via-[max(45rem,calc(50%_-_var(--landing-width)/2_+_45rem))] sm:rtl:bg-linear-to-l",
-  dark: "from-black/90 via-black/65 to-transparent sm:from-black/85 sm:to-black/5",
+    "absolute inset-x-0 bottom-0 -z-10 bg-linear-to-t via-[calc(100%_-_var(--text-top))] lg:top-0 lg:bg-linear-to-r lg:via-[max(45rem,calc(50%_-_var(--landing-width)/2_+_45rem))] lg:rtl:bg-linear-to-l",
+  dark: "from-black/90 via-black/65 to-transparent lg:from-black/85 lg:to-black/5",
   brand:
-    "from-primary via-primary to-transparent sm:to-primary/10 [--cover-wash:color-mix(in_oklch,var(--primary)_35%,var(--background))] dark:from-(--cover-wash) dark:via-(--cover-wash) dark:sm:to-(--cover-wash)/10",
+    "from-primary via-primary to-transparent lg:to-primary/10 [--cover-wash:color-mix(in_oklch,var(--primary)_35%,var(--background))] dark:from-(--cover-wash) dark:via-(--cover-wash) dark:lg:to-(--cover-wash)/10",
 };
 const WASH_TEXT = {
   dark: "text-white [&_p]:text-white/90",
@@ -993,9 +995,9 @@ function HeroView({
   // The mark is the wrapper's last child (AiMark.tsx).
   const markGives = film && "not-print:[&:has(video[data-playing])>:last-child]:hidden";
   const across = film?.(false);
-  // Where a part of the picture is shown clear: the scrim has a clear end at every width, the
-  // brand's wash only beside the text, from the sm width (on a phone it is nearly solid).
-  const clear = wash === "brand" && layout !== "tiles" ? "wide" : "always";
+  // Where the picture is shown clear, for its mark: past a dark wash something of it is seen at
+  // every width; the brand's is whole, so above the text up to lg and beside it from there.
+  const clear = wash === "brand" && layout !== "tiles" ? "top" : "always";
   // Over the wash; it gives way to the film's own while the film plays.
   const heroMark = image && (
     <HeroMark
@@ -1143,15 +1145,19 @@ function HeroView({
           />
           {across}
           {heroMark}
-          <div className="max-sm:relative">
-            {/* On a phone it runs on below the text, to the foot of a hero taller than it. */}
+          <div className="max-lg:relative">
+            {/* Below lg it runs on past the text, to the foot of a hero taller than it. */}
             <div
               aria-hidden
-              className={cn("top-0 max-sm:-bottom-[100svh]", HERO_WASH.across, HERO_WASH[wash])}
+              className={cn(
+                "top-0 [--text-top:6rem] max-lg:-bottom-[100svh] sm:[--text-top:15rem]",
+                HERO_WASH.across,
+                HERO_WASH[wash],
+              )}
             />
             <div
               className={cn(
-                "mx-auto max-w-(--landing-width) px-5 py-24 sm:py-32 [&>*]:max-w-2xl",
+                "mx-auto max-w-(--landing-width) px-5 py-24 sm:pt-60 sm:pb-32 lg:pt-32 [&>*]:max-w-2xl",
                 WASH_TEXT[wash],
                 shortcutList && "pb-28 sm:pb-36",
               )}
@@ -1305,8 +1311,15 @@ function HeroView({
         />
         {across}
         {heroMark}
-        <div className="w-full max-sm:relative">
-          <div aria-hidden className={cn("-top-14", HERO_WASH.across, HERO_WASH[wash])} />
+        <div className="w-full max-lg:relative">
+          <div
+            aria-hidden
+            className={cn(
+              "-top-14 [--text-top:6rem] sm:[--text-top:9.5rem]",
+              HERO_WASH.across,
+              HERO_WASH[wash],
+            )}
+          />
           <div
             className={cn(
               "mx-auto w-full max-w-(--landing-width) px-5 py-10 sm:py-24 [&>*]:max-w-2xl",

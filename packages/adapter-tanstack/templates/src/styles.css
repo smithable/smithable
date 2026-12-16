@@ -151,7 +151,8 @@
 
   /* On a phone, words over a picture start below a header standing over it. */
   @media (width < 40rem) {
-    [data-header="over"] [data-hero]:is([data-layout="photo"], [data-layout="centered"]) {
+    [data-header="over"]
+      [data-hero]:is([data-layout="photo"], [data-layout="cover"], [data-layout="centered"]) {
       padding-top: 4.5rem;
     }
   }

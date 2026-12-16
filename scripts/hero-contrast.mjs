@@ -1,12 +1,17 @@
 // Whether a hero's words read on any picture: its picture made one flat colour, white and then
 // black, and each line of text measured against the darkest and lightest pixel behind it. On a
-// phone the app's name in a header standing over the picture is one of those lines.
+// narrow window the words of a header standing over the picture are among those lines. A hero whose
+// wash hides the picture is said too.
 const PICTURE = (color) =>
   `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"><rect width="16" height="9" fill="${color}"/></svg>`)}`;
+
+/** The least of its picture that a hero shows, all washes taken together. */
+const SHOWN = 0.1;
 
 /** The lines over the hero's picture that do not read: WCAG's 4.5 to 1, and 3 to 1 for large text. */
 export async function heroUnreadable(page) {
   const low = [];
+  const shots = [];
   const hero = page.locator("[data-hero]");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -28,7 +33,7 @@ export async function heroUnreadable(page) {
         canvas.fillRect(0, 0, 1, 1);
         return [...canvas.getImageData(0, 0, 1, 1).data];
       };
-      const name = window.innerWidth < 640 ? "[data-part='header'][data-over] a, " : "";
+      const name = window.innerWidth < 1024 ? "[data-part='header'][data-over] a, " : "";
       const found = [];
       for (const node of document.querySelectorAll(
         `${name}${["h1", "p", "dt", "dd", "[data-part='second-button'] span"].map((e) => `[data-hero] [data-part='hero-text'] ${e}`).join(", ")}`,
@@ -56,6 +61,7 @@ export async function heroUnreadable(page) {
       return found;
     });
     const shot = (await page.screenshot({ fullPage: true, scale: "css" })).toString("base64");
+    shots.push(shot);
     const worst = await hero.evaluate(
       async (_, { shot, lines }) => {
         const img = new Image();
@@ -99,5 +105,26 @@ export async function heroUnreadable(page) {
     });
     if (!lines.length) throw new Error("the hero has no text to measure");
   }
+  // How much of the picture comes through: how far white and black are apart on the page.
+  low.shown = await hero.evaluate(async (el, shots) => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    const [white, black] = await Promise.all(
+      shots.map(async (shot) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${shot}`;
+        await img.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext("2d");
+        context.drawImage(img, -x, -(y + window.scrollY));
+        return context.getImageData(0, 0, canvas.width, canvas.height).data;
+      }),
+    );
+    let apart = 0;
+    for (let i = 0; i < white.length; i += 4) apart += white[i + 1] - black[i + 1];
+    return apart / (white.length / 4) / 255;
+  }, shots);
+  if (low.shown < SHOWN) low.push(`${Math.round(low.shown * 100)}% of the picture shows`);
   return low;
 }
