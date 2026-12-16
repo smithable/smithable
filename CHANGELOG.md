@@ -34,6 +34,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- Generated apps distinguish failed record searches from empty results, respect reduced motion on landing pages, give visitors a next step after generic errors, and announce sign-in failures (fix `kit-search-motion-feedback`).
 - Ask uses three stars aligned with the panel title. The stars and gradient rim adapt to the page colour in both modes (`ask-icon-contrast`).
 - Smith's walk through a new app's pages waits until the preview has signed in (he named pages while it showed the sign-in form) and for his voice to finish a line, ends when his panel is closed, and says a page's description as it is written.
 - Studio's preview signs in again when the app itself goes to its sign-in page because the session was lost; before, it stayed on that page until it was loaded again, and Look waited for it. After Sign out it stays there as before.
@@ -139,6 +140,8 @@ The entries are filled in from the merged pull requests at each release. A fix t
 - A record's mail may hold `{pay}`: a link of each recipient's own to a page where someone without an account pays the record, through the payments entry that pays an existing record of the mail's model (`validate --explain` names it). The page shows the entry's description and the amount bound when the mail was written, nothing else of the record, and works for 60 days while the record fits, is unpaid and asks for that amount (docs/design/payments.md §4.1).
 
 ### The engine
+
+- A draft from a website with its details replaced (`--from`) keeps the names of its models, fields and pages when a picture's label or a heading holds the same word: `Booking` stays `Booking` beside a label such as "Class Booking Discounts". Visible texts are replaced as before. The last check lets the engine's own words pass, and still stops an app whose names hold such a word.
 
 - Local website imports turn heading blocks into ordered landing sections on both content tracks, choose a main action and look for a hero picture by trade. Website photos get smaller screen sizes when a WebP encoder is available.
 

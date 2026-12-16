@@ -6,6 +6,7 @@ import {
   type SitePersonalMap,
   sitePersonalReplacer,
 } from "./site-personal.js";
+import { type Declared, declare, fieldAt, ofType, ofValue } from "./website-answer.js";
 import type { WebsiteContext } from "./website-context.js";
 import { writeWebsiteValues } from "./website-copy.js";
 
@@ -31,11 +32,45 @@ const visibleKeys = new Set([
   "empty",
   "intent",
   "text",
+  "rule",
   "body",
   "subject",
   "default",
   "options",
 ]);
+
+/**
+ * The lists that hold the spec's own names (pages, models, fields, roles) or a choice's values, by
+ * where they stand: code, as a single name elsewhere in the structure is (T3660). Any other list is
+ * text (a rule's sentences, an address).
+ */
+export const REFERENCE_LISTS: Record<string, RegExp> = {
+  "smithable.yml": new RegExp(
+    [
+      String.raw`^navigation\.`,
+      String.raw`^models\.[^.]+\.(?:unique|review|namedBy)\.`,
+      String.raw`^actions\.[^.]+\.(?:with|triggers|touches)\.`,
+      String.raw`^payments\.[^.]+\.refund\.by\.`,
+      String.raw`^outgoing\.[^.]+\.(?:fields|show|to|list)\.`,
+      String.raw`^pages\.[^.]+\.(?:actions|search|filters|sortable|data|review|document|order\.ask|onboarding\.steps)\.`,
+      String.raw`^pages\.[^.]+\.(?:landing|sections)\.[^.]+\.(?:filters|shortcuts)\.`,
+    ].join("|"),
+  ),
+  "smithable.auth.yml":
+    /^(?:roles\.[^.]+\.(?:pages|read|create|write|delete|actions|review)|public\.(?:pages|read|create)|api\.(?:models|except|actions)|assistant\.for|signIn\.providers)\./,
+  "smithable.ux.yml":
+    /^pages\.[^.]+\.(?:table\.(?:columns|totals)|filters\.shown|record\.(?:detail|summary\.(?:status|amount|dates))|form\.(?:fieldOrder|sections\.#\.fields)|calendar\.filters|sections\.[^.]+\.facts)\./,
+};
+
+/** A field's shorthand in smithable.yml: its type is code, words after "=" are text (T3660). */
+const SHORTHAND =
+  /^(?:models\.[^.]+\.fields|actions\.[^.]+\.(?:input|output)|pages\..+\.calculator)\.[^.]+(?:\.type)?$/;
+/** Values where the engine works out a formula: text, unless one or a choice of the field's. */
+const SET_VALUES =
+  /^(?:actions\.[^.]+\.(?:set|add|copy)|incoming\.[^.]+\.(?:set|reply\.(?:set|then))|payments\.[^.]+\.paid\.set)\./;
+/** Other values a person may read in smithable.yml: text, unless the field's own choices hold it. */
+const SPEC_VALUES =
+  /^(?:pages\.[^.]+\.defaultFilter|.+\.(?:where|when|while|required|locked|examples))\.|\.(?:ours|cancelTo|id)$/;
 
 function replaceYamlComments(source: string, map: SitePersonalMap): string {
   let output = source;
@@ -124,6 +159,7 @@ export function replaceWebsitePersonalFiles(
       /^smithable\.content(?:\.[a-zA-Z0-9-]+)?\.ya?ml$/.test(file) ||
       /^samples\/.*\.(?:ya?ml|json)$/.test(file)
     ) {
+      const declared: Declared = new Map();
       const edits: { path: (string | number)[]; value: string }[] = [];
       const renames: { path: (string | number)[]; key: string }[] = [];
       // A link the scrub left as "#…" is refused by the content: the item keeps its text
@@ -149,38 +185,17 @@ export function replaceWebsitePersonalFiles(
             original.toLowerCase() === context.authoritativeAdmin
           )
             return value;
+          const place = path.map((part) => (typeof part === "number" ? "#" : part)).join(".");
           const referenceArray =
-            typeof path.at(-1) === "number" &&
-            ((file === "smithable.yml" &&
-              (path[0] === "navigation" ||
-                (path[0] === "models" &&
-                  ["unique", "review", "namedBy"].includes(String(path[2]))) ||
-                (path[0] === "pages" &&
-                  ["actions", "search", "filters", "sortable"].includes(String(path[2]))) ||
-                (path[0] === "actions" &&
-                  (["with", "copy", "triggers"].includes(String(path[2])) ||
-                    path[2] === "touches")))) ||
-              (file === "smithable.ux.yml" &&
-                path[0] === "pages" &&
-                ((path.length === 5 &&
-                  ((path[2] === "table" && ["columns", "totals"].includes(String(path[3]))) ||
-                    (path[2] === "filters" && path[3] === "shown") ||
-                    (path[2] === "record" && path[3] === "detail") ||
-                    (path[2] === "form" && path[3] === "fieldOrder"))) ||
-                  (path.length === 6 &&
-                    path[2] === "record" &&
-                    path[3] === "summary" &&
-                    ["status", "amount", "dates"].includes(String(path[4]))) ||
-                  (path.length === 7 &&
-                    path[2] === "form" &&
-                    path[3] === "sections" &&
-                    typeof path[4] === "number" &&
-                    path[5] === "fields"))) ||
-              (file === "smithable.auth.yml" &&
-                path[0] === "roles" &&
-                ["pages", "read", "create", "write", "delete", "actions"].includes(
-                  String(path[2]),
-                )));
+            typeof path.at(-1) === "number" && (REFERENCE_LISTS[file]?.test(place) ?? false);
+          const spec =
+            file !== "smithable.yml"
+              ? undefined
+              : SHORTHAND.test(place)
+                ? ofType(original, declared)
+                : SET_VALUES.test(place) || SPEC_VALUES.test(place)
+                  ? ofValue(original, fieldAt(path), declared, SET_VALUES.test(place))
+                  : undefined;
           const human =
             !referenceArray &&
             (file.startsWith("smithable.content") ||
@@ -202,9 +217,7 @@ export function replaceWebsitePersonalFiles(
                 original,
                 /^(?:firstName|lastName|givenName|familyName|fullName)$/i.test(String(path.at(-1)))
                   ? "name"
-                  : human
-                    ? "text"
-                    : "code",
+                  : (spec ?? (human ? "text" : "code")),
               );
           const replaced = inertSampleContactText(scrubbed);
           const containsSample = context.personalMap.entries.some((entry) =>
@@ -252,6 +265,7 @@ export function replaceWebsitePersonalFiles(
       };
       try {
         const parsed = file.endsWith(".json") ? JSON.parse(source) : new YamlEditor(source).get([]);
+        if (file === "smithable.yml") declare(parsed, declared);
         const cleaned = clean(parsed);
         if (file.endsWith(".json"))
           text =
