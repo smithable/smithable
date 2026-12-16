@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { FRAME_RUNTIME } from "./frame-runtime.js";
-import { type Io, tool } from "./io.js";
+import { answersOnIpv6, devServer, type Io } from "./io.js";
 import { RECORD_PROBE } from "./preview-discovery.js";
 import { childOptions, loadsNoProjectCode } from "./secrets.js";
 import { loadSpec } from "./validate.js";
@@ -495,10 +495,11 @@ export async function startApp(
   io: Io,
   onStart?: (base: string) => void,
 ): Promise<{ base: string; stop(): void } | undefined> {
-  const port = await freePort();
+  let port = await freePort();
+  while (await answersOnIpv6(port)) port = await freePort();
   const base = `http://localhost:${port}`;
   onStart?.(base);
-  const child = spawn(...tool(app, "vite", ["dev", "--port", String(port), "--strictPort"]), {
+  const child = spawn(...devServer(app, port), {
     cwd: app,
     ...childOptions({ ...process.env, BETTER_AUTH_URL: base, NO_COLOR: "1" }),
     stdio: ["ignore", "ignore", "pipe"],

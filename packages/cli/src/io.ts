@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { connect } from "node:net";
 import { join, resolve } from "node:path";
 import { lapped, marked } from "./change-timing.js";
 import { childOptions } from "./secrets.js";
@@ -37,6 +38,45 @@ export function tool(dir: string, name: string, args: string[]): [string, string
     ? [bin, args]
     : ["pnpm", ["exec", name, ...args]];
 }
+
+/**
+ * The command for the app's dev server on a fixed port. It always gets a host, 127.0.0.1 unless one
+ * is asked for: where the machine's only IPv6 address is its loopback (a Docker container), Vite
+ * takes `localhost` as ::1 and Node's fetch takes it as 127.0.0.1, so a ready server never answers.
+ */
+export function devServer(
+  dir: string,
+  port: number,
+  { config, host = "127.0.0.1" }: { config?: string | undefined; host?: string | undefined } = {},
+): [string, string[]] {
+  return tool(dir, "vite", [
+    "dev",
+    ...(config ? ["--config", config] : []),
+    "--host",
+    host,
+    "--port",
+    String(port),
+    "--strictPort",
+  ]);
+}
+
+/**
+ * Whether another program answers on the port at ::1. The dev server listens on 127.0.0.1 and does
+ * not notice it, but a browser may take `localhost` there: the user would see that program.
+ */
+export const answersOnIpv6 = (port: number) =>
+  new Promise<boolean>((done) => {
+    const socket = connect({ host: "::1", port, timeout: 1000 });
+    const end = (answers: boolean) => {
+      socket.destroy();
+      done(answers);
+    };
+    socket.once("connect", () => end(true));
+    socket.once("timeout", () => end(false));
+    socket.once("error", () => end(false));
+  });
+export const portTaken = (port: number) =>
+  `Port ${port} is taken by another program. Stop it, or give another --port.\n`;
 
 /**
  * With SMITHABLE_TIMINGS set, how long each step since the last took, on stderr: for finding
