@@ -11,13 +11,11 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { stopStudioFixture } from "../../../scripts/studio-test-processes.mjs";
-import { answersLocally, devServerArgs, withAppAddress } from "./dev-server.js";
+import { devServerArgs, withAppAddress } from "./dev-server.js";
 import { preview } from "./preview.js";
 import { startApp } from "./static.js";
 import { themeLab } from "./theme-lab.js";
@@ -120,25 +118,6 @@ test("the server's address is said as the app's, in colour or not; its other lin
   const other = "Asked http://127.0.0.1:9000/ for the rates\n";
   expect(withAppAddress(other)).toBe(other);
 });
-
-test.each(["127.0.0.1", "::1"])(
-  "smithable run finds an app that listens on %s only",
-  async (host) => {
-    const server = createServer((req, res) => {
-      res.statusCode = req.url === "/health" ? 200 : 503;
-      res.end();
-    });
-    await new Promise<void>((done) => server.listen(0, host, done));
-    const { port } = server.address() as AddressInfo;
-    try {
-      expect(await answersLocally(port, "/health")).toBe(true);
-      expect(await answersLocally(port, "/")).toBe(false);
-    } finally {
-      await new Promise((done) => server.close(done));
-    }
-    expect(await answersLocally(port, "/health")).toBe(false);
-  },
-);
 
 /** The arguments Studio's preview is started with. */
 async function studioPreview(...options: string[]): Promise<string[]> {

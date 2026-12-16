@@ -1,14 +1,11 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { answersLocally } from "./dev-server.js";
+import { appAddress, DEV_HOST, portSaid, withAppAddress } from "./dev-server.js";
 import { generateStandalone } from "./generate.js";
 import type { Io } from "./io.js";
 import { projectCommand } from "./project-command.js";
 import { childOptions } from "./secrets.js";
-
-const PORT = 3000;
-const URL = `http://localhost:${PORT}`;
 
 /**
  * The app's development server's environment, a little lighter (T736: about 70 MB resident and
@@ -30,13 +27,40 @@ export function devServerEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 export async function runDev(dir: string, io: Io, open: boolean): Promise<number> {
   const code = await prepareDevApp(dir, io);
   if (code !== 0) return code;
-  const server = spawn("pnpm", ["dev"], {
+  const server = spawn("pnpm", ["dev", "--host", DEV_HOST], {
     cwd: dir,
-    stdio: "inherit",
-    ...childOptions(devServerEnv(process.env)),
+    ...childOptions({
+      ...devServerEnv(process.env),
+      // Its lines pass through here, in the colours they would have had on the terminal itself.
+      ...(process.stdout.isTTY && !process.env.NO_COLOR ? { FORCE_COLOR: "1" } : {}),
+    }),
+    // The keyboard stays the server's own, for its shortcuts.
+    stdio: ["inherit", "pipe", "inherit"],
   });
-  if (open) void waitThenOpen(io);
+  const running = () => server.exitCode === null && server.signalCode === null;
+  void passOn(server.stdout.setEncoding("utf8"), io, (port, address) => {
+    if (open) void waitThenOpen(io, port, address, running);
+  });
   return new Promise((resolve) => server.on("exit", (status) => resolve(status ?? 0)));
+}
+
+/**
+ * Passes the server's lines on and says once where it listens. The port is the one the server itself
+ * names: it takes the next one when another program has the app's, on either loopback address.
+ */
+async function passOn(
+  lines: AsyncIterable<string>,
+  io: Io,
+  listening: (port: number, address: string) => void,
+): Promise<void> {
+  let address: string | undefined;
+  for await (const said of lines) {
+    const port = portSaid(said);
+    const first = address === undefined;
+    if (port !== undefined) address = await appAddress(port);
+    io.out(address === undefined ? said : withAppAddress(said, address));
+    if (first && port !== undefined && address !== undefined) listening(port, address);
+  }
 }
 
 export function prepareDevApp(dir: string, io: Io): Promise<number> {
@@ -48,12 +72,23 @@ export function prepareDevApp(dir: string, io: Io): Promise<number> {
   );
 }
 
-async function waitThenOpen(io: Io): Promise<void> {
-  for (let attempt = 0; attempt < 60; attempt++) {
-    // The app's own `dev` script starts it, on whichever address Vite takes localhost for.
-    if (await answersLocally(PORT, "/health")) {
-      openBrowser(URL);
-      io.out(`\n${URL} is ready.\n`);
+async function waitThenOpen(
+  io: Io,
+  port: number,
+  address: string,
+  running: () => boolean,
+): Promise<void> {
+  for (let attempt = 0; attempt < 60 && running(); attempt++) {
+    // Asked where this server listens, so no other program's answer is taken for the app's.
+    const ready = await fetch(`http://${DEV_HOST}:${port}/health`, {
+      signal: AbortSignal.timeout(5000),
+    }).then(
+      (answer) => answer.ok,
+      () => false,
+    );
+    if (ready && running()) {
+      openBrowser(address);
+      io.out(`\n${address} is ready.\n`);
       return;
     }
     await new Promise((r) => setTimeout(r, 500));
