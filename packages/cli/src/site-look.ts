@@ -376,6 +376,7 @@ ${COLOR_HELPERS}  const top = (el) => el.getBoundingClientRect().top + scrollY;
 const OUTLINE_CAP = 8000;
 export const BLOCK_SAMPLE = `(() => {
 ${COLOR_HELPERS}${CONTRAST}  const body = document.querySelector("main") ?? document.body;
+  // A drawing is one element, whatever it holds: nothing in it is counted or measured.
   const all = body.querySelectorAll(":not(svg *)");
   if (all.length > ${OUTLINE_CAP}) return null;
   const depths = new Map([[body, 0]]);
@@ -393,14 +394,14 @@ ${COLOR_HELPERS}${CONTRAST}  const body = document.querySelector("main") ?? docu
   };
   const ground = (el) => /^(absolute|fixed)$/.test(getComputedStyle(el).position);
   const range = document.createRange();
-  const walker = document.createTreeWalker(body, 4);
+  const walker = document.createTreeWalker(body, 5, (node) => (node.nodeType === 3 ? 1 : node.localName === "svg" ? 2 : 3));
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (!node.data.trim() || !visible(node.parentElement)) continue;
     range.selectNodeContents(node);
     const r = range.getBoundingClientRect();
     if (r.width > 1 && r.height > 1) add(node.parentElement, r.top + scrollY, r.bottom + scrollY);
   }
-  const media = [...body.querySelectorAll("img, svg, video, iframe, input, select, textarea, button")].filter(visible);
+  const media = [...body.querySelectorAll(":is(img, svg, video, iframe, input, select, textarea, button):not(svg *)")].filter(visible);
   for (const el of media) {
     // A picture behind the text is the block's ground, not its content.
     if (ground(el) || (el.parentElement && ground(el.parentElement) && el.matches("img, video"))) continue;
@@ -410,7 +411,7 @@ ${COLOR_HELPERS}${CONTRAST}  const body = document.querySelector("main") ?? docu
   const covers = (r, box) => r.left <= box.left + 1 && r.right >= box.right - 1 && r.top <= box.top + 1 && r.bottom >= box.bottom - 1;
   const behind = media.filter((el) => el.matches("img, video")).map((el) => [el, el.getBoundingClientRect()]).filter(([, r]) => r.width > innerWidth / 2);
   const holders = new Set();
-  for (const el of body.querySelectorAll("h1, h2, h3, form, img"))
+  for (const el of body.querySelectorAll(":is(h1, h2, h3, form, img):not(svg *)"))
     for (let e = el; e && e !== body && holders.size < 2000; e = e.parentElement) holders.add(e);
   const marks = new Map();
   for (const [el, [top, bottom]] of extents) {

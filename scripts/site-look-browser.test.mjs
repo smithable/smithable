@@ -26,6 +26,8 @@ const PAGES = {
   "/looks": `<main><section style="position:relative;height:500px;color:#fff"><img src="${PIXEL}" style="position:absolute;inset:0;width:100%;height:100%"><h1 style="position:relative">Hero</h1><p style="position:relative">Words</p></section>${section("A", DARK, 90)}${section("B", "", 20, cards("box-shadow:0 2px 8px #0005"))}${section("C", DARK, 20, cards("border:1px solid #fff"))}</main>`,
   "/even": `<main><h1>Title</h1>${["A", "B", "C", "D"].map((t) => section(t, "", 30)).join("")}</main>`,
   "/large": `<main><h1>Title</h1>${section("A", "", 30)}${"<i></i>".repeat(9000)}</main>`,
+  // Text in a drawing, many and deep: the drawing is one element, drawn between two blocks.
+  "/drawing": `<main><h1>Title</h1>${section("A", "", 30)}<svg width="300" height="100">${"<g>".repeat(300)}${'<text y="20">x</text>'.repeat(9000)}${"</g>".repeat(300)}</svg>${section("B", "", 30)}${section("C", "", 30)}</main>`,
   "/deep": `<main><h1>Title</h1>${"<div>".repeat(300)}${section("A", "", 30)}${"</div>".repeat(300)}</main>`,
   "/most": `<main><h1>Title</h1>${section("A", "", 30, cards("box-shadow:0 2px 8px #0005")).repeat(600)}</main>`,
   "/fits": `<header><nav style="display:flex">${links(["One", "Two"])}</nav></header>${main}<button style="width:120px;height:48px">Go</button>`,
@@ -83,6 +85,8 @@ test("blocks and phones are read as they are drawn", async (t) => {
   // More than the host should read: the rest of the page's look stands.
   assert.equal(of["/large"].blocks, undefined);
   assert.equal(of["/large"].light.background, "#ffffff");
+  assert.equal(of["/drawing"].blocks.length, 4);
+  assert.equal(of["/drawing"].gaps.length, 1);
   assert.equal(of["/deep"].blocks, undefined);
   assert.equal(of["/deep"].light.background, "#ffffff");
   // Nearly as many as it reads, within the page's time.
