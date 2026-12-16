@@ -13,7 +13,7 @@ import {
   themeStructure,
   type UxIR,
 } from "@smithable/core";
-import { FONT_ADVANCE, FONT_ASSETS, FONT_PACKAGES } from "./fonts.js";
+import { FONT_ADVANCE, FONT_ASSETS, FONT_HEIGHT, FONT_PACKAGES } from "./fonts.js";
 
 export { FONT_PACKAGES } from "./fonts.js";
 
@@ -199,6 +199,18 @@ const fontStack = (font: string) => {
   return `${family}, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
 };
 
+/**
+ * How much larger the public header sets the app's name in a face whose letters are narrow or low,
+ * so that it looks about as large as in Inter: by the letters' mean side (the root of width times
+ * height), capitals' under headings in capitals. Never smaller, and no wider than the widest faces.
+ */
+export function nameScale(font: string, upper: boolean): number {
+  const face = font as keyof typeof FONT_ADVANCE;
+  if (!FONT_ADVANCE[face]) return 1;
+  const side = Math.sqrt(FONT_ADVANCE[face][upper ? 0 : 1] * FONT_HEIGHT[face][upper ? 0 : 1]);
+  return Math.max(1, Math.round((0.55 / side) * 100) / 100);
+}
+
 function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string> {
   const { style } = theme;
   const s = style.surfaces;
@@ -206,6 +218,8 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
   const heading = style.headingFont ?? bodyFont;
   const scale = SCALE[style.headings.scale];
   const tracking = TRACKING[style.headings.tracking];
+  const brand = style.brandFont ?? heading;
+  const larger = nameScale(brand, style.headings.case === "upper");
   return {
     "font-heading": fontStack(heading),
     // Column labels, eyebrows, tags and small figures (labels: they follow the headings unsaid).
@@ -217,9 +231,8 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
       ? (HEADING_SPACING[heading] ?? tracking)
       : tracking,
     // The app's name: a little tight, except in a face fitted tight already.
-    "wordmark-tracking": FITTED_TIGHT.includes(style.brandFont ?? style.headingFont ?? bodyFont)
-      ? "normal"
-      : "-0.02em",
+    "wordmark-tracking": FITTED_TIGHT.includes(brand) ? "normal" : "-0.02em",
+    ...(larger > 1 ? { "wordmark-scale": String(larger) } : {}),
     // Bungee sets even lowercase text as broad capitals.
     "heading-scale": heading === "Bungee" ? String(Math.round(Number(scale) * 80) / 100) : scale,
     "heading-case": style.headings.case === "upper" ? "uppercase" : "none",
