@@ -26,13 +26,18 @@ const PAGES = {
   "/looks": `<main><section style="position:relative;height:500px;color:#fff"><img src="${PIXEL}" style="position:absolute;inset:0;width:100%;height:100%"><h1 style="position:relative">Hero</h1><p style="position:relative">Words</p></section>${section("A", DARK, 90)}${section("B", "", 20, cards("box-shadow:0 2px 8px #0005"))}${section("C", DARK, 20, cards("border:1px solid #fff"))}</main>`,
   "/even": `<main><h1>Title</h1>${["A", "B", "C", "D"].map((t) => section(t, "", 30)).join("")}</main>`,
   "/large": `<main><h1>Title</h1>${section("A", "", 30)}${"<i></i>".repeat(9000)}</main>`,
+  "/deep": `<main><h1>Title</h1>${"<div>".repeat(300)}${section("A", "", 30)}${"</div>".repeat(300)}</main>`,
+  "/most": `<main><h1>Title</h1>${section("A", "", 30, cards("box-shadow:0 2px 8px #0005")).repeat(600)}</main>`,
   "/fits": `<header><nav style="display:flex">${links(["One", "Two"])}</nav></header>${main}<button style="width:120px;height:48px">Go</button>`,
   "/right": `<header><nav style="display:flex">${links(["One", "Two", "Three"])}</nav></header>${main}`,
   "/left": `<header><nav style="display:flex;margin-left:-40px">${links(["One", "Two"])}</nav></header>${main}`,
   // Cut off by the page: the third link is outside it whole.
   "/cut": `<style>body{overflow-x:hidden}</style><header><nav style="display:flex">${links(["One", "Two", "Three"], "width:195px")}</nav></header>${main}`,
-  // A closed drawer, outside the page with all it holds.
+  // The same with each link in a wrapper of its own.
+  "/cut-wrapped": `<style>body{overflow-x:hidden}</style><header><nav style="display:flex">${["One", "Two", "Three"].map((w) => `<div style="flex:none">${links([w], "width:195px")}</div>`).join("")}</nav></header>${main}`,
+  // Closed drawers, put outside the page: by place, and by a transform.
   "/drawer": `<style>body{overflow-x:hidden}</style><header><button style="width:48px;height:48px">=</button><nav style="position:fixed;top:0;left:100%;width:300px">${links(["One", "Two"])}</nav></header>${main}`,
+  "/slid": `<style>body{overflow-x:hidden}</style><header><button style="width:48px;height:48px">=</button><div style="position:absolute;top:0;left:0;width:300px;transform:translateX(-100%)">${links(["One", "Two"])}</div></header>${main}`,
   // Neither the box nor its label is large both ways; then a label that is.
   "/small": `${main}<label for="a" style="display:block;width:44px;height:20px">A</label><input id="a" style="box-sizing:border-box;width:20px;height:44px;padding:0">`,
   "/label": `${main}<label style="display:block;width:200px;height:48px"><input type="checkbox">A</label>`,
@@ -78,6 +83,10 @@ test("blocks and phones are read as they are drawn", async (t) => {
   // More than the host should read: the rest of the page's look stands.
   assert.equal(of["/large"].blocks, undefined);
   assert.equal(of["/large"].light.background, "#ffffff");
+  assert.equal(of["/deep"].blocks, undefined);
+  assert.equal(of["/deep"].light.background, "#ffffff");
+  // Nearly as many as it reads, within the page's time.
+  assert.equal(of["/most"].blocks[1].kind, "cards");
 
   const phone = (path) => of[path].phone;
   assert.deepEqual(phone("/fits"), { sideways: 0, targets: 0, text: 16, menuOver: false });
@@ -86,7 +95,9 @@ test("blocks and phones are read as they are drawn", async (t) => {
   assert.equal(phone("/left").menuOver, true);
   assert.equal(phone("/cut").menuOver, true);
   assert.equal(phone("/cut").sideways, 0);
+  assert.equal(phone("/cut-wrapped").menuOver, true);
   assert.equal(phone("/drawer").menuOver, false);
+  assert.equal(phone("/slid").menuOver, false);
   assert.equal(phone("/small").targets, 1);
   assert.equal(phone("/label").targets, 0);
 });

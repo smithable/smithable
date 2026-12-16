@@ -370,12 +370,20 @@ ${COLOR_HELPERS}  const top = (el) => el.getBoundingClientRect().top + scrollY;
  * Runs in the page: marks what a block can be (what holds a heading, a form or a picture) with
  * where its content is drawn, whether it is light text on a dark ground, whether a picture is
  * behind it, and what its cards stand out by; then gives the elements' bare outline with those
- * marks, no text or address, for the host to find the blocks in. Nothing for a page of more than
- * OUTLINE_CAP elements: the host reads the outline after the browser's deadline.
+ * marks, no text or address, for the host to find the blocks in. Nothing, and nothing measured,
+ * for a page of more than OUTLINE_CAP elements or 200 deep: the rest of its look stands.
  */
 const OUTLINE_CAP = 8000;
 export const BLOCK_SAMPLE = `(() => {
 ${COLOR_HELPERS}${CONTRAST}  const body = document.querySelector("main") ?? document.body;
+  const all = body.querySelectorAll(":not(svg *)");
+  if (all.length > ${OUTLINE_CAP}) return null;
+  const depths = new Map([[body, 0]]);
+  for (const el of all) {
+    const depth = depths.get(el.parentElement) + 1;
+    if (depth > 200) return null;
+    depths.set(el, depth);
+  }
   const extents = new Map();
   const add = (el, top, bottom) => {
     for (let e = el; e && body.contains(e); e = e.parentElement) {
@@ -400,7 +408,7 @@ ${COLOR_HELPERS}${CONTRAST}  const body = document.querySelector("main") ?? docu
     add(el, r.top + scrollY, r.bottom + scrollY);
   }
   const covers = (r, box) => r.left <= box.left + 1 && r.right >= box.right - 1 && r.top <= box.top + 1 && r.bottom >= box.bottom - 1;
-  const behind = media.filter((el) => el.matches("img, video"));
+  const behind = media.filter((el) => el.matches("img, video")).map((el) => [el, el.getBoundingClientRect()]).filter(([, r]) => r.width > innerWidth / 2);
   const holders = new Set();
   for (const el of body.querySelectorAll("h1, h2, h3, form, img"))
     for (let e = el; e && e !== body && holders.size < 2000; e = e.parentElement) holders.add(e);
@@ -410,7 +418,7 @@ ${COLOR_HELPERS}${CONTRAST}  const body = document.querySelector("main") ?? docu
     if (holders.has(el)) {
       const title = el.matches("h1, h2, h3") ? el : el.querySelector("h1, h2, h3") ?? el;
       const box = title.getBoundingClientRect();
-      picture = behind.some((p) => !p.contains(title) && p.getBoundingClientRect().width > innerWidth / 2 && covers(p.getBoundingClientRect(), box)) ? 1 : 0;
+      picture = behind.some(([, r]) => covers(r, box)) ? 1 : 0;
       for (let e = title; !picture && e && e !== body.parentElement; e = e.parentElement) {
         const s = getComputedStyle(e);
         if (/url\\(/.test(s.backgroundImage) && e.getBoundingClientRect().width > innerWidth / 2) picture = 1;
@@ -430,21 +438,15 @@ ${COLOR_HELPERS}${CONTRAST}  const body = document.querySelector("main") ?? docu
   }
   // The elements the blocks are found by keep their names; any other is a div.
   const named = /^(main|section|article|header|footer|nav|form|h[1-3]|p|li|ul|ol|img)$/;
-  let count = 0;
-  const outline = (el, depth) => {
-    if (++count > ${OUTLINE_CAP} || depth > 200) throw new Error("too large");
+  const outline = (el) => {
     if (el.matches('script, style, template, [hidden], [aria-hidden="true"]')) return "";
     const name = named.test(el.localName) ? el.localName : "div";
     const look = marks.has(el) ? ' ${LOOK_MARK}="' + marks.get(el) + '"' : "";
     if (name === "img") return "<img" + look + ">";
-    const inside = el.localName === "svg" ? "" : [...el.children].map((child) => outline(child, depth + 1)).join("");
+    const inside = el.localName === "svg" ? "" : [...el.children].map(outline).join("");
     return "<" + name + look + ">" + inside + "</" + name + ">";
   };
-  try {
-    return "<main>" + [...body.children].map((child) => outline(child, 1)).join("") + "</main>";
-  } catch {
-    return null;
-  }
+  return "<main>" + [...body.children].map(outline).join("") + "</main>";
 })()`;
 
 /**
@@ -481,13 +483,22 @@ ${COLOR_HELPERS}${TEXT_RUNS}  const root = document.documentElement;
     for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) if (/^(auto|scroll)$/.test(getComputedStyle(e).overflowX)) return true;
     return false;
   };
-  // An item over either edge, or outside it whole beside one that shows; a closed drawer is outside with all it holds.
+  // An item over either edge, or outside it whole in line with one that shows. A closed drawer, put outside, is none.
   const items = [...document.querySelectorAll("header a, header button, nav a, nav button")].filter((el) => visible(el) && !scrolls(el));
-  const row = (el) => (el.closest("li") ?? el).parentElement;
-  const rows = new Set(items.filter(onScreen).map(row));
+  const menu = (el) => el.closest("header") ?? el.closest("nav");
+  const shows = items.filter(onScreen).map((el) => [menu(el), el.getBoundingClientRect()]);
+  const placed = (el) => {
+    for (let e = el; e && e !== menu(el).parentElement; e = e.parentElement) {
+      const r = e.getBoundingClientRect();
+      const s = getComputedStyle(e);
+      if ((r.left >= wide || r.right <= 0) && (/^(absolute|fixed)$/.test(s.position) || s.transform !== "none" || s.translate !== "none")) return true;
+    }
+    return false;
+  };
   const menuOver = items.some((el) => {
     const r = el.getBoundingClientRect();
-    return (r.right > wide + 1 || r.left < -1) && (onScreen(el) || rows.has(row(el)));
+    if (r.right <= wide + 1 && r.left >= -1) return false;
+    return onScreen(el) || (!placed(el) && shows.some(([its, s]) => its === menu(el) && s.top < r.bottom && s.bottom > r.top));
   });
   return { sideways: cut || over <= 1 ? 0 : over, targets, text: middle ? Math.round(middle[0] * 10) / 10 : null, menuOver };
 })()`;
