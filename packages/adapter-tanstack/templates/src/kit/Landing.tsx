@@ -292,10 +292,15 @@ function SiteMenu({
   );
 }
 
-/** The phone menu's room: to the foot of the screen, and scrolled inside it. */
+/** The phone menu's room: from the bar, also when that grows, to the foot of the screen. */
 const fillScreen = (menu: HTMLElement | null) => {
-  if (menu)
+  const bar = menu?.parentElement;
+  if (!menu || !bar) return;
+  const seen = new ResizeObserver(() => {
     menu.style.maxHeight = `calc(100dvh - ${Math.max(0, menu.getBoundingClientRect().top)}px)`;
+  });
+  seen.observe(bar);
+  return () => seen.disconnect();
 };
 
 /** The phone menu's links with groups: each folds out in place, the one with this page open. */
@@ -511,6 +516,11 @@ function LandingLayoutView({
     // Other buttons are measured anew.
   }, [grouped, signedIn, link?.label]);
   const menuButton = useRef<HTMLButtonElement>(null);
+  const closeByEscape = (e: React.KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    setOpen(false);
+    menuButton.current?.focus();
+  };
   // On a phone the menu button holds the link and signing out too; two buttons alone fold as well.
   const folds = menu.length > 0 || Boolean(link && onSignOut);
   const contact = site?.contact;
@@ -686,6 +696,7 @@ function LandingLayoutView({
                 aria-controls="site-menu"
                 aria-label={w.menu}
                 onClick={() => setOpen(!open)}
+                onKeyDown={grouped ? closeByEscape : undefined}
                 className={cn(buttonVariants({ variant: "ghost" }), !tight && "md:hidden")}
               >
                 {open ? (
@@ -707,11 +718,7 @@ function LandingLayoutView({
               "absolute inset-x-0 top-full overflow-y-auto overscroll-contain rounded-b-xl border border-t-0 bg-card text-card-foreground shadow-md",
               !tight && "md:hidden",
             )}
-            onKeyDown={(e) => {
-              if (e.key !== "Escape") return;
-              setOpen(false);
-              menuButton.current?.focus();
-            }}
+            onKeyDown={closeByEscape}
           >
             <GroupedMenu
               menu={menu}

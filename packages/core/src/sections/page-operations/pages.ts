@@ -2,6 +2,7 @@
 // and the menus' pages.
 import { LANGUAGES } from "../../content.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
+import { byDefault } from "../../site-menu.js";
 import { NAME_PATTERN, nameRule } from "../names.js";
 
 const removePage: Operation<{ page: string }> = {
@@ -144,8 +145,19 @@ const setSiteNavigation: Operation<{ menu: string; pages?: string[] }> = {
       (p) => !pages.includes(p),
     );
     // With `main` said the menu is exactly what is listed: a page that leaves its group is gone.
-    const where = now.some((m) => m.name === "main") ? "no longer in the menu" : "on its own again";
-    return `${pages.length ? `Set the site menu's ${menu} to ${pages.join(", ")}` : `Take ${menu} out of the site menu`}${dropped.length ? ` (${menu === "main" ? "no longer on its own" : where}: ${dropped.join(", ")})` : ""}`;
+    // Without it the page stands alone, but for the kinds that come in only when listed.
+    const listed = now.some((m) => m.name === "main");
+    const alone = dropped.filter(
+      (p) => !listed && ir.pages.some((page) => page.id === p && byDefault(page)),
+    );
+    const gone = dropped.filter((p) => !alone.includes(p));
+    const left = [
+      alone.length ? `on its own again: ${alone.join(", ")}` : "",
+      gone.length
+        ? `${menu === "main" ? "no longer on its own" : "no longer in the menu"}: ${gone.join(", ")}`
+        : "",
+    ].filter(Boolean);
+    return `${pages.length ? `Set the site menu's ${menu} to ${pages.join(", ")}` : `Take ${menu} out of the site menu`}${left.length ? ` (${left.join("; ")})` : ""}`;
   },
   destructive: () => false,
   apply({ spec, content, translations }, { menu, pages = [] }, ir) {

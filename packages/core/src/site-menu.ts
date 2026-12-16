@@ -25,7 +25,7 @@ function onSite(page: PageIR, auth: AuthIR, ux?: UxIR): boolean {
 }
 
 /** The pages the menu has when the spec says nothing: not the ways in, nor the privacy page. */
-const byDefault = (page: PageIR) =>
+export const byDefault = (page: PageIR) =>
   page.pattern.kind !== "landing" && page.pattern.kind !== "legal";
 
 /**

@@ -8841,8 +8841,13 @@ async function siteHeaderFlow(base) {
     await rename(was);
     await page.setViewportSize({ width: 390, height: 600 });
     await open(page, base);
-    await menuButton.click();
     const phone = page.locator("#site-menu");
+    // Escape closes it from its own button too, where the focus is when it opens.
+    await menuButton.press("Enter");
+    await phone.waitFor();
+    await page.keyboard.press("Escape");
+    await phone.waitFor({ state: "hidden" });
+    await menuButton.click();
     const heads = phone.locator("summary");
     if ((await heads.count()) !== 3) throw new Error(`${await heads.count()} groups on a phone`);
     await heads.first().focus();
