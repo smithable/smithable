@@ -20,15 +20,22 @@ const WHAT = new Set(
   ).split(" "),
 );
 
+/**
+ * The training for an occupation, whole ("Driver Instructor Training"): the only phrases with a
+ * role word. With any other word before, between or after, the role stays part of a name.
+ */
+const OCCUPATION_TRAINING =
+  /^(?:driver|driving|fitness|swimming|yoga) instructor (?:training|courses?)$/u;
+
 /** Whether a word says which service: a role after it is an occupation's ("Driving Instructor"). */
 export const saysWhich = (word: string) =>
   WHICH.has(word.toLowerCase()) || word.toLowerCase() === "driver";
 
 /** Whether a label of two words or more is a service's name as a whole. */
 export function isServicePhrase(name: string): boolean {
-  const words = name
-    .toLowerCase()
-    .replace(/^(?:our|the|your) /u, "")
+  const phrase = name.toLowerCase().replace(/^(?:our|the|your) /u, "");
+  if (OCCUPATION_TRAINING.test(phrase)) return true;
+  const words = phrase
     // "Block" and "Line" are last names: they count only in these two terms.
     .replace(/\bblock booking\b/u, "block-booking")
     .replace(/\bbooking line$/u, "booking-line")

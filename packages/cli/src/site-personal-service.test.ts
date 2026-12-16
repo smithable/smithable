@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { generateApp } from "@smithable/adapter-tanstack";
 import type { Provider } from "@smithable/ai";
 import { expect, test } from "vitest";
+import { cardFiles } from "./card.js";
 import { extractImageContexts } from "./image-context.js";
+import { templateKitRevision } from "./maintenance.js";
 import { extractSiteFacts } from "./site-facts.js";
 import {
   parseSitePersonalMap,
@@ -10,6 +15,15 @@ import {
   type SitePersonalMap,
 } from "./site-personal.js";
 import { isServicePhrase } from "./site-personal-service.js";
+import { STARTERS } from "./starters.gen.js";
+import { tempDir } from "./test-dir.js";
+import { loadSpec } from "./validate.js";
+import { VERSION } from "./version.js";
+import type { WebsiteContext } from "./website-context.js";
+import {
+  replaceWebsitePersonalArtifacts,
+  replaceWebsitePersonalFiles,
+} from "./website-generation.js";
 import { websitePrivateProviders } from "./website-providers.js";
 
 const url = "https://school.example/";
@@ -154,9 +168,10 @@ test.each([
   { label: "Gale West", last: "West", text: "A gale blows from the west. Ask West." },
   { label: "Anna Register", last: "Register", text: "Register today. Ask Register." },
   { label: "Lorry Register", last: "Register", text: "Ask Instructor Lorry Register." },
+  { label: "Anna Instructor Stone", last: "Instructor", text: "Ask Instructor. Ask Stone." },
 ])("$label does not come back through a model's answer or its repair", async (person) => {
   const { map, model } = read([person.label, "Theory Test", "Booking Lessons"], person.text);
-  const told = new RegExp(person.label.replace(" ", "|"), "i");
+  const told = new RegExp(person.label.replaceAll(" ", "|"), "i");
   expect(JSON.stringify({ ...model, facts: undefined })).not.toMatch(told);
   for (const context of ["text", "name"] as const)
     for (const value of [person.label, ...person.label.split(" "), `Ask ${person.last}.`])
@@ -197,6 +212,80 @@ test.each([
   await wrapped?.complete({ system: "", user: `Applied so far: ${first?.text}`, schema: {} });
   expect(`${first?.text} ${sent.join(" ")}`).not.toMatch(told);
 });
+
+test("an occupation's training is a service; its role word in any other phrase is a name's", () => {
+  const training = "Driver Instructor Training";
+  const free = read([training], `${prose} Become a driving instructor.`, `<h2>${training}</h2>`);
+  expect(free.names).toEqual([]);
+  expect(free.text("Instructor")).toBe("Instructor");
+  for (const phrase of ["Driving Instructor Courses", "Our Fitness Instructor Training"])
+    expect(isServicePhrase(phrase), phrase).toBe(true);
+  for (const label of [
+    "Anna Instructor Stone",
+    "Anna Instructor Training",
+    "Driver Instructor Stone",
+    "Driver Instructor Anna Berglund",
+    "Driver Training Instructor Stone",
+    "Driver Instructor Training Stone",
+    "Driver Doctor Training",
+  ])
+    expect(isServicePhrase(label), label).toBe(false);
+  // A person with the role inside their name keeps it theirs beside the service, alone and saved.
+  const { map, model } = read([training, "Anna Instructor Stone"], "Ask Instructor. Ask Stone.");
+  expect(JSON.stringify({ ...model, facts: undefined })).not.toMatch(/Instructor\.|Anna|Stone/);
+  const saved = parseSitePersonalMap(JSON.parse(JSON.stringify(map)));
+  for (const held of [map, read([training], prose, "", saved).map])
+    for (const context of ["text", "name"] as const)
+      for (const value of ["Anna Instructor Stone", "Ask Instructor.", "Instructor", "Stone"])
+        expect(replaceSitePersonalText(value, held, { context }), value).not.toBe(value);
+  // Signs of a person outweigh the phrase.
+  const person = `<script type="application/ld+json">${JSON.stringify({ "@type": "Person", name: training })}</script>`;
+  for (const found of [
+    read([training], prose, person),
+    read([training], prose, `<div class="staff">${training}</div>`),
+    read([training], `${prose} Meet ${training} on Monday.`),
+  ])
+    expect(found.names).toContain(training);
+});
+
+test("the booking starter passes the last check beside an instructor's training, and not beside a person Instructor", () => {
+  const said = (labels: string[]) => {
+    const dir = tempDir("website-starter-");
+    const write = (files: Record<string, string>) => {
+      for (const [file, text] of Object.entries(files)) {
+        mkdirSync(dirname(join(dir, file)), { recursive: true });
+        writeFileSync(join(dir, file), text);
+      }
+    };
+    const context = {
+      contentMode: "sample",
+      personal: { version: 1, counts: { name: 1, email: 0, phone: 0, address: 0, identity: 0 } },
+      personalMap: read(labels).map,
+    } as unknown as WebsiteContext;
+    write(replaceWebsitePersonalFiles(STARTERS.booking as Record<string, string>, context));
+    mkdirSync(join(dir, "public"), { recursive: true });
+    const io = { out() {}, err() {} };
+    const { ir, auth, content, ux } = loadSpec(dir, io);
+    if (!ir || !auth) throw new Error("starter spec invalid");
+    const app = generateApp(ir, {
+      smithableVersion: VERSION,
+      kitRevision: templateKitRevision,
+      auth,
+      cardFiles: cardFiles(dir, content ?? {}),
+      ...(content ? { content } : {}),
+      ...(ux ? { ux } : {}),
+    });
+    write(Object.fromEntries(app.map((file) => [file.path, file.content])));
+    try {
+      replaceWebsitePersonalArtifacts(dir, context, true);
+      return "passes";
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+  expect(said(["Driver Instructor Training", "Theory Test", "Anna Berglund"])).toBe("passes");
+  expect(said(["Anna Instructor Stone"])).toContain("source contact details");
+}, 60_000);
 
 test("only a phrase built as a service's name is one", () => {
   for (const phrase of [
