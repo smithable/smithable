@@ -1,0 +1,14 @@
+id: forms-wait-until-ready
+title: A form could be sent before its page was ready, and what was typed was not saved.
+severity: security
+exposure: What someone sent from a form before the page was ready was lost, and could have been kept where it does not belong.
+introduced: unknown
+affects:
+  kit:
+    - src/kit/ModelForm.tsx
+    - src/kit/SignIn.tsx
+    - src/kit/ContactOwner.tsx
+    - src/kit/Users.tsx
+    - src/kit/Keys.tsx
+    - src/kit/Thread.tsx
+migration: none

@@ -91,6 +91,7 @@ export function SignIn({
           <p className="text-muted-foreground">{w.noMailYet(appName)}</p>
         ) : sentTo ? (
           <form
+            method="post"
             data-part="code"
             className="space-y-3"
             onSubmit={(e) => {
@@ -142,6 +143,7 @@ export function SignIn({
           </form>
         ) : (
           <form
+            method="post"
             data-part="email"
             className="space-y-3"
             onSubmit={async (e) => {

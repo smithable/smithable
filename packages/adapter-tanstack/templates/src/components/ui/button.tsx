@@ -1,5 +1,5 @@
 import { cva, type VariantProps } from "class-variance-authority";
-import type * as React from "react";
+import * as React from "react";
 import { cn } from "#/lib/utils";
 
 const buttonVariants = cva(
@@ -23,13 +23,65 @@ const buttonVariants = cva(
   },
 );
 
+const never = () => () => {};
+
+/** Tells the form's fields what was typed or ticked in them before the page was ready. */
+function takeOver(form: HTMLFormElement) {
+  const ticks = (field: HTMLInputElement) => /^(checkbox|radio)$/.test(field.type);
+  // All read first: the first one told draws the others anew, empty.
+  const filled = [...form.elements]
+    .filter((e) => e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement)
+    .filter((field) => field.type !== "file")
+    .filter((field) =>
+      field instanceof HTMLInputElement && ticks(field)
+        ? field.checked !== field.defaultChecked
+        : field.value !== field.defaultValue,
+    )
+    .map((field) => ({ field, typed: field.value }));
+  for (const { field, typed } of filled) {
+    if (field instanceof HTMLInputElement && ticks(field)) {
+      field.checked = field.defaultChecked;
+      field.click();
+      continue;
+    }
+    // React hears of a value only when it differs from the last one set through the field itself.
+    field.value = field.defaultValue;
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")?.set?.call(field, typed);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+}
+
+/** A submit button is ready when its page is: until then it is disabled, as is sending by Enter. */
 export function Button({
   className,
   variant,
   size,
+  disabled,
+  ref,
   ...props
 }: React.ComponentProps<"button"> & VariantProps<typeof buttonVariants>) {
-  return <button className={cn(buttonVariants({ variant, size, className }))} {...props} />;
+  const own = React.useRef<HTMLButtonElement>(null);
+  React.useImperativeHandle(ref, () => own.current as HTMLButtonElement);
+  const ready = React.useSyncExternalStore(
+    never,
+    () => true,
+    () => false,
+  );
+  // Only a form that came with the page can have been filled in before it was ready.
+  const [early] = React.useState(!ready && props.type === "submit");
+  React.useEffect(() => {
+    if (!early) return;
+    const soon = setTimeout(() => own.current?.form && takeOver(own.current.form));
+    return () => clearTimeout(soon);
+  }, [early]);
+  return (
+    <button
+      ref={own}
+      className={cn(buttonVariants({ variant, size, className }))}
+      disabled={disabled || (props.type === "submit" && !ready)}
+      {...props}
+    />
+  );
 }
 
 export { buttonVariants };

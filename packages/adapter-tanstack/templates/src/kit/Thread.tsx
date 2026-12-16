@@ -113,6 +113,7 @@ function ReplyBox({ reply }: { reply: (text: string) => Promise<unknown> }) {
   const [failure, setFailure] = useState<string>();
   return (
     <form
+      method="post"
       data-part="reply"
       className="space-y-2"
       onSubmit={async (event) => {

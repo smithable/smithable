@@ -275,7 +275,7 @@ export function Ask({
               </li>
             ))}
           </ol>
-          <form onSubmit={submit} className="space-y-2">
+          <form method="post" onSubmit={submit} className="space-y-2">
             <div className="flex gap-2">
               <Input
                 aria-label={w.question}
