@@ -376,7 +376,9 @@ function LandingLayoutView({
         data-look={header?.look}
         className={cn(
           "border-b",
-          small && "flex items-center border-transparent! bg-transparent!",
+          // Never below the bar's own height and its line, also while it widens again.
+          compactOn && !open && "flex min-h-[calc(4.5rem+1px)] items-center",
+          small && "border-transparent! bg-transparent!",
           over
             ? cn(
                 "inset-x-0 top-0 z-30 transition-[background-color,color,border-color] duration-(--motion-slow) ease-(--motion-ease)",
@@ -410,10 +412,10 @@ function LandingLayoutView({
           className={cn(
             "mx-auto flex min-h-18 max-w-(--landing-width) items-center justify-between gap-4 px-5",
             compactOn &&
-              "border border-transparent transition-[max-width,min-height,margin,background-color,border-color,box-shadow] duration-(--motion-slow) ease-(--motion-ease)",
+              "grow border border-transparent transition-[max-width,min-height,margin,background-color,border-color,box-shadow] duration-(--motion-slow) ease-(--motion-ease)",
             // The bar and its card grow only for a name of more lines than they hold.
             small &&
-              "mx-3 min-h-14 max-w-3xl grow rounded-xl border-border bg-card text-card-foreground shadow-md sm:mx-auto",
+              "mx-3 min-h-14 max-w-3xl rounded-xl border-border bg-card text-card-foreground shadow-md sm:mx-auto",
           )}
         >
           {name}
