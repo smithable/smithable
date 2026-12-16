@@ -20,6 +20,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 - The picture chosen for a new app's hero follows its subject: a word such as lesson, course, class or booking no longer picks one by itself, so driving lessons get a road and not a music room. An app with nothing but such a word gets the plain hero.
 - `setSectionPicture` with a `library:` picture also makes its 480, 960 and 1600 wide copies, where the picture is wider and FFmpeg is installed, so a phone loads a small file, as with a website's hero.
 - A full session no longer offers a visitor "Sign in to book": it says that it is full, with a plain sign-in link for someone who has booked already (fix `full-session-visitor-sign-in`).
+- The public site's top bar can be left out, or only its page menu or its Sign in (`header: { bar, menu, signIn }` in `smithable.ux.yml`, `setSiteHeader`, three switches in Studio's Look). Without the bar a page leads home by the site's name above its title, and the footer lists the pages. Nothing is hidden unless you say so; the restaurant example now has no bar.
 - In a date filter, a side that is open says so: To shows No end for Upcoming, and From shows No start for Past. It showed an empty date, as if one were missing (fix `open-date-side`).
 - A list whose date filter is on Upcoming has the soonest first, and on Past the latest first, until its viewer sorts it. A `table.sort` on another field is kept (fix `period-order`).
 ### Breaking

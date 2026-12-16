@@ -1,7 +1,7 @@
 // Builder's Look tab (docs/design/studio-v2.md §3): smithable.ux.yml as controls. Each shows the
 // value in the file and applies its operation at once, undoable like any change; nothing to
 // submit and no form state to lose.
-import { FONTS, humanize, LANGUAGES, pageModel, themeNamed } from "@smithable/core";
+import { FONTS, hasSite, humanize, LANGUAGES, pageModel, themeNamed } from "@smithable/core";
 import { useId } from "react";
 import type { Project } from "../api";
 import type { Spec } from "../engine";
@@ -9,6 +9,7 @@ import { ICON_CHOICES } from "../properties";
 import { ThemeCards } from "../ThemeCards";
 import { Select } from "../ui";
 import type { Run } from "./ChangeForms";
+import { SiteHeader } from "./SiteHeader";
 import { StyleRules } from "./StyleRules";
 import { UxLists } from "./UxLists";
 import { UxRecords } from "./UxRecords";
@@ -174,6 +175,17 @@ export function ThemeSettings({
       <Group title="App-wide menu">
         <AppShell ux={ux} run={run} />
       </Group>
+      {hasSite(ir, (page) => ux.pages[page]?.frame) && (
+        <Group title="Public site's top bar">
+          <SiteHeader
+            header={ux.header}
+            signIn={spec.auth !== undefined && spec.auth.signIn !== "none"}
+            onChange={(part, shown) =>
+              void run("setSiteHeader", { part, shown: shown ? "show" : "hide" })
+            }
+          />
+        </Group>
+      )}
       <Group title="Style rules">
         <StyleRules ir={ir} />
       </Group>

@@ -3,6 +3,9 @@ smithableUx: 0.1
 theme:
   preset: restaurant
 
+# The photo carries the name and the way to the menu; staff sign in at /sign-in.
+header: { bar: false }
+
 pages:
   home:
     sections:
