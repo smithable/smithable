@@ -48,6 +48,8 @@ const themes = opts.all
 const scale = opts["2x"] ? 2 : 1;
 if (opts["2x"] && (opts.options || opts.looks || opts.glass))
   throw new Error("--2x goes with the themes' own sheets only.");
+if (opts["2x"] && !opts.out)
+  throw new Error("--2x takes a round for review: name its folder with --out.");
 const port = Number(opts.port);
 const base = `http://localhost:${port}`;
 if (opts.options) {
