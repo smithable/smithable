@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { appAddress, portSaid, wholeLines, withAppAddress } from "./dev-server.js";
 import { generateStandalone } from "./generate.js";
-import { DEV_HOST, type Io } from "./io.js";
+import { answersOnIpv6, DEV_HOST, fixedPort, type Io } from "./io.js";
 import { projectCommand } from "./project-command.js";
 import { childOptions } from "./secrets.js";
 
@@ -23,14 +24,58 @@ export function devServerEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   };
 }
 
+/**
+ * Whether the owner says the app's address themselves: in the environment, or in a file of the
+ * project the app reads as it starts for development, in any form Vite takes (`export`, a colon).
+ * What `run` passes on would win over the file.
+ */
+function ownAddress(dir: string): boolean {
+  if (process.env.BETTER_AUTH_URL !== undefined) return true;
+  return [".env", ".env.local", ".env.development", ".env.development.local"].some((name) => {
+    const path = join(dir, name);
+    return (
+      existsSync(path) && /^\s*(export\s+)?BETTER_AUTH_URL\s*[=:]/m.test(readFileSync(path, "utf8"))
+    );
+  });
+}
+
+/** The app's own port (its dev script's), or the first after it no program has on either loopback. */
+async function portFor(dir: string): Promise<number> {
+  const { scripts } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const free = (port: number) =>
+    new Promise<boolean>((done) => {
+      const server = createServer().once("error", () => done(false));
+      server.listen(port, DEV_HOST, () => server.close(() => done(true)));
+    });
+  let port = Number(/--port[ =](\d+)/.exec(scripts?.dev ?? "")?.[1]) || 3000;
+  while (!(await free(port)) || (await answersOnIpv6(port))) port++;
+  return port;
+}
+
+/**
+ * The port and the address the app is started with. The app takes its sign-in and the links in its
+ * mail from its address, so it is told the port it really gets, and holds to it. An owner who says
+ * the address keeps it, and the server finds its port as before.
+ */
+async function placeOf(dir: string): Promise<{ args: string[]; env: NodeJS.ProcessEnv }> {
+  if (ownAddress(dir)) return { args: ["--host", DEV_HOST], env: {} };
+  const port = await portFor(dir);
+  return {
+    args: fixedPort(port),
+    env: { BETTER_AUTH_URL: `http://localhost:${port}` },
+  };
+}
+
 /** `smithable run [dir]`: regenerates if needed, starts the dev server and opens the app. */
 export async function runDev(dir: string, io: Io, open: boolean): Promise<number> {
   const code = await prepareDevApp(dir, io);
   if (code !== 0) return code;
-  const server = spawn("pnpm", ["dev", "--host", DEV_HOST], {
+  const place = await placeOf(dir);
+  const server = spawn("pnpm", ["dev", ...place.args], {
     cwd: dir,
     ...childOptions({
       ...devServerEnv(process.env),
+      ...place.env,
       // Its lines pass through here, in the colours they would have had on the terminal itself.
       ...(process.stdout.isTTY && !process.env.NO_COLOR ? { FORCE_COLOR: "1" } : {}),
     }),

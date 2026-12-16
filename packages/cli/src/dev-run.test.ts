@@ -48,6 +48,7 @@ const others: Server[] = [];
 
 beforeEach(() => {
   seen.opened.length = 0;
+  vi.stubEnv("BETTER_AUTH_URL", undefined);
   // Off the gates' port ranges, and new each time.
   port = 20000 + Math.floor(Math.random() * 6000) * 2;
   dir = realpathSync(mkdtempSync(join(tmpdir(), "dev-run-")));
@@ -68,13 +69,15 @@ beforeEach(() => {
     `import { writeFileSync } from "node:fs";
 writeFileSync("vite.pid", String(process.pid));
 export default { plugins: [{ name: "app", configureServer: (server) => {
-  server.middlewares.use((req, res) => res.end("the app"));
+  server.middlewares.use((req, res) =>
+    res.end(req.url === "/address" ? String(process.env.BETTER_AUTH_URL) : "the app"));
 } }] };
 `,
   );
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   // pnpm may start Vite in a group of its own, out of reach of the kill below.
   const pid = join(dir, "vite.pid");
   if (existsSync(pid))
@@ -131,9 +134,44 @@ test.each(["127.0.0.1", "::1"])(
     expect(said).toContain(`${opened} is ready.`);
     expect(said).not.toContain(`localhost:${port} is ready.`);
     expect(await text(opened)).toBe("the app");
+    // Its sign-in and the links in its mail are on the port it really has.
+    expect(await text(`${opened}/address`)).toBe(opened);
     // Whichever loopback address a browser takes localhost for, the other program is not there.
     const on = new URL(opened).port;
     await expect(fetch(`http://[::1]:${on}`)).rejects.toThrow();
+  },
+  60_000,
+);
+
+test("the app is told its own address, and the environment of run itself stays as it was", async () => {
+  // A line that is only a comment says nothing.
+  writeFileSync(join(dir, ".env"), "# BETTER_AUTH_URL=https://app.example.test\n");
+  const { opened } = await runUntilReady();
+  expect(await text(`${opened}/address`)).toBe(`http://localhost:${port}`);
+  expect(process.env.BETTER_AUTH_URL).toBeUndefined();
+}, 60_000);
+
+test("an address the owner set in the environment stays, on another port too", async () => {
+  vi.stubEnv("BETTER_AUTH_URL", "https://app.example.test");
+  await otherProgram("127.0.0.1", port);
+  const { opened } = await runUntilReady();
+  expect(opened).not.toBe(`http://localhost:${port}`);
+  expect(await text(`${opened}/address`)).toBe("https://app.example.test");
+}, 60_000);
+
+test.each([
+  [".env", "BETTER_AUTH_URL="],
+  [".env.local", "export BETTER_AUTH_URL = "],
+  [".env.development", "BETTER_AUTH_URL: "],
+  [".env.development.local", "BETTER_AUTH_URL="],
+])(
+  "an address the owner set in %s (%s) is not passed over",
+  async (name, set) => {
+    writeFileSync(join(dir, name), `# the tunnel\n${set}https://app.example.test\n`);
+    const { opened } = await runUntilReady();
+    // This Vite does not read the file into its environment, as a generated app's does: nothing
+    // was passed that would win over it.
+    expect(await text(`${opened}/address`)).toBe("undefined");
   },
   60_000,
 );
