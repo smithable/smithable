@@ -1200,8 +1200,24 @@ try {
   await step(
     "the preview opens with the owner signed in as an administrator (finding 15)",
     async () => {
+      // The preview is still signed in as Maja, the sample user of an earlier step: that session ends,
+      // as when the server starts again.
+      await preview.locator("body").evaluate(async () => {
+        const answer = await fetch("/api/auth/sign-out", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: "{}",
+        });
+        if (!answer.ok) throw new Error(`the sign-out answered ${answer.status}`);
+      });
       // Signed in by Studio, without a click: the customers page, which needs sign-in, opens.
+      await openPreview("/customers");
       await preview.getByRole("heading", { name: "Customers" }).waitFor({ timeout: 120000 * P });
+      // As an administrator, not only as someone who may open the page (T3768).
+      const role = await preview
+        .locator("body")
+        .evaluate(async () => (await (await fetch("/api/auth/get-session")).json())?.user?.role);
+      if (role !== "admin") throw new Error(`the preview is signed in as ${role}, not admin`);
     },
   );
   await step(
