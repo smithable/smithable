@@ -104,6 +104,9 @@ exports[`every kit component's hooks, as they are 1`] = `
   ],
   "src/kit/Filters.tsx": [
     "data-kit="filters"",
+    "data-part="in-use"",
+    "data-part="filter-panel"",
+    "data-part="filter-sheet"",
     "data-part="saved-tabs"",
   ],
   "src/kit/ImportDialog.tsx": [

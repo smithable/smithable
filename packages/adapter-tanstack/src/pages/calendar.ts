@@ -301,6 +301,7 @@ function ${component}() {
       <Filters
         filters={${literal(filtering.controls)}}
         values={{ ${filterKeys.map((k) => `${k}: search.${k}`).join(", ")} }}
+        timeZone={app.timeZone}
         onChange={(_, change) => navigate({ to: ${JSON.stringify(page.route)}, search: (now) => ({ ...now, ...change(now), open: undefined }), replace: true, resetScroll: false })}
       />`
           : ""

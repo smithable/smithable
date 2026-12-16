@@ -244,6 +244,8 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}${
       <Filters
         filters={[{ name: "period", label: w.period, kind: "range", input: "date", relative: ["thisWeek", "thisMonth", "lastMonth", "thisYear"] }]}
         values={{ period }}
+        timeZone={app.timeZone}
+        inView
         onChange={(next) => navigate({ to: ${JSON.stringify(page.route)}, search: { period: next.period } })}
       />`
           : ""

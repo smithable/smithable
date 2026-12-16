@@ -10,6 +10,8 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
+- The search, the filters and the sort above a list stand in one row. On a computer each filter is a small button that opens its panel, and those that `filters.shown` does not name wait behind a filter icon that counts the ones in use ("More filters" is gone). On a phone there are three round buttons, and every filter is in a sheet. A date filter is one control: a period fills the two dates, and the button says the period or the dates (fix `list-toolbar`).
+- A filter on a field that the read rule fixes for a viewer is not drawn for them: visitors who read only listed records get no Listed filter (fix `list-toolbar`).
 - The app's name in the public header is set larger in a narrow or low heading face, such as Instrument Serif or Zilla Slab, where it looked small; in a wide face it keeps its size (fix `header-name-size`).
 - On a wide screen the wash over a cover or photo hero's picture clears slowly at first past the text, so no crease shows on a pale picture (fix `hero-wash-crease`).
 - In apps with Ask, the three stars' colours fill the button's circle about once a minute, for six seconds, and fade back. It stands still for whoever asks their system for less motion, and while the page is out of view (fix `ask-circle-colours`).

@@ -53,7 +53,6 @@ export const w = {
   active: "Active",
   sampleUser: "Sample user",
   addressUnconfirmed: "Address not confirmed",
-  activeFilters: "Active filters",
   activity: "Activity",
   // A dashboard's list of what is due and its latest changes (look-gap §4).
   overdue: "Overdue",
@@ -477,8 +476,6 @@ export const w = {
   thisYear: "This year",
   period: "Period",
   /** The filters folded away when a list is first reached, and folding them again. */
-  moreFilters: "More filters",
-  fewerFilters: "Fewer filters",
   trashEmpty: "Nothing is in the trash.",
   trashLead: "Deleted records stay here for thirty days, then they are removed for good.",
   trashOf: (plural: string) => `${plural} in the trash`,
@@ -684,7 +681,6 @@ export const w = {
     `${left} of ${max} ${max === 1 ? "place" : "places"} left`,
   /** Under a table that is one page of a longer list: "1–50 of 1,234". */
   range: (from: string, to: string, total: string) => `${from}–${to} of ${total}`,
-  removeFilter: (label: string) => `Remove the ${label.toLowerCase()} filter`,
   // A field's rules on the record (record-rules.md): a lock, a requirement while a condition holds.
   cannotChangeNow: (label: string) => `${label} cannot be changed now.`,
   changedSinceShown:
@@ -723,6 +719,18 @@ export const w = {
   deletedVerb: "deleted",
   endsOptional: "Ends (optional)",
   filters: "Filters",
+  inUse: (n: number) => `${n} in use`,
+  reset: "Reset",
+  resetDate: "Reset date",
+  apply: "Apply",
+  applyDates: "Apply dates",
+  anyDate: "Any date",
+  dateRange: "Date range",
+  customDates: "Custom",
+  fromDate: (from: string) => `From ${from}`,
+  untilDate: (to: string) => `Until ${to}`,
+  showCounted: (records: string) => `Show ${records}`,
+  showResults: "Show results",
   mainMenu: "Main",
   markdownHint: "Markdown: **bold**, *italic*, ## a heading, - a list, [a link](https://…)",
   noModel: ", no model",
