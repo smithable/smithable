@@ -218,7 +218,9 @@ export function Filters({
       <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2.5 md:justify-start *:mb-0">
         {children}
         {named.length > 0 && (
-          <div className={cn("flex flex-wrap items-center gap-2.5", !inView && "max-md:hidden")}>
+          <div
+            className={inView ? "flex flex-wrap items-center gap-2.5" : "contents max-md:hidden"}
+          >
             {named.map((f) => (
               <Own key={f.name} {...field(f)} alone={f.input === "date" && dates === 1} />
             ))}
