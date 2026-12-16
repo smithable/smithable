@@ -373,6 +373,7 @@ const LEFT_OUT: Record<string, string> = {
   "smithable.yml:pages.*.document.**": "a record printed as a document, from fields the card lists",
   "smithable.yml:pages.*.rules.**": "a guide for the page",
   "smithable.yml:navigation": "the menu",
+  "smithable.yml:siteNavigation": "the public site's menu",
   "smithable.auth.yml:defaultRole": "the role a new account gets; the table shows every role",
   "smithable.auth.yml:admins": "people's addresses: the card names no person",
   "smithable.context.yml:conventions": "instructions for models that write code",

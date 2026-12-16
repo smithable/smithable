@@ -50,7 +50,7 @@ const visibleKeys = new Set([
 export const REFERENCE_LISTS: Record<string, RegExp> = {
   "smithable.yml": new RegExp(
     [
-      String.raw`^navigation\.`,
+      String.raw`^(?:navigation|siteNavigation)\.`,
       String.raw`^models\.[^.]+\.(?:unique|review|namedBy)\.`,
       String.raw`^actions\.[^.]+\.(?:with|triggers|touches)\.`,
       String.raw`^payments\.[^.]+\.refund\.by\.`,
