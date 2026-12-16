@@ -144,6 +144,8 @@ test.each(["127.0.0.1", "::1"])(
 );
 
 test("the app is told its own address, and the environment of run itself stays as it was", async () => {
+  // A line that is only a comment says nothing.
+  writeFileSync(join(dir, ".env"), "# BETTER_AUTH_URL=https://app.example.test\n");
   const { opened } = await runUntilReady();
   expect(await text(`${opened}/address`)).toBe(`http://localhost:${port}`);
   expect(process.env.BETTER_AUTH_URL).toBeUndefined();
@@ -157,10 +159,15 @@ test("an address the owner set in the environment stays, on another port too", a
   expect(await text(`${opened}/address`)).toBe("https://app.example.test");
 }, 60_000);
 
-test.each([".env", ".env.local", ".env.development", ".env.development.local"])(
-  "an address the owner set in %s is not passed over",
-  async (name) => {
-    writeFileSync(join(dir, name), "# the tunnel\nBETTER_AUTH_URL=https://app.example.test\n");
+test.each([
+  [".env", "BETTER_AUTH_URL="],
+  [".env.local", "export BETTER_AUTH_URL = "],
+  [".env.development", "BETTER_AUTH_URL: "],
+  [".env.development.local", "BETTER_AUTH_URL="],
+])(
+  "an address the owner set in %s (%s) is not passed over",
+  async (name, set) => {
+    writeFileSync(join(dir, name), `# the tunnel\n${set}https://app.example.test\n`);
     const { opened } = await runUntilReady();
     // This Vite does not read the file into its environment, as a generated app's does: nothing
     // was passed that would win over it.

@@ -2,7 +2,6 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { parseEnv } from "node:util";
 import { appAddress, portSaid, wholeLines, withAppAddress } from "./dev-server.js";
 import { generateStandalone } from "./generate.js";
 import { answersOnIpv6, DEV_HOST, type Io } from "./io.js";
@@ -27,13 +26,16 @@ export function devServerEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 /**
  * Whether the owner says the app's address themselves: in the environment, or in a file of the
- * project the app reads as it starts for development. What `run` passes on would win over the file.
+ * project the app reads as it starts for development, in any form Vite takes (`export`, a colon).
+ * What `run` passes on would win over the file.
  */
 function ownAddress(dir: string): boolean {
   if (process.env.BETTER_AUTH_URL !== undefined) return true;
   return [".env", ".env.local", ".env.development", ".env.development.local"].some((name) => {
     const path = join(dir, name);
-    return existsSync(path) && parseEnv(readFileSync(path, "utf8")).BETTER_AUTH_URL !== undefined;
+    return (
+      existsSync(path) && /^\s*(export\s+)?BETTER_AUTH_URL\s*[=:]/m.test(readFileSync(path, "utf8"))
+    );
   });
 }
 
@@ -45,7 +47,7 @@ async function portFor(dir: string): Promise<number> {
       const server = createServer().once("error", () => done(false));
       server.listen(port, DEV_HOST, () => server.close(() => done(true)));
     });
-  let port = Number(/--port[ =](\d+)/.exec(scripts?.dev ?? "")?.[1] ?? 3000);
+  let port = Number(/--port[ =](\d+)/.exec(scripts?.dev ?? "")?.[1]) || 3000;
   while (!(await free(port)) || (await answersOnIpv6(port))) port++;
   return port;
 }
