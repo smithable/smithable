@@ -302,6 +302,16 @@ test("the Data keys go through their operations, a group's key written with the 
     "setCapacity",
     { model: "Booking", per: "none" },
   ]);
+  // closesChanges goes with the deadline it needs.
+  const until = { ...spec.models.Booking.capacity, cancelUntil: "session.startsAt" };
+  const timed = { models: { Booking: { ...spec.models.Booking, capacity: until } } };
+  expect(operationFor("smithable.yml", [...at, "closesChanges"], true, timed)?.[1]).toMatchObject({
+    cancelUntil: "session.startsAt",
+    closesChanges: true,
+  });
+  expect(
+    operationFor("smithable.yml", [...at, "closesChanges"], true, spec)?.[1],
+  ).not.toHaveProperty("closesChanges");
   // A capacity without its limit yet stays with editSpec until it is whole.
   expect(operationFor("smithable.yml", [...at, "max"], undefined, spec)).toBeUndefined();
   const thread = ["models", "Message", "thread"];
@@ -394,6 +404,17 @@ test("a schedule, what a booking occupies and fields unique together, each throu
     operationFor("smithable.yml", [...occupies, "cancelUntil"], undefined, spec),
   ).toBeUndefined();
   expect(operationFor("smithable.yml", [...occupies, "starts"], undefined, spec)).toBeUndefined();
+  expect(operationFor("smithable.yml", [...occupies, "closesChanges"], true, spec)).toEqual([
+    "setOccupies",
+    {
+      model: "Visit",
+      resource: "barber",
+      starts: "startsAt",
+      duration: "minutes",
+      cancelUntil: "12h",
+      closesChanges: true,
+    },
+  ]);
   const unique = ["models", "Visit", "unique"];
   expect(
     operationFor(

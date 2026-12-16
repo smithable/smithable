@@ -53,6 +53,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -108,6 +109,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
@@ -224,6 +226,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -279,6 +282,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
@@ -393,6 +397,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -448,6 +453,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
@@ -559,6 +565,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
   --landing-motion: none;
+  --landing-finish: none;
   --hero-motion: none;
   --hero-leave: none;
   --hero-recede: none;
@@ -614,6 +621,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;

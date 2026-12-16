@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { webpSize } from "./picture-style.js";
 import { childOptions } from "./secrets.js";
 import { tempDir } from "./test-dir.js";
+import { writesWebp } from "./test-ffmpeg.js";
 import { parseAssetManifest, type WebsiteAsset } from "./website-assets.js";
 import { digest } from "./website-input.js";
 import { websiteWidths } from "./website-widths.js";
@@ -51,6 +52,18 @@ test("without FFmpeg an accepted photo larger than the copy cap keeps its review
     "Could not resize 1 website picture(s). Kept the original files.\n",
   );
 });
+test("an FFmpeg without the WebP encoder, or none, counts as one that cannot make copies", () => {
+  const dir = tempDir("ffmpeg-stand-in-");
+  const says = (encoder: string) => {
+    writeFileSync(join(dir, "ffmpeg"), `#!/bin/sh\necho ' V....D ${encoder}  an encoder'\n`);
+    chmodSync(join(dir, "ffmpeg"), 0o755);
+    return writesWebp(dir);
+  };
+  expect(says("png")).toBe(false);
+  expect(says("libwebp_anim")).toBe(false);
+  expect(says("libwebp")).toBe(true);
+  expect(writesWebp("/missing-ffmpeg")).toBe(false);
+});
 test("a width copy needs a matching reviewed parent", () => {
   const { assets } = photo(Buffer.from("photo"));
   const orphan = { ...assets[0], path: assets[0]?.path.replace(".png", "-480.webp") };
@@ -58,34 +71,63 @@ test("a width copy needs a matching reviewed parent", () => {
     "matching reviewed source",
   );
 });
-test.skipIf(spawnSync("ffmpeg", ["-version"]).status !== 0)(
+test.skipIf(!writesWebp())(
   "an invented raster has capped WebP copies with individual digests",
   async () => {
-    const source = spawnSync("ffmpeg", [
-      "-loglevel",
-      "error",
-      "-f",
-      "lavfi",
-      "-i",
-      "color=c=blue:s=1800x900",
-      "-frames:v",
-      "1",
-      "-c:v",
-      "png",
-      "-threads",
-      "1",
-      "-f",
-      "image2pipe",
-      "pipe:1",
-    ]);
+    const source = spawnSync(
+      "ffmpeg",
+      [
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        // Detailed, so that its copies are larger than what FFmpeg holds back before a pipe.
+        "testsrc2=s=1800x900,noise=alls=10:allf=t",
+        "-frames:v",
+        "1",
+        "-c:v",
+        "png",
+        "-threads",
+        "1",
+        "-f",
+        "image2pipe",
+        "pipe:1",
+      ],
+      { maxBuffer: 2 ** 24 },
+    );
     const { pictures, assets } = photo(source.stdout);
     const sizes = await websiteWidths(pictures, assets, () => {});
     expect(sizes.get(assets[0]?.path ?? "")).toEqual({ width: 1600, widths: [480, 960] });
     expect(parseAssetManifest({ version: 1, assets }).assets).toHaveLength(3);
     expect(pictures.map((p) => webpSize(p.bytes)?.width)).toEqual([1600, 480, 960]);
+    expect(pictures[0]?.bytes.length).toBeGreaterThan(40 * 1024);
     for (const [i, p] of pictures.entries()) {
       expect(assets[i]?.sha256).toBe(digest(p.bytes));
       expect(p.bytes.length).toBeLessThanOrEqual(512 * 1024);
+      // It decodes whole, and says its own length, without which no browser shows it.
+      const decoded = spawnSync(
+        "ffmpeg",
+        [
+          "-v",
+          "error",
+          "-f",
+          "image2pipe",
+          "-c:v",
+          "webp",
+          "-i",
+          "pipe:0",
+          "-f",
+          "rawvideo",
+          "-pix_fmt",
+          "gray",
+          "pipe:1",
+        ],
+        { input: p.bytes, maxBuffer: 2 ** 24 },
+      );
+      const width = webpSize(p.bytes)?.width ?? 0;
+      expect(decoded.stdout.length, String(decoded.stderr)).toBe((width * width) / 2);
+      expect(Buffer.from(p.bytes).readUInt32LE(4) + 8).toBe(p.bytes.length);
     }
   },
 );
@@ -101,6 +143,8 @@ type Plan = {
   flood?: "stdout" | "stderr";
   /** Answers and ends without reading its input. */
   early?: boolean;
+  /** The length its files say, when not their own. */
+  says?: number;
   bytes?: number;
 };
 const STAND_IN = `#!${process.execPath}
@@ -114,7 +158,9 @@ const copy = (name) => {
   b.write("RIFF", 0);
   b.write("WEBPVP8X", 8);
   b.writeUIntLE(width - 1, 24, 3);
-  return Buffer.concat([b, Buffer.from(name + " " + width)]);
+  const file = Buffer.concat([b, Buffer.from(name + " " + width)]);
+  file.writeUInt32LE((plan.says ?? file.length) - 8, 4);
+  return file;
 };
 const answer = (name) => process.stdout.write(copy(name), () => { log("end"); process.exit(0); });
 const first = Buffer.alloc(1000);
@@ -243,6 +289,27 @@ describe("with a stand-in ffmpeg", () => {
       expect(sizes.size).toBe(1);
       expect(said).toContain(kept(1));
       expect(pictures[0]?.file).toMatch(/\.png$/);
+    },
+  );
+
+  test.each([
+    ["none, as FFmpeg's webp format leaves it in a pipe", 8],
+    ["more than there is", 4000],
+  ])(
+    "copies whose files say a wrong length, %s, are not used: the original stays as it was (T3745)",
+    async (_, says) => {
+      standIn();
+      const { pictures: originals } = given({ name: "wrong", says });
+      const { said, sizes, pictures, assets } = await made([
+        { name: "wrong", says },
+        { name: "good" },
+      ]);
+      expect(said).toContain(kept(1));
+      expect(sizes.size).toBe(1);
+      expect(pictures[0]).toEqual(originals[0]);
+      expect(assets[0]?.sha256).toBe(digest(originals[0]?.bytes ?? new Uint8Array()));
+      expect(assets[0]?.path).toBe(`images/${pictures[0]?.file}`);
+      expect(assets).toHaveLength(4);
     },
   );
 

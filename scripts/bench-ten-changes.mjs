@@ -28,6 +28,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { devServerArgs } from "./ports.mjs";
 import { walkGuard } from "./walk-guard.mjs";
 
 // One heavy job at a time on this machine (T2027).
@@ -540,7 +541,7 @@ function askSmith(dir, prompt) {
 
 /** A dev server for the app, and a browser signed in as admin; the body runs with them. */
 async function withApp(dir, body) {
-  const server = spawn("pnpm", ["exec", "vite", "dev", "--port", String(PORT), "--strictPort"], {
+  const server = spawn("pnpm", ["exec", "vite", ...devServerArgs(PORT)], {
     cwd: dir,
     env: {
       ...process.env,

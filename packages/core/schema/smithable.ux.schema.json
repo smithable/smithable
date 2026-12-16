@@ -594,6 +594,16 @@
                       ],
                       "description": "One of center, top, bottom, left, right; the first is the default."
                     },
+                    "phoneFocal": {
+                      "enum": [
+                        "center",
+                        "top",
+                        "bottom",
+                        "left",
+                        "right"
+                      ],
+                      "description": "On a phone, the point kept in view of a picture across the hero (cover, photo, centered or tiles); unsaid, focal's."
+                    },
                     "overlay": {
                       "enum": [
                         "brand",

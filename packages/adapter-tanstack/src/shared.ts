@@ -322,6 +322,11 @@ export function ownerOf(model: ModelIR, n: Names, row = "row", viewer = "viewer"
   return `${row}.${ownerKey(model)}`;
 }
 
+/** `, ` and whose the record is, for `allows` and `check`; nothing without sign-in, where no record has an owner. */
+export function ownerArg(signedIn: boolean, model: ModelIR, n: Names, row = "row"): string {
+  return signedIn ? `, ${ownerOf(model, n, row)}` : "";
+}
+
 /**
  * The condition for the records that are the viewer's own, in a query (`viewer` is signed in):
  * the owner column (the creator's, for a record owned through a reference: only reading reaches
@@ -349,7 +354,8 @@ export function ownerExpr(model: ModelIR, n: Names, values: string, from?: strin
 
 /**
  * `text` without the named imports it never uses: a generated module imports what its owner's
- * kind may need (kit/access's personOf, addressOf, addressOwner; kit/model's fits), and keeps only
+ * kind may need (kit/access's personOf, addressOf, addressOwner; kit/model's fits) and what a
+ * record's links or an action's input ask for (and, inArray; AccessDenied), and keeps only
  * what its body names, so the app's type-check (noUnusedLocals) stays clean.
  */
 export function dropUnused(text: string, names: string[]): string {
@@ -363,7 +369,7 @@ export function dropUnused(text: string, names: string[]): string {
     if ((code.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0) !== 1) continue;
     out = out
       .replace(
-        new RegExp(`^(import \\{[^}]*?)${name}, ([^}]*\\} from .*)$`, "m"),
+        new RegExp(`^(import \\{[^}]*?)\\b${name}, ([^}]*\\} from .*)$`, "m"),
         (_, a, b) => `${a}${b}`,
       )
       .replace(
@@ -386,7 +392,14 @@ export function addressOwnedForm(model: ModelIR, auth: AuthIR): FieldIR | undefi
 }
 
 /** What an insert gives the owner column beside the values checked (ownerExpr). */
-export function ownerInsert(model: ModelIR, n: Names, values: string, from?: string): string {
+export function ownerInsert(
+  signedIn: boolean,
+  model: ModelIR,
+  n: Names,
+  values: string,
+  from?: string,
+): string {
+  if (!signedIn) return "";
   return `, ${ownerKey(model)}: ${ownerExpr(model, n, values, from)}`;
 }
 

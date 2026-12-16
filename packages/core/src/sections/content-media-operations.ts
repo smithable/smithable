@@ -65,7 +65,8 @@ export const setSectionPicture: Operation<{
       },
       rendition: {
         type: "object",
-        description: "The stored file's renditions, from the service's record: never a caller's.",
+        description:
+          "The stored file's renditions, from the service's record, or a library picture's copies: never a caller's.",
         required: ["width"],
         additionalProperties: false,
         properties: {
@@ -184,7 +185,8 @@ export const setSectionPicture: Operation<{
       throw new OperationError(
         `"${asset}" is not a stored file's id: m_ and 26 letters and digits.`,
       );
-    if (file !== undefined && rendition)
+    // A local library picture comes with the copies the host made beside it (T3770).
+    if (file !== undefined && rendition && generated === undefined)
       throw new OperationError("A file under public/images/ has no stored renditions.");
     const made = rendition && renditionOf(rendition);
     if (file !== undefined && !IMAGE_SRC.test(file))
@@ -213,7 +215,7 @@ export const setSectionPicture: Operation<{
       ? { ...(before as Record<string, YamlValue>), alt: text, ...made }
       : asset !== undefined
         ? { asset, alt: text, ...made }
-        : { src: file as string, alt: text };
+        : { src: file as string, alt: text, ...made };
     if (generated !== undefined) image.generated = generated;
     // A library photograph says so beside its kind, as the image library's pictures do; a later
     // change of style replaces only these (picture-providers.md §4, §5).

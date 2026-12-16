@@ -24,6 +24,7 @@ export {
 
 import { allocateSamples, legacySample, parseSitePersonalMap } from "./site-personal-map.js";
 import { replaceSitePersonalText, searchable } from "./site-personal-replace.js";
+import { CONTACT_US, isServicePhrase, isServiceWord, saysWhich } from "./site-personal-service.js";
 import {
   BUSINESS_WORD,
   canonical,
@@ -106,6 +107,10 @@ export function projectSitePersonal(
       personalMap: map,
     };
   const pending = new Map<string, { kind: SitePersonalKind; original: string }>();
+  // Every word of a name that something other than a label gave.
+  const evident = new Set<string>();
+  let evidence = true;
+  const known = new Set(map.entries.map((entry) => canonical(entry.original)));
   const add = (kind: SitePersonalKind, value: string) => {
     let original = normalizeSitePersonalText(value);
     if (kind === "email") {
@@ -125,6 +130,8 @@ export function projectSitePersonal(
       return;
     }
     if (original.length > 1000) throw new Error("A source identifier exceeds its bound.");
+    if (kind === "name" && evidence)
+      for (const part of original.split(/[\s.-]+/u)) evident.add(canonical(part));
     if (kind === "phone" && original.replace(/\D/g, "").length < 7) return;
     if (
       !map.entries.some((entry) => canonical(entry.original) === canonical(original)) &&
@@ -147,7 +154,11 @@ export function projectSitePersonal(
         )
           pending.set(canonical(part), { kind, original: part });
   };
-  const scan = (value: string, names = false) => {
+  /** As many capitalised words in a row as a role and a name of four have: more is a menu. */
+  const MENU = 5;
+  // Names only a picture's label or a word beside them speaks for, judged when all is read.
+  const labels = new Set<string>();
+  const scan = (value: string, names: false | "label" | "person" = false) => {
     const text =
       value.includes("?") && value.includes("+")
         ? searchable(value, true).text
@@ -190,7 +201,18 @@ export function projectSitePersonal(
     const roleWords =
       "team|staff|owner|founder|director|manager|instructor|therapist|doctor|author|review|testimonial|contact|portrait|photo|medarbetare|ägare|personal|yrittäjä|henkilökunta";
     const beforeRole = new RegExp(`(?:${roleWords}|dr\\.|mr\\.|mrs\\.|ms\\.)[\\s:—,-]*$`, "iu"),
-      afterRole = new RegExp(`^[\\s,:—(-]*(?:${roleWords})\\b`, "iu");
+      afterRole = new RegExp(`^[\\s,:—(-]*(?:${roleWords})(?!\\p{L})`, "iu");
+    // Beside one of these the capitals are a person's, whatever the words are.
+    const persons =
+      "owner|founder|director|manager|instructor|therapist|doctor|author|ägare|yrittäjä";
+    const personBefore = new RegExp(
+        `(?:(?<!\\p{L})(?:meet|${persons})|dr\\.|mr\\.|mrs\\.|ms\\.)[\\s:—,-]*$`,
+        "iu",
+      ),
+      personAfter = new RegExp(
+        `^[\\s,:—(–-]*(?:(?:our|the|your)\\s+)?(?:${persons})(?!\\p{L})`,
+        "iu",
+      );
     const stop = new Set([
       "our",
       "meet",
@@ -201,27 +223,70 @@ export function projectSitePersonal(
       "ms",
       ...roleWords.split("|"),
     ]);
+    // A sentence that ends or goes on after the name is no menu, however many capitals come before.
+    for (const match of text.matchAll(
+      new RegExp(
+        `(?<!\\p{L})(?:${persons
+          .split("|")
+          .map((role) => `[${role[0]?.toUpperCase()}${role[0]}]${role.slice(1)}`)
+          .join(
+            "|",
+          )})\\s+(\\p{Lu}[\\p{L}'’-]+(?:\\s+\\p{Lu}[\\p{L}'’-]+){1,3})(?=["'”’)]*[.!?,]|\\s+\\p{Ll})`,
+        "gu",
+      ),
+    ))
+      if (match[1]) add("name", match[1]);
     for (const match of text.matchAll(
       /(?<![\p{L}\p{N}])\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+){1,4}/gu,
     )) {
       const at = match.index ?? 0,
         parts = match[0].split(" ");
-      let prefixed = false;
+      let prefixed = false,
+        person = names === "person";
       while (parts[0] && stop.has(parts[0].toLowerCase())) {
         const prefix = parts.shift()?.toLowerCase() ?? "";
         if (["meet", "dr", "mr", "mrs", "ms", ...roleWords.split("|")].includes(prefix))
           prefixed = true;
+        if (["meet", "dr", "mr", "mrs", "ms", ...persons.split("|")].includes(prefix))
+          person = true;
       }
-      while (parts.at(-1) && stop.has(parts.at(-1)?.toLowerCase() ?? "")) parts.pop();
-      if (
-        parts.length >= 2 &&
-        parts.length <= 4 &&
+      while (parts.at(-1) && stop.has(parts.at(-1)?.toLowerCase() ?? ""))
+        if (persons.split("|").includes(parts.pop()?.toLowerCase() ?? "")) person = true;
+      const before = text.slice(Math.max(0, at - 120), at),
+        after = text.slice(at + match[0].length, at + match[0].length + 120);
+      person ||= personBefore.test(before.slice(-30)) || personAfter.test(after.slice(0, 30));
+      // A menu read as text is one long run of capitals ("Driver Instructor Training Motorway
+      // Lessons Prices"): a role among them is an entry, not what the next words are.
+      const run =
+        parts.length +
+        (/(?:\p{Lu}[\p{L}'’-]+\s+)+$/u.exec(before)?.[0].trim().split(/\s+/u).length ?? 0) +
+        (/^(?:\s+\p{Lu}[\p{L}'’-]+)+/u.exec(after)?.[0].trim().split(/\s+/u).length ?? 0);
+      if (run > MENU && names !== "person" && !/\b(?:dr|mr|mrs|ms)\.\s*$/iu.test(before))
+        person = false;
+      else {
+        // "Ask Instructor Anna Berglund": the sentence's first word hides the role before the name.
+        // Only a heading with an occupation ("Driver Instructor Training Booking Line") may be a menu's.
+        const role = parts.findLastIndex((part) => persons.split("|").includes(part.toLowerCase()));
+        if (role >= 0 && parts.length - role > 2) {
+          const name = parts.slice(role + 1).join(" ");
+          if (saysWhich(parts[role - 1] ?? "") && !/^(?:[\s"'”’)]*[.!?,]|\s+\p{Ll})/u.test(after))
+            labels.add(name);
+          else add("name", name);
+        }
+      }
+      if (parts.length < 2 || parts.length > 4) continue;
+      const name = parts.join(" ");
+      if (person) add("name", name);
+      else if (
+        // After every sign of a person: a call to write is no label of one.
+        !CONTACT_US.test(match[0]) &&
         (names ||
           prefixed ||
           beforeRole.test(text.slice(Math.max(0, at - 30), at)) ||
           afterRole.test(text.slice(at + match[0].length, at + match[0].length + 30)))
-      )
-        add("name", parts.join(" "));
+      ) {
+        labels.add(name);
+      }
     }
   };
   const sourceTelephone = (value: string) => {
@@ -229,8 +294,10 @@ export function projectSitePersonal(
     for (const match of normalized.matchAll(/\+?\d[\d\s().-]{1,38}\d/g))
       if (match[0].replace(/\D/g, "").length >= 7) add("phone", match[0]);
   };
+  evidence = false;
   for (const entry of map.entries.filter((entry) => entry.kind === "name"))
     add("name", entry.original);
+  evidence = true;
   const allFacts = [
     ...input.facts.fields,
     ...input.facts.navigation,
@@ -261,7 +328,7 @@ export function projectSitePersonal(
       ...image.subject,
       image.evidence.text,
     ])
-      scan(text, [image.alt, image.title, image.caption].includes(text));
+      scan(text, [image.alt, image.title, image.caption].includes(text) ? "label" : false);
   let nodes = 0;
   const visit = (value: unknown, depth = 0) => {
     if (++nodes > 100000 || depth > 30)
@@ -343,7 +410,7 @@ export function projectSitePersonal(
     for (const element of root.querySelectorAll(
       '[itemtype$="/Person"], [itemprop="author"], [rel="author"], .author, .staff, .team, .person',
     ))
-      scan(element.structuredText, true);
+      scan(element.structuredText, "person");
     for (const element of root.querySelectorAll(
       '[itemprop="email"], [itemprop="telephone"], [itemprop="streetAddress"], address',
     )) {
@@ -392,6 +459,8 @@ export function projectSitePersonal(
     for (const fact of input.facts.fields.filter((fact) => fact.kind === "name"))
       for (const part of normalizeSitePersonalText(fact.value).split(/[\s.-]+/u))
         if (nameToken(part, true)) add("name", part);
+  evidence = false;
+  for (const name of labels) if (!isServicePhrase(name)) add("name", name);
   for (const { kind, original } of [...pending.values()].sort((a, b) =>
     keyed(map.key, a.kind, canonical(a.original)).localeCompare(
       keyed(map.key, b.kind, canonical(b.original)),
@@ -416,6 +485,16 @@ export function projectSitePersonal(
     });
   }
   map.entries = allocateSamples(map.entries);
+  // A word held before this reading was judged with what was read then.
+  const before = new Set(map.serviceWords);
+  const serviceWords = map.entries
+    .filter((entry) => entry.kind === "name")
+    .map((entry) => canonical(entry.original))
+    .filter(
+      (word) => isServiceWord(word) && !evident.has(word) && (before.has(word) || !known.has(word)),
+    );
+  delete map.serviceWords;
+  if (serviceWords.length) map.serviceWords = serviceWords.sort();
   const opaque = (value: string) => {
     wellFormed(value);
     if (value.length > 4096) throw new Error("A source URL exceeds its bound.");

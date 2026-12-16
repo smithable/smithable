@@ -3,6 +3,8 @@ import {
   actionAccess,
   camel,
   conditionText,
+  type DeadlineIR,
+  deadlineText,
   type FieldIR,
   humanize,
   isUpload,
@@ -15,24 +17,36 @@ import {
   plural,
   type SpecIR,
   type StandardActionIR,
+  threadBindings,
   USER_MODEL,
   type UxIR,
   uniqueScope,
 } from "@smithable/core";
 import { askedKeys } from "./actions.js";
-import { lockOf, looks, systemKeys } from "./data.js";
+import { isMessageModel, lockOf, looks, oursRoles, systemKeys } from "./data.js";
 import { aggregatedLists } from "./formulas.js";
-import { isTestLength, TEST_MINUTES, testStart } from "./occupies.js";
+import {
+  type Closing,
+  closing,
+  deadlineMs,
+  isTestLength,
+  keepsPlace,
+  TEST_MINUTES,
+  testStart,
+} from "./occupies.js";
 import { settingsModel } from "./pages/document.js";
 import {
   addressOwned,
   creatorOwned,
   dataKey,
+  dropUnused,
   keyOf,
   lists as listFields,
   literal,
+  modelNamed,
   ownerKey,
   references,
+  tableRef,
   threadLists,
   userFields,
 } from "./shared.js";
@@ -116,6 +130,50 @@ function requiredOnTest(model: ModelIR, f: FieldIR): boolean {
     requiredOnTests.set(model, given);
   }
   return given.has(f.name);
+}
+
+/**
+ * A change of a stranger's record as `role` sends it: without the references to records it may not
+ * read, which the server refuses in any change (checkReferences). Whether the role may change
+ * everyone's records is what is asked, so a refusal is never the reference's.
+ */
+function othersChange(
+  model: ModelIR,
+  ir: SpecIR,
+  auth: AuthIR,
+  role: string | null,
+  values: string,
+  record: string,
+): string {
+  const sent = keepLocked(model, values, record);
+  const unread = references(model).filter(
+    (f) =>
+      (f.required || f.unique || requiredOnTest(model, f) || lockOf(model, f)) &&
+      !expected(modelAccess(modelNamed(ir, f.type.model), auth), role).readOthers,
+  );
+  return unread.length
+    ? `without(${sent}, ${unread.map((f) => JSON.stringify(dataKey(f))).join(", ")})`
+    : sent;
+}
+
+/**
+ * What a role's own record holds beside its test values: a message (conversation.md §2) of a role
+ * that does not write on our side is on the other one, as the server writes it; ours is not theirs
+ * to change.
+ */
+function ownSide(
+  model: ModelIR,
+  ir: SpecIR,
+  auth: AuthIR,
+  ux: UxIR | undefined,
+  role: string,
+): Record<string, string> {
+  const side = ux && isMessageModel(model, ir, ux) ? threadBindings(model).side : undefined;
+  if (side?.field.type.kind !== "choice" || oursRoles(model, auth).includes(role)) return {};
+  const { field, ours } = side;
+  const given = field.required || field.unique || requiredOnTest(model, field);
+  const theirs = side.field.type.values.find((v) => v !== ours);
+  return given && side.field.type.values[0] === ours && theirs ? { [field.name]: theirs } : {};
 }
 
 function testValue(
@@ -341,6 +399,10 @@ function ${make}(owner: string | null, values: Record<string, unknown> = {}${gro
         )
       : undefined;
     const fits = where ? `, ${JSON.stringify(where)}` : "";
+    const ownFits = (role: string | null) => {
+      const held = { ...where, ...(role === null ? {} : ownSide(model, ir, auth, ux, role)) };
+      return Object.keys(held).length ? `, ${JSON.stringify(held)}` : "";
+    };
     const tests = roles.map((role) => {
       const viewer = role === null ? "null" : `signedIn(${JSON.stringify(role)})`;
       const title = role === null ? "a visitor who has not signed in" : role;
@@ -351,18 +413,18 @@ function ${make}(owner: string | null, values: Record<string, unknown> = {}${gro
         .join("\n");
       if (model.unique?.length) {
         // Only one record may fit a compound key. Test the owners and creation on separate rows.
-        const check = (owner: string) => `await isolatedFixture(async () => {
-      const row = insert${model.name}(${owner}${fits});
+        const check = (owner: string, mine = false) => `await isolatedFixture(async () => {
+      const row = insert${model.name}(${owner}${mine ? ownFits(role) : fits});
       return {
         read: await reads(${data}, viewer, row.id),
-        change: await can(() => ${data}.update(viewer, row.id, ${keepLocked(model, `${values}(${owner}${by})`, "row")})),
+        change: await can(() => ${data}.update(viewer, row.id, ${mine ? keepLocked(model, `${values}(${owner}${by})`, "row") : othersChange(model, ir, auth, role, `${values}(${owner}${by})`, "row")})),
         remove: await can(() => ${data}.remove(viewer, row.id)),
       };
     })`;
         return `  test(${JSON.stringify(title)}, async () => {
     const viewer = ${viewer};
     const others = ${check(signedIn ? "stranger.id" : "null")};
-    ${own ? `const own = ${check("viewer.id")};\n    ` : ""}expect({
+    ${own ? `const own = ${check("viewer.id", true)};\n    ` : ""}expect({
       readOthers: others.read,
       readOwn: ${own ? "own.read" : "false"},
       create: await isolatedFixture(() => can(() => ${data}.create(viewer, ${values}(${own ? "viewer.id" : "null"}${by})))),
@@ -380,11 +442,11 @@ ${expectedRows}
       return `  test(${JSON.stringify(title)}, async () => {
     const viewer = ${viewer};
     const others = insert${model.name}(${signedIn ? "stranger.id" : "null"}${fits});
-${own ? `    const own = insert${model.name}(viewer.id${fits});\n` : ""}    expect({
+${own ? `    const own = insert${model.name}(viewer.id${ownFits(role)});\n` : ""}    expect({
       readOthers: await reads(${data}, viewer, others.id),
       readOwn: ${own ? `await reads(${data}, viewer, own.id)` : "false"},
       create: await can(() => ${data}.create(viewer, ${values}(${own ? "viewer.id" : "null"}${by}))),
-      changeOthers: await can(() => ${data}.update(viewer, others.id, ${keepLocked(model, `${values}(${signedIn ? "stranger.id" : "null"}${by})`, "others")})),
+      changeOthers: await can(() => ${data}.update(viewer, others.id, ${othersChange(model, ir, auth, role, `${values}(${signedIn ? "stranger.id" : "null"}${by})`, "others")})),
       changeOwn: ${own ? `await can(() => ${data}.update(viewer, own.id, ${keepLocked(model, `${values}(viewer.id${by})`, "own")}))` : "false"},
       deleteOthers: await can(() => ${data}.remove(viewer, others.id)),
       deleteOwn: ${own ? `await can(() => ${data}.remove(viewer, own.id))` : "false"},
@@ -624,13 +686,19 @@ ${tests.join("\n\n")}
       .join(", ")} }`;
     const none = `{ ${keys.map((k) => `${k}: null`).join(", ")} }`;
     const picked = `{ ${keys.map((k) => `${k}: ${table}.${k}`).join(", ")} }`;
+    const locked = model.fields.filter((f) => lockOf(model, f)).map(dataKey);
+    const sent = keepLocked(
+      model,
+      `${camel(model.name)}Values(viewer.id${sendsFiles(model) ? ", viewer.id" : ""})`,
+      "made",
+    );
     describes.push(`describe(${JSON.stringify(`${model.name}: what the app keeps itself`)}, () => {
   test("is not taken from a create or a change", async () => {
     const viewer = signedIn("admin");
-    const made = (await ${data}.create(viewer, { ...${camel(model.name)}Values(viewer.id${sendsFiles(model) ? ", viewer.id" : ""}), ...${given} } as never)) as { id: number };
+    const made = (await ${data}.create(viewer, { ...${camel(model.name)}Values(viewer.id${sendsFiles(model) ? ", viewer.id" : ""}), ...${given} } as never))${locked.length ? "" : " as { id: number }"};
     expect(db.select(${picked}).from(${table}).where(eq(${table}.id, made.id)).get()).toEqual(${none});
     // A change with the record's own values beside them: those are written, these are not.
-    await ${data}.update(viewer, made.id, { ...${camel(model.name)}Values(viewer.id${sendsFiles(model) ? ", viewer.id" : ""}), ...${given} } as never);
+    await ${data}.update(viewer, made.id, { ...${sent}, ...${given} } as never);
     expect(db.select(${picked}).from(${table}).where(eq(${table}.id, made.id)).get()).toEqual(${none});
   });
 });`);
@@ -1206,6 +1274,112 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
   });
 });`);
   }
+  // A booking closed to its owner (appointments.md §10): by the clock, to the millisecond.
+  const closers = occupiers.filter((m) => {
+    const { write, delete: remove } = modelAccess(m, auth);
+    return (
+      closing(m, ir, auth) &&
+      roles.some((r) => r !== null && !write.roles.includes(r) && !remove.roles.includes(r))
+    );
+  });
+  for (const m of closers) {
+    const c = closing(m, ir, auth) as Closing;
+    const { write, delete: remove } = modelAccess(m, auth);
+    const role = roles.find(
+      (r) => r !== null && !write.roles.includes(r) && !remove.roles.includes(r),
+    );
+    const o = c.o.occupies;
+    const data = `${camel(m.name)}Data`;
+    const holds = JSON.stringify(
+      Object.fromEntries(
+        Object.entries(o.while ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
+      ),
+    );
+    const release = JSON.stringify({ [o.cancel?.field ?? ""]: o.cancel?.to });
+    describes.push(`describe("${m.name} is closed to its owner from ${o.cancelUntil} before its start", () => {
+  test("not moved, released or deleted from then on, the rest still open, and who may change everyone's goes on", async () => {
+    const viewer = signedIn(${JSON.stringify(role)});
+    const row = insert${m.name}(viewer.id, ${holds});
+    const start = row.${c.o.startsKey}.getTime();
+    const closes = start - ${c.minutes} * 60_000;
+    const moved = { ${c.o.startsKey}: new Date(start + 7 * 24 * 60 * 60_000) };
+    try {
+      for (const at of [closes, closes + 1, start + 1]) {
+        setClockAt(at);
+        await expect(${data}.update(viewer, row.id, moved)).rejects.toThrow("change-closed");
+        await expect(${data}.update(viewer, row.id, ${release})).rejects.toThrow("change-closed");
+        await expect(${data}.remove(viewer, row.id)).rejects.toThrow("change-closed");
+        await expect(${data}.removeMany(viewer, [row.id])).rejects.toThrow("change-closed");
+      }
+      // The time sent back as it is moves nothing.
+      await ${data}.update(viewer, row.id, { ${c.o.startsKey}: row.${c.o.startsKey} });
+      await ${data}.update(signedIn("admin"), row.id, moved);
+      setClockAt(closes - 1);
+      await ${data}.remove(viewer, insert${m.name}(viewer.id, ${holds}).id);
+    } finally {
+      setClockOffset(0);
+    }
+  });
+});`);
+  }
+  // A place its owner keeps from the cancelling deadline on (booking.md §7), to the millisecond too.
+  const keepers = ir.models.flatMap((m) => {
+    const c = keepsPlace(m, auth);
+    const per = c && m.fields.find((f) => f.name === c.per);
+    if (
+      !c?.cancelUntil ||
+      per?.type.kind !== "relation" ||
+      per.locked ||
+      systemKeys(m).includes(dataKey(per))
+    )
+      return [];
+    const target = modelNamed(ir, per.type.model);
+    const at = target.fields.find((f) => f.name === c.cancelUntil?.field.split(".")[1]);
+    const { write, delete: remove } = modelAccess(m, auth);
+    const read = modelAccess(target, auth).read;
+    // Who changes their own only, and may read the record they would move to.
+    const role = roles.find(
+      (r) =>
+        r !== null &&
+        write.owner &&
+        remove.owner &&
+        !write.roles.includes(r) &&
+        !remove.roles.includes(r) &&
+        read.roles.includes(r),
+    );
+    return role && at?.required ? [{ m, c, target, at, role }] : [];
+  });
+  for (const { m, c, target, at, role } of keepers) {
+    const data = `${camel(m.name)}Data`;
+    const holds = JSON.stringify(
+      Object.fromEntries(
+        Object.entries(c.where ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
+      ),
+    );
+    const key = `${c.per}Id`;
+    describes.push(`describe("${m.name} keeps its place from ${deadlineText(c.cancelUntil as DeadlineIR)} on", () => {
+  test("not moved to another ${c.per} or deleted by its owner from then on, and who may change everyone's goes on", async () => {
+    const viewer = signedIn(${JSON.stringify(role)});
+    const row = insert${m.name}(viewer.id, ${holds});
+    const other = insert${target.name}(viewer.id).id;
+    const closes = (db.select().from(${tableRef(target)}).all().find((r) => r.id === row.${key})?.${at.name} as Date).getTime() - ${deadlineMs(c.cancelUntil as DeadlineIR)};
+    try {
+      for (const at of [closes, closes + 1]) {
+        setClockAt(at);
+        await expect(${data}.update(viewer, row.id, { ${key}: other })).rejects.toThrow("change-closed");
+        await expect(${data}.remove(viewer, row.id)).rejects.toThrow("cancel-closed");
+      }
+      // The same one sent back moves nothing.
+      await ${data}.update(viewer, row.id, { ${key}: row.${key} });
+      await ${data}.update(signedIn("admin"), row.id, { ${key}: other });
+      setClockAt(closes - 1);
+      await ${data}.remove(viewer, insert${m.name}(viewer.id, ${holds}).id);
+    } finally {
+      setClockOffset(0);
+    }
+  });
+});`);
+  }
   const imports = [
     ...ir.models.map((m) => `import { ${camel(m.name)}Data } from "./${kebab(m.name)}.server";`),
     // A split has no test here (above): nothing of it is imported.
@@ -1216,13 +1390,14 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
           `import { run${pascal(a.name)}${overMany.has(a.name) ? `, run${pascal(a.name)}Many` : ""} } from "./actions/${kebab(a.name)}.server";`,
       ),
   ];
-  return `${HEADER}// For every model and role: which records a user can read, create, change and delete.
+  return dropUnused(
+    `${HEADER}// For every model and role: which records a user can read, create, change and delete.
 // "Own" records are owned by the user; "others" by someone else.
 ${orm.length ? `import { ${orm.join(", ")} } from "drizzle-orm";\n` : ""}import { ${hasCompound ? "afterEach, beforeEach, " : ""}describe, expect, test } from "vitest";
 import { db } from "#/db";
 ${signedIn || audited ? `import { ${[...(signedIn ? ["user"] : []), ...(audited ? ["auditLog"] : [])].sort().join(", ")} } from "#/db/schema";\n` : ""}import * as schema from "#/db/schema";
 import { AccessDenied${singletonMergeChecks ? ", Conflict" : ""}${signedIn ? ", type Viewer" : ""} } from "#/kit/access";
-${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${
+${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${
   ir.models.some((m) => m.window)
     ? `
 import { traced } from "#/kit/trace.server";
@@ -1332,6 +1507,15 @@ function receipt(by: string | null | undefined, model: string, field: string, fi
 
 `
     : ""
+}${
+  describes.some((d) => d.includes(".id, without("))
+    ? `/** A change without some of its values: what it leaves out stays as it was. */
+function without<T extends object, K extends keyof T>(values: T, ...keys: K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(values).filter(([key]) => !(keys as string[]).includes(key))) as Omit<T, K>;
+}
+
+`
+    : ""
 }/** Whether the action is allowed; any other failure fails the test. */
 async function can(action: () => unknown): Promise<boolean> {
   try {
@@ -1373,5 +1557,7 @@ function settle(owner: string | null) {
 }
 
 ${describes.join("\n\n")}
-`;
+`,
+    ["eq"],
+  );
 }

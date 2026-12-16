@@ -16,6 +16,7 @@ import {
 import { actionNames } from "./actions.js";
 import { hasSignIn } from "./auth.js";
 import { checksLoaded, hasLocks } from "./data.js";
+import { asksGrant } from "./occupies.js";
 import {
   addressFrom,
   addressOwned,
@@ -25,10 +26,10 @@ import {
   literal,
   modelNamed,
   names,
+  ownerArg,
   ownerExpr,
   ownerInsert,
   ownerKey,
-  ownerOf,
   SCHEMA_IMPORT,
   sequenceEntries,
   shownTitleKey,
@@ -142,7 +143,7 @@ export function mergeActionServer(
   const merge = action.merge ?? { into: "chosen", fields: {} as Record<string, string> };
   const into = merge.into;
   const signedIn = hasSignIn(auth);
-  const owner = (m: ModelIR, row: string) => (signedIn ? `, ${ownerOf(m, names(m, t), row)}` : "");
+  const owner = (m: ModelIR, row: string) => ownerArg(signedIn, m, names(m, t), row);
   const referrers = referrersOf(ir, model.name);
   // Each field's rule, by its stored key; what the spec does not name, the person decides.
   const rules = Object.fromEntries(
@@ -291,7 +292,7 @@ const KEYS: Record<string, string> = ${literal(
   )};
 /** A reference the person decides, shown by its title: the row's field and the title's key. */
 const REFS: Record<string, [string, string]> = ${literal(refs)};
-${combine ? "" : `/** The models whose records move, as the form names them. */\nconst COUNTED = ${counted};\n`}
+${combine ? "" : `/** The models whose records move, as the form names them. */\nconst COUNTED${others.length ? "" : ": { model: string; label: string; plural: string }[]"} = ${counted};\n`}
 /** The database or a transaction in it: what the plan reads with. */
 type Tx = Pick<typeof db, "select">;
 type Raw = typeof ${n.table}.$inferSelect;
@@ -418,6 +419,7 @@ ${
         plain,
         links,
         tables,
+        asksGrant(model, ir, auth),
       )
 }`;
 }
@@ -438,6 +440,8 @@ function chosenCode(
   plain: boolean,
   links: (m: ModelIR, id: string) => string,
   tables: ModelIR[],
+  /** The change's check asks whether the record's time is closed to its owner (appointments.md §10). */
+  closes: boolean,
 ): string {
   const a = actionNames(action);
   return `
@@ -445,9 +449,9 @@ function chosenCode(
 function rights(viewer: Viewer | null, rows: { id: number${signedIn ? `; ${ownerKey(model)}: string | null` : ""} }[]) {
   const others = rows.slice(1);
   // A merge changes each of them: write on all.
-  if (!rows.every((row) => allows(${n.access}.write, viewer${owner(model, "row")}))) throw new AccessDenied(true);
+  if (!rows.every(${signedIn ? "(row)" : "()"} => allows(${n.access}.write, viewer${owner(model, "row")}))) throw new AccessDenied(true);
   // A record the viewer may not delete stays, emptied of what moved.
-  return new Set(others.filter((other) => allows(${n.access}.delete, viewer${owner(model, "other")})).map((o) => o.id));
+  return new Set(others.filter(${signedIn ? "(other)" : "()"} => allows(${n.access}.delete, viewer${owner(model, "other")})).map((o) => o.id));
 }
 
 /** What the merge does, worked out on the records as they are: refused here when it cannot be done. */
@@ -515,7 +519,10 @@ export async function ${a.run}(viewer: Viewer | null, ids: number[], given: Reco
       const [kept, ...others] = raw as [Raw, ...Raw[]];
       const free = others.every((o) => goes.has(o.id));
       const plan = planOf(tx, viewer, kept, others, goes);
-      for (const m of plan.moved) {
+${
+  // Nothing refers to the model: no record moves, is cleared or goes along.
+  tables.length
+    ? `      for (const m of plan.moved) {
         const table = TABLES[m.model];
         tx.update(table).set({ [m.key]: kept.id }).where(eq(table.id, m.id)).run();
       }
@@ -533,7 +540,9 @@ export async function ${a.run}(viewer: Viewer | null, ids: number[], given: Reco
           .map(([m, l]) => `\n        if (d.model === ${JSON.stringify(m.name)}) ${l.trim()}`)
           .join("")}
       }
-      // Each field the person decides must be decided: a program or Ask asks for the missing one.
+`
+    : ""
+}      // Each field the person decides must be decided: a program or Ask asks for the missing one.
       const chosen = choicesOf(raw, given);
       const missing = asked(raw, free).find((key) => chosen[key] === undefined);
       if (missing !== undefined) throw new Conflict(w.mergeChoiceMissing(${n.ui}.fields.find((f) => f.name === missing || f.relation?.key === missing)?.label ?? missing));
@@ -557,7 +566,7 @@ export async function ${a.run}(viewer: Viewer | null, ids: number[], given: Reco
       // fields read as get() shows them), and a
       // new file in a reviewed field waits for review.
       if (changed.length) {
-        const checked = ${n.data}.checkUpdate(tx, viewer, kept.id, values as never, ${filesBefore(model)}${checksLoaded(model) ? ", rows[0] as Record<string, unknown>" : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}` : ""});
+        const checked = ${n.data}.checkUpdate(tx, viewer, kept.id, values as never, ${filesBefore(model)}${checksLoaded(model) ? ", rows[0] as Record<string, unknown>" : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}${closes ? ", []" : ""}` : ""}${closes ? ", true" : ""});
         ${model.review ? "const after = " : ""}tx.update(${n.table}).set(checked as Partial<Raw>).where(eq(${n.table}.id, kept.id)).returning().get();${
           model.review
             ? `
@@ -612,7 +621,7 @@ function combineCode(
 function removable(${refers.length ? "tx" : "_tx"}: Tx, viewer: Viewer | null, records: Raw[]): boolean {
 ${refers.length ? "  const ids = records.map((r) => r.id);\n" : ""}  const sameApart = Object.keys(RULES).every((key) => RULES[key]?.rule === "add" || RULES[key]?.rule === "append" || new Set(records.map((r) => JSON.stringify(r[key as keyof Raw] ?? null))).size === 1);
   const referred = ${refers.length ? refers.join(" || ") : "false"};
-  return sameApart && !referred && records.every((record) => allows(${n.access}.delete, viewer${owner(model, "record")}));
+  return sameApart && !referred && records.every(${signedIn ? "(record)" : "()"} => allows(${n.access}.delete, viewer${owner(model, "record")}));
 }
 
 /** What combining them would do, as the viewer may see it: the new record's values, what is left empty, and whether they may go. */
@@ -645,8 +654,7 @@ export async function ${a.preview}(viewer: Viewer | null, ids: number[]) {
  */
 export async function ${a.run}(viewer: Viewer | null, ids: number[], given: Record<string, number | string> = {}, remove = false): Promise<number> {
   const rows = await picked(viewer, ids);
-  const when = new Date();
-  let made: Raw;
+${model.trash ? "  const when = new Date();\n" : ""}  let made: Raw;
   try {
     made = db.transaction((tx) => {
       const raw = rawOf(tx, rows.map((r) => r.id));
@@ -665,7 +673,7 @@ export async function ${a.run}(viewer: Viewer | null, ids: number[], given: Reco
         }
       // Made as any new record is (A 153): its rules, its numbers counting up; theirs who ran it.
       const values = ${n.data}.checkCreate(tx, viewer, valuesOf(raw, chosen, remove) as never);
-      const created = tx.insert(${n.table}).values({ ...values${signedIn ? ownerInsert(model, n, "values", addressFrom(model, "raw[0]")) : ""}${numbered} } as never).returning().get() as Raw;
+      const created = tx.insert(${n.table}).values({ ...values${ownerInsert(signedIn, model, n, "values", addressFrom(model, "raw[0]"))}${numbered} } as never).returning().get() as Raw;
       audit(tx, viewer, { action: ${JSON.stringify(action.name)}, model: ${JSON.stringify(model.name)}, record: created.id, details: { from: raw.map((r) => r.id), removed: remove } });
       return created;
     });
@@ -763,7 +771,7 @@ function unmerge(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], viewer
   // A value the merge gave the kept one, still as it left it, goes back to what it was.
   const kept = tx.select().from(${n.table}).where(eq(${n.table}.id, merged.into)).get();
   // Only by one who may change the kept record.
-  if (kept && !allows(${n.access}.write, viewer${signedIn ? `, ${ownerOf(model, n, "kept")}` : ""})) stayed += Object.keys(merged.after ?? {}).length;
+  if (kept && !allows(${n.access}.write, viewer${ownerArg(signedIn, model, n, "kept")})) stayed += Object.keys(merged.after ?? {}).length;
   else if (kept) {
     // Dates were written as text in the line: compared as the line has them.
     const now = JSON.parse(JSON.stringify(kept)) as Record<string, unknown>;

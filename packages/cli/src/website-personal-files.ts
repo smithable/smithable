@@ -6,8 +6,12 @@ import {
   type SitePersonalMap,
   sitePersonalReplacer,
 } from "./site-personal.js";
+import { isHeldService } from "./site-personal-held.js";
+import { mayHoldPerson, namesService } from "./site-personal-service.js";
+import { type Declared, declare, fieldAt, ofType, ofValue } from "./website-answer.js";
 import type { WebsiteContext } from "./website-context.js";
 import { writeWebsiteValues } from "./website-copy.js";
+import { type LibraryProof, libraryProof, saysLibraryWords } from "./website-library.js";
 
 export const inertSampleContactText = (text: string) =>
   text
@@ -31,18 +35,55 @@ const visibleKeys = new Set([
   "empty",
   "intent",
   "text",
+  "rule",
   "body",
   "subject",
   "default",
   "options",
 ]);
 
+/**
+ * The lists that hold the spec's own names (pages, models, fields, roles) or a choice's values, by
+ * where they stand: code, as a single name elsewhere in the structure is (T3660). Any other list is
+ * text (a rule's sentences, an address).
+ */
+export const REFERENCE_LISTS: Record<string, RegExp> = {
+  "smithable.yml": new RegExp(
+    [
+      String.raw`^navigation\.`,
+      String.raw`^models\.[^.]+\.(?:unique|review|namedBy)\.`,
+      String.raw`^actions\.[^.]+\.(?:with|triggers|touches)\.`,
+      String.raw`^payments\.[^.]+\.refund\.by\.`,
+      String.raw`^outgoing\.[^.]+\.(?:fields|show|to|list)\.`,
+      String.raw`^pages\.[^.]+\.(?:actions|search|filters|sortable|data|review|document|order\.ask|onboarding\.steps)\.`,
+      String.raw`^pages\.[^.]+\.(?:landing|sections)\.[^.]+\.(?:filters|shortcuts)\.`,
+    ].join("|"),
+  ),
+  "smithable.auth.yml":
+    /^(?:roles\.[^.]+\.(?:pages|read|create|write|delete|actions|review)|public\.(?:pages|read|create)|api\.(?:models|except|actions)|assistant\.for|signIn\.providers)\./,
+  "smithable.ux.yml":
+    /^pages\.[^.]+\.(?:table\.(?:columns|totals)|filters\.shown|record\.(?:detail|summary\.(?:status|amount|dates))|form\.(?:fieldOrder|sections\.#\.fields)|calendar\.filters|sections\.[^.]+\.facts)\./,
+};
+
+/** A field's shorthand in smithable.yml: its type is code, words after "=" are text (T3660). */
+const SHORTHAND =
+  /^(?:models\.[^.]+\.fields|actions\.[^.]+\.(?:input|output)|pages\..+\.calculator)\.[^.]+(?:\.type)?$/;
+/** Values where the engine works out a formula: text, unless one or a choice of the field's. */
+const SET_VALUES =
+  /^(?:actions\.[^.]+\.(?:set|add|copy)|incoming\.[^.]+\.(?:set|reply\.(?:set|then))|payments\.[^.]+\.paid\.set)\./;
+/** Other values a person may read in smithable.yml: text, unless the field's own choices hold it. */
+const SPEC_VALUES =
+  /^(?:pages\.[^.]+\.defaultFilter|.+\.(?:where|when|while|required|locked|examples))\.|\.(?:ours|cancelTo|id)$/;
+
 function replaceYamlComments(source: string, map: SitePersonalMap): string {
   let output = source;
   for (const { start, end } of new YamlEditor(source).commentRanges().reverse())
     output =
       output.slice(0, start) +
-      replaceSitePersonalText(output.slice(start, end), map, { context: "text" }) +
+      replaceSitePersonalText(output.slice(start, end), map, {
+        context: "text",
+        serviceWords: true,
+      }) +
       output.slice(end);
   return output;
 }
@@ -54,24 +95,109 @@ export function personalReplacer(map: SitePersonalMap) {
   return (value: string, context: "text" | "name" | "key" | "code") => {
     let replace = built.get(context);
     if (!replace) {
-      replace = sitePersonalReplacer(map, { context });
+      // A draft's "lessons" is the service, also where a label's word is held (T3678). What goes to
+      // a model is replaced elsewhere, without this.
+      replace = sitePersonalReplacer(map, { context, serviceWords: true });
       built.set(context, replace);
     }
     return replace(value);
   };
 }
 
+/** The type a field's shorthand or long form starts with: "LessonType! unique" is LessonType. */
+const typeOf = (field: unknown) =>
+  /^\s*([A-Za-z]\w*)/.exec(
+    String((typeof field === "object" && field ? (field as { type?: unknown }).type : field) ?? ""),
+  )?.[1] ?? "";
+
+/**
+ * Whether a sample file's value names a service's record, or refers to one, as the spec says it
+ * (T3757): the model's own name is a service's, and no field of it may hold a person or a way to
+ * reach one. Without the spec, or in any doubt, no.
+ */
+function serviceRecords(spec: string | undefined) {
+  const models = (spec === undefined ? undefined : new YamlEditor(spec).get(["models"])) as
+    | Record<string, { fields?: Record<string, unknown> } | null>
+    | undefined;
+  const fieldsOf = (model: string) =>
+    models && Object.hasOwn(models, model) ? models[model]?.fields : undefined;
+  const service = (model: string) => {
+    const fields = fieldsOf(model);
+    return (
+      fields !== undefined &&
+      namesService(model) &&
+      !mayHoldPerson(Object.keys(fields)) &&
+      !Object.values(fields).some((field) => /^(?:User|email|phone)$/.test(typeOf(field)))
+    );
+  };
+  return (file: string, path: (string | number)[]) => {
+    const model = /^samples\/(\w+)\.(?:ya?ml|json)$/.exec(file)?.[1];
+    const [row, field] = path;
+    if (!model || path.length !== 2 || typeof row !== "number" || typeof field !== "string")
+      return false;
+    return service(
+      field === "name" || field === "title" ? model : typeOf(fieldsOf(model)?.[field]),
+    );
+  };
+}
+
+/**
+ * The samples with each kept service's name as a neutral one, the same in every place that says
+ * it, so the compiled files show which of their words came from there and from nowhere else.
+ */
+export function withoutHeldServices<T>(
+  samples: Record<string, T[]>,
+  spec: string | undefined,
+  map: SitePersonalMap,
+  neutralName: string,
+): Record<string, T[]> {
+  const ofService = serviceRecords(spec);
+  const names = new Map<string, string>();
+  const neutral = (value: string) => {
+    if (!names.has(value)) names.set(value, `${neutralName}${names.size}`);
+    return names.get(value) as string;
+  };
+  return Object.fromEntries(
+    Object.entries(samples).map(([model, rows]) => [
+      model,
+      rows.map((row, at) =>
+        row && typeof row === "object"
+          ? (Object.fromEntries(
+              Object.entries(row).map(([field, value]) => [
+                field,
+                typeof value === "string" &&
+                ofService(`samples/${model}.yml`, [at, field]) &&
+                isHeldService(value, map)
+                  ? neutral(value)
+                  : value,
+              ]),
+            ) as T)
+          : row,
+      ),
+    ]),
+  );
+}
+
+function adminsOf(source: string | undefined): string[] | undefined {
+  if (source === undefined) return undefined;
+  const list = new YamlEditor(source).get(["admins"]);
+  return Array.isArray(list) ? list.map(String) : [];
+}
+
 /** Local-only known-set pass; only the typed specification name may retain business identity. */
 export function replaceWebsitePersonalFiles(
   files: Record<string, string>,
   context: WebsiteContext,
+  library: LibraryProof | undefined = libraryProof(context),
+  /** The app's spec, when `files` holds another file alone. */
+  spec: string | undefined = files["smithable.yml"],
 ): Record<string, string> {
   if (context.contentMode === "full")
     return {
       ...files,
       "smithable.website.json": `${JSON.stringify({ version: 1, contentMode: "full", personal: context.personal, sampleFields: [] }, null, 2)}\n`,
     };
-  const businessName = context.businessName;
+  const appName = context.authoritativeName ?? context.businessName;
   const replacePersonal = personalReplacer(context.personalMap);
   const output: Record<string, string> = {};
   const previous = files["smithable.website.json"]
@@ -82,6 +208,8 @@ export function replaceWebsitePersonalFiles(
   if (!previous || typeof previous !== "object" || Array.isArray(previous))
     throw new Error("The website sample metadata is invalid.");
   const sampleFields: { file: string; path: (string | number)[] }[] = [];
+  const ofService = serviceRecords(spec);
+  const admins = adminsOf(files["smithable.auth.yml"]);
   if (previous.sampleFields !== undefined) {
     if (!Array.isArray(previous.sampleFields) || previous.sampleFields.length > 1000)
       throw new Error("The website sample metadata is invalid.");
@@ -99,10 +227,15 @@ export function replaceWebsitePersonalFiles(
         )
       )
         throw new Error("The website sample metadata is invalid.");
+      // No sample: the administrator's own entry, or one that is no longer there.
       if (
         field.file === "smithable.auth.yml" &&
         field.path[0] === "admins" &&
-        context.authoritativeAdmin
+        context.authoritativeAdmin &&
+        admins &&
+        [undefined, context.authoritativeAdmin].includes(
+          admins[Number(field.path[1])]?.toLowerCase(),
+        )
       )
         continue;
       sampleFields.push({
@@ -124,6 +257,7 @@ export function replaceWebsitePersonalFiles(
       /^smithable\.content(?:\.[a-zA-Z0-9-]+)?\.ya?ml$/.test(file) ||
       /^samples\/.*\.(?:ya?ml|json)$/.test(file)
     ) {
+      const declared: Declared = new Map();
       const edits: { path: (string | number)[]; value: string }[] = [];
       const renames: { path: (string | number)[]; key: string }[] = [];
       // A link the scrub left as "#…" is refused by the content: the item keeps its text
@@ -137,7 +271,7 @@ export function replaceWebsitePersonalFiles(
             path.length === 2 &&
             path[0] === "app" &&
             path[1] === "name" &&
-            value === businessName
+            value === appName
           )
             return value;
           if (
@@ -149,38 +283,23 @@ export function replaceWebsitePersonalFiles(
             original.toLowerCase() === context.authoritativeAdmin
           )
             return value;
+          if (
+            typeof value === "string" &&
+            ofService(file, path) &&
+            isHeldService(value, context.personalMap)
+          )
+            return value;
+          const place = path.map((part) => (typeof part === "number" ? "#" : part)).join(".");
           const referenceArray =
-            typeof path.at(-1) === "number" &&
-            ((file === "smithable.yml" &&
-              (path[0] === "navigation" ||
-                (path[0] === "models" &&
-                  ["unique", "review", "namedBy"].includes(String(path[2]))) ||
-                (path[0] === "pages" &&
-                  ["actions", "search", "filters", "sortable"].includes(String(path[2]))) ||
-                (path[0] === "actions" &&
-                  (["with", "copy", "triggers"].includes(String(path[2])) ||
-                    path[2] === "touches")))) ||
-              (file === "smithable.ux.yml" &&
-                path[0] === "pages" &&
-                ((path.length === 5 &&
-                  ((path[2] === "table" && ["columns", "totals"].includes(String(path[3]))) ||
-                    (path[2] === "filters" && path[3] === "shown") ||
-                    (path[2] === "record" && path[3] === "detail") ||
-                    (path[2] === "form" && path[3] === "fieldOrder"))) ||
-                  (path.length === 6 &&
-                    path[2] === "record" &&
-                    path[3] === "summary" &&
-                    ["status", "amount", "dates"].includes(String(path[4]))) ||
-                  (path.length === 7 &&
-                    path[2] === "form" &&
-                    path[3] === "sections" &&
-                    typeof path[4] === "number" &&
-                    path[5] === "fields"))) ||
-              (file === "smithable.auth.yml" &&
-                path[0] === "roles" &&
-                ["pages", "read", "create", "write", "delete", "actions"].includes(
-                  String(path[2]),
-                )));
+            typeof path.at(-1) === "number" && (REFERENCE_LISTS[file]?.test(place) ?? false);
+          const spec =
+            file !== "smithable.yml"
+              ? undefined
+              : SHORTHAND.test(place)
+                ? ofType(original, declared)
+                : SET_VALUES.test(place) || SPEC_VALUES.test(place)
+                  ? ofValue(original, fieldAt(path), declared, SET_VALUES.test(place))
+                  : undefined;
           const human =
             !referenceArray &&
             (file.startsWith("smithable.content") ||
@@ -202,9 +321,7 @@ export function replaceWebsitePersonalFiles(
                 original,
                 /^(?:firstName|lastName|givenName|familyName|fullName)$/i.test(String(path.at(-1)))
                   ? "name"
-                  : human
-                    ? "text"
-                    : "code",
+                  : (spec ?? (human ? "text" : "code")),
               );
           const replaced = inertSampleContactText(scrubbed);
           const containsSample = context.personalMap.entries.some((entry) =>
@@ -236,6 +353,8 @@ export function replaceWebsitePersonalFiles(
         if (Array.isArray(value)) return value.map((child, i) => clean(child, [...path, i]));
         if (!value || typeof value !== "object") return value;
         const result: Record<string, unknown> = Object.create(null);
+        const libraryWords =
+          file === "smithable.content.yml" && saysLibraryWords(library, path, value);
         for (const [key, child] of Object.entries(value)) {
           const target = replacePersonal(key, "key");
           if (
@@ -245,13 +364,14 @@ export function replaceWebsitePersonalFiles(
             throw new Error("The sanitized website has conflicting content keys.");
           if (target !== key) renames.push({ path: [...path, key], key: target });
           const before = unlinked.length;
-          result[target] = clean(child, [...path, key]);
+          result[target] = libraryWords && key === "alt" ? child : clean(child, [...path, key]);
           if (unlinked.length > before && key === "link") delete result[target];
         }
         return result;
       };
       try {
         const parsed = file.endsWith(".json") ? JSON.parse(source) : new YamlEditor(source).get([]);
+        if (file === "smithable.yml") declare(parsed, declared);
         const cleaned = clean(parsed);
         if (file.endsWith(".json"))
           text =

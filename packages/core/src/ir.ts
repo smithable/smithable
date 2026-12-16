@@ -162,6 +162,8 @@ export interface CapacityIR {
   closes?: DeadlineIR;
   /** Until when a record's owner may delete it; roles that delete everyone's pass. */
   cancelUntil?: DeadlineIR;
+  /** From `cancelUntil` on, the owner's own changes that give up the counted place are closed too. */
+  closesChanges?: true;
 }
 
 /** A deadline: a date-time field of the referenced record ("session.startsAt"), as it is or a period before it. */
@@ -192,6 +194,8 @@ export interface OccupiesIR {
   while?: Condition;
   /** How long before the start the record's owner may cancel it, written "12h" (30m, 2d). */
   cancelUntil?: string;
+  /** From `cancelUntil` on, the owner's own changes that move or release the time are closed too. */
+  closesChanges?: true;
   /** The owner's Cancel: the choice field it sets and the value, outside `while`. */
   cancel?: { field: string; to: string };
 }

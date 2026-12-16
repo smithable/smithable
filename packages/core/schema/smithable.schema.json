@@ -679,6 +679,10 @@
                 "type": "string",
                 "description": "Until when a record's owner may delete it (\"24 hours before session.startsAt\"); roles that delete everyone's pass."
               },
+              "closesChanges": {
+                "type": "boolean",
+                "description": "true: from cancelUntil on, the owner may not move it to another record either, nor take it out of where (needs cancelUntil); its other fields stay open, and so do the roles with write. Written on every new capacity with cancelUntil whose reference is not locked; without it a move stays open."
+              },
               "where": {
                 "type": "object",
                 "description": "Only records with these choice or yes/no values count."
@@ -796,6 +800,10 @@
                 "type": "string",
                 "pattern": "^[1-9][0-9]*[mhd]$",
                 "description": "How long before the start the record's owner may cancel it: \"30m\", \"12h\" or \"2d\". Without it, until the start."
+              },
+              "closesChanges": {
+                "type": "boolean",
+                "description": "true: from cancelUntil on, the owner may not move or delete it either (needs cancelUntil); notes and contact details stay open, and so do the roles with write or delete. Written on every new booking; without it only the Cancel closes."
               },
               "cancelTo": {
                 "type": "string",

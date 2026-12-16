@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   checkSpecFiles,
   choiceWithoutBang,
+  closesBookings,
   closestStarter,
   draftProject,
   quoteTexts,
@@ -148,6 +149,29 @@ describe("starting from a sentence", () => {
   test('a choice\'s stray "!" is removed; other lines stay', () => {
     expect(choiceWithoutBang("      unit: g | kg | pieces!\n      name: string!\n")).toBe(
       "      unit: g | kg | pieces\n      name: string!\n",
+    );
+  });
+
+  test("a drafted booking with a deadline says it closes its owner's changes too", () => {
+    const barbers = load("barbers")["smithable.yml"] as string;
+    expect(closesBookings(barbers)).toBe(barbers);
+    const unsaid = barbers.replace(/ +closesChanges: true.*\n/, "");
+    expect(unsaid).not.toBe(barbers);
+    expect(closesBookings(unsaid)).toMatch(/cancelUntil: 12h.*\n +closesChanges: true\n/);
+    const off = unsaid.replace(/( +)cancelUntil: 12h.*\n/, "$&$1closesChanges: false\n");
+    expect(closesBookings(off)).toBe(off);
+  });
+
+  test("drafted places with a deadline say it too, not where the reference is locked", () => {
+    const booking = load("booking")["smithable.yml"] as string;
+    expect(closesBookings(booking)).toBe(booking);
+    const unsaid = booking.replace(/ +closesChanges: true.*\n/, "");
+    expect(unsaid).not.toBe(booking);
+    expect(closesBookings(unsaid)).toMatch(/cancelUntil: session.*\n +closesChanges: true\n/);
+    const ultra = load("ultra")["smithable.yml"] as string;
+    expect(ultra).toMatch(/cancelUntil: 24 hours before session\.startsAt\n(?! +closesChanges)/);
+    expect(closesBookings(ultra)).toMatch(
+      /cancelUntil: 24 hours before session\.startsAt\n(?! +closesChanges)/,
     );
   });
 

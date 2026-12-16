@@ -955,6 +955,10 @@ export function operationFor(
               ...(isCondition(next.where) ? { where: next.where } : {}),
               ...(typeof next.closes === "string" ? { closes: next.closes } : {}),
               ...(typeof next.cancelUntil === "string" ? { cancelUntil: next.cancelUntil } : {}),
+              // Only with a deadline to close by; a deadline taken away takes it along.
+              ...(typeof next.cancelUntil === "string" && typeof next.closesChanges === "boolean"
+                ? { closesChanges: next.closesChanges }
+                : {}),
             },
           ];
       }
@@ -991,6 +995,10 @@ export function operationFor(
               duration: text("duration"),
               ...(isCondition(next.while) ? { while: next.while } : {}),
               ...(text("cancelUntil") ? { cancelUntil: text("cancelUntil") } : {}),
+              // Only with a deadline to close by; a deadline taken away takes it along.
+              ...(text("cancelUntil") && typeof next.closesChanges === "boolean"
+                ? { closesChanges: next.closesChanges }
+                : {}),
               ...(text("cancelTo") ? { cancelTo: text("cancelTo") } : {}),
             },
           ];

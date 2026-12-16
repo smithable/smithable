@@ -9,6 +9,8 @@ export const MEDIA_LOOKS = {
   focal: ["center", "top", "bottom", "left", "right"],
 } as const;
 const RHYTHM = { rhythm: RHYTHMS };
+/** The hero layouts whose picture is cut to the hero's own shape, which a phone makes tall. */
+export const HERO_ACROSS: readonly string[] = ["cover", "photo", "centered", "tiles"];
 export const BANDS = ["none", "muted", "inverse", "primary"] as const;
 export type Band = (typeof BANDS)[number];
 /** A field behind a section's text: none, or a field look of the registry (look-plugins.ts). */
@@ -41,6 +43,8 @@ export const SECTION_LOOKS: Partial<
     image: ["right", "left"],
     // A split or inset hero's framed picture takes all three; one across the hero, its focal point.
     ...MEDIA_LOOKS,
+    // A picture across the hero is cut to a tall shape on a phone: the point kept there.
+    phoneFocal: MEDIA_LOOKS.focal,
     overlay: ["brand", "dark"],
     mark: ["title", "logo"],
     eyebrow: ["address", "hours"],

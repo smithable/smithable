@@ -233,3 +233,31 @@ test("a stored picture's files are its copies under /media/ by width, and a hero
   expect(route).toContain('fit="contain"');
   expect(route).toContain('focal="top"');
 });
+
+test("a hero's point for a phone reaches its page, and only where it is given (T3532)", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Site }\npages:\n  home:\n    route: /\n    landing:\n      hero:\n",
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [home] }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const route = (look: string) =>
+    generateApp(ir, {
+      smithableVersion: "0.0.0",
+      auth,
+      ux: validateUx(
+        {
+          path: "smithable.ux.yml",
+          text: `smithableUx: 0.1\npages:\n  home:\n    sections:\n      hero: ${look}\n`,
+        },
+        ir,
+      ).ux,
+    }).find((f) => f.path === "src/routes/index.tsx")?.content ?? "";
+  expect(route("{ layout: photo, phoneFocal: right }")).toContain('phoneFocal="right"');
+  expect(route("{ layout: photo }")).not.toContain("phoneFocal");
+});

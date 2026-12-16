@@ -76,15 +76,14 @@ import {
 import {
   administered,
   defaultAssumptions,
+  exampleRecords,
   gitEmail,
   knownZone,
   named,
-  sampleFiles,
-  sampleModel,
   withoutSampleDomains,
   withTimeZone,
 } from "./new-files.js";
-import { previewPath, readPreview, writePreview } from "./new-preview.js";
+import { previewPaths, readPreview, removePreviews, writePreview } from "./new-preview.js";
 import { askQuestions, starterSummaries, withLanguage } from "./new-questions.js";
 import { sampleSpec } from "./new-site-samples.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
@@ -93,7 +92,12 @@ import type { SiteReadPage } from "./site-bundle.js";
 import { sampleSiteFocus } from "./site-facts.js";
 import { readSite } from "./site-fetch.js";
 import type { PageLook } from "./site-look.js";
-import { projectSitePersonal, replaceSitePersonalText } from "./site-personal.js";
+import {
+  isSitePersonNameShape,
+  parseSitePersonalMap,
+  projectSitePersonal,
+  replaceSitePersonalText,
+} from "./site-personal.js";
 import {
   OFFERED_STARTERS,
   STARTER_ASSETS,
@@ -244,6 +248,11 @@ export async function create(
     }) => void;
     /** The app's name as someone typed it (the hosted form): it wins over a draft's own. */
     name?: string;
+    /**
+     * The name is the owner's own --name on this machine, so a website's app keeps it exactly. A
+     * hosted project's name may come from its site or a draft: it is used, and checked like any text.
+     */
+    nameTyped?: boolean;
     /** The administrator's address; without it, the Git user's (email-sign-in.md §3). */
     admin?: string;
     /** The app's time zone (the hosted service's, from the account); without it, the machine's. */
@@ -306,27 +315,31 @@ export async function create(
     !hostedLevel()
       ? providersFor()
       : undefined;
+  const hasPreviewModel = (previewProviders?.length ?? 0) > 0;
   const cache = previewProviders
-    ? previewPath(dir, {
-        description: options.describe,
-        starter,
-        answers: options.answers,
-        name: options.name,
-        admin: options.admin,
-        timezone: options.timezone,
-        sampleData: options.sampleData,
-        pictureData: options.pictureData,
-        // A starter preview made without a model must not replace a model-backed draft.
-        hasModel: previewProviders.length > 0,
-        draftMode: process.env.SMITHABLE_DRAFT,
-        repairs: process.env.SMITHABLE_REPAIRS,
-        harness: process.env.SMITHABLE_HARNESS,
-        samples: process.env.SMITHABLE_NO_SAMPLES,
-        pictures: process.env.SMITHABLE_NO_PICTURES,
-        today: process.env.SMITHABLE_TODAY,
-      })
+    ? previewPaths(
+        dir,
+        {
+          description: options.describe,
+          starter,
+          answers: options.answers,
+          name: options.name,
+          admin: options.admin,
+          timezone: options.timezone,
+          sampleData: options.sampleData,
+          pictureData: options.pictureData,
+        },
+        {
+          draftMode: process.env.SMITHABLE_DRAFT,
+          repairs: process.env.SMITHABLE_REPAIRS,
+          harness: process.env.SMITHABLE_HARNESS,
+          samples: process.env.SMITHABLE_NO_SAMPLES,
+          pictures: process.env.SMITHABLE_NO_PICTURES,
+          today: process.env.SMITHABLE_TODAY,
+        },
+      )
     : undefined;
-  const cached = cache && options.yes ? readPreview(cache) : undefined;
+  const cached = cache && options.yes ? readPreview(cache, hasPreviewModel) : undefined;
   const saved = cached && Object.hasOwn(STARTERS, cached.name) ? cached : undefined;
   const preview = cache && !options.yes && !process.stdin.isTTY ? cache : undefined;
   // A page as the starting point: what it says is the description (first-build.md §2.8).
@@ -345,6 +358,7 @@ export async function create(
   let pages: ReturnType<typeof websitePages> = [];
   let layout: ReturnType<typeof sourceLayout> = [];
   let sourcePages: SiteReadPage[] | undefined;
+  let leftOut: string[] = [];
   if (options.from) {
     const { ownPictures } = siteConsent(options);
     const consent = await askSiteConsent(io, options);
@@ -616,11 +630,16 @@ export async function create(
     io.err(`${dir} already exists and is not empty.\n`);
     return 1;
   }
+  // No model set up (T778): the starter as it is, built here and kept as private as the
+  // description below (keptPrivate), rather than a refusal that sends the person to build the
+  // starter alone, public as it is.
+  const starterOnly = saved
+    ? saved.hasModel === false
+    : (providers.length === 0 || Boolean(options.starterOnly)) && !website;
+  // Whether a drafted app's missing example records are said: not when none were asked for.
+  const writesSamples =
+    !starterOnly && options.sampleData !== false && process.env.SMITHABLE_NO_SAMPLES !== "1";
   if (description && !saved) {
-    // No model set up (T778): the starter as it is, built here and kept as private as the
-    // description below (keptPrivate), rather than a refusal that sends the person to build the
-    // starter alone, public as it is.
-    const starterOnly = (providers.length === 0 || Boolean(options.starterOnly)) && !website;
     // Said as what the person got and what not (Fable M647): the starter unchanged, not an app made
     // from the description; in Studio too, as the first of the draft's assumptions.
     const unchanged = options.starterOnly
@@ -784,7 +803,13 @@ export async function create(
       }).ir;
       if (draftSpec)
         files = replaceWebsitePersonalFiles(
-          placeWebsitePages(files, draftSpec, pages, fullWebsiteImport),
+          placeWebsitePages(files, draftSpec, pages, fullWebsiteImport, (left) => {
+            leftOut = left.flatMap((index) => sourcePages?.[index]?.url ?? []);
+            if (left.length)
+              io.out(
+                `Read ${pages.length} pages of the site; ${left.length} had only filler to show as samples, so no page was made of them.\n`,
+              );
+          }),
           website,
         );
     }
@@ -859,8 +884,20 @@ export async function create(
         draftedSamples = drafted.samples;
       }
       if (preview) {
+        if (ir && writesSamples) {
+          // The pictures are picked when the app is made: any one stands for them here.
+          const any = Object.keys(draftedSamples).map((model) => ({ file: "", alt: "any", model }));
+          const { note } = exampleRecords(draftedSamples, ir, any);
+          if (note) io.out(note);
+        }
         try {
-          writePreview(preview, { name, description, files, samples: draftedSamples });
+          writePreview(preview, {
+            name,
+            description,
+            files,
+            samples: draftedSamples,
+            hasModel: hasPreviewModel,
+          });
         } catch {
           io.err(
             "Could not save this preview. Run the preview command again before using --yes.\n",
@@ -898,7 +935,12 @@ export async function create(
       });
     }
   }
-  if (options.name?.trim()) files = named(files, options.name.trim());
+  const ownName = options.name?.trim();
+  if (ownName) {
+    files = named(files, ownName);
+    const written = new YamlEditor(files["smithable.yml"] ?? "").get(["app", "name"]);
+    if (website && options.nameTyped && written === ownName) website.authoritativeName = ownName;
+  }
   // The app's first administrator is whoever makes it: a starter's sample address never
   // survives into a new project, where it would be someone else's way in.
   const admin = options.admin?.trim() || gitEmail();
@@ -969,8 +1011,8 @@ export async function create(
   if (rejectInvalidWebsite(files)) return 1;
   // Its sample records; none at all with --no-sample-data, which also leaves the database empty.
   const sampleData = options.sampleData !== false;
-  // A drafted app keeps the starter's records for the models and fields it kept (fitSamples);
-  // the rest get generated rows.
+  // A drafted app has only the records drafted for it; a model without any gets generated rows,
+  // never the starter's, which are of another business (T3738).
   const starterSamples = Object.entries(STARTER_SAMPLES[name] ?? {}).map(([path, text]) => ({
     path,
     text,
@@ -978,17 +1020,13 @@ export async function create(
   const drafted = options.describe
     ? validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).ir
     : undefined;
-  const samples = !options.describe
-    ? starterSamples
-    : drafted
-      ? fitSamples(
-          [
-            ...starterSamples.filter((s) => !(sampleModel(s.path) in draftedSamples)),
-            ...sampleFiles(draftedSamples, drafted, pictures, fromPage),
-          ],
-          drafted,
-        )
-      : [];
+  let samples = options.describe ? [] : starterSamples;
+  if (drafted && starterOnly) samples = fitSamples(starterSamples, drafted);
+  else if (drafted) {
+    const own = exampleRecords(draftedSamples, drafted, pictures, fromPage);
+    samples = own.files;
+    if (writesSamples && own.note) io.out(own.note);
+  }
   let repaired: Record<string, string> | undefined;
   if (website) {
     const copyFiles = {
@@ -1010,11 +1048,15 @@ export async function create(
               options.onDiagnostic?.(replaceSitePersonalText(message, website.personalMap)),
           );
     if (budgetFailed()) return 1;
-    repaired = replaceWebsitePersonalFiles(rewritten, website);
+    // A rewrite of what repeats the source never takes the owner's own name.
+    repaired = replaceWebsitePersonalFiles(
+      website.authoritativeName ? named(rewritten, website.authoritativeName) : rewritten,
+      website,
+    );
   }
   const site =
     options.measureLook && options.from && sourcePages
-      ? { url: options.from, pages: sourcePages }
+      ? { url: options.from, pages: sourcePages, leftOut }
       : undefined;
   // Made in a folder of its own and moved in only when built (T2561).
   const built = await buildAside(
@@ -1041,8 +1083,19 @@ export async function create(
       // The starter's own pictures (a drafted app's texts may still use them), then the page's as
       // sample pictures (never linked to the site) or the library's where its list says
       // (samples/<n>.webp, and hero.webp): the hero picked for this app replaces the starter's.
+      // Its sample pictures are its records': generated rows would take them (T3738).
       const starterAssets =
-        website || options.pictureData === false ? {} : (STARTER_ASSETS[name] ?? {});
+        website || options.pictureData === false
+          ? {}
+          : Object.fromEntries(
+              Object.entries(STARTER_ASSETS[name] ?? {}).filter(
+                ([file]) =>
+                  !options.describe ||
+                  starterOnly ||
+                  !file.startsWith("public/images/samples/") ||
+                  files["smithable.content.yml"]?.includes(file.slice("public/".length)),
+              ),
+            );
       // The record of what was placed names the library's version (first-look.md §4.2).
       if (
         library === undefined &&
@@ -1087,10 +1140,20 @@ export async function create(
         const preview = writeDraft(at, {
           ...contentDraft,
           described: Boolean(options.describe),
-          ...(website ? { website } : {}),
+          // Not who chose the name or the administrator: anyone may change this file.
+          ...(website
+            ? {
+                website: {
+                  ...website,
+                  authoritativeName: undefined,
+                  authoritativeAdmin: undefined,
+                  businessName: undefined,
+                },
+              }
+            : {}),
         });
         io.out(
-          `\nDrafted ${dir}; nothing is built yet. See ${preview.split(at).join(dir)}, then: smithable new --from-draft ${dir}\n`,
+          `\nDrafted ${dir}; nothing is built yet. See ${preview.split(at).join(dir)}, then: smithable new --from-draft ${dir}${website?.authoritativeName ? " --name <the same name>" : ""}\n`,
         );
         return 0;
       }
@@ -1121,7 +1184,7 @@ export async function create(
   );
   if (built === 0 && saved && cache) {
     try {
-      rmSync(cache, { force: true });
+      removePreviews(cache);
     } catch {
       io.err("The saved preview could not be removed.\n");
     }
@@ -1321,16 +1384,105 @@ function moveIn(
   walk("");
 }
 
+/** The names and addresses of a draft that its site's people may share: app.name and the admins. */
+function draftIdentities(files: Record<string, string>) {
+  const at = (file: string, path: string[]) => new YamlEditor(files[file] ?? "").get(path);
+  const admins = at("smithable.auth.yml", ["admins"]);
+  return {
+    name: at("smithable.yml", ["app", "name"]),
+    admins: Array.isArray(admins) ? admins : [],
+  };
+}
+
+/**
+ * What a resumed draft may keep although its site holds it. The draft is a file anyone may change,
+ * so who chose its name or administrator is never read from it: an organization's ordinary name is
+ * kept for what it is, and the rest is typed again by the owner. Returns why the draft cannot be
+ * built yet, with nothing of the site in it.
+ */
+function confirmIdentities(
+  files: Record<string, string>,
+  website: WebsiteContext,
+  typed: { name?: string | undefined; admin?: string | undefined },
+): string[] {
+  delete website.authoritativeName;
+  delete website.authoritativeAdmin;
+  delete website.businessName;
+  website.personalMap = parseSitePersonalMap(website.personalMap);
+  const { name, admins } = draftIdentities(files);
+  if (typed.name) website.authoritativeName = typed.name;
+  else if (typeof name === "string" && !isSitePersonNameShape(name)) {
+    const others = website.personalMap.entries.filter(
+      (entry) => !(entry.kind === "identity" && entry.original === name),
+    );
+    const map = { ...website.personalMap, entries: others };
+    if (replaceSitePersonalText(name, map, { context: "text" }) === name)
+      website.businessName = name;
+  }
+  if (typed.admin) website.authoritativeAdmin = typed.admin.toLowerCase();
+  const kept = draftIdentities(replaceWebsitePersonalFiles(files, website));
+  const asked: string[] = [];
+  if (kept.name !== name)
+    asked.push(
+      "The app's name looks like a person of the site. If it is your own choice, add --name with that same name; else change app.name in smithable.yml.",
+    );
+  if (admins.some((address, i) => kept.admins[i] !== address))
+    asked.push(
+      typed.admin
+        ? "Another administrator's address looks like one of the site's. Change or remove it in smithable.auth.yml."
+        : "An administrator's address looks like one of the site's. If it is yours, add --admin with that same address; else change it in smithable.auth.yml.",
+    );
+  return asked;
+}
+
 /** `smithable new --from-draft <dir>`: build what `smithable content` drafted, as `new` would. */
 export async function buildDraft(
   dir: string,
   io: Io,
-  options: { installed?: boolean } = {},
+  options: {
+    installed?: boolean;
+    /** The app's name and an administrator, typed again by the owner: each as the draft has it. */
+    name?: string;
+    admin?: string;
+  } = {},
 ): Promise<number> {
   const draft = readDraft(dir);
   if (typeof draft === "string") {
     io.err(`${draft}\n`);
     return 1;
+  }
+  const files = Object.fromEntries(
+    ["smithable.yml", "smithable.auth.yml"]
+      .filter((file) => existsSync(join(dir, file)))
+      .map((file) => [file, readFileSync(join(dir, file), "utf8")]),
+  );
+  const typed = { name: options.name?.trim(), admin: options.admin?.trim() };
+  if (typed.name && draftIdentities(files).name !== typed.name) {
+    io.err("--name with --from-draft confirms the draft's own name: type it as app.name has it.\n");
+    return 2;
+  }
+  if (
+    typed.admin &&
+    !draftIdentities(files).admins.some(
+      (address) => String(address).toLowerCase() === typed.admin?.toLowerCase(),
+    )
+  ) {
+    io.err(
+      "--admin with --from-draft confirms an administrator the draft has, and changes none: type one of admins in smithable.auth.yml.\n",
+    );
+    return 2;
+  }
+  if (draft.website && draft.website.contentMode !== "full") {
+    let asked: string[];
+    try {
+      asked = confirmIdentities(files, draft.website, typed);
+    } catch {
+      asked = ["What the draft keeps of its site cannot be read. Make the draft again."];
+    }
+    if (asked.length) {
+      io.err(`${asked.join("\n")}\nNothing was built; the draft is as it was.\n`);
+      return 1;
+    }
   }
   // The draft waits outside the project while it is built, so the first commit never holds it
   // (a site's people map is in it), and comes back when the build fails, to try again.

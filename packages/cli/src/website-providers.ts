@@ -2,7 +2,24 @@
 
 import type { Provider } from "@smithable/ai";
 import { replaceSitePersonalText, type SitePersonalMap } from "./site-personal.js";
+import { isHeldService } from "./site-personal-held.js";
+import { mayHoldPerson, namesService } from "./site-personal-service.js";
+import { answerContext, type Declared, declare, draftAnswer } from "./website-answer.js";
 
+/**
+ * Whether `path` in a sample-records answer ({ Model: [{ field: value }] }) is the name of a
+ * service's record, or a reference to one (T3757). The written files are checked again, with the spec.
+ */
+function ofServiceRecord(answer: unknown, path: (string | number)[]): boolean {
+  const [model, row, field] = path;
+  if (path.length !== 3 || typeof model !== "string" || typeof row !== "number") return false;
+  if (typeof field !== "string") return false;
+  if (field !== "name" && field !== "title") return namesService(field);
+  const record = (answer as Record<string, unknown[]>)[model]?.[row];
+  return namesService(model) && !mayHoldPerson(Object.keys(record ?? {}));
+}
+
+const PERSON_NAME = /^(?:firstName|lastName|givenName|familyName|fullName)$/i;
 const privateProviders = new WeakMap<Provider, string>();
 /** One boundary for every model call, including retries, repair errors and schema keys. */
 export function websitePrivateProviders(
@@ -16,16 +33,30 @@ export function websitePrivateProviders(
     ...map.entries.map((entry) => entry.id),
     ...map.handles.map((handle) => handle.id),
   ].join(":");
-  const safeText = (text: string, context: "code" | "text" | "name" | "key") =>
+  type Context = "code" | "text" | "name" | "key";
+  type Path = (string | number)[];
+  const safeText = (text: string, context: Context) =>
     replaceSitePersonalText(text, map, { context });
-  const safe = (value: unknown, strings: "code" | "text" | "name"): unknown => {
-    if (typeof value === "string") return safeText(value, strings);
+  /** An answer's own "lessons" is the service (T3678); a request is replaced without this. */
+  const answerText = (text: string, context: Context) =>
+    replaceSitePersonalText(text, map, { context, serviceWords: true });
+  /** Every string of `value` replaced, each read as `contextAt` says of its place. */
+  const safe = (
+    value: unknown,
+    contextAt: (path: Path, text: string) => Context,
+    path: Path = [],
+    replace = safeText,
+    keeps: (path: Path, text: string) => boolean = () => false,
+  ): unknown => {
+    if (typeof value === "string")
+      return keeps(path, value) ? value : replace(value, contextAt(path, value));
     if (typeof value === "number") {
       const text = String(value),
-        replaced = safeText(text, strings);
+        replaced = replace(text, contextAt(path, text));
       return replaced === text ? value : replaced;
     }
-    if (Array.isArray(value)) return value.map((child) => safe(child, strings));
+    if (Array.isArray(value))
+      return value.map((child, i) => safe(child, contextAt, [...path, i], replace, keeps));
     if (!value || typeof value !== "object") return value;
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null) return value;
@@ -37,14 +68,26 @@ export function websitePrivateProviders(
         Object.hasOwn(result, target)
       )
         throw new Error("The website model data contains conflicting keys.");
-      result[target] = safe(
-        child,
-        strings !== "code" && /^(?:firstName|lastName|givenName|familyName|fullName)$/i.test(key)
-          ? "name"
-          : strings,
-      );
+      result[target] = safe(child, contextAt, [...path, key], replace, keeps);
     }
     return result;
+  };
+  // Fields declared by earlier answers count too: a repair sets values of fields made before it.
+  const declared: Declared = new Map();
+  const safeAnswer = (parsed: unknown) => {
+    const answer = draftAnswer(parsed);
+    declare(answer, declared);
+    // A person's name field is one whatever else its place says.
+    return safe(
+      answer,
+      (path, text) =>
+        path.some((part) => PERSON_NAME.test(String(part)))
+          ? "name"
+          : answerContext(answer, path, text, declared),
+      [],
+      answerText,
+      (path, text) => ofServiceRecord(answer, path) && isHeldService(text, map),
+    );
   };
   return providers.map((provider) => {
     if (privateProviders.get(provider) === signature) return provider;
@@ -52,7 +95,7 @@ export function websitePrivateProviders(
       ...provider,
       async complete(request) {
         try {
-          const answer = await provider.complete(safe(request, "code") as typeof request);
+          const answer = await provider.complete(safe(request, () => "code") as typeof request);
           let parsed: unknown;
           let json = false;
           try {
@@ -61,7 +104,7 @@ export function websitePrivateProviders(
           } catch {
             /* Non-JSON repair text still uses the same known-set pass. */
           }
-          const text = json ? JSON.stringify(safe(parsed, "text")) : safeText(answer.text, "text");
+          const text = json ? JSON.stringify(safeAnswer(parsed)) : answerText(answer.text, "text");
           return { ...answer, text };
         } catch (error) {
           const clean = new Error("The website model request could not finish.");

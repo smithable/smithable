@@ -37,8 +37,10 @@ import {
 } from "../packages/core/dist/index.js";
 import { killTree } from "./dev-app.mjs";
 import { startFakeModel } from "./fake-model.mjs";
-import { APP_OFFSETS, APP_PORT, checkPorts, claimPort } from "./ports.mjs";
+import { heroUnreadable } from "./hero-contrast.mjs";
+import { APP_OFFSETS, APP_PORT, checkPorts, claimPort, devServerArgs } from "./ports.mjs";
 import { checkSignInButtons } from "./sign-in-checks.mjs";
+import { commitIn } from "./test-apps-commit.mjs";
 import { networkOnly, RETRIED, retriedNote } from "./test-apps-first-load.mjs";
 import { upgradeFlow } from "./upgrade-flow.mjs";
 import { walkRecord } from "./walk-record.mjs";
@@ -147,9 +149,7 @@ process.on("exit", () => {
 
 /** Starts `pnpm start` (production) or the Vite dev server; returns a stop function. */
 async function serve(dir, port, mode, env = {}) {
-  // A fixed port: Vite would otherwise move to another one while the old server is stopping.
-  const args =
-    mode === "dev" ? ["exec", "vite", "dev", "--port", String(port), "--strictPort"] : ["start"];
+  const args = mode === "dev" ? ["exec", "vite", ...devServerArgs(port)] : ["start"];
   await claimPort(port, dir, 10_000 * P);
   const server = spawn("pnpm", args, {
     cwd: dir,
@@ -401,7 +401,7 @@ function write(dir, sql) {
 async function detachFlow(dir, port) {
   step("smithable detach leaves an ordinary project", () => {
     run("git", ["add", "-A"], dir);
-    run("git", ["commit", "-q", "--allow-empty", "-m", "work before detaching"], dir);
+    commitIn(dir, ["-q", "--allow-empty", "-m", "work before detaching"]);
     const out = smithable(dir, "detach");
     if (out.code !== 0) throw new Error(out.out);
     // One change, left to review: detach says how to keep it or take it back.
@@ -1041,6 +1041,29 @@ async function bookingFlow(dir, base) {
     await panel.getByText(/^Cancelling closed at /).waitFor({ timeout: 10000 * P });
     if (await panel.getByRole("button", { name: "Cancel booking" }).count())
       throw new Error("a started class still offers to cancel");
+    // Nor on the booking's own page (closesChanges): no Delete, its class shown unchanged, and
+    // the same words; the studio's staff still may.
+    step = "the started class's booking on its own page";
+    const [own] = query(
+      dir,
+      `SELECT id FROM bookings WHERE session_id = ${booked.id} AND deleted_at IS NULL`,
+    );
+    await open(page, `${base}/my-bookings/${own.id}`);
+    await page.getByText(/^Cancelling closed at /).waitFor({ timeout: 10000 * P });
+    // Bookings have a trash: their Delete is called Move to trash.
+    const away = page.getByRole("button", { name: "Move to trash" });
+    if (await away.count()) throw new Error("a started class's booking still offers Delete");
+    const classField = page.getByRole("combobox", { name: "Session" });
+    if (await classField.isEnabled())
+      throw new Error("a started class's booking can still be moved");
+    await signInAs(page, base, "admin");
+    await open(page, `${base}/bookings/${own.id}`);
+    await away.waitFor({ timeout: 10000 * P });
+    if (!(await classField.isEnabled())) throw new Error("the admin cannot move the booking");
+    if (await page.getByText(/^Cancelling closed at /).count())
+      throw new Error("the admin is told that cancelling closed");
+    await signInAs(page, base, "member");
+    step = "a visitor's chosen class";
     write(dir, `DELETE FROM bookings WHERE session_id = ${booked.id}`);
     write(dir, `UPDATE sessions SET starts_at = ${booked.at} WHERE id = ${booked.id}`);
     // A visitor picks the class, signs in from its panel and finds the same class open, books it
@@ -1079,7 +1102,7 @@ async function bookingFlow(dir, base) {
     await again.getByRole("button", { name: "Book a mat" }).waitFor({ timeout: 10000 * P });
     await visit.context().close();
     console.log(
-      "  ✓ browser: a member books a place and sees it in My bookings; the admin finds the session full, the member named in its bookings, and cannot lower its places below the bookings; the member cancels and the place is free again, books it again and cancels again (bookings in the trash hold no place); the block says until when one may cancel, and once the class has started it cannot be cancelled here; a visitor's chosen class is open again after signing in, booked once, and Back closes it",
+      "  ✓ browser: a member books a place and sees it in My bookings; the admin finds the session full, the member named in its bookings, and cannot lower its places below the bookings; the member cancels and the place is free again, books it again and cancels again (bookings in the trash hold no place); the block says until when one may cancel, and once the class has started it cannot be cancelled here, nor moved or deleted on its own page but by the admin; a visitor's chosen class is open again after signing in, booked once, and Back closes it",
     );
   } catch (error) {
     console.log(
@@ -1767,6 +1790,42 @@ async function kioskLandingFlow(dir, base) {
     }
     console.log(
       "  ✓ browser: a hero's height full fills the window under a header over it, and auto keeps it to its content",
+    );
+    // Its words read on a white and on a black picture, under either wash, in light and dark mode,
+    // where a phone's narrow column, a tablet's full one and a wide window's half end; and a phone
+    // keeps its own point of the picture (T3532).
+    for (const [key, value] of [
+      ["phoneFocal", "right"],
+      ["layout", "cover"],
+    ]) {
+      const done = smithable(dir, "op", "setSectionLook", "where", "hero", key, value);
+      if (done.code !== 0) throw new Error(`setSectionLook ${key} ${value}: ${done.out}`);
+      changed++;
+      const layout = key === "layout" ? value : "photo";
+      for (const width of [390, 640, 768, 1440])
+        for (const colorScheme of ["light", "dark"]) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.emulateMedia({ colorScheme });
+          const picture = page.locator(`[data-hero][data-layout="${layout}"] img.object-cover`);
+          const kept = width === 390 ? "100% 50%" : "50% 50%";
+          for (let i = 0; ; i++) {
+            await open(page, `${base}/where`).catch(() => {});
+            const at = await picture
+              .evaluate((e) => getComputedStyle(e).objectPosition, null, { timeout: 1000 })
+              .catch(() => "no such hero");
+            if (at === kept) break;
+            if (i === 40 * P) throw new Error(`the ${layout} picture keeps ${at} at ${width}px`);
+            await page.waitForTimeout(500);
+          }
+          const low = await heroUnreadable(page);
+          if (low.length)
+            throw new Error(
+              `the ${layout} hero at ${width}px, ${colorScheme}, is hard to read: ${low.join("; ")}`,
+            );
+        }
+    }
+    console.log(
+      "  ✓ browser: a photo and a cover hero's words read on a white and a black picture at four widths with the picture in view, and a phone keeps its own point of it",
     );
   } catch (error) {
     console.log(
@@ -2484,10 +2543,49 @@ async function barbersFlow(dir, base) {
       await new Promise((r) => setTimeout(r, 200));
     if (one(`select status from appointments where id = ${later.id}`).status !== "cancelled")
       throw new Error("the later appointment was not cancelled");
+    // The shop is told of it, the customer who cancelled is not.
+    const told = (entry) =>
+      one(
+        `select count(*) as n from outgoing_mail where entry = '${entry}' and record_id = ${later.id}`,
+      ).n;
+    if (!told("appointmentCancelled") || told("appointmentCancelledOwner"))
+      throw new Error("a customer's own cancellation should be mailed to the shop, and only there");
     // Within 12 hours: no Cancel, a line to contact the shop.
     const soon = one("select id, starts_at from appointments where name = 'Pia Wall'");
     await open(page, `${base}/appointments/${soon.id}`);
     await page.getByText("It is too late to cancel here").waitFor({ timeout: 15000 * P });
+    // Nor moved or deleted there (closesChanges): its time is shown unchanged; a note still saves.
+    await times.first().waitFor({ timeout: 20000 * P });
+    if (await times.first().isEnabled())
+      throw new Error("the customer is offered another time for an appointment past the deadline");
+    if (await page.getByRole("button", { name: "Delete", exact: true }).count())
+      throw new Error("the customer is offered Delete on an appointment past the deadline");
+    const saves = page.getByRole("button", { name: "Save changes" });
+    await page.getByRole("textbox", { name: "Note" }).fill("I come by bus");
+    await saves.click();
+    await page.waitForURL((url) => url.pathname === "/appointments", { timeout: 20000 * P });
+    const stored = () => one(`select note, starts_at from appointments where id = ${soon.id}`);
+    if (stored().note !== "I come by bus")
+      throw new Error("the note of an appointment past the deadline was not saved");
+    // A form opened in time and sent too late (the stored start stands for the clock): said, not moved.
+    const startsAt = (ms) => {
+      const code = `const D=require("better-sqlite3");new D("data/db/app.db").prepare("update appointments set starts_at = ? where id = ?").run(${ms}, ${soon.id})`;
+      const done = spawnSync("node", ["-e", code], { cwd: dir, encoding: "utf8" });
+      if (done.status !== 0) throw new Error(done.stderr);
+    };
+    startsAt(soon.starts_at + 3 * 24 * 60 * 60 * 1000);
+    await open(page, `${base}/appointments/${soon.id}`);
+    const other = page.locator('[data-kit="slots"] [data-part="time"][aria-pressed="false"]');
+    await other.first().waitFor({ timeout: 20000 * P });
+    await page.getByRole("button", { name: "Delete", exact: true }).waitFor();
+    startsAt(soon.starts_at);
+    await other.first().click();
+    await saves.click();
+    await page
+      .getByText("It is too late to move or cancel this here")
+      .waitFor({ timeout: 15000 * P });
+    if (stored().starts_at !== soon.starts_at)
+      throw new Error("an appointment past the deadline was moved from a form opened in time");
     // A barber has both, and confirms it.
     await page.setViewportSize({ width: 1280, height: 900 });
     await signInAs(page, base, "staff");
@@ -2509,7 +2607,7 @@ async function barbersFlow(dir, base) {
       .getByText("Pia Wall", { exact: true })
       .waitFor({ timeout: 15000 * P });
     console.log(
-      `  ✓ barbers: the shop's map loads only when asked, in its sandboxed frame; the earliest time with Elin (${earliest}) is booked and no longer offered; a booking days ahead is cancelled online, one within 12 hours says to contact the shop; Confirm and Cancel are the barber's, not the customer's; the shop's day shows it in Elin's column; the shop, with its list open, saw the booking live and the list refresh`,
+      `  ✓ barbers: the shop's map loads only when asked, in its sandboxed frame; the earliest time with Elin (${earliest}) is booked and no longer offered; a booking days ahead is cancelled online and the shop mailed, one within 12 hours says to contact the shop, shows its time unchanged without Delete, saves a note and refuses a form sent too late; Confirm and Cancel are the barber's, not the customer's; the shop's day shows it in Elin's column; the shop, with its list open, saw the booking live and the list refresh`,
     );
   } catch (error) {
     console.log(
@@ -4116,6 +4214,61 @@ async function newLinkFlow(base, route, label) {
     failures.push("new link flow");
   } finally {
     await browser?.close();
+  }
+}
+
+/**
+ * A New page reached by its address (T3768), where members open the list but only administrators
+ * add: a member gets the refusal, answered 403, and no form to fill in; a visitor is asked to sign
+ * in; an administrator gets the form. A record's own address shows a member the record, not a form
+ * they could save.
+ */
+async function newAddressFlow(base) {
+  const browser = await chromium.launch();
+  let page = await browser.newPage();
+  try {
+    await page.goto(`${base}/items/new`);
+    await page.waitForURL((url) => url.pathname === "/sign-in", { timeout: 15000 * P });
+    if (new URL(page.url()).searchParams.get("redirect") !== "/items/new")
+      throw new Error(`a visitor is sent to ${page.url()}, which does not lead back to the form`);
+
+    await signInAs(page, base, "member");
+    const refused = await page.goto(`${base}/items/new`);
+    if (refused?.status() !== 403)
+      throw new Error(`a member at /items/new is answered ${refused?.status()}, not 403`);
+    await page.getByRole("heading", { name: "Not for your role" }).waitFor({ timeout: 15000 * P });
+    if (await page.locator("main form").count()) throw new Error("a member still gets the form");
+
+    await open(page, `${base}/items`);
+    if (await page.getByRole("link", { name: "New card", exact: true }).count())
+      throw new Error("the list offers a member New");
+    const shown = await page.goto(`${base}/items/1`);
+    if (shown?.status() !== 200)
+      throw new Error(`a member at /items/1 is answered ${shown?.status()}, not 200`);
+    await page
+      .locator("main h1")
+      .first()
+      .waitFor({ timeout: 15000 * P });
+    if (await page.getByRole("button", { name: /^(Save changes|Delete|Move to trash)$/ }).count())
+      throw new Error("a member may save or delete a record that is not theirs to change");
+
+    await page.close();
+    page = await (await browser.newContext()).newPage();
+    await signInAs(page, base, "admin");
+    const answer = await page.goto(`${base}/items/new`);
+    if (answer?.status() !== 200)
+      throw new Error(`an admin at /items/new is answered ${answer?.status()}, not 200`);
+    await page.locator("main form").waitFor({ timeout: 15000 * P });
+    console.log(
+      "  ✓ browser: a New page by its address refuses a member who may not add (403), asks a visitor to sign in and shows an admin the form; a record's address is read-only for the member",
+    );
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("new address flow");
+  } finally {
+    await browser.close();
   }
 }
 
@@ -9281,21 +9434,8 @@ function ownEdits(dir) {
   const status = spawnSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" });
   if (status.status !== 0 || !status.stdout.trim()) return;
   spawnSync("git", ["add", "-A"], { cwd: dir });
-  // An identity of its own, so a machine without one configured commits too.
-  spawnSync(
-    "git",
-    [
-      "-c",
-      "user.name=Test",
-      "-c",
-      "user.email=test@smithable.invalid",
-      "commit",
-      "-q",
-      "-m",
-      "test: the developer's own edits",
-    ],
-    { cwd: dir },
-  );
+  // Not checked here: when it fails, the operation that follows refuses the edits and says so.
+  commitIn(dir, ["-q", "-m", "test: the developer's own edits"], { check: false });
 }
 
 // The project folder for every command but new, which takes it as its argument and refuses
@@ -9845,7 +9985,7 @@ function operationsFlow(dir) {
         readFileSync(page, "utf8").replace("This page is yours", "Plan the week"),
       );
       run("pnpm", ["typecheck"], dir);
-      run("git", ["commit", "-qam", "Write the planner"], dir);
+      commitIn(dir, ["-qam", "Write the planner"]);
       expectOk(smithable(dir, "op", "removePage", "planner"));
       if (!readFileSync(page, "utf8").includes("Plan the week"))
         throw new Error("the page's code went");
@@ -9943,7 +10083,7 @@ function operationsFlow(dir) {
     "customize page:customers gives the page its own component; regeneration leaves it alone; a spec change it no longer fits fails the type-check; undo reverts it",
     () => {
       run("git", ["add", "-A"], dir);
-      run("git", ["commit", "-q", "-m", "custom action and its test"], dir);
+      commitIn(dir, ["-q", "-m", "custom action and its test"]);
       expectOk(smithable(dir, "customize", "page:customers"));
       const custom = join(dir, "src/custom/pages/customers.tsx");
       writeFileSync(
@@ -11844,7 +11984,10 @@ test("the session cookie's name and attributes", async () => {
       await legalCheck(dir, base);
       await logoCheck(dir, base);
       await aiMarkCheck(dir, base);
-      if (example === "records") await newLinkFlow(base, "/items", "card");
+      if (example === "records") {
+        await newLinkFlow(base, "/items", "card");
+        await newAddressFlow(base);
+      }
       if (example === "crm") {
         await browserFlow(dir, base);
         await filtersFlow(base);
@@ -12125,20 +12268,7 @@ async function teachFlow(dir) {
   // A person edits the spec and commits, as in any project under Git.
   if (spawnSync("git", ["rev-parse"], { cwd: dir }).status !== 0) run("git", ["init", "-q"], dir);
   run("git", ["add", "-A"], dir);
-  run(
-    "git",
-    [
-      "-c",
-      "user.name=Test",
-      "-c",
-      "user.email=test@example.com",
-      "commit",
-      "-q",
-      "-m",
-      "Add a newsletter section by hand",
-    ],
-    dir,
-  );
+  commitIn(dir, ["-q", "-m", "Add a newsletter section by hand"]);
   await asyncStep("an unknown section is an error that suggests teaching Smithable", async () => {
     const result = spawnSync("node", [cli, "validate", dir], { encoding: "utf8" });
     const out = `${result.stdout}${result.stderr}`;

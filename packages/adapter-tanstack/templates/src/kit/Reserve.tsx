@@ -31,6 +31,15 @@ function deadline(iso: string, appZone: string | undefined): string {
     : dateText(at, { weekday: "short", time: true });
 }
 
+/** On a booking's own page, once its place is closed to its owner: since when, and whom to ask. */
+export function PlaceClosed({ at, timeZone }: { at: string; timeZone?: string }) {
+  return (
+    <p data-kit="place-closed" className="mt-10 max-w-3xl text-sm text-muted-foreground">
+      {w.cancellingClosedAt(deadline(at, timeZone))}
+    </p>
+  );
+}
+
 export function Reserve({
   id,
   load,
@@ -96,6 +105,7 @@ export function Reserve({
   // Back to this page after signing in.
   const here =
     typeof window === "undefined" ? "/" : window.location.pathname + window.location.search;
+  const signIn = `/sign-in?redirect=${encodeURIComponent(here)}`;
   const full = places.left === 0;
   // The capacity's deadlines (the booking starter: until the class starts): said before them,
   // and past them the button goes and the sentence says when it closed.
@@ -150,11 +160,16 @@ export function Reserve({
         </div>
       ) : bookingClosed && places.closesAt ? (
         note(w.bookingClosedAt(deadline(places.closesAt, timeZone)))
+      ) : !places.signedIn && full ? (
+        // Nothing to book; who has a place already finds it signed in.
+        <p className="text-sm text-muted-foreground">
+          {w.bookedAlready}{" "}
+          <AppLink href={signIn} className="underline">
+            {w.signIn}
+          </AppLink>
+        </p>
       ) : !places.signedIn ? (
-        <AppLink
-          href={`/sign-in?redirect=${encodeURIComponent(here)}`}
-          className={buttonVariants({ variant: "default" })}
-        >
+        <AppLink href={signIn} className={buttonVariants({ variant: "default" })}>
           {w.signInToBook}
         </AppLink>
       ) : places.canBook && !full ? (

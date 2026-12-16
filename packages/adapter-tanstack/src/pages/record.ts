@@ -22,6 +22,7 @@ import { hasSignIn } from "../auth.js";
 import { cancelNames, isMessageModel, reserveElement, savedToggle, trashNames } from "../data.js";
 import { hasKeys } from "../keys.js";
 import { nameFunction } from "../names.js";
+import { actionGivesUp, byRole, closing, keepsPlace, movingKeys } from "../occupies.js";
 import "../payments.js";
 import {
   addable,
@@ -50,8 +51,8 @@ import {
   modelNamed,
   names,
   optionsFor,
+  ownerArg,
   ownerKey,
-  ownerOf,
   quotedText,
   references,
   splitActions,
@@ -108,7 +109,7 @@ export function recordPageRoute(
     .add("#/kit/ModelForm", "ModelForm")
     .add("#/kit/words", "w")
     .add("#/lib/viewer.server", "currentViewer");
-  const writeCheck = `allows(${n.access}.write, viewer${hasSignIn(auth) ? `, ${ownerOf(model, n)}` : ""})`;
+  const writeCheck = `allows(${n.access}.write, viewer${ownerArg(hasSignIn(auth), model, n)})`;
   const server = `
 /** The viewer's ${inert(n.label.toLowerCase())}: the first one they may read. */
 const ${fn} = createServerFn().handler(async () => {
@@ -303,6 +304,17 @@ export function detailRoute(
           "row.id",
         )
       : undefined;
+  // Its time, shown unchanged once closed to its owner (appointments.md §10).
+  const closes = within ? undefined : closing(model, ir, auth);
+  // And its place, with a line saying since when (booking.md §7).
+  const keeps = within ? undefined : keepsPlace(model, auth);
+  if (keeps) imports.set("#/kit/Reserve", [...(imports.get("#/kit/Reserve") ?? []), "PlaceClosed"]);
+  const fixed = [
+    ...new Set([
+      ...(closes ? movingKeys(closes.o) : []),
+      ...(keeps ? [`${keeps.per}Id`, ...Object.keys(keeps.where ?? {})] : []),
+    ]),
+  ];
   // The owner's own Cancel on a booking of someone's time (appointments.md §4).
   const cancelOwn = Boolean(auth && hasSignIn(auth) && !within && model.occupies?.cancel);
   if (cancelOwn) {
@@ -635,7 +647,7 @@ export function detailRoute(
   const buttons = [
     ...offered.map(
       (a) =>
-        `{allows(${a.name}Access, viewer, ${ownerOf(model, n)}) && ${a.name}Fits(row, viewer) && (
+        `{allows(${a.name}Access, viewer${ownerArg(Boolean(auth && hasSignIn(auth)), model, n)}) && ${a.name}Fits(row, viewer)${keeps && actionGivesUp(a, model) ? ` && !(closed && !${byRole(`${a.name}Access`)})` : ""} && (
               ${actionButton(a, "row", page.route, t, ir)}
             )}`,
     ),
@@ -756,7 +768,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  // Never shown from an earli
 });
 
 function ${component}() {
-  const { row, canWrite, canDelete${sections.some((s) => s.includes("canAdd?.")) ? ", canAdd" : ""}${model.review ? ", review" : ""}${trash ? ", trashed" : ""}${options ? ", options" : ""}${favorite ? ", saved" : ""}${history ? ", history" : ""}${rowOptions.length ? ", rowOptions" : ""}${paid ? ", payments" : ""} } = Route.useLoaderData();${viewer ? "\n  const { viewer } = Route.useRouteContext();" : ""}
+  const { row, canWrite, canDelete${fixed.length ? ", closed" : ""}${keeps ? ", closedAt" : ""}${sections.some((s) => s.includes("canAdd?.")) ? ", canAdd" : ""}${model.review ? ", review" : ""}${trash ? ", trashed" : ""}${options ? ", options" : ""}${favorite ? ", saved" : ""}${history ? ", history" : ""}${rowOptions.length ? ", rowOptions" : ""}${paid ? ", payments" : ""} } = Route.useLoaderData();${viewer ? "\n  const { viewer } = Route.useRouteContext();" : ""}
   const navigate = useNavigate();${router ? "\n  const router = useRouter();" : ""}
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -894,7 +906,7 @@ ${sections
         app={app}
         schema={${n.schema}}${order}
         initial={row}
-        readOnly={!canWrite}
+        readOnly={!canWrite}${fixed.length ? `\n        fixed={closed ? ${literal(fixed)} : undefined}` : ""}
         hold={fetching}${!within && ux.pages[page.id]?.recordPictures ? `\n        pictures=${JSON.stringify(ux.pages[page.id]?.recordPictures)}` : ""}${tells.length ? `\n        tells={${JSON.stringify(tells)}}` : ""}
 ${options ? "        options={options}\n" : ""}        submitLabel={w.saveChanges}
         onSubmit={async (values) => {
@@ -929,6 +941,11 @@ ${
     ? `      <section className="mt-10 max-w-3xl">
         <CancelOwn id={row.id} load={${cancelNames(model).state}} cancel={${cancelNames(model).cancel}} />
       </section>
+`
+    : ""
+}${
+  keeps
+    ? `      {closedAt && <PlaceClosed at={closedAt} timeZone={app.timeZone} />}
 `
     : ""
 }${contact ? `      ${contact.element}\n` : ""}${sections.filter((_, i) => !leading.has(i)).join("\n")}${

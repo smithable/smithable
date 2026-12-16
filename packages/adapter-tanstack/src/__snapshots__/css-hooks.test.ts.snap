@@ -246,6 +246,7 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-kit="record-summary"",
   ],
   "src/kit/Reserve.tsx": [
+    "data-kit="place-closed"",
     "data-kit="reserve"",
   ],
   "src/kit/Review.tsx": [

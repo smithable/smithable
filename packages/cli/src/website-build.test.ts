@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   linkSync,
   lstatSync,
@@ -19,11 +20,13 @@ import { basename, dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { applyOperations, YamlEditor } from "@smithable/core";
 import { expect, test, vi } from "vitest";
+import { readDraft, writeDraft } from "./content-draft.js";
 import { generationReceipt, startGeneration } from "./generation-job.js";
-import { create } from "./new.js";
+import { buildDraft, create } from "./new.js";
 import { replaceProject, sync } from "./replace.js";
 import { extractSiteFacts } from "./site-facts.js";
 import { readSite } from "./site-fetch.js";
+import { projectSitePersonal } from "./site-personal.js";
 import { STARTERS } from "./starters.gen.js";
 import { tempDir } from "./test-dir.js";
 import { assetReview } from "./website-assets.js";
@@ -39,12 +42,22 @@ const state = vi.hoisted(() => ({
   privacyOnly: false,
   exposeDuringPlacement: false,
   codeContact: "",
+  seedStatus: 0,
+  /** What the model answers for the example records; a throw is a call that failed. */
+  sampleAnswer: undefined as (() => string) | undefined,
 }));
 vi.mock("@smithable/ai", async (original) => ({
   ...(await original<object>()),
-  draftSamples: async (options: { description: string; ir: unknown }) => {
+  draftSamples: async (options: Parameters<typeof import("@smithable/ai").draftSamples>[0]) => {
     state.sampleRequests.push(JSON.stringify(options));
-    return { samples: {}, usage: [] };
+    const answer = state.sampleAnswer;
+    if (!answer) return { samples: {}, usage: [] };
+    const complete = async () => ({ text: answer(), model: "f", inputTokens: 1, outputTokens: 1 });
+    const price = { input: 0, output: 0 };
+    return (await original<typeof import("@smithable/ai")>()).draftSamples({
+      ...options,
+      providers: [{ name: "f", tier: "local", location: "local", price, complete }],
+    });
   },
   clarifyProject: async (options: { description: string }) => {
     state.descriptions.push(options.description);
@@ -109,6 +122,24 @@ vi.mock("./website-generation.js", async (original) => {
         options.files["smithable.auth.yml"] = result.files.auth;
       }
       return placed;
+    },
+  };
+});
+// The generator fixture writes no packages into the scratch app. Supply only its seed command.
+vi.mock("./io.js", async (original) => {
+  const real = await original<typeof import("./io.js")>();
+  return {
+    ...real,
+    exec(...options: Parameters<typeof real.exec>) {
+      const [command, args, dir] = options;
+      if (command !== "pnpm" || args.join(" ") !== "exec tsx src/db/seed.ts")
+        return real.exec(...options);
+      if (state.seedStatus === 0)
+        writeFileSync(
+          join(dir, "seeded.fixture.json"),
+          JSON.stringify([{ name: "Synthetic sample" }]),
+        );
+      return state.seedStatus;
     },
   };
 });
@@ -179,6 +210,11 @@ test("real multi-page extraction feeds only facts into the existing create pipel
     vi.stubEnv("SMITHABLE_DRAFT", "files");
     vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
     expect(STARTERS.barbers).toBeDefined();
+    // Records that repeat the site's contact details, which the app must not keep.
+    state.sampleAnswer = () =>
+      JSON.stringify({
+        Service: [{ name: "Cut", summary: "Call +3581812345 or hello@example.test.", minutes: 10 }],
+      });
     const make: typeof replaceProject = async (target, _io, _replacement, _progress, control) => {
       expect(control?.websiteInput).toBeDefined();
       const incoming = `${target}.test-incoming`;
@@ -228,8 +264,10 @@ test("real multi-page extraction feeds only facts into the existing create pipel
       expect(request).not.toContain("hello@example.test");
       expect(request).not.toContain("3581812345");
     }
-    expect(existsSync(join(dir, "samples"))).toBe(true);
-    const { readdirSync } = await import("node:fs");
+    expect(readdirSync(join(dir, "samples"))).toEqual(["Service.yml"]);
+    expect(JSON.parse(readFileSync(join(dir, "seeded.fixture.json"), "utf8"))).toEqual([
+      { name: "Synthetic sample" },
+    ]);
     for (const file of readdirSync(join(dir, "samples")).filter((name) => name.endsWith(".yml"))) {
       const text = readFileSync(join(dir, "samples", file), "utf8");
       expect(text).not.toContain("hello@example.test");
@@ -238,12 +276,43 @@ test("real multi-page extraction feeds only facts into the existing create pipel
     expect(assetReview(dir).diagnostics).toEqual([]);
     expect(existsSync(join(dir, "smithable.assets.json"))).toBe(true);
   } finally {
+    state.sampleAnswer = undefined;
     vi.unstubAllEnvs();
     await new Promise<void>((done) => server.close(() => done()));
   }
   // Last resort (2026-11-08): it runs the real create pipeline once, which takes about 0.9 s
   // alone, 0.7 s of it the test runner loading the modules create reaches, and over 5 s under a
   // gate's load. What it proves is that pipeline end to end; lightening it is open (A's backlog).
+});
+
+test("a failed sample seed still creates the app and reports the failure", async () => {
+  const { build } = await import("./new-build.js");
+  const dir = tempDir("website-seed-failure-");
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    "smithable: 0.1\napp: { name: Fixture }\nmodels:\n  Item: { fields: { name: string! } }\npages:\n  items: { crud: Item }\n",
+  );
+  writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
+  const errors: string[] = [];
+  state.seedStatus = 1;
+  try {
+    expect(
+      await build(
+        dir,
+        { ...quiet, err: (message) => errors.push(message) },
+        {
+          shown: dir,
+          dropMissing: false,
+          sampleData: true,
+        },
+      ),
+    ).toBe(0);
+    expect(existsSync(join(dir, ".git"))).toBe(true);
+    expect(existsSync(join(dir, "seeded.fixture.json"))).toBe(false);
+    expect(errors).toContain("Could not add sample data; the app works without it.\n");
+  } finally {
+    state.seedStatus = 0;
+  }
 });
 
 test("resumed owner-description fallback ignores ambiguous identity and originals but still checks source copy", async () => {
@@ -303,6 +372,348 @@ test("resumed owner-description fallback ignores ambiguous identity and original
     vi.unstubAllEnvs();
   }
 });
+
+/** A site called Harbour, with a person Anna Berglund and one long sentence. */
+function namedSite(source: string, business = "Harbour", more = "") {
+  const html =
+    `<meta property="og:site_name" content="${business}">${more}` +
+    '<script type="application/ld+json">{"@type":"Person","name":"Anna Berglund"}</script><h1>Harbour</h1><a href="tel:+3581812345">Call</a><a href="/haircuts">Haircuts</a><a href="/about">About</a>';
+  const url = "https://business.example/";
+  const facts = extractSiteFacts(html, url);
+  const sourceCorpus = {
+    version: 1 as const,
+    pages: [{ id: "p1", text: source, sha256: digest(source) }],
+  };
+  const { personalMap } = projectSitePersonal({
+    facts,
+    images: [],
+    sourceCorpus,
+    pages: [{ id: "p1", url, html }],
+  });
+  return parseWebsiteInput({
+    version: 1,
+    facts,
+    images: [],
+    sourceCorpus,
+    personalMap,
+    originals: [],
+    authorization: { id: "auth", site: url, images: false },
+  });
+}
+
+test("only a name typed on this machine is the owner's: a hosted project's, or none, is masked as any text (T3709)", async () => {
+  const typed = "Anna Berglund Barbers";
+  const long = "Anna Berglund Barbers cuts hair beside the old harbour every single day";
+  const input = namedSite(`${long}.`);
+  state.artifact = "/this-fixture-does-not-exist";
+  state.descriptions = [];
+  state.sampleRequests = [];
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  const make = async (name: { name?: string; nameTyped?: boolean }) => {
+    const dir = join(tempDir("website-typed-name-"), "app");
+    const made = await create(dir, quiet, "barbers", {
+      websiteInput: input,
+      ...name,
+      yes: true,
+      unattended: true,
+      admin: "owner@example.test",
+      pictureData: false,
+    });
+    expect(made).toBe(0);
+    const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
+    return new YamlEditor(spec).get(["app", "name"]);
+  };
+  try {
+    expect(input.personalMap?.entries.map((entry) => entry.original)).toContain("Anna Berglund");
+    expect(await make({ name: ` ${typed} `, nameTyped: true })).toBe(typed);
+    // What a model is asked never has it.
+    expect(JSON.stringify([state.descriptions, state.sampleRequests])).not.toContain("Berglund");
+    const hosted = await make({ name: typed });
+    expect(hosted).not.toContain("Berglund");
+    expect(hosted).toContain("Barbers");
+    expect(await make({})).toBe("Harbour");
+    // It stays even where it repeats a sentence of the source, which is rewritten anywhere else.
+    expect(await make({ name: long, nameTyped: true })).toBe(long);
+    expect(await make({ name: long })).not.toContain("cuts hair beside the old harbour");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+/** A sample draft of that site, saved, and what its resume answers. */
+async function savedDraft(
+  given: { name?: string; admin?: string; business?: string; more?: string } = {},
+) {
+  state.artifact = "/this-fixture-does-not-exist";
+  const dir = join(tempDir("website-saved-draft-"), "app");
+  const made = await create(dir, quiet, "barbers", {
+    websiteInput: namedSite("Haircuts by the harbour.", given.business, given.more),
+    ...(given.name ? { name: given.name, nameTyped: true } : {}),
+    yes: true,
+    unattended: true,
+    admin: given.admin ?? "owner@example.test",
+    pictureData: false,
+    stopAt: "content",
+  });
+  expect(made).toBe(0);
+  return dir;
+}
+const resume = async (dir: string, typed: { name?: string; admin?: string } = {}) => {
+  const errors: string[] = [];
+  const io = { out: () => {}, err: (message: string) => void errors.push(message) };
+  const code = await buildDraft(dir, io, typed);
+  const said = `${code} ${errors.join("")}`;
+  // Never a word of the site's people in what is said.
+  expect(said).not.toMatch(/Anna|Berglund|anna@|maria@/i);
+  return said;
+};
+const websiteOf = (dir: string) => {
+  const read = readDraft(dir);
+  if (typeof read === "string" || !read.website) throw new Error("no website draft");
+  return { ...read, website: read.website };
+};
+const inFile = (dir: string, file: string, path: string[]) =>
+  new YamlEditor(readFileSync(join(dir, file), "utf8")).get(path);
+const MAIL =
+  '<a href="mailto:anna@business.example">A</a><a href="mailto:maria@business.example">M</a>';
+
+test("a resumed draft's own word for its name counts for nothing: the owner types it again (T3709, T3723)", async () => {
+  const typed = "Anna Berglund Barbers";
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  try {
+    const dir = await savedDraft({ name: typed });
+    for (const key of ["authoritativeName", "authoritativeAdmin", "businessName"])
+      expect(websiteOf(dir).website).not.toHaveProperty(key);
+    const refused = /^1 The app's name .*--name/;
+    expect(await resume(dir)).toMatch(refused);
+    // Written into the draft by hand, or left by an older one: the same.
+    const tampered = websiteOf(dir);
+    Object.assign(tampered.website, { authoritativeName: typed, businessName: typed });
+    writeDraft(dir, tampered);
+    expect(websiteOf(dir).website.businessName).toBe(typed);
+    expect(await resume(dir)).toMatch(refused);
+    // Another name than the draft's confirms nothing, and nothing is built.
+    expect(await resume(dir, { name: "Anna" })).toMatch(/^2 /);
+    expect(existsSync(join(dir, "package.json"))).toBe(false);
+    expect(await resume(dir, { name: typed })).toMatch(/^0 /);
+    expect(inFile(dir, "smithable.yml", ["app", "name"])).toBe(typed);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("an ordinary draft resumes with nothing typed, here, moved, or saved by an older engine (T3723)", async () => {
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  try {
+    const dir = await savedDraft();
+    expect(inFile(dir, "smithable.yml", ["app", "name"])).toBe("Harbour");
+    const moved = join(tempDir("website-moved-draft-"), "elsewhere");
+    cpSync(dir, moved, { recursive: true });
+    const older = join(tempDir("website-older-draft-"), "app");
+    cpSync(dir, older, { recursive: true });
+    const saved = websiteOf(older);
+    Object.assign(saved.website, {
+      businessName: "Harbour",
+      authoritativeAdmin: "owner@example.test",
+    });
+    writeDraft(older, saved);
+    for (const at of [dir, moved, older]) {
+      expect(await resume(at)).toMatch(/^0 /);
+      expect(inFile(at, "smithable.yml", ["app", "name"])).toBe("Harbour");
+      expect(inFile(at, "smithable.auth.yml", ["admins"])).toEqual(["owner@example.test"]);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("a sole trader's own name is confirmed by its owner (T3723)", async () => {
+  const name = "Greta Holm";
+  const declared = JSON.stringify({
+    "@type": "LocalBusiness",
+    name,
+    url: "https://business.example/",
+  });
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  try {
+    const dir = await savedDraft({
+      business: name,
+      more: `<script type="application/ld+json">${declared}</script>`,
+    });
+    expect(inFile(dir, "smithable.yml", ["app", "name"])).toBe(name);
+    const said = await resume(dir);
+    expect(said).toMatch(/^1 The app's name .*--name/);
+    expect(said).not.toContain("Greta");
+    expect(await resume(dir, { name })).toMatch(/^0 /);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("a draft without sign-in resumes, and has no administrator to confirm (T3723)", async () => {
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  try {
+    const dir = await savedDraft();
+    for (const [file, text] of Object.entries({
+      "smithable.yml":
+        "smithable: 0.1\napp: { name: Harbour }\nmodels:\n  Post: { fields: { title: string! } }\npages:\n  posts: { crud: Post }\n",
+      "smithable.auth.yml": "smithableAuth: 0.1\nsignIn: none\n",
+      "smithable.content.yml": "smithableContent: 0.1\n",
+    }))
+      writeFileSync(join(dir, file), text);
+    for (const file of ["samples", "smithable.ux.yml", "smithable.assets.json"])
+      rmSync(join(dir, file), { recursive: true, force: true });
+    expect(await resume(dir, { admin: "owner@example.test" })).toMatch(/^2 /);
+    expect(await resume(dir)).toMatch(/^0 /);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("an administrator with an address of the site is confirmed by typing it, and nothing is changed (T3723)", async () => {
+  const mine = "anna@business.example";
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  try {
+    const dir = await savedDraft({ admin: mine, more: MAIL });
+    const auth = () => readFileSync(join(dir, "smithable.auth.yml"), "utf8");
+    const before = auth();
+    const refused = /^1 An administrator's address .*--admin/;
+    expect(await resume(dir)).toMatch(refused);
+    const claimed = websiteOf(dir);
+    claimed.website.authoritativeAdmin = mine;
+    writeDraft(dir, claimed);
+    expect(await resume(dir)).toMatch(refused);
+    // One the draft does not have is refused, never added.
+    expect(await resume(dir, { admin: "other@example.test" })).toMatch(/^2 /);
+    expect(auth()).toBe(before);
+    // Only the confirmed entry: another address of the site beside it still stops.
+    writeFileSync(
+      join(dir, "smithable.auth.yml"),
+      before.replace(/^admins:.*(?:\n\s+-.*)*/m, `admins: [${mine}, maria@business.example]`),
+    );
+    expect(await resume(dir, { admin: mine })).toMatch(/^1 Another administrator's address/);
+    expect(existsSync(join(dir, "package.json"))).toBe(false);
+    writeFileSync(join(dir, "smithable.auth.yml"), before);
+    expect(await resume(dir, { admin: mine.toUpperCase() })).toMatch(/^0 /);
+    expect(auth()).toBe(before);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("a draft whose saved site data cannot be read is not built, and stays (T3723)", async () => {
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  try {
+    const dir = await savedDraft();
+    const broken = websiteOf(dir);
+    broken.website.personalMap.key = "none";
+    writeDraft(dir, broken);
+    expect(await resume(dir)).toMatch(/^1 What the draft keeps of its site cannot be read/);
+    expect(websiteOf(dir).website.personalMap.key).toBe("none");
+    expect(existsSync(join(dir, "package.json"))).toBe(false);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("a saved draft with pages of filler builds as it was saved (T3720)", async () => {
+  state.artifact = "/this-fixture-does-not-exist";
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  const dir = join(tempDir("website-older-draft-"), "app");
+  const SPEC = ["smithable.yml", "smithable.auth.yml", "smithable.content.yml"];
+  const read = () => Object.fromEntries(SPEC.map((f) => [f, readFileSync(join(dir, f), "utf8")]));
+  try {
+    const made = await create(dir, quiet, "barbers", {
+      websiteInput: namedSite("Haircuts by the harbour."),
+      name: "Corner Barbers",
+      nameTyped: true,
+      yes: true,
+      unattended: true,
+      admin: "owner@example.test",
+      pictureData: false,
+      stopAt: "content",
+    });
+    expect(made).toBe(0);
+    // As an older engine placed a source page: its own page, public, with the fixed words.
+    const files = read();
+    const result = applyOperations(
+      { spec: files["smithable.yml"] ?? "", auth: files["smithable.auth.yml"] },
+      [{ op: "addLandingPage", args: { page: "website2", route: "/website2" } }],
+    );
+    if (!result.ok || !result.files.auth) throw new Error("Could not make the older draft");
+    const content = new YamlEditor(files["smithable.content.yml"] ?? "");
+    content.put(["pages", "website2"], { title: "Overview 2", hero: { title: "Overview 2" } });
+    writeFileSync(join(dir, "smithable.yml"), result.files.spec);
+    writeFileSync(join(dir, "smithable.auth.yml"), result.files.auth);
+    writeFileSync(join(dir, "smithable.content.yml"), content.text);
+    const saved = read();
+    expect(saved["smithable.yml"]).toContain("website2");
+    expect(await buildDraft(dir, quiet, { name: "Corner Barbers" })).toBe(0);
+    expect(existsSync(join(dir, "package.json"))).toBe(true);
+    expect(read()).toEqual(saved);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test.each([
+  ["failed", undefined, [], "this app, so it starts"],
+  ["an empty object", {}, [], "this app, so it starts"],
+  ["partial", { Service: [{ name: "Fringe trim", minutes: 10 }] }, ["Service"], "2 of its 3 kinds"],
+  [
+    "whole",
+    {
+      Service: [{ name: "Fringe trim", summary: "Ask Anna Berglund.", minutes: 10 }],
+      Barber: [{ name: "Robin" }],
+      TimeOff: [{ barber: "Robin", from: "2026-12-14T09:00", until: "2026-12-14T12:00" }],
+    },
+    ["Barber", "Service", "TimeOff"],
+    undefined,
+  ],
+])(
+  "a website's app has no record of the starter's, public ones least of all: an answer that is %s (T3738)",
+  async (_, answer, models, said) => {
+    vi.stubEnv("SMITHABLE_DRAFT", "files");
+    state.sampleAnswer = () => {
+      if (!answer) throw new Error("the model is down");
+      return JSON.stringify(answer);
+    };
+    state.artifact = "/this-fixture-does-not-exist";
+    const dir = join(tempDir("website-records-"), "app");
+    const out: string[] = [];
+    const io = { out: (text: string) => void out.push(text), err: () => {} };
+    const check = () => {
+      const files = existsSync(join(dir, "samples")) ? readdirSync(join(dir, "samples")) : [];
+      expect(files.sort()).toEqual(models.map((m) => `${m}.yml`));
+      const texts = files.map((f) => readFileSync(join(dir, "samples", f), "utf8")).join("\n");
+      // The starter's barbers and services, and the site's own person.
+      expect(texts).not.toMatch(/behind the chair|Beard trim|hot towel|Berglund/);
+      if (models.length) expect(texts).toContain("Fringe trim");
+    };
+    try {
+      const made = await create(dir, io, "barbers", {
+        websiteInput: namedSite("Haircuts by the harbour."),
+        yes: true,
+        unattended: true,
+        admin: "owner@example.test",
+        pictureData: false,
+        stopAt: "content",
+      });
+      expect(made).toBe(0);
+      const notes = out.filter((line) => line.startsWith("No example records"));
+      expect(notes).toHaveLength(said ? 1 : 0);
+      if (said) expect(notes[0]).toContain(said);
+      expect(notes.join("")).not.toMatch(/Harbour|Anna|Service|Barber/);
+      check();
+      // The saved draft builds with those same records, or generated ones.
+      expect(await resume(dir)).toMatch(/^0 /);
+      check();
+    } finally {
+      state.sampleAnswer = undefined;
+      vi.unstubAllEnvs();
+    }
+  },
+);
 
 test("a build stopped on the source's contact in generated code names the file and removes only what it made (T2561)", async () => {
   const { extractSiteFacts } = await import("./site-facts.js");

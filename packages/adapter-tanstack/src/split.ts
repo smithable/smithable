@@ -12,6 +12,7 @@ import {
 import { actionNames } from "./actions.js";
 import { hasSignIn } from "./auth.js";
 import { checksLoaded, hasLocks } from "./data.js";
+import { asksGrant } from "./occupies.js";
 import {
   addressFrom,
   addressOwned,
@@ -121,7 +122,7 @@ export function splitActionServer(
       : "";
   const move = (to: string, from: string, ids: string) =>
     `for (const c of tx.select().from(${cn.table}).where(and(inArray(${cn.table}.id, ${ids}), eq(${cn.table}.${backKey}, ${from}))).all())
-        tx.update(${cn.table}).set(${cn.data}.checkUpdate(tx, viewer, c.id, { ${backKey}: ${to} } as never, c${checksLoaded(child) ? ", loaded.get(c.id)" : ""}${hasLocks(child) ? `, ${JSON.stringify(action.name)}, [${JSON.stringify(backKey)}]` : ""})).where(eq(${cn.table}.id, c.id)).run();`;
+        tx.update(${cn.table}).set(${cn.data}.checkUpdate(tx, viewer, c.id, { ${backKey}: ${to} } as never, c${checksLoaded(child) ? ", loaded.get(c.id)" : ""}${hasLocks(child) ? `, ${JSON.stringify(action.name)}, [${JSON.stringify(backKey)}]` : ""}${asksGrant(child, ir, auth) ? ", true" : ""})).where(eq(${cn.table}.id, c.id)).run();`;
   const signedIn = hasSignIn(auth);
   const copied = (action.split?.copy ?? []).map((name) =>
     dataKey(model.fields.find((f) => f.name === name) as FieldIR),
@@ -185,7 +186,7 @@ import { refusal } from "#/kit/log.server";
 ${numbered ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}import { w } from "#/kit/words";
 import { afterChange } from "#/generated/hooks";
 import { ${n.schema} } from "${n.module}.schema";
-import { ${n.access}, ${n.data} } from "${n.module}.server";
+import { ${model.trash || cn.data === n.data ? `${n.access}, ` : ""}${n.data} } from "${n.module}.server";
 ${cn.data === n.data ? `import { ${n.ui} } from "${n.module}";\n` : `import { ${cn.access}, ${cn.data} } from "${cn.module}.server";\nimport { ${cn.ui} } from "${cn.module}";\n`}import { ${a.access} } from "./${kebab(action.name)}";
 
 /** The ${child.name === model.name ? "records" : inert(cn.pluralLabel.toLowerCase())} of a ${inert(n.label.toLowerCase())} the viewer may see: those on it now, with whose each is. */
@@ -212,8 +213,7 @@ export async function ${a.run}(viewer: Viewer | null, id: number, picked: number
   if (chosen.some((c) => !on.some((o) => o.id === c))) throw new AccessDenied(true);
   if (chosen.length >= on.length) throw new Conflict(w.splitLeaveOne(${cn.ui}.label));
   // Each record that moves is the viewer's to change.
-  for (const c of on.filter((o) => chosen.includes(o.id)))
-    if (!allows(${cn.access}.write, viewer${signedIn ? ", c.owner" : ""})) throw new Conflict(w.splitMayNotChange(${cn.ui}.pluralLabel));
+  ${signedIn ? "for (const c of on.filter((o) => chosen.includes(o.id)))\n    " : ""}if (!allows(${cn.access}.write, viewer${signedIn ? ", c.owner" : ""})) throw new Conflict(w.splitMayNotChange(${cn.ui}.pluralLabel));
 ${load("chosen")}  let created: typeof ${n.table}.$inferSelect;
   try {
     // The copied fields as the viewer sees them, as a new record takes them (its defaults fill the rest).
@@ -221,7 +221,7 @@ ${load("chosen")}  let created: typeof ${n.table}.$inferSelect;
     const values = ${n.schema}.parse({ ${copied.map((k) => `${k}: shown.${k}`).join(", ")} });
     created = db.transaction((tx) => {
       // Made as any new record is (A 153): its rules, its numbers counting up.
-      const made = tx.insert(${n.table}).values({ ...${n.data}.checkCreate(tx, viewer, values)${ownerInsert(model, n, "values", addressFrom(model, "row"))}${numbered} }).returning().get();
+      const made = tx.insert(${n.table}).values({ ...${n.data}.checkCreate(tx, viewer, values)${ownerInsert(signedIn, model, n, "values", addressFrom(model, "row"))}${numbered} }).returning().get();
       // Only those still on it: one moved meanwhile stays where it went.
       ${move("made.id", "id", "chosen")}
       // What moved, so the split can be undone (by ids, never values).

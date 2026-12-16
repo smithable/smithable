@@ -240,11 +240,14 @@ The three gaps of the run of 2026-12-13, and where they land:
 
 - **The source's own sections got no page of their own** (a service overview with its areas,
   references, careers with its own form were folded into the home's generic cards or dropped).
-  A rule for both tracks, from the structure reader of §2 (every page the crawl read): a page of
-  the source with its own heading blocks becomes a landing page with a section per block, of the
-  block's kind, in the source's order; a form on it becomes a model and a contact section. On the
-  sample track the sections' words are samples, written for the block's kind; only the structure
-  comes from the source. This is §2.8's "order of its sections" at page level.
+  A rule for the full track, from the structure reader of §2 (every page the crawl read): a page
+  of the source with its own heading blocks becomes a landing page with a section per block, of
+  the block's kind, in the source's order; a form on it becomes a model and a contact section.
+  This is §2.8's "order of its sections" at page level. The sample track has none of the source's
+  words, and no samples are written per block yet, so a page or section there would hold only
+  filler. It places what a visitor can use: the sections the draft wrote, in the source's order
+  and with their own words, and a form where the draft has no public one. Other pages are not
+  made; the build says how many, and the sheet says why (T3720).
 - **No hero picture for the trade**: §2.4, and a CLI way to choose a library picture for a section
   (`setSectionPicture` takes a library picture by concept or id).
 - **The CLI's wording**: `setTexts` refuses to start a new section's item list without naming

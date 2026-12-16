@@ -383,14 +383,15 @@ function LandingLayoutView({
         )}
       >
         {over && over !== "field" && (
-          // The hero's wash under the bar, faded out as the bar takes its own surface.
+          // The hero's wash under the bar, faded out as the bar takes its own surface. Below lg the
+          // hero's own clears above its text, so the bar's is whole behind its words.
           <div
             aria-hidden
             className={cn(
-              "pointer-events-none absolute inset-0 -z-10 bg-linear-to-b transition-opacity duration-(--motion-slow) ease-(--motion-ease)",
+              "pointer-events-none absolute inset-0 -z-10 bg-linear-to-b max-lg:-bottom-8 max-lg:via-[3.5rem] transition-opacity duration-(--motion-slow) ease-(--motion-ease)",
               over === "dark"
-                ? "from-black/60 to-transparent"
-                : "from-primary to-primary/0 dark:from-(--cover-wash,var(--background)) dark:to-transparent",
+                ? "from-black/60 to-transparent max-lg:from-black/65 max-lg:via-black/65"
+                : "from-primary to-primary/0 max-lg:via-primary dark:from-(--cover-wash,var(--background)) dark:to-transparent dark:max-lg:via-(--cover-wash,var(--background))",
               clear ? "opacity-100" : "opacity-0",
             )}
           />
@@ -648,6 +649,35 @@ type Banded = {
   cardLook?: string;
 };
 
+/**
+ * A cover or photo hero's wash follows its text: over the text it is strong enough to read on any
+ * picture, white or black, and past it the picture clears. Up to the lg width, where the text may
+ * take the whole width, it stands on the text's own box and clears above it, from --text-top, the
+ * text's distance from the wash's top; from there on it runs from the start side to the end of the
+ * text's measure. At least 65% black, or the primary itself (in dark mode the background tinted
+ * with it).
+ */
+const HERO_WASH = {
+  across:
+    "absolute inset-x-0 bottom-0 -z-10 bg-linear-to-t via-[calc(100%_-_var(--text-top))] lg:top-0 lg:bg-linear-to-r lg:via-[max(45rem,calc(50%_-_var(--landing-width)/2_+_45rem))] lg:rtl:bg-linear-to-l",
+  dark: "from-black/90 via-black/65 to-transparent lg:from-black/85 lg:to-black/5",
+  brand:
+    "from-primary via-primary to-transparent lg:to-primary/10 [--cover-wash:color-mix(in_oklch,var(--primary)_35%,var(--background))] dark:from-(--cover-wash) dark:via-(--cover-wash) dark:lg:to-(--cover-wash)/10",
+};
+/**
+ * Up to lg the brand's wash hides the picture behind the text, so the text leaves it room above:
+ * the wash's side of that room (--text-top) and the text's, the same distance.
+ */
+const BRAND_ROOM = {
+  wash: "top-0 [--text-top:11rem] sm:[--text-top:15rem]",
+  text: "max-lg:pt-44 sm:max-lg:pt-60",
+};
+const WASH_TEXT = {
+  dark: "text-white [&_p]:text-white/90",
+  brand:
+    "text-primary-foreground [&_a]:bg-background [&_a]:text-foreground [&_a:hover]:bg-background/90 [&_p]:text-current dark:text-foreground dark:[&_a]:bg-primary dark:[&_a]:text-primary-foreground dark:[&_a:hover]:bg-primary-hover",
+};
+
 /** The minimum veil keeps white type legible even over white pixels. */
 function SectionBackdrop({ image }: { image: LandingImage }) {
   return (
@@ -859,6 +889,7 @@ function HeroView({
   fit,
   aspect,
   focal,
+  phoneFocal,
 }: MediaLook & {
   title: string;
   logoMark?: string;
@@ -889,6 +920,8 @@ function HeroView({
   cardLook?: string;
   /** auto: the content's height; full: the window's under the header; unsaid, the layout's own. */
   height?: "auto" | "full";
+  /** On a phone, the point kept in view of a picture across the hero; unsaid, focal's. */
+  phoneFocal?: MediaLook["focal"];
   /** A row of figures under the text: each model's count of the records the viewer may read. */
   facts?: { label: string; value: number }[];
   /**
@@ -922,6 +955,7 @@ function HeroView({
   // Over a picture across the width: the brand's wash (the cover's own) or a dark scrim (the
   // photo's own); each layout keeps its size and takes the wash it is given (look-gap §4).
   const wash = overlay ?? (layout === "cover" ? "brand" : "dark");
+  const crop = [focal && MEDIA_FOCAL[focal], phoneFocal && PHONE_FOCAL[phoneFocal]];
   const after = useId();
   // A link to where the next section starts, so it works by keyboard and without JavaScript.
   const cue = more && (
@@ -969,9 +1003,9 @@ function HeroView({
   // The mark is the wrapper's last child (AiMark.tsx).
   const markGives = film && "not-print:[&:has(video[data-playing])>:last-child]:hidden";
   const across = film?.(false);
-  // Where a part of the picture is shown clear: the scrim has a clear end at every width, the
-  // brand's wash only beside the text, from the sm width (on a phone it is nearly solid).
-  const clear = wash === "brand" && layout !== "tiles" ? "wide" : "always";
+  // Where the picture is shown clear, for its mark: past a dark wash something of it is seen at
+  // every width; the brand's is whole, so above the text up to lg and beside it from there.
+  const clear = wash === "brand" && layout !== "tiles" ? "top" : "always";
   // Over the wash; it gives way to the film's own while the film plays.
   const heroMark = image && (
     <HeroMark
@@ -981,6 +1015,9 @@ function HeroView({
       className={film ? "not-print:[[data-hero]:has(video[data-playing])_&]:hidden!" : undefined}
     />
   );
+  // On a field or the brand's wash the small text needs all of its colour to read.
+  const onBrand = (shown === "cover" || shown === "photo") && wash === "brand";
+  const quiet = !onField && !onBrand;
   // The second button: an outline one, in the hero's own text color on a picture or a wash.
   const second = secondLink && (
     <Link
@@ -994,8 +1031,7 @@ function HeroView({
           ((shown === "photo" || shown === "cover") && wash === "dark")) &&
           "border-white/70 bg-transparent text-white hover:bg-white/10",
         // Over the cover's rule for its links (the first button's fill), so marked as important.
-        (shown === "cover" || shown === "photo") &&
-          wash === "brand" &&
+        onBrand &&
           "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:bg-primary-foreground/10! dark:border-foreground/70 dark:text-foreground! dark:hover:bg-foreground/10!",
       )}
     >
@@ -1008,7 +1044,7 @@ function HeroView({
       {eyebrow && (
         <p
           data-part="eyebrow"
-          className={cn("mb-4 text-sm font-semibold label-text", !onField && "opacity-90")}
+          className={cn("mb-4 text-sm font-semibold label-text", quiet && "opacity-90")}
           {...mark(texts, "eyebrow")}
         >
           {eyebrow}
@@ -1016,10 +1052,12 @@ function HeroView({
       )}
       <h1
         className={cn(
-          "max-w-3xl leading-tight font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)]",
+          "max-w-3xl font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)]",
           !image && !logoMark
             ? "wrap-anywhere text-[calc(2.75rem*var(--heading-scale))] sm:text-[calc(4.5rem*var(--heading-scale))] lg:text-[calc(5.5rem*var(--heading-scale))]"
             : "text-[calc(2.25rem*var(--heading-scale))] sm:text-[calc(3rem*var(--heading-scale))] lg:text-[calc(3.75rem*var(--heading-scale))]",
+          // After the sizes: cn drops a line height that a font size follows.
+          "leading-tight",
         )}
         {...(logoMark ? {} : mark(texts, "title"))}
       >
@@ -1056,7 +1094,7 @@ function HeroView({
         <dl data-part="facts" className="mt-10 flex flex-wrap gap-x-10 gap-y-4">
           {facts.map((fact) => (
             <div key={fact.label} className="flex flex-col-reverse">
-              <dt className={cn("text-sm label-text", !onField && "opacity-80")}>{fact.label}</dt>
+              <dt className={cn("text-sm label-text", quiet && "opacity-80")}>{fact.label}</dt>
               <dd className="text-3xl font-(--heading-weight) tabular-nums">
                 {fact.value >= 0 && fact.value < 10
                   ? `0${numberText(fact.value)}`
@@ -1089,9 +1127,8 @@ function HeroView({
         {end}
       </section>
     );
-  // Across the width: the primary washes over the picture where the text is, so the text keeps
-  // the theme's own contrast (primary against its foreground), checked like the rest; on a phone,
-  // where the text spans the picture, the wash is nearly solid. Dark mode's primary is a light
+  // Across the width: the primary covers the picture where the text is (HERO_WASH), so the text
+  // keeps the theme's own contrast, checked like the rest. Dark mode's primary is a light
   // one, so there the wash is the dark background tinted with it and the text is the page's own.
   if (layout === "cover")
     return (
@@ -1114,37 +1151,31 @@ function HeroView({
             width={1600}
             height={900}
             fetchPriority="high"
-            className={cn(
-              "absolute inset-0 -z-10 size-full object-cover",
-              focal && MEDIA_FOCAL[focal],
-            )}
+            className={cn("absolute inset-0 -z-10 size-full object-cover", ...crop)}
           />
           {across}
-          {wash === "dark" ? (
-            <div
-              aria-hidden
-              className="absolute inset-0 -z-10 bg-linear-to-t from-black/90 via-black/65 to-black/20 sm:bg-linear-to-r sm:from-black/85 sm:via-black/60 sm:to-black/5 sm:rtl:bg-linear-to-l"
-            />
-          ) : (
+          {heroMark}
+          <div className="max-lg:relative">
+            {/* Below lg it runs on past the text, to the foot of a hero taller than it. */}
             <div
               aria-hidden
               className={cn(
-                "absolute inset-0 -z-10 bg-linear-to-t from-primary/90 via-primary/85 to-primary/80 sm:bg-transparent sm:bg-linear-to-r sm:from-primary sm:via-primary/85 sm:to-primary/10 sm:via-[max(45rem,calc(50%_+_9rem))] sm:rtl:bg-linear-to-l",
-                "[--cover-wash:color-mix(in_oklch,var(--primary)_35%,var(--background))] dark:from-(--cover-wash)/90 dark:via-(--cover-wash)/85 dark:to-(--cover-wash)/80 dark:sm:from-(--cover-wash) dark:sm:via-(--cover-wash)/85 dark:sm:to-(--cover-wash)/10 dark:sm:via-[max(45rem,calc(50%_+_9rem))]",
+                "max-lg:-bottom-[100svh]",
+                wash === "brand" ? BRAND_ROOM.wash : "top-0 [--text-top:6rem] sm:[--text-top:8rem]",
+                HERO_WASH.across,
+                HERO_WASH[wash],
               )}
             />
-          )}
-          {heroMark}
-          <div
-            className={cn(
-              "mx-auto max-w-(--landing-width) px-5 py-24 sm:py-32 [&>*]:max-w-2xl",
-              wash === "dark"
-                ? "text-white [&_p]:text-white/90"
-                : "text-primary-foreground [&_a]:bg-background [&_a]:text-foreground [&_a:hover]:bg-background/90 [&_p]:text-primary-foreground/90 dark:text-foreground dark:[&_a]:bg-primary dark:[&_a]:text-primary-foreground dark:[&_a:hover]:bg-primary-hover dark:[&_p]:text-foreground/90",
-              shortcutList && "pb-28 sm:pb-36",
-            )}
-          >
-            {text}
+            <div
+              className={cn(
+                "mx-auto max-w-(--landing-width) px-5 py-24 sm:py-32 [&>*]:max-w-2xl",
+                wash === "brand" && BRAND_ROOM.text,
+                WASH_TEXT[wash],
+                shortcutList && "pb-28 sm:pb-36",
+              )}
+            >
+              {text}
+            </div>
           </div>
         </section>
         {shortcutList}
@@ -1190,19 +1221,18 @@ function HeroView({
               width={1200}
               height={900}
               fetchPriority="high"
-              className={cn(
-                "absolute inset-0 -z-10 size-full object-cover",
-                focal && MEDIA_FOCAL[focal],
-              )}
+              className={cn("absolute inset-0 -z-10 size-full object-cover", ...crop)}
             />
             {across}
-            <div
-              aria-hidden
-              className="absolute inset-0 -z-10 bg-linear-to-t from-black/90 via-black/60 to-black/10"
-            />
             {heroMark}
-            <div className="p-6 pb-10 text-white sm:p-10 [&_h1]:max-w-2xl [&_p]:text-white/90">
-              {text}
+            <div className="relative w-full">
+              <div
+                aria-hidden
+                className="absolute inset-x-0 -top-16 bottom-0 -z-10 bg-linear-to-t from-black/90 via-black/65 via-[calc(100%_-_5.5rem)] to-transparent"
+              />
+              <div className="p-6 pb-10 text-white sm:p-10 [&_h1]:max-w-2xl [&_p]:text-white/90">
+                {text}
+              </div>
             </div>
           </div>
           <nav aria-label={w.shortcuts} className="contents">
@@ -1289,33 +1319,33 @@ function HeroView({
           width={1600}
           height={900}
           fetchPriority="high"
-          className={cn(
-            "absolute inset-0 -z-10 size-full object-cover",
-            focal && MEDIA_FOCAL[focal],
-          )}
+          className={cn("absolute inset-0 -z-10 size-full object-cover", ...crop)}
         />
         {across}
-        <div
-          aria-hidden
-          className={
-            wash === "brand"
-              ? "absolute inset-0 -z-10 bg-linear-to-t from-primary/90 via-primary/85 to-primary/80 [--cover-wash:color-mix(in_oklch,var(--primary)_35%,var(--background))] sm:bg-transparent sm:bg-linear-to-r sm:from-primary sm:via-primary/85 sm:to-primary/10 sm:via-[max(45rem,calc(50%_+_9rem))] sm:rtl:bg-linear-to-l dark:from-(--cover-wash)/90 dark:via-(--cover-wash)/85 dark:to-(--cover-wash)/80 dark:sm:from-(--cover-wash) dark:sm:via-(--cover-wash)/85 dark:sm:to-(--cover-wash)/10 dark:sm:via-[max(45rem,calc(50%_+_9rem))]"
-              : "absolute inset-0 -z-10 bg-linear-to-t from-black/90 via-black/65 to-black/20 sm:bg-linear-to-r sm:from-black/85 sm:via-black/60 sm:to-black/5 sm:rtl:bg-linear-to-l"
-          }
-        />
         {heroMark}
-        <div
-          className={cn(
-            "mx-auto w-full max-w-(--landing-width) px-5 py-10 sm:py-24 [&>*]:max-w-2xl",
-            wash === "brand"
-              ? "text-primary-foreground [&_a]:bg-background [&_a]:text-foreground [&_a:hover]:bg-background/90 [&_p]:text-primary-foreground/90 dark:text-foreground dark:[&_a]:bg-primary dark:[&_a]:text-primary-foreground dark:[&_a:hover]:bg-primary-hover dark:[&_p]:text-foreground/90"
-              : "text-white [&_p]:text-white/90",
-            shortcutList && "pb-28 sm:pb-36",
-          )}
-        >
-          {text}
-          {!shortcutList && cue && <div className="mt-8 text-white/80 sm:mt-12">{cue}</div>}
-          {!shortcutList && end}
+        <div className="w-full max-lg:relative">
+          <div
+            aria-hidden
+            className={cn(
+              wash === "brand"
+                ? BRAND_ROOM.wash
+                : "-top-14 [--text-top:6rem] sm:[--text-top:9.5rem]",
+              HERO_WASH.across,
+              HERO_WASH[wash],
+            )}
+          />
+          <div
+            className={cn(
+              "mx-auto w-full max-w-(--landing-width) px-5 py-10 sm:py-24 [&>*]:max-w-2xl",
+              wash === "brand" && BRAND_ROOM.text,
+              WASH_TEXT[wash],
+              shortcutList && "pb-28 sm:pb-36",
+            )}
+          >
+            {text}
+            {!shortcutList && cue && <div className="mt-8 text-white/80 sm:mt-12">{cue}</div>}
+            {!shortcutList && end}
+          </div>
         </div>
       </section>,
     );
@@ -1339,13 +1369,10 @@ function HeroView({
           width={1200}
           height={800}
           fetchPriority="high"
-          className={cn(
-            "absolute inset-0 -z-10 size-full object-cover",
-            focal && MEDIA_FOCAL[focal],
-          )}
+          className={cn("absolute inset-0 -z-10 size-full object-cover", ...crop)}
         />
         {across}
-        <div aria-hidden className="absolute inset-0 -z-10 bg-black/60" />
+        <div aria-hidden className="absolute inset-0 -z-10 bg-black/65" />
         <div
           className={cn(
             "mx-auto flex max-w-4xl flex-col items-center px-5 py-16 text-center text-white sm:py-36 [&_h1]:mx-auto [&_p]:mx-auto [&_p]:text-white/90",
@@ -2471,6 +2498,13 @@ const MEDIA_FOCAL = {
   bottom: "object-bottom",
   left: "object-left",
   right: "object-right",
+} as const;
+const PHONE_FOCAL = {
+  center: "max-sm:object-center",
+  top: "max-sm:object-top",
+  bottom: "max-sm:object-bottom",
+  left: "max-sm:object-left",
+  right: "max-sm:object-right",
 } as const;
 const mediaClasses = ({ fit, aspect, focal }: MediaLook) =>
   cn(

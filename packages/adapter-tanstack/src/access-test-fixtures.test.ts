@@ -1,0 +1,90 @@
+// What the generated access test sends is what its role may send (T3752): a correct app passes it.
+import { type AuthIR, emptyUx, type SpecIR, validateAuth, validateSpec } from "@smithable/core";
+import { expect, test } from "vitest";
+import { accessTestSource } from "./access-test.js";
+
+/** One test of the generated file: what `role` may do with `model`. */
+function testOf(models: string, roles: string, model: string, role: string): string {
+  const text = `smithable: 0.1\napp: { name: Small }\nmodels:\n${models}`;
+  const { ir, diagnostics } = validateSpec({ path: "smithable.yml", text });
+  expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const checked = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: `smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\ndefaultRole: ${role}\nroles:\n${roles}`,
+    },
+    ir as SpecIR,
+  );
+  expect(checked.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const auth = checked.auth as AuthIR;
+  const source = accessTestSource(ir as SpecIR, auth, [], emptyUx());
+  expect(source.includes("function without<")).toBe(source.includes(", without("));
+  const described = source.split(`describe("${model}", () => {`)[1]?.split("\n});")[0] ?? "";
+  const found = described.split(`  test("${role}", async () => {`)[1]?.split("\n  });")[0];
+  expect(found).toBeDefined();
+  return found as string;
+}
+
+const visits = `  Pet: { fields: { name: string! } }
+  Visit: { fields: { what: string!, pet: Pet! } }
+`;
+
+test("a change of everyone's records leaves out a reference the role may not read", () => {
+  const roles =
+    "  staff: { read: [Visit], write: [Visit] }\n  vet: { read: all, write: [Visit] }\n";
+  const staff = testOf(visits, roles, "Visit", "staff");
+  expect(staff).toContain(
+    'visitData.update(viewer, others.id, without(visitValues(stranger.id), "petId"))',
+  );
+  expect(staff).toContain("changeOthers: true");
+  // Their own record points to a pet of their own, which they may read.
+  expect(staff).toContain("visitData.update(viewer, own.id, visitValues(viewer.id))");
+  // Nor is a role refused for the reference when it may not change them.
+  const reader = testOf(visits, "  reader: { read: [Visit] }\n", "Visit", "reader");
+  expect(reader).toContain('others.id, without(visitValues(stranger.id), "petId"))');
+  expect(reader).toContain("changeOthers: false");
+  // A role that may read it sends it.
+  expect(testOf(visits, roles, "Visit", "vet")).toContain(
+    "visitData.update(viewer, others.id, visitValues(stranger.id))",
+  );
+});
+
+test("the same where records are unique by more than one field", () => {
+  const unique = visits.replace("Visit: {", "Visit: { unique: [[what, pet]],");
+  const roles = "  staff: { read: [Visit], write: [Visit] }\n";
+  const staff = testOf(unique, roles, "Visit", "staff");
+  expect(staff).toContain(
+    'visitData.update(viewer, row.id, without(visitValues(stranger.id), "petId"))',
+  );
+  expect(staff).toContain("visitData.update(viewer, row.id, visitValues(viewer.id))");
+});
+
+test("a customer's own message is on the customer's side, the team's on ours", () => {
+  const models = `  Case: { fields: { subject: string!, messages: "Message[]" } }
+  Message: { thread: { side: { field: sender, ours: agent } }, fields: { content: text!, sender: agent | customer, case: Case! } }
+`;
+  const roles = "  agent: { read: all, write: all }\n  customer: { create: [Case, Message] }\n";
+  expect(testOf(models, roles, "Message", "customer")).toContain(
+    'const own = insertMessage(viewer.id, {"sender":"customer"});',
+  );
+  expect(testOf(models, roles, "Message", "agent")).toContain(
+    "const own = insertMessage(viewer.id);",
+  );
+});
+
+test("what the app keeps itself: a locked field is sent as the record has it", () => {
+  const models =
+    "  Line: { trash: true, fields: { what: { type: string!, locked: true }, note: string } }\n";
+  const text = `smithable: 0.1\napp: { name: Small }\nmodels:\n${models}`;
+  const ir = validateSpec({ path: "smithable.yml", text }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  expect(accessTestSource(ir, auth)).toContain(
+    "lineData.update(viewer, made.id, { ...{ ...lineValues(viewer.id), what: made.what }, ...{ deletedAt",
+  );
+});

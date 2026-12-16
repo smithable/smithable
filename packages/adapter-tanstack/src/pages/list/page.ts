@@ -22,6 +22,7 @@ import { actionNames, askedFields, askOptions } from "../../actions.js";
 import { hasSignIn } from "../../auth.js";
 import { savedToggle, trashNames } from "../../data.js";
 import { importNames } from "../../import-module.js";
+import { closing } from "../../occupies.js";
 import {
   addressOwned,
   attr,
@@ -39,7 +40,7 @@ import {
   longTitle,
   mergeActions,
   names,
-  ownerOf,
+  ownerArg,
   paramsUsed,
   quotedText,
   shownTitle,
@@ -282,9 +283,13 @@ export function listParts(
         ...(a.input.length > 1 ? [actionNames(a).askUi, actionNames(a).asks] : []),
       );
   }
-  const owner = ownerOf(model, n);
+  const owner = ownerArg(Boolean(auth && hasSignIn(auth)), model, n);
+  // Delete is not offered on a record closed to its owner (appointments.md §10).
+  const closes = closing(model, ir, auth);
+  const late = closes ? ` && !${closes.stops(n.deleteRule, "row")}` : "";
+  if (closes && selecting) view.add(closes.module, closes.closed, closes.granted);
   const fits = (a: (typeof many)[number]) =>
-    `allows(${actionNames(a).access}, viewer, ${owner}) && ${actionNames(a).fits}(row, viewer)`;
+    `allows(${actionNames(a).access}, viewer${owner}) && ${actionNames(a).fits}(row, viewer)`;
   view.add("#/generated/app", "app").add(n.module, n.ui).add("#/kit/words", "w");
   if (!within) view.add("#/generated/pages", "pageUi");
   if (actions.length)
@@ -353,7 +358,7 @@ ${actions.length || offered.length || importRoles || selecting || filtering?.min
   // The chosen rows, offered when the viewer may do something to at least one row.
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const chosen = rows.filter((row) => selected.has(row.id));
-  const selectable = rows.some((row) => ${[...many.map(fits), `allows(${n.deleteRule}, viewer, ${owner})`].join(" || ")});`
+  const selectable = rows.some(${owner || late || many.length ? "(row)" : "()"} => ${[...many.map(fits), `allows(${n.deleteRule}, viewer${owner})${late}`].join(" || ")});`
         : ""
     }${
       favorites
@@ -476,7 +481,7 @@ ${merges.length ? "          extra={\n            <>\n" : ""}${merges
                 sides={chosen.slice(0, 50).map((row) => ({ id: row.id, title: String(${shownTitle(model, `row.${titleField(model) === "id" ? "id" : keyOf(model, titleField(model))}`)}) }))}
                 preview={(ids) => ${actionNames(a).previewFn}({ data: { ids } })}
                 run={(ids, choices${a.merge?.into === "new" ? ", remove" : ""}) => ${a.name}({ data: { ids, choices${a.merge?.into === "new" ? ", remove" : ""} } })}
-                onDone={async (merged) => {
+                onDone={async (${a.merge?.into === "new" || model.trash ? "merged" : ""}) => {
                   setSelected(new Set());${
                     a.merge?.into === "new"
                       ? `
@@ -496,7 +501,7 @@ ${merges.length ? "          extra={\n            <>\n" : ""}${merges
   )
   .join(
     "",
-  )}${merges.length ? "            </>\n          }\n" : ""}          deletable={chosen.filter((row) => allows(${n.deleteRule}, viewer, ${owner})).length}
+  )}${merges.length ? "            </>\n          }\n" : ""}          deletable={chosen.filter(${owner || late ? "(row)" : "()"} => allows(${n.deleteRule}, viewer${owner})${late}).length}
           onDelete={(together) => ${n.removeMany}({ data: { ids: chosen.map((row) => row.id), together } })}${trash ? "\n          trash" : ""}
           onDone={async () => {
             setSelected(new Set());
@@ -552,7 +557,7 @@ ${
               .map(
                 (
                   a,
-                ) => `{allows(${actionNames(a).access}, viewer, ${owner}) && ${actionNames(a).fits}(row, viewer) && (
+                ) => `{allows(${actionNames(a).access}, viewer${owner}) && ${actionNames(a).fits}(row, viewer) && (
               ${actionButton(a, "row", page.route, t, ir)}
             )}`,
               )

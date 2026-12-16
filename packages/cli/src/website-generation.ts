@@ -4,11 +4,19 @@ import { parseExpression, parse as parseProgram } from "@babel/parser";
 import { generateApp, kitSources, starterSources } from "@smithable/adapter-tanstack";
 import { cardFiles } from "./card.js";
 import { templateKitRevision } from "./maintenance.js";
+import { taggedContent } from "./picture-style.js";
 import { treeText } from "./secrets.js";
 import { replaceSitePersonalText } from "./site-personal.js";
 import { loadSpec } from "./validate.js";
 import { VERSION } from "./version.js";
 import { digest } from "./website-input.js";
+import {
+  besideLibraryRecords,
+  type LibraryProof,
+  NO_LIBRARY,
+  proofOnDisk,
+  withoutLibraryWords,
+} from "./website-library.js";
 
 export { prepareWebsiteContext, type WebsiteContext } from "./website-context.js";
 export { replaceWebsitePersonalFiles } from "./website-personal-files.js";
@@ -21,13 +29,48 @@ import {
   inertSampleContactText,
   personalReplacer,
   replaceWebsitePersonalFiles,
+  withoutHeldServices,
 } from "./website-personal-files.js";
 
-/** Two pure compiler passes prove which output bytes depend only on the typed identity. */
+const folded = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/**
+ * Takes the engine's own words out of a string of the compiler's exact output. The compiler only
+ * joins its fixed text with its inputs, so a word none of them holds ("playwright test") is the
+ * engine's. A word an input does hold stays and is checked: names of models, fields, choices,
+ * pages, roles and actions are shown as labels, and any of them may be a person's (T3660).
+ */
+export function withoutFixedWords(inputs: string, map: WebsiteContext["personalMap"]) {
+  const fixed = new Set(
+    map.entries
+      .flatMap((entry) => entry.original.match(/[\p{L}\p{M}]+/gu) ?? [])
+      .map(folded)
+      .filter((word) => !inputs.includes(word)),
+  );
+  return (text: string) =>
+    text.replace(/[\p{L}\p{M}]+/gu, (word) => (fixed.has(folded(word)) ? "~" : word));
+}
+
+/** A named time zone ("Europe/London") the runtime knows; an offset or any other text is none. */
+function isTimeZone(zone: string): boolean {
+  if (!/^[A-Z][A-Za-z_]+(?:\/[A-Z][A-Za-z0-9_+-]+)+$/.test(zone)) return false;
+  try {
+    return Boolean(new Intl.DateTimeFormat("en", { timeZone: zone }));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Two pure compiler passes prove which output bytes depend only on the typed identity, and on the
+ * app's time zone: "London" may be in a person's name, and is no one's where the compiler wrote
+ * `app.timezone`. The same text from anywhere else is in both passes, and is checked.
+ */
 function compilerIdentity(
   dir: string,
   context: WebsiteContext,
-): Map<string, { actual: string; neutral: string }> {
+  library: LibraryProof | undefined,
+): { files: Map<string, { actual: string; neutral: string }>; inputs: string } {
   const { ir, auth, content, ux, themes, plugins, samples, people } = loadSpec(dir, {
     out: () => {},
     err: () => {},
@@ -49,7 +92,8 @@ function compilerIdentity(
     auth,
     // The same spec files generate() passes, so the app card's facts match the written ones.
     cardFiles: cardFiles(dir, content ?? {}),
-    ...(content ? { content } : {}),
+    // With each picture's version in its address, as generate() compiles it.
+    ...(content ? { content: taggedContent(dir, content) } : {}),
     ...(ux ? { ux } : {}),
     ...(themes ? { themes } : {}),
     ...(plugins?.length ? { plugins } : {}),
@@ -67,15 +111,39 @@ function compilerIdentity(
         : address,
     ),
   };
+  const neutralZone = "UTC";
+  const zone =
+    ir.app.timezone &&
+    isTimeZone(ir.app.timezone) &&
+    replaceSitePersonalText(neutralZone, context.personalMap) === neutralZone
+      ? { timezone: neutralZone }
+      : {};
+  // Nor are the image library's words about its picture anyone's, where this build placed them.
+  const neutralContent =
+    content && taggedContent(dir, withoutLibraryWords(content, library, neutralName));
+  // Nor is a service's name that the samples' own check keeps, where it came from its record.
+  const neutralSamples =
+    samples &&
+    withoutHeldServices(
+      samples,
+      treeText(join(dir, "smithable.yml")),
+      context.personalMap,
+      neutralName,
+    );
+  const neutralOptions = {
+    ...options,
+    ...(neutralContent ? { content: neutralContent } : {}),
+    ...(neutralSamples ? { samples: neutralSamples } : {}),
+  };
   const actual = generateApp(ir, options);
   const neutral = new Map(
     generateApp(
-      { ...ir, app: { ...ir.app, name: neutralName } },
-      { ...options, auth: neutralAuth },
+      { ...ir, app: { ...ir.app, name: neutralName, ...zone } },
+      { ...neutralOptions, auth: neutralAuth },
     ).map((file) => [file.path, file]),
   );
   if (actual.length > 10000) throw new Error("Too many generated website files to check.");
-  return new Map(
+  const files = new Map(
     actual.flatMap((file) => {
       const other = neutral.get(file.path);
       return other
@@ -94,6 +162,7 @@ function compilerIdentity(
         : [];
     }),
   );
+  return { files, inputs: folded(JSON.stringify([ir, neutralOptions])) };
 }
 
 /**
@@ -109,11 +178,12 @@ const SNAPSHOT_FIELDS: Record<string, string[]> = {
 };
 
 /** Inspect data text separately from identifiers; parsing failure never echoes source. */
-function programHasPersonalText(
+export function programHasPersonalText(
   source: string,
   file: string,
   replace: ReturnType<typeof personalReplacer>,
-  inspectActions: boolean,
+  /** Given for the compiler's exact output alone: takes the engine's own words out. */
+  withoutFixed?: (text: string) => string,
 ): boolean {
   const changed = (value: string, context: "text" | "name" | "key" | "code" = "text") => {
     // Decoded program literals may legitimately contain code-unit sentinels.
@@ -127,9 +197,14 @@ function programHasPersonalText(
           : char;
       })
       .join("");
+    if (withoutFixed && context === "text") {
+      // Full names and contact details first, in the whole text.
+      const rest = withoutFixed(text);
+      return replace(text, "code") !== text || replace(rest, "text") !== rest;
+    }
     return (
       replace(text, context) !== text ||
-      (inspectActions &&
+      (!withoutFixed &&
         context !== "key" &&
         context !== "code" &&
         inertSampleContactText(text) !== text)
@@ -333,10 +408,12 @@ export function replaceWebsitePersonalArtifacts(
   trustedCompilerOutput = false,
 ): void {
   if (context.contentMode === "full") return;
-  const compiler = trustedCompilerOutput
-    ? compilerIdentity(dir, context)
-    : new Map<string, { actual: string; neutral: string }>();
+  const library = trustedCompilerOutput ? proofOnDisk(dir, context) : undefined;
+  const compiler = trustedCompilerOutput ? compilerIdentity(dir, context, library) : undefined;
+  const withoutFixed = compiler && withoutFixedWords(compiler.inputs, context.personalMap);
   const replacePersonal = personalReplacer(context.personalMap);
+  const specFile = join(dir, "smithable.yml");
+  const spec = existsSync(specFile) ? treeText(specFile) : undefined;
   let count = 0;
   const visit = (path: string, relative: string) => {
     for (const entry of readdirSync(path, { withFileTypes: true })) {
@@ -371,6 +448,8 @@ export function replaceWebsitePersonalArtifacts(
               ...(existsSync(metadata) ? { "smithable.website.json": treeText(metadata) } : {}),
             },
             context,
+            library ?? NO_LIBRARY,
+            spec,
           );
           const next = checked[name];
           if (trustedCompilerOutput && next !== undefined && next !== source)
@@ -389,15 +468,18 @@ export function replaceWebsitePersonalArtifacts(
           // So is a starter in src/custom/ still as Smithable wrote it (the hooks stub's example).
           starterSources()[name] !== source
         ) {
-          const expected = compiler.get(name);
-          const checkedSource = expected?.actual === source ? expected.neutral : source;
+          const expected = compiler?.files.get(name);
+          const checkedSource =
+            expected?.actual === source
+              ? expected.neutral
+              : besideLibraryRecords(name, source, library);
           const matchContext = expected?.actual !== source ? fileMatchContext(name) : "code";
           const personal = /\.(?:[cm]?[jt]sx?|json)$/i.test(name)
             ? programHasPersonalText(
                 checkedSource,
                 name,
                 replacePersonal,
-                expected?.actual !== source,
+                expected?.actual === source ? withoutFixed : undefined,
               )
             : replacePersonal(checkedSource, matchContext) !== checkedSource;
           if (

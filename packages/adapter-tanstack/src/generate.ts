@@ -45,6 +45,7 @@ import { incomingRoute, incomingStub } from "./incoming.js";
 import { hasKeys, keysModule, keysTestSource } from "./keys.js";
 import { mergeActionModule, mergeActionServer } from "./merge.js";
 import { named, nameModule } from "./names.js";
+import { closesModule, closing } from "./occupies.js";
 import {
   linkEntries,
   linkedModels,
@@ -80,6 +81,7 @@ import {
   type GeneratedFile,
   type GenerateOptions,
   HEADER,
+  mergeActions,
   names,
   type SectionGenerator,
   standardActions,
@@ -118,6 +120,31 @@ const SCAFFOLD = new Set([
   ".mcp.json",
 ]);
 
+/** An app without sign-in has no page to send a visitor to: its guard refuses them instead (T3780). */
+function withoutSignIn(files: GeneratedFile[]): void {
+  const file = files.find((f) => f.path === "src/kit/page-guard.ts");
+  if (!file) return;
+  for (const [from, to] of [
+    [
+      "A visitor is sent to sign\n// in; a signed-in person whose role may not open the page gets the refusal, answered 403 where the\n// page is rendered on the server (A 214).",
+      "This app has\n// no sign-in: who may not open the page gets the refusal, answered 403 where the page is rendered\n// on the server (A 214).",
+    ],
+    ['import { redirect } from "@tanstack/react-router";\n', ""],
+    [
+      "sends visitors to sign in, and refuses users without the role.",
+      "refuses a page that is not public.",
+    ],
+    ["viewer: Viewer | null, href: string)", "viewer: Viewer | null, _href: string)"],
+    [
+      "  if (!viewer) throw redirect({ href: `/sign-in?redirect=${encodeURIComponent(href)}` });\n",
+      "",
+    ],
+  ] as const) {
+    if (!file.content.includes(from)) throw new Error(`The page guard has changed: ${from}`);
+    file.content = file.content.split(from).join(to);
+  }
+}
+
 /** Generates a complete TanStack Start app from the IR. Pure and deterministic. */
 export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFile[] {
   // Push and texts go to people who sign in (notifications.md §4, §5): without sign-in an entry
@@ -155,6 +182,7 @@ export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFi
       content: path === FORMATS_FILE ? formatsFile(ir, ctx.options.content?.language) : content,
       zone: SCAFFOLD.has(path) ? "scaffold" : "kit",
     }));
+  if (ctx.auth && !hasSignIn(ctx.auth)) withoutSignIn(files);
   // Keep the shared kit byte-identical for apps without an inverse band.
   if (
     !Object.values(ctx.ux.pages).some((page) =>
@@ -191,7 +219,15 @@ export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFi
   // and keeps what its body names, so the app's type-check stays clean.
   for (const file of files)
     if (file.zone === "generated" && /\.tsx?$/.test(file.path))
-      file.content = dropUnused(file.content, ["personOf", "addressOf", "addressOwner", "fits"]);
+      file.content = dropUnused(file.content, [
+        "personOf",
+        "addressOf",
+        "addressOwner",
+        "fits",
+        "AccessDenied",
+        "and",
+        "inArray",
+      ]);
   if (content?.languages?.length) translatedApp(files, ctx);
   if (files.some((f) => f.path === "src/lib/auth.ts")) personTime(files);
   if (files.some((f) => f.path === "src/lib/auth.ts") && ir.models.some((m) => m.window))
@@ -697,7 +733,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
     key: "auth",
     kit: [
       {
-        files: [...SIGN_IN_KIT, "src/kit/person-time.server.ts"],
+        files: SIGN_IN_KIT,
         used: ({ auth }) => hasSignIn(auth),
       },
     ],
@@ -1030,6 +1066,10 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         return [
           generated(`${base}.ts`, modelModule(model, t, ir, auth, ux)),
           generated(`${base}.schema.ts`, modelSchemaModule(model, t, auth)),
+          // When a booking is closed to its owner (appointments.md §10), for server and page.
+          ...[closing(model, ir, auth)].flatMap((c) =>
+            c ? [generated(`${base}.closes.ts`, closesModule(model, c))] : [],
+          ),
           // A name made of parts (docs/design/record-names.md): its function, for server and page.
           ...(named(ir, ux, model)
             ? [generated(`${base}.name.ts`, nameModule(ir, model, t, ux))]
@@ -1084,7 +1124,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
               ),
               generated(
                 `src/generated/actions/${kebab(action.name)}.server.ts`,
-                customActionServer(action, ir, t),
+                customActionServer(action, ir, t, auth),
               ),
               custom(`src/custom/actions/${kebab(action.name)}.ts`, actionStub(action)),
               // Its examples, as the test the app runs its code by (intents.md §6).
@@ -1309,10 +1349,17 @@ function hasSite(ir: SpecIR, auth: AuthIR, ux: UxIR): boolean {
   );
 }
 
-/** Whether a crud list offers chosen rows: an action that changes records, or delete with sign-in. */
+/**
+ * Whether a crud list offers chosen rows (pages/list/page.ts): an action that changes records, a
+ * merge, a custom action on the rows picked, or delete with sign-in.
+ */
 function selects(ir: SpecIR, auth: AuthIR): boolean {
   return ir.pages.some(
     (p) =>
-      p.pattern.kind === "crud" && (hasSignIn(auth) || standardActions(p, ir).some((a) => !a.copy)),
+      p.pattern.kind === "crud" &&
+      (hasSignIn(auth) ||
+        standardActions(p, ir).some((a) => !a.copy) ||
+        mergeActions(p, ir).length > 0 ||
+        ir.actions.some((a) => a.custom && a.rows && p.actions?.includes(a.name))),
   );
 }

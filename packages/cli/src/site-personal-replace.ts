@@ -165,6 +165,8 @@ export function replaceSitePersonalText(
 type SitePersonalOptions = {
   preserveSamples?: boolean;
   context?: "text" | "value" | "name" | "key" | "code";
+  /** For answers and generated files alone: the map's service words, in lower case, are kept. */
+  serviceWords?: boolean;
 };
 /** replaceSitePersonalText with the map's patterns built once, for many texts checked against
  * one map that does not change meanwhile (every literal of a generated app's files). */
@@ -348,9 +350,12 @@ export function sitePersonalReplacer(
               selected.get(`phone:${norm.replace(/\D/g, "")}`));
           replacement = row?.replacement;
         }
+        const service = Boolean(
+          options.serviceWords && row?.single && map.serviceWords?.includes(norm),
+        );
         if (
           row?.single &&
-          ORDINARY_NAMES.has(row.normalized.toLowerCase()) &&
+          (service || ORDINARY_NAMES.has(row.normalized.toLowerCase())) &&
           options.context !== "name"
         ) {
           const before = input.text.slice(Math.max(0, at - 40), at);
@@ -359,7 +364,10 @@ export function sitePersonalReplacer(
               before,
             );
           // Complete detected names already have their own longest-match row.
-          if (!salutation) continue;
+          const titled =
+            service &&
+            /(?:^|[^\p{L}\p{N}])(?:mr|mrs|ms|miss|dr|meet|called|named)[\s.:]*$/iu.test(before);
+          if (!salutation && !titled) continue;
         }
         if (!replacement) throw new Error("A source replacement could not be resolved.");
         const start = input.starts[at] ?? at,

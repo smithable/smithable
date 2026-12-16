@@ -170,7 +170,9 @@ const FEATURE_WORDS = (feature: string) => {
       : kind === "field"
         ? `a ${value} field`
         : kind === "auth"
-          ? `sign-in with ${value}`
+          ? value === "none"
+            ? "no sign-in"
+            : `sign-in with ${value}`
           : kind === "section"
             ? `the ${value} section`
             : `the ${value} theme`;
@@ -178,7 +180,7 @@ const FEATURE_WORDS = (feature: string) => {
 
 /**
  * Whether the app has a feature a fix names, each a predicate on the spec files (§3): any,
- * page:<kind>, field:<type> (a scalar, choice, reference or list), auth:<provider>,
+ * page:<kind>, field:<type> (a scalar, choice, reference or list), auth:<provider> or auth:none,
  * section:<name> (non-empty), theme:<preset> (the app's theme, or a page's own; a page theme
  * that names no preset keeps the app's). One that needs two things together is written here as
  * one predicate, so a fix never needs AND.
@@ -200,7 +202,9 @@ function holds(feature: string, spec: ReturnType<typeof loadSpec>): boolean {
       ),
     );
   if (kind === "auth")
-    return auth.signIn !== "none" && auth.signIn.providers.some((p) => p === value);
+    return auth.signIn === "none"
+      ? value === "none"
+      : auth.signIn.providers.some((p) => p === value);
   if (kind === "section") {
     const sections: Record<string, unknown[]> = {
       incoming: ir.incoming,

@@ -53,6 +53,7 @@ models:
       duration: service.minutes
       while: { status: [requested, confirmed] }
       cancelUntil: 12h                  # the customer cancels online until 12 hours before
+      closesChanges: true               # and from then on cannot move or delete it either
 
 actions:
   confirm:
@@ -77,6 +78,32 @@ outgoing:
     when: confirm
     to: mail
     recipient: owner
+  appointmentChanged:
+    when: Appointment changed
+    fields: [startsAt, barber, service] # whoever makes a change is never mailed about it
+    to: mail
+    recipient: admin
+    show: [name, service, barber, startsAt, status]
+    previous: true
+  appointmentChangedOwner:
+    when: Appointment changed
+    fields: [startsAt, barber, service]
+    to: mail
+    recipient: owner
+    show: [name, service, barber, startsAt, status]
+    previous: true
+  appointmentCancelled:
+    when: Appointment changed           # the customer's own Cancel too, not only the action
+    where: { status: cancelled }
+    to: mail
+    recipient: admin
+    show: [name, service, barber, startsAt, status]
+  appointmentCancelledOwner:
+    when: Appointment changed
+    where: { status: cancelled }
+    to: mail
+    recipient: owner
+    show: [name, service, barber, startsAt, status]
 
 pages:
   home:

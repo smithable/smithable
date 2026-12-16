@@ -10,6 +10,10 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
+- In an app without sign-in, the address of a page or a New form that is not open to visitors shows the refusal (403); it sent them to a sign-in page the app does not have (fix `no-sign-in-refusal`).
+- The picture chosen for a new app's hero follows its subject: a word such as lesson, course, class or booking no longer picks one by itself, so driving lessons get a road and not a music room. An app with nothing but such a word gets the plain hero.
+- `setSectionPicture` with a `library:` picture also makes its 480, 960 and 1600 wide copies, where the picture is wider and FFmpeg is installed, so a phone loads a small file, as with a website's hero.
+- A full session no longer offers a visitor "Sign in to book": it says that it is full, with a plain sign-in link for someone who has booked already (fix `full-session-visitor-sign-in`).
 ### Breaking
 
 - **The engine**: Smithable is built for and tested on Node 26, the long-term version since October 2026 (it was Node 24), and the packages say so (`engines`). Node 26 comes without Corepack, so install pnpm yourself: `npm install -g pnpm`. A generated app takes Node 26 in its Dockerfile, where pnpm is installed at the version `package.json` pins, and the Node 26 types. An app whose packages were installed under another Node version cannot open its database until `pnpm rebuild better-sqlite3` is run in its folder.
@@ -34,12 +38,21 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- A form's submit button waits until its page is ready, what was typed or ticked before then is kept, and forms are sent by POST (fix `forms-wait-until-ready`).
+- A change of a booking that names the field its places are counted by without a value no longer passes as a cancellation: it could take a place in a full session (fix `full-session-unnamed-status`).
+- The form for a new record asks the right to add before it opens, by the rule that shows the list's New button: someone who may not add gets the app's refusal (403) at its address, and a visitor is asked to sign in, where the form could be filled in and was refused when sent (fix `new-form-asks-right`).
+- A correct app passes its own checks in more cases (fix `own-checks-pass`). Its type check: a merge of a model nothing refers to, a split or a merge without a trash, a custom action without a record, a field locked whatever the record says. Its access tests: a role that changes everyone's records but may not read one they refer to, a customer's own message in a conversation, a locked field of a model with a trash. And an app without sign-in and trash is built with the bar its list needs to merge records or run a custom action on those picked.
+- An app without sign-in passes its own type check again, and can be built when one of its models refers to another; its trash, merges, splits, copies and actions that add records no longer name an owner no record has (fix `no-sign-in-builds`).
+- Lively landing pages do less style work near the bottom while finishing text and divider animations (fix `landing-entry-restyle`).
+- Lively landing pages finish bringing text and dividers into place when a visitor reaches the bottom (fix `landing-entry-finishes`).
+- Generated apps clear optional record choices when the user deletes the text, start a fresh search immediately when the list reopens, and offer a way forward from a page error (fix `kit-search-and-route-recovery`).
 - Generated apps distinguish failed record searches from empty results, respect reduced motion on landing pages, give visitors a next step after generic errors, and announce sign-in failures (fix `kit-search-motion-feedback`).
 - Ask uses three stars aligned with the panel title. The stars and gradient rim adapt to the page colour in both modes (`ask-icon-contrast`).
 - Smith's walk through a new app's pages waits until the preview has signed in (he named pages while it showed the sign-in form) and for his voice to finish a line, ends when his panel is closed, and says a page's description as it is written.
 - Studio's preview signs in again when the app itself goes to its sign-in page because the session was lost; before, it stayed on that page until it was loaded again, and Look waited for it. After Sign out it stays there as before.
 - Generated apps: the sign-in page's buttons work again where a sign-in worked but the page is still there (the browser did not keep the session), and after Back from Google or Facebook where the browser shows the page as it was left; before, they stayed off until the page was loaded again (fix `sign-in-buttons-back`).
 - Studio's Look opened while the preview is still starting or signing in waits for it, then opens the page the preview goes on to. It took the sign-in page, or said that the preview was unavailable until it was connected again.
+- A new app from the Barbers starter mails the shop's administrators and the customer when an appointment's time, barber or service changes and when it is cancelled, never the person who did it. Apps already made are not changed.
 - In a new app from the Barbers starter, Confirm and Cancel are the shop's (`actions: none` for the customer); the customer's own Cancel booking, until 12 hours before, is as it was. Apps already made are not changed. `smithable validate --explain` names the record's owner for an action only where a role runs it as the owner, and says which roles.
 
 - The round appearance button in a public page's footer says what a click does ("Appearance: System. Switch to Light"), and a click made before the page has read the saved choice goes on from that choice (fix `appearance-button-next`).
@@ -136,10 +149,17 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### The spec
 
+- `closesChanges: true` in a model's `capacity`, beside `cancelUntil`: from that time on a booking's owner can no longer move it to another session either, which gave the place back after the deadline; the roles that change everyone's go on. `setCapacity`, a drafted app and the booking starter write it on new places; an app without the key keeps its moves, and its summary and `validate --explain` say so. In every app the exact moment of `closes` and `cancelUntil` is now closed on the server too, as its pages already said (it was open for that one millisecond).
+- `closesChanges: true` in a model's `occupies`, beside `cancelUntil`: from that time on the booking's owner can no longer move or delete it either, only change its notes and contact details; the roles that change or delete everyone's go on. `setOccupies`, a drafted app and the Barbers starter write it on a new booking; an app without the key works as before, and its summary and `validate --explain` say what its customers can still do.
 - A theme names two more fonts (look plugins step 3): `fonts.brand`, the app's name where the header and footer show it as text, and `fonts.cards`, a card's title and its figures. Each falls to the headings' face, so no theme of today changes. Four faces at most in one theme, since each is a download for the visitor: a fifth is refused with that reason, by the operations that add or change a theme and at generation. Studio's Look tab and the theme lab show both. The kit's card carries `data-slot="card"`, nothing visible.
 - A record's mail may hold `{pay}`: a link of each recipient's own to a page where someone without an account pays the record, through the payments entry that pays an existing record of the mail's model (`validate --explain` names it). The page shows the entry's description and the amount bound when the mail was written, nothing else of the record, and works for 60 days while the record fits, is unpaid and asks for that amount (docs/design/payments.md §4.1).
 
 ### The engine
+
+- A website's menu words and picture labels are no longer taken for people when the whole phrase is built as a service's name ("Theory Test", "Class Booking Discounts", "Driver Instructor Training"), so an app with a model `Booking` can be built from such a site (`--from`). Any other label, and one with a sign of a person, is replaced as before, with every word of it.
+- A website's sample records keep a service's own name ("Motorway Lesson") where it was replaced by a sample person because a picture's label held one of its words. Only the whole name counts, in a record the spec shows to be a service with no field for a person, and only when nothing on the site named a person so. Every other text is replaced as before.
+- An app made from a website (`--from`) with a place name in one of its labels no longer stops on the app's own time zone (`Europe/London`), nor on the phrases "Pass Plus", "Pay As You Learn" and "Show Me Tell Me".
+- A draft from a website with its details replaced (`--from`) keeps the names of its models, fields and pages when a picture's label or a heading holds the same word: `Booking` stays `Booking` beside a label such as "Class Booking Discounts". Visible texts are replaced as before. The last check lets the engine's own words pass, and still stops an app whose names hold a word of a person's name.
 
 - Local website imports turn heading blocks into ordered landing sections on both content tracks, choose a main action and look for a hero picture by trade. Website photos get smaller screen sizes when a WebP encoder is available.
 

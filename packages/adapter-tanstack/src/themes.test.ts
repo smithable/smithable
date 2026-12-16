@@ -93,13 +93,22 @@ test("only lively motion moves a landing page: the entry, the hero's leaving, a 
     themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, motion } });
   const names = [
     "landing-motion",
+    "landing-finish",
     "hero-motion",
     "hero-leave",
     "hero-recede",
     "field-travel",
     "landing-draw",
   ];
-  const lively = ["kit-enter", "kit-settle", "kit-leave", "kit-recede", "kit-travel", "kit-draw"];
+  const lively = [
+    "kit-enter",
+    "kit-finish-entry",
+    "kit-settle",
+    "kit-leave",
+    "kit-recede",
+    "kit-travel",
+    "kit-draw",
+  ];
   names.forEach((name, i) => {
     expect(css("lively")).toContain(`--${name}: ${lively[i]};`);
     expect(css("subtle")).toContain(`--${name}: none;`);

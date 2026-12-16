@@ -272,3 +272,50 @@ test("setSchedule takes time away in the long form too", () => {
     validateSpec({ path: "smithable.yml", text: done.files.spec }).ir?.models[1]?.schedule?.away,
   ).toEqual({ model: "TimeOff", resource: "barber", from: "from", until: "until" });
 });
+
+test("closesChanges closes the owner's changes from cancelUntil on, and needs it", () => {
+  const occupies = (rest: string) =>
+    `occupies: { resource: barber, starts: startsAt, duration: service.minutes, while: { status: [requested, confirmed] }${rest} }`;
+  const closes = (rest: string) =>
+    read(SCHEDULE, occupies(rest)).ir?.models[3]?.occupies?.closesChanges;
+  expect(codes(SCHEDULE, occupies(", cancelUntil: 12h, closesChanges: true"))).toEqual([]);
+  expect(closes(", cancelUntil: 12h, closesChanges: true")).toBe(true);
+  // Unsaid and false are the same: as before the key was there.
+  expect(closes(", cancelUntil: 12h")).toBeUndefined();
+  expect(closes(", cancelUntil: 12h, closesChanges: false")).toBeUndefined();
+  expect(codes(SCHEDULE, occupies(", closesChanges: true"))).toEqual(["error missing-key"]);
+  expect(codes(SCHEDULE, occupies(", cancelTo: cancelled, closesChanges: true"))).toEqual([
+    "error missing-key",
+  ]);
+  expect(codes(SCHEDULE, occupies(", cancelUntil: 12h, closesChanges: late"))).toEqual([
+    "error expected-boolean",
+  ]);
+});
+
+test("setOccupies writes closesChanges on a new booking, and never on its own on one already there", () => {
+  const args = {
+    model: "Appointment",
+    resource: "barber",
+    starts: "startsAt",
+    duration: "service.minutes",
+    while: { status: "requested | confirmed" },
+  };
+  const set = (text: string, more: Record<string, unknown>) => {
+    const done = applyOperation({ spec: text }, "setOccupies", { ...args, ...more });
+    return done.ok ? done.files.spec : done.message;
+  };
+  const none = spec(SCHEDULE, "");
+  const without = spec(SCHEDULE, OCCUPIES);
+  const on = set(none, { cancelUntil: "12h" });
+  expect(on).toContain("      cancelUntil: 12h\n      closesChanges: true\n");
+  // Nothing to close by, or said otherwise.
+  expect(set(none, {})).not.toContain("closesChanges");
+  expect(set(none, { cancelUntil: "12h", closesChanges: false })).toContain("closesChanges: false");
+  expect(set(none, { closesChanges: true })).toContain('needs "cancelUntil"');
+  // One already there keeps what it says, until it is told.
+  expect(set(without, { cancelUntil: "1d" })).not.toContain("closesChanges");
+  expect(set(without, { cancelUntil: "1d", closesChanges: true })).toContain("closesChanges: true");
+  expect(set(on, { cancelUntil: "1d" })).toContain("closesChanges: true");
+  expect(set(on, { cancelUntil: "1d", closesChanges: false })).toContain("closesChanges: false");
+  expect(set(on, {})).not.toContain("closesChanges");
+});

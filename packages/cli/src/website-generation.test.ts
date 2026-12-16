@@ -4,10 +4,13 @@ import { dirname, join } from "node:path";
 import { type Provider, pickPictures } from "@smithable/ai";
 import { type SpecIR, YamlEditor } from "@smithable/core";
 import { afterAll, afterEach, expect, test, vi } from "vitest";
+import { cardFiles } from "./card.js";
 import { extractImageContexts } from "./image-context.js";
+import { templateKitRevision } from "./maintenance.js";
 import { extractSiteFacts } from "./site-facts.js";
 import { projectSitePersonal } from "./site-personal.js";
 import { tempDir } from "./test-dir.js";
+import { VERSION } from "./version.js";
 import { prepareWebsiteContext, websitePictures } from "./website-generation.js";
 import { digest, parseWebsiteInput } from "./website-input.js";
 
@@ -512,6 +515,112 @@ test("pure compiler provenance rejects identity injected into compiler, custom a
     'export const person="Jane Doe";',
   );
   injected("public/person.html", "<p>A page</p>", "<p>Jane Doe</p>");
+});
+
+test("exact compiler output: the engine's own words pass, a lone name in a label stops (T3660)", async () => {
+  const {
+    programHasPersonalText,
+    replaceWebsitePersonalArtifacts,
+    replaceWebsitePersonalFiles,
+    withoutFixedWords,
+  } = await import("./website-generation.js");
+  const { personalReplacer } = await import("./website-personal-files.js");
+  const { loadSpec } = await import("./validate.js");
+  const { generateApp } = await import("@smithable/adapter-tanstack");
+  // "Test" as a person's name, as a site's menu word became one: the engine's package.json says
+  // "playwright test". Torvald is a person the app may be about.
+  const context = await prepareWebsiteContext(
+    input(
+      '<meta property="og:site_name" content="Jane Doe"><script type="application/ld+json">[{"@type":"Person","name":"Torvald Lindgren"},{"@type":"Person","name":"Theory Test"}]</script>',
+    ),
+    false,
+    [],
+    () => {},
+  );
+  for (const name of ["Torvald Lindgren", "Theory Test"])
+    expect(context.personalMap.entries.some((entry) => entry.original === name)).toBe(true);
+  const plain = {
+    model: "Service",
+    field: "note",
+    choice: "open",
+    page: "services",
+    role: "helper",
+    action: "finish",
+    description: "A shop.",
+  };
+  const check = (change: Partial<typeof plain>, added = "") => {
+    const v = { ...plain, ...change };
+    const dir = tempDir("website-exact-");
+    mkdirSync(join(dir, "public"));
+    const cleaned = replaceWebsitePersonalFiles(
+      {
+        "smithable.yml": `smithable: 0.1
+app: { name: Shop, description: ${v.description} }
+models:
+  ${v.model}:
+    fields: { name: string!, ${v.field}: string, state: ${v.choice} | closed }
+actions:
+  ${v.action}: { on: ${v.model}, set: { state: closed } }
+pages:
+  ${v.page}: { crud: ${v.model} }
+`,
+        "smithable.auth.yml": `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: shared
+admins: [boss@example.com]
+roles:
+  ${v.role}: { pages: [${v.page}] }
+`,
+      },
+      context,
+    );
+    const write = (file: string, text: string) => {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), text);
+    };
+    for (const [file, text] of Object.entries(cleaned)) write(file, text);
+    const { ir, auth, content, ux } = loadSpec(dir, io);
+    if (!ir || !auth) throw new Error("fixture spec invalid");
+    replaceWebsitePersonalArtifacts(dir, context, true);
+    const files = generateApp(ir, {
+      smithableVersion: VERSION,
+      kitRevision: templateKitRevision,
+      auth,
+      cardFiles: cardFiles(dir, content ?? {}),
+      ...(content ? { content } : {}),
+      ...(ux ? { ux } : {}),
+    });
+    for (const file of files)
+      write(file.path, file.path === "package.json" ? file.content + added : file.content);
+    const source = readFileSync(join(dir, "package.json"), "utf8");
+    if (!added) expect(source).toContain("playwright test");
+    replaceWebsitePersonalArtifacts(dir, context, true);
+    return cleaned["smithable.yml"];
+  };
+  expect(() => check({})).not.toThrow();
+  // Full names and contact details stop even where no input holds a word of them.
+  const replace = personalReplacer(context.personalMap);
+  const fixed = withoutFixedWords("shop service", context.personalMap);
+  const stops = (text: string) =>
+    programHasPersonalText(`export const a = ${JSON.stringify(text)};`, "src/a.ts", replace, fixed);
+  for (const text of ["playwright test", "Torvald"]) expect(stops(text), text).toBe(false);
+  for (const text of ["Ask Torvald Lindgren", "Theory Test", "a@example.test", "+3581812345"])
+    expect(stops(text), text).toBe(true);
+  // The same words in a file that is not the compiler's, byte for byte, are read strictly.
+  expect(() => check({}, "\n")).toThrow("source contact details (package.json)");
+  // Visible text loses the name before anything is compiled.
+  expect(check({ description: "Ask Torvald for help." })).not.toContain("Torvald");
+  for (const label of [
+    { model: "Torvald" },
+    { field: "torvald" },
+    { choice: "torvald" },
+    { page: "torvald" },
+    { role: "torvald" },
+    { action: "torvald" },
+  ])
+    expect(() => check(label), JSON.stringify(label)).toThrow("source contact details");
+  // The engine's word stops too once the app uses it: which of the two a string holds is not known.
+  expect(() => check({ page: "test" })).toThrow("source contact details");
 });
 
 test("JSON sample records remain valid JSON and all embedded contact actions are inert", async () => {

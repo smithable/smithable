@@ -109,13 +109,29 @@ test("new accepts --no-pictures with a full website import", async () => {
   const io = captureIo();
   try {
     const site = "https://example.test";
-    const args = ["new", "app", "--from", site, "--content", "full", "--no-pictures"];
+    const args = [
+      "new",
+      "app",
+      "--from",
+      site,
+      "--content",
+      "full",
+      "--no-pictures",
+      "--name",
+      "Harbour",
+    ];
     expect(await run(args, io), io.stderr).toBe(0);
     expect(create).toHaveBeenCalledWith(
       "app",
       io,
       undefined,
-      expect.objectContaining({ from: site, contentMode: "full", noPictures: true }),
+      expect.objectContaining({
+        from: site,
+        contentMode: "full",
+        noPictures: true,
+        name: "Harbour",
+        nameTyped: true,
+      }),
     );
   } finally {
     create.mockRestore();
@@ -413,5 +429,20 @@ test("content's plain form takes the description first and the directory second 
     expect(existsSync(join(dir, "smithable.content.yml"))).toBe(true);
   } finally {
     vi.unstubAllEnvs();
+  }
+});
+
+test("--from-draft takes the owner's name and administrator again, and nothing else", async () => {
+  const project = await import("./new.js");
+  const build = vi.spyOn(project, "buildDraft").mockResolvedValue(0);
+  const io = captureIo();
+  try {
+    const typed = ["--name", "Harbour", "--admin", "a@example.test"];
+    expect(await run(["new", "app", "--from-draft", ...typed], io), io.stderr).toBe(0);
+    expect(build).toHaveBeenCalledWith("app", io, { name: "Harbour", admin: "a@example.test" });
+    expect(await run(["new", "app", "--from-draft", "--yes"], io)).toBe(2);
+    expect(build).toHaveBeenCalledTimes(1);
+  } finally {
+    build.mockRestore();
   }
 });

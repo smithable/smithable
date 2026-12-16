@@ -266,6 +266,8 @@ export interface SectionLook {
   fit?: "cover" | "contain";
   aspect?: "landscape" | "portrait" | "square";
   focal?: "center" | "top" | "bottom" | "left" | "right";
+  /** On a phone, the point kept of a picture across a hero; unsaid, focal's. */
+  phoneFocal?: "center" | "top" | "bottom" | "left" | "right";
   layout?: string;
   image?: "left" | "right";
   columns?: number;

@@ -224,7 +224,13 @@ export function summarize(
     const unit = { m: "minute", h: "hour", d: "day" }[o.cancelUntil?.slice(-1) ?? "m"];
     const amount = Number(o.cancelUntil?.slice(0, -1));
     const cancel = o.cancel
-      ? `; whoever made it may cancel it${o.cancelUntil ? ` until ${amount} ${unit}${amount === 1 ? "" : "s"} before` : " until it starts"}`
+      ? `; whoever made it may cancel it${o.cancelUntil ? ` until ${amount} ${unit}${amount === 1 ? "" : "s"} before` : " until it starts"}${
+          o.closesChanges
+            ? ", and from then on cannot move or delete it either"
+            : o.cancelUntil
+              ? ", but can still move or delete it after that (closesChanges: true in occupies closes that too)"
+              : ""
+        }`
       : "";
     const holds = o.while ? ` while ${conditionWords(o.while)}` : "";
     return `${capitalize(article(one(model)))} takes its ${field(o.resource)}'s time from its ${field(o.starts)} for the number of minutes in ${length}${holds}${cancel}.`;
@@ -293,7 +299,15 @@ export function summarize(
       if (model.capacity.closes)
         sentences.push(`A ${single} is added until ${untilWords(model.capacity.closes)}.`);
       if (model.capacity.cancelUntil)
-        sentences.push(`Its owner deletes it until ${untilWords(model.capacity.cancelUntil)}.`);
+        sentences.push(
+          `Its owner deletes it until ${untilWords(model.capacity.cancelUntil)}${
+            model.capacity.closesChanges
+              ? `, and from then on cannot move it to another ${humanize(target).toLowerCase()} either`
+              : per?.locked === true
+                ? ""
+                : `, but can still move it to another ${humanize(target).toLowerCase()} after that (closesChanges: true in capacity closes that too)`
+          }.`,
+        );
     }
     if (model.schedule) sentences.push(scheduleWords(model, model.schedule));
     if (model.occupies) sentences.push(occupiesWords(model, model.occupies));

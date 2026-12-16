@@ -16,6 +16,7 @@ export const setCapacity: Operation<{
   where?: Record<string, string | boolean | string[]>;
   closes?: string;
   cancelUntil?: string;
+  closesChanges?: boolean;
 }> = {
   name: "setCapacity",
   sets: [
@@ -25,6 +26,7 @@ export const setCapacity: Operation<{
     "smithable.yml:models.*.capacity.where",
     "smithable.yml:models.*.capacity.closes",
     "smithable.yml:models.*.capacity.cancelUntil",
+    "smithable.yml:models.*.capacity.closesChanges",
   ],
   summary:
     'Limit how many records of a model each referenced record may have, e.g. a session\'s bookings up to its capacity ("none" as per removes the limit). The capacity is set whole: a where or a deadline left out is lifted.',
@@ -61,6 +63,11 @@ export const setCapacity: Operation<{
         description:
           'Until when a record\'s owner may delete it ("24 hours before session.startsAt"); roles that delete everyone\'s pass; "none" lifts it.',
       },
+      closesChanges: {
+        type: "boolean",
+        description:
+          "From cancelUntil on, its owner may not move it to another record either. Unsaid: on for a new capacity with cancelUntil (not where the reference is locked: nothing moves there), as it is for one already there.",
+      },
     },
   },
   positional: ["model", "per", "max", "...where"],
@@ -69,9 +76,9 @@ export const setCapacity: Operation<{
       ? `Remove the capacity of ${model}`
       : `Limit ${model} to ${max} per ${per}${closes && closes !== "none" ? `, added until ${closes}` : ""}${cancelUntil && cancelUntil !== "none" ? `, deleted by its owner until ${cancelUntil}` : ""}`,
   destructive: () => false,
-  apply({ spec }, { model, per, max, where, closes, cancelUntil }, ir) {
-    if (!ir.models.some((m) => m.name === model))
-      throw new OperationError(`There is no model named "${model}".`);
+  apply({ spec }, { model, per, max, where, closes, cancelUntil, closesChanges }, ir) {
+    const on = ir.models.find((m) => m.name === model);
+    if (!on) throw new OperationError(`There is no model named "${model}".`);
     const path = ["models", model, "capacity"];
     if (per === "none") {
       if (spec.has(path)) spec.removeAndPrune(path, 0);
@@ -93,6 +100,15 @@ export const setCapacity: Operation<{
         );
       value[key] = given.trim();
     }
+    if (closesChanges && !value.cancelUntil)
+      throw new OperationError('"closesChanges" needs "cancelUntil": say until when.');
+    // Written out on a new one, where the reference can change; one already there keeps what it
+    // says (docs/design/booking.md §7).
+    const movable = on.fields.find((f) => f.name === per)?.locked !== true;
+    const keeps =
+      closesChanges ??
+      (spec.has(path) ? spec.get([...path, "closesChanges"]) : movable || undefined);
+    if (value.cancelUntil && typeof keeps === "boolean") value.closesChanges = keeps;
     spec.put(path, value);
     return [];
   },

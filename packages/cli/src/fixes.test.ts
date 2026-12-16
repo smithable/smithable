@@ -82,6 +82,11 @@ test("a fix affects an app by its kit files, packages or features, read from the
   expect(affects(crm, fix({ features: ["any"] }))).toMatchObject({ answer: "yes" });
   expect(affects(crm, fix({ features: ["field:reference"] }))).toMatchObject({ answer: "yes" });
   expect(affects(crm, fix({ features: ["page:crud"] }))).toMatchObject({ answer: "yes" });
+  expect(affects(crm, fix({ features: ["auth:none"] }))).toMatchObject({ answer: "no" });
+  expect(affects(project("product"), fix({ features: ["auth:none"] }))).toEqual({
+    answer: "yes",
+    reason: "The app has no sign-in.",
+  });
   mkdirSync(join(crm, "src", "kit"), { recursive: true });
   writeFileSync(join(crm, "src", "kit", "Upload.tsx"), "");
   expect(affects(crm, fix({ kit: ["src/kit/Upload.tsx"] }))).toEqual({

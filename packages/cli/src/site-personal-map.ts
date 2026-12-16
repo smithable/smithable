@@ -1,5 +1,6 @@
 // The personal map read from its source, with a sample allocated for each entry.
 
+import { isServiceWord } from "./site-personal-service.js";
 import {
   canonical,
   escapePattern,
@@ -134,6 +135,7 @@ export function parseSitePersonalMap(value: unknown): SitePersonalMap {
     "handles",
     "classification",
     "nextPhoneOrdinal",
+    "serviceWords",
   ]);
   if (item.version !== 1 || typeof item.key !== "string" || !/^[a-f\d]{64}$/.test(item.key))
     throw new Error("Invalid private source map.");
@@ -181,6 +183,10 @@ export function parseSitePersonalMap(value: unknown): SitePersonalMap {
     ids.add(id);
     return { id, original, handle };
   });
+  const serviceWords = item.serviceWords === undefined ? [] : list(item.serviceWords, MAX_ENTRIES);
+  for (const word of serviceWords)
+    if (typeof word !== "string" || !isServiceWord(word) || !seen.has(word))
+      throw new Error("Invalid source service word.");
   const classification =
     item.classification === undefined
       ? { business: false, person: false }
@@ -216,5 +222,6 @@ export function parseSitePersonalMap(value: unknown): SitePersonalMap {
     handles,
     ...(retiredPhones || item.nextPhoneOrdinal !== undefined ? { nextPhoneOrdinal } : {}),
     classification: { business: classification.business, person: classification.person },
+    ...(serviceWords.length ? { serviceWords: serviceWords as string[] } : {}),
   };
 }

@@ -107,6 +107,7 @@ export const w = {
   cancel: "Cancel",
   cancelBooking: "Cancel booking",
   cancellingClosed: "It is too late to cancel this: contact us to change it.",
+  changingClosed: "It is too late to move or cancel this here: contact us to change it.",
   cancelYourBooking: "Cancel your booking?",
   cannotBeUndone: "This cannot be undone.",
   changes: "changes",
@@ -177,7 +178,8 @@ export const w = {
   enterValidPhone: "Enter a valid phone number",
   enterValidUrl: "Enter a valid web address",
   enterWholeNumber: "Enter a whole number",
-  errorTitle: "Something went wrong. Try again.",
+  errorTitle: "Something went wrong.",
+  routeErrorNextStep: "Go back or open a different page.",
   everyone: "Everyone",
   exportCsv: "Export CSV",
   exportedSome: (shown: number, total: number) =>
@@ -447,6 +449,8 @@ export const w = {
   shortcuts: "Shortcuts",
   openInGoogleMaps: "Open in Google Maps",
   signIn: "Sign in",
+  /** On a full session, before a link to sign in. */
+  bookedAlready: "Booked?",
   signInCodes: "sign-in codes",
   signInFirst: "Please sign in first.",
   signInToBook: "Sign in to book",

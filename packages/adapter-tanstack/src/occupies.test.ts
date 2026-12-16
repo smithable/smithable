@@ -128,3 +128,69 @@ test("without occupies, nothing of it", () => {
   expect(plain("src/generated/appointment.server.ts")).not.toContain("checkTime");
   expect(plain("src/routes/day/index.tsx")).not.toContain("lanes");
 });
+
+test("closesChanges: every way the owner could move or release the time asks the clock; without it, nothing of it", () => {
+  const CLOSES = SPEC.replace("cancelUntil: 12h\n", "cancelUntil: 12h\n      closesChanges: true\n")
+    .replace(
+      "pages:\n",
+      "actions:\n  drop: { on: Appointment, set: { status: cancelled } }\n  confirm: { on: Appointment, when: { status: requested }, set: { status: confirmed } }\npages:\n",
+    )
+    .replace("{ crud: Appointment }", "{ crud: Appointment, actions: [drop, confirm] }");
+  const on = generate(CLOSES);
+  expect(on("src/generated/appointment.closes.ts")).toContain(
+    "now().getTime() >= new Date(row.startsAt as Date).getTime() - 720 * 60_000",
+  );
+  const data = on("src/generated/appointment.server.ts") ?? "";
+  const remove =
+    "!appointmentGranted(appointmentAccess.delete, viewer) && appointmentClosed(current)";
+  // One and many, each in its own transaction, and a change in the check every change passes.
+  expect(data.split(remove)).toHaveLength(3);
+  expect(data).toContain("if (!granted && appointmentClosed(before)) {");
+  expect(data).toContain("byGrant || appointmentGranted(appointmentAccess.write, viewer)");
+  // An action that releases the time asks by its own access; one that keeps it does not.
+  expect(on("src/generated/actions/drop.server.ts")).toContain(
+    'throw new Conflict("change-closed")',
+  );
+  expect(on("src/generated/actions/drop.ts")).toContain("appointmentClosed(row)) return false;");
+  expect(on("src/generated/actions/confirm.server.ts")).not.toContain("change-closed");
+  expect(on("src/generated/actions/confirm.ts")).not.toContain("appointmentClosed");
+  // The pages: no late Delete, and the time shown unchanged in the form.
+  expect(on("src/generated/appointment.ts")).toContain("closed: (!appointmentGranted(");
+  expect(on("src/routes/appointments/$id.tsx")).toContain(
+    'fixed={closed ? ["barberId", "startsAt", "serviceId", "status"] : undefined}',
+  );
+  expect(on("src/routes/appointments/index.tsx")).toContain("appointmentClosed(row)");
+  // The app's own test of it, on records far ahead.
+  const access = on("src/generated/access.test.ts") ?? "";
+  expect(access).toContain("is closed to its owner from 12h before its start");
+  expect(access).toContain('instantOf("2099-01-12T09:00", app.timeZone)');
+  expect(new Date("2099-01-12T00:00:00Z").getUTCDay()).toBe(1);
+
+  const off = generate(CLOSES.replace("closesChanges: true", "closesChanges: false"));
+  const unsaid = generate(CLOSES.replace("      closesChanges: true\n", ""));
+  expect(off("src/generated/appointment.closes.ts")).toBeUndefined();
+  for (const path of [
+    "appointment.server.ts",
+    "appointment.ts",
+    "actions/drop.server.ts",
+    "actions/drop.ts",
+    "access.test.ts",
+  ]) {
+    expect(off(`src/generated/${path}`)).toBe(unsaid(`src/generated/${path}`));
+    expect(off(`src/generated/${path}`)).not.toMatch(/appointmentClosed|change-closed|byGrant/);
+  }
+});
+
+test("closesChanges: a custom action granted by name writes through its own grant", () => {
+  const custom = generate(
+    SPEC.replace("cancelUntil: 12h\n", "cancelUntil: 12h\n      closesChanges: true\n").replace(
+      "pages:\n",
+      "actions:\n  tidy:\n    custom: true\n    touches: { writes: [Appointment] }\npages:\n",
+    ),
+  );
+  const server = custom("src/generated/actions/tidy.server.ts") ?? "";
+  expect(server).toContain(
+    "appointmentData.update(viewer, id, values, undefined, undefined, undefined, undefined, true)",
+  );
+  expect(server).toContain("appointmentData.remove(viewer, id, together, seen, true)");
+});

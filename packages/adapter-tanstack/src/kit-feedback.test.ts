@@ -73,15 +73,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("server search has distinct loading, failure, and empty states and leaves the selection alone", async () => {
-  vi.useFakeTimers();
+async function searchCombobox(search: unknown, props: Props = {}) {
   const path: string = "../templates/src/kit/Combobox.tsx";
   const { Combobox } = (await import(path)) as { Combobox: Component };
-  const search = vi
-    .fn()
-    .mockResolvedValueOnce([{ value: "stale", label: "Old result" }])
-    .mockRejectedValueOnce(new Error("Offline"))
-    .mockResolvedValueOnce([]);
   const onChange = vi.fn();
   const draw = () =>
     render(Combobox, {
@@ -92,39 +86,135 @@ test("server search has distinct loading, failure, and empty states and leaves t
       invalid: false,
       onChange,
       search,
+      ...props,
     });
-  const input = (node: Element) => {
-    const [combobox] = byRole(node, "combobox");
+  const input = () => {
+    const [combobox] = byRole(draw(), "combobox");
     if (!combobox) throw new Error("Combobox is missing");
     return combobox.props;
   };
-  const event = (node: Element, name: string, value?: unknown) => {
-    (input(node)[name] as (value?: unknown) => void)(value);
+  const event = (name: string, value?: unknown) => {
+    (input()[name] as (value?: unknown) => void)(value);
   };
-  const status = (node: Element) => byRole(node, "status")[0]?.props.children;
+  return {
+    draw,
+    input,
+    event,
+    onChange,
+    status: () => byRole(draw(), "status")[0]?.props.children,
+    options: () => byRole(draw(), "option"),
+  };
+}
 
-  event(draw(), "onFocus");
-  expect(status(draw())).toBe("Loading…");
+test("server search has distinct loading, failure, and empty states and leaves the selection alone", async () => {
+  vi.useFakeTimers();
+  const search = vi
+    .fn()
+    .mockResolvedValueOnce([{ value: "first", label: "First result" }])
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce([]);
+  const box = await searchCombobox(search);
+
+  box.event("onFocus");
+  expect(box.status()).toBe("Loading…");
+  expect(search).toHaveBeenCalledExactlyOnceWith("");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(box.options().map((e) => e.props.children)).toContainEqual(["First result", undefined]);
+
+  box.event("onChange", { target: { value: "broken" } });
+  expect(box.status()).toBe("Loading…");
+  expect(box.options()).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(249);
+  expect(search).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(box.status()).toBe("Could not search for options. Please try again.");
+  box.event("onKeyDown", { key: "Enter", preventDefault() {} });
+  box.event("onBlur");
+  expect(box.input().value).toBe("Selected");
+  expect(box.onChange).not.toHaveBeenCalled();
+
+  box.event("onChange", { target: { value: "missing" } });
+  expect(box.status()).toBe("Loading…");
   await vi.advanceTimersByTimeAsync(250);
-  expect(byRole(draw(), "option").map((e) => e.props.children)).toContainEqual([
-    "Old result",
-    undefined,
+  expect(box.status()).toBe("Nothing matches “missing”.");
+});
+
+test("clearing an optional choice by deleting its label works after the default search fails", async () => {
+  const box = await searchCombobox(vi.fn().mockRejectedValue(new Error("Offline")));
+  box.event("onFocus");
+  box.event("onChange", { target: { value: "" } });
+  await Promise.resolve();
+  expect(box.status()).toBe("Could not search for options. Please try again.");
+  box.event("onBlur");
+  expect(box.onChange).toHaveBeenCalledExactlyOnceWith("");
+});
+
+test.each([
+  { name: "missing display label", props: { options: [] }, edit: false, cancel: false },
+  { name: "required choice", props: { required: true }, edit: true, cancel: false },
+  { name: "cancelled edit", props: {}, edit: true, cancel: true },
+])("a failed search preserves the choice for a $name", async ({ props, edit, cancel }) => {
+  const box = await searchCombobox(vi.fn().mockRejectedValue(new Error("Offline")), props);
+  box.event("onFocus");
+  if (edit) box.event("onChange", { target: { value: "" } });
+  expect(box.status()).toBe("Loading…");
+  await Promise.resolve();
+  expect(box.status()).toBe("Could not search for options. Please try again.");
+  if (cancel) box.event("onKeyDown", { key: "Escape", preventDefault() {} });
+  box.event("onBlur");
+  expect(box.onChange).not.toHaveBeenCalled();
+  expect(box.input().value).toBe(edit ? "Selected" : "");
+});
+
+test("the explicit Clear button still works after a search fails", async () => {
+  const box = await searchCombobox(vi.fn().mockRejectedValue(new Error("Offline")));
+  box.event("onFocus");
+  expect(box.status()).toBe("Loading…");
+  await Promise.resolve();
+  expect(box.status()).toBe("Could not search for options. Please try again.");
+  const [clear] = childrenMatching(box.draw(), (e) => e.type === "button");
+  if (!clear) throw new Error("Clear button is missing");
+  (clear.props.onClick as () => void)();
+  expect(box.onChange).toHaveBeenCalledExactlyOnceWith("");
+});
+
+test("reopening searches immediately and only shows the fresh response", async () => {
+  vi.useFakeTimers();
+  type Option = { value: string; label: string };
+  const late = Promise.withResolvers<Option[]>();
+  const fresh = Promise.withResolvers<Option[]>();
+  const search = vi
+    .fn()
+    .mockResolvedValueOnce([{ value: "previous", label: "Previous result" }])
+    .mockReturnValueOnce(late.promise)
+    .mockReturnValueOnce(fresh.promise);
+  const box = await searchCombobox(search);
+  box.event("onFocus");
+  expect(box.status()).toBe("Loading…");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(box.options()).toHaveLength(1);
+
+  box.event("onChange", { target: { value: "old query" } });
+  expect(box.status()).toBe("Loading…");
+  await vi.advanceTimersByTimeAsync(250);
+  expect(search).toHaveBeenNthCalledWith(2, "old query");
+  box.event("onBlur");
+  box.draw();
+  box.event("onFocus");
+  expect(box.status()).toBe("Loading…");
+  expect(search).toHaveBeenNthCalledWith(3, "");
+  expect(box.options()).toHaveLength(0);
+  expect(box.input()["aria-activedescendant"]).toBeUndefined();
+  box.event("onKeyDown", { key: "Enter", preventDefault() {} });
+  expect(box.onChange).not.toHaveBeenCalled();
+
+  fresh.resolve([{ value: "fresh", label: "Fresh result" }]);
+  await vi.advanceTimersByTimeAsync(0);
+  late.resolve([{ value: "late", label: "Late result" }]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(box.options().map((option) => option.props.children)).toEqual([
+    ["Fresh result", undefined],
   ]);
-
-  event(draw(), "onChange", { target: { value: "broken" } });
-  expect(status(draw())).toBe("Loading…");
-  expect(byRole(draw(), "option")).toHaveLength(0);
-  await vi.advanceTimersByTimeAsync(250);
-  expect(status(draw())).toBe("Could not search for options. Please try again.");
-  event(draw(), "onKeyDown", { key: "Enter", preventDefault() {} });
-  event(draw(), "onBlur");
-  expect(input(draw()).value).toBe("Selected");
-  expect(onChange).not.toHaveBeenCalled();
-
-  event(draw(), "onChange", { target: { value: "missing" } });
-  expect(status(draw())).toBe("Loading…");
-  await vi.advanceTimersByTimeAsync(250);
-  expect(status(draw())).toBe("Nothing matches “missing”.");
 });
 
 test("sign-in announces the existing server message once when submission fails", async () => {
@@ -155,14 +245,15 @@ test("the gallery hover follows the motion preference and the down cue stays sti
   expect(landing).not.toContain("animate-bounce");
 });
 
-test("the route title and action fallback give visitors a next step in either kit language", async () => {
-  for (const [language, retry] of [
-    ["en", /try again/i],
-    ["sv", /försök igen/i],
+test("route guidance offers a way forward and action fallback still suggests retrying", async () => {
+  for (const [language, back, retry] of [
+    ["en", /go back/i, /try again/i],
+    ["sv", /gå tillbaka/i, /försök igen/i],
   ] as const) {
     const path: string = `../templates/src/kit/words/${language}.ts`;
     const { w } = await import(path);
-    expect(w.errorTitle).toMatch(retry);
+    expect(w.errorTitle).not.toMatch(retry);
+    expect(w.routeErrorNextStep).toMatch(back);
     expect(w.somethingWentWrong).toMatch(retry);
   }
 });

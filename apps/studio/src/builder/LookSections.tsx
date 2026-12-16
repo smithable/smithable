@@ -1,6 +1,6 @@
 // The Look tab's page sections: their order, a landing page's look, and each section's appearance.
 
-import { humanize, type PageUx, SECTION_LOOKS } from "@smithable/core";
+import { HERO_ACROSS, humanize, type PageUx, SECTION_LOOKS } from "@smithable/core";
 import { useId } from "react";
 import { Select } from "../ui";
 import type { Run } from "./ChangeForms";
@@ -102,6 +102,8 @@ export function SectionAppearance({
           // text, a line from a contact section the page does not have.
           const heroLayout = ux.looks?.[section.name]?.layout;
           if (key === "overlay" && heroLayout !== "cover" && heroLayout !== "photo" && !current)
+            return null;
+          if (key === "phoneFocal" && !HERO_ACROSS.includes(heroLayout ?? "") && !current)
             return null;
           if (key === "eyebrow" && !sections.some((s) => s.kind === "contact") && !current)
             return null;

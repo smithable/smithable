@@ -14,6 +14,7 @@ import {
 import { hasSignIn } from "../auth.js";
 import { checksLoaded, hasLocks, ownerRuled } from "../data.js";
 import { formulaCompiler, formulasName } from "../formulas.js";
+import { actionCloses, byRole, closing, keepsPlace } from "../occupies.js";
 import { OUTGOING_IMPORT, toldAbout } from "../outgoing.js";
 import {
   addressFrom,
@@ -24,9 +25,9 @@ import {
   literal,
   modelNamed,
   names,
+  ownerArg,
   ownerExpr,
   ownerInsert,
-  ownerOf,
   SCHEMA_IMPORT,
   sequenceEntries,
   storedLiteral,
@@ -52,6 +53,9 @@ export function standardActionModule(
   const a = actionNames(action);
   const n = names(modelNamed(ir, action.on), t);
   const when = whenKeys(action, ir);
+  const model = modelNamed(ir, action.on);
+  const closes = actionCloses(action, model) ? closing(model, ir, auth) : undefined;
+  const reads = [...new Set([...when, ...(closes?.keys ?? [])])];
   const asked = askedKeys(action, ir);
   // Where an asked field's label is kept: under its own model, by its name in the spec (a
   // reference's, not its key's).
@@ -115,13 +119,18 @@ import { w } from "#/kit/words";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 ${asked.length ? 'import type { ModelUi } from "#/kit/model";\n' : ""}${choices ? [...choices.imports].map(([fn, module]) => `import { ${fn} } from "${module}";\n`).join("") : ""}import { writeAllowed } from "#/kit/limit";
 import { currentViewer } from "#/lib/viewer.server";
-import { ${a.run}${action.copy ? "" : `, ${a.runMany}`}${action.confirm ? `, ${a.question}` : ""} } from "./${kebab(action.name)}.server";
+${closes ? `import { ${closes.closed}, ${closes.granted} } from "${closes.module}";\n` : ""}import { ${a.run}${action.copy ? "" : `, ${a.runMany}`}${action.confirm ? `, ${a.question}` : ""} } from "./${kebab(action.name)}.server";
 
 /** Who may run the "${action.name}" action: whoever may edit the ${inert(n.label.toLowerCase())}${action.add ? ", and may create what it adds" : ""}. */
 export const ${a.access}: Rule = ${literal(actionAccess(action, auth, ir.models))};
 
 /** Whether the "${action.name}" action fits the ${inert(n.label.toLowerCase())}: it is offered and allowed only then. */
-export function ${a.fits}(${when.length ? "row" : "_row"}: { ${when.map((f) => `${f}?: unknown`).join("; ")}${when.length ? " " : ""}}, ${whenNamesViewer(action) ? "viewer" : "_viewer"}: { id: string } | null): boolean {
+export function ${a.fits}(${reads.length ? "row" : "_row"}: { ${reads.map((f) => `${f}?: unknown`).join("; ")}${reads.length ? " " : ""}}, ${closes || whenNamesViewer(action) ? "viewer" : "_viewer"}: { id: string${closes ? "; role: string; system?: boolean" : ""} } | null): boolean {${
+    closes
+      ? `
+  // Closed to its owner (appointments.md §10): only a grant of the action itself goes on.\n  if ${closes.stops(a.access, "row")} return false;`
+      : ""
+  }
   return ${fitsCode(action, ir)};
 }
 ${asks}
@@ -201,7 +210,13 @@ export function standardActionServer(
     return `${field.name}: ${scalar === "datetime" ? `new Date(${code})` : code},`;
   };
   if (action.copy)
-    return withQuestion(copyActionServer(action, ir, auth, t, valueCode, imports), action, ir, t);
+    return withQuestion(
+      copyActionServer(action, ir, auth, t, valueCode, imports),
+      action,
+      ir,
+      auth,
+      t,
+    );
   const values = [
     ...action.set.map((v) => valueCode(model, v, v.field)),
     // What the change makes required, as the person gave it in the dialog (record-rules.md §3).
@@ -257,15 +272,21 @@ export function standardActionServer(
   // Whose the record is after the change: the model's own rule, as its update applies it (T819):
   // ownership never passes to a runner who may not choose it, in bulk or with adds too.
   const owned = ownerRuled(model, hasSignIn(auth));
+  // Closed to its owner (appointments.md §10): only a grant of the action itself goes on.
+  const closes = closing(model, ir, auth);
+  // A place its owner keeps (booking.md §7): that grant, or write on the model.
+  const granted = closes
+    ? `${closes.granted}(${a.access}, viewer)`
+    : keepsPlace(model, auth) && byRole(a.access);
   const writes = (p: string) => `{
       const before = tx.select().from(${n.table}).where(eq(${n.table}.id, ${p}.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, ${p}.seen);
-      const checked = ${n.data}.checkUpdate(tx, viewer, ${p}.id, ${owned ? `${n.data}.ownedAfter(viewer, ${p}.values, before)` : `${p}.values`}, before${checksLoaded(model) ? `, ${p}.loaded` : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}, ${JSON.stringify(frees)}` : ""});
+      const checked = ${n.data}.checkUpdate(tx, viewer, ${p}.id, ${owned ? `${n.data}.ownedAfter(viewer, ${p}.values, before)` : `${p}.values`}, before${checksLoaded(model) ? `, ${p}.loaded` : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}, ${JSON.stringify(frees)}` : ""}${granted ? `, ${granted}${closes ? "" : ` || ${byRole(`${n.access}.write`)}`}` : ""});
       const changed = tx.update(${n.table}).set(checked).where(eq(${n.table}.id, ${p}.id)).returning().get();
       audit(tx, viewer, { action: ${JSON.stringify(action.name)}, model: ${JSON.stringify(model.name)}, record: changed.id, fields: ${setFields} });${tell(model.name, JSON.stringify(action.name), "changed", "before")}
       const inserted = [
-${adds.map(({ target, tn }, i) => `        tx.insert(${tn.table}).values({ ...${tn.data}.checkCreate(tx, viewer, ${p}.added${i})${ownerInsert(target, tn, `${p}.added${i}`, from(p))}${numbered(target, tn.table, `${p}.added${i}`, from(p))} }).returning().get(),`).join("\n")}
+${adds.map(({ target, tn }, i) => `        tx.insert(${tn.table}).values({ ...${tn.data}.checkCreate(tx, viewer, ${p}.added${i})${ownerInsert(hasSignIn(auth), target, tn, `${p}.added${i}`, from(p))}${numbered(target, tn.table, `${p}.added${i}`, from(p))} }).returning().get(),`).join("\n")}
       ] as const;
 ${adds.map(({ target }, i) => `      audit(tx, viewer, { action: "created", model: ${JSON.stringify(target.name)}, record: inserted[${i}].id, details: { by: ${JSON.stringify(action.name)} } });${tell(target.name, '"created"', `inserted[${i}]`)}`).join("\n")}
       return { changed, inserted };
@@ -277,14 +298,14 @@ ${adds.map(({ target }, i) => `  await afterChange("afterCreate", ${JSON.stringi
     `${HEADER}import { eq${sequenced ? ", max" : ""} } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
-import { AccessDenied, addressOf, addressOwner, allows, check, personOf, type Viewer } from "#/kit/access";
+import { AccessDenied, addressOf, addressOwner, allows, check${closes && actionCloses(action, model) ? ", Conflict" : ""}, personOf, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
 ${sequenced ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${[model.name, ...adds.map((x) => x.target.name)].some((m) => toldAbout(ir, m)) ? `${OUTGOING_IMPORT}\n` : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${[...imports].map((m) => `import { ${formulasName(m)} } from "#/generated/${kebab(m.name)}.formulas";\n`).join("")}import { afterChange } from "#/generated/hooks";
 import { ${n.settable} } from "${n.module}.schema";
-import { ${n.data} } from "${n.module}.server";
-${[...new Map(adds.map(({ target, tn }) => [target.name, tn])).values()].map((tn) => `import { ${tn.settable} } from "${tn.module}.schema";\n${tn.data === n.data ? `import { ${tn.access} } from "${tn.module}.server";` : `import { ${tn.access}, ${tn.data} } from "${tn.module}.server";`}\n`).join("")}import { ${a.access}, ${a.fits}${asked ? `, type ${a.asks}` : ""} } from "./${kebab(action.name)}";
+import { ${granted && !closes ? `${n.access}, ` : ""}${n.data} } from "${n.module}.server";
+${closes ? `import { ${[...(actionCloses(action, model) ? [closes.closed] : []), closes.granted].join(", ")} } from "${closes.module}";\n` : ""}${[...new Map(adds.map(({ target, tn }) => [target.name, tn])).values()].map((tn) => `import { ${tn.settable} } from "${tn.module}.schema";\n${tn.data === n.data ? `import { ${tn.access} } from "${tn.module}.server";` : `import { ${tn.access}, ${tn.data} } from "${tn.module}.server";`}\n`).join("")}import { ${a.access}, ${a.fits}${asked ? `, type ${a.asks}` : ""} } from "./${kebab(action.name)}";
 ${asked ? 'import type { z } from "zod";\n' : ""}
 type Row = NonNullable<Awaited<ReturnType<typeof ${n.data}.get>>>;
 ${UNCHANGED}
@@ -315,8 +336,8 @@ export async function ${a.run}(viewer: Viewer | null, id: number${askedParam}, g
   const seen = db.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
   const row = await ${n.data}.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
-  check(${a.access}, viewer, ${ownerOf(model, n)});
-  if (!${a.fits}(row, viewer)) throw new Error("This cannot be done now.");
+  check(${a.access}, viewer${ownerArg(hasSignIn(auth), model, n)});
+${closes && actionCloses(action, model) ? `  if ${closes.stops(a.access, "row")} throw new Conflict("change-closed");\n` : ""}  if (!${a.fits}(row, viewer)) throw new Error("This cannot be done now.");
 ${adds.map(({ tn }) => `  check(${tn.access}.create, viewer);\n`).join("")}  const one = { ...plan(viewer, row${askedArg}), seen };
 ${
   adds.length
@@ -331,7 +352,7 @@ ${hooks("written")}
     guard?.(tx);
     const now = tx.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
     if (now) unchanged(now, seen);
-  });`
+  }${granted ? `, undefined, ${granted}` : ""});`
 }
 }
 
@@ -347,7 +368,7 @@ ${adds.map(({ tn }) => `  check(${tn.access}.create, viewer);\n`).join("")}  con
   for (const id of unique) {
     const seen = db.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
     const row = await ${n.data}.get(viewer, id);
-    if (!row || !allows(${a.access}, viewer, ${ownerOf(model, n)}) || !${a.fits}(row, viewer)) continue;
+    if (!row || !allows(${a.access}, viewer${ownerArg(hasSignIn(auth), model, n)}) || !${a.fits}(row, viewer)) continue;
     try {
       plans.push({ ...plan(viewer, row${askedArg}), seen });
     } catch (error) {
@@ -364,6 +385,7 @@ ${hooks("w").replace(/^ {2}/gm, "    ")}
 `,
     action,
     ir,
+    auth,
     t,
   );
 }
@@ -374,7 +396,13 @@ ${hooks("w").replace(/^ {2}/gm, "    ")}
  * read as the viewer reads them and written out as the record's page writes them; or that a
  * mail it sends to an address on the record would reach nobody.
  */
-function withQuestion(module: string, action: StandardActionIR, ir: SpecIR, t: Texts): string {
+function withQuestion(
+  module: string,
+  action: StandardActionIR,
+  ir: SpecIR,
+  auth: AuthIR,
+  t: Texts,
+): string {
   if (!action.confirm) return module;
   const a = actionNames(action);
   const model = modelNamed(ir, action.on);
@@ -466,7 +494,7 @@ export async function ${a.question}(
 ): Promise<{ values: Record<string, string> } | { noRecipient: true }> {
   const row = await ${n.data}.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
-  check(${a.access}, viewer, ${ownerOf(model, n)});
+  check(${a.access}, viewer${ownerArg(hasSignIn(auth), model, n)});
   if (!${a.fits}(row, viewer)) throw new Error("This cannot be done now.");
 ${[...refs.values()].map(({ field, other }) => `  const ${local(field)} = row.${dataKey(field)} == null ? null : await ${names(other, t).data}.get(viewer, row.${dataKey(field)});\n`).join("")}${
   tests.length ? `  if (${tests.join(" && ")}) return { noRecipient: true };\n` : ""
@@ -600,12 +628,12 @@ ${lists
       )
       .join("")}
     // A copy is checked as a new record is (A 153): its rules, capacity and time.
-    const created = tx.insert(${n.table}).values({ ...${n.data}.checkCreate(tx, viewer, values)${ownerInsert(model, n, "values", addressFrom(model, "row"))}${numbered(model, n.table, "values", addressFrom(model, "row"))} }).returning().get();
+    const created = tx.insert(${n.table}).values({ ...${n.data}.checkCreate(tx, viewer, values)${ownerInsert(hasSignIn(auth), model, n, "values", addressFrom(model, "row"))}${numbered(model, n.table, "values", addressFrom(model, "row"))} }).returning().get();
     audit(tx, viewer, { action: "copied", model: ${JSON.stringify(model.name)}, record: created.id, details: { from: row.id, by: ${JSON.stringify(action.name)} } });${toldAbout(ir, model.name) ? `\n    outgoing(tx, viewer, ${JSON.stringify(model.name)}, "created", created);\n    outgoing(tx, viewer, ${JSON.stringify(model.name)}, ${JSON.stringify(action.name)}, created);` : ""}
 ${lists
   .map(
     (l) => `    const ${l.name}Copies = ${l.name}.map((item) => {
-      const copy = tx.insert(${l.ln.table}).values({ ...${l.ln.data}.checkCreate(tx, viewer, { ...item, ${l.back.name}Id: created.id })${ownerInsert(l.listed, l.ln, "item", addressFrom(l.listed, "item"))}${numbered(l.listed, l.ln.table, "item", addressFrom(l.listed, "item"))} }).returning().get();
+      const copy = tx.insert(${l.ln.table}).values({ ...${l.ln.data}.checkCreate(tx, viewer, { ...item, ${l.back.name}Id: created.id })${ownerInsert(hasSignIn(auth), l.listed, l.ln, "item", addressFrom(l.listed, "item"))}${numbered(l.listed, l.ln.table, "item", addressFrom(l.listed, "item"))} }).returning().get();
       audit(tx, viewer, { action: "created", model: ${JSON.stringify(l.listed.name)}, record: copy.id, details: { by: ${JSON.stringify(action.name)} } });${toldAbout(ir, l.listed.name) ? `\n      outgoing(tx, viewer, ${JSON.stringify(l.listed.name)}, "created", copy);` : ""}
       return copy;
     });`,
