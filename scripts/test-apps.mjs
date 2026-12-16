@@ -8806,7 +8806,6 @@ async function siteHeaderFlow(base) {
     await learn.locator('[aria-current="page"]').waitFor({ state: "attached", timeout: 10000 * P });
     // Where not every group fits, the last ones are whole under More, each under its heading.
     await open(page, base);
-    await page.setViewportSize({ width: 800, height: 800 });
     const name = page.getByRole("banner").locator('[data-part="wordmark"]');
     const was = await name.textContent();
     const rename = (text) =>
@@ -8814,6 +8813,12 @@ async function siteHeaderFlow(base) {
         e.textContent = to;
       }, text);
     await rename("The Fallowglass Community Repair and Learning Workshop of Northern Åland");
+    // Narrower until it is there: how wide the name is, is the theme's.
+    for (let width = 1280; width >= 768; width -= 32) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(300);
+      if (await more.isVisible()) break;
+    }
     await more.locator("summary").click();
     const rest = await more.getByRole("list").count();
     const inRow = await site.locator('[data-part="menu-entry"]:visible').count();
@@ -8831,6 +8836,7 @@ async function siteHeaderFlow(base) {
       throw new Error(`under More ${doubled.join(", ")} lines between groups: ${between}`);
     await page.keyboard.press("Escape");
     // A name with no room beside it, the button and More: the phone's menu, the name still whole.
+    await page.setViewportSize({ width: 800, height: 800 });
     await rename(
       "The Fallowglass Community Repair and Learning Workshop and Library of the Northern Isles",
     );
