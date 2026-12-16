@@ -13,6 +13,7 @@ import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { runDev } from "./dev.js";
 import { appAddress, portSaid, wholeLines, withAppAddress } from "./dev-server.js";
@@ -117,7 +118,7 @@ test("the address said and opened answers, though the app listens on one address
   const { said, opened } = await runUntilReady();
   expect(opened).toBe(`http://localhost:${port}`);
   expect(said).toContain(`${opened} is ready.`);
-  expect(said).toMatch(new RegExp(`Local:\\s+${opened}/`));
+  expect(stripVTControlCharacters(said)).toMatch(new RegExp(`Local:\\s+${opened}/`));
   expect(await text(opened)).toBe("the app");
   await expect(fetch(`http://[::1]:${port}`)).rejects.toThrow();
 }, 60_000);
@@ -182,7 +183,7 @@ process.stdout.write = (said, ...rest) => {
   );
   const { said, opened } = await runUntilReady();
   expect(opened).toBe(`http://localhost:${port}`);
-  expect(said).toMatch(new RegExp(`Local:\\s+${opened}/`));
+  expect(stripVTControlCharacters(said)).toMatch(new RegExp(`Local:\\s+${opened}/`));
 }, 60_000);
 
 test("the port is read from the server's own line, in colour or not", () => {
