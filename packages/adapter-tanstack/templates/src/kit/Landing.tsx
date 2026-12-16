@@ -317,7 +317,7 @@ function LandingLayoutView({
   );
   // Never cut: the menu gives way first, and a name too long for what is left wraps (a long one
   // in smaller letters on a phone). In a narrow or low face it is set larger (themes.ts), its lines no
-  // further apart, so a wrapped name stays within the bar.
+  // further apart.
   const nameClass = cn(
     "flex min-h-11 min-w-0 items-center gap-2 text-[length:calc(1.25rem*var(--wordmark-scale,1))] leading-[1.5625rem] font-bold wrap-break-word",
     appName.length > 24 &&
@@ -402,12 +402,13 @@ function LandingLayoutView({
         )}
         <div
           className={cn(
-            "mx-auto flex h-18 max-w-(--landing-width) items-center justify-between gap-4 px-5",
+            "mx-auto flex min-h-18 max-w-(--landing-width) items-center justify-between gap-4 px-5",
             compactOn &&
-              "border border-transparent transition-[max-width,height,margin,background-color,border-color,box-shadow] duration-(--motion-slow) ease-(--motion-ease)",
-            // The card: 3.5rem and its two half-rem margins keep the bar's 4.5rem.
+              "border border-transparent transition-[max-width,min-height,margin,background-color,border-color,box-shadow] duration-(--motion-slow) ease-(--motion-ease)",
+            // The card: 3.5rem and its two half-rem margins keep the bar's 4.5rem. Either grows only
+            // for a name of more lines than it holds.
             small &&
-              "mx-3 my-2 h-14 max-w-3xl rounded-xl border-border bg-card text-card-foreground shadow-md sm:mx-auto",
+              "mx-3 my-2 min-h-14 max-w-3xl rounded-xl border-border bg-card text-card-foreground shadow-md sm:mx-auto",
           )}
         >
           {name}
