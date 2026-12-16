@@ -106,6 +106,14 @@ test("landing entries settle at the end and stay scroll-linked", async () => {
 
     await page.emulateMedia({ reducedMotion: "reduce" });
     assertFlat(await measure(page, phoneMax - 140));
+
+    await page.emulateMedia({ media: "print", reducedMotion: "no-preference" });
+    assertFlat(await measure(page, phoneMax - 140));
+
+    await page.emulateMedia({ media: "screen" });
+    await page.setViewportSize({ width: 390, height: 2000 });
+    assert.equal(await page.evaluate(() => document.scrollingElement.scrollHeight), 2000);
+    assertFlat(await measure(page, 0));
   } finally {
     await browser.close();
   }

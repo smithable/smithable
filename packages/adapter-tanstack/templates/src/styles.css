@@ -541,7 +541,7 @@
    state at once. */
 @property --landing-entry-remaining {
   syntax: "<number>";
-  inherits: true;
+  inherits: false;
   initial-value: 1;
 }
 
@@ -558,9 +558,7 @@
     --enter-base: 90px;
     --enter-step: 27px;
     --enter-span: 300px;
-    animation: var(--landing-finish, none) linear both;
-    animation-timeline: scroll(root block);
-    animation-range: max(0px, calc(100% - var(--enter-span))) 100%;
+    --enter-finish-range: max(0px, calc(100% - var(--enter-span))) 100%;
   }
   [data-kit="landing"]
     [data-kit="section"]:not([data-hero])
@@ -569,11 +567,14 @@
     ) {
     --enter-n: 0;
     --enter-at: calc(var(--enter-base) + var(--enter-n) * var(--enter-step));
-    animation-name: var(--landing-motion);
-    animation-fill-mode: both;
+    /* Keep the scroll progress on this item so its descendants need not recompute style. */
+    animation-name: var(--landing-motion), var(--landing-finish, none);
+    animation-fill-mode: both, forwards;
     animation-timing-function: linear;
-    animation-timeline: view();
-    animation-range: entry var(--enter-at) entry calc(var(--enter-at) + var(--enter-span));
+    animation-timeline: view(), scroll(root block);
+    animation-range:
+      entry var(--enter-at) entry calc(var(--enter-at) + var(--enter-span)),
+      var(--enter-finish-range);
     &:nth-child(2) {
       --enter-n: 1;
     }
@@ -592,9 +593,13 @@
     [data-kit="section"]:not([data-hero])
     hr:not(:is(li, figure, blockquote, dl, [data-kit="card"]) *) {
     transform-origin: left;
-    animation: var(--landing-draw) linear both;
-    animation-timeline: view();
-    animation-range: entry var(--enter-base) entry calc(var(--enter-base) + var(--enter-span));
+    animation-name: var(--landing-draw), var(--landing-finish, none);
+    animation-fill-mode: both, forwards;
+    animation-timing-function: linear;
+    animation-timeline: view(), scroll(root block);
+    animation-range:
+      entry var(--enter-base) entry calc(var(--enter-base) + var(--enter-span)),
+      var(--enter-finish-range);
   }
   /* The hero leaves in depth as the page scrolls off it: its text rises away, its field travels
      a little, and a picture tips back and shrinks to three quarters. Not on a phone. */
