@@ -1,20 +1,68 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parse } from "@babel/parser";
 import { expect, it } from "vitest";
 
 // Every child the command line starts takes childOptions() (secrets.ts) in the call itself: its
 // environment without the secrets and, where children may run under a configured uid, that uid.
 // A new spawn site without it fails here, and so does any way of reaching node:child_process
 // that this check cannot follow (another import form, the function passed on rather than called).
-// A site that must not take it is named below, "<file>:<line>", with its reason (a key follows
-// its line: move it with the code). What it does not see: .tsx and .js files, other packages the
+// The exception below applies only to the trailing shell spread in io.ts's execQuiet.
+// What it does not see: .tsx and .js files, other packages the
 // command line calls into, a spawn inside a template literal's ${}, and child processes started
 // by other means than node:child_process (execa, cross-spawn, node-pty and the like).
-const ALLOWED: Record<string, string> = {
-  "io.ts:131":
-    "the spread after childOptions() is spawned()'s { shell?: boolean }, typed to carry nothing else",
-};
+const exceptionFile = "io.ts";
+const exceptionScope = "execQuiet";
+// spawned() types shell as { shell?: boolean }. Match its binding and the complete call so
+// the exception cannot cover a different spread, option, argument, or child.
+const allowedPrefix = `
+  const [run, given, shell] = spawned(command, args);
+  const result = spawnSync(run, given, { ...childOptions(), cwd, encoding: "utf8", ...shell });
+`;
+
+function tokenSignature(text: string): string {
+  const { tokens } = parse(text, {
+    sourceType: "module",
+    plugins: ["typescript"],
+    tokens: true,
+  });
+  const code = (tokens ?? []).filter(
+    ({ type }) => typeof type !== "string" && ![";", "eof"].includes(type.label),
+  );
+  return JSON.stringify(
+    code
+      .filter(
+        ({ type }, i) => type.label !== "," || ![")", "]", "}"].includes(code[i + 1]?.type.label),
+      )
+      .map(({ type, value }) => [type.label, value]),
+  );
+}
+
+const allowedSignature = tokenSignature(allowedPrefix);
+
+function inspectException(file: string, text: string) {
+  if (file !== exceptionFile) return;
+  const { program } = parse(text, { sourceType: "module", plugins: ["typescript"] });
+  for (const statement of program.body) {
+    const fn = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
+    if (fn?.type !== "FunctionDeclaration" || fn.id?.name !== exceptionScope) continue;
+    const [binding, statementWithCall] = fn.body.body;
+    const call =
+      statementWithCall?.type === "VariableDeclaration"
+        ? statementWithCall.declarations[0]?.init
+        : undefined;
+    const matches =
+      call?.type === "CallExpression" &&
+      tokenSignature(text.slice(binding?.start ?? 0, statementWithCall?.end ?? 0)) ===
+        allowedSignature;
+    return {
+      start: fn.body.start ?? 0,
+      end: fn.body.end ?? 0,
+      call: matches ? call.start : undefined,
+    };
+  }
+}
 
 const here = dirname(fileURLToPath(import.meta.url));
 const NAMED = /import\s*\{([^}]*)\}\s*from\s*"node:child_process";?/g;
@@ -128,6 +176,9 @@ export function spawnsWithout(file: string, text: string): string[] {
   const source = codeOf(text);
   const lineOf = (at: number) => source.slice(0, at).split("\n").length;
   const found: string[] = [];
+  const exception = inspectException(file, text);
+  let exceptionCalls = 0;
+  let exceptionUsed = false;
   const imports = [...source.matchAll(NAMED)];
   // Any other mention of the module (namespace, default, require, a dynamic import, the bare name).
   const rest = imports.reduce((s, m) => s.replace(m[0], " ".repeat(m[0].length)), source);
@@ -151,11 +202,11 @@ export function spawnsWithout(file: string, text: string): string[] {
     )) {
       const at = m.index ?? 0;
       const where = `${file}:${lineOf(at)}`;
-      if (ALLOWED[where]) continue;
       if (!m[1]) {
         found.push(`${where} ${name} used without a call`);
         continue;
       }
+      if (exception && at > exception.start && at < exception.end) exceptionCalls++;
       const call = argumentsAt(rest, at + m[0].length - 1);
       // Spread into the options themselves, not one of its values or another function's.
       const own = /\.\.\.\s*childOptions\(/.exec(call);
@@ -167,9 +218,17 @@ export function spawnsWithout(file: string, text: string): string[] {
       // or another spread. childOptions strips what it is given.
       const start = own.index + own[0].length - 1;
       const after = call.slice(start + argumentsAt(call, start).length);
-      if (/\b(?:env|uid|gid)\b|\.\.\./.test(after))
-        found.push(`${where} ${name} overrides childOptions()`);
+      if (/\b(?:env|uid|gid)\b|\.\.\./.test(after)) {
+        if (at === exception?.call) exceptionUsed = true;
+        else found.push(`${where} ${name} overrides childOptions()`);
+      }
     }
+  }
+  if (file === exceptionFile) {
+    const where = `${file}:${lineOf(exception?.start ?? 0)} ${exceptionScope}`;
+    if (!exceptionUsed) found.push(`${where} unused childOptions() exception`);
+    if (exceptionCalls > 1)
+      found.push(`${where} has ${exceptionCalls} child process calls; expected only one`);
   }
   return found;
 }
@@ -182,10 +241,52 @@ const sources = (dir: string): string[] =>
   });
 
 it("every child the command line starts takes childOptions()", () => {
-  const missing = sources(here).flatMap((path) =>
+  const files = sources(here);
+  expect(files.map((path) => relative(here, path))).toContain(exceptionFile);
+  const missing = files.flatMap((path) =>
     spawnsWithout(relative(here, path), readFileSync(path, "utf8")),
   );
   expect(missing).toEqual([]);
+});
+
+it("keeps the approved shell spread across comment and formatting shifts", () => {
+  const source = `
+    import { spawnSync } from "node:child_process";
+    // Comment added above the approved call.
+    export function execQuiet(command: string, args: string[], cwd: string) {
+      const [run, given, shell] = spawned(command, args)
+      const result = spawnSync(
+        run, given,
+        { ...childOptions(), cwd, encoding: 'utf8', ...shell, },
+      );
+      return result.status;
+    }
+  `;
+  expect(spawnsWithout("io.ts", source)).toEqual([]);
+});
+
+it("rejects changed options, extra and duplicate calls, and unused exceptions", () => {
+  const source = `import { spawnSync } from "node:child_process";
+    function execQuiet(command, args, cwd) { ${allowedPrefix} }`;
+  for (const key of ["env", "uid", "gid"]) {
+    const changed = source.replace("...shell", `...shell, ${key}: override`);
+    expect(spawnsWithout("io.ts", changed)).toContain("io.ts:4 spawnSync overrides childOptions()");
+  }
+  expect(spawnsWithout("io.ts", source.replace('"utf8"', '"buffer"'))).toContain(
+    "io.ts:4 spawnSync overrides childOptions()",
+  );
+  for (const extra of [
+    "spawnSync(run, given, { ...childOptions() });",
+    'spawnSync(run, given, { ...childOptions(), cwd, encoding: "utf8", ...shell });',
+  ]) {
+    const duplicate = source.replace(`${allowedPrefix} }`, `${allowedPrefix} ${extra} }`);
+    expect(spawnsWithout("io.ts", duplicate)).toContain(
+      "io.ts:2 execQuiet has 2 child process calls; expected only one",
+    );
+  }
+  expect(spawnsWithout("io.ts", source.replace(allowedPrefix, ""))).toContain(
+    "io.ts:2 execQuiet unused childOptions() exception",
+  );
 });
 
 it("finds what slips past: no childOptions, an override after it, an alias, another import form", () => {
