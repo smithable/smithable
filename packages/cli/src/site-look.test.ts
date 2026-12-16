@@ -242,6 +242,36 @@ test("a page whose redirect leads to another page of the site is left out with i
   expect(failed).toEqual([{ path: "/services", reason: "a redirect to another page" }]);
 });
 
+test("a phone that cannot be opened leaves the page's own look, with the reason beside it", async () => {
+  const { readLooks } = await import("./site-look.js");
+  const page = {
+    emulateMedia: async () => {},
+    goto: async () => ({ status: () => 200 }),
+    waitForLoadState: async () => {},
+    evaluate: async () => ({ background: "#ffffff" }),
+    url: () => "https://site.example.test/",
+    close: async () => {},
+  };
+  const context = { ...fake().context, newPage: async () => page };
+  const { looks, failed } = await readLooks(
+    {
+      newContext: async (options) => {
+        if ((options as { isMobile?: boolean }).isMobile) throw new Error("no phone");
+        return context;
+      },
+      close: async () => {},
+    },
+    "https://site.example.test/",
+    [{ path: "/", address: "/" }],
+    true,
+    async (url) => url,
+  );
+  expect(looks.map((look) => [look.light.background, look.phone])).toEqual([
+    ["#ffffff", undefined],
+  ]);
+  expect(failed).toEqual([{ path: "/", reason: "no phone" }]);
+});
+
 test("a file's redirect is followed hop by hop, guarded and as robots.txt allows; a page's is not", async () => {
   const site = "https://site.example.test";
   const cdn = "https://cdn.example.test";

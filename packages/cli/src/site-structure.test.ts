@@ -1,7 +1,13 @@
 import { validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
 import type { SiteReadPage } from "./site-bundle.js";
-import { appStructure, normalPath, pageMap, sourceStructure } from "./site-structure.js";
+import {
+  appStructure,
+  blockLooks,
+  normalPath,
+  pageMap,
+  sourceStructure,
+} from "./site-structure.js";
 
 const page = (url: string, html: string): SiteReadPage => ({
   id: url,
@@ -250,4 +256,26 @@ test("a form or a row of pictures with no heading is a block, in its place, and 
   expect(
     blocks(`<main><h1>A</h1><section><div>${form}</div><h2>Write</h2></section></main>`),
   ).toEqual(["hero", "form"]);
+});
+
+test("the blocks of a page marked in a browser, and the space between them", () => {
+  const block = (look: string, title: string, inside = "<p>x</p>") =>
+    `<section data-smithable-look="${look}"><h2 data-smithable-look="${look}">${title}</h2>${inside}</section>`;
+  const html = `<main><section data-smithable-look="0 400 1 1 none"><h1>T</h1></section>
+    ${block("500 600 0 0 none", "A")}
+    ${block("680 800 1 0 none", "B")}
+    <img data-smithable-look="850 900 0 0 none">
+    ${block("1000 1100 0 0 none", "C")}
+    ${block("1180 1300 0 0 shadow", "D", "<div><div><h3>a</h3></div><div><h3>b</h3></div><div><h3>c</h3></div></div>")}
+    <section><h2>Not shown</h2></section></main>`;
+  const { blocks, gaps } = blockLooks(html);
+  expect(blocks.map((b) => `${b.kind} ${b.dark} ${b.picture} ${b.edge}`)).toEqual([
+    "hero true true none",
+    "prose false false none",
+    "prose true false none",
+    "prose false false none",
+    "cards false false shadow",
+  ]);
+  // Not at the hero, where the ground changes, nor where a picture stands between.
+  expect(gaps).toEqual([80]);
 });
