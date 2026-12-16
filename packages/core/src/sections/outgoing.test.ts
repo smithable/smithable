@@ -512,3 +512,19 @@ test("setOutgoingBody sets, clears and refuses show and previous; a renamed fiel
   const removed = applyOperation(set.files, "removeField", { model: "Booking", field: "title" });
   expect(removed.ok).toBe(false);
 });
+
+test("a model's word takes the article English needs", () => {
+  const words = (model: string) =>
+    outgoingText({
+      name: "made",
+      when: { model, event: "created" },
+      to: "statusFeed",
+    });
+  expect(["Appointment", "Order", "Invoice", "User", "Booking"].map(words)).toEqual([
+    "When an appointment is added: tells status feed.",
+    "When an order is added: tells status feed.",
+    "When an invoice is added: tells status feed.",
+    "When a user is added: tells status feed.",
+    "When a booking is added: tells status feed.",
+  ]);
+});
