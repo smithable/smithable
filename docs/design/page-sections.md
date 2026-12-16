@@ -145,6 +145,31 @@ anything in the workspace.
 | Technology-neutral? | Names and pages only. |
 | Better than text plus custom code? | Access, translations, the phone menu and More come with it. |
 
+### What the top bar shows
+
+`header: { bar, menu, signIn }` in the ux file (T3868), each shown unless it is `false`: a
+restaurant whose photo carries the name needs no bar, and a site whose staff sign in by the
+address needs no Sign in for its guests. It is the site's, not a page's, so a visitor never meets
+a bar on one page and none on the next.
+
+- **Only what is shown changes**: no route, access rule or session. `/sign-in` always works, and
+  Studio gives the owner that address to copy once nothing links to it.
+- **No one is stranded.** Without the bar every page but the start page has the site's name above
+  its title as the way home (the start page's address, not the browser's back: a guest may have
+  come from a QR code), the footer lists the pages with Home first, and someone signed in finds
+  their way to the workspace and Sign out there.
+- **The other two keep their values** while the bar is hidden, and `siteNavigation` its groups.
+- Operation `setSiteHeader bar|menu|signIn show|hide`. Studio has the three in Look, where they
+  stay in reach without a bar to select, and in the top bar's own panel.
+
+| Question (ARCHITECTURE §2.4) | Answer |
+| --- | --- |
+| Common? | One-page sites, menus opened from a QR code, sites whose only accounts are the staff's. |
+| Deterministic? | The frame leaves the part out. |
+| Less AI or ambiguity? | One operation instead of hiding the bar with custom styles, which leaves its room and its tab stops. |
+| Technology-neutral? | Three yes or no values. |
+| Better than text plus custom code? | The way home, the footer's links and Sign out follow by themselves. |
+
 ## 5. The five questions (ARCHITECTURE §2.4)
 
 Common: an about page, a notice above a list, a FAQ in two places, a page without the menu; the

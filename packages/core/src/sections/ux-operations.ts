@@ -30,7 +30,13 @@ import {
   setFormSections,
   setResults,
 } from "./ux-operations/form.js";
-import { setAppLook, setFrame, setLandingWidth, setSectionLook } from "./ux-operations/landing.js";
+import {
+  setAppLook,
+  setFrame,
+  setLandingWidth,
+  setSectionLook,
+  setSiteHeader,
+} from "./ux-operations/landing.js";
 import {
   setBelow,
   setColumns,
@@ -59,6 +65,7 @@ export const uxOperations: AnyOperation[] = [
   setAppLook,
   setSectionLook,
   setFrame,
+  setSiteHeader,
   setColumns,
   setTotals,
   setRecordList,

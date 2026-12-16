@@ -204,6 +204,7 @@ export const w = {
   full: "Fullbokat",
   giveThemTo: "Ge dem till",
   history: "Historik",
+  home: "Hem",
   changed: (when: string) => `Ändrad ${when}`,
   changedBy: (when: string, who: string) => `Ändrad ${when} av ${who}`,
   if: "Om",

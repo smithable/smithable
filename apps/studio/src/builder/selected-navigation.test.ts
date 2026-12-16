@@ -55,3 +55,18 @@ test("the menu's form starts again when the page's frame changes after the click
   expect(selectedNavigationKey("navigation:workspace", { ...part })).toBe(key);
   expect(selectedNavigationKey("navigation:landing.home", part)).not.toBe(key);
 });
+
+test("the public top bar's panel starts from what the file hides, and from the app's sign-in (T3868)", () => {
+  const bar = { concept: "navigation:landing.home", part: null } as unknown as Selection;
+  expect(selectedNavigation(bar, spec)).toMatchObject({
+    kind: "landing",
+    header: {},
+    signIn: false,
+  });
+  const hiding = {
+    ...spec,
+    auth: { signIn: { providers: ["email"] } },
+    ux: { ...spec.ux, header: { menu: false } },
+  } as unknown as Spec;
+  expect(selectedNavigation(bar, hiding)).toMatchObject({ header: { menu: false }, signIn: true });
+});

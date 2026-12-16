@@ -20,6 +20,7 @@ import {
   pictureFile,
   plural,
   SECTION_LOOKS,
+  SITE_HEADER_PARTS,
   type SpecIR,
   siteMenus,
   stagePage,
@@ -1004,11 +1005,13 @@ export function siteModule(ir: SpecIR, t: Texts, auth: AuthIR, ux: UxIR): string
     .filter((p) => p.pattern.kind === "legal" && auth.public.pages.includes(p.id))
     .map((p) => ({ to: p.route, label: code(t.pageTitleOf(p.id)) }));
   const contact = siteContact(ir, auth, t);
+  const hidden = SITE_HEADER_PARTS.filter((part) => ux.header?.[part] === false);
   return `${HEADER}import type { LandingSite } from "#/kit/Landing";${guarded ? '\nimport { pageAccess } from "#/generated/pages";' : ""}
 
 /** The public site's frame: the pages visitors may open, and how to reach the business. */
 export const site: LandingSite = ${literal({
     ...(home ? { home: home.route } : {}),
+    ...(hidden.length ? { hidden } : {}),
     menu,
     ...(legal.length ? { legal } : {}),
     ...(Object.keys(contact).length ? { contact } : {}),

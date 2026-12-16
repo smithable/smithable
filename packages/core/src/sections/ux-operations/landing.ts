@@ -4,7 +4,13 @@
 import { CARDS_LOOKS, FIELD_LOOKS, HEADER_MATERIALS } from "../../look-plugins.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { HERO_ACROSS } from "../../section-looks.js";
-import { HEADER_LOOKS, SECTION_LOOKS } from "../../ux.js";
+import {
+  HEADER_LOOKS,
+  hasSite,
+  SECTION_LOOKS,
+  SITE_HEADER_PARTS,
+  type SiteHeaderPart,
+} from "../../ux.js";
 import { UX_CAPABILITIES } from "../../ux-capabilities.js";
 
 export const setFrame: Operation<{ page: string; frame: "site" | "app" | "none" | "default" }> = {
@@ -114,6 +120,49 @@ export const setAppLook: Operation<{ slot: string; look: string }> = {
     editors.ux.put(slot === "header" ? ["header", "look"] : [slot], reset ? undefined : look, {
       prune: 0,
     });
+    return [];
+  },
+};
+
+const HEADER_PART_WORDS = {
+  bar: "the public site's top bar",
+  menu: "the page menu in the public site's top bar",
+  signIn: "Sign in to visitors in the public site's top bar",
+} as const;
+
+/** What the public site's header shows (page-sections.md §4); a part shown is written as nothing. */
+export const setSiteHeader: Operation<{ part: SiteHeaderPart; shown: "show" | "hide" }> = {
+  name: "setSiteHeader",
+  sets: SITE_HEADER_PARTS.map((part) => `smithable.ux.yml:header.${part}`),
+  summary:
+    "Show or hide the public site's top bar (bar), only its menu of pages (menu), or only its Sign in (signIn). The footer keeps the pages, /sign-in keeps working, and who may sign in does not change; bar keeps the other two choices for when it is shown again.",
+  schema: {
+    type: "object",
+    required: ["part", "shown"],
+    additionalProperties: false,
+    properties: {
+      part: {
+        type: "string",
+        enum: [...SITE_HEADER_PARTS],
+        description: "bar: the whole top bar; menu: its menu of pages; signIn: its Sign in.",
+      },
+      shown: { type: "string", enum: ["show", "hide"], description: "show (the default) or hide." },
+    },
+  },
+  positional: ["part", "shown"],
+  describe: ({ part, shown }) =>
+    `${shown === "hide" ? "Hide" : "Show"} ${HEADER_PART_WORDS[part] ?? part}`,
+  destructive: () => false,
+  apply({ ux }, { part, shown }, ir) {
+    if (!SITE_HEADER_PARTS.includes(part))
+      throw new OperationError(`The header's parts are ${SITE_HEADER_PARTS.join(", ")}.`);
+    if (shown !== "show" && shown !== "hide")
+      throw new OperationError(`"${String(shown)}" is not show or hide.`);
+    if (!hasSite(ir, (page) => ux.get(["pages", page, "frame"])))
+      throw new OperationError(
+        "This app has no public site: no landing page and no page in the site's frame (setFrame <page> site).",
+      );
+    ux.put(["header", part], shown === "hide" ? false : undefined, { prune: 0 });
     return [];
   },
 };

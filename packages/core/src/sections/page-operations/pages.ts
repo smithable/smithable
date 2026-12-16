@@ -137,8 +137,12 @@ const setSiteNavigation: Operation<{ menu: string; pages?: string[] }> = {
   describe: ({ menu, pages = [] }, ir) => {
     const now = ir.siteNavigation ?? [];
     // Without `main` every page no group names stands alone, so saying it, or no more, moves others.
-    if (menu === "main" && !pages.length)
-      return "Take main out of the site menu: every page of the site that no group names stands on its own";
+    if (menu === "main" && !pages.length) {
+      const gone = (now.find((m) => m.name === "main")?.pages ?? []).filter(
+        (p) => !ir.pages.some((page) => page.id === p && byDefault(page)),
+      );
+      return `Take main out of the site menu: every page of the site that no group names stands on its own${gone.length ? ` (no longer in the menu: ${gone.join(", ")})` : ""}`;
+    }
     if (menu === "main" && !now.some((m) => m.name === "main"))
       return `Set the site menu's main to ${pages.join(", ")}: no other page stands on its own`;
     const dropped = (now.find((m) => m.name === menu)?.pages ?? []).filter(

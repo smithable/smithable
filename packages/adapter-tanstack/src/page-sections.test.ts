@@ -162,3 +162,22 @@ siteNavigation:
   );
   expect(site).toContain('import { pageAccess, pageUi } from "#/generated/pages";');
 });
+
+test("the site's frame says what its top bar leaves out, and nothing when all is shown (T3868)", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Quay }\npages:\n  home: { route: /, landing: { hero: } }\n",
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    { path: "smithable.auth.yml", text: "smithableAuth: 0.1\nsignIn: none\n" },
+    ir,
+  ).auth as AuthIR;
+  const site = (text: string) => {
+    const ux = validateUx({ path: "smithable.ux.yml", text: `smithableUx: 0.1\n${text}` }, ir).ux;
+    return generateApp(ir, { smithableVersion: "0.0.0", auth, ux }).find(
+      (f) => f.path === "src/generated/site.ts",
+    )?.content;
+  };
+  expect(site("")).not.toContain("hidden");
+  expect(site("header: { signIn: false, bar: false }\n")).toContain('hidden: ["bar", "signIn"]');
+});

@@ -104,7 +104,13 @@ export interface UxIR {
    */
   field?: string;
   cards?: string;
-  header?: { look?: string };
+  header?: {
+    look?: string;
+    /** The public site's top bar, its page menu and its Sign in, each shown unless false. */
+    bar?: false;
+    menu?: false;
+    signIn?: false;
+  };
   /** Colors of choice values by meaning, by "Model.field"; values not listed are neutral. */
   tones: Record<string, Record<string, Tone>>;
   /**
@@ -307,6 +313,16 @@ export interface SectionLook {
  */
 export { BANDS, type Band, SECTION_LOOKS } from "./section-looks.js";
 
+/** What the public site's header shows: the whole bar, its page menu, and Sign in to visitors. */
+export const SITE_HEADER_PARTS = ["bar", "menu", "signIn"] as const;
+export type SiteHeaderPart = (typeof SITE_HEADER_PARTS)[number];
+
+/** Whether the app has pages in the public site's frame: a landing page, articles, or frame: site. */
+export const hasSite = (ir: SpecIR, frame: (page: string) => unknown): boolean =>
+  ir.pages.some(
+    (p) => p.pattern.kind === "landing" || p.pattern.kind === "articles" || frame(p.id) === "site",
+  );
+
 /** How a landing page's header looks; HEADER_LOOKS has its keys and values. */
 /**
  * A landing page's header. `over: none` is kept as the explicit choice it is in the file, so a
@@ -460,11 +476,17 @@ export function validateUx(
     }
     if (key === "header")
       for (const option of checkKeys(ctx, mapEntries(ctx, value, '"header"') ?? [], '"header"', {
-        allowed: ["look"],
+        allowed: ["look", ...SITE_HEADER_PARTS],
       })) {
+        const part = SITE_HEADER_PARTS.find((p) => p === option.key);
+        if (part) {
+          if (readBoolean(ctx, option.value, `"${part}" of "header"`) === false)
+            ux.header = { ...ux.header, [part]: false };
+          continue;
+        }
         const said = readString(ctx, option.value, '"look" of "header"');
         if (said !== undefined && (HEADER_MATERIALS as readonly string[]).includes(said)) {
-          ux.header = { look: said };
+          ux.header = { ...ux.header, look: said };
           appNodes.look = option.value as ParsedNode;
         } else if (said !== undefined)
           ctx.error(

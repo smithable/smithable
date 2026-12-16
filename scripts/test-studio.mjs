@@ -3406,6 +3406,44 @@ try {
         await topBar.and(preview.locator(`[data-position="${position}"]`)).waitFor();
         await settings.waitFor({ state: "hidden" });
       }
+      // The bar's own panel hides its menu, then the whole bar; Look, the only way back once there
+      // is no bar to select, kept the menu's choice (T3868).
+      const barHides = () =>
+        ["bar", "menu", "signIn"].filter((part) =>
+          new RegExp(`^ {2}${part}: false$`, "m").test(
+            readFileSync(join(dir, "smithable.ux.yml"), "utf8"),
+          ),
+        );
+      const hideInPanel = async (name) => {
+        await pick(topBar, { x: 4, y: 4 });
+        const settings = page.getByRole("form", { name: "Top bar", exact: true });
+        await settings.getByRole("checkbox", { name, exact: true }).setChecked(false);
+        await settings.getByRole("button", { name: "Apply", exact: true }).click();
+        await settings.waitFor({ state: "hidden" });
+      };
+      const menuInBar = topBar.locator('[data-sm-concept="text:pages.customers.title"]');
+      await hideInPanel("Show page menu");
+      await menuInBar.first().waitFor({ state: "detached" });
+      await hideInPanel("Show top bar");
+      await preview.locator('[data-kit="landing"][data-header="none"]').waitFor();
+      if (await topBar.count()) throw new Error("the hidden top bar is still on the page");
+      await page.getByRole("button", { name: "Look", exact: true }).click();
+      const siteLook = page.getByRole("dialog", { name: "Look", exact: true });
+      const barSwitch = siteLook.getByRole("checkbox", { name: "Show top bar", exact: true });
+      const menuSwitch = siteLook.getByRole("checkbox", { name: "Show page menu", exact: true });
+      if ((await menuSwitch.isChecked()) || (await menuSwitch.isEnabled()))
+        throw new Error("Look does not keep the page menu's choice while the bar is hidden");
+      await barSwitch.click();
+      await topBar.waitFor();
+      if (barHides().join() !== "menu" || (await menuInBar.count()))
+        throw new Error(
+          `the bar came back without the saved choice: ${barHides().join() || "none"}`,
+        );
+      await menuSwitch.click();
+      await menuInBar.first().waitFor({ state: "attached" });
+      if (barHides().length) throw new Error(`still hidden: ${barHides().join()}`);
+      await siteLook.getByRole("button", { name: "Close look editor", exact: true }).click();
+      await siteLook.waitFor({ state: "hidden" });
       const item = topBar.locator('[data-sm-concept="text:pages.customers.title"]:visible');
       const drawer = topBar.getByRole("button", { name: "Open menu", exact: true });
       if (await drawer.isVisible()) await drawer.click();

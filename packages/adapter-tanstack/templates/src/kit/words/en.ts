@@ -197,6 +197,7 @@ export const w = {
   full: "Full",
   giveThemTo: "Give them to",
   history: "History",
+  home: "Home",
   changed: (when: string) => `Changed ${when}`,
   changedBy: (when: string, who: string) => `Changed ${when} by ${who}`,
   if: "If",

@@ -1,8 +1,9 @@
 // Smithable app kit: a landing page's layout and sections. Each section takes its texts as
 // props, and the generated page composes them. To change one, copy this file into
 // src/custom/components/ and edit the copy.
-import { Link, type LinkProps } from "@tanstack/react-router";
+import { Link, type LinkProps, useRouterState } from "@tanstack/react-router";
 import {
+  ArrowLeft,
   Check,
   ChevronDown,
   Clock,
@@ -72,6 +73,8 @@ export interface LandingFooter {
 export interface LandingSite {
   /** The landing page's address: the app's name leads there. */
   home?: LinkProps["to"];
+  /** What the top bar leaves out: the whole bar, its menu, or Sign in (always at /sign-in). */
+  hidden?: ("bar" | "menu" | "signIn")[];
   menu: (LandingLink | LandingGroup)[];
   /** The privacy page and the like: a footer line, not a menu entry. */
   legal?: LandingLink[];
@@ -371,8 +374,8 @@ function GroupedMenu({
 function LandingLayoutView({
   appName,
   logo,
-  link,
-  header,
+  link: way,
+  header: look,
   page,
   width,
   footer,
@@ -409,6 +412,14 @@ function LandingLayoutView({
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const hides = (part: "bar" | "menu" | "signIn") => Boolean(site?.hidden?.includes(part));
+  // Without the bar a page leads home by the name above its title, and one signed in has their
+  // way in and Sign out in the footer.
+  const noBar = hides("bar");
+  const header = noBar ? undefined : look;
+  const link = hides("signIn") && way?.to === "/sign-in" ? undefined : way;
+  const path = useRouterState({ select: (s) => (s.resolvedLocation ?? s.location).pathname });
+  const home = noBar && site?.home !== path ? site?.home : undefined;
   // Over the hero: the bar stands on the hero's wash until the hero has scrolled under it.
   const over = header?.over;
   const [onHero, setOnHero] = useState(Boolean(over));
@@ -485,9 +496,11 @@ function LandingLayoutView({
     return items.length ? [{ ...m, items }] : [];
   });
   const menuPages = menu.flatMap((m) => (isGroup(m) ? m.items : [m]));
+  // The bar's own: the footer lists the pages either way.
+  const barMenu = hides("menu") ? [] : menu;
   // With groups the account button (Sign in, or Sign out) stays in the bar on a phone, and a
   // computer's bar without room for the whole name, that button and More has the phone's menu.
-  const grouped = Boolean(site?.menu?.some(isGroup));
+  const grouped = !hides("menu") && Boolean(site?.menu?.some(isGroup));
   const signedIn = Boolean(onSignOut);
   const row = useRef<HTMLDivElement>(null);
   const [tight, setTight] = useState(false);
@@ -498,7 +511,7 @@ function LandingLayoutView({
     const more = middle?.querySelector('[data-part="menu-more"]');
     if (!grouped || !bar || !brand || !account || !more) return setTight(false);
     // The buttons are read while the menu is in the row, and kept: they change after.
-    let buttons = 0;
+    let buttons: number | undefined;
     const measure = () => {
       const { columnGap, paddingLeft, paddingRight } = getComputedStyle(bar);
       const room =
@@ -514,8 +527,8 @@ function LandingLayoutView({
       const whole = name.getBoundingClientRect().width;
       name.style.whiteSpace = whiteSpace;
       name.style.flexShrink = flexShrink;
-      const need = whole + buttons + Math.max(word, 96) + 2 * Number.parseFloat(columnGap);
-      setTight(buttons > 0 && need > room + 0.5);
+      const need = whole + (buttons ?? 0) + Math.max(word, 96) + 2 * Number.parseFloat(columnGap);
+      setTight(buttons !== undefined && need > room + 0.5);
     };
     const seen = new ResizeObserver(measure);
     for (const part of [bar, brand, middle as Element, more]) seen.observe(part);
@@ -529,11 +542,11 @@ function LandingLayoutView({
     menuButton.current?.focus();
   };
   // On a phone the menu button holds the link and signing out too; two buttons alone fold as well.
-  const folds = menu.length > 0 || Boolean(link && onSignOut);
+  const folds = barMenu.length > 0 || Boolean(link && onSignOut);
   const contact = site?.contact;
   const contactBand = footer?.contactBand && contact !== undefined;
   // Columns when there is something to put in them; otherwise the one line it always had.
-  const columns = menu.length > 0 || contact !== undefined;
+  const columns = menu.length > 0 || contact !== undefined || home !== undefined;
   const named = logo ? (
     <>
       {/* Not marked: the logo, not a picture that could pass for a photograph. */}
@@ -561,15 +574,40 @@ function LandingLayoutView({
     "flex min-h-11 min-w-0 items-center gap-2 text-[length:calc(1.25rem*var(--wordmark-scale,1))] leading-[1.5625rem] font-bold wrap-break-word",
     appName.length > 24 &&
       "max-md:text-[length:calc(1rem*var(--wordmark-scale,1))] max-md:leading-5",
-    // The buttons go to a second row only where the name's longest word has no room beside them.
-    grouped && "max-md:min-w-min max-md:max-w-full max-md:flex-[1_1_8rem]",
+    // The buttons go to a second row only where the name's longest word has no room beside them,
+    // or a long name would stand in a column narrower than 8rem.
+    grouped && "max-md:min-w-min max-md:max-w-full max-md:flex-[1_1_min(8rem,var(--name))]",
   );
+  const nameStyle = grouped
+    ? ({ "--name": `calc(${appName.length}ch${logo ? " + 2.25rem" : ""})` } as React.CSSProperties)
+    : undefined;
   const name = site?.home ? (
-    <Link to={site.home} className={nameClass}>
+    <Link to={site.home} className={nameClass} style={nameStyle}>
       {named}
     </Link>
   ) : (
-    <p className={nameClass}>{named}</p>
+    <p className={nameClass} style={nameStyle}>
+      {named}
+    </p>
+  );
+  const footerAction =
+    "inline-flex min-h-11 min-w-11 items-center text-left lg:min-h-0 lg:min-w-0 hover:underline";
+  const account = noBar && onSignOut && (
+    <>
+      {link && (
+        <Link to={link.to} className={footerAction}>
+          {link.label}
+        </Link>
+      )}
+      <button
+        type="button"
+        data-part="sign-out"
+        onClick={onSignOut}
+        className={cn(footerAction, "cursor-pointer")}
+      >
+        {w.signOut}
+      </button>
+    </>
   );
   const footerLinks = footer && footer.links.length > 0 && (
     <ul className="flex flex-wrap gap-x-6 gap-y-2">
@@ -591,7 +629,7 @@ function LandingLayoutView({
     <div
       data-kit="landing"
       data-width={width}
-      data-header={over ? "over" : undefined}
+      data-header={noBar ? "none" : over ? "over" : undefined}
       style={
         width
           ? ({ "--landing-width": width === "full" ? "100%" : "80rem" } as React.CSSProperties)
@@ -599,191 +637,206 @@ function LandingLayoutView({
       }
       className={cn(
         "relative flex min-h-screen flex-col",
-        header?.position !== "scrolling" && "[&_[id]]:scroll-mt-20",
+        !noBar && header?.position !== "scrolling" && "[&_[id]]:scroll-mt-20",
       )}
     >
-      <header
-        {...(page ? navigationMarker(page) : {})}
-        data-part="header"
-        data-position={header?.position}
-        data-over={over && clear ? over : undefined}
-        data-compact={small ? "" : undefined}
-        style={small ? { height: compact } : undefined}
-        data-look={header?.look}
-        className={cn(
-          "border-b",
-          // Never below the bar's own height and its line, also while it widens again.
-          compactOn && !open && "flex min-h-[calc(4.5rem+1px)] items-center-safe",
-          small && "border-transparent! bg-transparent!",
-          over
-            ? cn(
-                "inset-x-0 top-0 z-30 transition-[background-color,color,border-color] duration-(--motion-slow) ease-(--motion-ease)",
-                header?.position === "scrolling" ? "absolute" : "fixed",
-                clear
-                  ? over === "dark"
-                    ? "border-transparent bg-transparent text-white"
-                    : over === "field"
-                      ? "border-transparent bg-transparent"
-                      : "border-transparent bg-transparent text-primary-foreground dark:text-foreground"
-                  : "bg-card",
-              )
-            : cn("bg-card", header?.position !== "scrolling" && "sticky top-0 z-30"),
-        )}
-      >
-        {over && over !== "field" && (
-          // The hero's wash under the bar, faded out as the bar takes its own surface. Below lg the
-          // hero's own clears above its text, so the bar's is whole behind its words.
-          <div
-            aria-hidden
-            className={cn(
-              "pointer-events-none absolute inset-0 -z-10 bg-linear-to-b max-lg:-bottom-8 max-lg:via-[3.5rem] transition-opacity duration-(--motion-slow) ease-(--motion-ease)",
-              over === "dark"
-                ? "from-black/60 to-transparent max-lg:from-black/65 max-lg:via-black/65"
-                : "from-primary to-primary/0 max-lg:via-primary dark:from-(--cover-wash,var(--background)) dark:to-transparent dark:max-lg:via-(--cover-wash,var(--background))",
-              clear ? "opacity-100" : "opacity-0",
-            )}
-          />
-        )}
-        <div
-          ref={row}
+      {!noBar && (
+        <header
+          {...(page ? navigationMarker(page) : {})}
+          data-part="header"
+          data-position={header?.position}
+          data-over={over && clear ? over : undefined}
+          data-compact={small ? "" : undefined}
+          style={small ? { height: compact } : undefined}
+          data-look={header?.look}
           className={cn(
-            "mx-auto flex min-h-18 max-w-(--landing-width) items-center justify-between gap-4 px-5",
-            grouped && "max-md:flex-wrap max-md:gap-y-0 max-md:py-2",
-            compactOn &&
-              "grow border border-transparent transition-[max-width,min-height,margin,background-color,border-color,box-shadow] duration-(--motion-slow) ease-(--motion-ease)",
-            // The bar and its card grow only for a name of more lines than they hold.
-            small &&
-              "mx-3 min-h-14 max-w-3xl rounded-xl border-border bg-card text-card-foreground shadow-md sm:mx-auto",
-            small && grouped && "max-md:py-1",
+            "border-b",
+            // Never below the bar's own height and its line, also while it widens again.
+            compactOn && !open && "flex min-h-[calc(4.5rem+1px)] items-center-safe",
+            small && "border-transparent! bg-transparent!",
+            over
+              ? cn(
+                  "inset-x-0 top-0 z-30 transition-[background-color,color,border-color] duration-(--motion-slow) ease-(--motion-ease)",
+                  header?.position === "scrolling" ? "absolute" : "fixed",
+                  clear
+                    ? over === "dark"
+                      ? "border-transparent bg-transparent text-white"
+                      : over === "field"
+                        ? "border-transparent bg-transparent"
+                        : "border-transparent bg-transparent text-primary-foreground dark:text-foreground"
+                    : "bg-card",
+                )
+              : cn("bg-card", header?.position !== "scrolling" && "sticky top-0 z-30"),
           )}
         >
-          {name}
-          {menu.length > 0 && (
-            <SiteMenu
-              menu={menu}
-              grouped={grouped}
-              onField={over === "field" && clear}
-              onHero={Boolean(over) && clear}
-              tight={tight}
+          {over && over !== "field" && (
+            // The hero's wash under the bar, faded out as the bar takes its own surface. Below lg the
+            // hero's own clears above its text, so the bar's is whole behind its words.
+            <div
+              aria-hidden
+              className={cn(
+                "pointer-events-none absolute inset-0 -z-10 bg-linear-to-b max-lg:-bottom-8 max-lg:via-[3.5rem] transition-opacity duration-(--motion-slow) ease-(--motion-ease)",
+                over === "dark"
+                  ? "from-black/60 to-transparent max-lg:from-black/65 max-lg:via-black/65"
+                  : "from-primary to-primary/0 max-lg:via-primary dark:from-(--cover-wash,var(--background)) dark:to-transparent dark:max-lg:via-(--cover-wash,var(--background))",
+                clear ? "opacity-100" : "opacity-0",
+              )}
             />
           )}
-          <div className={cn("flex shrink-0 items-center gap-2", grouped && "ml-auto")}>
-            {link && (
-              <Link
-                to={link.to}
-                className={cn(
-                  buttonVariants({ variant: "outline" }),
-                  // On a phone with a menu the link is in the menu; without one, a long app name in
-                  // "Open …" wraps rather than push the bar wider than the screen.
-                  "h-auto min-h-11 max-w-[45vw] py-1 whitespace-normal",
-                  folds && (!grouped || onSignOut) && "hidden md:inline-flex",
-                  tight && onSignOut && "md:hidden",
-                  // On the hero's wash the button keeps only its outline, in the wash's text color.
-                  clear &&
-                    over !== "field" &&
-                    (over === "dark"
-                      ? "border-white/70 bg-transparent! text-white! hover:bg-white/10!"
-                      : "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:bg-primary-foreground/10! dark:border-foreground/70 dark:text-foreground! dark:hover:bg-foreground/10!"),
-                )}
-              >
-                {link.label}
-              </Link>
-            )}
-            {onSignOut && (
-              <button
-                type="button"
-                data-part="sign-out"
-                onClick={onSignOut}
-                className={cn(
-                  buttonVariants({ variant: "ghost" }),
-                  folds && !grouped && "max-md:hidden",
-                )}
-              >
-                {w.signOut}
-              </button>
-            )}
-            {folds && (
-              <button
-                ref={menuButton}
-                type="button"
-                aria-expanded={open}
-                aria-controls="site-menu"
-                aria-label={w.menu}
-                onClick={() => setOpen(!open)}
-                onKeyDown={grouped ? closeByEscape : undefined}
-                className={cn(buttonVariants({ variant: "ghost" }), !tight && "md:hidden")}
-              >
-                {open ? (
-                  <X aria-hidden className="size-5" />
-                ) : (
-                  <Menu aria-hidden className="size-5" />
-                )}
-              </button>
-            )}
-          </div>
-        </div>
-        {open && grouped && (
-          // Over the page and scrolled by itself, so the close button stays in reach.
-          <nav
-            id="site-menu"
-            ref={fillScreen}
-            aria-label={w.site}
+          <div
+            ref={row}
             className={cn(
-              "absolute inset-x-0 top-full overflow-y-auto overscroll-contain rounded-b-xl border border-t-0 bg-card text-card-foreground shadow-md",
-              !tight && "md:hidden",
+              "mx-auto flex min-h-18 max-w-(--landing-width) items-center justify-between gap-4 px-5",
+              grouped && "max-md:flex-wrap max-md:gap-y-0 max-md:py-2",
+              compactOn &&
+                "grow border border-transparent transition-[max-width,min-height,margin,background-color,border-color,box-shadow] duration-(--motion-slow) ease-(--motion-ease)",
+              // The bar and its card grow only for a name of more lines than they hold.
+              small &&
+                "mx-3 min-h-14 max-w-3xl rounded-xl border-border bg-card text-card-foreground shadow-md sm:mx-auto",
+              small && grouped && "max-md:py-1",
             )}
-            onKeyDown={closeByEscape}
           >
-            <GroupedMenu
-              menu={menu}
-              link={onSignOut ? link : undefined}
-              onChoose={() => setOpen(false)}
-            />
-          </nav>
-        )}
-        {open && folds && !grouped && (
-          <nav id="site-menu" aria-label={w.site} className="border-t md:hidden">
-            <ul className="mx-auto max-w-(--landing-width) px-5 py-2 [overflow-wrap:anywhere]">
-              {menuPages.map((m) => (
-                <li key={String(m.to)}>
-                  <Link
-                    to={m.to}
-                    {...(m.page ? menuItemMarker(m.page) : {})}
-                    onClick={() => setOpen(false)}
-                    className="block py-3 font-medium"
-                  >
-                    {m.label}
-                  </Link>
-                </li>
-              ))}
+            {name}
+            {barMenu.length > 0 && (
+              <SiteMenu
+                menu={barMenu}
+                grouped={grouped}
+                onField={over === "field" && clear}
+                onHero={Boolean(over) && clear}
+                tight={tight}
+              />
+            )}
+            <div className={cn("flex shrink-0 items-center gap-2", grouped && "ml-auto")}>
               {link && (
-                <li>
-                  <Link
-                    to={link.to}
-                    onClick={() => setOpen(false)}
-                    className="block py-3 font-medium"
-                  >
-                    {link.label}
-                  </Link>
-                </li>
+                <Link
+                  to={link.to}
+                  className={cn(
+                    buttonVariants({ variant: "outline" }),
+                    // On a phone with a menu the link is in the menu; without one, a long app name in
+                    // "Open …" wraps rather than push the bar wider than the screen.
+                    "h-auto min-h-11 max-w-[45vw] py-1 whitespace-normal",
+                    folds && (!grouped || onSignOut) && "hidden md:inline-flex",
+                    tight && onSignOut && "md:hidden",
+                    // On the hero's wash the button keeps only its outline, in the wash's text color.
+                    clear &&
+                      over !== "field" &&
+                      (over === "dark"
+                        ? "border-white/70 bg-transparent! text-white! hover:bg-white/10!"
+                        : "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:bg-primary-foreground/10! dark:border-foreground/70 dark:text-foreground! dark:hover:bg-foreground/10!"),
+                  )}
+                >
+                  {link.label}
+                </Link>
               )}
               {onSignOut && (
-                <li>
-                  <button
-                    type="button"
-                    data-part="sign-out"
-                    onClick={onSignOut}
-                    className="block w-full cursor-pointer py-3 text-left font-medium"
-                  >
-                    {w.signOut}
-                  </button>
-                </li>
+                <button
+                  type="button"
+                  data-part="sign-out"
+                  onClick={onSignOut}
+                  className={cn(
+                    buttonVariants({ variant: "ghost" }),
+                    folds && !grouped && "max-md:hidden",
+                  )}
+                >
+                  {w.signOut}
+                </button>
               )}
-            </ul>
-          </nav>
-        )}
-      </header>
+              {folds && (
+                <button
+                  ref={menuButton}
+                  type="button"
+                  aria-expanded={open}
+                  aria-controls="site-menu"
+                  aria-label={w.menu}
+                  onClick={() => setOpen(!open)}
+                  onKeyDown={grouped ? closeByEscape : undefined}
+                  className={cn(buttonVariants({ variant: "ghost" }), !tight && "md:hidden")}
+                >
+                  {open ? (
+                    <X aria-hidden className="size-5" />
+                  ) : (
+                    <Menu aria-hidden className="size-5" />
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+          {open && grouped && (
+            // Over the page and scrolled by itself, so the close button stays in reach.
+            <nav
+              id="site-menu"
+              ref={fillScreen}
+              aria-label={w.site}
+              className={cn(
+                "absolute inset-x-0 top-full overflow-y-auto overscroll-contain rounded-b-xl border border-t-0 bg-card text-card-foreground shadow-md",
+                !tight && "md:hidden",
+              )}
+              onKeyDown={closeByEscape}
+            >
+              <GroupedMenu
+                menu={barMenu}
+                link={onSignOut ? link : undefined}
+                onChoose={() => setOpen(false)}
+              />
+            </nav>
+          )}
+          {open && folds && !grouped && (
+            <nav id="site-menu" aria-label={w.site} className="border-t md:hidden">
+              <ul className="mx-auto max-w-(--landing-width) px-5 py-2 [overflow-wrap:anywhere]">
+                {barMenu.length > 0 &&
+                  menuPages.map((m) => (
+                    <li key={String(m.to)}>
+                      <Link
+                        to={m.to}
+                        {...(m.page ? menuItemMarker(m.page) : {})}
+                        onClick={() => setOpen(false)}
+                        className="block py-3 font-medium"
+                      >
+                        {m.label}
+                      </Link>
+                    </li>
+                  ))}
+                {link && (
+                  <li>
+                    <Link
+                      to={link.to}
+                      onClick={() => setOpen(false)}
+                      className="block py-3 font-medium"
+                    >
+                      {link.label}
+                    </Link>
+                  </li>
+                )}
+                {onSignOut && (
+                  <li>
+                    <button
+                      type="button"
+                      data-part="sign-out"
+                      onClick={onSignOut}
+                      className="block w-full cursor-pointer py-3 text-left font-medium"
+                    >
+                      {w.signOut}
+                    </button>
+                  </li>
+                )}
+              </ul>
+            </nav>
+          )}
+        </header>
+      )}
       <main className="relative flex-1">
+        {home && (
+          <div className="mx-auto max-w-(--landing-width) px-5 pt-4">
+            <Link
+              to={home}
+              data-part="home-link"
+              className="-ms-2 inline-flex min-h-11 items-center gap-2 rounded-md px-2 text-sm font-medium text-muted-foreground hover:text-foreground"
+            >
+              <ArrowLeft aria-hidden className="size-4 shrink-0 rtl:rotate-180" />
+              {appName}
+            </Link>
+          </div>
+        )}
         {compactOn && (
           <div
             aria-hidden
@@ -845,10 +898,20 @@ function LandingLayoutView({
                   <p className="whitespace-pre-line">{contact.hours}</p>
                 </div>
               )}
-              {menu.length > 0 && (
+              {(menu.length > 0 || home) && (
                 <nav aria-label={w.pages} className="space-y-2">
                   <p className="text-base font-semibold">{w.pages}</p>
                   <ul className="space-y-2">
+                    {home && !menuPages.some((m) => m.to === home) && (
+                      <li>
+                        <Link
+                          to={home}
+                          className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 text-muted-foreground hover:text-foreground hover:underline"
+                        >
+                          {w.home}
+                        </Link>
+                      </li>
+                    )}
                     {menuPages.map((m) => (
                       <li key={String(m.to)}>
                         <Link
@@ -874,6 +937,7 @@ function LandingLayoutView({
                 © {new Date().getFullYear()} {appName}
               </p>
               <LegalLinks links={site?.legal} />
+              {account}
               <ConsentSettings className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 hover:underline" />
               <AppearancePicker icon />
             </div>
@@ -883,6 +947,7 @@ function LandingLayoutView({
             <p {...mark(footer?.texts, "text")}>{footer?.text ?? appName}</p>
             {footerLinks && <nav aria-label={w.footer}>{footerLinks}</nav>}
             <LegalLinks links={site?.legal} />
+            {account}
             <ConsentSettings className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 text-left hover:underline" />
             <AppearancePicker icon />
           </div>

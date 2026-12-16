@@ -1,10 +1,11 @@
-import { humanize } from "@smithable/core";
+import { humanize, SITE_HEADER_PARTS } from "@smithable/core";
 import { type CSSProperties, useId, useState } from "react";
 import type { Spec } from "../engine";
 import type { Selection } from "../preview";
 import { Button, Select } from "../ui";
 import type { Run } from "./ChangeForms";
 import { pageForPreviewPath } from "./preview-follow";
+import { SiteHeader } from "./SiteHeader";
 
 export function selectedNavigation(selection: Selection | undefined, spec: Spec) {
   if (!selection || !spec.ir) return;
@@ -37,6 +38,8 @@ export function selectedNavigation(selection: Selection | undefined, spec: Spec)
       label: "Top bar",
       page: page.id,
       value: spec.ux?.pages[page.id]?.header?.position ?? "sticky",
+      header: spec.ux?.header ?? {},
+      signIn: spec.auth !== undefined && spec.auth.signIn !== "none",
       navigation,
     } as const;
   }
@@ -90,6 +93,7 @@ export function SelectedNavigation({
   const [scope, setScope] = useState<"app" | "page" | "default">(pageFrame?.frame ? "page" : "app");
   const [frame, setFrame] = useState<string>(pageFrame?.frame ?? "site");
   const [place, setPlace] = useState<string>(part.kind === "item" ? "" : part.navigation);
+  const [header, setHeader] = useState(part.kind === "landing" ? part.header : {});
   const heading = useId();
   const control = useId();
   const description = useId();
@@ -111,6 +115,14 @@ export function SelectedNavigation({
         { page: part.page, section: "header", key: "position", value },
         "the top bar's scrolling",
       ]);
+    if (part.kind === "landing")
+      for (const key of SITE_HEADER_PARTS)
+        if (header[key] !== part.header[key])
+          changes.push([
+            "setSiteHeader",
+            { part: key, shown: header[key] === false ? "hide" : "show" },
+            "what the top bar shows",
+          ]);
     if (scope === "app" && place !== part.navigation)
       changes.push(["setMenuLayout", { navigation: place }, "the menu for the whole app"]);
     if (pageFrame && scope === "page" && frame !== pageFrame.frame)
@@ -213,6 +225,13 @@ export function SelectedNavigation({
             />
             Stays at the top when scrolling
           </label>
+          <SiteHeader
+            header={header}
+            signIn={part.signIn}
+            onChange={(key, shown) =>
+              setHeader(({ [key]: _, ...rest }) => (shown ? rest : { ...rest, [key]: false }))
+            }
+          />
           {scopes}
         </>
       ) : part.kind === "workspace" ? (

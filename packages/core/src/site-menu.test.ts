@@ -185,6 +185,10 @@ test("the preview says what saying main, and taking it out, does to the other li
     "(no longer on its own: about)",
   );
   expect(says(listed, { menu: "learn" })).toContain("(no longer in the menu: courses)");
+  // Taking main out drops the kinds that come in only when listed.
+  expect(says("siteNavigation: { main: [home, prices] }\n", { menu: "main" })).toContain(
+    "(no longer in the menu: home)",
+  );
   // The start page is in the menu only when it is listed.
   const home = "siteNavigation: { learn: [home, courses, plan] }\n";
   expect(says(home, { menu: "learn", pages: ["plan"] })).toContain(
