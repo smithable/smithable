@@ -930,7 +930,7 @@ function HeroView({
       aria-label={w.moreBelow}
       className="mx-auto flex size-11 items-center justify-center rounded-full text-muted-foreground hover:text-foreground lg:col-span-2"
     >
-      <ChevronDown aria-hidden className="size-6 motion-safe:animate-bounce" />
+      <ChevronDown aria-hidden className="size-6" />
     </a>
   );
   const end = more && <span id={after} tabIndex={-1} />;
@@ -2432,7 +2432,7 @@ function GalleryView({
                     loading="lazy"
                     {...mediaSize(aspect)}
                     className={cn(
-                      "aspect-[3/2] w-full object-cover transition-transform hover:scale-105",
+                      "aspect-[3/2] w-full object-cover motion-safe:transition-transform motion-safe:hover:scale-105",
                       mediaClasses({ fit, aspect, focal }),
                     )}
                   />

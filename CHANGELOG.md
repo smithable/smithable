@@ -34,6 +34,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### Fixes
 
+- Generated apps distinguish failed record searches from empty results, respect reduced motion on landing pages, give visitors a next step after generic errors, and announce sign-in failures (fix `kit-search-motion-feedback`).
 - Ask uses three stars aligned with the panel title. The stars and gradient rim adapt to the page colour in both modes (`ask-icon-contrast`).
 - Smith's walk through a new app's pages waits until the preview has signed in (he named pages while it showed the sign-in form) and for his voice to finish a line, ends when his panel is closed, and says a page's description as it is written.
 - Studio's preview signs in again when the app itself goes to its sign-in page because the session was lost; before, it stayed on that page until it was loaded again, and Look waited for it. After Sign out it stays there as before.
