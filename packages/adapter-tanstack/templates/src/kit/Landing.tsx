@@ -107,18 +107,20 @@ function keepInside(e: React.ToggleEvent<HTMLDetailsElement>) {
  */
 function SiteMenu({
   menu,
+  grouped,
   onField,
   onHero,
   tight,
 }: {
   menu: (LandingLink | LandingGroup)[];
+  /** The site has groups, also where this visitor may open none of their pages. */
+  grouped: boolean;
   onField: boolean;
   /** The bar stands on the hero: an open group keeps the bar's own color. */
   onHero: boolean;
   /** Not even More fits beside the name: out of sight, and still measured. */
   tight: boolean;
 }) {
-  const grouped = menu.some(isGroup);
   const nav = useRef<HTMLElement>(null);
   const more = useRef<HTMLDetailsElement>(null);
   const [fits, setFits] = useState<number>();
@@ -183,16 +185,22 @@ function SiteMenu({
     "absolute top-full z-30 max-h-[70vh] w-max min-w-48 max-w-80 overflow-y-auto rounded-lg border bg-card p-2 text-card-foreground whitespace-normal shadow-md";
   const listButton = cn(
     "flex h-11 cursor-pointer list-none items-center gap-1 underline-offset-4 [&::-webkit-details-marker]:hidden",
-    // Wider than its word by the room the focus ring needs.
+    // Wider than its word by the room the focus ring needs, and the ring inside: before the
+    // script runs, what stands out of the row is cut off.
     grouped
-      ? "-mx-2 border-y-2 border-transparent px-2 group-open:border-b-current"
+      ? "-mx-2 border-y-2 border-transparent px-2 -outline-offset-2 group-open:border-b-current"
       : "hover:underline",
     grouped && !onHero && "group-open:text-primary-text",
   );
-  // Under More, what stood alone comes as one list and each group under its heading, one line
-  // between two of them.
-  const rest = menu.slice(shown);
-  const alone = rest.filter((m): m is LandingLink => !isGroup(m));
+  // Under More, in the menu's order: each group under its heading, links that stand side by side
+  // as one list, and one line between two of these.
+  const rest: { label?: string; items: LandingLink[] }[] = [];
+  for (const m of menu.slice(shown)) {
+    const last = rest.at(-1);
+    if (isGroup(m)) rest.push(m);
+    else if (last && !last.label) last.items.push(m);
+    else rest.push({ items: [m] });
+  }
   const current = onField
     ? "has-[[aria-current=page]]:[&>summary]:underline"
     : "has-[[aria-current=page]]:[&>summary]:text-primary-text";
@@ -256,22 +264,23 @@ function SiteMenu({
         </summary>
         {grouped ? (
           <div className={cn(panel, "right-0 divide-y")}>
-            {alone.length > 0 && <div className="pb-2 last:pb-0">{links(alone)}</div>}
-            {rest.filter(isGroup).map((m) => (
-              <div key={m.label} className="py-2 first:pt-0 last:pb-0">
-                <p
-                  aria-hidden
-                  className="px-3 pt-3 pb-1 text-xs font-semibold tracking-wide text-primary-text uppercase"
-                >
-                  {tx(m.label)}
-                </p>
-                {links(m.items, tx(m.label))}
+            {rest.map(({ label, items }) => (
+              <div key={label ?? String(items[0]?.to)} className="py-2 first:pt-0 last:pb-0">
+                {label && (
+                  <p
+                    aria-hidden
+                    className="px-3 pt-3 pb-1 text-xs font-semibold tracking-wide text-primary-text uppercase"
+                  >
+                    {tx(label)}
+                  </p>
+                )}
+                {links(items, label && tx(label))}
               </div>
             ))}
           </div>
         ) : (
           <ul className="absolute top-full right-0 z-30 max-h-[70vh] min-w-48 overflow-y-auto rounded-md border bg-card p-1 text-card-foreground shadow-md">
-            {alone.map((m) => (
+            {rest[0]?.items.map((m) => (
               <li key={String(m.to)}>
                 {entry(m, "flex min-h-11 items-center rounded-sm px-3", closeLists)}
               </li>
@@ -466,7 +475,8 @@ function LandingLayoutView({
   const menuPages = menu.flatMap((m) => (isGroup(m) ? m.items : [m]));
   // With groups the account button (Sign in, or Sign out) stays in the bar on a phone, and a
   // computer's bar without room for the whole name, that button and More has the phone's menu.
-  const grouped = menu.some(isGroup);
+  const grouped = Boolean(site?.menu?.some(isGroup));
+  const signedIn = Boolean(onSignOut);
   const row = useRef<HTMLDivElement>(null);
   const [tight, setTight] = useState(false);
   useEffect(() => {
@@ -475,34 +485,31 @@ function LandingLayoutView({
     const account = bar?.lastElementChild;
     const more = middle?.querySelector('[data-part="menu-more"]');
     if (!grouped || !bar || !brand || !account || !more) return setTight(false);
-    // What the row needs is read while the menu is in it, and kept: the buttons change after.
-    let need = 0;
+    // The buttons are read while the menu is in the row, and kept: they change after.
+    let buttons = 0;
     const measure = () => {
       const { columnGap, paddingLeft, paddingRight } = getComputedStyle(bar);
       const room =
         bar.clientWidth - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight);
-      if (getComputedStyle(middle as Element).position !== "absolute") {
-        const word = more.getBoundingClientRect().width;
-        if (!word) return; // a phone
-        const name = brand as HTMLElement;
-        const { whiteSpace, flexShrink } = name.style;
-        name.style.whiteSpace = "nowrap";
-        name.style.flexShrink = "0";
-        const whole = name.getBoundingClientRect().width;
-        name.style.whiteSpace = whiteSpace;
-        name.style.flexShrink = flexShrink;
-        need =
-          whole +
-          account.getBoundingClientRect().width +
-          Math.max(word, 96) +
-          2 * Number.parseFloat(columnGap);
-      }
-      setTight(need > room + 0.5);
+      const word = more.getBoundingClientRect().width;
+      if (!word) return; // a phone
+      if (getComputedStyle(middle as Element).position !== "absolute")
+        buttons = account.getBoundingClientRect().width;
+      const name = brand as HTMLElement;
+      const { whiteSpace, flexShrink } = name.style;
+      name.style.whiteSpace = "nowrap";
+      name.style.flexShrink = "0";
+      const whole = name.getBoundingClientRect().width;
+      name.style.whiteSpace = whiteSpace;
+      name.style.flexShrink = flexShrink;
+      const need = whole + buttons + Math.max(word, 96) + 2 * Number.parseFloat(columnGap);
+      setTight(buttons > 0 && need > room + 0.5);
     };
     const seen = new ResizeObserver(measure);
-    for (const part of [bar, brand, more]) seen.observe(part);
+    for (const part of [bar, brand, middle as Element, more]) seen.observe(part);
     return () => seen.disconnect();
-  }, [grouped]);
+    // Other buttons are measured anew.
+  }, [grouped, signedIn, link?.label]);
   const menuButton = useRef<HTMLButtonElement>(null);
   // On a phone the menu button holds the link and signing out too; two buttons alone fold as well.
   const folds = menu.length > 0 || Boolean(link && onSignOut);
@@ -630,6 +637,7 @@ function LandingLayoutView({
           {menu.length > 0 && (
             <SiteMenu
               menu={menu}
+              grouped={grouped}
               onField={over === "field" && clear}
               onHero={Boolean(over) && clear}
               tight={tight}

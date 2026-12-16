@@ -48,10 +48,10 @@ export function siteMenus(ir: SpecIR, auth: AuthIR, ux?: UxIR): MenuIR[] {
 }
 
 /** Pages `siteNavigation` names that the site does not show: not public, or in another frame. */
-function offSite(ir: SpecIR, auth: AuthIR, ux: UxIR): { menu: string; page: string }[] {
+function offSite(ir: SpecIR, auth: AuthIR, ux: UxIR): { menu: string; page: PageIR }[] {
   return (ir.siteNavigation ?? []).flatMap((m) =>
-    m.pages
-      .filter((id) => ir.pages.some((p) => p.id === id && !onSite(p, auth, ux)))
+    ir.pages
+      .filter((p) => m.pages.includes(p.id) && !onSite(p, auth, ux))
       .map((page) => ({ menu: m.name, page })),
   );
 }
@@ -99,8 +99,10 @@ export function checkSiteMenu(
     ctx.warning(
       at,
       "site-menu-off-site",
-      `The site's menu lists ${page} (${menu}), which is not a page of the public site, so it is not shown.`,
-      `List it under public.pages in smithable.auth.yml or give it "frame: site", or take it out of siteNavigation.`,
+      `The site's menu lists ${page.id} (${menu}), which is not a page of the public site, so it is not shown.`,
+      page.route.includes("$")
+        ? "It shows one record at a time, so no menu can open it: take it out of siteNavigation."
+        : `List it under public.pages in smithable.auth.yml or give it "frame: site", or take it out of siteNavigation.`,
     );
   const many = suggestSiteGroup(ir, auth, ux);
   // A maker who has grouped the menu, and has nothing more alike in it, is not asked again.

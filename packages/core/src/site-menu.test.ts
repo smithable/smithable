@@ -172,3 +172,17 @@ test("a renamed page keeps its place in the site's menu, and a removed one leave
   );
   expect(run("removePage", ["plan"], two).files.spec).toContain("learn: [courses]");
 });
+
+test("the preview says what saying main, and taking it out, does to the other links", () => {
+  const says = (more: string, args: { menu: string; pages?: string[] }) =>
+    findOperation("setSiteNavigation")?.describe(args, read(more).ir);
+  expect(says("", { menu: "main", pages: ["prices"] })).toBe(
+    "Set the site menu's main to prices: no other page stands on its own",
+  );
+  const listed = "siteNavigation: { main: [prices, about], learn: [courses] }\n";
+  expect(says(listed, { menu: "main" })).toContain("every page of the site that no group names");
+  expect(says(listed, { menu: "main", pages: ["prices"] })).toContain(
+    "(no longer on its own: about)",
+  );
+  expect(says(listed, { menu: "learn" })).toContain("(no longer in the menu: courses)");
+});

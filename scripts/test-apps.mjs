@@ -8879,7 +8879,7 @@ async function siteHeaderFlow(base) {
           const row = e.closest('[data-part="menu-entry"]')?.parentElement.getBoundingClientRect();
           if (!row) return;
           const { left, right, top, bottom } = e.getBoundingClientRect();
-          const ring = 2;
+          const ring = Math.max(0, 2 + (Number.parseFloat(getComputedStyle(e).outlineOffset) || 0));
           return {
             entry: e.textContent,
             whole:
