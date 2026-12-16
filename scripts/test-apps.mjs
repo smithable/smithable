@@ -1049,14 +1049,15 @@ async function bookingFlow(dir, base) {
     );
     await open(page, `${base}/my-bookings/${own.id}`);
     await page.getByText(/^Cancelling closed at /).waitFor({ timeout: 10000 * P });
-    if (await page.getByRole("button", { name: "Delete" }).count())
-      throw new Error("a started class's booking still offers Delete");
+    // Bookings have a trash: their Delete is called Move to trash.
+    const away = page.getByRole("button", { name: "Move to trash" });
+    if (await away.count()) throw new Error("a started class's booking still offers Delete");
     const classField = page.getByRole("combobox", { name: "Session" });
     if (await classField.isEnabled())
       throw new Error("a started class's booking can still be moved");
     await signInAs(page, base, "admin");
     await open(page, `${base}/bookings/${own.id}`);
-    await page.getByRole("button", { name: "Delete" }).waitFor({ timeout: 10000 * P });
+    await away.waitFor({ timeout: 10000 * P });
     if (!(await classField.isEnabled())) throw new Error("the admin cannot move the booking");
     if (await page.getByText(/^Cancelling closed at /).count())
       throw new Error("the admin is told that cancelling closed");
