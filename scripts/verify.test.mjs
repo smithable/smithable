@@ -193,6 +193,30 @@ test("--lint compares the committed schemas when core changed, with no build", (
   );
 });
 
+test("--lint leaves the schemas to CI while Studio's walk runs, and still leaves its record (T3647)", () => {
+  const guard = (why) => ({
+    extra: [["scripts/walk-guard.mjs", `export const walkRunning = () => ${why};\n`]],
+  });
+  const beside = run("packages/core/src/ux.ts", guard('"a walk"'));
+  assert.equal(beside.status, 0, beside.err);
+  assert.deepEqual(beside.calls, ["lint", "marked"]);
+  assert.match(beside.out, /Studio's walk runs.*left to CI/);
+  assert.equal(run("packages/core/src/ux.ts", guard("undefined")).calls.length, 3);
+  // A walk outside the queue: the gate says it is idle, and the starter tests would be refused.
+  for (const changed of ["examples/barbers/smithable.yml", "apps/studio/src/a.ts"]) {
+    const unqueued = run(changed, { ...guard('"a walk"'), gate: 0 });
+    assert.equal(unqueued.status, 0, unqueued.err);
+    assert.deepEqual(unqueued.calls, ["lint", "marked"]);
+    assert.match(unqueued.out, /the build and the starter tests are left to CI/);
+  }
+});
+
+test("CLAUDE.md names the lint that leaves the push hook's record, the one the hook asks for (T3542)", () => {
+  const text = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  assert.match(text("CLAUDE.md"), /Before a push,? `scripts\/verify\.sh --lint`/);
+  assert.match(text(".githooks/pre-push"), /scripts\/verify\.sh --lint/);
+});
+
 test("--lint gives no marker when the build fails, and leaves both to CI beside a gate", () => {
   const failed = run("apps/studio/src/a.ts", { build: 2 });
   assert.notEqual(failed.status, 0);

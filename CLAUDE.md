@@ -5,7 +5,7 @@ Local-first, manifest-driven app builder. Read `docs/VISION.md` for the why, `do
 ## Development
 
 - Node 26 (`.node-version`, managed with fnm) and pnpm (version pinned in `package.json`).
-- `pnpm install`, then `pnpm build` (`tsc -b`), `pnpm test` (Vitest, tests beside the code as `src/**/*.test.ts`), `pnpm lint` (Biome and `scripts/kit-words.mjs`; `pnpm fix` applies Biome's fixes), `pnpm schema` after changing a section's schema.
+- `pnpm install`, then `pnpm build` (`tsc -b`), `pnpm test` (Vitest, tests beside the code as `src/**/*.test.ts`), `pnpm lint` (Biome and `scripts/kit-words.mjs`; `pnpm fix` applies Biome's fixes), `pnpm schema` after changing a section's schema. Before a push, `scripts/verify.sh --lint` on the committed tree, in place of `pnpm lint`: it checks more, and leaves the record the push hook asks for.
 - Every other command (the example apps, Studio, containers, benchmarks, the site, the picture and theme scripts): [docs/development.md](docs/development.md).
 - `pnpm check` is the gate, and GitHub runs it. For an engine change (`packages/`, `apps/`,
   `examples/`, the scripts `check` runs, the dependencies, the workflow) the pull request's full
