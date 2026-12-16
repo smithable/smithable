@@ -1,5 +1,6 @@
 // The personal map read from its source, with a sample allocated for each entry.
 
+import { isNoName } from "./site-personal-ordinary.js";
 import {
   canonical,
   escapePattern,
@@ -177,8 +178,7 @@ export function parseSitePersonalMap(value: unknown): SitePersonalMap {
       ? undefined
       : list(item.ordinary, MAX_ENTRIES).map((value) => {
           const word = string(value, 1000);
-          if (!/^\p{Ll}[\p{L}\p{M}’'-]*$/u.test(word) || canonical(word) !== word)
-            throw new Error("Invalid ordinary source word.");
+          if (!isNoName(word)) throw new Error("Invalid ordinary source word.");
           return word;
         });
   const handles = list(item.handles, 5000).map((value, index) => {

@@ -23,7 +23,7 @@ export {
 } from "./site-personal-types.js";
 
 import { allocateSamples, legacySample, parseSitePersonalMap } from "./site-personal-map.js";
-import { allOrdinary, loneOrdinary, ordinaryWords } from "./site-personal-ordinary.js";
+import { allNoNames, ordinaryWords } from "./site-personal-ordinary.js";
 import { replaceSitePersonalText, searchable } from "./site-personal-replace.js";
 import {
   BUSINESS_WORD,
@@ -438,17 +438,13 @@ export function projectSitePersonal(
       for (const part of normalizeSitePersonalText(fact.value).split(/[\s.-]+/u))
         if (nameToken(part, true)) add("name", part);
   const persons = [...known];
-  const ordinary = ordinaryWords(
-    [...labels],
-    input.sourceCorpus.pages.map((page) => page.text),
-  );
-  for (const name of labels) if (!allOrdinary(name, ordinary)) add("name", name);
+  for (const name of labels) if (!allNoNames(name)) add("name", name);
   // A word a person's name holds is theirs. A saved map does not say which of its names only a
   // label gave, so its names count as people's, but for the words it was saved with.
   map.ordinary = [
     ...new Set([
-      ...loneOrdinary(new Set(map.ordinary), persons),
-      ...loneOrdinary(ordinary, [...persons, ...saved]),
+      ...ordinaryWords(map.ordinary ?? [], persons),
+      ...ordinaryWords([...labels], [...persons, ...saved]),
     ]),
   ].sort();
   for (const { kind, original } of [...pending.values()].sort((a, b) =>

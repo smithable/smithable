@@ -141,7 +141,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ### The engine
 
-- A website's menu words and picture labels are no longer taken for people when the site's own sentences use each of their words as an ordinary one ("Theory Test" beside "take a test"), so an app with a model `Booking` can be built from such a site (`--from`). A name with any sign of a person, or one unproven word, is replaced as before.
+- A website's menu words and picture labels are no longer taken for people when every word is one of services, bookings or menus and nobody's name ("Theory Test", "Class Booking Discounts"), so an app with a model `Booking` can be built from such a site (`--from`). A label with any other word, or any sign of a person, is replaced as before.
 - A draft from a website with its details replaced (`--from`) keeps the names of its models, fields and pages when a picture's label or a heading holds the same word: `Booking` stays `Booking` beside a label such as "Class Booking Discounts". Visible texts are replaced as before. The last check lets the engine's own words pass, and still stops an app whose names hold a word of a person's name.
 
 - Local website imports turn heading blocks into ordered landing sections on both content tracks, choose a main action and look for a hero picture by trade. Website photos get smaller screen sizes when a WebP encoder is available.

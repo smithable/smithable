@@ -1,31 +1,39 @@
-// Which capitalised words of a site are its ordinary words and not people (T3668). A picture's
-// label "Theory Test" has a person's shape; the same site writes "book your theory test" and "a
-// test" in its sentences, as no site writes "a berglund".
+// Which capitalised words of a label are a site's services and menu, and no person's name (T3668).
+// "Theory Test" has a person's shape, and so has "Gale West"; that a site also writes of a gale
+// from the west proves nothing. So the words are a closed list, and any other stays a name's.
 
-import { canonical, escapePattern, normalizeSitePersonalText } from "./site-personal-text.js";
+import { normalizeSitePersonalText } from "./site-personal-text.js";
 
 /**
- * First names that are words too, in English, Swedish and Finnish: the site's sentences prove
- * nothing about them ("a rose", "en sten"), so a name that holds one stays a person's.
+ * Words of services, shops, bookings and menus that are nobody's first or last name. One that is
+ * also a name is left out on purpose, however common: block, book, case, cook, day, driver, gift,
+ * guest, house, page, park, post, price, sessions, west. In doubt it is left out: then a label
+ * that holds it is replaced, as every label was before.
  */
-const FIRST_NAMES = new Set(
+const NO_NAMES = new Set(
+  // Menus and pages.
   (
-    "amber angel april art asher ash august autumn basil bay bell bill bishop blue bob brook brooke buck bud carol " +
-    "chance charity chase cherry chip chuck clay cliff cole colt cooper coral crystal daisy dale dan dawn dean " +
-    "destiny dick dolly don drew duke earl eden ember eve faith fern flora ford forest forrest frank gene ginger " +
-    "glen grace grant guy harmony harry haven hazel heather holly honor hope hunter iris ivory ivy jack jade " +
-    "jasmine jay jean jewel jimmy joy june justice king lance lane laurel lee liberty lily logan lot major mark " +
-    "marina mark mason max may mel melody mercy merry miles misty myrtle nick norm olive opal page paige pat patience " +
-    "pearl penny pepper peg pierce poppy porter rain ray red reed rich river rob robin rocky rod rose rowan ruby rusty " +
-    "sage sandy savannah scarlet scout shepherd skip sky skye sonny stella sterling stone storm sue summer sunny " +
-    "tanner taylor tom tracy trinity tucker tyler ty victor victory viola violet wade walker ward warren wayne will " +
-    "willow winter woody wren " +
-    "alf alva ask björn bo bror dag disa folke frej gull hjalmar liv love my orvar rut saga signe siv sol sten stig tage " +
-    "tor ulf vide viva viking ylva åke örn " +
-    "aamu aarre aino anna armas helmi ilma ilo ilta impi into kaino kauko kerttu kirsi kukka kuutti lahja laina lauri lempi " +
-    "lumi meri mielikki oiva oma onni orvokki otso outi paju pilvi pinja rauha raita sade satu säde sini sisu suvi taimi " +
-    "taisto tarmo tuisku toivo tuuli tyyne urho usko uljas vanamo varma veli vesa vieno viljo virva voitto väinö"
-  ).split(/\s+/u),
+    "about account accessibility answers blog brochure calendar careers checkout contact contacts cookies dashboard " +
+    "directions download downloads enquiries enquiry faq faqs feedback gallery homepage homepages inquiries inquiry " +
+    "location locations login menu menus newsletter newsletters overview policies policy privacy questions register " +
+    "reviews search sitemap support terms testimonials timetable website " +
+    // What is booked, bought and taught.
+    "appointment appointments availability booking bookings cancellation cancellations certificate certificates class " +
+    "classes consultation consultations course courses customer customers deals delivery deliveries discount " +
+    "discounts equipment estimate estimates event events exam exams examination insurance invoice invoices lesson " +
+    "lessons maintenance member members membership memberships offers order orders packages payment payments " +
+    "portfolio prices pricing product products project projects quotation quotations quote quotes rental rentals " +
+    "repair repairs reservation reservations schedule schedules service services session student students subscription " +
+    "subscriptions ticket tickets training treatment treatments tuition vehicle vehicles voucher vouchers workshops " +
+    "automatic beginner beginners car cars driving intensive learner learners learning lorry motorcycle motorway " +
+    "practical refresher test tests theory instructor instructors school schools teacher teachers " +
+    // The small words between them.
+    "all and for from how our the their these this us we what when where which why with you your " +
+    // The same in Swedish and Finnish.
+    "bokning bokningar erbjudanden fakturor frågor kontakt kontakta kunder kurser körkort körlektioner lektioner " +
+    "medlemskap nyheter omdömen prislista priser projekt recensioner referenser tjänster utbildning utbildningar " +
+    "ajanvaraus asiakkaat hinnasto hinnat kurssit palvelut tarjoukset tuotteet uutiset varaukset yhteystiedot"
+  ).split(" "),
 );
 
 const words = (name: string) =>
@@ -34,37 +42,14 @@ const words = (name: string) =>
     .filter(Boolean)
     .map((word) => word.toLowerCase());
 
-/**
- * The words of `names` that the sentences of `texts` use as ordinary ones: in lowercase, in a
- * sentence that does use capitals (one written without any says nothing), and not where the whole
- * name is written so ("anna berglund teaches"), nor in an address or a file's name.
- */
-export function ordinaryWords(names: string[], texts: string[]): Set<string> {
-  const found = new Set<string>();
-  const wanted = new Set(names.flatMap(words).filter((word) => !FIRST_NAMES.has(word)));
-  if (!wanted.size) return found;
-  const whole = [...new Set(names.map((name) => words(name).map(escapePattern).join("[\\s._-]+")))]
-    .sort((a, b) => b.length - a.length)
-    .join("|");
-  const together = new RegExp(`(?<![\\p{L}\\p{N}])(?:${whole})(?![\\p{L}\\p{N}])`, "gu");
-  for (const text of texts)
-    for (const sentence of text.split(/[\n.!?]+(?=\s|$)|\n/u)) {
-      if (!/\p{Lu}/u.test(sentence)) continue;
-      const rest = normalizeSitePersonalText(sentence).replace(together, " , ");
-      for (const [word] of rest.matchAll(
-        /(?<![\p{L}\p{N}@/._#-]|[’'])\p{Ll}[\p{L}\p{M}’'-]*(?![\p{L}\p{N}@/_-]|\.\p{L})/gu,
-      ))
-        if (wanted.has(word)) found.add(word);
-    }
-  return found;
-}
+/** Whether a word is on the list: all a saved map may hold as ordinary. */
+export const isNoName = (word: string) => NO_NAMES.has(word);
 
-/** Whether every word of `name` is one of `ordinary`: then a label alone makes no person of it. */
-export const allOrdinary = (name: string, ordinary: ReadonlySet<string>) =>
-  words(name).every((word) => ordinary.has(word));
+/** Whether every word of `name` is on the list: then a label alone makes no person of it. */
+export const allNoNames = (name: string) => words(name).every(isNoName);
 
-/** The ordinary words of names only a label shows; one a known person's name holds stays theirs. */
-export function loneOrdinary(ordinary: ReadonlySet<string>, persons: string[]): string[] {
+/** The listed words of `names`, but for those that one of `persons` holds: they are theirs. */
+export function ordinaryWords(names: string[], persons: string[]): string[] {
   const kept = new Set(persons.flatMap(words));
-  return [...ordinary].filter((word) => !kept.has(canonical(word))).sort();
+  return [...new Set(names.flatMap(words))].filter((word) => isNoName(word) && !kept.has(word));
 }

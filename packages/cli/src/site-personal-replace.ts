@@ -187,7 +187,7 @@ export function sitePersonalReplacer(
     pattern: string;
   };
   const selected = new Map<string, Row>();
-  // A label's word the site's own sentences use is read as the fixed list's are (T3668).
+  // A label's word that is nobody's name is read as the fixed list's are (T3668).
   const proven = new Set(map.ordinary);
   const visible = options.context !== "code" && options.context !== "key";
   const insert = (
