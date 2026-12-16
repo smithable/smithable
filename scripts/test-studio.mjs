@@ -3428,7 +3428,7 @@ try {
       await preview.locator('[data-kit="landing"][data-header="none"]').waitFor();
       if (await topBar.count()) throw new Error("the hidden top bar is still on the page");
       await page.getByRole("button", { name: "Look", exact: true }).click();
-      const siteLook = page.getByRole("dialog", { name: "Look", exact: true });
+      const siteLook = page.getByRole("complementary", { name: "Look", exact: true });
       const barSwitch = siteLook.getByRole("checkbox", { name: "Show top bar", exact: true });
       const menuSwitch = siteLook.getByRole("checkbox", { name: "Show page menu", exact: true });
       if ((await menuSwitch.isChecked()) || (await menuSwitch.isEnabled()))
@@ -3442,7 +3442,7 @@ try {
       await menuSwitch.click();
       await menuInBar.first().waitFor({ state: "attached" });
       if (barHides().length) throw new Error(`still hidden: ${barHides().join()}`);
-      await siteLook.getByRole("button", { name: "Close look editor", exact: true }).click();
+      await siteLook.getByRole("button", { name: "Close Look", exact: true }).click();
       await siteLook.waitFor({ state: "hidden" });
       const item = topBar.locator('[data-sm-concept="text:pages.customers.title"]:visible');
       const drawer = topBar.getByRole("button", { name: "Open menu", exact: true });

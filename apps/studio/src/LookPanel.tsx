@@ -1,4 +1,4 @@
-import { FONTS, humanize, type PictureKind } from "@smithable/core";
+import { FONTS, hasSite, humanize, type PictureKind, SITE_HEADER_PARTS } from "@smithable/core";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { parseDocument } from "yaml";
 import {
@@ -22,6 +22,7 @@ import {
   slotsStyle,
   swapSteps,
 } from "./builder/picture-suggestions";
+import { SiteHeader } from "./builder/SiteHeader";
 import type { Spec } from "./engine";
 import { LookSession, triedThemeCss } from "./first-look";
 import { LicensedLook } from "./LicensedLook";
@@ -80,6 +81,12 @@ export function LookPanel({
             density: authored(project.files.ux, "density"),
             primary: authored(project.files.ux, "primary"),
             aiBadge: badgeValue(spec.ux?.aiBadge),
+            ...Object.fromEntries(
+              SITE_HEADER_PARTS.map((part) => [
+                `header.${part}`,
+                spec.ux?.header?.[part] === false ? "hide" : "show",
+              ]),
+            ),
           },
           revision: project.revision ?? "",
         },
@@ -491,6 +498,21 @@ export function LookPanel({
           />
           <ShowBadgesHere />
         </fieldset>
+        {spec.ir && hasSite(spec.ir, (page) => spec.ux?.pages[page]?.frame) && (
+          <fieldset disabled={busy}>
+            <legend className="mb-2 text-sm font-semibold">Public site's top bar</legend>
+            <SiteHeader
+              header={spec.ux?.header}
+              signIn={spec.auth !== undefined && spec.auth.signIn !== "none"}
+              onChange={(part, on) => {
+                const shown = on ? "show" : "hide";
+                void change(`header.${part}`, shown, (revision) =>
+                  api.lookChange("setSiteHeader", { part, shown }, revision, lookProject),
+                );
+              }}
+            />
+          </fieldset>
+        )}
         {pictures?.error && <p className="text-sm text-muted">{pictures.error}</p>}
         {pending > 0 && (
           <p role="status" className="text-sm text-muted">
