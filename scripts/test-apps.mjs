@@ -4242,11 +4242,13 @@ async function newAddressFlow(base) {
     await open(page, `${base}/items`);
     if (await page.getByRole("link", { name: "New card", exact: true }).count())
       throw new Error("the list offers a member New");
-    const record = await page.locator('main a[href^="/items/"]').first().getAttribute("href");
-    const shown = await page.goto(`${base}${record}`);
+    const shown = await page.goto(`${base}/items/1`);
     if (shown?.status() !== 200)
-      throw new Error(`a member at ${record} is answered ${shown?.status()}, not 200`);
-    await page.locator("main").waitFor({ timeout: 15000 * P });
+      throw new Error(`a member at /items/1 is answered ${shown?.status()}, not 200`);
+    await page
+      .locator("main h1")
+      .first()
+      .waitFor({ timeout: 15000 * P });
     if (await page.getByRole("button", { name: /^(Save changes|Delete|Move to trash)$/ }).count())
       throw new Error("a member may save or delete a record that is not theirs to change");
 
