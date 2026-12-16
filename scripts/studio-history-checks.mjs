@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { write } from "./studio-fixture.mjs";
+import { passOn } from "./studio-fixture.mjs";
 import { toolbarAction } from "./studio-form-checks.mjs";
 
 export async function checkStudioHistory(page, phone, evidence) {
@@ -129,7 +129,7 @@ export async function checkStudioHistory(page, phone, evidence) {
     const sent = [];
     await page.route(applyRoute, async (route) => {
       const request = route.request().postDataJSON();
-      const response = await write(route.request().url(), { body: route.request().postData() });
+      const response = await passOn(route.request());
       const { status } = response;
       if (request.confirm) {
         sent.push(request);

@@ -646,13 +646,25 @@ export async function checkStudioSelection(browser, base, shot) {
     // Select stays on after a form closes (T1684): with it on, the link is selected, not followed.
     if ((await select.getAttribute("aria-pressed")) === "true") await select.click();
     await frame.locator("html[data-sm-selecting]").waitFor({ state: "hidden" });
-    // Cancel's undo reloads the preview: a click on the page going out follows nothing (T3401), and
-    // Select is off there too. The new page is up, and answers clicks, before the link is clicked.
-    await page
-      .locator('section[aria-label="Preview"][aria-busy="true"]')
-      .waitFor({ state: "hidden" });
-    await frame.locator("body[data-hydrated=true]").waitFor();
-    await renamed.click();
+    // The undo of the film reloads the preview: a click on the page going out follows nothing
+    // (T3401), and Select is off there too. The clicked page is marked, so the link is clicked
+    // again only on a new page; on the same page, a link that is not followed fails.
+    const href = await renamed.getAttribute("href");
+    const until = Date.now() + 60000;
+    const followed = async () => {
+      while (Date.now() < until) {
+        if (page.frames().some((at) => URL.parse(at.url())?.pathname === href)) return true;
+        const marked = await frame.locator("html[data-sm-followed]").count();
+        if (!marked && (await renamed.isVisible())) return false;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error(`The link to ${href} was clicked and not followed`);
+    };
+    do {
+      await frame.locator("body[data-hydrated=true]").waitFor();
+      await frame.locator("html").evaluate((html) => html.setAttribute("data-sm-followed", ""));
+      await renamed.click();
+    } while (!(await followed()));
     await hero.waitFor({ state: "hidden" });
   } catch (error) {
     if (shot) await wide.page.screenshot({ path: shot }).catch(() => {});

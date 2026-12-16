@@ -3655,8 +3655,8 @@ try {
           undefined,
           { timeout: 5000 * P },
         )
-        .catch(() => {
-          throw new Error("the picture's control does not have the focus");
+        .catch((cause) => {
+          throw new Error("the picture's control does not have the focus", { cause });
         });
       await page.waitForFunction(
         () => (document.querySelector("[data-section-picture] img")?.naturalWidth ?? 0) > 0,

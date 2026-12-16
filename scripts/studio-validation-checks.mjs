@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { write } from "./studio-fixture.mjs";
+import { passOn } from "./studio-fixture.mjs";
 import { openStudioGuide } from "./studio-form-checks.mjs";
 
 const { parse } = createRequire(new URL("../packages/core/package.json", import.meta.url))("yaml");
@@ -33,19 +33,19 @@ export async function checkStudioValidation(browser, base) {
       // The new timer form cannot submit an unfinished timer. Exercise an older client's
       // refused edit against the real daemon; the engine still supplies all finding metadata.
       // Replace the whole section so this also works when the fixture has no timers map.
-      const response = await write(route.request().url(), {
-        body:
-          request.name === "addTimer" && request.args.name === "markOverdue"
-            ? JSON.stringify({
-                name: "editSpec",
-                args: {
-                  file: "smithable.yml",
-                  path: ["timers"],
-                  value: { ...initialTimers, markOverdue: {} },
-                },
-              })
-            : route.request().postData(),
-      });
+      const response = await passOn(
+        route.request(),
+        request.name === "addTimer" && request.args.name === "markOverdue"
+          ? JSON.stringify({
+              name: "editSpec",
+              args: {
+                file: "smithable.yml",
+                path: ["timers"],
+                value: { ...initialTimers, markOverdue: {} },
+              },
+            })
+          : undefined,
+      );
       const body = await response.json();
       if (!body.ok && body.diagnostics?.some((d) => d.code === "invalid-timer")) {
         refused = body;

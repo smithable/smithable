@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const repo = resolve(import.meta.dirname, "..");
 const cli = join(repo, "packages/cli/dist/bin.js");
+const WRITES = { "content-type": "application/json", "x-smithable": "1" };
 
 /** The caller's environment without keys, mail or Smithable settings, configured under root. */
 export function studioEnv(root) {
@@ -75,21 +76,18 @@ export async function startStudio({ dir, port, env }) {
  * A write to Studio from Node, always on a connection of its own. Studio closes a connection idle
  * for five seconds; a client that keeps its connections (Playwright's page.request and route.fetch,
  * Node's fetch) can send on one just closed and gets ECONNRESET, and a write is never sent twice on
- * a guess. Answers as fetch does, with a Response.
+ * a guess. Answers as fetch does, with a Response; no whole answer in five minutes (the limit
+ * Node's fetch has for the headers) is an error. Headers given replace the usual ones.
  */
-export function write(url, { method = "POST", headers = {}, body = "" } = {}) {
+export function write(url, { method = "POST", headers = WRITES, body = "", limit = 300_000 } = {}) {
   return new Promise((resolve, reject) => {
     const sent = httpRequest(
       url,
       {
         method,
         agent: false,
-        headers: {
-          "content-type": "application/json",
-          "x-smithable": "1",
-          ...headers,
-          "content-length": Buffer.byteLength(body),
-        },
+        signal: AbortSignal.timeout(limit),
+        headers: { ...headers, "content-length": Buffer.byteLength(body) },
       },
       (answer) => {
         const chunks = [];
@@ -107,6 +105,14 @@ export function write(url, { method = "POST", headers = {}, body = "" } = {}) {
     sent.on("error", reject);
     sent.end(body);
   });
+}
+
+/** A page's own write, sent on as route.fetch would (its method and headers), through write. */
+export async function passOn(request, body = request.postData() ?? "") {
+  const headers = await request.allHeaders();
+  // The answer is read here, not by the browser: not compressed.
+  delete headers["accept-encoding"];
+  return write(request.url(), { method: request.method(), headers, body });
 }
 
 /** One operation through Studio's /api/op, as Studio's own client sends it; a refusal fails. */
