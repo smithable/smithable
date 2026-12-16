@@ -299,7 +299,15 @@ export function summarize(
       if (model.capacity.closes)
         sentences.push(`A ${single} is added until ${untilWords(model.capacity.closes)}.`);
       if (model.capacity.cancelUntil)
-        sentences.push(`Its owner deletes it until ${untilWords(model.capacity.cancelUntil)}.`);
+        sentences.push(
+          `Its owner deletes it until ${untilWords(model.capacity.cancelUntil)}${
+            model.capacity.closesChanges
+              ? `, and from then on cannot move it to another ${humanize(target).toLowerCase()} either`
+              : per?.locked === true
+                ? ""
+                : `, but can still move it to another ${humanize(target).toLowerCase()} after that (closesChanges: true in capacity closes that too)`
+          }.`,
+        );
     }
     if (model.schedule) sentences.push(scheduleWords(model, model.schedule));
     if (model.occupies) sentences.push(occupiesWords(model, model.occupies));

@@ -25901,7 +25901,7 @@ export const bookingData = {
     if (taken >= (tx.select({ n: schema.sessions.capacity }).from(schema.sessions).where(eq(schema.sessions.id, values.sessionId)).get()?.n ?? 0)) throw new Conflict("full");
     if (!(!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role)))) {
       const closesAt = (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, values.sessionId)).get()?.t; return at ? new Date(at.getTime() - 0) : undefined; })();
-      if (closesAt && now().getTime() > closesAt.getTime()) throw new Conflict("closed");
+      if (closesAt && now().getTime() >= closesAt.getTime()) throw new Conflict("closed");
     }
     return values;
   },
@@ -25911,7 +25911,7 @@ export const bookingData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(tx: Tx, viewer: Viewer | null, id: number, given: Partial<BookingSettable>, before: typeof schema.bookings.$inferSelect): Partial<BookingSettable> {
+  checkUpdate(tx: Tx, viewer: Viewer | null, id: number, given: Partial<BookingSettable>, before: typeof schema.bookings.$inferSelect, granted: boolean): Partial<BookingSettable> {
     const updated = given;
     checkReferences(viewer, updated);
     const values = updated;
@@ -25921,20 +25921,27 @@ export const bookingData = {
         const moving = values.sessionId !== undefined && values.sessionId !== before.sessionId;
         const was = counted(before);
         const will = counted({ ...before, ...updated });
+        if (was && (!will || moving) && !granted) {
+          const cancelUntilAt = (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, before.sessionId)).get()?.t; return at ? new Date(at.getTime() - 0) : undefined; })();
+          if (cancelUntilAt && now().getTime() >= cancelUntilAt.getTime()) throw new Conflict(moving ? "change-closed" : "cancel-closed");
+        }
         if (will && (moving || !was)) {
           const taken = tx.select({ n: count() }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, perId), ne(schema.bookings.id, id))).get()?.n ?? 0;
           if (taken >= (tx.select({ n: schema.sessions.capacity }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.n ?? 0)) throw new Conflict("full");
           if (!(!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role)))) {
             const closesAt = (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.t; return at ? new Date(at.getTime() - 0) : undefined; })();
-            if (closesAt && now().getTime() > closesAt.getTime()) throw new Conflict("closed");
+            if (closesAt && now().getTime() >= closesAt.getTime()) throw new Conflict("closed");
           }
-        }
-        if (was && !will && !moving && !(!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role)))) {
-          const cancelUntilAt = (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.t; return at ? new Date(at.getTime() - 0) : undefined; })();
-          if (cancelUntilAt && now().getTime() > cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
         }
       }
     return updated;
+  },
+
+  /** Since when a booking is closed to its owner (booking.md §7), from its stored session, and whether it holds a place; nothing before. */
+  closedSince(id: number, from: Tx | typeof db = db): { at: Date; holds: boolean } | undefined {
+    const r = from.select().from(schema.bookings).where(eq(schema.bookings.id, id)).get();
+    const at = r && (() => { const at = from.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, r.sessionId)).get()?.t; return at ? new Date(at.getTime() - 0) : undefined; })();
+    return at && now().getTime() >= at.getTime() ? { at, holds: true } : undefined;
   },
 
   /** A condition for the bookings the viewer may read. */
@@ -26244,7 +26251,7 @@ export const bookingData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<BookingSettable> | ((before: typeof schema.bookings.$inferSelect) => Partial<BookingSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<BookingSettable> | ((before: typeof schema.bookings.$inferSelect) => Partial<BookingSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number, byGrant = false) {
     let given = (typeof values === "function" ? {} : values) as Partial<BookingSettable>;
     const row = db
       .select({ attendeeId: schema.bookings.attendeeId })
@@ -26275,7 +26282,7 @@ export const bookingData = {
         else if (before.attendeeId !== row.attendeeId && !(!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
         const updated = withOwner(before);
-        const checked = bookingData.checkUpdate(tx, viewer, id, updated, before);
+        const checked = bookingData.checkUpdate(tx, viewer, id, updated, before, byGrant || (!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role))));
         const after = tx.update(schema.bookings).set(checked).where(eq(schema.bookings.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Booking", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         outgoing(tx, viewer, "Booking", what, after, before);
@@ -26308,7 +26315,7 @@ export const bookingData = {
         if (!(!!viewer && (!!viewer.system || bookingAccess.delete.roles.includes(viewer.role)))) {
           const perId = tx.select({ p: schema.bookings.sessionId }).from(schema.bookings).where(eq(schema.bookings.id, id)).get()?.p;
           const cancelUntilAt = perId == null ? undefined : (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.t; return at ? new Date(at.getTime() - 0) : undefined; })();
-          if (cancelUntilAt && now().getTime() > cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
+          if (cancelUntilAt && now().getTime() >= cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
         }
         const gone = tx.delete(schema.bookings).where(eq(schema.bookings.id, id)).returning().get();
         if (gone) {
@@ -26344,7 +26351,7 @@ export const bookingData = {
           if (!(!!viewer && (!!viewer.system || bookingAccess.delete.roles.includes(viewer.role)))) {
             const perId = tx.select({ p: schema.bookings.sessionId }).from(schema.bookings).where(eq(schema.bookings.id, row.id)).get()?.p;
             const cancelUntilAt = perId == null ? undefined : (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.t; return at ? new Date(at.getTime() - 0) : undefined; })();
-            if (cancelUntilAt && now().getTime() > cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
+            if (cancelUntilAt && now().getTime() >= cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
           }
           const gone = tx.delete(schema.bookings).where(eq(schema.bookings.id, row.id)).returning().get();
           if (gone) {
@@ -26438,10 +26445,19 @@ export const getBooking = createServerFn()
     const viewer = await currentViewer();
     const row = await bookingData.get(viewer, id);
     if (!row) return null;
+    // Its place, kept from the deadline on (booking.md §7): its owner is offered no move and no Delete.
+    const late = bookingData.closedSince(id);
+    const closed = Boolean(late?.holds) && !(!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role)));
+    const deletes = allows(bookingAccess.delete, viewer, row.attendeeId);
+    const canDelete = deletes && !(late && !(!!viewer && (!!viewer.system || bookingAccess.delete.roles.includes(viewer.role))));
+    const canWrite = allows(bookingAccess.write, viewer, row.attendeeId);
     return {
       row,
-      canWrite: allows(bookingAccess.write, viewer, row.attendeeId),
-      canDelete: allows(bookingAccess.delete, viewer, row.attendeeId),
+      canWrite,
+      canDelete,
+      closed,
+      // Since when, for the page to say it to whoever may not give the place up themselves.
+      closedAt: late && !canDelete && (deletes || (closed && canWrite)) ? late.at.toISOString() : null,
     };
   });
 
@@ -35289,6 +35305,7 @@ import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { bookingUi, deleteBooking, getBooking, updateBooking } from "#/generated/booking";
 import { bookingSchema } from "#/generated/booking.schema";
 import { bookingName } from "#/generated/booking.name";
+import { PlaceClosed } from "#/kit/Reserve";
 import { sessionOptions } from "#/generated/session";
 import { bookingOwnerOptions } from "#/generated/booking";
 import { guardPage } from "#/kit/page-guard";
@@ -35340,7 +35357,7 @@ export const Route = createFileRoute("/bookings/$id")({
 });
 
 function BookingPage() {
-  const { row, canWrite, canDelete, options, history } = Route.useLoaderData();
+  const { row, canWrite, canDelete, closed, closedAt, options, history } = Route.useLoaderData();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -35357,6 +35374,7 @@ function BookingPage() {
         schema={bookingSchema}
         initial={row}
         readOnly={!canWrite}
+        fixed={closed ? ["sessionId"] : undefined}
         hold={fetching}
         options={options}
         submitLabel={w.saveChanges}
@@ -35374,6 +35392,7 @@ function BookingPage() {
             : undefined
         }
       />
+      {closedAt && <PlaceClosed at={closedAt} timeZone={app.timeZone} />}
 
       {history && history.length > 0 && (
         <section className="mt-10 max-w-3xl">
@@ -36550,6 +36569,7 @@ import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { bookingUi, deleteBooking, getBooking, updateBooking } from "#/generated/booking";
 import { bookingSchema } from "#/generated/booking.schema";
 import { bookingName } from "#/generated/booking.name";
+import { PlaceClosed } from "#/kit/Reserve";
 import { sessionOptions } from "#/generated/session";
 import { bookingOwnerOptions } from "#/generated/booking";
 import { guardPage } from "#/kit/page-guard";
@@ -36601,7 +36621,7 @@ export const Route = createFileRoute("/my-bookings/$id")({
 });
 
 function BookingPage() {
-  const { row, canWrite, canDelete, options, history } = Route.useLoaderData();
+  const { row, canWrite, canDelete, closed, closedAt, options, history } = Route.useLoaderData();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -36618,6 +36638,7 @@ function BookingPage() {
         schema={bookingSchema}
         initial={row}
         readOnly={!canWrite}
+        fixed={closed ? ["sessionId"] : undefined}
         hold={fetching}
         options={options}
         submitLabel={w.saveChanges}
@@ -36635,6 +36656,7 @@ function BookingPage() {
             : undefined
         }
       />
+      {closedAt && <PlaceClosed at={closedAt} timeZone={app.timeZone} />}
 
       {history && history.length > 0 && (
         <section className="mt-10 max-w-3xl">
@@ -38492,8 +38514,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "de61c042 generated",
-  "src/generated/booking.server.ts": "f1405cbd generated",
-  "src/generated/booking.ts": "75d71ce1 generated",
+  "src/generated/booking.server.ts": "3e126c72 generated",
+  "src/generated/booking.ts": "c8e68fa2 generated",
   "src/generated/class-type.import.server.ts": "009fb685 generated",
   "src/generated/class-type.import.ts": "8b49796f generated",
   "src/generated/class-type.schema.ts": "c737b98d generated",
@@ -38568,7 +38590,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "c399c2c3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/Reserve.tsx": "0fdf155f kit",
+  "src/kit/Reserve.tsx": "686ddbfa kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
@@ -38668,7 +38690,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/blog/$address.tsx": "0fa31fdc generated",
   "src/routes/blog/index.tsx": "9ff11305 generated",
-  "src/routes/bookings/$id.tsx": "f8c759a5 generated",
+  "src/routes/bookings/$id.tsx": "17fd9fa1 generated",
   "src/routes/bookings/index.tsx": "64cdab3f generated",
   "src/routes/bookings/new.tsx": "09aebe1c generated",
   "src/routes/class-types/$id.tsx": "4979a890 generated",
@@ -38686,7 +38708,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/messages/$id.tsx": "8dc293dd generated",
   "src/routes/messages/index.tsx": "ba6a9a3f generated",
   "src/routes/messages/new.tsx": "09a8fde8 generated",
-  "src/routes/my-bookings/$id.tsx": "4a0bb4fd generated",
+  "src/routes/my-bookings/$id.tsx": "e4b31c63 generated",
   "src/routes/my-bookings/-my-bookings-parts.tsx": "c178be52 generated",
   "src/routes/my-bookings/index.tsx": "126a117f generated",
   "src/routes/my-bookings/new.tsx": "574871aa generated",
@@ -146436,7 +146458,7 @@ export const bookingData = {
     if (taken >= (tx.select({ n: schema.sessions.seats }).from(schema.sessions).where(eq(schema.sessions.id, values.sessionId)).get()?.n ?? 0)) throw new Conflict("full");
     if (!(!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role)))) {
       const closesAt = (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, values.sessionId)).get()?.t; return at ? new Date(at.getTime() - 7200000) : undefined; })();
-      if (closesAt && now().getTime() > closesAt.getTime()) throw new Conflict("closed");
+      if (closesAt && now().getTime() >= closesAt.getTime()) throw new Conflict("closed");
     }
     return values;
   },
@@ -146455,18 +146477,18 @@ export const bookingData = {
         const perId = values.sessionId ?? before.sessionId;
         const moving = values.sessionId !== undefined && values.sessionId !== before.sessionId;
         const was = counted(before);
-        const will = counted({ ...before, ...updated });
+        const will = counted({ ...before, ...Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined)) });
         if (will && (moving || !was)) {
           const taken = tx.select({ n: count() }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, perId), eq(schema.bookings.status, "confirmed"), ne(schema.bookings.id, id))).get()?.n ?? 0;
           if (taken >= (tx.select({ n: schema.sessions.seats }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.n ?? 0)) throw new Conflict("full");
           if (!(!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role)))) {
             const closesAt = (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.t; return at ? new Date(at.getTime() - 7200000) : undefined; })();
-            if (closesAt && now().getTime() > closesAt.getTime()) throw new Conflict("closed");
+            if (closesAt && now().getTime() >= closesAt.getTime()) throw new Conflict("closed");
           }
         }
         if (was && !will && !moving && !(!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role)))) {
           const cancelUntilAt = (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.t; return at ? new Date(at.getTime() - 86400000) : undefined; })();
-          if (cancelUntilAt && now().getTime() > cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
+          if (cancelUntilAt && now().getTime() >= cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
         }
       }
       if (before) {
@@ -146846,7 +146868,7 @@ export const bookingData = {
         if (!(!!viewer && (!!viewer.system || bookingAccess.delete.roles.includes(viewer.role)))) {
           const perId = tx.select({ p: schema.bookings.sessionId }).from(schema.bookings).where(eq(schema.bookings.id, id)).get()?.p;
           const cancelUntilAt = perId == null ? undefined : (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.t; return at ? new Date(at.getTime() - 86400000) : undefined; })();
-          if (cancelUntilAt && now().getTime() > cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
+          if (cancelUntilAt && now().getTime() >= cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
         }
         const gone = tx.delete(schema.bookings).where(eq(schema.bookings.id, id)).returning().get();
         if (gone) {
@@ -146881,7 +146903,7 @@ export const bookingData = {
           if (!(!!viewer && (!!viewer.system || bookingAccess.delete.roles.includes(viewer.role)))) {
             const perId = tx.select({ p: schema.bookings.sessionId }).from(schema.bookings).where(eq(schema.bookings.id, row.id)).get()?.p;
             const cancelUntilAt = perId == null ? undefined : (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.t; return at ? new Date(at.getTime() - 86400000) : undefined; })();
-            if (cancelUntilAt && now().getTime() > cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
+            if (cancelUntilAt && now().getTime() >= cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
           }
           const gone = tx.delete(schema.bookings).where(eq(schema.bookings.id, row.id)).returning().get();
           if (gone) {
@@ -173920,7 +173942,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "0560a9bc generated",
-  "src/generated/booking.server.ts": "da3df4e0 generated",
+  "src/generated/booking.server.ts": "b48158e7 generated",
   "src/generated/booking.ts": "eb65b6e9 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "a4f9148f generated",
@@ -174042,7 +174064,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/PictureInput.tsx": "c399c2c3 kit",
   "src/kit/RecordPayments.tsx": "8b426ac8 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/Reserve.tsx": "0fdf155f kit",
+  "src/kit/Reserve.tsx": "686ddbfa kit",
   "src/kit/Review.tsx": "3dc198b3 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",

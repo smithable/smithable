@@ -2,7 +2,13 @@
 // they may be added and deleted, read as written and checked once every model is parsed.
 import { isScalar, type ParsedNode } from "yaml";
 import { readCondition } from "../../condition.js";
-import { checkKeys, mapEntries, type ParseContext, readString } from "../../context.js";
+import {
+  checkKeys,
+  mapEntries,
+  type ParseContext,
+  readBoolean,
+  readString,
+} from "../../context.js";
 import {
   type CapacityIR,
   conditionFits,
@@ -23,7 +29,7 @@ export function readCapacity(
   const entries = mapEntries(ctx, node, where);
   if (!entries) return undefined;
   const known = checkKeys(ctx, entries, where, {
-    allowed: ["per", "max", "where", "closes", "cancelUntil"],
+    allowed: ["per", "max", "where", "closes", "cancelUntil", "closesChanges"],
   });
   const per = known.find((e) => e.key === "per");
   const max = known.find((e) => e.key === "max");
@@ -69,6 +75,17 @@ export function readCapacity(
       return undefined;
     }
     result[key] = deadline;
+  }
+  const closes = known.find((e) => e.key === "closesChanges");
+  if (closes) {
+    const on = readBoolean(ctx, closes.value, `"closesChanges" in ${where}`);
+    if (on && !result.cancelUntil)
+      ctx.error(
+        closes.value,
+        "missing-key",
+        `"closesChanges" in ${where} needs "cancelUntil": it closes the owner's changes from that time on.`,
+      );
+    else if (on) result.closesChanges = true;
   }
   return result;
 }

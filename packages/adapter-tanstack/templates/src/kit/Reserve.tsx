@@ -31,6 +31,15 @@ function deadline(iso: string, appZone: string | undefined): string {
     : dateText(at, { weekday: "short", time: true });
 }
 
+/** On a booking's own page, once its place is closed to its owner: since when, and whom to ask. */
+export function PlaceClosed({ at, timeZone }: { at: string; timeZone?: string }) {
+  return (
+    <p data-kit="place-closed" className="mt-10 max-w-3xl text-sm text-muted-foreground">
+      {w.cancellingClosedAt(deadline(at, timeZone))}
+    </p>
+  );
+}
+
 export function Reserve({
   id,
   load,
