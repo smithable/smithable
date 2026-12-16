@@ -9,8 +9,9 @@ import {
   themeNames,
 } from "@smithable/core";
 import { expect, test } from "vitest";
+import { FONT_ADVANCE } from "./fonts.js";
 import { TEMPLATES } from "./templates.gen.js";
-import { FONT_PACKAGES, themeCss } from "./themes.js";
+import { FONT_PACKAGES, nameScale, themeCss } from "./themes.js";
 
 test("the AI badge: every mark on, none (aiBadge: false), or by kind when unsaid", () => {
   expect(themeCss({ ...emptyUx(), aiBadge: true })).not.toContain("ai-mark");
@@ -238,6 +239,34 @@ test("a face fitted tight keeps wide tracking on its headings, and its own spaci
   expect(root("wordmark-tracking")).toBe("normal");
 });
 
+test("the public header's name is larger in a narrow or low face, never in a wide one, and never wider than the widest (T3839)", () => {
+  expect(nameScale("Instrument Serif", false)).toBe(1.23);
+  expect(nameScale("Zilla Slab", false)).toBe(1.14);
+  for (const wide of ["Inter", "Bungee", "JetBrains Mono", "a face of the owner's"])
+    expect(nameScale(wide, false)).toBe(1);
+  const widest = Math.max(...FONTS.map((font) => FONT_ADVANCE[font][1]));
+  for (const font of FONTS)
+    for (const upper of [false, true])
+      expect(nameScale(font, upper) * FONT_ADVANCE[font][upper ? 0 : 1]).toBeLessThanOrEqual(
+        Math.max(widest, FONT_ADVANCE[font][0]),
+      );
+  const css = (fonts: string, headings = "") =>
+    themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, preset: "own" as never } }, [
+      parseTheme({
+        path: "themes/own.yml",
+        text: `smithableTheme: 0.1\nname: own\nfonts: { ${fonts} }\n${headings}light: { primary: "#2f5d50", background: "#f7f3ec", foreground: "#1f2420" }\ndark: { primary: "#9fcbb8", background: "#171a18", foreground: "#ebe7df" }\n`,
+      }).theme as ThemeIR,
+    ]);
+  expect(css("body: Inter, heading: Instrument Serif")).toContain("--wordmark-scale: 1.23;");
+  // The name's own face decides; capitals are large in any face; a wide face writes nothing.
+  for (const wide of [
+    css("body: Inter, heading: Instrument Serif, brand: Bungee"),
+    css("body: Inter, heading: Instrument Serif", "headings: { case: upper, tracking: normal }\n"),
+    css("body: Inter"),
+  ])
+    expect(wide).not.toContain("wordmark-scale");
+});
+
 test("the brand face sets the app's name, its variable, rule and download written only when a theme names it", () => {
   const theme = (name: string, fonts: string) =>
     parseTheme({
@@ -316,6 +345,9 @@ test("a role named by one theme of the app never leaks to another: each scope sa
   expect(scope(fromPage, ":root")).toContain("--font-brand: var(--font-heading);");
   expect(scope(fromPage, ":root")).toContain("--font-cards: var(--font-heading);");
   expect(scope(fromPage, '[data-page="home"]')).toMatch(/--font-cards: "Oswald Variable"/);
+  // The header's name: Fraunces sets it larger, and a page in the wide Bungee says 1, not the app's.
+  expect(scope(fromPage, ":root")).toContain("--wordmark-scale: 1.04;");
+  expect(scope(fromPage, '[data-page="home"]')).toContain("--wordmark-scale: 1;");
   expect(fromPage).toContain('[data-slot="card"] :is(h2, h3, .tabular-nums) {');
   expect(fromPage).toContain('[data-part="wordmark"] {\n  font-family: var(--font-brand');
 });
