@@ -90,7 +90,7 @@ test("the theme's motion is a few variables, all 0 for a visitor who asks for le
   );
 });
 
-test("subtle motion keeps a field's rays swaying with no entrance, on the app and on one page", () => {
+test("subtle motion's variables keep a field's sway and name no entrance, on the app and on one page", () => {
   const css = (app: "none" | "subtle" | "lively", page: "none" | "subtle" | "lively") =>
     themeCss({
       ...emptyUx(),
