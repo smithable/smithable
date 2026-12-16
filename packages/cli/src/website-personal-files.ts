@@ -65,9 +65,12 @@ export const REFERENCE_LISTS: Record<string, RegExp> = {
 /** A field's shorthand in smithable.yml: its type is code, words after "=" are text (T3660). */
 const SHORTHAND =
   /^(?:models\.[^.]+\.fields|actions\.[^.]+\.(?:input|output)|pages\..+\.calculator)\.[^.]+(?:\.type)?$/;
-/** Values a person may read in smithable.yml: text, unless the field's own choices hold it. */
+/** Values where the engine works out a formula: text, unless one or a choice of the field's. */
+const SET_VALUES =
+  /^(?:actions\.[^.]+\.(?:set|add|copy)|incoming\.[^.]+\.(?:set|reply\.(?:set|then))|payments\.[^.]+\.paid\.set)\./;
+/** Other values a person may read in smithable.yml: text, unless the field's own choices hold it. */
 const SPEC_VALUES =
-  /^(?:actions\.[^.]+\.(?:set|add|copy|examples)|incoming\.[^.]+\.(?:set|reply\.(?:set|then))|pages\.[^.]+\.defaultFilter|.+\.(?:where|when|while|required|locked))\.|\.(?:ours|cancelTo|id)$/;
+  /^(?:pages\.[^.]+\.defaultFilter|.+\.(?:where|when|while|required|locked|examples))\.|\.(?:ours|cancelTo|id)$/;
 
 function replaceYamlComments(source: string, map: SitePersonalMap): string {
   let output = source;
@@ -190,8 +193,8 @@ export function replaceWebsitePersonalFiles(
               ? undefined
               : SHORTHAND.test(place)
                 ? ofType(original, declared)
-                : SPEC_VALUES.test(place)
-                  ? ofValue(original, fieldAt(path), declared)
+                : SET_VALUES.test(place) || SPEC_VALUES.test(place)
+                  ? ofValue(original, fieldAt(path), declared, SET_VALUES.test(place))
                   : undefined;
           const human =
             !referenceArray &&

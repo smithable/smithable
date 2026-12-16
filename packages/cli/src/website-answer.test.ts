@@ -89,7 +89,7 @@ test("a word of a picture's label stays a model's, field's and page's name in a 
             test: "Test!",
             discounts: "booking | test",
             class: { type: "Class!", required: { discounts: "test" } },
-            places: "int = class + 1",
+            places: "int = ABS(class)",
           },
         },
       },
@@ -232,6 +232,69 @@ actions:
   expect(spec.models.Service.fields.state).toBe("booking | open = booking");
   expect(spec.actions.finish.when.state).toEqual(["booking"]);
   expect(spec.actions.finish.set.state).toBe("booking");
+});
+
+test("a value is a formula only where the engine works one out, as its parser reads it (T3660)", async () => {
+  // A field has the person's name, so every word of these values is a declared field's.
+  const fields = { note: "string", anna: "string", total: "int", state: "booking | open" };
+  const literal = ["anna.", "anna", "(anna", "-anna-", "anna + anna", 'CONCAT("anna")'];
+  const formula = ['IF(state = "booking", 1, ABS(total))', "ABS(total) + 1"];
+  const set = (values: object) => ({
+    op: "addAction",
+    args: { action: "finish", on: "Service", set: values },
+  });
+  const model = { op: "addModel", args: { model: "Service", fields } };
+  for (const note of literal) {
+    const first = { operations: [model, set({ note })] };
+    const { context, sent, answer } = await through({ operations: [set({ note })] }, "", first);
+    // The field's own name stays; the value is gone from the answer, the repair and the spec.
+    expect(JSON.stringify(answer), note).not.toMatch(/anna/i);
+    expect(JSON.parse(sent).user.match(/anna/gi), note).toEqual(["anna"]);
+    const written = replaceWebsitePersonalFiles(
+      {
+        "smithable.yml": `models:
+  Service:
+    fields:
+      note: string
+      anna: string
+      price: { type: int, examples: [{ note: ${JSON.stringify(note)} }] }
+actions:
+  finish: { on: Service, set: { note: ${JSON.stringify(note)} } }
+payments:
+  fee: { on: Service, paid: { set: { note: ${JSON.stringify(note)} } } }
+`,
+      },
+      context,
+    )["smithable.yml"];
+    expect(written?.match(/anna/gi), note).toEqual(["anna"]);
+  }
+  // A condition compares a value as it stands: a formula there is words.
+  const when = {
+    op: "addAction",
+    args: { action: "x", on: "Service", when: { note: "ABS(anna)" } },
+  };
+  const { answer: compared } = await through({ operations: [model, when] });
+  expect(compared.operations[1].args.when.note).not.toContain("anna");
+  for (const total of formula) {
+    const { context, answer } = await through({ operations: [model, set({ total })] });
+    expect(answer.operations[1].args.set.total).toBe(total);
+    const spec = `models:
+  Service:
+    fields: { total: int, state: booking | open }
+actions:
+  finish: { on: Service, set: { total: ${JSON.stringify(total)} } }
+`;
+    const written = replaceWebsitePersonalFiles({ "smithable.yml": spec }, context);
+    expect(
+      new YamlEditor(written["smithable.yml"] ?? "").get(["actions", "finish", "set"]) as object,
+    ).toEqual({ total });
+  }
+  // Several choices in one condition.
+  const some = {
+    op: "addAction",
+    args: { action: "x", on: "Service", when: { state: "booking | open" } },
+  };
+  expect((await through({ operations: [model, some] })).answer.operations[1]).toEqual(some);
 });
 
 test("every argument a draft may give is either the app's structure, a value, or visible text", () => {

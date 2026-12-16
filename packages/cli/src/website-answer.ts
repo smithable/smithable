@@ -4,7 +4,7 @@
 // (website-personal-files.ts). Every other string, and an argument not listed here, is text.
 
 import { answerOf } from "@smithable/ai";
-import { findOperation } from "@smithable/core";
+import { findOperation, parseFormula } from "@smithable/core";
 
 /** The arguments that name a model, field, page, section, role or action, or hold a setting's word. */
 export const STRUCTURE = new Set(
@@ -25,6 +25,8 @@ export const VALUES = new Set(
     " ",
   ),
 );
+/** Those where the engine works out a formula; a condition's value is compared as it stands. */
+const EVALUATED = new Set("add copy default paidSet replySet replyThen set then".split(" "));
 /** The operations whose `name` is the spec's own, not an app's, a sample person's or an assistant's. */
 const NAMED =
   /^(?:(?:add|set|remove)(?:Timer|Payment|Incoming)|setIncomingReply|a(?:dd|pply)Theme)$/;
@@ -72,23 +74,45 @@ export function declare(node: unknown, into: Declared): Declared {
 }
 
 /**
- * A value of `field`: code only when every declaration of the field is a choice that holds it.
- * "torvald" in a text field looks the same, so without that evidence a value is text (T3660).
+ * A value of `field`: code only when every declaration of the field is a choice that holds it, or
+ * each part of "requested | confirmed". "torvald" in a text field looks the same, so without that
+ * evidence a value is text (T3660). `evaluated`: the engine works a formula out at this place.
  */
-export function ofValue(value: string, field: string | undefined, declared: Declared): Context {
+export function ofValue(
+  value: string,
+  field: string | undefined,
+  declared: Declared,
+  evaluated = false,
+): Context {
   const known = field === undefined ? undefined : declared.get(field);
-  return known?.every((choices) => choices?.has(value)) || ofFormula(value, declared) === "code"
+  const parts = value.split("|").map((part) => part.trim());
+  return known?.every((choices) => parts.every((part) => choices?.has(part))) ||
+    (evaluated && value.includes("(") && ofFormula(value, declared) === "code")
     ? "code"
     : "text";
 }
 
-/** A formula over declared fields: "quantity * price"; one name alone only where `alone`. */
-export function ofFormula(value: string, declared: Declared, alone = false): Context {
-  const names = value.match(/[A-Za-z_]\w*/g) ?? [];
-  return /^[\w\s.+*/()-]+$/.test(value) &&
-    !/\w\s+\w/.test(value) &&
-    (alone || /[-.+*/]/.test(value)) &&
-    names.every((name) => declared.has(name))
+/**
+ * A formula by the engine's own parser, whose names are all declared fields and whose texts are
+ * choices of a field it uses. Where a value may be either, the engine reads one with "(" as a
+ * formula and any other as it stands (core's readSetValue): the caller asks for that.
+ */
+export function ofFormula(value: string, declared: Declared): Context {
+  try {
+    parseFormula(value);
+  } catch {
+    return "text";
+  }
+  const names = (value.replace(/"[^"]*"/g, " ").match(/[A-Za-z_]\w*\b(?!\s*\()/g) ?? []).filter(
+    (name) => !/^(?:true|false)$/i.test(name),
+  );
+  const texts = [...value.matchAll(/"([^"]*)"/g)]
+    .map(([, text = ""]) => text)
+    .filter((text) => /\p{L}/u.test(text) && !["day", "month", "year"].includes(text));
+  return names.every((name) => declared.has(name)) &&
+    texts.every((text) =>
+      names.some((name) => declared.get(name)?.every((choices) => choices?.has(text))),
+    )
     ? "code"
     : "text";
 }
@@ -103,7 +127,7 @@ export function ofType(value: string, declared: Declared): Context {
   return head.includes("|") &&
     head.split("|").some((choice) => choice.replace("!", "").trim() === given)
     ? "code"
-    : ofFormula(given, declared);
+    : ofValue(given, undefined, declared, true);
 }
 
 function ofArgument(
@@ -121,17 +145,22 @@ function ofArgument(
   if (key === "type") return ofType(value, declared);
   if ((key === "fields" || key === "calculator") && typeof rest[0] === "string") {
     if (rest.length === 1 || rest[1] === "type") return ofType(value, declared);
-    if (rest[1] === "formula") return ofFormula(value, declared, true);
+    if (rest[1] === "formula") return ofFormula(value, declared);
     if (rest[1] === "by") return NAME.test(value) ? "code" : "text";
     return ofValue(value, fieldAt(rest), declared);
   }
   // "Booking created", what an outgoing message waits for.
   if (key === "when" && !rest.length)
     return /^[A-Z]\w* (?:created|changed|deleted)$/.test(value) ? "code" : "text";
-  if (key === "formula") return ofFormula(value, declared, true);
+  if (key === "formula") return ofFormula(value, declared);
   if (VALUES.has(String(key))) {
     const field = (args as { field?: unknown } | null)?.field;
-    return ofValue(value, fieldAt(rest) ?? (field === undefined ? field : String(field)), declared);
+    return ofValue(
+      value,
+      fieldAt(rest) ?? (field === undefined ? field : String(field)),
+      declared,
+      EVALUATED.has(String(key)) || op === "setFieldDefault",
+    );
   }
   return STRUCTURE.has(String(key)) && NAME.test(value) ? "code" : "text";
 }
