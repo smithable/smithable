@@ -345,6 +345,9 @@ test("a role named by one theme of the app never leaks to another: each scope sa
   expect(scope(fromPage, ":root")).toContain("--font-brand: var(--font-heading);");
   expect(scope(fromPage, ":root")).toContain("--font-cards: var(--font-heading);");
   expect(scope(fromPage, '[data-page="home"]')).toMatch(/--font-cards: "Oswald Variable"/);
+  // The header's name: Fraunces sets it larger, and a page in the wide Bungee says 1, not the app's.
+  expect(scope(fromPage, ":root")).toContain("--wordmark-scale: 1.04;");
+  expect(scope(fromPage, '[data-page="home"]')).toContain("--wordmark-scale: 1;");
   expect(fromPage).toContain('[data-slot="card"] :is(h2, h3, .tabular-nums) {');
   expect(fromPage).toContain('[data-part="wordmark"] {\n  font-family: var(--font-brand');
 });

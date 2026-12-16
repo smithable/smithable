@@ -311,13 +311,17 @@ function LandingLayoutView({
       </span>
     </>
   ) : (
-    <span data-part="wordmark">{appName}</span>
+    <span data-part="wordmark" className="min-w-0">
+      {appName}
+    </span>
   );
   // Never cut: the menu gives way first, and a name too long for what is left wraps (a long one
-  // in smaller letters on a phone). In a narrow or low face it is set larger (themes.ts).
+  // in smaller letters on a phone). In a narrow or low face it is set larger (themes.ts), its lines no
+  // further apart, so a wrapped name stays within the bar.
   const nameClass = cn(
-    "flex min-h-11 min-w-0 items-center gap-2 text-[length:calc(1.25rem*var(--wordmark-scale,1))] leading-tight font-bold wrap-break-word",
-    appName.length > 24 && "max-md:text-[length:calc(1rem*var(--wordmark-scale,1))]",
+    "flex min-h-11 min-w-0 items-center gap-2 text-[length:calc(1.25rem*var(--wordmark-scale,1))] leading-[1.5625rem] font-bold wrap-break-word",
+    appName.length > 24 &&
+      "max-md:text-[length:calc(1rem*var(--wordmark-scale,1))] max-md:leading-5",
   );
   const name = site?.home ? (
     <Link to={site.home} className={nameClass}>

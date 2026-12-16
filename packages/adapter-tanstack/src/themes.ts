@@ -211,6 +211,9 @@ export function nameScale(font: string, upper: boolean): number {
   return Math.max(1, Math.round((0.55 / side) * 100) / 100);
 }
 
+const wordmarkScale = (style: ThemeIR["style"], bodyFont: string) =>
+  nameScale(style.brandFont ?? style.headingFont ?? bodyFont, style.headings.case === "upper");
+
 function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string> {
   const { style } = theme;
   const s = style.surfaces;
@@ -218,8 +221,7 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
   const heading = style.headingFont ?? bodyFont;
   const scale = SCALE[style.headings.scale];
   const tracking = TRACKING[style.headings.tracking];
-  const brand = style.brandFont ?? heading;
-  const larger = nameScale(brand, style.headings.case === "upper");
+  const larger = wordmarkScale(style, bodyFont);
   return {
     "font-heading": fontStack(heading),
     // Column labels, eyebrows, tags and small figures (labels: they follow the headings unsaid).
@@ -231,7 +233,7 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
       ? (HEADING_SPACING[heading] ?? tracking)
       : tracking,
     // The app's name: a little tight, except in a face fitted tight already.
-    "wordmark-tracking": FITTED_TIGHT.includes(brand) ? "normal" : "-0.02em",
+    "wordmark-tracking": FITTED_TIGHT.includes(style.brandFont ?? heading) ? "normal" : "-0.02em",
     ...(larger > 1 ? { "wordmark-scale": String(larger) } : {}),
     // Bungee sets even lowercase text as broad capitals.
     "heading-scale": heading === "Bungee" ? String(Math.round(Number(scale) * 80) / 100) : scale,
@@ -386,12 +388,14 @@ export function themeCss(ux: UxIR, themes: readonly ThemeIR[] = []): string {
       .join("\n");
   // The roles some theme of the app names (the app's or a page's own): every scope then says its
   // face, the headings' where its theme leaves the role unsaid, so a page never takes the app's.
-  const looks = [ux, ...themedPages(ux).map((id) => pageUx(ux, id))].map(
-    (u) => resolveLook(u, themes).theme.style,
-  );
+  const looks = [ux, ...themedPages(ux).map((id) => pageUx(ux, id))].map((u) => {
+    const { theme, font } = resolveLook(u, themes);
+    return { ...theme.style, larger: wordmarkScale(theme.style, font) > 1 };
+  });
   const named = {
     brand: looks.some((st) => st.brandFont),
     cards: looks.some((st) => st.cardsFont),
+    larger: looks.some((st) => st.larger),
   };
   /** One theme's variables under a selector: :root for the app, a page's own under its hook. */
   const scope = (selector: string, dark: string, from: UxIR) => {
@@ -431,7 +435,9 @@ ${block(askColors(look.tokens.light, false), "  ")}
   --field-sway: ${from.theme.motion === "none" ? "none" : "kit-sway"};
 ${block(styleVariables(theme, font), "  ")}${
   named.brand && !theme.style.brandFont ? "\n  --font-brand: var(--font-heading);" : ""
-}${named.cards && !theme.style.cardsFont ? "\n  --font-cards: var(--font-heading);" : ""}
+}${named.cards && !theme.style.cardsFont ? "\n  --font-cards: var(--font-heading);" : ""}${
+  named.larger && wordmarkScale(theme.style, font) === 1 ? "\n  --wordmark-scale: 1;" : ""
+}
 ${HOVER.light}
 }`,
       dark: `${dark} {
