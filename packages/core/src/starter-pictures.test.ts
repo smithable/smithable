@@ -2,6 +2,7 @@
 // is not there, or a record shown on the landing that has a picture field and no picture are what
 // the daily starter run showed as bare pages. This fails on each, so it cannot come back unseen.
 
+import { type parseExpression, parse as parseTsx } from "@babel/parser";
 import { describe, expect, test } from "vitest";
 import { parse } from "yaml";
 
@@ -90,6 +91,38 @@ const contentFiles = (node: unknown): string[] =>
       )
     : [];
 
+type PictureObject = Extract<ReturnType<typeof parseExpression>, { type: "ObjectExpression" }>;
+
+/** Lines with generated picture literals whose own kind does not mark them as drawn. */
+function generatedPhotoLines(code: string): number[] {
+  const lines: number[] = [];
+  const visit = (node: unknown) => {
+    if (!node || typeof node !== "object") return;
+    if ("type" in node && node.type === "ObjectExpression") {
+      const object = node as PictureObject;
+      const fields = new Map(
+        object.properties.flatMap((property) => {
+          if (property.type !== "ObjectProperty") return [];
+          const { key, computed, value } = property;
+          if (key.type === "StringLiteral") return [[key.value, value] as const];
+          return !computed && key.type === "Identifier" ? [[key.name, value] as const] : [];
+        }),
+      );
+      const generated = fields.get("generated");
+      const kind = fields.get("kind");
+      if (
+        generated?.type === "BooleanLiteral" &&
+        generated.value &&
+        !(kind?.type === "StringLiteral" && kind.value === "ai-drawn")
+      )
+        lines.push(object.loc?.start.line ?? 1);
+    }
+    for (const child of Object.values(node)) visit(child);
+  };
+  visit(parseTsx(code, { sourceType: "module", plugins: ["typescript", "jsx"] }).program);
+  return lines;
+}
+
 describe("starter pictures", () => {
   test("every picture hero has a file and text heroes leave no dangling reference", () => {
     const bare: string[] = [];
@@ -171,9 +204,21 @@ describe("starter pictures", () => {
       for (const value of Object.values(node)) walk(at, value);
     };
     for (const s of starters) walk(s.name, s.content.pages);
-    // A custom section names its picture in code: one said to be generated has no place there.
+    // Check each picture literal in a custom section, including ones passed to a component.
     for (const [path, code] of Object.entries(sections))
-      if (/generated: true/.test(code) && !/kind: "ai-drawn"/.test(code)) real.push(path);
+      for (const line of generatedPhotoLines(code)) real.push(`${path}:${line}`);
     expect(real).toEqual([]);
+  });
+
+  test("a drawn picture cannot mask a generated photo in the same section", () => {
+    const code = [
+      "const illustration = { src: 'drawing.webp', kind : 'ai-drawn', generated : true };",
+      'const another = { src: "another.webp", "generated": true, "kind": "ai-drawn" };',
+      'const photo = { src: "photo.webp", generated:',
+      '  true, kind: "ai-realistic" };',
+      'const ordinary = { src: "ordinary.webp", generated: false };',
+      '<Picture image={{ src: "untyped.webp", generated: true }} />;',
+    ].join("\n");
+    expect(generatedPhotoLines(code)).toEqual([3, 6]);
   });
 });
