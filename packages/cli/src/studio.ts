@@ -35,7 +35,7 @@ import {
 import { asMade, git, ownRepository } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
 import { improvements } from "./improvements.js";
-import { type Io, lapFrom, tool } from "./io.js";
+import { devServer, type Io, lapFrom } from "./io.js";
 import { MARKS } from "./look-rules.js";
 import { mcpServer } from "./mcp.js";
 import { hostedMediaSource, mediaSyncer } from "./media-cache.js";
@@ -438,22 +438,11 @@ export async function studio(
     );
   writePreviewConfig();
   const previewServer = previewProcess(() => {
-    const child = spawn(
-      ...tool(dir, "vite", [
-        "dev",
-        "--config",
-        config,
-        "--port",
-        String(previewPort),
-        "--strictPort",
-        ...(options.host ? ["--host", options.host] : []),
-      ]),
-      {
-        cwd: dir,
-        ...childOptions({ ...devServerEnv(previewEnv), BETTER_AUTH_URL: preview, NO_COLOR: "1" }),
-        detached: true,
-      },
-    );
+    const child = spawn(...devServer(dir, previewPort, { config, host: options.host }), {
+      cwd: dir,
+      ...childOptions({ ...devServerEnv(previewEnv), BETTER_AUTH_URL: preview, NO_COLOR: "1" }),
+      detached: true,
+    });
     child.stdout?.on("data", (d) => log(String(d)));
     child.stderr?.on("data", (d) => log(String(d)));
     // Once it answers, a preview that is stuck again later is a new failure to report.

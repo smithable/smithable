@@ -39,6 +39,27 @@ export function tool(dir: string, name: string, args: string[]): [string, string
 }
 
 /**
+ * The command for the app's dev server on a fixed port. It always gets a host, 127.0.0.1 unless one
+ * is asked for: where the machine's only IPv6 address is its loopback (a Docker container), Vite
+ * takes `localhost` as ::1 and Node's fetch takes it as 127.0.0.1, so a ready server never answers.
+ */
+export function devServer(
+  dir: string,
+  port: number,
+  { config, host = "127.0.0.1" }: { config?: string | undefined; host?: string | undefined } = {},
+): [string, string[]] {
+  return tool(dir, "vite", [
+    "dev",
+    ...(config ? ["--config", config] : []),
+    "--host",
+    host,
+    "--port",
+    String(port),
+    "--strictPort",
+  ]);
+}
+
+/**
  * With SMITHABLE_TIMINGS set, how long each step since the last took, on stderr: for finding
  * where an operation spends its time (e.g. in a sandboxed hosted workspace).
  */
