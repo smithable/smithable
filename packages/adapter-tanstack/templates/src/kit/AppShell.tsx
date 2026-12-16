@@ -562,10 +562,12 @@ export function Loading() {
 export function ErrorNotice({
   title,
   message,
+  hint,
   kind = "error",
 }: {
   title: string;
   message?: string;
+  hint?: string;
   /**
    * What the page is: an error (the preview loads it again while the app updates), a page not
    * found, or a refusal (a page the viewer's role may not open).
@@ -581,6 +583,7 @@ export function ErrorNotice({
         {title}
       </h1>
       {message && <p className="text-muted-foreground">{message}</p>}
+      {hint && <p className="mt-2 text-muted-foreground">{hint}</p>}
     </div>
   );
 }

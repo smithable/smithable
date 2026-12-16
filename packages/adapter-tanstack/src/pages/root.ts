@@ -384,7 +384,7 @@ export const Route = createRootRoute({
     isRefusal(error) ? (
       <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
     ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} />
+      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />
     ),
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
