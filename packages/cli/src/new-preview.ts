@@ -58,11 +58,12 @@ export function readPreview(paths: PreviewPaths, hasModel: boolean): Preview | u
       .sort((a, b) => b.modified - a.modified)[0];
     if (!newest) return;
     const { path, madeWithModel } = newest;
-    const draft = JSON.parse(readFileSync(path, "utf8")) as Preview;
+    const read = JSON.parse(readFileSync(path, "utf8")) as Preview;
+    const draft = { ...read, hasModel: read.hasModel ?? madeWithModel };
     if (
       draft.version === 1 &&
-      (draft.hasModel === undefined || typeof draft.hasModel === "boolean") &&
-      (!hasModel || (draft.hasModel ?? madeWithModel)) &&
+      typeof draft.hasModel === "boolean" &&
+      (!hasModel || draft.hasModel) &&
       typeof draft.name === "string" &&
       typeof draft.description === "string" &&
       typeof draft.files?.["smithable.yml"] === "string" &&

@@ -43,12 +43,21 @@ const state = vi.hoisted(() => ({
   exposeDuringPlacement: false,
   codeContact: "",
   seedStatus: 0,
+  /** What the model answers for the example records; a throw is a call that failed. */
+  sampleAnswer: undefined as (() => string) | undefined,
 }));
 vi.mock("@smithable/ai", async (original) => ({
   ...(await original<object>()),
-  draftSamples: async (options: { description: string; ir: unknown }) => {
+  draftSamples: async (options: Parameters<typeof import("@smithable/ai").draftSamples>[0]) => {
     state.sampleRequests.push(JSON.stringify(options));
-    return { samples: {}, usage: [] };
+    const answer = state.sampleAnswer;
+    if (!answer) return { samples: {}, usage: [] };
+    const complete = async () => ({ text: answer(), model: "f", inputTokens: 1, outputTokens: 1 });
+    const price = { input: 0, output: 0 };
+    return (await original<typeof import("@smithable/ai")>()).draftSamples({
+      ...options,
+      providers: [{ name: "f", tier: "local", location: "local", price, complete }],
+    });
   },
   clarifyProject: async (options: { description: string }) => {
     state.descriptions.push(options.description);
@@ -201,6 +210,11 @@ test("real multi-page extraction feeds only facts into the existing create pipel
     vi.stubEnv("SMITHABLE_DRAFT", "files");
     vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
     expect(STARTERS.barbers).toBeDefined();
+    // Records that repeat the site's contact details, which the app must not keep.
+    state.sampleAnswer = () =>
+      JSON.stringify({
+        Service: [{ name: "Cut", summary: "Call +3581812345 or hello@example.test.", minutes: 10 }],
+      });
     const make: typeof replaceProject = async (target, _io, _replacement, _progress, control) => {
       expect(control?.websiteInput).toBeDefined();
       const incoming = `${target}.test-incoming`;
@@ -250,11 +264,10 @@ test("real multi-page extraction feeds only facts into the existing create pipel
       expect(request).not.toContain("hello@example.test");
       expect(request).not.toContain("3581812345");
     }
-    expect(existsSync(join(dir, "samples"))).toBe(true);
+    expect(readdirSync(join(dir, "samples"))).toEqual(["Service.yml"]);
     expect(JSON.parse(readFileSync(join(dir, "seeded.fixture.json"), "utf8"))).toEqual([
       { name: "Synthetic sample" },
     ]);
-    const { readdirSync } = await import("node:fs");
     for (const file of readdirSync(join(dir, "samples")).filter((name) => name.endsWith(".yml"))) {
       const text = readFileSync(join(dir, "samples", file), "utf8");
       expect(text).not.toContain("hello@example.test");
@@ -263,6 +276,7 @@ test("real multi-page extraction feeds only facts into the existing create pipel
     expect(assetReview(dir).diagnostics).toEqual([]);
     expect(existsSync(join(dir, "smithable.assets.json"))).toBe(true);
   } finally {
+    state.sampleAnswer = undefined;
     vi.unstubAllEnvs();
     await new Promise<void>((done) => server.close(() => done()));
   }
@@ -641,6 +655,65 @@ test("a saved draft with pages of filler builds as it was saved (T3720)", async 
     vi.unstubAllEnvs();
   }
 });
+
+test.each([
+  ["failed", undefined, [], "this app, so it starts"],
+  ["an empty object", {}, [], "this app, so it starts"],
+  ["partial", { Service: [{ name: "Fringe trim", minutes: 10 }] }, ["Service"], "2 of its 3 kinds"],
+  [
+    "whole",
+    {
+      Service: [{ name: "Fringe trim", summary: "Ask Anna Berglund.", minutes: 10 }],
+      Barber: [{ name: "Robin" }],
+      TimeOff: [{ barber: "Robin", from: "2026-12-14T09:00", until: "2026-12-14T12:00" }],
+    },
+    ["Barber", "Service", "TimeOff"],
+    undefined,
+  ],
+])(
+  "a website's app has no record of the starter's, public ones least of all: an answer that is %s (T3738)",
+  async (_, answer, models, said) => {
+    vi.stubEnv("SMITHABLE_DRAFT", "files");
+    state.sampleAnswer = () => {
+      if (!answer) throw new Error("the model is down");
+      return JSON.stringify(answer);
+    };
+    state.artifact = "/this-fixture-does-not-exist";
+    const dir = join(tempDir("website-records-"), "app");
+    const out: string[] = [];
+    const io = { out: (text: string) => void out.push(text), err: () => {} };
+    const check = () => {
+      const files = existsSync(join(dir, "samples")) ? readdirSync(join(dir, "samples")) : [];
+      expect(files.sort()).toEqual(models.map((m) => `${m}.yml`));
+      const texts = files.map((f) => readFileSync(join(dir, "samples", f), "utf8")).join("\n");
+      // The starter's barbers and services, and the site's own person.
+      expect(texts).not.toMatch(/behind the chair|Beard trim|hot towel|Berglund/);
+      if (models.length) expect(texts).toContain("Fringe trim");
+    };
+    try {
+      const made = await create(dir, io, "barbers", {
+        websiteInput: namedSite("Haircuts by the harbour."),
+        yes: true,
+        unattended: true,
+        admin: "owner@example.test",
+        pictureData: false,
+        stopAt: "content",
+      });
+      expect(made).toBe(0);
+      const notes = out.filter((line) => line.startsWith("No example records"));
+      expect(notes).toHaveLength(said ? 1 : 0);
+      if (said) expect(notes[0]).toContain(said);
+      expect(notes.join("")).not.toMatch(/Harbour|Anna|Service|Barber/);
+      check();
+      // The saved draft builds with those same records, or generated ones.
+      expect(await resume(dir)).toMatch(/^0 /);
+      check();
+    } finally {
+      state.sampleAnswer = undefined;
+      vi.unstubAllEnvs();
+    }
+  },
+);
 
 test("a build stopped on the source's contact in generated code names the file and removes only what it made (T2561)", async () => {
   const { extractSiteFacts } = await import("./site-facts.js");
