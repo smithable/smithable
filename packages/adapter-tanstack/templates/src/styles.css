@@ -241,6 +241,9 @@
     --foreground: var(--band-text);
     --card: color-mix(in oklab, var(--band-text) 8%, var(--band-surface));
     --card-foreground: var(--band-text);
+    /* Named again here: the theme's, worked out on the page, hold the page's card and line. */
+    --card-surface: var(--card);
+    --card-border-color: var(--border);
     --muted: color-mix(in oklab, var(--band-text) 14%, var(--band-surface));
     --muted-foreground: var(--band-text);
     --secondary: color-mix(in oklab, var(--band-text) 14%, var(--band-surface));
