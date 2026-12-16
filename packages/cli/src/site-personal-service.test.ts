@@ -9,7 +9,7 @@ import {
   replaceSitePersonalText,
   type SitePersonalMap,
 } from "./site-personal.js";
-import { allNoNames, ordinaryWords } from "./site-personal-ordinary.js";
+import { isServicePhrase } from "./site-personal-service.js";
 import { websitePrivateProviders } from "./website-providers.js";
 
 const url = "https://school.example/";
@@ -57,14 +57,23 @@ test("a genuine person in a label stays one, whole and alone (T3668)", () => {
   expect(text("Theory Test")).toBe("Theory Test");
 });
 
-test("a phrase with one unproven word stays masked; its proven words need a person's context", () => {
-  const { map, names, text } = read(["Romford Car Booking", "Anna Car"]);
-  expect(names).toEqual(expect.arrayContaining(["Romford Car Booking", "Anna Car"]));
-  expect(map.ordinary).toEqual(["booking", "car"]);
-  for (const value of ["Booking", "a car", "Car"]) expect(text(value)).toBe(value);
-  for (const value of ["Anna Car", "Romford Car Booking", "Romford", "Anna", "Thanks Car!"])
-    expect(text(value)).not.toBe(value);
-  expect(replaceSitePersonalText("Car", map, { context: "name" })).not.toBe("Car");
+test("a label that is no clear service phrase stays masked with every word of it", () => {
+  // "Register" is a last name, and stays Anna's when another label is of the same trade.
+  const labels = ["Anna Register", "Romford Car Booking", "Theory Test", "Booking Register"];
+  const { map, model, names, text } = read(labels, `${prose} Ask Register.`);
+  expect(names).toEqual(
+    expect.arrayContaining(["Anna Register", "Romford Car Booking", "Booking Register"]),
+  );
+  expect(JSON.stringify({ ...model, facts: undefined })).not.toMatch(/Register|Romford|Anna/);
+  for (const value of ["Ask Register.", "Register", "Booking", "Car", "Romford", "Anna"])
+    for (const context of ["text", "name"] as const)
+      expect(replaceSitePersonalText(value, map, { context }), value).not.toBe(value);
+  expect(text("Theory Test")).toBe("Theory Test");
+  // A saved map's names stay masked, though the site no longer shows them.
+  const saved = parseSitePersonalMap(JSON.parse(JSON.stringify(map)));
+  const again = read(["Class Booking Discounts"], prose, "", saved);
+  for (const value of ["Ask Register.", "Booking", "Car"])
+    expect(again.text(value), value).not.toBe(value);
 });
 
 test("evidence of a person outweighs ordinary words, in every place it is given", () => {
@@ -79,11 +88,21 @@ test("evidence of a person outweighs ordinary words, in every place it is given"
     after: person("", `${prose} Theory Test, our founder, drives.`),
     "label's role": read(["Instructor Theory Test"]).names,
     "role at the end": read(["Theory Test Instructor"]).names,
+    "sentence's end": person("", `${prose} Ask Instructor Theory Test.`),
+    "text's end": person("", `${prose} Ask Instructor Theory Test`),
+    "occupation, sentence's end": person("", `${prose} Ask Driving Instructor Theory Test.`),
+    "after many capitals": person("", "Book Now With Our Best Driving Instructor Theory Test."),
+    quoted: person("", `${prose} "Ask Instructor Theory Test".`),
+    Swedish: person("", `${prose} Fråga ägare Theory Test om det.`),
+    Finnish: person("", `${prose} Theory Test, yrittäjä, ajaa.`),
   }))
     expect(names, what).toContain("Theory Test");
   // The words are then the person's, alone too, whatever another label holds.
-  const { map, text } = read(["Theory Booking"], `${prose} Meet Theory Test on Monday.`);
-  expect(map.ordinary).not.toContain("theory");
+  const { map, text } = read(
+    ["Theory Booking", "Theory Lessons"],
+    `${prose} Meet Theory Test on Monday.`,
+  );
+  expect(map.entries.map((entry) => entry.original)).toContain("Theory");
   expect(text("Theory")).not.toBe("Theory");
 });
 
@@ -97,15 +116,20 @@ test("a role in a menu's run of capitals proves nobody; a person in the menu sta
   // Nor does one in a heading, though a person there is found.
   const heading = read(
     [],
-    `Driver Instructor Theory Booking Test. Ask Instructor Anna Berglund. ${prose}`,
+    `Driver Instructor Theory Booking Test • Ask Instructor Anna Berglund. ${prose}`,
   );
   expect(heading.text("Booking")).toBe("Booking");
   expect(heading.names).toContain("Anna Berglund");
+  // Nor one that a colon ends, while a name after the same words is a person's.
+  const line = (name: string) =>
+    read([], `Driver Instructor ${name}: call us. ${prose}`).names.some((n) => n.includes(name));
+  expect(line("Training Booking Line")).toBe(false);
+  for (const name of ["Anna Berglund", "Lorry Register"]) expect(line(name), name).toBe(true);
   // The same words after a role in a sentence are still a person's.
   expect(read([], `${prose} Ask Instructor Theory Test about it.`).names).toContain("Theory Test");
 });
 
-test("a name whose words the site uses as ordinary ones stays a person's, whole and alone", () => {
+test("a name whose words the site also uses in its sentences stays a person's, whole and alone", () => {
   const prose =
     "A gale blows from the west. Revise theory for your test. We sell a rose by the hill, and joy will last.";
   const wests = ["Ask Instructor Gale West.", "Contact Gale West", "Ask West.", "Nothing more."];
@@ -115,7 +139,6 @@ test("a name whose words the site uses as ordinary ones stays a person's, whole 
       `${prose} ${end}`,
     );
     expect(names, end).toEqual(expect.arrayContaining(["Gale West", "Anna West"]));
-    expect(map.ordinary, end).toEqual(["test", "theory"]);
     expect(JSON.stringify({ ...model, facts: undefined }), end).not.toMatch(/Gale|West|Anna/);
     for (const context of ["text", "name"] as const)
       for (const value of ["Gale West", "Ask West.", "Gale", "Anna West", "west"])
@@ -127,12 +150,24 @@ test("a name whose words the site uses as ordinary ones stays a person's, whole 
     expect(read([name], `${prose} The sky is blue, the baker is in.`).names, name).toContain(name);
 });
 
-test("a label's person does not come back through a model's answer or its repair", async () => {
-  const { map } = read(["Gale West", "Theory Test"], "A gale blows from the west. Ask West.");
+test.each([
+  { label: "Gale West", last: "West", text: "A gale blows from the west. Ask West." },
+  { label: "Anna Register", last: "Register", text: "Register today. Ask Register." },
+  { label: "Lorry Register", last: "Register", text: "Ask Instructor Lorry Register." },
+])("$label does not come back through a model's answer or its repair", async (person) => {
+  const { map, model } = read([person.label, "Theory Test", "Booking Lessons"], person.text);
+  const told = new RegExp(person.label.replace(" ", "|"), "i");
+  expect(JSON.stringify({ ...model, facts: undefined })).not.toMatch(told);
+  for (const context of ["text", "name"] as const)
+    for (const value of [person.label, ...person.label.split(" "), `Ask ${person.last}.`])
+      expect(replaceSitePersonalText(value, map, { context }), value).not.toBe(value);
   const operations = [
     { op: "addModel", args: { model: "TheoryTest", fields: { note: "string" } } },
-    { op: "setText", args: { path: ["pages", "home", "title"], text: "Theory Test with West" } },
-    { op: "addAction", args: { action: "a", on: "TheoryTest", set: { note: "gale" } } },
+    {
+      op: "setText",
+      args: { path: ["pages", "home", "title"], text: `Theory Test with ${person.last}` },
+    },
+    { op: "addAction", args: { action: "a", on: "TheoryTest", set: { note: person.last } } },
   ];
   const sent: string[] = [];
   const provider: Provider = {
@@ -151,40 +186,51 @@ test("a label's person does not come back through a model's answer or its repair
     },
   };
   const [wrapped] = websitePrivateProviders([provider], map);
-  const first = await wrapped?.complete({ system: "", user: "A site of Gale West", schema: {} });
+  const first = await wrapped?.complete({
+    system: "",
+    user: `A site of ${person.label}`,
+    schema: {},
+  });
   const answer = JSON.parse(first?.text ?? "null");
   expect(answer.operations[0]).toEqual(operations[0]);
   expect(answer.operations[1].args.text).toMatch(/^Theory Test with /);
   await wrapped?.complete({ system: "", user: `Applied so far: ${first?.text}`, schema: {} });
-  expect(`${first?.text} ${sent.join(" ")}`).not.toMatch(/gale|west/i);
+  expect(`${first?.text} ${sent.join(" ")}`).not.toMatch(told);
 });
 
-test("words that are also names are not on the list", () => {
+test("only a phrase built as a service's name is one", () => {
+  for (const phrase of [
+    "Theory Test",
+    "Class Booking Discounts",
+    "Block Booking Discounts",
+    "Training Booking Line",
+    "Intensive Driving Courses",
+    "Your Driving Lessons",
+  ])
+    expect(isServicePhrase(phrase), phrase).toBe(true);
+  for (const phrase of [
+    "Theory",
+    "Booking",
+    "Your Booking",
+    "Your Anna Test",
+    "Test Theory",
+    "Prices Driver",
+    "Lorry Register",
+    "Anna Test",
+    "Theory Register",
+    "Block Test",
+    "Booking Block",
+    "Car Line",
+    "Theory Test West",
+  ])
+    expect(isServicePhrase(phrase), phrase).toBe(false);
+  // Words that are also names take no part, first or last.
   const people =
     "Amber Baker Banks Bell Bill Bishop Block Book Brooks Card Case Church Cook Day Deal Driver Field Gale Gift " +
-    "Grace Guest Hall Hill Hope House Joy June King Lane Law Major Mark Mason May Miller Page Park Penny Pool " +
-    "Porter Post Price Read Rich Rose Sessions Short Summer Taylor Town Trainer Wall Ward West Will Winter Young " +
-    "Berg Dahl Dag Liv Sten Stig Toivo Onni Satu Meri";
-  for (const word of people.split(" ")) expect(allNoNames(word), word).toBe(false);
-  expect(allNoNames("Theory Test")).toBe(true);
-  expect(allNoNames("Theory Test West")).toBe(false);
-  expect(ordinaryWords(["Theory Test West", "Booking Line"], ["Anna Test"])).toEqual([
-    "theory",
-    "booking",
-  ]);
-});
-
-test("a saved map keeps its proven words until a person's name holds one", () => {
-  const first = read(["Romford Car Booking"]).map;
-  expect(parseSitePersonalMap(JSON.parse(JSON.stringify(first))).ordinary).toEqual(first.ordinary);
-  const again = read(["Romford Car Booking"], prose, "", first);
-  expect(again.map.ordinary).toEqual(["booking", "car"]);
-  const person = read(["Romford Car Booking"], `${prose} Meet Anna Car.`, "", first);
-  expect(person.map.ordinary).toEqual(["booking"]);
-  expect(person.text("Car")).not.toBe("Car");
-  // A map saved before this says nothing of its names: they count as people's.
-  const { ordinary: _, ...old } = first;
-  expect(read(["Romford Car Booking"], prose, "", old).map.ordinary).toEqual([]);
-  for (const word of ["Car", "west", "a b", "<b>", ""])
-    expect(() => parseSitePersonalMap({ ...first, ordinary: [word] }), word).toThrow();
+    "Grace Guest Hall Hill Hope House Joy June King Lane Law Line Lorry Major Mark Mason May Miller Page Park " +
+    "Penny Pool Porter Post Price Read Register Rich Rose Sessions Short Summer Taylor Town Trainer Wall Ward " +
+    "West Will Winter Young Berg Dahl Dag Liv Sten Stig Toivo Onni Satu Meri";
+  for (const name of people.split(" "))
+    for (const phrase of [`${name} Test`, `Theory ${name}`])
+      expect(isServicePhrase(phrase), phrase).toBe(false);
 });

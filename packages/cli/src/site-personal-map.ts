@@ -1,6 +1,5 @@
 // The personal map read from its source, with a sample allocated for each entry.
 
-import { isNoName } from "./site-personal-ordinary.js";
 import {
   canonical,
   escapePattern,
@@ -135,7 +134,6 @@ export function parseSitePersonalMap(value: unknown): SitePersonalMap {
     "handles",
     "classification",
     "nextPhoneOrdinal",
-    "ordinary",
   ]);
   if (item.version !== 1 || typeof item.key !== "string" || !/^[a-f\d]{64}$/.test(item.key))
     throw new Error("Invalid private source map.");
@@ -173,14 +171,6 @@ export function parseSitePersonalMap(value: unknown): SitePersonalMap {
     ordinals.set(kind, ordinal + 1);
     return { id, kind, ordinal, original, replacement: string(entry.replacement, 1000) };
   });
-  const ordinary =
-    item.ordinary === undefined
-      ? undefined
-      : list(item.ordinary, MAX_ENTRIES).map((value) => {
-          const word = string(value, 1000);
-          if (!isNoName(word)) throw new Error("Invalid ordinary source word.");
-          return word;
-        });
   const handles = list(item.handles, 5000).map((value, index) => {
     const entry = record(value, ["id", "original", "handle"]),
       original = string(entry.original, 4096),
@@ -224,7 +214,6 @@ export function parseSitePersonalMap(value: unknown): SitePersonalMap {
     key,
     entries: allocated,
     handles,
-    ...(ordinary ? { ordinary } : {}),
     ...(retiredPhones || item.nextPhoneOrdinal !== undefined ? { nextPhoneOrdinal } : {}),
     classification: { business: classification.business, person: classification.person },
   };

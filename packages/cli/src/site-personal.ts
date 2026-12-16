@@ -23,8 +23,8 @@ export {
 } from "./site-personal-types.js";
 
 import { allocateSamples, legacySample, parseSitePersonalMap } from "./site-personal-map.js";
-import { allNoNames, ordinaryWords } from "./site-personal-ordinary.js";
 import { replaceSitePersonalText, searchable } from "./site-personal-replace.js";
+import { isServicePhrase, saysWhich } from "./site-personal-service.js";
 import {
   BUSINESS_WORD,
   canonical,
@@ -107,8 +107,6 @@ export function projectSitePersonal(
       personalMap: map,
     };
   const pending = new Map<string, { kind: SitePersonalKind; original: string }>();
-  /** The names this source gives as a person's, and at first a saved map's of either kind. */
-  let known: string[] = [];
   const add = (kind: SitePersonalKind, value: string) => {
     let original = normalizeSitePersonalText(value);
     if (kind === "email") {
@@ -141,7 +139,6 @@ export function projectSitePersonal(
         map.entries.find((entry) => canonical(entry.original) === canonical(original)) ??
         pending.get(canonical(original))
       )?.kind === "identity";
-    if (kind === "name") known.push(original);
     if (kind === "name" && !identity)
       for (const part of original.split(/[\s.-]+/u))
         if (
@@ -198,15 +195,18 @@ export function projectSitePersonal(
     const roleWords =
       "team|staff|owner|founder|director|manager|instructor|therapist|doctor|author|review|testimonial|contact|portrait|photo|medarbetare|ägare|personal|yrittäjä|henkilökunta";
     const beforeRole = new RegExp(`(?:${roleWords}|dr\\.|mr\\.|mrs\\.|ms\\.)[\\s:—,-]*$`, "iu"),
-      afterRole = new RegExp(`^[\\s,:—(-]*(?:${roleWords})\\b`, "iu");
+      afterRole = new RegExp(`^[\\s,:—(-]*(?:${roleWords})(?!\\p{L})`, "iu");
     // Beside one of these the capitals are a person's, whatever the words are.
     const persons =
       "owner|founder|director|manager|instructor|therapist|doctor|author|ägare|yrittäjä";
     const personBefore = new RegExp(
-        `(?:\\b(?:meet|${persons})|dr\\.|mr\\.|mrs\\.|ms\\.)[\\s:—,-]*$`,
+        `(?:(?<!\\p{L})(?:meet|${persons})|dr\\.|mr\\.|mrs\\.|ms\\.)[\\s:—,-]*$`,
         "iu",
       ),
-      personAfter = new RegExp(`^[\\s,:—(–-]*(?:(?:our|the|your)\\s+)?(?:${persons})\\b`, "iu");
+      personAfter = new RegExp(
+        `^[\\s,:—(–-]*(?:(?:our|the|your)\\s+)?(?:${persons})(?!\\p{L})`,
+        "iu",
+      );
     const stop = new Set([
       "our",
       "meet",
@@ -217,6 +217,19 @@ export function projectSitePersonal(
       "ms",
       ...roleWords.split("|"),
     ]);
+    // A sentence that ends or goes on after the name is no menu, however many capitals come before.
+    for (const match of text.matchAll(
+      new RegExp(
+        `(?<!\\p{L})(?:${persons
+          .split("|")
+          .map((role) => `[${role[0]?.toUpperCase()}${role[0]}]${role.slice(1)}`)
+          .join(
+            "|",
+          )})\\s+(\\p{Lu}[\\p{L}'’-]+(?:\\s+\\p{Lu}[\\p{L}'’-]+){1,3})(?=["'”’)]*[.!?,]|\\s+\\p{Ll})`,
+        "gu",
+      ),
+    ))
+      if (match[1]) add("name", match[1]);
     for (const match of text.matchAll(
       /(?<![\p{L}\p{N}])\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+){1,4}/gu,
     )) {
@@ -245,13 +258,14 @@ export function projectSitePersonal(
       if (run > MENU && names !== "person" && !/\b(?:dr|mr|mrs|ms)\.\s*$/iu.test(before))
         person = false;
       else {
-        // "Ask Instructor Anna Berglund about it": the sentence's first word hides the role before
-        // the name. A heading ("Driver Instructor Training Booking Line") does not go on so.
+        // "Ask Instructor Anna Berglund": the sentence's first word hides the role before the name.
+        // Only a heading with an occupation ("Driver Instructor Training Booking Line") may be a menu's.
         const role = parts.findLastIndex((part) => persons.split("|").includes(part.toLowerCase()));
         if (role >= 0 && parts.length - role > 2) {
           const name = parts.slice(role + 1).join(" ");
-          if (/^,?\s+\p{Ll}/u.test(after)) add("name", name);
-          else labels.add(name);
+          if (saysWhich(parts[role - 1] ?? "") && !/^(?:[\s"'”’)]*[.!?,]|\s+\p{Ll})/u.test(after))
+            labels.add(name);
+          else add("name", name);
         }
       }
       if (parts.length < 2 || parts.length > 4) continue;
@@ -274,8 +288,6 @@ export function projectSitePersonal(
   };
   for (const entry of map.entries.filter((entry) => entry.kind === "name"))
     add("name", entry.original);
-  const saved = known;
-  known = [];
   const allFacts = [
     ...input.facts.fields,
     ...input.facts.navigation,
@@ -437,16 +449,7 @@ export function projectSitePersonal(
     for (const fact of input.facts.fields.filter((fact) => fact.kind === "name"))
       for (const part of normalizeSitePersonalText(fact.value).split(/[\s.-]+/u))
         if (nameToken(part, true)) add("name", part);
-  const persons = [...known];
-  for (const name of labels) if (!allNoNames(name)) add("name", name);
-  // A word a person's name holds is theirs. A saved map does not say which of its names only a
-  // label gave, so its names count as people's, but for the words it was saved with.
-  map.ordinary = [
-    ...new Set([
-      ...ordinaryWords(map.ordinary ?? [], persons),
-      ...ordinaryWords([...labels], [...persons, ...saved]),
-    ]),
-  ].sort();
+  for (const name of labels) if (!isServicePhrase(name)) add("name", name);
   for (const { kind, original } of [...pending.values()].sort((a, b) =>
     keyed(map.key, a.kind, canonical(a.original)).localeCompare(
       keyed(map.key, b.kind, canonical(b.original)),

@@ -1,0 +1,38 @@
+// Which labels name a service of the site, and no person (T3668). "Theory Test" has a person's
+// shape, and so has "Gale West". Only a phrase built as a service's name is one: words that say
+// which, then what is sold or booked. Any other label is a person's, with every word of it.
+
+/** Says which: "Theory", "Class Booking". None is a first name; in doubt a word is left out. */
+const WHICH = new Set(
+  (
+    "appointment automatic beginner block-booking booking car class course customer delivery driving event exam " +
+    "insurance intensive lesson membership motorway online order payment practical product project refresher " +
+    "rental repair service student theory ticket training treatment vehicle workshop"
+  ).split(" "),
+);
+/** What is sold or booked. None is a last name ("Register" and "Sessions" are, so neither is here). */
+const WHAT = new Set(
+  (
+    "appointments availability booking bookings booking-line cancellations classes course courses discounts " +
+    "enquiries equipment exam exams invoices lesson lessons membership offers orders packages payments prices " +
+    "pricing products projects rentals repairs reservations services test tests tickets timetable training " +
+    "tuition vouchers workshops"
+  ).split(" "),
+);
+
+/** Whether a word says which service: a role after it is an occupation's ("Driving Instructor"). */
+export const saysWhich = (word: string) =>
+  WHICH.has(word.toLowerCase()) || word.toLowerCase() === "driver";
+
+/** Whether a label of two words or more is a service's name as a whole. */
+export function isServicePhrase(name: string): boolean {
+  const words = name
+    .toLowerCase()
+    .replace(/^(?:our|the|your) /u, "")
+    // "Block" and "Line" are last names: they count only in these two terms.
+    .replace(/\bblock booking\b/u, "block-booking")
+    .replace(/\bbooking line$/u, "booking-line")
+    .split(/\s+/u);
+  const what = words.pop() ?? "";
+  return words.length > 0 && WHAT.has(what) && words.every((word) => WHICH.has(word));
+}

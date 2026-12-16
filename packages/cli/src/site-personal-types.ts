@@ -10,8 +10,6 @@ export interface SitePersonalMap {
   key: string;
   classification?: { business: boolean; person: boolean };
   nextPhoneOrdinal?: number;
-  /** Words of its labels that are nobody's name, nor any person's here (site-personal-ordinary.ts). */
-  ordinary?: string[];
   entries: {
     id: string;
     kind: SitePersonalKind;

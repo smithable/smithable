@@ -187,8 +187,6 @@ export function sitePersonalReplacer(
     pattern: string;
   };
   const selected = new Map<string, Row>();
-  // A label's word that is nobody's name is read as the fixed list's are (T3668).
-  const proven = new Set(map.ordinary);
   const visible = options.context !== "code" && options.context !== "key";
   const insert = (
     entry: {
@@ -352,8 +350,7 @@ export function sitePersonalReplacer(
         }
         if (
           row?.single &&
-          (ORDINARY_NAMES.has(row.normalized.toLowerCase()) ||
-            (row.kind === "name" && proven.has(canonical(row.normalized)))) &&
+          ORDINARY_NAMES.has(row.normalized.toLowerCase()) &&
           options.context !== "name"
         ) {
           const before = input.text.slice(Math.max(0, at - 40), at);

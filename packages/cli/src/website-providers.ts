@@ -17,7 +17,6 @@ export function websitePrivateProviders(
     map.key,
     ...map.entries.map((entry) => entry.id),
     ...map.handles.map((handle) => handle.id),
-    ...(map.ordinary ?? []),
   ].join(":");
   type Context = "code" | "text" | "name" | "key";
   type Path = (string | number)[];
