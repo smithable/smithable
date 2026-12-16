@@ -186,7 +186,7 @@ import { refusal } from "#/kit/log.server";
 ${numbered ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}import { w } from "#/kit/words";
 import { afterChange } from "#/generated/hooks";
 import { ${n.schema} } from "${n.module}.schema";
-import { ${n.access}, ${n.data} } from "${n.module}.server";
+import { ${model.trash || cn.data === n.data ? `${n.access}, ` : ""}${n.data} } from "${n.module}.server";
 ${cn.data === n.data ? `import { ${n.ui} } from "${n.module}";\n` : `import { ${cn.access}, ${cn.data} } from "${cn.module}.server";\nimport { ${cn.ui} } from "${cn.module}";\n`}import { ${a.access} } from "./${kebab(action.name)}";
 
 /** The ${child.name === model.name ? "records" : inert(cn.pluralLabel.toLowerCase())} of a ${inert(n.label.toLowerCase())} the viewer may see: those on it now, with whose each is. */

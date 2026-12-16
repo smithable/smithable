@@ -19,11 +19,11 @@ import { expect, test } from "vitest";
 const TSC = resolve(import.meta.dirname, "../../../node_modules/.bin/tsc");
 
 /**
- * A name declared and not read, a key written twice, a call with too few or too many values, or one
- * of the app's own modules missing (the route tree and the stylesheet's address are the build's to make).
+ * A name declared and not read, a key written twice, a call with too few or too many values, a list
+ * of no known kind, a field read of what cannot be there, or one of the app's own modules missing (the route tree and the stylesheet's address are the build's to make).
  */
 const OWN =
-  /error TS(6133|6192|6196|6198|1117|2554):|Cannot find module '(#|\.)(?!\/(routeTree\.gen|styles\.css\?url)')/;
+  /error TS(6133|6192|6196|6198|1117|2554|7034|7005):|on type .never.|Cannot find module '(#|\.)(?!\/(routeTree\.gen|styles\.css\?url)')/;
 
 const minimal = `smithable: 0.1
 app: { name: Timing Shop }
@@ -221,4 +221,89 @@ test.each([
   for (const name of ["merge-bookings", "split-series", "drop", "noted"])
     expect(files.map((f) => f.path)).toContain(`src/generated/actions/${name}.server.ts`);
   expect(ownErrors(files)).toEqual([]);
+});
+
+/** An app of models and actions, each model with its list page; the first one runs the actions on its records. */
+const small = (models: Record<string, string>, actions: string) => `smithable: 0.1
+app: { name: Small }
+models:
+${Object.entries(models)
+  .map(([name, body]) => `  ${name}: ${body}\n`)
+  .join("")}${actions ? `actions:\n  ${actions}\n` : ""}pages:
+${Object.keys(models)
+  .map((name, i) => {
+    const on = i ? undefined : actions.match(/^(\w+): \{ (merge|split|.*\[\])/)?.[1];
+    return `  ${name.toLowerCase()}s: { crud: ${name}${on ? `, actions: [${on}]` : ""} }\n`;
+  })
+  .join("")}`;
+const line = "{ fields: { what: string!, note: Note! } }";
+
+// What only some apps use is named only there (T3752): each of these left a name unused.
+test.each([
+  [
+    "a merge of a model nothing refers to",
+    small({ Note: "{ fields: { text: string! } }" }, "mergeNotes: { merge: Note }"),
+  ],
+  [
+    "a merge of a model nothing refers to, with a trash",
+    small({ Note: "{ trash: true, fields: { text: string! } }" }, "mergeNotes: { merge: Note }"),
+  ],
+  [
+    "a merge into a new record of a model nothing refers to",
+    small({ Note: "{ fields: { text: string! } }" }, "mergeNotes: { merge: Note, into: new }"),
+  ],
+  [
+    "a merge of a model without a trash that another refers to",
+    small(
+      { Note: '{ fields: { text: string!, lines: "Line[]" } }', Line: line },
+      "mergeNotes: { merge: Note }",
+    ),
+  ],
+  [
+    "a split of a record without a trash",
+    small(
+      { Note: '{ fields: { text: string!, lines: "Line[]" } }', Line: line },
+      "splitNote: { split: Note, move: lines, copy: [text] }",
+    ),
+  ],
+  [
+    "a custom action without a record to run on",
+    small({ Note: "{ fields: { text: string! } }" }, "tidy: { custom: true }"),
+  ],
+  [
+    "a custom action on the rows picked",
+    small(
+      { Note: "{ fields: { text: string! } }" },
+      'tidy: { custom: true, input: { notes: "Note[]" } }',
+    ),
+  ],
+  [
+    "a custom action that asks for a text",
+    small(
+      { Note: "{ fields: { text: string! } }" },
+      "tidy: { custom: true, input: { why: string! } }",
+    ),
+  ],
+  [
+    "a field that is locked whatever the record says",
+    small({ Note: "{ fields: { text: { type: string!, locked: true } } }" }, ""),
+  ],
+  [
+    "a field that is locked whatever the record says, trashed along with another record",
+    small(
+      {
+        Note: '{ trash: true, fields: { text: string!, lines: "Line[]" } }',
+        Line: "{ trash: true, fields: { what: { type: string!, locked: true }, note: Note! } }",
+      },
+      "",
+    ),
+  ],
+])("%s", { timeout: 120_000 }, (_, text) => {
+  const { models, pages } = {
+    models: [...text.matchAll(/^ {2}([A-Z]\w+):/gm)].map((m) => m[1]).join(", "),
+    pages: [...text.matchAll(/^ {2}([\w-]+): \{ crud/gm)].map((m) => m[1]).join(", "),
+  };
+  expect(ownErrors(generated(text, pages, models))).toEqual([]);
+  const signedIn = "signIn: { providers: [email] }\ndefaultAccess: private";
+  expect(ownErrors(generated(text, "", "", signedIn))).toEqual([]);
 });
