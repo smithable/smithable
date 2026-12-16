@@ -99938,7 +99938,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/page-guard.ts": "d8974971 kit",
+  "src/kit/page-guard.ts": "81f50b18 kit",
   "src/kit/params.ts": "65a69da0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",

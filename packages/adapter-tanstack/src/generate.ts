@@ -120,6 +120,31 @@ const SCAFFOLD = new Set([
   ".mcp.json",
 ]);
 
+/** An app without sign-in has no page to send a visitor to: its guard refuses them instead (T3780). */
+function withoutSignIn(files: GeneratedFile[]): void {
+  const file = files.find((f) => f.path === "src/kit/page-guard.ts");
+  if (!file) return;
+  for (const [from, to] of [
+    [
+      "A visitor is sent to sign\n// in; a signed-in person whose role may not open the page gets the refusal, answered 403 where the\n// page is rendered on the server (A 214).",
+      "This app has\n// no sign-in: who may not open the page gets the refusal, answered 403 where the page is rendered\n// on the server (A 214).",
+    ],
+    ['import { redirect } from "@tanstack/react-router";\n', ""],
+    [
+      "sends visitors to sign in, and refuses users without the role.",
+      "refuses a page that is not public.",
+    ],
+    ["viewer: Viewer | null, href: string)", "viewer: Viewer | null, _href: string)"],
+    [
+      "  if (!viewer) throw redirect({ href: `/sign-in?redirect=${encodeURIComponent(href)}` });\n",
+      "",
+    ],
+  ] as const) {
+    if (!file.content.includes(from)) throw new Error(`The page guard has changed: ${from}`);
+    file.content = file.content.split(from).join(to);
+  }
+}
+
 /** Generates a complete TanStack Start app from the IR. Pure and deterministic. */
 export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFile[] {
   // Push and texts go to people who sign in (notifications.md §4, §5): without sign-in an entry
@@ -157,6 +182,7 @@ export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFi
       content: path === FORMATS_FILE ? formatsFile(ir, ctx.options.content?.language) : content,
       zone: SCAFFOLD.has(path) ? "scaffold" : "kit",
     }));
+  if (ctx.auth && !hasSignIn(ctx.auth)) withoutSignIn(files);
   // Keep the shared kit byte-identical for apps without an inverse band.
   if (
     !Object.values(ctx.ux.pages).some((page) =>
