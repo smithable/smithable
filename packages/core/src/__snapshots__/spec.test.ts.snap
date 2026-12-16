@@ -1121,6 +1121,7 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
         "closes": {
           "field": "session.startsAt",
         },
+        "closesChanges": true,
         "max": "session.capacity",
         "per": "session",
       },

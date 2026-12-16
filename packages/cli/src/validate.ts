@@ -10,6 +10,7 @@ import {
   cardCover,
   type Diagnostic,
   DUE_WITHIN,
+  deadlineText,
   formatDiagnostic,
   formatsOf,
   hasErrors,
@@ -591,6 +592,20 @@ export function explainSpec(
           ? `  closed to its owner from ${until} before its start: cancel, move and delete (closesChanges)`
           : `  its owner cancels until ${until} before its start, and can still move or delete it after that (by rule: closesChanges: true in occupies closes that too)`,
       );
+    // Places with a deadline: whether it closes a move too (booking.md §7). A locked reference moves nowhere.
+    const places = model.capacity;
+    if (places?.cancelUntil && auth.signIn !== "none") {
+      const per = model.fields.find((f) => f.name === places.per);
+      const deadline = deadlineText(places.cancelUntil);
+      if (places.closesChanges)
+        lines.push(
+          `  closed to its owner from ${deadline}: delete, and a move to another ${places.per} (closesChanges)`,
+        );
+      else if (per?.locked !== true)
+        lines.push(
+          `  its owner deletes it until ${deadline}, and can still move it to another ${places.per} after that (by rule: closesChanges: true in capacity closes that too)`,
+        );
+    }
     // Pay to create: who may make one unheld, by the access rules (payments.md §3.2).
     if (model.heldByPayment) {
       const writers = modelAccess(model, auth).write.roles;

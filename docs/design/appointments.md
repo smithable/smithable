@@ -220,7 +220,7 @@ that moves the booking or gives its time back.
   new app's file says it: `setOccupies` and a draft write it where they add an `occupies` with
   `cancelUntil`, Barbers has it, and nothing adds it on its own to a booking already there. The
   summary and `validate --explain` say which of the two holds, and how to close it.
-- **Not part of it:** places on a session (`capacity` has its own `cancelUntil`), `cancelTo` without
+- **Not part of it:** places on a session (`capacity` has the same key of its own, booking.md §7), `cancelTo` without
   `cancelUntil`, confirming again after a move, and the minutes of the service itself: whoever may
   change the service changes the length of the bookings that name it.
 

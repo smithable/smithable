@@ -955,6 +955,10 @@ export function operationFor(
               ...(isCondition(next.where) ? { where: next.where } : {}),
               ...(typeof next.closes === "string" ? { closes: next.closes } : {}),
               ...(typeof next.cancelUntil === "string" ? { cancelUntil: next.cancelUntil } : {}),
+              // Only with a deadline to close by; a deadline taken away takes it along.
+              ...(typeof next.cancelUntil === "string" && typeof next.closesChanges === "boolean"
+                ? { closesChanges: next.closesChanges }
+                : {}),
             },
           ];
       }

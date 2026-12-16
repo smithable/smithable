@@ -80,6 +80,32 @@ newsletter:
   });
 });
 
+test("a capacity's deadline says whether it closes a move too", () => {
+  const said = (session: string, rest: string) =>
+    summarize(
+      validateSpec({
+        path: "smithable.yml",
+        text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Session: { fields: { startsAt: datetime! } }
+  Booking:
+    fields: { session: ${session} }
+    capacity: { per: session, max: 4, cancelUntil: 2 hours before session.startsAt${rest} }
+`,
+      }).ir as Parameters<typeof summarize>[0],
+    )
+      .find((s) => s.concept === "model:Booking")
+      ?.sentences.join(" ");
+  expect(said("Session!", ", closesChanges: true")).toMatch(
+    /Its owner deletes it until .*, and from then on cannot move it to another session either\./,
+  );
+  expect(said("Session!", "")).toContain(
+    ", but can still move it to another session after that (closesChanges: true in capacity closes that too).",
+  );
+  expect(said("{ type: Session!, locked: true }", "")).not.toContain("another session");
+});
+
 test("a capacity is one sentence on the model", () => {
   const text = `smithable: 0.1
 app: { name: Studio }

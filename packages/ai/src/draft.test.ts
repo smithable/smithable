@@ -162,6 +162,19 @@ describe("starting from a sentence", () => {
     expect(closesBookings(off)).toBe(off);
   });
 
+  test("drafted places with a deadline say it too, not where the reference is locked", () => {
+    const booking = load("booking")["smithable.yml"] as string;
+    expect(closesBookings(booking)).toBe(booking);
+    const unsaid = booking.replace(/ +closesChanges: true.*\n/, "");
+    expect(unsaid).not.toBe(booking);
+    expect(closesBookings(unsaid)).toMatch(/cancelUntil: session.*\n +closesChanges: true\n/);
+    const ultra = load("ultra")["smithable.yml"] as string;
+    expect(ultra).toMatch(/cancelUntil: 24 hours before session\.startsAt\n(?! +closesChanges)/);
+    expect(closesBookings(ultra)).toMatch(
+      /cancelUntil: 24 hours before session\.startsAt\n(?! +closesChanges)/,
+    );
+  });
+
   test("quoting leaves quoted, flow and block values alone", () => {
     const yaml =
       'a: "x: y"\nb: { c: d }\ne: |\n  f: g\n- h: i: j\nk: plain  # note: kept\nl: m: n # o';

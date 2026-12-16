@@ -1041,6 +1041,29 @@ async function bookingFlow(dir, base) {
     await panel.getByText(/^Cancelling closed at /).waitFor({ timeout: 10000 * P });
     if (await panel.getByRole("button", { name: "Cancel booking" }).count())
       throw new Error("a started class still offers to cancel");
+    // Nor on the booking's own page (closesChanges): no Delete, its class shown unchanged, and
+    // the same words; the studio's staff still may.
+    step = "the started class's booking on its own page";
+    const [own] = query(
+      dir,
+      `SELECT id FROM bookings WHERE session_id = ${booked.id} AND deleted_at IS NULL`,
+    );
+    await open(page, `${base}/my-bookings/${own.id}`);
+    await page.getByText(/^Cancelling closed at /).waitFor({ timeout: 10000 * P });
+    // Bookings have a trash: their Delete is called Move to trash.
+    const away = page.getByRole("button", { name: "Move to trash" });
+    if (await away.count()) throw new Error("a started class's booking still offers Delete");
+    const classField = page.getByRole("combobox", { name: "Session" });
+    if (await classField.isEnabled())
+      throw new Error("a started class's booking can still be moved");
+    await signInAs(page, base, "admin");
+    await open(page, `${base}/bookings/${own.id}`);
+    await away.waitFor({ timeout: 10000 * P });
+    if (!(await classField.isEnabled())) throw new Error("the admin cannot move the booking");
+    if (await page.getByText(/^Cancelling closed at /).count())
+      throw new Error("the admin is told that cancelling closed");
+    await signInAs(page, base, "member");
+    step = "a visitor's chosen class";
     write(dir, `DELETE FROM bookings WHERE session_id = ${booked.id}`);
     write(dir, `UPDATE sessions SET starts_at = ${booked.at} WHERE id = ${booked.id}`);
     // A visitor picks the class, signs in from its panel and finds the same class open, books it
@@ -1079,7 +1102,7 @@ async function bookingFlow(dir, base) {
     await again.getByRole("button", { name: "Book a mat" }).waitFor({ timeout: 10000 * P });
     await visit.context().close();
     console.log(
-      "  ✓ browser: a member books a place and sees it in My bookings; the admin finds the session full, the member named in its bookings, and cannot lower its places below the bookings; the member cancels and the place is free again, books it again and cancels again (bookings in the trash hold no place); the block says until when one may cancel, and once the class has started it cannot be cancelled here; a visitor's chosen class is open again after signing in, booked once, and Back closes it",
+      "  ✓ browser: a member books a place and sees it in My bookings; the admin finds the session full, the member named in its bookings, and cannot lower its places below the bookings; the member cancels and the place is free again, books it again and cancels again (bookings in the trash hold no place); the block says until when one may cancel, and once the class has started it cannot be cancelled here, nor moved or deleted on its own page but by the admin; a visitor's chosen class is open again after signing in, booked once, and Back closes it",
     );
   } catch (error) {
     console.log(
