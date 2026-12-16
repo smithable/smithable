@@ -109,7 +109,8 @@ export const UX_SCHEMA: JsonSchema = {
         },
         motion: {
           enum: ["none", "subtle", "lively"],
-          description: "How much moves: none, subtle (the default) or lively.",
+          description:
+            "How much moves: none, subtle (the default: a field's rays sway, nothing enters on scroll) or lively (which adds the entrances on scroll).",
         },
       },
     },
