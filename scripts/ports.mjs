@@ -93,3 +93,18 @@ export async function claimPort(port, app, wait = 10_000) {
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
 }
+
+/**
+ * Vite's arguments for an app's dev server on a fixed port: Vite would otherwise move to another one
+ * while the old server is stopping. The host is given because the scripts ask on `localhost`: where
+ * the machine's only IPv6 address is its loopback (a Docker container), Vite takes `localhost` as
+ * ::1 and Node's fetch takes it as 127.0.0.1, so a server that is ready never answers.
+ */
+export const devServerArgs = (port) => [
+  "dev",
+  "--host",
+  "127.0.0.1",
+  "--port",
+  String(port),
+  "--strictPort",
+];

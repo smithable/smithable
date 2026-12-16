@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { test } from "node:test";
 import { gatePorts, listening } from "./gate-ports.mjs";
-import { APP_LIMIT, APP_OFFSETS, appBases, claimPort } from "./ports.mjs";
+import { APP_LIMIT, APP_OFFSETS, appBases, claimPort, devServerArgs } from "./ports.mjs";
 
 test("the gate checks each example's six ports and Studio's six", () => {
   assert.deepEqual(
@@ -42,6 +42,21 @@ test("a server is not started on a port that already answers", async () => {
     // One just stopped is waited for.
     setTimeout(() => server.close(), 100);
     await claimPort(port, "support", 5000);
+  }
+});
+
+test("an app's dev server listens on 127.0.0.1, on the port it is given and no other", () => {
+  const args = devServerArgs(4500);
+  assert.equal(args[args.indexOf("--host") + 1], "127.0.0.1");
+  assert.equal(args[args.indexOf("--port") + 1], "4500");
+  assert.ok(args.includes("--strictPort"));
+});
+
+test("the scripts that start a dev server and ask it on localhost take its arguments from there", () => {
+  for (const name of ["test-apps", "dev-app", "test-visual", "bench-m7", "bench-ten-changes"]) {
+    const script = readFileSync(new URL(`${name}.mjs`, import.meta.url), "utf8");
+    assert.match(script, /\.\.\.devServerArgs\(port\)/i, name);
+    assert.doesNotMatch(script, /"--strictPort"/, name);
   }
 });
 
