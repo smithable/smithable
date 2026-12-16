@@ -61,31 +61,39 @@ test("a width copy needs a matching reviewed parent", () => {
 test.skipIf(spawnSync("ffmpeg", ["-version"]).status !== 0)(
   "an invented raster has capped WebP copies with individual digests",
   async () => {
-    const source = spawnSync("ffmpeg", [
-      "-loglevel",
-      "error",
-      "-f",
-      "lavfi",
-      "-i",
-      "color=c=blue:s=1800x900",
-      "-frames:v",
-      "1",
-      "-c:v",
-      "png",
-      "-threads",
-      "1",
-      "-f",
-      "image2pipe",
-      "pipe:1",
-    ]);
+    const source = spawnSync(
+      "ffmpeg",
+      [
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        // Detailed, so that its copies are larger than what FFmpeg holds back before a pipe.
+        "testsrc2=s=1800x900,noise=alls=10:allf=t",
+        "-frames:v",
+        "1",
+        "-c:v",
+        "png",
+        "-threads",
+        "1",
+        "-f",
+        "image2pipe",
+        "pipe:1",
+      ],
+      { maxBuffer: 2 ** 24 },
+    );
     const { pictures, assets } = photo(source.stdout);
     const sizes = await websiteWidths(pictures, assets, () => {});
     expect(sizes.get(assets[0]?.path ?? "")).toEqual({ width: 1600, widths: [480, 960] });
     expect(parseAssetManifest({ version: 1, assets }).assets).toHaveLength(3);
     expect(pictures.map((p) => webpSize(p.bytes)?.width)).toEqual([1600, 480, 960]);
+    expect(pictures[0]?.bytes.length).toBeGreaterThan(40 * 1024);
     for (const [i, p] of pictures.entries()) {
       expect(assets[i]?.sha256).toBe(digest(p.bytes));
       expect(p.bytes.length).toBeLessThanOrEqual(512 * 1024);
+      // The length the file says, without which no browser shows it.
+      expect(Buffer.from(p.bytes).readUInt32LE(4) + 8).toBe(p.bytes.length);
     }
   },
 );
@@ -114,7 +122,9 @@ const copy = (name) => {
   b.write("RIFF", 0);
   b.write("WEBPVP8X", 8);
   b.writeUIntLE(width - 1, 24, 3);
-  return Buffer.concat([b, Buffer.from(name + " " + width)]);
+  const file = Buffer.concat([b, Buffer.from(name + " " + width)]);
+  file.writeUInt32LE(file.length - 8, 4);
+  return file;
 };
 const answer = (name) => process.stdout.write(copy(name), () => { log("end"); process.exit(0); });
 const first = Buffer.alloc(1000);
