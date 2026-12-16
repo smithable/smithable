@@ -12,7 +12,10 @@ import { REFERENCE_LISTS } from "./website-personal-files.js";
 import { websitePrivateProviders } from "./website-providers.js";
 
 const url = "https://school.example/";
-/** A site whose picture labels read like people, with one real person in a label and in its text. */
+/**
+ * A site with people whose names hold words an app is built of, as its data says (a label alone no
+ * longer makes people of them, T3668), and one person in a label and in its text.
+ */
 async function site() {
   const business = {
     "@type": "LocalBusiness",
@@ -23,6 +26,9 @@ async function site() {
   };
   const html =
     `<script type="application/ld+json">${JSON.stringify(business)}</script>` +
+    `<script type="application/ld+json">${JSON.stringify(
+      ["Class Booking Discounts", "Theory Test"].map((name) => ({ "@type": "Person", name })),
+    )}</script>` +
     '<meta property="og:site_name" content="Corner Driving School">' +
     '<a href="tel:+3581812345">Call</a><a href="mailto:anna@school.example">Mail</a>' +
     '<img src="/a.jpg" alt="Class Booking Discounts"><img src="/b.jpg" alt="Theory Test">' +
