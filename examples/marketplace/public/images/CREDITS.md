@@ -9,10 +9,10 @@ hero.webp was made with an image model for Smithable (CC0).
 - samples/market-guitar-1.webp: https://commons.wikimedia.org/wiki/File:Yamaha_Acoustic_Guitar_FG-331v2.jpg (Veradrive, CC0, fetched 2026-10-25)
 - samples/market-headphones-1.webp: https://wordpress.org/photos/photo/18766603c1/ (Nilo Velez, CC0 1.0, fetched 2026-11-20)
 - samples/market-lamp-1.webp: https://commons.wikimedia.org/wiki/File:Green_floor_lamp.png (Mamcmi, CC0, fetched 2026-10-25)
-- samples/market-laptop-1.webp: https://pixabay.com/photos/desk-laptop-notebook-pen-workspace-593327/ (StartupStockPhotos, CC0 1.0, fetched 2026-11-21)
+- samples/market-laptop-1.webp: made with an image model for Smithable (CC0), market-laptop-3 in the image library
 - samples/market-road-bike-1.webp: https://commons.wikimedia.org/wiki/File:Triban_RC520_Decathlon_road_bike.jpg (Moklys, CC0, fetched 2026-10-25)
-- samples/market-rowboat-1.webp: https://pixabay.com/photos/boats-lake-haze-water-duckling-564922/ (cafepampas, CC0 1.0, fetched 2026-12-04)
-- samples/market-sideboard-1.webp: https://pixabay.com/photos/wall-furniture-design-apartment-416060/ (keresi72, CC0 1.0, fetched 2026-11-08)
+- samples/market-rowboat-1.webp: made with an image model for Smithable (CC0), boat-rowing-b in the image library
+- samples/market-sideboard-1.webp: made with an image model for Smithable (CC0), market-sideboard-3 in the image library
 - samples/market-toys-1.webp: https://commons.wikimedia.org/wiki/File:Wooden_toys_with_wheels.jpg (LakshanaRamasamy, CC0, fetched 2026-10-25)
 - samples/market-turntable-1.webp: https://commons.wikimedia.org/wiki/File:HMV_Record_Player.jpg (Amitbalani, CC0, fetched 2026-10-25)
 - `logo.webp`: Torget's monogram, a letter T
