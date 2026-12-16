@@ -90,7 +90,7 @@ test("the made app's page reaches its own server only: no redirect, nothing over
       response.writeHead(302, { location: "https://elsewhere.example.test/" });
       response.end();
     } else if (request.url === "/big") {
-      response.writeHead(200);
+      response.writeHead(200, { "content-type": "image/jpeg" });
       const chunk = Buffer.alloc(1024 * 1024);
       for (let i = 0; i < 9; i++) response.write(chunk);
       response.end();
@@ -103,7 +103,8 @@ test("the made app's page reaches its own server only: no redirect, nothing over
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
     const { context, send, sockets } = fake();
-    await guardOrigin(context, origin);
+    const pictures: number[] = [];
+    await guardOrigin(context, origin, (bytes) => pictures.push(bytes));
     expect(sockets).toHaveLength(1);
     expect(await send(`${origin}/assets/app.css`)).toBe("fulfill 200 6");
     expect(await send(`${origin}/moved`)).toBe("abort");
@@ -111,6 +112,9 @@ test("the made app's page reaches its own server only: no redirect, nothing over
     expect(await send(`${origin}/cookies`)).toBe("fulfill 200 a=1; Path=/\nb=2; Path=/");
     expect(await send(`${origin}/echo`)).toBe("fulfill 200 a=1; b=2");
     expect(await send(`${origin}/big`)).toBe("abort");
+    // Not shown, and its weight told all the same.
+    expect(pictures).toEqual([expect.any(Number)]);
+    expect(pictures[0]).toBeGreaterThan(8 * 1024 * 1024);
     expect(await send("data:image/png;base64,AA==")).toBe("continue");
     expect(await send("http://127.0.0.1:1/")).toBe("abort");
     expect(await send("https://cdn.example.test/font.woff2")).toBe("abort");

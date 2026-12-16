@@ -37,8 +37,8 @@ export interface LookSheet {
     looks: PageLook[];
     skipped: { path: string; reason: string }[];
   };
-  /** Each source page and the app page made from it, or none. */
-  map: { source: string; app: string | null; why?: string }[];
+  /** Each source page and the app page made from it (its path, and its id, which a new address keeps), or none. */
+  map: { source: string; app: string | null; page?: string; why?: string }[];
   /** Why the looks are missing, when they are. */
   notMeasured?: string;
 }
@@ -111,14 +111,25 @@ export type SourceRead = Pick<LookSheet["source"], "looks" | "skipped"> & {
   home?: PageLook;
 };
 
-/** Each of the site's pages and the app's made from it: as the build made them, else by their paths. */
+const routesOf = (ir: SpecIR) => new Map(ir.pages.map((page) => [page.id, normalPath(page.route)]));
+
+/** Each of the site's pages and the app's made from it, those `made` names first, else by their paths. */
+function matched(structure: StructurePage[], ir: SpecIR, made: [string, string][]) {
+  const ids = new Map([...routesOf(ir)].map(([id, route]) => [route, id]));
+  return pageMap(structure, appStructure(ir), new Map(made)).map((entry) => {
+    const page = entry.app ? ids.get(entry.app) : undefined;
+    return page ? { ...entry, page } : entry;
+  });
+}
+
+/** The same, as the build made them. */
 function mapOf(site: Site, structure: StructurePage[], ir: SpecIR): LookSheet["map"] {
-  const routes = new Map(ir.pages.map((page) => [page.id, normalPath(page.route)]));
+  const routes = routesOf(ir);
   const made = (site.made ?? []).flatMap(({ url, page }): [string, string][] => {
     const route = routes.get(page);
     return route ? [[pageKey(url), route]] : [];
   });
-  return pageMap(structure, appStructure(ir), new Map(made));
+  return matched(structure, ir, made);
 }
 
 /** The app's pages made from those of the site that were read, opened on its own dev server. */
@@ -169,16 +180,18 @@ export async function measureAppAgain(
   const { ir } = loadSpec(dir, io);
   if (!ir) throw new Error("the app's spec does not validate");
   const structure = appStructure(ir);
-  const routes = new Set(structure.map((page) => page.path));
-  const kept = sheet.map.flatMap(({ source, app }): [string, string][] =>
-    app && routes.has(app) ? [[source, app]] : [],
-  );
+  const routes = routesOf(ir);
+  // By its id where the sheet has one: the address may be another page's now.
+  const kept = sheet.map.flatMap(({ source, app, page }): [string, string][] => {
+    const route = page ? routes.get(page) : app;
+    return route && structure.some(({ path }) => path === route) ? [[source, route]] : [];
+  });
   const why = new Map(sheet.map.map((entry) => [entry.source, entry.why]));
   const { notMeasured: _, ...rest } = sheet;
   const again: LookSheet = {
     ...rest,
     app: { structure, looks: [], skipped: [] },
-    map: pageMap(sheet.source.structure, structure, new Map(kept)).map((entry) => {
+    map: matched(sheet.source.structure, ir, kept).map((entry) => {
       const reason = entry.app ? undefined : why.get(entry.source);
       return reason ? { ...entry, why: reason } : entry;
     }),

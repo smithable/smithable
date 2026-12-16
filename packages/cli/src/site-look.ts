@@ -320,7 +320,8 @@ export interface PageLook {
 
 /**
  * Runs in the page: a hero is a large title on the first screen with a button beside or below it
- * (a link with a fill or a border of its own), not the menu's or a notice's that floats over it.
+ * (a link with a fill or a border of its own), not the menu's or a notice's that floats over it. It
+ * is in the title's own section; where the title has none, in no other section and no form.
  */
 export const FIRST_SAMPLE = `(() => {
 ${COLOR_HELPERS}  const top = (el) => el.getBoundingClientRect().top + scrollY;
@@ -330,8 +331,10 @@ ${COLOR_HELPERS}  const top = (el) => el.getBoundingClientRect().top + scrollY;
   };
   const here = (el) => visible(el) && top(el) < innerHeight && !el.closest("nav, dialog, [role=dialog]") && !floats(el);
   const title = [...document.querySelectorAll("h1, h2")].find((el) => here(el) && parseFloat(getComputedStyle(el).fontSize) >= 24);
+  const section = title && title.closest("section");
+  const own = (el) => section ? section.contains(el) : !el.closest("section, form");
   const button = title && [...document.querySelectorAll('a, button, [role="button"], input[type="submit"]')].some((el) => {
-    if (!here(el) || top(el) < top(title) || (el.textContent || el.value || "").trim().length < 2) return false;
+    if (!here(el) || !own(el) || top(el) < top(title) || (el.textContent || el.value || "").trim().length < 2) return false;
     const s = getComputedStyle(el);
     const fill = parse(s.backgroundColor);
     return (fill && hex(fill) !== hex(backgroundOf(el.parentElement ?? el))) || parseFloat(s.borderTopWidth) > 0;
@@ -603,18 +606,21 @@ export async function guardOrigin(
         await response.body?.cancel();
         return route.abort();
       }
+      const isPicture =
+        response.ok && /^image\//iu.test(response.headers.get("content-type") ?? "");
       const chunks: Buffer[] = [];
       let size = 0;
       for await (const chunk of response.body ?? []) {
         size += chunk.length;
         if (size > RESOURCE_CAP) {
+          // Not shown to the page, and heavier than any picture that is.
+          if (isPicture) picture(size);
           await response.body?.cancel().catch(() => {});
           return route.abort();
         }
         chunks.push(Buffer.from(chunk));
       }
-      if (response.ok && /^image\//iu.test(response.headers.get("content-type") ?? ""))
-        picture(size);
+      if (isPicture) picture(size);
       const headers: Record<string, string> = {};
       response.headers.forEach((value, name) => {
         if (!HOP.has(name) && name !== "content-encoding" && name !== "set-cookie")

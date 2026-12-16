@@ -101,8 +101,8 @@ test("without a browser: the structure is written, the look is said to be unmeas
   ]);
   expect(sheet?.notMeasured).toBe("no browser");
   expect(sheet?.map).toEqual([
-    { source: "/", app: "/" },
-    { source: "/services", app: "/services" },
+    { source: "/", app: "/", page: "home" },
+    { source: "/services", app: "/services", page: "services" },
     { source: "/careers", app: null },
     { source: "/private", app: null },
   ]);
@@ -343,9 +343,9 @@ test("a page the build gave another address is matched as the build made it", as
   );
   // /services is the careers page's here, so the site's own /services has none.
   expect(sheet?.map).toEqual([
-    { source: "/", app: "/" },
+    { source: "/", app: "/", page: "home" },
     { source: "/services", app: null },
-    { source: "/careers", app: "/services" },
+    { source: "/careers", app: "/services", page: "services" },
     { source: "/private", app: null },
   ]);
 });
@@ -386,6 +386,18 @@ test("after a change the app alone is read again, and a page it lost has none", 
   expect(first.app.looks.map((l) => l.path)).toEqual(["/", "/services"]);
   const kept = readFileSync(lookSheetPath(dir), "utf8");
   const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
+  // The page has a new address and another page its old one: it is still the page made from it.
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    `${spec.replace("route: /services", "route: /work")}  other: { route: /services, landing: { hero: {} } }\n`,
+  );
+  const moved = await measureAppAgain(dir, io().io, first, deps);
+  expect(moved.map.find((entry) => entry.source === "/services")).toEqual({
+    source: "/services",
+    app: "/work",
+    page: "services",
+  });
+  expect(moved.app.looks.map((l) => l.path)).toEqual(["/", "/work"]);
   writeFileSync(join(dir, "smithable.yml"), spec.replace(/ {2}services: .*\n/u, ""));
   opened.length = 0;
   const again = await measureAppAgain(dir, io().io, first, deps);

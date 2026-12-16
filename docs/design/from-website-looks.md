@@ -237,8 +237,8 @@ operation makes it better. Today it judges "better" by eye. With this note:
    figures; an *already passed* check is never listed as an improvement.
 
 Built as `node scripts/from-website-score.mjs <app> -- <operation> …` (docs/development.md), one
-operation a run: it is applied, the app alone is measured again (the site's figures are those the
-build kept), and it is undone or kept by point 3. The hero, the heaviest picture (at most 512 KB, as
+operation a run: the app alone is measured before and after it (the site's figures are those the
+build kept), and it is undone or kept by point 3; one that cannot be measured is undone too. The hero, the heaviest picture (at most 512 KB, as
 the import writes them) and the site's pages without one in the app are checks beside §2's. On the
 sample track the logo is not judged: the site's pictures are not used there unless asked for.
 
