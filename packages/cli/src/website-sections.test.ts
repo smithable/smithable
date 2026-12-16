@@ -244,6 +244,14 @@ test("a sample's main action leads to the form that is there, or where the draft
       filler("/book"),
     ]).ir.pages[0]?.sections[0]?.button,
   ).toBe("info");
+  // A phone link alone: a sample has no number, so the draft's button and pages stay.
+  const phone = sample(draft, [
+    page("/", "<main><h1>Oak</h1><a href='tel:+15550123'>Call</a></main>"),
+  ]);
+  expect(phone.ir.pages.map((p) => p.id)).toEqual(["home", "info"]);
+  expect(phone.ir.pages[0]?.sections[0]?.button).toBe("info");
+  expect(phone.menu).toEqual(["home"]);
+  expect(phone.now).toEqual(phone.was);
 });
 
 test("a section the draft wrote keeps its words, in the source's order", () => {

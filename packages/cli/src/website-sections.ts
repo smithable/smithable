@@ -314,8 +314,8 @@ export function placeWebsitePages(
         );
     }
   }
-  // A page for a number nobody may see yet is of use only where a visitor cannot write.
-  if (action?.phone !== undefined && !formPage) {
+  // A sample has no number to show, so its page would hold nothing.
+  if (full && action?.phone !== undefined) {
     const contact = unique("websiteContact");
     addPage(contact, "/website-contact");
     add("addSection", { page: contact, section: "contact" });
@@ -324,11 +324,10 @@ export function placeWebsitePages(
       hero: { title: "Contact" },
       contact: {
         title: "Call us",
-        ...(action.phone ? { phone: action.phone } : { text: "Add your phone number here." }),
+        phone: action.phone,
       },
     });
     assigned.set("tel", contact);
-    if (!full && !home) menu.push(contact);
   }
   const target =
     action && (assigned.get(action.path) ?? (formPage === home ? undefined : formPage));
