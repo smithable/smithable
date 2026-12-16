@@ -105,8 +105,9 @@ async function resize(input: Uint8Array, width: number, ms: number, end: AbortCo
       "80",
       "-threads",
       "1",
+      // The encoder's own file. FFmpeg's webp format fills in the size last, which a pipe refuses.
       "-f",
-      "webp",
+      "image2pipe",
       "pipe:1",
     ],
     input,
@@ -115,6 +116,8 @@ async function resize(input: Uint8Array, width: number, ms: number, end: AbortCo
   );
   const size = bytes && webpSize(bytes);
   if (!size || size.width < 100 || size.width > width) return;
+  // A file that says another length than it has is shown by no browser.
+  if (bytes.readUInt32LE(4) + 8 !== bytes.length) return;
   return { bytes, width: size.width };
 }
 
