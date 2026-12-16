@@ -11,12 +11,13 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { stopStudioFixture } from "../../../scripts/studio-test-processes.mjs";
-import { runDev } from "./dev.js";
-import { devServerArgs } from "./dev-server.js";
+import { answersLocally, devServerArgs, withAppAddress } from "./dev-server.js";
 import { preview } from "./preview.js";
 import { startApp } from "./static.js";
 import { themeLab } from "./theme-lab.js";
@@ -104,12 +105,40 @@ test.each([
   ],
   ["smithable static", () => startApp(dir, io)],
   ["the theme lab", () => themeLab(io, freshPort(), { app: dir, project: dir })],
-  ["smithable run", () => runDev(dir, io, false)],
 ])("%s starts the app on 127.0.0.1", async (_, start) => {
   await start();
   expect(started).toHaveLength(1);
   expect(after(started[0]?.args ?? [], "--host")).toEqual(["127.0.0.1"]);
 });
+
+test("the server's address is said as the app's, in colour or not; its other lines are left", () => {
+  const line = "  ➜  Local:   http://127.0.0.1:4610/\n";
+  expect(withAppAddress(line)).toBe("  ➜  Local:   http://localhost:4610/\n");
+  const coloured =
+    "\x1b[1mLocal\x1b[22m:   \x1b[36mhttp://127.0.0.1:\x1b[1m4610\x1b[22m/\x1b[39m\n";
+  expect(withAppAddress(coloured)).toBe(coloured.replace("127.0.0.1", "localhost"));
+  const other = "Asked http://127.0.0.1:9000/ for the rates\n";
+  expect(withAppAddress(other)).toBe(other);
+});
+
+test.each(["127.0.0.1", "::1"])(
+  "smithable run finds an app that listens on %s only",
+  async (host) => {
+    const server = createServer((req, res) => {
+      res.statusCode = req.url === "/health" ? 200 : 503;
+      res.end();
+    });
+    await new Promise<void>((done) => server.listen(0, host, done));
+    const { port } = server.address() as AddressInfo;
+    try {
+      expect(await answersLocally(port, "/health")).toBe(true);
+      expect(await answersLocally(port, "/")).toBe(false);
+    } finally {
+      await new Promise((done) => server.close(done));
+    }
+    expect(await answersLocally(port, "/health")).toBe(false);
+  },
+);
 
 /** The arguments Studio's preview is started with. */
 async function studioPreview(...options: string[]): Promise<string[]> {

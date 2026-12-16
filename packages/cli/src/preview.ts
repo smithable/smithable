@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { providersFor } from "./ask.js";
 import { prepareDevApp } from "./dev.js";
-import { devServerArgs } from "./dev-server.js";
+import { devServerArgs, withAppAddress } from "./dev-server.js";
 import { type Io, tool } from "./io.js";
 import { doorAt, projectPeople } from "./sample-people.js";
 import { type FeedLine, sampleRunner } from "./sample-run.js";
@@ -58,11 +58,18 @@ export async function preview(
   }
   const server = spawn(...tool(dir, "vite", devServerArgs(options.port)), {
     cwd: dir,
-    ...childOptions({ ...process.env, DEV_DOOR_SECRET: secret, BETTER_AUTH_URL: base }),
+    ...childOptions({
+      ...process.env,
+      DEV_DOOR_SECRET: secret,
+      BETTER_AUTH_URL: base,
+      // Its lines pass through here, in the colours they would have had on the terminal itself.
+      ...(process.stdout.isTTY && !process.env.NO_COLOR ? { FORCE_COLOR: "1" } : {}),
+    }),
     // With sample users acting, the server's own lines (a line per request) would bury theirs.
-    stdio: ["ignore", options.live ? "ignore" : "inherit", "inherit"],
+    stdio: ["ignore", options.live ? "ignore" : "pipe", "inherit"],
     detached: true,
   });
+  server.stdout?.setEncoding("utf8").on("data", (said: string) => io.out(withAppAddress(said)));
   const exited = new Promise<number>((resolve) =>
     server.on("exit", (status) => resolve(status ?? 0)),
   );

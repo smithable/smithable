@@ -19,3 +19,22 @@ export const devServerArgs = (
   "--host",
   host,
 ];
+
+/**
+ * What the dev server says, with its address as the app's own: Vite names the host it was given
+ * ("Local: http://127.0.0.1:3000/"), and a person who opened that would not be on the address their
+ * sign-in belongs to.
+ */
+export const withAppAddress = (said: string): string =>
+  said.replace(/(Local.*\/\/)127\.0\.0\.1(?=:)/g, "$1localhost");
+
+/** Whether a dev server that chose its own address answers on this machine, on either loopback. */
+export async function answersLocally(port: number, path: string): Promise<boolean> {
+  const asked = [DEV_HOST, "[::1]"].map((host) =>
+    fetch(`http://${host}:${port}${path}`, { signal: AbortSignal.timeout(5000) }).then(
+      (answer) => answer.ok,
+      () => false,
+    ),
+  );
+  return (await Promise.all(asked)).includes(true);
+}
