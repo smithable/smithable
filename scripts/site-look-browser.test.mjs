@@ -30,6 +30,7 @@ const PAGES = {
   "/drawing": `<main><h1>Title</h1>${section("A", "", 30)}<svg width="300" height="100">${"<g>".repeat(300)}${'<text y="20">x</text>'.repeat(9000)}${"</g>".repeat(300)}</svg>${section("B", "", 30)}${section("C", "", 30)}</main>`,
   // HTML in a drawing: its dark title and its cards are not the block's.
   "/drawn-html": `<main><h1>Title</h1><section style="padding:30px 20px"><svg width="900" height="200"><foreignObject width="900" height="200"><div style="${DARK}"><h3>Drawn</h3>${cards("box-shadow:0 2px 8px #0005")}</div></foreignObject></svg><h2>A</h2><p>Some words that go on for a while.</p></section></main>`,
+  "/drawn-main": `<svg width="300" height="100"><foreignObject width="300" height="100"><main><h1>Drawn</h1></main></foreignObject></svg><main><h1>Title</h1>${section("A", "", 30)}${section("B", "", 30)}</main>`,
   "/deep": `<main><h1>Title</h1>${"<div>".repeat(300)}${section("A", "", 30)}${"</div>".repeat(300)}</main>`,
   "/most": `<main><h1>Title</h1>${section("A", "", 30, cards("box-shadow:0 2px 8px #0005")).repeat(600)}</main>`,
   "/fits": `<header><nav style="display:flex">${links(["One", "Two"])}</nav></header>${main}<button style="width:120px;height:48px">Go</button>`,
@@ -91,6 +92,7 @@ test("blocks and phones are read as they are drawn", async (t) => {
   assert.equal(of["/drawing"].gaps.length, 1);
   const drawn = of["/drawn-html"].blocks[1];
   assert.deepEqual([drawn.dark, drawn.edge], [false, "none"]);
+  assert.equal(of["/drawn-main"].blocks.length, 3);
   assert.equal(of["/deep"].blocks, undefined);
   assert.equal(of["/deep"].light.background, "#ffffff");
   // Nearly as many as it reads, within the page's time.

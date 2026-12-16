@@ -375,7 +375,7 @@ ${COLOR_HELPERS}  const top = (el) => el.getBoundingClientRect().top + scrollY;
  */
 const OUTLINE_CAP = 8000;
 export const BLOCK_SAMPLE = `(() => {
-${COLOR_HELPERS}${CONTRAST}  const body = document.querySelector("main") ?? document.body;
+${COLOR_HELPERS}${CONTRAST}  const body = document.querySelector("main:not(svg *)") ?? document.body;
   // A drawing is one element, whatever it holds: nothing in it is counted or measured.
   const all = body.querySelectorAll(":not(svg *)");
   if (all.length > ${OUTLINE_CAP}) return null;
