@@ -38,6 +38,10 @@ export function endsOf(value: string | undefined, filter: RangeKind, timeZone?: 
   return { from, to };
 }
 
+/** What an empty date says while the other one is set: the range has no start, or no end. */
+export const openSide = (ends: Ends, side: keyof Ends): string | undefined =>
+  ends[side] || !(ends.from || ends.to) ? undefined : side === "from" ? w.noStart : w.noEnd;
+
 /**
  * The two fields as a value: a period where the dates are one's. Upcoming and past split a day with
  * moments in it at this very moment, so dates, which are whole days, are never those two there.

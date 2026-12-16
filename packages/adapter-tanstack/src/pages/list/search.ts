@@ -43,6 +43,8 @@ export function searchCode(
   pick?: Record<string, "list" | "search">,
   /** How the filters show (the ux file). */
   look?: "chips",
+  /** The field the ux file sorts by, whose order another field's period does not replace. */
+  sortedBy?: string,
 ) {
   const n = names(model, t);
   // Filters and sorting live beside the search, in the address too (not inside a data page).
@@ -95,11 +97,23 @@ export function searchCode(
     );
   const placeholder = `Search by ${labels.length > 1 ? `${labels.slice(0, -1).join(", ")} or ${labels.at(-1)}` : labels[0]}`;
   if (filtering) {
+    const periods = filtering.dates.filter((name) => !sortedBy || name === sortedBy);
+    const ordered = filtering.columns.length > 0 || periods.length > 0;
+    const orders = [
+      ...(filtering.columns.length
+        ? [`orderOf({ ${filtering.columns.join(", ")} }, data.sort)`]
+        : []),
+      ...(periods.length
+        ? [
+            `orderOf({ ${periods.map((name) => `${name}: ${n.table}.${name}`).join(", ")} }, periodSort(${literal(periods)}, data.f))`,
+          ]
+        : []),
+    ];
     const searched = terms.length
       ? `data.q ? ${terms.length > 1 ? `or(${terms.join(", ")})` : terms[0]} : undefined`
       : "undefined";
     const view = favorites === "all";
-    const paged = `await ${n.data}.page(viewer, where, ${filtering.columns.length ? (order ? `order ?? ${order}` : "order") : (order ?? "undefined")}, ${PAGED_ARGS})`;
+    const paged = `await ${n.data}.page(viewer, where, ${ordered ? (order ? `order ?? ${order}` : "order") : (order ?? "undefined")}, ${PAGED_ARGS})`;
     const keys = ["q", "sort", ...filtering.names];
     return {
       fn: `
@@ -122,10 +136,10 @@ const ${fn} = createServerFn()
     const where = and(
       ${[searched, ...filtering.conditions].join(",\n      ")},
     );${
-      filtering.columns.length
+      ordered
         ? `
-    // The order the viewer chose, among the fields the page offers; else the newest first.
-    const order = orderOf({ ${filtering.columns.join(", ")} }, data.sort);`
+    // ${filtering.columns.length ? `The order the viewer chose, among the fields the page offers; else ${periods.length ? "upcoming from the soonest and past from the latest; else " : ""}` : "Upcoming from the soonest, past from the latest; else "}${order ? "the page's own" : "the newest first"}.
+    const order = ${orders.join(" ?? ")};`
         : ""
     }${unread ? `\n    const found = ${paged};` : ""}
     return {
@@ -144,6 +158,8 @@ ${filtering.picks.join("")}`,
 `,
       placeholder,
       filtering,
+      periods,
+      ordered,
       imports: {
         related: [...new Set(related)],
         titled: [...titled, ...filtering.modules],
