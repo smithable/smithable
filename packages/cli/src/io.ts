@@ -39,6 +39,9 @@ export function tool(dir: string, name: string, args: string[]): [string, string
     : ["pnpm", ["exec", name, ...args]];
 }
 
+/** Where an app's dev server listens when nobody chose a host. The address shown stays http://localhost, which sign-in and cookies are bound to. */
+export const DEV_HOST = "127.0.0.1";
+
 /**
  * The command for the app's dev server on a fixed port. It always gets a host, 127.0.0.1 unless one
  * is asked for: where the machine's only IPv6 address is its loopback (a Docker container), Vite
@@ -47,16 +50,17 @@ export function tool(dir: string, name: string, args: string[]): [string, string
 export function devServer(
   dir: string,
   port: number,
-  { config, host = "127.0.0.1" }: { config?: string | undefined; host?: string | undefined } = {},
+  { config, host = DEV_HOST }: { config?: string | undefined; host?: string | undefined } = {},
 ): [string, string[]] {
   return tool(dir, "vite", [
     "dev",
     ...(config ? ["--config", config] : []),
-    "--host",
-    host,
+    // The port first: scripts/test-studio.mjs finds the preview's process by its config and port.
     "--port",
     String(port),
     "--strictPort",
+    "--host",
+    host,
   ]);
 }
 

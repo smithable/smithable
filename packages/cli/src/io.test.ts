@@ -11,12 +11,12 @@ it("gives the app's dev server a host: 127.0.0.1, or the one Studio was asked to
   mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true });
   writeFileSync(join(dir, "node_modules", ".bin", "vite"), "");
   const line = (...given: Parameters<typeof devServer>) => devServer(...given)[1].join(" ");
-  expect(line(dir, 4500)).toMatch(/dev --host 127\.0\.0\.1 --port 4500 --strictPort$/);
+  expect(line(dir, 4500)).toMatch(/dev --port 4500 --strictPort --host 127\.0\.0\.1$/);
   expect(line(dir, 4500, { config: "a.mjs", host: undefined })).toMatch(
-    /dev --config a\.mjs --host 127\.0\.0\.1 --port 4500 --strictPort$/,
+    /dev --config a\.mjs --port 4500 --strictPort --host 127\.0\.0\.1$/,
   );
   expect(line(dir, 4500, { config: "a.mjs", host: "0.0.0.0" })).toMatch(
-    /dev --config a\.mjs --host 0\.0\.0\.0 --port 4500 --strictPort$/,
+    /dev --config a\.mjs --port 4500 --strictPort --host 0\.0\.0\.0$/,
   );
 });
 

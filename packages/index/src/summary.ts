@@ -297,7 +297,9 @@ export function summarize(
         return `${amount} ${amount === 1 ? unit.slice(0, -1) : unit} before ${when}`;
       };
       if (model.capacity.closes)
-        sentences.push(`A ${single} is added until ${untilWords(model.capacity.closes)}.`);
+        sentences.push(
+          `${capitalize(article(single))} is added until ${untilWords(model.capacity.closes)}.`,
+        );
       if (model.capacity.cancelUntil)
         sentences.push(
           `Its owner deletes it until ${untilWords(model.capacity.cancelUntil)}${
@@ -332,7 +334,8 @@ export function summarize(
           `its ${fieldLabel(model, f)}'s ${far && other ? fieldLabel(other, far) : humanize(p.field).toLowerCase()}`,
         ];
       });
-      if (words.length) sentences.push(`A ${one(model)} is named after ${list(words)}.`);
+      if (words.length)
+        sentences.push(`${capitalize(article(one(model)))} is named after ${list(words)}.`);
     }
     if (model.thread) {
       const t = model.thread;
