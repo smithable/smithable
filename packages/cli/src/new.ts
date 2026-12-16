@@ -1101,10 +1101,11 @@ export async function create(
         const preview = writeDraft(at, {
           ...contentDraft,
           described: Boolean(options.describe),
-          ...(website ? { website } : {}),
+          // Not the typed name: a file anyone may change is no word of the owner's.
+          ...(website ? { website: { ...website, authoritativeName: undefined } } : {}),
         });
         io.out(
-          `\nDrafted ${dir}; nothing is built yet. See ${preview.split(at).join(dir)}, then: smithable new --from-draft ${dir}\n`,
+          `\nDrafted ${dir}; nothing is built yet. See ${preview.split(at).join(dir)}, then: smithable new --from-draft ${dir}${website?.authoritativeName ? " --name <the same name>" : ""}\n`,
         );
         return 0;
       }
@@ -1339,12 +1340,33 @@ function moveIn(
 export async function buildDraft(
   dir: string,
   io: Io,
-  options: { installed?: boolean } = {},
+  options: {
+    installed?: boolean /** The app's name, typed again by its owner. */;
+    name?: string;
+  } = {},
 ): Promise<number> {
   const draft = readDraft(dir);
   if (typeof draft === "string") {
     io.err(`${draft}\n`);
     return 1;
+  }
+  const typed = options.name?.trim();
+  if (typed) {
+    const spec = join(dir, "smithable.yml");
+    const name = existsSync(spec)
+      ? new YamlEditor(readFileSync(spec, "utf8")).get(["app", "name"])
+      : undefined;
+    if (name !== typed) {
+      io.err(
+        "--name with --from-draft confirms the draft's own name: type it as app.name has it.\n",
+      );
+      return 2;
+    }
+  }
+  // The draft's own word for who typed the name counts for nothing.
+  if (draft.website) {
+    delete draft.website.authoritativeName;
+    if (typed) draft.website.authoritativeName = typed;
   }
   // The draft waits outside the project while it is built, so the first commit never holds it
   // (a site's people map is in it), and comes back when the build fails, to try again.
@@ -1369,7 +1391,11 @@ export async function buildDraft(
     throw error;
   }
   if (built === 0) aside.drop();
-  else aside.restore();
+  else {
+    aside.restore();
+    if (draft.website && !typed)
+      io.err("If the app's name is your own choice, add --name with that same name.\n");
+  }
   return built;
 }
 

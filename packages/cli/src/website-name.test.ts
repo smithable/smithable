@@ -136,12 +136,11 @@ test("the compiled app carries the typed name, and the same name written elsewhe
   );
 }, 60_000);
 
-test("a saved map and a resumed draft keep the typed name, not a name changed since", () => {
+test("a saved map checks the typed name the same", () => {
   const context = site(TYPED);
   context.personalMap = parseSitePersonalMap(JSON.parse(JSON.stringify(context.personalMap)));
-  const resumed = JSON.parse(JSON.stringify(context)) as WebsiteContext;
-  expect(lastCheck(resumed, TYPED)).toBe("passes");
-  expect(lastCheck(resumed, "Anna Berglund")).toContain(
+  expect(lastCheck(context, TYPED)).toBe("passes");
+  expect(lastCheck(context, "Anna Berglund")).toContain(
     "website content still contains source contact details",
   );
 }, 60_000);
