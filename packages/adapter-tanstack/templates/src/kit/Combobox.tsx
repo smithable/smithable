@@ -41,11 +41,13 @@ export function Combobox({
   const labelOf = (v: string) =>
     [...options, ...(found?.rows ?? [])].find((o) => String(o.value) === v)?.label ?? "";
   const [text, setText] = useState(() => labelOf(value));
+  const [clearOnBlur, setClearOnBlur] = useState(false);
   // A choice made from outside (a time picker choosing who) shows as if it were typed here.
   const [seen, setSeen] = useState(value);
   if (value !== seen) {
     setSeen(value);
     setText(labelOf(value));
+    setClearOnBlur(false);
   }
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -59,7 +61,7 @@ export function Combobox({
   useEffect(() => {
     if (!searches || !open) return;
     let current = true;
-    const timer = setTimeout(async () => {
+    const refresh = async () => {
       try {
         const rows = await searching.current?.(query);
         if (current && rows) {
@@ -69,7 +71,10 @@ export function Combobox({
       } catch {
         if (current) setFound((previous) => ({ query, rows: previous?.rows ?? [], failed: true }));
       }
-    }, 250);
+    };
+    // Opening the list should wait only for the server. Debounce edits to a search term.
+    const timer = query ? setTimeout(refresh, 250) : undefined;
+    if (!query) void refresh();
     return () => {
       current = false;
       clearTimeout(timer);
@@ -95,13 +100,18 @@ export function Combobox({
   const choose = (v: string) => {
     onChange(v);
     setText(labelOf(v));
+    setClearOnBlur(false);
     setOpen(false);
   };
-  const close = () => {
+  const close = (commitClear: boolean) => {
+    // An empty label or a failed search does not mean the user cleared the choice.
+    if (commitClear && clearOnBlur && value && !required) {
+      choose("");
+      return;
+    }
     setOpen(false);
-    // Leaving the field: empty text clears an optional choice; otherwise the choice stays.
-    if (text.trim() === "" && !required && !failed) choose("");
-    else setText(labelOf(value));
+    setText(labelOf(value));
+    setClearOnBlur(false);
   };
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -115,8 +125,7 @@ export function Combobox({
       if (option) choose(String(option.value));
     } else if (event.key === "Escape" && open) {
       event.preventDefault();
-      setOpen(false);
-      setText(labelOf(value));
+      close(false);
     }
   };
 
@@ -137,11 +146,12 @@ export function Combobox({
         value={text}
         onChange={(e) => {
           setText(e.target.value);
+          setClearOnBlur(e.target.value.trim() === "");
           setActive(0);
           show();
         }}
         onFocus={show}
-        onBlur={close}
+        onBlur={() => close(true)}
         onKeyDown={onKeyDown}
       />
       <div className="absolute inset-y-0 right-1 flex items-center">

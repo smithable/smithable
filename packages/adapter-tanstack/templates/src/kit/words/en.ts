@@ -177,7 +177,8 @@ export const w = {
   enterValidPhone: "Enter a valid phone number",
   enterValidUrl: "Enter a valid web address",
   enterWholeNumber: "Enter a whole number",
-  errorTitle: "Something went wrong. Try again.",
+  errorTitle: "Something went wrong.",
+  routeErrorNextStep: "Go back or open a different page.",
   everyone: "Everyone",
   exportCsv: "Export CSV",
   exportedSome: (shown: number, total: number) =>
