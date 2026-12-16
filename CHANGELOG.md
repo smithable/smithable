@@ -10,6 +10,8 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
+- The search, the filters and the sort above a list stand in one row. On a computer each filter is a small button that opens its panel, and those that `filters.shown` does not name wait behind a filter icon that counts the ones in use ("More filters" is gone). On a phone there are three round buttons, and every filter is in a sheet. A date filter is one control: a period fills the two dates, and the button says the period or the dates (fix `list-toolbar`).
+- A filter on a field that the read rule fixes for a viewer is not drawn for them: visitors who read only listed records get no Listed filter (fix `list-toolbar`).
 - In apps with Ask, the three stars' colours fill the button's circle about once a minute, for six seconds, and fade back. It stands still for whoever asks their system for less motion, and while the page is out of view (fix `ask-circle-colours`).
 - `smithable preview`, `smithable static`, Studio's preview and the theme lab reach the app's dev server on a machine whose only IPv6 address is its loopback, such as a Docker container. The server is told to listen on 127.0.0.1 (Studio's on `--host` when that is given), and a port that another program holds on ::1 is refused by name; before, it listened on ::1 only and the command gave up after two minutes.
 - In an app without sign-in, the address of a page or a New form that is not open to visitors shows the refusal (403); it sent them to a sign-in page the app does not have (fix `no-sign-in-refusal`).

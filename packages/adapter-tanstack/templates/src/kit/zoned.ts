@@ -73,7 +73,7 @@ export const RELATIVE = [
 export type Relative = (typeof RELATIVE)[number];
 
 /** The day `days` after a date ("2026-10-05"), as a date. */
-const shifted = (day: string, days: number) =>
+export const dayAfter = (day: string, days: number) =>
   new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 /**
@@ -88,11 +88,11 @@ export function relativeDays(
   const today = wallTime(now, timeZone).slice(0, 10);
   if (value === "upcoming") return { from: today };
   if (value === "past") return { to: today };
-  if (value === "today") return { from: today, to: shifted(today, 1) };
+  if (value === "today") return { from: today, to: dayAfter(today, 1) };
   if (value === "thisWeek") {
     const weekday = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7;
-    const monday = shifted(today, -weekday);
-    return { from: monday, to: shifted(monday, 7) };
+    const monday = dayAfter(today, -weekday);
+    return { from: monday, to: dayAfter(monday, 7) };
   }
   if (value === "thisYear") {
     const year = Number(today.slice(0, 4));

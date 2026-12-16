@@ -22,7 +22,7 @@ pages:
   my-bookings: { frame: site }
   about: { frame: site, sections: { story: { layout: split, image: left, rhythm: airy, measure: reading, fit: cover, aspect: portrait, focal: left } } }
   sessions:
-    filters: { shown: [startsAt, classType], look: chips }   # the instructor behind "More filters"; every value a chip, an instructor's with their portrait
+    filters: { shown: [startsAt, classType], look: chips }   # the instructor behind the filter icon; every value a chip, an instructor's with their portrait
     # Under a session's name where there is room: who teaches it, and its level.
     record: { subtitle: instructor.name, detail: [classType.level] }
     table:

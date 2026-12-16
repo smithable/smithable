@@ -204,6 +204,14 @@ async function hydrated(page) {
   );
 }
 
+/** Opens the panel of a filter above a list (kit/Filters.tsx), by its button's name; the panel. */
+async function openFilter(page, name) {
+  await page.locator('[data-kit="filters"]').getByRole("button", { name }).click();
+  const panel = page.locator('[data-part="filter-panel"]:popover-open');
+  await panel.waitFor({ timeout: 10000 * P });
+  return panel;
+}
+
 /**
  * Opens a page and waits until it is interactive: the dev server loads code on demand. A page that
  * never gets there says what it saw on the failure's own line (T1568, T1523: a page that did not
@@ -573,13 +581,12 @@ async function calendarFlow(base) {
       .locator('[data-part="time-of-day"] button[aria-pressed="true"]', { hasText: "Any time" })
       .waitFor({ timeout: 10000 * P });
     // The page's own filters (A 215 5b): a class type's chip shows only its classes, in the address.
-    const types = page.locator('[data-kit="filters"] fieldset', {
-      has: page.locator("legend", { hasText: "Class type" }),
-    });
-    const chip = types.getByRole("button").first();
+    const types = await openFilter(page, /^Class type/);
+    const chip = types.locator("fieldset").getByRole("button").first();
     const chosen = (await chip.innerText()).trim();
     await chip.click();
     await page.waitForURL(/[?&]classType=/);
+    await page.keyboard.press("Escape");
     const others = async () =>
       (await page.locator("section ol button span.font-medium").allInnerTexts()).filter(
         (t) => !t.includes(chosen),
@@ -902,7 +909,9 @@ async function personTimeFlow(dir, base) {
       await open(page, `${base}/sessions?startsAt=today`);
       await oneRow("opening the page");
       await open(page, `${base}/sessions?startsAt=thisMonth`);
-      await page.getByRole("button", { name: "Today", exact: true }).click();
+      const dates = await openFilter(page, /This month$/);
+      await dates.getByRole("radio", { name: "Today" }).check();
+      await dates.getByRole("button", { name: "Apply dates" }).click();
       await page.waitForURL(/[?&]startsAt=today/, { timeout: 10000 * P });
       await oneRow("through the filter");
     } finally {
@@ -1143,11 +1152,9 @@ async function bookingsListFlow(dir, base) {
   try {
     await signInAs(page, base, "admin");
     await open(page, `${base}/bookings`);
-    const chips = page.getByRole("list", { name: "Active filters" });
-    await chips
-      .getByRole("listitem")
-      .filter({ hasText: "Session: starts at: Today" })
-      .waitFor({ timeout: 10000 * P });
+    // The page's only date filter: its button says the period, and its name to a screen reader.
+    const day = page.getByRole("button", { name: "Session: starts at: Today" });
+    await day.waitFor({ timeout: 10000 * P });
     const rows = page.locator("main tbody tr");
     const count = async (want, what) => {
       for (let i = 0; i < 100 * P && (await rows.count()) !== want; i++)
@@ -1156,7 +1163,8 @@ async function bookingsListFlow(dir, base) {
         throw new Error(`${what}: ${await rows.count()} rows, not ${want}`);
     };
     await count(1, "today's bookings");
-    await chips.getByRole("button", { name: "All", exact: true }).click();
+    const dates = await openFilter(page, "Session: starts at: Today");
+    await dates.getByRole("button", { name: "Reset date" }).click();
     await page.waitForURL(/[?&]session\.startsAt=all/, { timeout: 10000 * P });
     await count(2, "all bookings");
     const later = new URL(page.url());
@@ -1168,7 +1176,7 @@ async function bookingsListFlow(dir, base) {
     ).newPage();
     await signInAs(member, base, "member");
     await open(member, `${base}/bookings`);
-    if (await member.getByRole("list", { name: "Active filters" }).count())
+    if (await member.locator('[data-kit="filters"]').count())
       throw new Error("a member opens the staff's bookings");
     await member.context().close();
     // The staff role (reports.md §3): the day's work, not the owner's.
@@ -1178,7 +1186,7 @@ async function bookingsListFlow(dir, base) {
     await signInAs(staff, base, "staff");
     await open(staff, `${base}/bookings`);
     await staff
-      .getByRole("list", { name: "Active filters" })
+      .locator('[data-kit="filters"]')
       .waitFor({ timeout: 10000 * P })
       .catch(() => {
         throw new Error("the staff do not open the bookings");
@@ -1196,7 +1204,7 @@ async function bookingsListFlow(dir, base) {
       throw new Error(`the staff open the owner's class types: ${owners?.status()}`);
     await staff.context().close();
     console.log(
-      "  ✓ browser: the staff's bookings open on today's classes through the session they name, All shows every one, a class type narrows them, a member is not let in; the staff role has the day, not the owner's pages",
+      "  ✓ browser: the staff's bookings open on today's classes through the session they name, Reset date shows every one, a class type narrows them, a member is not let in; the staff role has the day, not the owner's pages",
     );
   } catch (error) {
     console.log(
@@ -1218,8 +1226,8 @@ async function bookingsListFlow(dir, base) {
 
 /**
  * The staff's list of sessions (filters.md, A 135): it opens on what is to come (the page's
- * defaultFilter), shown as a chip with All, which shows the past too; the instructor filter waits
- * behind "More filters" (the ux file's filters.shown) and shows at once with a value.
+ * defaultFilter), which the date's button says, and any date shows the past too; the instructor
+ * filter waits behind the filter icon (the ux file's filters.shown), which counts it when in use.
  */
 async function sessionsListFlow(base) {
   const browser = await chromium.launch();
@@ -1227,31 +1235,26 @@ async function sessionsListFlow(base) {
   try {
     await signInAs(page, base, "admin");
     await open(page, `${base}/sessions`);
-    const chips = page.getByRole("list", { name: "Active filters" });
-    await chips
-      .getByRole("listitem")
-      .filter({ hasText: "Starts at: Upcoming" })
-      .waitFor({ timeout: 10000 * P });
+    const button = (said) => page.getByRole("button", { name: `Starts at: ${said}`, exact: true });
+    await button("Upcoming").waitFor({ timeout: 10000 * P });
     const rows = () => page.locator("main tbody tr").count();
     await page
       .locator("main tbody tr")
       .first()
       .waitFor({ timeout: 10000 * P });
     const upcoming = await rows();
-    await chips.getByRole("button", { name: "All", exact: true }).click();
+    const dates = await openFilter(page, /Upcoming$/);
+    await dates.getByRole("button", { name: "Reset date" }).click();
     await page.waitForURL(/[?&]startsAt=all/, { timeout: 10000 * P });
-    // The chip is gone and All shows at least what Upcoming did. More only when a session is
+    // The button says any date, and the list has at least what Upcoming did. More only when a session is
     // past: from Monday 00:00 until the week's first class every sample session is still to come.
-    await chips
-      .getByRole("listitem")
-      .filter({ hasText: "Starts at: Upcoming" })
-      .waitFor({ state: "detached", timeout: 10000 * P });
+    await button("Any date").waitFor({ timeout: 10000 * P });
     for (let i = 0; i < 20 * P && (await rows()) <= upcoming; i++) await page.waitForTimeout(100);
-    if ((await rows()) < upcoming) throw new Error("All shows fewer sessions than Upcoming");
-    // Folded: the instructor filter until More filters.
-    if (await page.getByRole("group", { name: "Instructor" }).count())
-      throw new Error("the instructor filter is not folded");
-    await page.getByRole("button", { name: "More filters" }).click();
+    if ((await rows()) < upcoming) throw new Error("any date shows fewer sessions than Upcoming");
+    // Out of view: the instructor filter, behind the filter icon.
+    if (await page.getByRole("button", { name: /^Instructor/ }).count())
+      throw new Error("the instructor filter is not behind the icon");
+    await openFilter(page, "Filters");
     const instructors = page.getByRole("group", { name: "Instructor" });
     await instructors.waitFor({ timeout: 10000 * P });
     // filters.look: chips: each instructor a chip with their portrait; one filters the list.
@@ -1260,12 +1263,13 @@ async function sessionsListFlow(base) {
       throw new Error("the instructor's chip has no portrait");
     await emma.click();
     await page.waitForURL(/[?&]instructor=/, { timeout: 10000 * P });
+    await page.getByRole("button", { name: "Filters: 1 in use" }).waitFor({ timeout: 10000 * P });
     await page
       .getByRole("cell", { name: "Oskar Berg" })
       .first()
       .waitFor({ state: "detached", timeout: 10000 * P });
     console.log(
-      "  ✓ browser: the sessions list opens on upcoming ones, a chip with All shows the past too, the instructor filter waits behind More filters, and its chips have the instructors' portraits",
+      "  ✓ browser: the sessions list opens on upcoming ones, Reset date shows the past too, the instructor filter waits behind the filter icon, which counts it, and its chips have the instructors' portraits",
     );
   } catch (error) {
     console.log(
@@ -3819,9 +3823,13 @@ async function filtersFlow(base) {
   try {
     await signInAs(page, base, "admin");
     await open(page, `${base}/customers`);
-    await page.getByRole("button", { name: "Enterprise", exact: true }).click();
+    const segment = await openFilter(page, "Segment");
+    await segment.getByRole("button", { name: "Enterprise", exact: true }).click();
     await page.waitForURL(/segment=enterprise/);
-    await page.getByRole("spinbutton", { name: "Credit limit from" }).fill("30000");
+    await page.keyboard.press("Escape");
+    const limit = await openFilter(page, "Credit limit");
+    await limit.getByRole("spinbutton", { name: "Credit limit from" }).fill("30000");
+    await page.keyboard.press("Enter");
     await page.waitForURL(/creditLimit=30000\.\./);
     await page.getByLabel("Sort by").selectOption({ label: "Credit limit, high to low" });
     await page.waitForURL(/sort=-creditLimit/);
@@ -3876,29 +3884,34 @@ async function filtersFlow(base) {
     console.log(
       "  ✓ browser: Export CSV saves the list as filtered and sorted (labels as headers, amounts as decimals); the selection bar's saves the chosen rows",
     );
-    await page.getByRole("button", { name: "Remove the segment filter" }).click();
+    const chosenSegment = await openFilter(page, "Segment: Enterprise");
+    await chosenSegment.getByRole("button", { name: "Reset" }).click();
     await page.waitForURL((url) => !url.searchParams.has("segment"));
     // "Mine": the admin manages no customers; a visitor is not offered it at all.
-    // The box follows the address, which changes a moment after the click.
-    await page.getByRole("checkbox", { name: "Mine" }).click();
+    await page.keyboard.press("Escape");
+    const mine = page.getByRole("button", { name: "Mine", exact: true });
+    await mine.click();
     await page.waitForURL(/owner=mine/);
     await page
       .getByText("No customers match the search and filters.")
       .waitFor({ timeout: 10000 * P });
-    // A range removed by its chip stays removed: what was typed in it goes too, or the typed
-    // range came back with the next render.
-    await page.getByRole("button", { name: "Remove the credit limit filter" }).click();
+    // A range taken away stays away: what was typed in it goes too, or it came back with the next
+    // render.
+    const typed = await openFilter(page, "Credit limit: from 30000");
+    await typed.getByRole("button", { name: "Reset" }).click();
     await page.waitForURL((url) => !url.searchParams.has("creditLimit"));
     await page.waitForTimeout(1000);
     if (new URL(page.url()).searchParams.has("creditLimit"))
       throw new Error("the removed range came back");
-    if ((await page.getByRole("spinbutton", { name: "Credit limit from" }).inputValue()) !== "")
+    const emptied = await openFilter(page, "Credit limit");
+    if ((await emptied.getByRole("spinbutton", { name: "Credit limit from" }).inputValue()) !== "")
       throw new Error("the removed range still shows its from");
-    await page.getByRole("checkbox", { name: "Mine" }).click();
+    await page.keyboard.press("Escape");
+    await mine.click();
     await page.waitForURL((url) => !url.searchParams.has("owner"));
     // A sortable column's header sorts: once ascending, again descending, a third time the
     // page's own order. The list is high to low now (from Sort by), so the next click is off.
-    const header = page.getByRole("button", { name: "Credit limit", exact: true });
+    const header = page.locator("th").getByRole("button", { name: "Credit limit", exact: true });
     await header.click();
     await page.waitForURL((url) => !url.searchParams.has("sort"));
     // Each click goes by the order the header shows, so the next waits for it.
@@ -3918,6 +3931,31 @@ async function filtersFlow(base) {
     await page.waitForURL(/sort=-creditLimit/);
     console.log(
       "  ✓ browser: a list filters by a chip, a range and Mine and sorts by the address's order, applied by the query; a linked view gives the same list",
+    );
+    // A phone: three round buttons, the search with the cursor in it, every filter in a sheet that
+    // gives the focus back.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, `${base}/customers?segment=enterprise`);
+    const row = page.locator('[data-kit="filters"]');
+    if (await row.getByRole("button", { name: /^(Segment|Credit limit|Mine)/ }).count())
+      throw new Error("a phone's list has its filters in view");
+    const icon = row.getByRole("button", { name: "Filters: 1 in use" });
+    await icon.click();
+    const sheet = page.getByRole("dialog", { name: "Filters" });
+    await sheet.getByRole("button", { name: "Reset" }).click();
+    await page.waitForURL((url) => !url.searchParams.has("segment"));
+    await sheet.getByRole("button", { name: /^Show \d+ customers$/ }).waitFor();
+    await page.keyboard.press("Escape");
+    await sheet.waitFor({ state: "hidden", timeout: 10000 * P });
+    if (!(await page.evaluate(() => document.activeElement?.textContent?.startsWith("Filters"))))
+      throw new Error("the closed sheet does not give the focus back to its button");
+    await row.locator('[data-kit="search-box"]').getByRole("button").click();
+    await page.keyboard.type("nordic");
+    await page.waitForURL(/[?&]q=nordic/, { timeout: 10000 * P });
+    if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth))
+      throw new Error("the list scrolls sideways on a phone");
+    console.log(
+      "  ✓ browser: on a phone the list has three round buttons: the search opens with the cursor in it, the filters in a sheet that counts and gives the focus back",
     );
   } catch (error) {
     console.log(
@@ -3997,14 +4035,15 @@ async function rulesFlow(base) {
     );
     // A person as a filter: Mine is who handled the order.
     await open(page, `${base}/orders`);
-    await page.getByRole("button", { name: "Mine", exact: true }).click();
+    const people = await openFilter(page, "Handled by");
+    await people.getByRole("button", { name: "Mine", exact: true }).click();
     await page.waitForURL(/handledBy=me/);
     await page.locator("tr", { hasText: "ORD-3001" }).waitFor({ timeout: 10000 * P });
     // The chip is on before the next is added to it (the page keeps its state while it loads).
-    await page
+    await people
       .getByRole("button", { name: "Mine", exact: true, pressed: true })
       .waitFor({ timeout: 10000 * P });
-    await page.getByRole("button", { name: "Unassigned", exact: true }).click();
+    await people.getByRole("button", { name: "Unassigned", exact: true }).click();
     await page.waitForURL(/handledBy=me%2Cnone|handledBy=me,none/);
     // The newest order of the customer has shipped: an action whose condition is on that is
     // offered on the customer's page.
@@ -4075,7 +4114,7 @@ async function threadFlow(base) {
     await helios
       .locator('[data-part="thread"]', { hasText: "1 new" })
       .waitFor({ timeout: 10000 * P });
-    await page.getByRole("checkbox", { name: "Unread" }).click();
+    await page.getByRole("button", { name: "Unread", exact: true }).click();
     await page.waitForURL(/unread=/, { timeout: 10000 * P });
     await page
       .waitForFunction(() => document.querySelectorAll('tr[data-part="row"]').length === 1, null, {
@@ -8093,12 +8132,15 @@ async function periodFlow(dir, base) {
     await rows.first().waitFor({ timeout: 10000 * P });
     const all = await rows.count();
     if (all < 2) throw new Error(`the overview lists ${all} invoices, too few to tell`);
-    await page.getByRole("button", { name: "Last month", exact: true }).click();
+    const period = await openFilter(page, "Period: Any date");
+    await period.getByRole("radio", { name: "Last month" }).check();
+    await period.getByRole("button", { name: "Apply dates" }).click();
     await page.waitForURL(/[?&]period=lastMonth/, { timeout: 10000 * P });
     for (let i = 0; i < 100 * P && (await rows.count()) !== 1; i++) await page.waitForTimeout(100);
     if ((await rows.count()) !== 1)
       throw new Error(`last month lists ${await rows.count()} invoices, not 1`);
-    await page.getByRole("button", { name: "Last month", exact: true }).click();
+    const chosen = await openFilter(page, "Period: Last month");
+    await chosen.getByRole("button", { name: "Reset date" }).click();
     await page.waitForURL((url) => !url.searchParams.has("period"), { timeout: 10000 * P });
     for (let i = 0; i < 100 * P && (await rows.count()) !== all; i++)
       await page.waitForTimeout(100);

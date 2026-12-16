@@ -6,12 +6,26 @@ import {
   validateSpec,
   validateUx,
 } from "@smithable/core";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { generateApp } from "./generate.js";
 
 // The kit's zoned.ts and params.ts, as the generated apps get them (paths the build does not follow).
 const zonedPath: string = "../templates/src/kit/zoned.ts";
 const paramsPath: string = "../templates/src/kit/params.ts";
+const rangePath: string = "../templates/src/kit/date-range.ts";
+interface Kind {
+  input?: "number" | "date";
+  moments?: boolean;
+}
+interface Ends {
+  from: string;
+  to: string;
+}
+const range = (await import(rangePath)) as {
+  endsOf(value: string | undefined, filter: Kind, timeZone?: string): Ends;
+  rangeOf(ends: Ends, filter: Kind, timeZone?: string): string | undefined;
+  datesText(ends: Ends, timeZone?: string): string;
+};
 const zoned = (await import(zonedPath)) as {
   relativeDays(value: string, now: Date, timeZone?: string): { from?: string; to?: string };
 };
@@ -247,4 +261,103 @@ test("what a list mail's day reaches, and the order of dates", async () => {
   expect(earlier("2026-01-01", "2026-01-02")).toBe(-1);
   expect(earlier(new Date("2026-01-02T00:00:00Z"), new Date("2026-01-01T00:00:00Z"))).toBe(1);
   expect(earlier(undefined, "2026-01-01")).toBe(1);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+test("a period fills the two dates, and dates that are a period's are that period (T3845)", () => {
+  // A Wednesday.
+  vi.useFakeTimers({ now: new Date("2026-12-16T12:00:00Z") });
+  const day: Kind = { input: "date" };
+  const moment: Kind = { input: "date", moments: true };
+  const periods = {
+    upcoming: ["2026-12-16", ""],
+    today: ["2026-12-16", "2026-12-16"],
+    thisWeek: ["2026-12-14", "2026-12-20"],
+    thisMonth: ["2026-12-01", "2026-12-31"],
+    lastMonth: ["2026-11-01", "2026-11-30"],
+    thisYear: ["2026-01-01", "2026-12-31"],
+  };
+  for (const [period, [from = "", to = ""]] of Object.entries(periods))
+    for (const kind of [day, moment]) {
+      expect(range.endsOf(period, kind, "UTC"), period).toEqual({ from, to });
+      expect(range.rangeOf({ from, to }, kind, "UTC"), period).toBe(period);
+    }
+  // A day before today; a moment before now, which today has too.
+  expect(range.endsOf("past", day, "UTC")).toEqual({ from: "", to: "2026-12-15" });
+  expect(range.endsOf("past", moment, "UTC")).toEqual({ from: "", to: "2026-12-16" });
+  expect(range.rangeOf({ from: "", to: "2026-12-16" }, moment, "UTC")).toBe("past");
+  // Dates of one's own stay dates, the earlier first; numbers are left as they are.
+  expect(range.rangeOf({ from: "2026-12-20", to: "2026-12-09" }, day, "UTC")).toBe(
+    "2026-12-09..2026-12-20",
+  );
+  expect(range.rangeOf({ from: "50", to: "" }, { input: "number" })).toBe("50..");
+  expect(range.rangeOf({ from: "", to: "" }, day)).toBeUndefined();
+});
+
+test("a range of one's own is said in dates, the year only when it is not this one (T3845)", () => {
+  vi.useFakeTimers({ now: new Date("2026-12-16T12:00:00Z") });
+  const said = (from: string, to: string) => range.datesText({ from, to }, "UTC");
+  expect(said("2026-12-09", "2026-12-20")).toBe("9–20 Dec");
+  expect(said("2026-12-09", "")).toBe("From 9 Dec");
+  expect(said("", "2026-12-20")).toBe("Until 20 Dec");
+  expect(said("2026-12-09", "2026-12-09")).toBe("9 Dec");
+  expect(said("2026-11-28", "2026-12-03")).toBe("28 Nov – 3 Dec");
+  expect(said("2025-12-28", "2026-01-03")).toBe("28 Dec 2025 – 3 Jan 2026");
+  expect(said("2025-03-09", "2025-03-20")).toBe("9–20 Mar 2025");
+});
+
+const listRoute = (page: string, rules: Partial<AuthIR> = {}) => {
+  const of = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Session: { fields: { title: string!, listed: bool, startsAt: datetime } }
+pages:
+  sessions: { crud: Session${page} }
+`,
+  });
+  expect(of.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const files = generateApp(of.ir as SpecIR, {
+    smithableVersion: "0.0.0",
+    auth: { ...auth, ...rules },
+    content: emptyContent(),
+  });
+  return files.find((f) => f.path === "src/routes/sessions/index.tsx")?.content ?? "";
+};
+
+test("the search stands in the filters' row; a list with a search alone has the search alone (T3845)", () => {
+  const inside = /<Filters\s[\s\S]*?>\n\s*<SearchBox\s[\s\S]*?\/>\n\s*<\/Filters>/;
+  expect(listRoute(", search: [title], filters: [startsAt]")).toMatch(inside);
+  expect(listRoute(", search: [title], sortable: [title]")).toMatch(inside);
+  expect(listRoute(", search: [title]")).not.toContain("<Filters");
+  expect(listRoute(", search: [title]")).toContain("<SearchBox");
+  expect(listRoute(", filters: [startsAt]")).not.toContain("<SearchBox");
+});
+
+test("a filter on a field the read rule fixes is drawn only for those who read more (T3845)", () => {
+  const page = ", filters: [listed, startsAt]";
+  const hidden = /name: "listed",[^}]*hidden: !\((.*?)\)(?:,\n| \})/;
+  expect(listRoute(page)).not.toContain("hidden:");
+  // The public reads the listed ones; the roles that read every session, or add their own, choose.
+  const open = {
+    ...auth.public,
+    read: ["Session"],
+    readWhere: { Session: { listed: true } },
+    create: [],
+  };
+  const of = listRoute(page, { public: open });
+  expect(of.match(/hidden:/g)).toHaveLength(1);
+  const rule = hidden.exec(of)?.[1] ?? "";
+  expect(rule).toContain("viewer != null");
+  expect(rule).toContain('"admin"');
+  // With records private, whoever signs in may add one, and have an unlisted one of their own.
+  expect(
+    hidden.exec(
+      listRoute(page, { defaultAccess: "private", public: { ...open, create: ["Session"] } }),
+    )?.[1],
+  ).toBe("viewer != null");
 });

@@ -154,7 +154,7 @@ export interface PageUx {
    */
   totals?: string[];
   /**
-   * The filters shown when the list is first reached; the rest fold behind "More filters" (one
+   * The filters shown when the list is first reached; the rest wait behind the filter icon (one
    * with a value in the address shows anyway). Without it, every filter shows.
    */
   filtersShown?: string[];

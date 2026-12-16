@@ -26,6 +26,7 @@ import { closing } from "../../occupies.js";
 import {
   addressOwned,
   attr,
+  code,
   DATA_LIMIT,
   dataKey,
   guard,
@@ -52,7 +53,7 @@ import {
 } from "../../shared.js";
 import { actionButton } from "../record.js";
 import { LUCIDE } from "../root.js";
-import { keeping } from "./filters.js";
+import { fixedFor, keeping } from "./filters.js";
 import { listed, PAGE } from "./rows.js";
 import { searchCode } from "./search.js";
 
@@ -131,6 +132,12 @@ export function listParts(
       : undefined;
   const filtering = search && "filtering" in search ? search.filtering : undefined;
   const searchable = Boolean(page.search?.length);
+  // A filter on a field the read rule fixes for this viewer is not drawn: it has one answer.
+  const fixed = fixedFor(model, within ? undefined : auth);
+  const controls: Record<string, unknown>[] = (filtering?.controls ?? []).map((c) =>
+    fixed.fields.includes(String(c.name)) ? { ...c, hidden: code(`!(${fixed.more})`) } : c,
+  );
+  const hiding = fixed.more !== "false" && controls.some((c) => "hidden" in c);
   // A data page shows each model as it is: the presentation belongs to the model's own page.
   const presentation = within ? undefined : ux.pages[page.id];
   const columns = presentation?.columns?.map((name) => keyOf(model, name));
@@ -297,7 +304,17 @@ export function listParts(
   view.add("#/kit/AppShell", "PageHeader").add("#/kit/ModelTable", "ModelTable");
   if (sort) view.add("#/kit/model", "sortRows");
   if (searchable) view.add("#/kit/SearchBox", "SearchBox");
-  if (filtering?.controls.length || filtering?.sorts.length) view.add("#/kit/Filters", "Filters");
+  const toolbar = Boolean(controls.length || filtering?.sorts.length);
+  if (toolbar) view.add("#/kit/Filters", "Filters");
+  const inside = toolbar ? "  " : "";
+  const searchBox =
+    searchable && search
+      ? `<SearchBox
+        ${inside}value={q ?? ""}
+        ${inside}placeholder=${attr(search.placeholder)}
+        ${inside}onSearch={(text) => navigate({ to: ${JSON.stringify(page.route)}, search: ${filtering ? "(prev) => ({ ...prev, q: text || undefined, page: undefined })" : "{ q: text || undefined }"}, replace: true, resetScroll: false })}
+      ${inside}/>`
+      : undefined;
   if (favorites) view.add("@tanstack/react-router", "useRouter").add(n.module, savedToggle(model));
   if (favorites === "all") view.add("#/kit/Filters", "SavedTabs");
   if (icon) view.add("lucide-react", icon);
@@ -339,7 +356,7 @@ export function listParts(
     const totalled = own.length > 0;
     return `function ${component}() {
   const { ${scrolling ? "rows: first" : "rows"}, canCreate${within ? ", more" : scrolling ? ", total, size" : ", total, page: at, size"}${totalled ? ", totals" : ""}${filtering?.options.length ? ", options" : ""}${favorites ? ", saved" : ""}${threadField ? ", threads" : ""} } = ${api}.useLoaderData();${filtering ? `\n  const { q, sort, ${favorites === "all" ? "view, " : ""}page: _page, ...values } = ${api}.useSearch();` : searchable ? `\n  const { q } = ${api}.useSearch();` : ""}
-${actions.length || offered.length || importRoles || selecting || filtering?.mine || filtering?.unread || favorites || trash ? `  const { viewer } = ${api}.useRouteContext();\n` : ""}  const navigate = useNavigate(${within ? "" : `{ from: ${JSON.stringify(path)} }`});${favorites || selecting || trash ? "\n  const router = useRouter();" : ""}${
+${actions.length || offered.length || importRoles || selecting || filtering?.mine || filtering?.unread || hiding || favorites || trash ? `  const { viewer } = ${api}.useRouteContext();\n` : ""}  const navigate = useNavigate(${within ? "" : `{ from: ${JSON.stringify(path)} }`});${favorites || selecting || trash ? "\n  const router = useRouter();" : ""}${
       scrolling
         ? `
   // The cards loaded after the first page, as the reader scrolls; a new search starts again.
@@ -403,15 +420,6 @@ ${actions.length || offered.length || importRoles || selecting || filtering?.min
         actions={${actions.length || !within ? `<>${actions.map((a) => `{${a.name}Button}`).join("")}${importing ? "{importButton}" : ""}{newButton}</>` : "newButton"}}
       />
 ${
-  searchable && search
-    ? `      <SearchBox
-        value={q ?? ""}
-        placeholder=${attr(search.placeholder)}
-        onSearch={(text) => navigate({ to: ${JSON.stringify(page.route)}, search: ${filtering ? "(prev) => ({ ...prev, q: text || undefined, page: undefined })" : "{ q: text || undefined }"}, replace: true, resetScroll: false })}
-      />
-`
-    : ""
-}${
   favorites === "all"
     ? `      {viewer && (
         <SavedTabs
@@ -422,14 +430,25 @@ ${
 `
     : ""
 }${
-  filtering && (filtering.controls.length || filtering.sorts.length)
+  toolbar && filtering
     ? `      <Filters
-        filters={${literal(filtering.controls)}}
+        filters={${literal(controls)}}
         values={values}${filtering.defaults ? `\n        defaults={${literal(filtering.defaults)}}` : ""}${filtering.mine || filtering.unread ? "\n        signedIn={Boolean(viewer)}" : ""}${filtering.windowed ? `\n        keeping={${keeping(model, auth)}}` : ""}${filtering.sorts.length ? `\n        sorts={${literal(filtering.sorts)}}\n        sort={sort}` : ""}
+        count={total}
+        noun={[${n.ui}.label, ${n.ui}.pluralLabel]}${controls.some((c) => c.input === "date") ? "\n        timeZone={app.timeZone}" : ""}
         onChange={(_, change) => navigate({ to: ${JSON.stringify(page.route)}, search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
-      />
+      ${
+        searchBox
+          ? `>
+        ${searchBox}
+      </Filters>`
+          : "/>"
+      }
 `
-    : ""
+    : searchBox
+      ? `      ${searchBox}
+`
+      : ""
 }${
   selecting
     ? `      {selectable && (
