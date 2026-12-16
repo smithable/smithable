@@ -184,7 +184,8 @@ export const w = {
   enterValidPhone: "Ange ett giltigt telefonnummer",
   enterValidUrl: "Ange en giltig webbadress",
   enterWholeNumber: "Ange ett heltal",
-  errorTitle: "Något gick fel. Försök igen.",
+  errorTitle: "Något gick fel.",
+  routeErrorNextStep: "Gå tillbaka eller öppna en annan sida.",
   everyone: "Alla",
   exportCsv: "Exportera CSV",
   exportedSome: (shown: number, total: number) =>

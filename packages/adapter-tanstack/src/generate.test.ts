@@ -38,6 +38,26 @@ const noSignIn = authOf(
 );
 const options = { smithableVersion: "0.0.0", auth: noSignIn };
 
+test("only generic generated route errors offer guidance alongside the server message", () => {
+  const root = generateApp(
+    ir(
+      "smithable.yml",
+      "smithable: 0.1\napp: { name: Sample }\nmodels:\n  Customer: { fields: { name: string! } }\npages:\n  customers: { crud: Customer }\n",
+    ),
+    options,
+  ).find((file) => file.path === "src/routes/__root.tsx")?.content;
+  expect(root).toContain(
+    "<ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />",
+  );
+  expect(root).toContain(
+    '<ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />',
+  );
+  expect(root).toContain(
+    '<ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />',
+  );
+  expect(root?.match(/hint=\{w\.routeErrorNextStep\}/g)).toHaveLength(1);
+});
+
 describe.each(Object.entries(examples))("%s", (path, text) => {
   const auth = authOf(authFiles[path.replace("smithable.yml", "smithable.auth.yml")] as string);
   const files = generateApp(ir(path, text), { ...options, auth });
