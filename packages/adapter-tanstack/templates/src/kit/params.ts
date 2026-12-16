@@ -64,7 +64,23 @@ export function field(data: unknown, name: string, max: number): string {
   return trimmed;
 }
 
-/** An address's checked values, each one optional, as a link may leave any of them out. */
+/**
+ * The order a date filter gives a list until its viewer sorts it: what is upcoming from the
+ * soonest, what is past from the latest. The first of the filters that says so decides.
+ */
+export function periodSort(
+  filters: string[],
+  values: Record<string, string | undefined> = {},
+  defaults: Record<string, string> = {},
+): string | undefined {
+  for (const name of filters) {
+    const value = values[name] ?? defaults[name];
+    if (value === "upcoming") return name;
+    if (value === "past") return `-${name}`;
+  }
+  return undefined;
+}
+
 /**
  * A list's filters with the page's defaults: a filter the address says nothing about takes its
  * default, and "all" in the address clears one (so the default can be taken away).
@@ -82,6 +98,7 @@ export function withDefaults<T extends Record<string, string | undefined>>(
   return out;
 }
 
+/** An address's checked values, each one optional, as a link may leave any of them out. */
 export function optional<T extends object>(values: T): Partial<T> {
   return values;
 }

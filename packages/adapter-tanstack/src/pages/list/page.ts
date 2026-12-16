@@ -128,10 +128,13 @@ export function listParts(
           ux.pages[page.id]?.filtersShown,
           ux.pages[page.id]?.filterPick,
           ux.pages[page.id]?.filtersLook,
+          sorted?.replace(/^-/, ""),
         )
       : undefined;
   const filtering = search && "filtering" in search ? search.filtering : undefined;
   const searchable = Boolean(page.search?.length);
+  // The date filters whose upcoming and past order the list until the viewer sorts it.
+  const periods = (search && "periods" in search ? search.periods : undefined) ?? [];
   // A filter on a field the read rule fixes for this viewer is not drawn: it has one answer.
   const fixed = fixedFor(model, within ? undefined : auth);
   const controls: Record<string, unknown>[] = (filtering?.controls ?? []).map((c) =>
@@ -198,7 +201,8 @@ export function listParts(
       route.add("#/generated/app", "app").add("#/kit/person-time.server", "personZone");
     if (filtering?.defaults) route.add("#/kit/params", "withDefaults");
     if (filtering?.imports.titles) route.add("#/kit/format", "titleOf");
-    if (filtering?.columns.length) route.add("#/kit/filter", "orderOf");
+    if ("ordered" in search && search.ordered) route.add("#/kit/filter", "orderOf");
+    if (periods.length) route.add("#/kit/params", "periodSort");
     for (const t of search.imports.titled) route.add(t.module, t.data);
     route.add("#/lib/viewer.server", "currentViewer");
   } else {
@@ -306,6 +310,9 @@ export function listParts(
   if (searchable) view.add("#/kit/SearchBox", "SearchBox");
   const toolbar = Boolean(controls.length || filtering?.sorts.length);
   if (toolbar) view.add("#/kit/Filters", "Filters");
+  // In the component: the order a period gives, where the page shows or applies an order.
+  const period = periods.length > 0 && Boolean(filtering?.sorts.length || sort);
+  if (period) view.add("#/kit/params", "periodSort");
   const inside = toolbar ? "  " : "";
   const searchBox =
     searchable && search
@@ -355,7 +362,7 @@ export function listParts(
       !within && !owned ? (ux.pages[page.id]?.totals ?? []).map((f) => keyOf(model, f)) : [];
     const totalled = own.length > 0;
     return `function ${component}() {
-  const { ${scrolling ? "rows: first" : "rows"}, canCreate${within ? ", more" : scrolling ? ", total, size" : ", total, page: at, size"}${totalled ? ", totals" : ""}${filtering?.options.length ? ", options" : ""}${favorites ? ", saved" : ""}${threadField ? ", threads" : ""} } = ${api}.useLoaderData();${filtering ? `\n  const { q, sort, ${favorites === "all" ? "view, " : ""}page: _page, ...values } = ${api}.useSearch();` : searchable ? `\n  const { q } = ${api}.useSearch();` : ""}
+  const { ${scrolling ? "rows: first" : "rows"}, canCreate${within ? ", more" : scrolling ? ", total, size" : ", total, page: at, size"}${totalled ? ", totals" : ""}${filtering?.options.length ? ", options" : ""}${favorites ? ", saved" : ""}${threadField ? ", threads" : ""} } = ${api}.useLoaderData();${filtering ? `\n  const { q, sort, ${favorites === "all" ? "view, " : ""}page: _page, ...values } = ${api}.useSearch();${period ? `\n  const byPeriod = periodSort(${literal(periods)}, values${filtering.defaults ? `, ${literal(filtering.defaults)}` : ""});` : ""}` : searchable ? `\n  const { q } = ${api}.useSearch();` : ""}
 ${actions.length || offered.length || importRoles || selecting || filtering?.mine || filtering?.unread || hiding || favorites || trash ? `  const { viewer } = ${api}.useRouteContext();\n` : ""}  const navigate = useNavigate(${within ? "" : `{ from: ${JSON.stringify(path)} }`});${favorites || selecting || trash ? "\n  const router = useRouter();" : ""}${
       scrolling
         ? `
@@ -433,7 +440,7 @@ ${
   toolbar && filtering
     ? `      <Filters
         filters={${literal(controls)}}
-        values={values}${filtering.defaults ? `\n        defaults={${literal(filtering.defaults)}}` : ""}${filtering.mine || filtering.unread ? "\n        signedIn={Boolean(viewer)}" : ""}${filtering.windowed ? `\n        keeping={${keeping(model, auth)}}` : ""}${filtering.sorts.length ? `\n        sorts={${literal(filtering.sorts)}}\n        sort={sort}` : ""}
+        values={values}${filtering.defaults ? `\n        defaults={${literal(filtering.defaults)}}` : ""}${filtering.mine || filtering.unread ? "\n        signedIn={Boolean(viewer)}" : ""}${filtering.windowed ? `\n        keeping={${keeping(model, auth)}}` : ""}${filtering.sorts.length ? `\n        sorts={${literal(filtering.sorts)}}\n        sort={sort}${period ? "\n        periodSort={byPeriod}" : ""}` : ""}
         count={total}
         noun={[${n.ui}.label, ${n.ui}.pluralLabel]}${controls.some((c) => c.input === "date") ? "\n        timeZone={app.timeZone}" : ""}
         onChange={(_, change) => navigate({ to: ${JSON.stringify(page.route)}, search: (now) => ({ ...now, ...change(now), page: undefined }), replace: true, resetScroll: false })}
@@ -559,13 +566,18 @@ ${
             ? `sortRows(rows, ${JSON.stringify(sort.field)}${sort.descending ? ", true" : ""})`
             : "rows";
           // A visitor's own sort (from the address) before the page's.
-          // The viewer's own sort is already the query's order; the page's applies otherwise.
-          return filtering?.sorts.length && ordered !== "rows"
-            ? `sort ? rows : ${ordered}`
+          // The viewer's own sort is already the query's order, and so is a period's; the page's
+          // applies otherwise.
+          const queried = [
+            ...(filtering?.sorts.length ? ["sort"] : []),
+            ...(period ? ["byPeriod"] : []),
+          ];
+          return queried.length && ordered !== "rows"
+            ? `${queried.join(" || ")} ? rows : ${ordered}`
             : ordered;
         })()}}${
           filtering && Object.keys(filtering.headers).length
-            ? `\n        sorting={{ keys: ${literal(filtering.headers)}, value: sort, onChange: (next) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, sort: next, page: undefined }), replace: true, resetScroll: false }) }}`
+            ? `\n        sorting={{ keys: ${literal(filtering.headers)}, value: ${period ? "sort ?? byPeriod" : "sort"}, onChange: (next) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, sort: next, page: undefined }), replace: true, resetScroll: false }) }}`
             : ""
         }${cards ? '\n        view="cards"' : ""}${orderedBy ? `\n        orderedBy=${attr(orderedBy)}` : ""}${cover ? `\n        cover=${attr(key(cover.field.name))}` : ""}${opens ? '\n        opens="picture"' : ""}${mark ? `\n        mark=${attr(mark)}` : ""}${icon ? `\n        icon={${icon}}` : ""}${favorites ? "\n        saved={{ ids: saved, onToggle: toggleSaved }}" : ""}${threadField ? `\n        thread={{ label: ${JSON.stringify(t.field(model, threadField).label ?? humanize(threadField.name))}, counts: threads }}` : ""}${selecting ? "\n        selection={selectable ? { ids: selected, onChange: setSelected } : undefined}" : ""}${
           offered.length

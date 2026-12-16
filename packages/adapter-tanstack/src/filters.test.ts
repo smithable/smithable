@@ -26,6 +26,7 @@ const range = (await import(rangePath)) as {
   rangeOf(ends: Ends, filter: Kind, timeZone?: string): string | undefined;
   settled(value: string | undefined, filter: Kind, timeZone?: string): string | undefined;
   datesText(ends: Ends, timeZone?: string): string;
+  openSide(ends: Ends, side: keyof Ends): string | undefined;
 };
 const zoned = (await import(zonedPath)) as {
   relativeDays(value: string, now: Date, timeZone?: string): { from?: string; to?: string };
@@ -35,6 +36,11 @@ const params = (await import(paramsPath)) as {
     given: Record<string, string | undefined>,
     defaults: Record<string, string>,
   ): Record<string, string | undefined>;
+  periodSort(
+    filters: string[],
+    values?: Record<string, string | undefined>,
+    defaults?: Record<string, string>,
+  ): string | undefined;
 };
 
 test("a relative date spans the right days in the app's time zone; a week starts on Monday", () => {
@@ -327,13 +333,13 @@ test("a range of one's own is said in dates, the year only when it is not this o
   expect(said("2025-03-09", "2025-03-20")).toBe("9–20 Mar 2025");
 });
 
-const listRoute = (page: string, rules: Partial<AuthIR> = {}) => {
+const listRoute = (page: string, rules: Partial<AuthIR> = {}, look?: string) => {
   const of = validateSpec({
     path: "smithable.yml",
     text: `smithable: 0.1
 app: { name: Studio }
 models:
-  Session: { fields: { title: string!, listed: bool, startsAt: datetime } }
+  Session: { fields: { title: string!, listed: bool, startsAt: datetime, endsAt: datetime } }
 pages:
   sessions: { crud: Session${page} }
 `,
@@ -343,6 +349,14 @@ pages:
     smithableVersion: "0.0.0",
     auth: { ...auth, ...rules },
     content: emptyContent(),
+    ...(look
+      ? {
+          ux: validateUx(
+            { path: "smithable.ux.yml", text: `smithableUx: 0.1\npages:\n  sessions: ${look}\n` },
+            of.ir as SpecIR,
+          ).ux,
+        }
+      : {}),
   });
   return files.find((f) => f.path === "src/routes/sessions/index.tsx")?.content ?? "";
 };
@@ -378,4 +392,63 @@ test("a filter on a field the read rule fixes is drawn only for those who read m
       listRoute(page, { defaultAccess: "private", public: { ...open, create: ["Session"] } }),
     )?.[1],
   ).toBe("viewer != null");
+});
+
+test("an open side of a date range says so; with neither side set both are dates to fill in", () => {
+  const sides = (value: string | undefined) => {
+    const ends = range.endsOf(value, { input: "date" }, "UTC");
+    return [range.openSide(ends, "from"), range.openSide(ends, "to")];
+  };
+  expect(sides("upcoming")).toEqual([undefined, "No end"]);
+  expect(sides("past")).toEqual(["No start", undefined]);
+  expect(sides("2026-12-09..")).toEqual([undefined, "No end"]);
+  expect(sides("thisWeek")).toEqual([undefined, undefined]);
+  expect(sides(undefined)).toEqual([undefined, undefined]);
+});
+
+test("Upcoming orders a list from the soonest and Past from the latest; the first filter decides (T3903)", () => {
+  const { periodSort } = params;
+  expect(periodSort(["startsAt"], { startsAt: "upcoming" })).toBe("startsAt");
+  expect(periodSort(["startsAt"], { startsAt: "past" })).toBe("-startsAt");
+  for (const other of [undefined, "all", "thisWeek", "2026-12-16.."])
+    expect(periodSort(["startsAt"], { startsAt: other })).toBeUndefined();
+  expect(periodSort(["startsAt", "endsAt"], { startsAt: "past", endsAt: "upcoming" })).toBe(
+    "-startsAt",
+  );
+  // The page's default counts, and so does its being cleared.
+  expect(periodSort(["startsAt"], {}, { startsAt: "upcoming" })).toBe("startsAt");
+  expect(periodSort(["startsAt"], { startsAt: "all" }, { startsAt: "upcoming" })).toBeUndefined();
+});
+
+test("a period's order comes after the viewer's own and before the page's (T3903)", () => {
+  const server = (route: string) => /const order = (.*);/.exec(route)?.[1];
+  const byPeriod =
+    'orderOf({ startsAt: schema.sessions.startsAt }, periodSort(["startsAt"], data.f))';
+  const filters = ", filters: [startsAt]";
+  // No sort at all: the period's, else the newest first.
+  expect(server(listRoute(filters))).toBe(byPeriod);
+  // What the viewer sorts by wins, and the sort button is told what applies.
+  const sortable = listRoute(
+    `${filters}, sortable: [title], defaultFilter: { startsAt: upcoming }`,
+  );
+  expect(server(sortable)).toBe(
+    `orderOf({ title: schema.sessions.title }, data.sort) ?? ${byPeriod}`,
+  );
+  expect(sortable).toContain(
+    'const byPeriod = periodSort(["startsAt"], values, { startsAt: "upcoming" });',
+  );
+  expect(sortable).toContain("periodSort={byPeriod}");
+  // The ux file's sort on the same date gives way, in the query and in the page.
+  const same = listRoute(filters, {}, "{ table: { sort: startsAt } }");
+  expect(server(same)).toBe(byPeriod);
+  expect(same).toContain("order ?? asc(schema.sessions.startsAt)");
+  expect(same).toContain('rows={byPeriod ? rows : sortRows(rows, "startsAt")}');
+  // One on another field was set on purpose, and stays.
+  const other = listRoute(filters, {}, "{ table: { sort: title } }");
+  expect(other).not.toContain("periodSort");
+  expect(other).toContain('rows={sortRows(rows, "title")}');
+  // Two dates: the first on the page decides.
+  expect(listRoute(", filters: [endsAt, startsAt]")).toContain(
+    'periodSort(["endsAt", "startsAt"], data.f)',
+  );
 });
