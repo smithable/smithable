@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEV_HOST } from "./dev-server.js";
 import { generateStandalone } from "./generate.js";
 import type { Io } from "./io.js";
 import { projectCommand } from "./project-command.js";
@@ -28,7 +29,7 @@ export function devServerEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 export async function runDev(dir: string, io: Io, open: boolean): Promise<number> {
   const code = await prepareDevApp(dir, io);
   if (code !== 0) return code;
-  const server = spawn("pnpm", ["dev"], {
+  const server = spawn("pnpm", ["dev", "--host", DEV_HOST], {
     cwd: dir,
     stdio: "inherit",
     ...childOptions(devServerEnv(process.env)),

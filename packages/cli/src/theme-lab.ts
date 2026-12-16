@@ -20,6 +20,7 @@ import {
   type SpecIR,
 } from "@smithable/core";
 import { openBrowser } from "./dev.js";
+import { devServerArgs } from "./dev-server.js";
 import { type Io, tool } from "./io.js";
 import { mintLookTicket } from "./look-ticket.js";
 import { create } from "./new.js";
@@ -176,14 +177,7 @@ export async function themeLab(
       }),
     );
     const child: ChildProcess = spawn(
-      ...tool(app, "vite", [
-        "dev",
-        "--config",
-        config,
-        "--port",
-        String(previewPort),
-        "--strictPort",
-      ]),
+      ...tool(app, "vite", devServerArgs(previewPort, { config })),
       {
         cwd: app,
         ...childOptions({

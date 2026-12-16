@@ -25,6 +25,7 @@ import {
   lapped,
 } from "./change-timing.js";
 import { devServerEnv } from "./dev.js";
+import { devServerArgs } from "./dev-server.js";
 import {
   generationId,
   generationReceipt,
@@ -232,7 +233,6 @@ export async function studio(
     return 1;
   }
   const previewPort = port + 1;
-  // The local Vite listener may resolve localhost to either loopback family.
   const localPreview = `http://localhost:${previewPort}`;
   const preview = options.previewUrl ?? localPreview;
   // Two identities for the look editor. The preview's, `previewId`, is fixed for this Studio run:
@@ -439,15 +439,7 @@ export async function studio(
   writePreviewConfig();
   const previewServer = previewProcess(() => {
     const child = spawn(
-      ...tool(dir, "vite", [
-        "dev",
-        "--config",
-        config,
-        "--port",
-        String(previewPort),
-        "--strictPort",
-        ...(options.host ? ["--host", options.host] : []),
-      ]),
+      ...tool(dir, "vite", devServerArgs(previewPort, { config, host: options.host })),
       {
         cwd: dir,
         ...childOptions({ ...devServerEnv(previewEnv), BETTER_AUTH_URL: preview, NO_COLOR: "1" }),
