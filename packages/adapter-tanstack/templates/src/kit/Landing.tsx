@@ -379,7 +379,7 @@ function LandingLayoutView({
         className={cn(
           "border-b",
           // Never below the bar's own height and its line, also while it widens again.
-          compactOn && !open && "flex min-h-[calc(4.5rem+1px)] items-center",
+          compactOn && !open && "flex min-h-[calc(4.5rem+1px)] items-center-safe",
           small && "border-transparent! bg-transparent!",
           over
             ? cn(
