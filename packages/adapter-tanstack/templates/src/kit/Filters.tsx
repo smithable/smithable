@@ -756,7 +756,7 @@ function Range({ filter, value, timeZone, grouped, onChange }: FieldProps & { gr
   const date = filter.input === "date";
   const type = date ? "date" : "number";
   const end = (side: keyof Ends, label: string, name: string) => (
-    <div className="min-w-0 flex-1 space-y-1">
+    <div className="min-w-0 flex-1 basis-38 space-y-1">
       <Label htmlFor={`${id}-${side}`}>{label}</Label>
       <Input
         ref={side === "from" ? first : undefined}
@@ -779,7 +779,7 @@ function Range({ filter, value, timeZone, grouped, onChange }: FieldProps & { gr
         closePanel(e.currentTarget);
       }}
     >
-      <fieldset className="space-y-3">
+      <fieldset className="min-w-0 space-y-3">
         <legend className={cn("mb-2 text-sm font-semibold", !grouped && "sr-only")}>
           {filter.label}
         </legend>
@@ -801,7 +801,7 @@ function Range({ filter, value, timeZone, grouped, onChange }: FieldProps & { gr
             }}
           />
         )}
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           {end("from", w.from, w.rangeFrom(filter.label))}
           {end("to", w.to, w.rangeTo(filter.label))}
         </div>
