@@ -348,13 +348,20 @@ function askColors(tokens: { background: string; primary: string; accent: string
     return end ? "#ffffff" : "#000000";
   }
   const rim = visible(tokens.primary);
-  return {
+  const stars = {
     "ask-main": visible(dark ? "#ff92bd" : "#a5205b"),
     "ask-upper": visible(dark ? "#ffb570" : "#b34a04"),
     "ask-lower": visible(dark ? "#c8a9ff" : "#6744bc"),
+  };
+  return {
+    ...stars,
     "ask-rim": rim,
     // Linear RGB between stops on the same side of the surface keeps the whole rim in contrast.
     "ask-rim-end": visible(tokens.accent, lighter(rim)),
+    // The stars' colours on the other side of the page would cross its own on their way into the rim.
+    ...(Object.values(stars).some((star) => lighter(star) !== lighter(rim)) && {
+      "ask-play": "none",
+    }),
   };
 }
 

@@ -473,6 +473,49 @@
       conic-gradient(in srgb-linear, var(--ask-rim), var(--ask-rim-end), var(--ask-rim)) border-box;
     box-shadow: 0 5px 13px -4px color-mix(in srgb, var(--primary) 55%, transparent);
   }
+  /* Now and then (Ask.tsx) the stars' three colours flow out into the circle, turn once and fade
+     back. At both ends of the play it is the gradient above. Colours mix in linear light between
+     colours that each keep 3:1 to the page on one side of it, so every step between them does; a
+     theme whose colours lie on both sides keeps the circle still (--ask-play: none). */
+  @media (prefers-reduced-motion: no-preference) {
+    [data-kit="ask-launch"][data-colours] {
+      --ask-full: calc(var(--ask-fill) * 100%);
+      --ask-rim-mid: color-mix(in srgb-linear, var(--ask-rim), var(--ask-rim-end));
+      --ask-star-mid: color-mix(in srgb-linear, var(--ask-lower), var(--ask-main));
+      --ask-first: color-mix(in srgb-linear, var(--ask-main) var(--ask-full), var(--ask-rim));
+      background:
+        linear-gradient(var(--background), var(--background)) padding-box,
+        conic-gradient(
+          from var(--ask-turn) in srgb-linear,
+          var(--ask-first),
+          color-mix(in srgb-linear, var(--ask-upper) var(--ask-full), var(--ask-rim-mid)),
+          color-mix(in srgb-linear, var(--ask-lower) var(--ask-full), var(--ask-rim-end)),
+          color-mix(in srgb-linear, var(--ask-star-mid) var(--ask-full), var(--ask-rim-mid)),
+          var(--ask-first)
+        )
+        border-box;
+      animation: var(--ask-play, ask-colours) 6s ease-in-out;
+    }
+  }
+}
+@property --ask-fill {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+@property --ask-turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes ask-colours {
+  35%,
+  65% {
+    --ask-fill: 1;
+  }
+  to {
+    --ask-turn: 360deg;
+  }
 }
 [data-kit="ask-launch"] [data-ask-icon] {
   width: 28px;
