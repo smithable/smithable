@@ -396,6 +396,7 @@ ${block(askColors(look.tokens.light, false), "  ")}
   --motion-ease: ${motion.ease};
   --motion-distance: ${motion.distance};
   --landing-motion: ${from.theme.motion === "lively" ? "kit-enter" : "none"};
+  --landing-finish: ${from.theme.motion === "lively" ? "kit-finish-entry" : "none"};
   --hero-motion: ${from.theme.motion === "lively" ? "kit-settle" : "none"};
   --hero-leave: ${from.theme.motion === "lively" ? "kit-leave" : "none"};
   --hero-recede: ${from.theme.motion === "lively" ? "kit-recede" : "none"};
@@ -469,6 +470,7 @@ ${pages.map((p) => `\n/* The ${p.id} page's own theme: ${p.comment} */\n${p.ligh
     --motion-slow: 0ms;
     --motion-distance: 0px;
     --landing-motion: none;
+    --landing-finish: none;
     --hero-motion: none;
     --hero-leave: none;
     --hero-recede: none;
