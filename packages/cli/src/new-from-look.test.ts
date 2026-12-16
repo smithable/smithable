@@ -57,7 +57,7 @@ vi.mock("./generate.js", async (original) => ({
     return state.failSecond && ruled ? 1 : 0;
   },
 }));
-vi.mock("./look-sheet.js", () => {
+vi.mock("./look-sheet.js", async (original) => {
   const color = { themeColor: "#006961", logo: null, button: null, saturated: null };
   const look = {
     path: "/",
@@ -83,6 +83,7 @@ vi.mock("./look-sheet.js", () => {
     },
   };
   return {
+    ...(await original<object>()),
     readSourceLook: async () => {
       state.steps.push("read the site");
       if (!state.read) return undefined;
@@ -96,12 +97,16 @@ vi.mock("./look-sheet.js", () => {
         const site = { ...look, colors: { ...look.colors, contrast } };
         return {
           map: [{ source: "/", app: "/" }],
-          source: { looks: [site] },
-          app: { looks: [look] },
+          source: { url: URL_, looks: [site], structure: [] },
+          app: { looks: [look], structure: [] },
         };
       }
       return state.read
-        ? { map: [], source: { looks: [look] }, app: { looks: [look] } }
+        ? {
+            map: [],
+            source: { url: URL_, looks: [look], structure: [] },
+            app: { looks: [look], structure: [] },
+          }
         : undefined;
     },
   };
