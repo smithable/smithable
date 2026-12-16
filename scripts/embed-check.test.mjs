@@ -13,10 +13,10 @@ import {
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { STARTER_ASSETS } from "../packages/cli/src/starters.gen.ts";
 
-test("embed --check names a generated file that no longer matches, and writes nothing", (t) => {
+function embedFixture(t) {
   const repo = mkdtempSync(join(tmpdir(), "embed-check-"));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   for (const dir of [
@@ -35,8 +35,12 @@ test("embed --check names a generated file that no longer matches, and writes no
   for (const file of ["Chat.tsx", "chat.css"])
     writeFileSync(join(repo, "apps/studio/src/chat", file), "");
   const embed = (...args) =>
-    spawnSync("node", [join(repo, "scripts/embed.mjs"), ...args], { encoding: "utf8" });
+    spawnSync(process.execPath, [join(repo, "scripts/embed.mjs"), ...args], { encoding: "utf8" });
+  return { repo, embed };
+}
 
+test("embed --check names a generated file that no longer matches, and writes nothing", (t) => {
+  const { repo, embed } = embedFixture(t);
   assert.equal(embed().status, 0);
   assert.equal(embed("--check").status, 0);
   const fixes = join(repo, "packages/cli/src/fixes.gen.ts");
@@ -47,6 +51,41 @@ test("embed --check names a generated file that no longer matches, and writes no
   assert.match(checked.stderr, /packages\/cli\/src\/fixes\.gen\.ts\. Run "pnpm build"/);
   assert.doesNotMatch(checked.stderr, /templates|starters/);
   assert.equal(readFileSync(fixes, "utf8"), before);
+});
+
+test("starter asset embedding shares only identical bytes and preserves all paths", async (t) => {
+  const { repo, embed } = embedFixture(t);
+  const shared = Buffer.from([0, 255, 17, 128, 28, 99]);
+  const distinct = Buffer.from([0, 255, 17, 128, 28, 98]);
+  const files = {
+    alpha: { "public/one.png": shared, "public/two.png": shared },
+    ultra: { "public/one.png": distinct, "public/three.png": shared },
+  };
+  for (const [name, assets] of Object.entries(files)) {
+    const starter = join(repo, "examples", name);
+    mkdirSync(join(starter, "public"), { recursive: true });
+    writeFileSync(join(starter, "smithable.yml"), "name: example\n");
+    for (const [path, bytes] of Object.entries(assets)) writeFileSync(join(starter, path), bytes);
+  }
+
+  const generated = embed();
+  assert.equal(generated.status, 0, generated.stderr);
+  assert.equal(embed("--check").status, 0);
+  const output = join(repo, "packages/cli/src/starters.gen.ts");
+  const source = readFileSync(output, "utf8");
+  for (const bytes of [shared, distinct]) {
+    assert.equal(source.split(JSON.stringify(bytes.toString("base64"))).length - 1, 1);
+  }
+  const { STARTER_ASSETS: assets } = await import(pathToFileURL(output).href);
+  const decoded = Object.fromEntries(
+    Object.entries(assets).map(([name, paths]) => [
+      name,
+      Object.fromEntries(
+        Object.entries(paths).map(([path, payload]) => [path, Buffer.from(payload, "base64")]),
+      ),
+    ]),
+  );
+  assert.deepEqual(decoded, files);
 });
 
 test("packaged starters and the docs site exclude retired picture bytes", () => {
