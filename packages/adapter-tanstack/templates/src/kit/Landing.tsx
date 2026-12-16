@@ -417,7 +417,9 @@ function LandingLayoutView({
   // way in and Sign out in the footer.
   const noBar = hides("bar");
   const header = noBar ? undefined : look;
-  const link = hides("signIn") && way?.to === "/sign-in" ? undefined : way;
+  // As text: an app without sign-in has no such route for the types to compare with.
+  const toSignIn = (way?.to as string | undefined) === "/sign-in";
+  const link = hides("signIn") && toSignIn ? undefined : way;
   const path = useRouterState({ select: (s) => (s.resolvedLocation ?? s.location).pathname });
   const home = noBar && site?.home !== path ? site?.home : undefined;
   // Over the hero: the bar stands on the hero's wash until the hero has scrolled under it.
