@@ -564,6 +564,7 @@ exports[`valid specs > ../../../examples/barbers/smithable.yml 1`] = `
           "to": "cancelled",
         },
         "cancelUntil": "12h",
+        "closesChanges": true,
         "duration": "service.minutes",
         "resource": "barber",
         "starts": "startsAt",

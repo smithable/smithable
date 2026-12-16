@@ -36,7 +36,10 @@ import { hasKeys } from "./keys.js";
 import { mergesOf, unmergeCode, unmergeImports } from "./merge.js";
 import { linesFunction, linesParts, nameColumns, nameFunction, saidFields } from "./names.js";
 import {
+  type Closing,
   cancelMembers,
+  closedChange,
+  closing,
   freeTimesMember,
   movingKeys,
   occupiesDrizzle,
@@ -209,6 +212,7 @@ function needsRecordOptions(ir: SpecIR, model: ModelIR): boolean {
 
 export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, ux: UxIR): string {
   const n = names(model, t);
+  const closes = closing(model, ir, auth);
   const shown = shownFields(model);
   const formulas = hasFormulas(model);
   const titleField = shownTitleKey(ir, model.name);
@@ -406,7 +410,7 @@ import { ${model.ownerKind === "address" ? "addressOwner, " : ""}allows, type Ru
 import { w } from "#/kit/words";
 ${t.translated ? 'import { tx } from "#/kit/words";\n' : ""}import type { RecordUi } from "#/kit/model";
 ${model.fields.some(isMarkdown) ? 'import { MarkdownEditor, MarkdownText } from "#/kit/Markdown";\n' : ""}${model.occupies ? 'import { bindSlots } from "#/kit/Slots";\n' : ""}${model.fields.some(storesPictures) ? `import { ${[...(model.fields.some(isPicture) ? ["bindPicture"] : []), ...(model.fields.some(isPictures) ? ["bindPictures"] : [])].join(", ")} } from "#/kit/PictureInput";\n` : ""}${model.fields.some(storesFiles) ? `import { ${[...(model.fields.some(isFile) ? ["bindFile"] : []), ...(model.fields.some(isFiles) ? ["bindFiles"] : [])].join(", ")} } from "#/kit/FileInput";\n` : ""}${formulas ? `import { ${defaultsName(model)}, ${withFormulasName(model)} } from "./${kebab(model.name)}.formulas";\n` : ""}import { ${n.access}, ${n.data} } from "./${kebab(model.name)}.server";
-${perModel && perModel !== model ? `import { ${perData} } from "./${kebab(perModel.name)}.server";\n` : ""}${[
+${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model.name)}.closes";\n` : ""}${perModel && perModel !== model ? `import { ${perData} } from "./${kebab(perModel.name)}.server";\n` : ""}${[
   ...new Set(adds.map((a) => a.target)),
 ]
   .filter((m) => m !== model)
@@ -505,7 +509,7 @@ export const ${n.get} = createServerFn()
     // In the trash: its page shows it read-only, with when, by whom and Restore.
     if (!row) {
       const gone = await ${n.data}.trashed(viewer, id);
-      return gone && { row: gone.row, ${hasFavorites(model, ir, auth) ? "saved: false, " : ""}${model.review ? "review: [], " : ""}canWrite: false, canDelete: false,${adds.length ? ` canAdd: { ${adds.map((a) => `${a.list.name}: false`).join(", ")} },` : ""} trashed: { at: gone.deletedAt, by: gone.by, until: gone.until } };
+      return gone && { row: gone.row, ${hasFavorites(model, ir, auth) ? "saved: false, " : ""}${model.review ? "review: [], " : ""}canWrite: false, canDelete: false,${closes ? " closed: false," : ""}${adds.length ? ` canAdd: { ${adds.map((a) => `${a.list.name}: false`).join(", ")} },` : ""} trashed: { at: gone.deletedAt, by: gone.by, until: gone.until } };
     }`
         : ""
     }
@@ -522,7 +526,11 @@ export const ${n.get} = createServerFn()
           : ""
       }
       canWrite: allows(${n.access}.write, viewer${hasSignIn(auth) ? `, ${ownerOf(model, n)}` : ""}),
-      canDelete: allows(${n.access}.delete, viewer${hasSignIn(auth) ? `, ${ownerOf(model, n)}` : ""}),${
+      canDelete: allows(${n.access}.delete, viewer${hasSignIn(auth) ? `, ${ownerOf(model, n)}` : ""})${closes ? ` && !${closes.stops(`${n.access}.delete`, "row")}` : ""},${
+        closes
+          ? `\n      // Too late for its owner to move it (appointments.md §10): the form shows its time, unchanged.\n      closed: ${closes.stops(`${n.access}.write`, "row")},`
+          : ""
+      }${
         ir.payments.some((p) => p.on === model.name)
           ? `\n      // Its payments, and Pay where it asks for one (payments.md §3.3, §4.1).\n      payments: (await import("#/kit/payments.server")).paymentsOf(viewer, ${JSON.stringify(model.name)}, id, row),`
           : ""
@@ -1188,10 +1196,11 @@ export function dataModule(
           ),
         ].join("")}    });\n`
       : "";
+  const closes = closing(model, ir, auth);
   // A model a document reads is read at once on a connection given as well, so a sent copy is
   // read in its action's transaction with the same rules (record-documents.md §5).
   const read = documentReads(ir).has(model.name);
-  return `${HEADER}${importsFunction({ model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, ruled, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided) })}
+  return `${HEADER}${importsFunction({ closes, model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, ruled, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided) })}
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 ${formulaDefaults.length ? formulaDefaultsFunction({ formulaDefaults }) : ""}${usedBy}${pointers.length ? missingReferenceFunction({ ir, pointers, label }) : ""}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
@@ -1199,14 +1208,15 @@ ${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}${
 ${ownedAuto ? shownToFunction({ n }) : ""}
 ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
-${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
+${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, capped, ordered, ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
-${capped ? countFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, capacity, capacityCounted, capacityMax, deadlineOf }) : ""}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, read, getWith, ownedAuto, shownOne, liveList, compute, veils })}
-${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, payEntry, insertAudited, pointers })}${updateFunction({ model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures })}${
+${capped ? countFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, capacity, capacityCounted, capacityMax, deadlineOf }) : ""}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner, closes) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, read, getWith, ownedAuto, shownOne, liveList, compute, veils })}
+${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, payEntry, insertAudited, pointers })}${updateFunction({ closes, model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures })}${
   trashing
     ? trashFunctions({
+        closes,
         model,
         n,
         signedIn,
@@ -1259,6 +1269,8 @@ interface DataBlock {
   model: ModelIR;
   n: ReturnType<typeof names>;
   signedIn: boolean;
+  /** When a record's time is closed to its owner (appointments.md §10). */
+  closes?: Closing;
 }
 
 /** What a model's owner and reference checks read of it. */
@@ -2171,12 +2183,17 @@ interface DeleteBlock extends DataBlock {
 /** remove and removeMany: a record, or the chosen ones, to the trash or gone, with what goes with them. */
 function deleteFunctions(c: DeleteBlock): string {
   const { model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing } = c;
-  const { selectOwner, rowOwner, titleKey, tell, sends, dropPictures } = c;
+  const { selectOwner, rowOwner, titleKey, tell, sends, dropPictures, closes } = c;
   const self = n.data;
   const titleOf = (row: string, id: string) =>
     titleField(model) === "id" ? `\`#\${${id}}\`` : `String(${row}.${titleField(model)} ?? ${id})`;
   // Past cancelUntil (docs/design/booking.md §6), only a role that deletes everyone's records
   // deletes one: the same check for one record and for many (T819).
+  // Closed to its owner (appointments.md §10), read in the delete's own transaction.
+  const closedCheck = (indent: string, grant = "") =>
+    closes
+      ? `\n${indent}if (${grant}${closes.stops(`${n.access}.delete`, "current")}) throw new Conflict("change-closed");`
+      : "";
   const cancelCheck = (id: string, indent: string) =>
     capacity?.cancelUntil
       ? `
@@ -2216,9 +2233,16 @@ ${indent}}`
     group.length && titleField(model) !== "id"
       ? selectOwner.replace("{ ", `{ ${titleField(model)}: ${n.table}.${titleField(model)}, `)
       : selectOwner;
+  // The keys a closed record is known by, beside its owner and title.
+  const selectMany = [
+    ...(closes?.keys ?? []).filter((k) => !selectTitled.includes(` ${k}: `)),
+  ].reduce(
+    (s, k) => s.replace("{ ", `{ ${k}: ${n.table}.${k}, `),
+    selectTitled.replace("{ ", `{ id: ${n.table}.id, `),
+  );
   return `
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, ${together && group.length ? "" : "_"}together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, ${together && group.length ? "" : "_"}together = false, seen?: number${closes ? ", byGrant = false" : ""}): Promise<void> {
     const row = db
       .select(${selectTitled})
       .from(${n.table})
@@ -2232,7 +2256,7 @@ ${indent}}`
         const current = tx.select().from(${n.table}).where(and(eq(${n.table}.id, id), ${self}.readable(viewer))).get();
         if (!current) throw new AccessDenied(viewer !== null);
         // A delete from the record's page, refused when the record changed since the page showed it.
-        if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);${signedIn ? `\n        check(${n.access}.delete, viewer, ${ownerOf(model, n, "current")});` : ""}${cancelCheck("id", "        ")}
+        if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);${signedIn ? `\n        check(${n.access}.delete, viewer, ${ownerOf(model, n, "current")});` : ""}${closedCheck("        ", "!byGrant && ")}${cancelCheck("id", "        ")}
 ${groupCheck("id", "row", "        ")}${trashing ? "        const when = new Date();\n" : ""}        const gone = ${goneBy("id")};
         if (gone) {
           audit(tx, viewer, { action: "${goneAction}", model: "${model.name}", record: id, title: ${longTitle(model) ? `titleOf(gone.${titleKey})` : `gone.${titleKey}`} });${tell('"deleted"', "gone").replace("\n        ", "\n          ")}${sends ? `\n          ${trashing ? `endLinks(tx, viewer, "${model.name}", id, "trashed");` : `removeCopies(tx, "${model.name}", id);`}` : ""}${groupTrash("id", "          ")}
@@ -2256,19 +2280,26 @@ ${
    * all, and is named); the others are skipped.
    */
   async removeMany(viewer: Viewer | null, ids: number[], ${together && group.length ? "" : "_"}together = false): Promise<{ deleted: number; skipped: number }> {
-    const rows = db
-      .select(${signedIn ? selectTitled.replace("{ ", `{ id: ${n.table}.id, `) : selectTitled})
+    const ${closes ? "found" : "rows"} = db
+      .select(${signedIn ? selectMany : selectTitled})
       .from(${n.table})
       .where(and(inArray(${n.table}.id, ids), ${self}.readable(viewer)))
       .all()
-      .filter(${signedIn ? "(row)" : "()"} => allows(${n.access}.delete, viewer, ${rowOwner}));
+      .filter(${signedIn ? "(row)" : "()"} => allows(${n.access}.delete, viewer, ${rowOwner}));${
+        closes
+          ? `
+    // One closed to its owner is skipped as one they may not delete; nothing else chosen, it is said.
+    const rows = found.filter((row) => !${closes.stops(`${n.access}.delete`, "row")});
+    if (found.length && !rows.length) throw new Conflict("change-closed");`
+          : ""
+      }
     db.transaction((tx) => {${trashing ? "\n      const when = new Date();" : ""}
       for (const row of rows)
         try {
           // Read again in the change itself, as one record's delete is: one that left the
           // viewer's reach meanwhile is refused, and so is one past its deadline (T819).
           const current = tx.select().from(${n.table}).where(and(eq(${n.table}.id, row.id), ${self}.readable(viewer))).get();
-          if (!current) throw new AccessDenied(viewer !== null);${signedIn ? `\n          check(${n.access}.delete, viewer, ${ownerOf(model, n, "current")});` : ""}${cancelCheck("row.id", "          ")}
+          if (!current) throw new AccessDenied(viewer !== null);${signedIn ? `\n          check(${n.access}.delete, viewer, ${ownerOf(model, n, "current")});` : ""}${closedCheck("          ")}${cancelCheck("row.id", "          ")}
 ${groupCheck("row.id", "row", "          ")}          const gone = ${goneBy("row.id")};
           if (gone) {
             audit(tx, viewer, { action: "${goneAction}", model: "${model.name}", record: row.id, title: ${longTitle(model) ? `titleOf(gone.${titleKey})` : `gone.${titleKey}`} });${tell('"deleted"', "gone").replace("\n        ", "\n            ")}${sends ? `\n            ${trashing ? `endLinks(tx, viewer, "${model.name}", row.id, "trashed");` : `removeCopies(tx, "${model.name}", row.id);`}` : ""}${groupTrash("row.id", "            ")}
@@ -2784,7 +2815,7 @@ function updateFunction(c: UpdateBlock): string {
     selectOwner,
     rowOwner,
   } = c;
-  const { capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures } = c;
+  const { capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures, closes } = c;
   const self = n.data;
   // Worked out, never entered: not a change of their own in the audit log.
   const computedKeys = model.fields.filter((f) => f.formula).map((f) => f.name);
@@ -2809,7 +2840,7 @@ function updateFunction(c: UpdateBlock): string {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length ? "frees" : "_frees"}: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length ? "frees" : "_frees"}: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number${closes ? ", byGrant = false" : ""}) {
     let given = (typeof values === "function" ? {} : values) as Partial<${n.settableValues}>;
     const row = db
       .select(${selectOwner})
@@ -2844,7 +2875,7 @@ ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
             : ""
         }
         const updated = withOwner(before);
-        const checked = ${self}.checkUpdate(tx, viewer, id, updated, before${loadComputed ? ", loaded" : ""}${locks.length ? ", what, frees" : ""});${
+        const checked = ${self}.checkUpdate(tx, viewer, id, updated, before${loadComputed ? ", loaded" : ""}${locks.length ? ", what, frees" : ""}${closes ? `, byGrant || ${closes.granted}(${n.access}.write, viewer)` : ""});${
           model.window
             ? `
         // A show window ends after it starts, either time changed or kept (show-window.md §3).
@@ -3055,6 +3086,7 @@ interface WriteChecksBlock {
   capacityCheck: (except?: string) => string;
   deadlineOf: (key: "closes" | "cancelUntil", perId: string) => string;
   sided: ReturnType<typeof threadBindings>["side"];
+  closes?: Closing;
 }
 
 /** checkCreate and checkUpdate: what a new record and a change must pass, in their transaction. */
@@ -3062,7 +3094,7 @@ function writeChecksFunction(c: WriteChecksBlock): string {
   const { model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks } =
     c;
   const { choiceDefaults, needs, namesComputed, ruled, holds, closedCheck } = c;
-  const { capacityCheck, deadlineOf, sided } = c;
+  const { capacityCheck, deadlineOf, sided, closes } = c;
   // `was` and `next` only where a line reads them: a lock that always holds reads neither, and a
   // lock alone never reads `next` (a required field's rule does).
   const readsWas =
@@ -3179,7 +3211,7 @@ function writeChecksFunction(c: WriteChecksBlock): string {
   const createBody = `${uploadFields.length ? "    values = checkFiles(viewer, values);\n" : ""}${refs.length ? (orderLine ? "    checkReferences(viewer, Object.fromEntries(Object.entries(values).filter(([k]) => !known.includes(k))) as typeof values);\n" : "    checkReferences(viewer, values);\n") : ""}${sideRule("values")}${createRules}${indent(`${capacityCheck()}${closedCheck}`)}${occ ? `\n    checkTime(tx, { ${choiceDefaults}...values });` : ""}`;
   const createViewer =
     uploadFields.length > 0 || refs.length > 0 || closedCheck !== "" || sideRule("values") !== "";
-  const updateBody = `${refs.length ? "    checkReferences(viewer, updated);\n" : ""}${sideRule("updated")}${holdChecks.length || capacity ? "    const values = updated;" : ""}${indent(holdChecks.join(""))}${indent(updateChecks)}${indent(updateRules)}${
+  const updateBody = `${closes ? closedChange(closes) : ""}${refs.length ? "    checkReferences(viewer, updated);\n" : ""}${sideRule("updated")}${holdChecks.length || capacity ? "    const values = updated;" : ""}${indent(holdChecks.join(""))}${indent(updateChecks)}${indent(updateRules)}${
     occ
       ? `
     // A change that moves the time it takes (or takes time again) is checked like a new one.
@@ -3205,7 +3237,7 @@ ${createBody}
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(${updateUses("tx") ? "tx" : "_tx"}: Tx, ${uploadFields.length || updateUses("viewer") ? "viewer" : "_viewer"}: Viewer | null, ${updateUses("id") ? "id" : "_id"}: number, given: Partial<${n.settableValues}>, ${uploadFields.length || updateUses("before") ? "before" : "_before"}: typeof ${n.table}.$inferSelect${loadComputed ? ", loaded: Record<string, unknown> = {}" : ""}${locks.length ? `, what = "changed", frees: readonly string[] = []` : ""}): Partial<${n.settableValues}> {
+  checkUpdate(${updateUses("tx") ? "tx" : "_tx"}: Tx, ${uploadFields.length || updateUses("viewer") ? "viewer" : "_viewer"}: Viewer | null, ${updateUses("id") ? "id" : "_id"}: number, given: Partial<${n.settableValues}>, ${uploadFields.length || updateUses("before") ? "before" : "_before"}: typeof ${n.table}.$inferSelect${loadComputed ? ", loaded: Record<string, unknown> = {}" : ""}${locks.length ? `, what = "changed", frees: readonly string[] = []` : ""}${closes ? ", granted: boolean" : ""}): Partial<${n.settableValues}> {
     const updated = ${uploadFields.length ? `checkFiles(viewer, ${withoutSystem(model, "given")}, before)` : withoutSystem(model, "given")};
 ${updateBody}
     return updated;
@@ -3558,6 +3590,7 @@ export function windowedLists(model: ModelIR, ir: SpecIR): boolean {
 /** The data module's imports: drizzle's functions, the kit's and the other modules' it calls. */
 function importsFunction(c: ImportsBlock): string {
   const {
+    closes,
     model,
     n,
     signedIn,
@@ -3603,7 +3636,9 @@ ${traceImports(model, ir)}${(composedName(model) || lined) && referenced ? 'impo
   )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { BadInput } from "#/kit/refusal";
 ${ruled ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
 ${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).some((f) => f.name !== model.ownedBy) ? 'import { userChoices } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
-${occ ? occupiesImports() : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[...others]
+${occ ? occupiesImports() : ""}${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model.name)}.closes";\n` : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[
+  ...others,
+]
   .map((m) => `import { ${names(m, t).data} } from "./${kebab(m.name)}.server";`)
   .join("\n")}${others.size ? "\n" : ""}${[...labelledKinds]
   .filter((m) => m !== model)
@@ -3669,7 +3704,7 @@ interface TrashBlock extends DataBlock {
 function trashFunctions(c: TrashBlock): string {
   const { model, n, signedIn, ownedAuto, sends, held, veils, rowOwner, selectOwner, titleKey } = c;
   const { listWith, getWith, unmerge, roots, together, group, members, eraseMembers, pictures } = c;
-  const { asListed, shownOne, compute, dataOf, tell, dropPictures } = c;
+  const { asListed, shownOne, compute, dataOf, tell, dropPictures, closes } = c;
   const self = n.data;
   // In the trash view: the record a member went with, by name, and how many went with a root.
   const groupShown = `${
@@ -3872,7 +3907,13 @@ ${dropPictures(
   trashWith(tx: Tx, viewer: Viewer | null, fits: SQL, tag: string, when: Date): void {
     const rows = tx.select().from(${n.table}).where(and(fits, isNull(${n.table}.deletedAt))).all();
     ${signedIn ? "for (const row of rows)" : "if (rows.length)"}
-      if (!allows(${n.access}.delete, viewer, ${rowOwner})) throw new Conflict(${JSON.stringify(`no-right:${n.label}`)});
+      if (!allows(${n.access}.delete, viewer, ${rowOwner})) throw new Conflict(${JSON.stringify(`no-right:${n.label}`)});${
+        closes
+          ? `
+    // Closed to its owner (appointments.md §10): what it belongs to does not take it along either.
+    if (rows.some((row) => ${closes.stops(`${n.access}.delete`, "row")})) throw new Conflict("change-closed");`
+          : ""
+      }
     if (rows.length === 0) return;
     tx.update(${n.table}).set({ deletedAt: when, deletedBy: personOf(viewer), deletedWith: tag }).where(and(fits, isNull(${n.table}.deletedAt))).run();
     for (const row of rows) {

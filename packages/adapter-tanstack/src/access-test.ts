@@ -22,7 +22,7 @@ import {
 import { askedKeys } from "./actions.js";
 import { lockOf, looks, systemKeys } from "./data.js";
 import { aggregatedLists } from "./formulas.js";
-import { isTestLength, TEST_MINUTES, testStart } from "./occupies.js";
+import { type Closing, closing, isTestLength, TEST_MINUTES, testStart } from "./occupies.js";
 import { settingsModel } from "./pages/document.js";
 import {
   addressOwned,
@@ -1207,6 +1207,54 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
   });
 });`);
   }
+  // A booking closed to its owner (appointments.md §10): by the clock, to the millisecond.
+  const closers = occupiers.filter((m) => {
+    const { write, delete: remove } = modelAccess(m, auth);
+    return (
+      closing(m, ir, auth) &&
+      roles.some((r) => r !== null && !write.roles.includes(r) && !remove.roles.includes(r))
+    );
+  });
+  for (const m of closers) {
+    const c = closing(m, ir, auth) as Closing;
+    const { write, delete: remove } = modelAccess(m, auth);
+    const role = roles.find(
+      (r) => r !== null && !write.roles.includes(r) && !remove.roles.includes(r),
+    );
+    const o = c.o.occupies;
+    const data = `${camel(m.name)}Data`;
+    const holds = JSON.stringify(
+      Object.fromEntries(
+        Object.entries(o.while ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
+      ),
+    );
+    const release = JSON.stringify({ [o.cancel?.field ?? ""]: o.cancel?.to });
+    describes.push(`describe("${m.name} is closed to its owner from ${o.cancelUntil} before its start", () => {
+  test("not moved, released or deleted from then on, the rest still open, and who may change everyone's goes on", async () => {
+    const viewer = signedIn(${JSON.stringify(role)});
+    const row = insert${m.name}(viewer.id, ${holds});
+    const start = row.${c.o.startsKey}.getTime();
+    const closes = start - ${c.minutes} * 60_000;
+    const moved = { ${c.o.startsKey}: new Date(start + 7 * 24 * 60 * 60_000) };
+    try {
+      for (const at of [closes, closes + 1, start + 1]) {
+        setClockAt(at);
+        await expect(${data}.update(viewer, row.id, moved)).rejects.toThrow("change-closed");
+        await expect(${data}.update(viewer, row.id, ${release})).rejects.toThrow("change-closed");
+        await expect(${data}.remove(viewer, row.id)).rejects.toThrow("change-closed");
+        await expect(${data}.removeMany(viewer, [row.id])).rejects.toThrow("change-closed");
+      }
+      // The time sent back as it is moves nothing.
+      await ${data}.update(viewer, row.id, { ${c.o.startsKey}: row.${c.o.startsKey} });
+      await ${data}.update(signedIn("admin"), row.id, moved);
+      setClockAt(closes - 1);
+      await ${data}.remove(viewer, insert${m.name}(viewer.id, ${holds}).id);
+    } finally {
+      setClockOffset(0);
+    }
+  });
+});`);
+  }
   const imports = [
     ...ir.models.map((m) => `import { ${camel(m.name)}Data } from "./${kebab(m.name)}.server";`),
     // A split has no test here (above): nothing of it is imported.
@@ -1224,7 +1272,7 @@ ${orm.length ? `import { ${orm.join(", ")} } from "drizzle-orm";\n` : ""}import 
 import { db } from "#/db";
 ${signedIn || audited ? `import { ${[...(signedIn ? ["user"] : []), ...(audited ? ["auditLog"] : [])].sort().join(", ")} } from "#/db/schema";\n` : ""}import * as schema from "#/db/schema";
 import { AccessDenied${singletonMergeChecks ? ", Conflict" : ""}${signedIn ? ", type Viewer" : ""} } from "#/kit/access";
-${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${
+${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${
   ir.models.some((m) => m.window)
     ? `
 import { traced } from "#/kit/trace.server";

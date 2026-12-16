@@ -2525,6 +2525,38 @@ async function barbersFlow(dir, base) {
     const soon = one("select id, starts_at from appointments where name = 'Pia Wall'");
     await open(page, `${base}/appointments/${soon.id}`);
     await page.getByText("It is too late to cancel here").waitFor({ timeout: 15000 * P });
+    // Nor moved or deleted there (closesChanges): its time is shown unchanged; a note still saves.
+    await times.first().waitFor({ timeout: 20000 * P });
+    if (await times.first().isEnabled())
+      throw new Error("the customer is offered another time for an appointment past the deadline");
+    if (await page.getByRole("button", { name: "Delete", exact: true }).count())
+      throw new Error("the customer is offered Delete on an appointment past the deadline");
+    const saves = page.getByRole("button", { name: "Save changes" });
+    await page.getByRole("textbox", { name: "Note" }).fill("I come by bus");
+    await saves.click();
+    await page.waitForURL((url) => url.pathname === "/appointments", { timeout: 20000 * P });
+    const stored = () => one(`select note, starts_at from appointments where id = ${soon.id}`);
+    if (stored().note !== "I come by bus")
+      throw new Error("the note of an appointment past the deadline was not saved");
+    // A form opened in time and sent too late (the stored start stands for the clock): said, not moved.
+    const startsAt = (ms) => {
+      const code = `const D=require("better-sqlite3");new D("data/db/app.db").prepare("update appointments set starts_at = ? where id = ?").run(${ms}, ${soon.id})`;
+      const done = spawnSync("node", ["-e", code], { cwd: dir, encoding: "utf8" });
+      if (done.status !== 0) throw new Error(done.stderr);
+    };
+    startsAt(soon.starts_at + 3 * 24 * 60 * 60 * 1000);
+    await open(page, `${base}/appointments/${soon.id}`);
+    const other = page.locator('[data-kit="slots"] [data-part="time"][aria-pressed="false"]');
+    await other.first().waitFor({ timeout: 20000 * P });
+    await page.getByRole("button", { name: "Delete", exact: true }).waitFor();
+    startsAt(soon.starts_at);
+    await other.first().click();
+    await saves.click();
+    await page
+      .getByText("It is too late to move or cancel this here")
+      .waitFor({ timeout: 15000 * P });
+    if (stored().starts_at !== soon.starts_at)
+      throw new Error("an appointment past the deadline was moved from a form opened in time");
     // A barber has both, and confirms it.
     await page.setViewportSize({ width: 1280, height: 900 });
     await signInAs(page, base, "staff");
@@ -2546,7 +2578,7 @@ async function barbersFlow(dir, base) {
       .getByText("Pia Wall", { exact: true })
       .waitFor({ timeout: 15000 * P });
     console.log(
-      `  ✓ barbers: the shop's map loads only when asked, in its sandboxed frame; the earliest time with Elin (${earliest}) is booked and no longer offered; a booking days ahead is cancelled online, one within 12 hours says to contact the shop; Confirm and Cancel are the barber's, not the customer's; the shop's day shows it in Elin's column; the shop, with its list open, saw the booking live and the list refresh`,
+      `  ✓ barbers: the shop's map loads only when asked, in its sandboxed frame; the earliest time with Elin (${earliest}) is booked and no longer offered; a booking days ahead is cancelled online, one within 12 hours says to contact the shop, shows its time unchanged without Delete, saves a note and refuses a form sent too late; Confirm and Cancel are the barber's, not the customer's; the shop's day shows it in Elin's column; the shop, with its list open, saw the booking live and the list refresh`,
     );
   } catch (error) {
     console.log(

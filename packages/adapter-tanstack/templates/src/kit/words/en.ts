@@ -107,6 +107,7 @@ export const w = {
   cancel: "Cancel",
   cancelBooking: "Cancel booking",
   cancellingClosed: "It is too late to cancel this: contact us to change it.",
+  changingClosed: "It is too late to move or cancel this here: contact us to change it.",
   cancelYourBooking: "Cancel your booking?",
   cannotBeUndone: "This cannot be undone.",
   changes: "changes",

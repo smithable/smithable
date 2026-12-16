@@ -10,6 +10,7 @@ import {
   type SpecIR,
   USER_MODEL,
 } from "@smithable/core";
+import { closing } from "../occupies.js";
 import { afterCustom } from "../outgoing.js";
 import {
   dataKey,
@@ -28,7 +29,7 @@ import { actionNames, outputType } from "./inputs.js";
  * narrowed to the fields named); its triggers are words only. The type goes to the action's module,
  * where the code reads it; the value is built in its server module. Undefined without touches.
  */
-export function touchesParts(action: ActionIR, ir: SpecIR, t: Texts) {
+export function touchesParts(action: ActionIR, ir: SpecIR, t: Texts, auth: AuthIR) {
   if (!action.custom || !action.touches) return undefined;
   const a = actionNames(action);
   const touches = action.touches ?? { reads: [], writes: [] };
@@ -64,6 +65,8 @@ export function touchesParts(action: ActionIR, ir: SpecIR, t: Texts) {
   for (const write of touches.writes.filter((w) => w.model !== USER_MODEL)) {
     const n = names(modelNamed(ir, write.model), t);
     const model = modelNamed(ir, write.model);
+    // Who runs it was granted it by name: a time closed to its owner is the action's to change.
+    const granted = closing(model, ir, auth);
     const keys = write.fields?.map((f) =>
       dataKey(model.fields.find((x) => x.name === f) as FieldIR),
     );
@@ -74,7 +77,7 @@ export function touchesParts(action: ActionIR, ir: SpecIR, t: Texts) {
     entries.push({
       key: camelKey(write.model),
       type: `Pick<typeof ${n.data}, "get" | "list"${keys ? "" : ' | "create" | "remove"'}> & { update: ${update} }`,
-      value: `{ get: (...args: Parameters<typeof ${n.data}.get>) => ${n.data}.get(...args), list: (...args: Parameters<typeof ${n.data}.list>) => ${n.data}.list(...args)${keys ? "" : `, create: (...args: Parameters<typeof ${n.data}.create>) => ${n.data}.create(...args), remove: (...args: Parameters<typeof ${n.data}.remove>) => ${n.data}.remove(...args)`}, update: (viewer: Viewer | null, id: number, values: Parameters<typeof ${n.data}.update>[2]) => ${n.data}.update(viewer, id, values) }`,
+      value: `{ get: (...args: Parameters<typeof ${n.data}.get>) => ${n.data}.get(...args), list: (...args: Parameters<typeof ${n.data}.list>) => ${n.data}.list(...args)${keys ? "" : `, create: (...args: Parameters<typeof ${n.data}.create>) => ${n.data}.create(...args), remove: ${granted ? `(...[viewer, id, together, seen]: Parameters<typeof ${n.data}.remove>) => ${n.data}.remove(viewer, id, together, seen, true)` : `(...args: Parameters<typeof ${n.data}.remove>) => ${n.data}.remove(...args)`}`}, update: (viewer: Viewer | null, id: number, values: Parameters<typeof ${n.data}.update>[2]) => ${n.data}.update(viewer, id, values${granted ? ", undefined, undefined, undefined, undefined, true" : ""}) }`,
       module: `${n.module}.server`,
       data: n.data,
     });
@@ -103,7 +106,7 @@ const camelKey = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
  * What running a custom action does once the viewer is known, in its own server module: its server
  * function, the API, the assistants' tools and the development door all run it.
  */
-function customRun(action: ActionIR, ir: SpecIR, t: Texts) {
+function customRun(action: ActionIR, ir: SpecIR, t: Texts, auth: AuthIR) {
   const a = actionNames(action);
   // Records the input refers to: the viewer must be able to read each (not users).
   const records = action.input.filter(
@@ -113,7 +116,7 @@ function customRun(action: ActionIR, ir: SpecIR, t: Texts) {
   // On the rows picked in a list (A 171): what it asks besides them, and one Activity line a run.
   const rows = action.custom ? action.rows : undefined;
   const told = afterCustom(ir, action.name).length > 0;
-  const fence = touchesParts(action, ir, t);
+  const fence = touchesParts(action, ir, t, auth);
   // The data functions it reads the input's records with, and its fence's, each imported once.
   const dataImports = new Map<string, string>([
     ...readers.map((n): [string, string] => [n.data, `${n.module.replace(/\.ts$/, "")}.server`]),
@@ -194,7 +197,7 @@ export function actionModule(action: ActionIR, ir: SpecIR, auth: AuthIR, t: Text
   };
   const rows = action.custom ? action.rows : undefined;
   const asksMore = Boolean(rows && action.input.length > 1);
-  const fence = touchesParts(action, ir, t);
+  const fence = touchesParts(action, ir, t, auth);
   const people = action.input.some(
     (f) => f.type.kind === "relation" && f.type.model === USER_MODEL,
   );
@@ -253,11 +256,11 @@ export const ${action.name} = createServerFn({ method: "POST" })
  * A custom action, run as a viewer: its server function, the API's route for one on rows (A 171),
  * the assistants' tools and the development door all run it, so each checks and records it alike.
  */
-export function customActionServer(action: ActionIR, ir: SpecIR, t: Texts): string {
+export function customActionServer(action: ActionIR, ir: SpecIR, t: Texts, auth: AuthIR): string {
   const a = actionNames(action);
-  const { runImports, body } = customRun(action, ir, t);
+  const { runImports, body } = customRun(action, ir, t, auth);
   return `${HEADER}${runImports}import { AccessDenied, check, type Viewer } from "#/kit/access";
-import { ${a.access}, type ${a.outputType}${touchesParts(action, ir, t) ? `, type ${a.touches}` : ""} } from "./${kebab(action.name)}";
+import { ${a.access}, type ${a.outputType}${touchesParts(action, ir, t, auth) ? `, type ${a.touches}` : ""} } from "./${kebab(action.name)}";
 import type { ${a.inputType} } from "./${kebab(action.name)}.input";
 
 /** Runs "${action.name}" as \`viewer\`: its rule, the records it names, the run, what it records and tells. */

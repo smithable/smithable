@@ -991,6 +991,10 @@ export function operationFor(
               duration: text("duration"),
               ...(isCondition(next.while) ? { while: next.while } : {}),
               ...(text("cancelUntil") ? { cancelUntil: text("cancelUntil") } : {}),
+              // Only with a deadline to close by; a deadline taken away takes it along.
+              ...(text("cancelUntil") && typeof next.closesChanges === "boolean"
+                ? { closesChanges: next.closesChanges }
+                : {}),
               ...(text("cancelTo") ? { cancelTo: text("cancelTo") } : {}),
             },
           ];

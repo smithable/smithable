@@ -55,6 +55,7 @@ models:
       while: { status: [requested, confirmed] }
       cancelUntil: 12h                         # the customer's Cancel is offered until then
       cancelTo: cancelled                      # optional: the value the customer's Cancel sets
+      closesChanges: true                      # from cancelUntil on, not moved or deleted either (§10)
 ```
 
 - **`schedule`** on a model says its records are people (or rooms, or chairs) whose time is
@@ -189,3 +190,41 @@ time, the visit becomes an `occupies` record of the carpenter's schedule.
   for per-person hours (§6): until then the hours are the spec's, not a record's. The tier-0
   phrases ("barbers have opening hours …") come with the starter.
 
+
+## 10. One deadline for the owner's changes (`closesChanges`, T3699)
+
+`cancelUntil` says until when the customer may cancel. A shop that sets it also means: after that,
+the time is kept. `closesChanges: true` beside it says so for every change of the customer's own
+that moves the booking or gives its time back.
+
+- **One length of time, not two.** The key is a choice, not a second deadline: two lengths would
+  have to be kept in step, and a later one for moves would be a way round the first. It needs
+  `cancelUntil`.
+- **Closed to the owner**, from the deadline on (the moment itself included), counted from the start
+  as it was stored before the change and read in the write's own transaction: Cancel; delete and the
+  trash, one or many, also when a record the booking belongs to would take it along; a change of the
+  resource, the start or the number of minutes; a `while` field set outside it; an action that does
+  any of these and is run only as the owner. A booking in the past that still holds its time is
+  closed too: it is the shop's history.
+- **Open to the owner**: notes, contact details, values sent back unchanged (a start is compared to
+  the minute, as the form writes it), another service of the same length, and a booking that holds no
+  time.
+- **Open to others**, each for what it is granted: a role with `write` on the model, with `delete`
+  on it, or granted the action by name (a custom action's writes too), and the app itself. Removing a
+  person's account, and clearing the trash, never ask.
+- **The pages** read the same answer (`src/generated/<model>.closes.ts`): no Delete, no late action,
+  the resource, start, length and `while` fields shown but not changed, and the Cancel's line about
+  contacting the business. A form left open past the deadline is refused with words of its own
+  (`change-closed`). Of several chosen records, the closed ones are skipped.
+- **No key, no change.** An app without it, or with `false`, is generated as before, to the byte. A
+  new app's file says it: `setOccupies` and a draft write it where they add an `occupies` with
+  `cancelUntil`, Barbers has it, and nothing adds it on its own to a booking already there. The
+  summary and `validate --explain` say which of the two holds, and how to close it.
+- **Not part of it:** places on a session (`capacity` has its own `cancelUntil`), `cancelTo` without
+  `cancelUntil`, confirming again after a move, and the minutes of the service itself: whoever may
+  change the service changes the length of the bookings that name it.
+
+ARCHITECTURE §2.4: every business with a cancelling deadline has the question (1); it is one
+comparison of times (2); in words it would be a rule on four fields, two deletes and each action (3);
+it names no technology (4); and it must hold in the write's transaction, beside the check that the
+time is free (5).

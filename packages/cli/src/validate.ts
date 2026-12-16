@@ -583,6 +583,14 @@ export function explainSpec(
       ),
     ];
     if (uniques.length) lines.push(`  unique: ${uniques.join("; ")}`);
+    // A booking with a deadline: what it closes for its owner (appointments.md §10).
+    const until = model.occupies?.cancelUntil;
+    if (until && auth.signIn !== "none")
+      lines.push(
+        model.occupies?.closesChanges
+          ? `  closed to its owner from ${until} before its start: cancel, move and delete (closesChanges)`
+          : `  its owner cancels until ${until} before its start, and can still move or delete it after that (by rule: closesChanges: true in occupies closes that too)`,
+      );
     // Pay to create: who may make one unheld, by the access rules (payments.md §3.2).
     if (model.heldByPayment) {
       const writers = modelAccess(model, auth).write.roles;

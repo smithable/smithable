@@ -484,3 +484,36 @@ test("a crud page's document is said with the fields it prints (record-documents
     "an order can be printed as a document with its number, placed at and total",
   );
 });
+
+test("a booking's deadline in words: what it closes for who made it, and what it leaves open", () => {
+  const said = (closes: string) =>
+    JSON.stringify(
+      summarize(
+        validateSpec({
+          path: "smithable.yml",
+          text: `smithable: 0.1
+app: { name: Barbers, timezone: Europe/Mariehamn }
+models:
+  Barber: { fields: { name: string! }, schedule: { hours: { mon-fri: "09:00-17:00" } } }
+  Visit:
+    fields: { barber: Barber!, startsAt: datetime!, minutes: int!, status: booked | cancelled }
+    occupies: { resource: barber, starts: startsAt, duration: minutes, while: { status: booked }, ${closes} }
+pages:
+  visits: { crud: Visit }
+`,
+        }).ir as Parameters<typeof summarize>[0],
+        validateAuth({
+          path: "smithable.auth.yml",
+          text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\n",
+        }).auth as Parameters<typeof summarize>[1],
+        emptyContent(),
+      ),
+    );
+  expect(said("cancelUntil: 12h, closesChanges: true")).toContain(
+    "whoever made it may cancel it until 12 hours before, and from then on cannot move or delete it either.",
+  );
+  expect(said("cancelUntil: 12h")).toContain(
+    "until 12 hours before, but can still move or delete it after that (closesChanges: true in occupies closes that too).",
+  );
+  expect(said("cancelTo: cancelled")).toContain("whoever made it may cancel it until it starts.");
+});

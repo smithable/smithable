@@ -292,6 +292,15 @@ test("validate --explain names the owner of a record only for the roles that run
   // The barbers' customers book and cancel online (cancelUntil); Confirm and Cancel are the shop's.
   expect(shop.stdout).toContain("confirm (on Appointment): run by admin, staff\n");
   expect(shop.stdout).toContain("cancel (on Appointment): run by admin, staff\n");
+  expect(shop.stdout).toContain(
+    "  closed to its owner from 12h before its start: cancel, move and delete (closesChanges)\n",
+  );
+  // Ultra's bookings do not close: said, with the key that would.
+  const ultra = captureIo();
+  expect(await run(["validate", join(examples, "ultra"), "--explain"], ultra)).toBe(0);
+  expect(ultra.stdout).toContain(
+    "its owner cancels until 12h before its start, and can still move or delete it after that (by rule: closesChanges: true in occupies closes that too)",
+  );
 
   const dir = tempDir();
   writeFileSync(

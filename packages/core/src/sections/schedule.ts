@@ -7,6 +7,7 @@ import {
   checkKeys,
   mapEntries,
   type ParseContext,
+  readBoolean,
   readNameList,
   readNumber,
   readString,
@@ -105,6 +106,11 @@ export const occupiesSchema: JsonSchema = {
       pattern: "^[1-9][0-9]*[mhd]$",
       description:
         'How long before the start the record\'s owner may cancel it: "30m", "12h" or "2d". Without it, until the start.',
+    },
+    closesChanges: {
+      type: "boolean",
+      description:
+        "true: from cancelUntil on, the owner may not move or delete it either (needs cancelUntil); notes and contact details stay open, and so do the roles with write or delete. Written on every new booking; without it only the Cancel closes.",
     },
     cancelTo: {
       type: "string",
@@ -229,7 +235,15 @@ export function readOccupies(
   const entries = mapEntries(ctx, node, where);
   if (!entries) return undefined;
   const known = checkKeys(ctx, entries, where, {
-    allowed: ["resource", "starts", "duration", "while", "cancelUntil", "cancelTo"],
+    allowed: [
+      "resource",
+      "starts",
+      "duration",
+      "while",
+      "cancelUntil",
+      "closesChanges",
+      "cancelTo",
+    ],
   });
   const byKey = new Map(known.map((e) => [e.key, e]));
   const text = (key: string) => {
@@ -261,6 +275,17 @@ export function readOccupies(
         `"cancelUntil" in ${where} is a whole number and a unit: "30m", "12h" or "2d".`,
       );
     else occupies.cancelUntil = until;
+  }
+  const closes = byKey.get("closesChanges");
+  if (closes) {
+    const on = readBoolean(ctx, closes.value, `"closesChanges" in ${where}`);
+    if (on && !byKey.has("cancelUntil"))
+      ctx.error(
+        closes.value,
+        "missing-key",
+        `"closesChanges" in ${where} needs "cancelUntil": it closes the owner's changes from that time on.`,
+      );
+    else if (on && occupies.cancelUntil) occupies.closesChanges = true;
   }
   const to = text("cancelTo");
   // The field is found once the model's fields are read.
