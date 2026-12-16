@@ -4575,7 +4575,7 @@ try {
         break;
       if (i === 240 * P - 1) {
         // Rare (T2402): what Studio's log said last, so the failure names its cause.
-        const said = await fetch(`${studio}/api/logs`)
+        const said = await fetch(`${studio}/api/logs`, { signal: AbortSignal.timeout(5000) })
           .then((r) => r.json())
           .catch((error) => [`no log: ${error.message}`]);
         // And what the app that came in knows of /health (T2402): its route list, and its home page.
