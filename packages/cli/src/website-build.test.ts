@@ -39,6 +39,7 @@ const state = vi.hoisted(() => ({
   privacyOnly: false,
   exposeDuringPlacement: false,
   codeContact: "",
+  seedStatus: 0,
 }));
 vi.mock("@smithable/ai", async (original) => ({
   ...(await original<object>()),
@@ -109,6 +110,24 @@ vi.mock("./website-generation.js", async (original) => {
         options.files["smithable.auth.yml"] = result.files.auth;
       }
       return placed;
+    },
+  };
+});
+// The generator fixture writes no packages into the scratch app. Supply only its seed command.
+vi.mock("./io.js", async (original) => {
+  const real = await original<typeof import("./io.js")>();
+  return {
+    ...real,
+    exec(...options: Parameters<typeof real.exec>) {
+      const [command, args, dir] = options;
+      if (command !== "pnpm" || args.join(" ") !== "exec tsx src/db/seed.ts")
+        return real.exec(...options);
+      if (state.seedStatus === 0)
+        writeFileSync(
+          join(dir, "seeded.fixture.json"),
+          JSON.stringify([{ name: "Synthetic sample" }]),
+        );
+      return state.seedStatus;
     },
   };
 });
@@ -229,6 +248,9 @@ test("real multi-page extraction feeds only facts into the existing create pipel
       expect(request).not.toContain("3581812345");
     }
     expect(existsSync(join(dir, "samples"))).toBe(true);
+    expect(JSON.parse(readFileSync(join(dir, "seeded.fixture.json"), "utf8"))).toEqual([
+      { name: "Synthetic sample" },
+    ]);
     const { readdirSync } = await import("node:fs");
     for (const file of readdirSync(join(dir, "samples")).filter((name) => name.endsWith(".yml"))) {
       const text = readFileSync(join(dir, "samples", file), "utf8");
@@ -244,6 +266,36 @@ test("real multi-page extraction feeds only facts into the existing create pipel
   // Last resort (2026-11-08): it runs the real create pipeline once, which takes about 0.9 s
   // alone, 0.7 s of it the test runner loading the modules create reaches, and over 5 s under a
   // gate's load. What it proves is that pipeline end to end; lightening it is open (A's backlog).
+});
+
+test("a failed sample seed still creates the app and reports the failure", async () => {
+  const { build } = await import("./new-build.js");
+  const dir = tempDir("website-seed-failure-");
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    "smithable: 0.1\napp: { name: Fixture }\nmodels:\n  Item: { fields: { name: string! } }\npages:\n  items: { crud: Item }\n",
+  );
+  writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
+  const errors: string[] = [];
+  state.seedStatus = 1;
+  try {
+    expect(
+      await build(
+        dir,
+        { ...quiet, err: (message) => errors.push(message) },
+        {
+          shown: dir,
+          dropMissing: false,
+          sampleData: true,
+        },
+      ),
+    ).toBe(0);
+    expect(existsSync(join(dir, ".git"))).toBe(true);
+    expect(existsSync(join(dir, "seeded.fixture.json"))).toBe(false);
+    expect(errors).toContain("Could not add sample data; the app works without it.\n");
+  } finally {
+    state.seedStatus = 0;
+  }
 });
 
 test("resumed owner-description fallback ignores ambiguous identity and originals but still checks source copy", async () => {
