@@ -4037,8 +4037,11 @@ try {
         throw new Error(`the name was not refused: ${refused.output}`);
       if (refused.report) throw new Error(`a refusal offered a report: ${refused.report}`);
       await health();
-      // A preview that stops by itself is started again.
-      if (spawnSync("pkill", ["-f", `preview.vite.config.mjs --port ${port + 1}`]).status !== 0)
+      // A preview that stops by itself is started again. Its options may stand in any order.
+      if (
+        spawnSync("pkill", ["-f", `preview\\.vite\\.config\\.mjs( .*)? --port ${port + 1}( |$)`])
+          .status !== 0
+      )
         throw new Error("no preview process to stop");
       // One Go while it is down (the customers page, titled Clients by now): the preview waits
       // ("Starting…") and opens the page once the server answers again, without a reload.
