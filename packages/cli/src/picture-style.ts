@@ -16,7 +16,13 @@ import {
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type PictureCredit, type PictureEntry, pickPictures } from "@smithable/ai";
-import { badgedByDefault, mediaPlaces, type PictureKind, YamlEditor } from "@smithable/core";
+import {
+  badgedByDefault,
+  imageAt,
+  mediaPlaces,
+  type PictureKind,
+  YamlEditor,
+} from "@smithable/core";
 import { asProject } from "./as-project.js";
 import { databasePath } from "./database.js";
 import type { InkWashColours } from "./ink-wash-raster.js";
@@ -540,7 +546,27 @@ export async function sectionLibraryPicture(dir: string, selector: string, fetch
   if (!there) files.push({ path, bytes, fresh: true });
   if (match.credit)
     files.push({ path: "public/images/CREDITS.md", bytes: Buffer.from(creditsText(records)) });
-  return { src: `images/${file}`, alt: match.alt, generated, files };
+  // The same copies as a website's hero gets, so that a phone loads a small file (T3770).
+  const size = webpSize(bytes);
+  const widths: number[] = [];
+  if (size) {
+    const { narrowerCopies } = await import("./website-widths.js");
+    for (const copy of await narrowerCopies(bytes, size.width)) {
+      const path = `public/${imageAt(`images/${file}`, copy.width)}`;
+      // One that is there was made from this same picture: its name holds the hash.
+      const made = lstatSync(join(dir, path), { throwIfNoEntry: false });
+      if (made && !made.isFile()) continue;
+      if (!made) files.push({ path, bytes: copy.bytes, fresh: true });
+      widths.push(copy.width);
+    }
+  }
+  return {
+    src: `images/${file}`,
+    alt: match.alt,
+    generated,
+    ...(size && widths.length ? { rendition: { width: size.width, widths } } : {}),
+    files,
+  };
 }
 
 /** What placing a style writes, every file fetched and checked; or why nothing is. */
