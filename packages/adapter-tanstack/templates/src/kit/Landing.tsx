@@ -664,6 +664,14 @@ const HERO_WASH = {
   brand:
     "from-primary via-primary to-transparent lg:to-primary/10 [--cover-wash:color-mix(in_oklch,var(--primary)_35%,var(--background))] dark:from-(--cover-wash) dark:via-(--cover-wash) dark:lg:to-(--cover-wash)/10",
 };
+/**
+ * Up to lg the brand's wash hides the picture behind the text, so the text leaves it room above:
+ * the wash's side of that room (--text-top) and the text's, the same distance.
+ */
+const BRAND_ROOM = {
+  wash: "top-0 [--text-top:11rem] sm:[--text-top:15rem]",
+  text: "max-lg:pt-44 sm:max-lg:pt-60",
+};
 const WASH_TEXT = {
   dark: "text-white [&_p]:text-white/90",
   brand:
@@ -1150,14 +1158,16 @@ function HeroView({
             <div
               aria-hidden
               className={cn(
-                "top-0 [--text-top:6rem] max-lg:-bottom-[100svh] sm:[--text-top:15rem]",
+                "max-lg:-bottom-[100svh]",
+                wash === "brand" ? BRAND_ROOM.wash : "top-0 [--text-top:6rem] sm:[--text-top:8rem]",
                 HERO_WASH.across,
                 HERO_WASH[wash],
               )}
             />
             <div
               className={cn(
-                "mx-auto max-w-(--landing-width) px-5 py-24 sm:pt-60 sm:pb-32 lg:pt-32 [&>*]:max-w-2xl",
+                "mx-auto max-w-(--landing-width) px-5 py-24 sm:py-32 [&>*]:max-w-2xl",
+                wash === "brand" && BRAND_ROOM.text,
                 WASH_TEXT[wash],
                 shortcutList && "pb-28 sm:pb-36",
               )}
@@ -1315,7 +1325,9 @@ function HeroView({
           <div
             aria-hidden
             className={cn(
-              "-top-14 [--text-top:6rem] sm:[--text-top:9.5rem]",
+              wash === "brand"
+                ? BRAND_ROOM.wash
+                : "-top-14 [--text-top:6rem] sm:[--text-top:9.5rem]",
               HERO_WASH.across,
               HERO_WASH[wash],
             )}
@@ -1323,6 +1335,7 @@ function HeroView({
           <div
             className={cn(
               "mx-auto w-full max-w-(--landing-width) px-5 py-10 sm:py-24 [&>*]:max-w-2xl",
+              wash === "brand" && BRAND_ROOM.text,
               WASH_TEXT[wash],
               shortcutList && "pb-28 sm:pb-36",
             )}
