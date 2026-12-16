@@ -426,17 +426,24 @@ function LandingLayoutView({
   // in to a smaller card in the same space (no layout moves), and back at the top it widens.
   // Only a sticky header stays to be drawn in; a scrolling one has gone with the page.
   const compactOn = header?.compact === "scroll" && header.position !== "scrolling";
-  const [compact, setCompact] = useState(false);
+  // The height of the bar and its line, without an open menu, kept while it is drawn in: whatever
+  // lines its name takes in the card, the page under it does not move. 0 at the top.
+  const [compact, setCompact] = useState(0);
   useEffect(() => {
     if (!compactOn) return;
     const top = document.querySelector("[data-compact-from]");
-    if (!top) return;
-    const seen = new IntersectionObserver(([entry]) => setCompact(!entry?.isIntersecting));
+    const bar = document.querySelector<HTMLElement>(
+      '[data-part="header"] > div:not([aria-hidden])',
+    );
+    if (!top || !bar) return;
+    const seen = new IntersectionObserver(([entry]) =>
+      setCompact((height) => (entry?.isIntersecting ? 0 : height || bar.offsetHeight + 1)),
+    );
     seen.observe(top);
     return () => seen.disconnect();
   }, [compactOn]);
   // An open phone menu stands on the bar's own surface, not on the picture; so does the card.
-  const small = compactOn && compact && !open;
+  const small = compactOn && compact > 0 && !open;
   /* inverse-header */
   useEffect(() => {
     if (!small) return;
@@ -543,13 +550,17 @@ function LandingLayoutView({
       </span>
     </>
   ) : (
-    <span data-part="wordmark">{appName}</span>
+    <span data-part="wordmark" className="min-w-0">
+      {appName}
+    </span>
   );
   // Never cut: the menu gives way first, and a name too long for what is left wraps (a long one
-  // in smaller letters on a phone).
+  // in smaller letters on a phone). In a narrow or low face it is set larger (themes.ts), its lines no
+  // further apart.
   const nameClass = cn(
-    "flex min-h-11 min-w-0 items-center gap-2 text-xl leading-tight font-bold wrap-break-word",
-    appName.length > 24 && "max-md:text-base max-md:leading-tight",
+    "flex min-h-11 min-w-0 items-center gap-2 text-[length:calc(1.25rem*var(--wordmark-scale,1))] leading-[1.5625rem] font-bold wrap-break-word",
+    appName.length > 24 &&
+      "max-md:text-[length:calc(1rem*var(--wordmark-scale,1))] max-md:leading-5",
     // The buttons go to a second row only where the name's longest word has no room beside them.
     grouped && "max-md:min-w-min max-md:max-w-full max-md:flex-[1_1_8rem]",
   );
@@ -597,9 +608,12 @@ function LandingLayoutView({
         data-position={header?.position}
         data-over={over && clear ? over : undefined}
         data-compact={small ? "" : undefined}
+        style={small ? { height: compact } : undefined}
         data-look={header?.look}
         className={cn(
           "border-b",
+          // Never below the bar's own height and its line, also while it widens again.
+          compactOn && !open && "flex min-h-[calc(4.5rem+1px)] items-center-safe",
           small && "border-transparent! bg-transparent!",
           over
             ? cn(
@@ -633,14 +647,14 @@ function LandingLayoutView({
         <div
           ref={row}
           className={cn(
-            "mx-auto flex h-18 max-w-(--landing-width) items-center justify-between gap-4 px-5",
-            grouped && "max-md:h-auto max-md:min-h-18 max-md:flex-wrap max-md:gap-y-0 max-md:py-2",
+            "mx-auto flex min-h-18 max-w-(--landing-width) items-center justify-between gap-4 px-5",
+            grouped && "max-md:flex-wrap max-md:gap-y-0 max-md:py-2",
             compactOn &&
-              "border border-transparent transition-[max-width,height,margin,background-color,border-color,box-shadow] duration-(--motion-slow) ease-(--motion-ease)",
-            // The card: 3.5rem and its two half-rem margins keep the bar's 4.5rem.
+              "grow border border-transparent transition-[max-width,min-height,margin,background-color,border-color,box-shadow] duration-(--motion-slow) ease-(--motion-ease)",
+            // The bar and its card grow only for a name of more lines than they hold.
             small &&
-              "mx-3 my-2 h-14 max-w-3xl rounded-xl border-border bg-card text-card-foreground shadow-md sm:mx-auto",
-            small && grouped && "max-md:min-h-14 max-md:py-1",
+              "mx-3 min-h-14 max-w-3xl rounded-xl border-border bg-card text-card-foreground shadow-md sm:mx-auto",
+            small && grouped && "max-md:py-1",
           )}
         >
           {name}
@@ -924,15 +938,17 @@ type Banded = {
  * picture, white or black, and past it the picture clears. Up to the lg width, where the text may
  * take the whole width, it stands on the text's own box and clears above it, from --text-top, the
  * text's distance from the wash's top; from there on it runs from the start side to the end of the
- * text's measure. At least 65% black, or the primary itself (in dark mode the background tinted
- * with it).
+ * text's measure (--text-end) and then clears slowly at first, so that no crease shows on a pale
+ * picture (--wash-mid: the part of that stretch left when half is cleared; the solid primary needs
+ * a slower start than the black). At least 65% black, or the primary itself (in dark mode the
+ * background tinted with it).
  */
 const HERO_WASH = {
   across:
-    "absolute inset-x-0 bottom-0 -z-10 bg-linear-to-t via-[calc(100%_-_var(--text-top))] lg:top-0 lg:bg-linear-to-r lg:via-[max(45rem,calc(50%_-_var(--landing-width)/2_+_45rem))] lg:rtl:bg-linear-to-l",
-  dark: "from-black/90 via-black/65 to-transparent lg:from-black/85 lg:to-black/5",
+    "absolute inset-x-0 bottom-0 -z-10 bg-linear-to-t via-[calc(100%_-_var(--text-top))] lg:top-0 [--text-end:max(45rem,calc(50%_-_var(--landing-width)/2_+_45rem))] [--wash-to:right] rtl:[--wash-to:left] lg:bg-[linear-gradient(to_var(--wash-to),var(--tw-gradient-from),var(--tw-gradient-via)_var(--text-end),calc(100%_-_(100%_-_var(--text-end))*var(--wash-mid)),var(--tw-gradient-to))]",
+  dark: "[--wash-mid:0.4] from-black/90 via-black/65 to-transparent lg:from-black/85 lg:to-black/5",
   brand:
-    "from-primary via-primary to-transparent lg:to-primary/10 [--cover-wash:color-mix(in_oklch,var(--primary)_35%,var(--background))] dark:from-(--cover-wash) dark:via-(--cover-wash) dark:lg:to-(--cover-wash)/10",
+    "[--wash-mid:0.3] from-primary via-primary to-transparent lg:to-primary/10 [--cover-wash:color-mix(in_oklch,var(--primary)_35%,var(--background))] dark:from-(--cover-wash) dark:via-(--cover-wash) dark:lg:to-(--cover-wash)/10",
 };
 /**
  * Up to lg the brand's wash hides the picture behind the text, so the text leaves it room above:

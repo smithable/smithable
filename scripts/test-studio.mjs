@@ -24,6 +24,7 @@ import { Client } from "../packages/cli/node_modules/@modelcontextprotocol/sdk/d
 import { StreamableHTTPClientTransport } from "../packages/cli/node_modules/@modelcontextprotocol/sdk/dist/esm/client/streamableHttp.js";
 import { startFakeModel } from "./fake-model.mjs";
 import { asNewApp, checkFirstLook } from "./first-look-checks.mjs";
+import { listening } from "./gate-ports.mjs";
 import { saveNotFoundTrace } from "./not-found-trace.mjs";
 import { P } from "./patience.mjs";
 import { checkPicturePicker } from "./picture-picker-browser.mjs";
@@ -4037,9 +4038,11 @@ try {
         throw new Error(`the name was not refused: ${refused.output}`);
       if (refused.report) throw new Error(`a refusal offered a report: ${refused.report}`);
       await health();
-      // A preview that stops by itself is started again.
-      if (spawnSync("pkill", ["-f", `preview.vite.config.mjs --port ${port + 1}`]).status !== 0)
-        throw new Error("no preview process to stop");
+      // A preview that stops by itself is started again. It is the process on the preview's port.
+      const held = listening(spawnSync("ss", ["-ltnpH"], { encoding: "utf8" }).stdout ?? "");
+      const { pid } = held.get(port + 1) ?? {};
+      if (!pid) throw new Error("no preview process to stop");
+      process.kill(pid);
       // One Go while it is down (the customers page, titled Clients by now): the preview waits
       // ("Starting…") and opens the page once the server answers again, without a reload.
       await openPreview("/customers");

@@ -1,7 +1,8 @@
-// Each hosted face's mean letter width, capitals, small letters and digits, in em at the weight the app's
-// name takes (700, or the face's heaviest below it): the table FONT_ADVANCE in
+// Each hosted face's mean letter width, capitals, small letters and digits, and the height of its
+// capitals and small letters, in em at the weight the app's
+// name takes (700, or the face's heaviest below it): the tables FONT_ADVANCE and FONT_HEIGHT in
 // packages/adapter-tanstack/src/fonts.ts, by which the sidebar fits a long name in a wide brand
-// face by CSS alone (T3180). Run again when the font table grows, then paste its output there.
+// face by CSS alone (T3180) and the public header sets a small-looking one larger (T3839). Run again when the font table grows, then paste its output there.
 // Usage, after `pnpm build`: node scripts/font-advance.mjs <a generated app with node_modules>
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -44,17 +45,23 @@ try {
       const ctx = document.createElement("canvas").getContext("2d");
       ctx.font = `${weight} 100px "${a.family}"`;
       const mean = (s) => Math.ceil(ctx.measureText(s).width / s.length) / 100;
+      const height = (s) => Math.round(ctx.measureText(s).actualBoundingBoxAscent) / 100;
       out.push([
         a.font,
         mean("ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
         mean("abcdefghijklmnopqrstuvwxyz"),
         mean("0123456789"),
+        height("H"),
+        height("x"),
       ]);
     }
     return out;
   }, FONT_ASSETS);
   for (const [font, upper, lower, digits] of rows)
     console.log(`  ${JSON.stringify(font)}: [${upper}, ${lower}, ${digits}],`);
+  console.log("");
+  for (const [font, , , , capital, small] of rows)
+    console.log(`  ${JSON.stringify(font)}: [${capital}, ${small}],`);
 } finally {
   await browser.close();
 }

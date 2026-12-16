@@ -55,11 +55,12 @@ export function devServer(
   return tool(dir, "vite", [
     "dev",
     ...(config ? ["--config", config] : []),
-    "--host",
-    host,
+    // The port first: scripts/test-studio.mjs finds the preview's process by its config and port.
     "--port",
     String(port),
     "--strictPort",
+    "--host",
+    host,
   ]);
 }
 
