@@ -6,6 +6,8 @@ import {
   type SitePersonalMap,
   sitePersonalReplacer,
 } from "./site-personal.js";
+import { isHeldService } from "./site-personal-held.js";
+import { mayHoldPerson, namesService } from "./site-personal-service.js";
 import { type Declared, declare, fieldAt, ofType, ofValue } from "./website-answer.js";
 import type { WebsiteContext } from "./website-context.js";
 import { writeWebsiteValues } from "./website-copy.js";
@@ -102,6 +104,80 @@ export function personalReplacer(map: SitePersonalMap) {
   };
 }
 
+/** The type a field's shorthand or long form starts with: "LessonType! unique" is LessonType. */
+const typeOf = (field: unknown) =>
+  /^\s*([A-Za-z]\w*)/.exec(
+    String((typeof field === "object" && field ? (field as { type?: unknown }).type : field) ?? ""),
+  )?.[1] ?? "";
+
+/**
+ * Whether a sample file's value names a service's record, or refers to one, as the spec says it
+ * (T3757): the model's own name is a service's, and no field of it may hold a person or a way to
+ * reach one. Without the spec, or in any doubt, no.
+ */
+function serviceRecords(spec: string | undefined) {
+  const models = (spec === undefined ? undefined : new YamlEditor(spec).get(["models"])) as
+    | Record<string, { fields?: Record<string, unknown> } | null>
+    | undefined;
+  const fieldsOf = (model: string) =>
+    models && Object.hasOwn(models, model) ? models[model]?.fields : undefined;
+  const service = (model: string) => {
+    const fields = fieldsOf(model);
+    return (
+      fields !== undefined &&
+      namesService(model) &&
+      !mayHoldPerson(Object.keys(fields)) &&
+      !Object.values(fields).some((field) => /^(?:User|email|phone)$/.test(typeOf(field)))
+    );
+  };
+  return (file: string, path: (string | number)[]) => {
+    const model = /^samples\/(\w+)\.(?:ya?ml|json)$/.exec(file)?.[1];
+    const [row, field] = path;
+    if (!model || path.length !== 2 || typeof row !== "number" || typeof field !== "string")
+      return false;
+    return service(
+      field === "name" || field === "title" ? model : typeOf(fieldsOf(model)?.[field]),
+    );
+  };
+}
+
+/**
+ * The samples with each kept service's name as a neutral one, the same in every place that says
+ * it, so the compiled files show which of their words came from there and from nowhere else.
+ */
+export function withoutHeldServices<T>(
+  samples: Record<string, T[]>,
+  spec: string | undefined,
+  map: SitePersonalMap,
+  neutralName: string,
+): Record<string, T[]> {
+  const ofService = serviceRecords(spec);
+  const names = new Map<string, string>();
+  const neutral = (value: string) => {
+    if (!names.has(value)) names.set(value, `${neutralName}${names.size}`);
+    return names.get(value) as string;
+  };
+  return Object.fromEntries(
+    Object.entries(samples).map(([model, rows]) => [
+      model,
+      rows.map((row, at) =>
+        row && typeof row === "object"
+          ? (Object.fromEntries(
+              Object.entries(row).map(([field, value]) => [
+                field,
+                typeof value === "string" &&
+                ofService(`samples/${model}.yml`, [at, field]) &&
+                isHeldService(value, map)
+                  ? neutral(value)
+                  : value,
+              ]),
+            ) as T)
+          : row,
+      ),
+    ]),
+  );
+}
+
 function adminsOf(source: string | undefined): string[] | undefined {
   if (source === undefined) return undefined;
   const list = new YamlEditor(source).get(["admins"]);
@@ -113,6 +189,8 @@ export function replaceWebsitePersonalFiles(
   files: Record<string, string>,
   context: WebsiteContext,
   library: LibraryProof | undefined = libraryProof(context),
+  /** The app's spec, when `files` holds another file alone. */
+  spec: string | undefined = files["smithable.yml"],
 ): Record<string, string> {
   if (context.contentMode === "full")
     return {
@@ -130,6 +208,7 @@ export function replaceWebsitePersonalFiles(
   if (!previous || typeof previous !== "object" || Array.isArray(previous))
     throw new Error("The website sample metadata is invalid.");
   const sampleFields: { file: string; path: (string | number)[] }[] = [];
+  const ofService = serviceRecords(spec);
   const admins = adminsOf(files["smithable.auth.yml"]);
   if (previous.sampleFields !== undefined) {
     if (!Array.isArray(previous.sampleFields) || previous.sampleFields.length > 1000)
@@ -202,6 +281,12 @@ export function replaceWebsitePersonalFiles(
             typeof path[1] === "number" &&
             context.authoritativeAdmin &&
             original.toLowerCase() === context.authoritativeAdmin
+          )
+            return value;
+          if (
+            typeof value === "string" &&
+            ofService(file, path) &&
+            isHeldService(value, context.personalMap)
           )
             return value;
           const place = path.map((part) => (typeof part === "number" ? "#" : part)).join(".");

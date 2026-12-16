@@ -2,7 +2,22 @@
 
 import type { Provider } from "@smithable/ai";
 import { replaceSitePersonalText, type SitePersonalMap } from "./site-personal.js";
+import { isHeldService } from "./site-personal-held.js";
+import { mayHoldPerson, namesService } from "./site-personal-service.js";
 import { answerContext, type Declared, declare, draftAnswer } from "./website-answer.js";
+
+/**
+ * Whether `path` in a sample-records answer ({ Model: [{ field: value }] }) is the name of a
+ * service's record, or a reference to one (T3757). The written files are checked again, with the spec.
+ */
+function ofServiceRecord(answer: unknown, path: (string | number)[]): boolean {
+  const [model, row, field] = path;
+  if (path.length !== 3 || typeof model !== "string" || typeof row !== "number") return false;
+  if (typeof field !== "string") return false;
+  if (field !== "name" && field !== "title") return namesService(field);
+  const record = (answer as Record<string, unknown[]>)[model]?.[row];
+  return namesService(model) && !mayHoldPerson(Object.keys(record ?? {}));
+}
 
 const PERSON_NAME = /^(?:firstName|lastName|givenName|familyName|fullName)$/i;
 const privateProviders = new WeakMap<Provider, string>();
@@ -31,15 +46,17 @@ export function websitePrivateProviders(
     contextAt: (path: Path, text: string) => Context,
     path: Path = [],
     replace = safeText,
+    keeps: (path: Path, text: string) => boolean = () => false,
   ): unknown => {
-    if (typeof value === "string") return replace(value, contextAt(path, value));
+    if (typeof value === "string")
+      return keeps(path, value) ? value : replace(value, contextAt(path, value));
     if (typeof value === "number") {
       const text = String(value),
         replaced = replace(text, contextAt(path, text));
       return replaced === text ? value : replaced;
     }
     if (Array.isArray(value))
-      return value.map((child, i) => safe(child, contextAt, [...path, i], replace));
+      return value.map((child, i) => safe(child, contextAt, [...path, i], replace, keeps));
     if (!value || typeof value !== "object") return value;
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null) return value;
@@ -51,7 +68,7 @@ export function websitePrivateProviders(
         Object.hasOwn(result, target)
       )
         throw new Error("The website model data contains conflicting keys.");
-      result[target] = safe(child, contextAt, [...path, key], replace);
+      result[target] = safe(child, contextAt, [...path, key], replace, keeps);
     }
     return result;
   };
@@ -69,6 +86,7 @@ export function websitePrivateProviders(
           : answerContext(answer, path, text, declared),
       [],
       answerText,
+      (path, text) => ofServiceRecord(answer, path) && isHeldService(text, map),
     );
   };
   return providers.map((provider) => {
