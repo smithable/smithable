@@ -244,12 +244,13 @@ export function placeWebsitePages(
         });
     }
     const lead = source.blocks[0]?.lead ? source.blocks[0] : undefined;
+    // A sample's start page is headed by the app's own name, which may still change: unsaid.
     const title =
       lead?.title ||
       source.blocks[0]?.title ||
-      (full ? `Overview ${source.index + 1}` : first ? ir.app.name : "Get in touch");
-    if (!existing) content.put([...at, "title"], title);
-    if (!existing || lead?.title || !content.has([...at, heading, "title"]))
+      (full ? `Overview ${source.index + 1}` : first ? undefined : "Get in touch");
+    if (title && !existing) content.put([...at, "title"], title);
+    if (title && (!existing || lead?.title || !content.has([...at, heading, "title"])))
       content.put([...at, heading, "title"], title);
     if (lead?.lines.length) content.put([...at, heading, "subtitle"], lead.lines.join("\n\n"));
     let previous = heading;

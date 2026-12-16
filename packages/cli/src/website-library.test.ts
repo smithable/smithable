@@ -7,6 +7,7 @@ import { cardFiles } from "./card.js";
 import { extractImageContexts } from "./image-context.js";
 import { templateKitRevision } from "./maintenance.js";
 import type { VersionEntry } from "./picture-style.js";
+import { taggedContent } from "./picture-style.js";
 import { type PlacedPicture, placePictures } from "./pictures.js";
 import { extractSiteFacts } from "./site-facts.js";
 import { parseSitePersonalMap, projectSitePersonal } from "./site-personal.js";
@@ -92,6 +93,7 @@ interface Change {
   /** The library's entry, and the bytes it serves. */
   entry?: VersionEntry;
   served?: Buffer;
+  spec?: (editor: YamlEditor) => void;
   /** Between the build's placing of pictures and the compiler. */
   content?: (editor: YamlEditor) => void;
   /** The context of the last check, when not the build's own. */
@@ -130,6 +132,9 @@ async function build(change: Change = {}) {
   const draft = new YamlEditor(starter[CONTENT] ?? "");
   draft.add(["pages", "home"], "view", { title: "Our lessons", text: "We start on quiet roads." });
   starter[CONTENT] = draft.text;
+  const named = new YamlEditor(starter["smithable.yml"] ?? "");
+  change.spec?.(named);
+  starter["smithable.yml"] = named.text;
   let files = replaceWebsitePersonalFiles(starter, context);
   write(files);
   const io = { out() {}, err() {} };
@@ -146,7 +151,7 @@ async function build(change: Change = {}) {
     kitRevision: templateKitRevision,
     auth,
     cardFiles: cardFiles(dir, content ?? {}),
-    ...(content ? { content } : {}),
+    ...(content ? { content: taggedContent(dir, content) } : {}),
     ...(ux ? { ux } : {}),
   });
   write(Object.fromEntries(app.map((file) => [file.path, file.content])));
@@ -301,3 +306,37 @@ test("only a picture of the library's, with its words, has words of the library'
     expect(libraryWords([other]).size).toBe(0);
   expect(saysLibraryWords(undefined, [], { src: "images/x.webp", alt })).toBe(false);
 });
+
+test("the owner's typed name heads a page with a picture, and stops anywhere else (T3734)", async () => {
+  const typed = "Anna Road Driving";
+  const named = (change: Change = {}) => {
+    const context = site();
+    context.authoritativeName = typed;
+    return build({
+      ...change,
+      context,
+      spec: (editor) => editor.set(["app", "name"], typed),
+      content: (editor) => {
+        editor.remove(["pages", "home", "hero", "title"]);
+        change.content?.(editor);
+      },
+    });
+  };
+  const made = await named();
+  expect(made.result).toBe("passes");
+  const home = readFileSync(join(made.dir, "src/routes/index.tsx"), "utf8");
+  expect(home).toContain(`title="${typed}"`);
+  expect(home).toMatch(/\.webp\?v=[a-f0-9]{16}/);
+  // The same page with one more use of it is no longer the compiler's own.
+  writeFileSync(
+    join(made.dir, "src/routes/index.tsx"),
+    `${home}\nexport const who = "${typed}";\n`,
+  );
+  expect(lastCheck(made.dir, made.context)).toContain(
+    "source contact details (src/routes/index.tsx)",
+  );
+  const told = await named({
+    content: (editor) => editor.put(["pages", "home", "view", "text"], `${typed} teaches.`),
+  });
+  expect(told.result).toContain("still contains source contact details");
+}, 60_000);
