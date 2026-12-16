@@ -464,9 +464,9 @@ function Sheet({
               </button>
             </div>
             <div className="min-h-0 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
-            <div className="flex items-center justify-between gap-3 border-t px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
               {footer}
-              <Button type="button" onClick={() => sheet.current?.close()}>
+              <Button type="button" className="ml-auto" onClick={() => sheet.current?.close()}>
                 {done}
               </Button>
             </div>
