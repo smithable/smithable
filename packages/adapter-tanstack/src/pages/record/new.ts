@@ -1,4 +1,12 @@
-import type { AuthIR, ModelIR, PageIR, SpecIR, UxIR } from "@smithable/core";
+import {
+  type AuthIR,
+  type ModelIR,
+  modelAccess,
+  type PageIR,
+  pageAccess,
+  type SpecIR,
+  type UxIR,
+} from "@smithable/core";
 import { payToCreate } from "../../payments.js";
 import {
   addressOwnedForm,
@@ -8,12 +16,32 @@ import {
   HEADER,
   hasChoices,
   join,
+  literal,
   names,
   optionsFor,
   parentRefs,
   type Texts,
 } from "../../shared.js";
 import { calendarStart } from "../calendar.js";
+
+/**
+ * The New page's beforeLoad: the page's rule, then the right to add, the one the list shows its New
+ * button by (T3768), so nobody fills in a form that is refused when sent. Only the page's rule where
+ * everyone who may open the page may add.
+ */
+function newGuard(page: PageIR, model: ModelIR, auth?: AuthIR): string {
+  const rule = `pageAccess[${JSON.stringify(page.id)}]`;
+  if (!auth) return guard(rule);
+  const { public: anyone, roles, owner } = modelAccess(model, auth).create;
+  const opens = pageAccess(page, auth);
+  if (anyone || (!opens.public && opens.roles.every((r) => roles.includes(r)))) return guard(rule);
+  return `  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(${rule}, context.viewer, location.href);
+    guardPage(${literal({ public: false, roles, owner })}, context.viewer, location.href);
+  },
+`;
+}
 
 export function newRoute(
   page: PageIR,
@@ -82,7 +110,7 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 ${timed ? 'import { instantOf } from "#/kit/zoned";\n' : ""}${searched.length ? `import { ${[...(parents.length ? ["count"] : []), "optional", "type Search", ...(start ? ["text"] : [])].join(", ")} } from "#/kit/params";\n` : ""}
 export const Route = createFileRoute(${JSON.stringify(join(page.route, "new"))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  head: () => pageHead(${JSON.stringify(page.id)}, w.newOne(${JSON.stringify(n.label.toLowerCase())})),
+${newGuard(page, model, auth)}  head: () => pageHead(${JSON.stringify(page.id)}, w.newOne(${JSON.stringify(n.label.toLowerCase())})),
 ${searched.length ? `  validateSearch: (s: Search) => optional({ ${searched.join(", ")} }),\n` : ""}${options ? `  loader: async () => ({ options: ${options.expr} }),\n` : ""}  component: ${component},
 });
 

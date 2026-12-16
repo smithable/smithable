@@ -282,6 +282,15 @@ test.each(Object.entries(STARTERS))(
   (_, files) => {
     const made = sample(files, [filler("/"), filler("/a")]);
     const rooted = made.before.pages.some((p) => p.route === "/");
+    // No heading is written from the draft's name, which its owner may have typed another for.
+    const start = made.ir.pages.find((p) => p.route === "/");
+    if (start?.pattern.kind === "landing") {
+      const at = ["pages", start.id, "hero", "title"];
+      const was = new YamlEditor(files["smithable.content.yml"] ?? "");
+      expect(made.content.has(at) ? made.content.get(at) : undefined).toBe(
+        was.has(at) ? was.get(at) : undefined,
+      );
+    }
     expect(made.ir.pages.length).toBe(made.before.pages.length + (rooted ? 0 : 1));
     expect(made.ir.models.length).toBe(made.before.models.length);
     expect(made.now?.create).toEqual(made.was?.create);

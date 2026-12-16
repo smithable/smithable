@@ -14,7 +14,8 @@ import {
   replaceSitePersonalText,
   type SitePersonalMap,
 } from "./site-personal.js";
-import { isServicePhrase } from "./site-personal-service.js";
+import { isHeldService } from "./site-personal-held.js";
+import { isServicePhrase, mayHoldPerson, namesService } from "./site-personal-service.js";
 import { STARTERS } from "./starters.gen.js";
 import { tempDir } from "./test-dir.js";
 import { loadSpec } from "./validate.js";
@@ -24,6 +25,7 @@ import {
   replaceWebsitePersonalArtifacts,
   replaceWebsitePersonalFiles,
 } from "./website-generation.js";
+import { withoutHeldServices } from "./website-personal-files.js";
 import { websitePrivateProviders } from "./website-providers.js";
 
 const url = "https://school.example/";
@@ -31,10 +33,16 @@ const prose =
   "Learn with us. Every class is one to one, and a booking takes a minute. We give discounts on " +
   "block bookings. Revise the theory first, then take a test near the car park. Our prices include the car.";
 /** The names found on a page with these picture labels, this text and this extra markup. */
-function read(labels: string[], text = prose, extra = "", personalMap?: SitePersonalMap) {
+function read(
+  labels: string[],
+  text = prose,
+  extra = "",
+  personalMap?: SitePersonalMap,
+  business = "Corner Driving School",
+) {
   const html =
-    `<script type="application/ld+json">${JSON.stringify({ "@type": "LocalBusiness", name: "Corner Driving School", url })}</script>` +
-    '<meta property="og:site_name" content="Corner Driving School">' +
+    `<script type="application/ld+json">${JSON.stringify({ "@type": "LocalBusiness", name: business, url })}</script>` +
+    `<meta property="og:site_name" content="${business}">` +
     labels.map((alt, i) => `<img src="/${i}.jpg" alt="${alt}">`).join("") +
     `${extra}<p>${text}</p>`;
   const input = {
@@ -459,3 +467,265 @@ test("a saved map keeps its list, gains nothing from a word it held before, and 
       read([], prose, "", { ...saved(), serviceWords: [word] } as SitePersonalMap),
     ).toThrow("Invalid source service word.");
 });
+
+const REPLACED = /\(sample \d+\)|Person \d+ \(sample\)/;
+/** What the drafted records become: first as the model's answer, then in the app's files. */
+async function records(map: SitePersonalMap, answer: Record<string, object[]>, spec?: string) {
+  let asked = "";
+  const provider = {
+    name: "stand-in",
+    async complete(request: unknown) {
+      asked = JSON.stringify(request);
+      return { text: JSON.stringify(answer) };
+    },
+  } as unknown as Provider;
+  const [wrapped] = websitePrivateProviders([provider], map);
+  const reply = await wrapped?.complete({
+    system: "",
+    user: "Write of the Motorway Refresher.",
+  } as unknown as Parameters<Provider["complete"]>[0]);
+  const given = JSON.parse(reply?.text ?? "") as Record<string, Record<string, string>[]>;
+  const files = replaceWebsitePersonalFiles(
+    {
+      ...(spec === undefined ? {} : { "smithable.yml": spec }),
+      ...Object.fromEntries(
+        Object.entries(answer).map(([model, rows]) => [
+          `samples/${model}.json`,
+          JSON.stringify(rows),
+        ]),
+      ),
+    },
+    {
+      personalMap: map,
+      personal: { counts: {} },
+      businessName: "Corner Driving School",
+    } as unknown as WebsiteContext,
+  );
+  const written = (model: string) =>
+    JSON.parse(files[`samples/${model}.json`] ?? "") as Record<string, string>[];
+  return { asked, given, written };
+}
+const school = (lesson = "name: string!, summary: text") =>
+  `smithable: 0.1
+app: { name: Corner Driving School }
+models:
+  LessonType: { fields: { ${lesson} } }
+  Session: { fields: { lessonType: LessonType!, startsAt: datetime! } }
+  Post: { fields: { title: string! } }
+  Message: { fields: { name: string!, email: email!, message: text! } }
+`;
+const drafted = (name = "Motorway Lesson") => ({
+  LessonType: [{ name, summary: "Join and leave a motorway." }],
+  Session: [{ lessonType: name, startsAt: "2026-12-16 11:00" }],
+  Post: [{ title: "Motorway Lesson" }],
+  Message: [{ name: "Motorway Lesson", email: "a@example.com", message: "Motorway Lesson" }],
+});
+
+test("a service's whole name in its own record is kept where only labels held its words (T3757)", async () => {
+  const { map } = read(["Motorway Refresher"]);
+  expect(map.serviceWords).toEqual(["motorway", "refresher"]);
+  const { asked, given, written } = await records(map, drafted(), school());
+  for (const rows of [(model: string) => given[model] ?? [], written]) {
+    expect(rows("LessonType")[0]?.name).toBe("Motorway Lesson");
+    // The session still finds its lesson type.
+    expect(rows("Session")[0]?.lessonType).toBe("Motorway Lesson");
+    // A post's title, a sender's name and what they wrote are no service's own name.
+    expect(rows("Post")[0]?.title).toMatch(REPLACED);
+    expect(rows("Message")[0]?.name).toMatch(REPLACED);
+    expect(rows("Message")[0]?.message).toMatch(REPLACED);
+  }
+  // What goes to a model is replaced as before: the label itself.
+  expect(asked).not.toContain("Motorway Refresher");
+  expect(asked).toMatch(REPLACED);
+});
+
+test("any other name in a service's record stays a person's", async () => {
+  for (const [labels, name] of [
+    [["Anna Car"], "Anna Car"],
+    [["Anna Car"], "Car"],
+    [["Anna Car"], "Anna Car Lesson"],
+    [["Motorway Refresher"], "Motorway"],
+    [["Motorway Refresher"], "Motorway Refresher"],
+    [["Motorway Refresher"], "Our Motorway Lesson Day"],
+    [["Gale Motorway"], "Gale Lesson"],
+    // The word is in a person's name too, or only there.
+    [["Anna Motorway"], "Motorway Lesson"],
+    [["Motorway Refresher", "Anna Motorway"], "Motorway Lesson"],
+  ] as [string[], string][]) {
+    const { given, written } = await records(read(labels).map, drafted(name), school());
+    expect(given.LessonType?.[0]?.name, name).toMatch(REPLACED);
+    expect(written("LessonType")[0]?.name, name).toMatch(REPLACED);
+  }
+});
+
+test("a sign of a person, an older map or an unknown record keeps the name replaced", async () => {
+  const person = `${prose} Meet Maria Motorway.`;
+  const staff = '<div class="staff">Maria Motorway</div>';
+  const { serviceWords: _, ...older } = read(["Motorway Refresher"]).map;
+  for (const map of [
+    read(["Motorway Refresher"], person).map,
+    read(["Motorway Refresher"], prose, staff).map,
+    older as SitePersonalMap,
+  ]) {
+    const { given, written } = await records(map, drafted(), school());
+    expect(given.LessonType?.[0]?.name).toMatch(REPLACED);
+    expect(written("LessonType")[0]?.name).toMatch(REPLACED);
+  }
+  // The spec decides in the files: none, or one whose lesson type may hold a person.
+  const { map } = read(["Motorway Refresher"]);
+  for (const spec of [
+    undefined,
+    school("name: string!, summary: text, teacher: string"),
+    school("name: string!, summary: text, reach: email"),
+    school("name: string!, summary: text, by: { type: User }"),
+  ]) {
+    const { written } = await records(map, drafted(), spec);
+    expect(written("LessonType")[0]?.name, spec).toMatch(REPLACED);
+    expect(written("Session")[0]?.lessonType, spec).toMatch(REPLACED);
+  }
+});
+
+test("which names say a service, and which fields may hold a person", () => {
+  for (const name of [
+    "LessonType",
+    "lessonType",
+    "Course",
+    "DrivingLesson",
+    "training_course",
+    "Service",
+  ])
+    expect(namesService(name), name).toBe(true);
+  for (const name of [
+    "Customer",
+    "Student",
+    "Driver",
+    "StudentLesson",
+    "Post",
+    "Message",
+    "Booking",
+    "name",
+  ])
+    expect(namesService(name), name).toBe(false);
+  for (const field of ["email", "contactPhone", "teacher", "customerName", "last_name", "owner"])
+    expect(mayHoldPerson(["name", field]), field).toBe(true);
+  expect(mayHoldPerson(["name", "summary", "minutes", "price"])).toBe(false);
+  const { map } = read(["Motorway Refresher"]);
+  expect(isHeldService("Motorway Lesson", map)).toBe(true);
+  expect(isHeldService("Motorway Lesson", { ...map, serviceWords: ["refresher"] })).toBe(false);
+});
+
+/** What the last check says of the school's compiled app, with the drafted records as files. */
+function compiledSchool(
+  after?: (dir: string) => void,
+  spec = school(),
+  map = read(["Motorway Refresher"]).map,
+) {
+  const dir = tempDir("website-school-");
+  const write = (files: Record<string, string>) => {
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), text);
+    }
+  };
+  const context = {
+    contentMode: "sample",
+    personal: { version: 1, counts: { name: 1, email: 0, phone: 0, address: 0, identity: 0 } },
+    personalMap: map,
+    authoritativeName: "Corner Driving School",
+    authoritativeAdmin: "a@example.test",
+  } as unknown as WebsiteContext;
+  write({
+    "smithable.yml": spec,
+    "smithable.auth.yml":
+      "smithableAuth: 0.1\nsignIn:\n  providers: [email]\ndefaultAccess: shared\nadmins: [a@example.test]\n",
+    "samples/LessonType.yml": "- name: Motorway Lesson\n  summary: Join and leave safely.\n",
+    "samples/Session.yml": '- lessonType: Motorway Lesson\n  startsAt: "2026-12-16 11:00"\n',
+  });
+  mkdirSync(join(dir, "public"), { recursive: true });
+  const { ir, auth, content, samples } = loadSpec(dir, { out() {}, err() {} });
+  if (!ir || !auth || !samples) throw new Error("school spec invalid");
+  const app = generateApp(ir, {
+    smithableVersion: VERSION,
+    kitRevision: templateKitRevision,
+    auth,
+    cardFiles: cardFiles(dir, content ?? {}),
+    samples,
+  });
+  write(Object.fromEntries(app.map((file) => [file.path, file.content])));
+  expect(readFileSync(join(dir, "src/db/seed.ts"), "utf8")).toContain('"Motorway Lesson"');
+  after?.(dir);
+  try {
+    replaceWebsitePersonalArtifacts(dir, context, true);
+    return "passes";
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
+test("a kept service's name passes the last check from its own record alone (T3757)", () => {
+  expect(compiledSchool()).toBe("passes");
+  const add = (file: string, text: string) => (dir: string) => {
+    const path = join(dir, file);
+    writeFileSync(path, `${readFileSync(path, "utf8")}${text}`);
+  };
+  for (const after of [
+    add("src/db/seed.ts", '// "Motorway Lesson"\n'),
+    add("src/generated/app.ts", 'export const other = "Motorway Lesson";\n'),
+    add("samples/LessonType.yml", "- name: Other Lesson\n  summary: Ask Motorway Lesson.\n"),
+    add("samples/LessonType.yml", "- name: Motorway\n  summary: Join.\n"),
+  ])
+    expect(compiledSchool(after)).toContain("source contact details");
+  // The same words in a record that may be a person's.
+  expect(
+    compiledSchool(undefined, school("name: string!, summary: text, teacher: string")),
+  ).toContain("source contact details");
+}, 60_000);
+
+test("a service's name that also says the business or a person stays replaced in all three checks (T3757)", async () => {
+  const held = (labels: string[], business?: string) =>
+    read(labels, "Our services are open daily.", "", undefined, business).map;
+  const samples = { LessonType: [{ name: "Motorway Lesson" }] };
+  for (const [labels, business] of [
+    // Held as the business alone: no label's word is in it.
+    [["Booking Refresher"], "Motorway Lesson"],
+    [["Booking Refresher"], "Motorway"],
+    // And beside a label that has the word too.
+    [["Motorway Refresher"], "Motorway Lesson"],
+    [["Motorway Refresher"], "Motorway"],
+    // A person's name with the word, beside such a label.
+    [["Motorway Refresher", "Anna Motorway"], undefined],
+  ] as [string[], string | undefined][]) {
+    const map = held(labels, business);
+    const which = `${labels} / ${business}`;
+    expect(isHeldService("Motorway Lesson", map), which).toBe(false);
+    const { given, written } = await records(map, drafted(), school());
+    for (const rows of [(model: string) => given[model] ?? [], written]) {
+      expect(rows("LessonType")[0]?.name, which).not.toContain("Motorway");
+      expect(rows("Session")[0]?.lessonType, which).not.toContain("Motorway");
+    }
+    expect(compiledSchool(undefined, undefined, map), which).toContain("source contact details");
+    // Nor does the compiled files' neutral copy take it for a service's.
+    expect(withoutHeldServices(samples, school(), map, "Q"), which).toEqual(samples);
+  }
+  // The same site without them keeps it, so each case above is stopped by what it adds.
+  const map = held(["Motorway Refresher"]);
+  expect((await records(map, drafted(), school())).written("LessonType")[0]?.name).toBe(
+    "Motorway Lesson",
+  );
+  expect(withoutHeldServices(samples, school(), map, "Q")).toEqual({
+    LessonType: [{ name: "Q0" }],
+  });
+  // Nothing held in it: the rule says nothing, and the ordinary check keeps it.
+  expect(isHeldService("Theory Lesson", map)).toBe(false);
+  // A longer label with a word that something else named a person by: that word stays theirs, and
+  // the label's other words are the service's still. Beside an ordinary name, none is.
+  const staff = '<div class="staff">Anna Training</div>';
+  const longer = read(["Training Motorway Lessons Refresher"], prose, staff).map;
+  expect(longer.serviceWords).toEqual(["lessons", "motorway", "refresher"]);
+  expect(isHeldService("Motorway Lesson", longer)).toBe(true);
+  expect(isHeldService("Training Lesson", longer)).toBe(false);
+  expect(isHeldService("Motorway Training", longer)).toBe(false);
+  expect(isHeldService("Motorway Lesson", read(["Training Motorway Anna"], prose).map)).toBe(false);
+  // A label said in full inside a longer name.
+  expect(isHeldService("Motorway Refresher Course", map)).toBe(false);
+}, 60_000);

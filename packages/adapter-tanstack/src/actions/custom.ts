@@ -10,7 +10,7 @@ import {
   type SpecIR,
   USER_MODEL,
 } from "@smithable/core";
-import { closing } from "../occupies.js";
+import { asksGrant, closing } from "../occupies.js";
 import { afterCustom } from "../outgoing.js";
 import {
   dataKey,
@@ -67,6 +67,8 @@ export function touchesParts(action: ActionIR, ir: SpecIR, t: Texts, auth: AuthI
     const model = modelNamed(ir, write.model);
     // Who runs it was granted it by name: a time closed to its owner is the action's to change.
     const granted = closing(model, ir, auth);
+    // So is a place its owner keeps (booking.md §7); a delete there keeps its own grant.
+    const grants = asksGrant(model, ir, auth);
     const keys = write.fields?.map((f) =>
       dataKey(model.fields.find((x) => x.name === f) as FieldIR),
     );
@@ -77,7 +79,7 @@ export function touchesParts(action: ActionIR, ir: SpecIR, t: Texts, auth: AuthI
     entries.push({
       key: camelKey(write.model),
       type: `Pick<typeof ${n.data}, "get" | "list"${keys ? "" : ' | "create" | "remove"'}> & { update: ${update} }`,
-      value: `{ get: (...args: Parameters<typeof ${n.data}.get>) => ${n.data}.get(...args), list: (...args: Parameters<typeof ${n.data}.list>) => ${n.data}.list(...args)${keys ? "" : `, create: (...args: Parameters<typeof ${n.data}.create>) => ${n.data}.create(...args), remove: ${granted ? `(...[viewer, id, together, seen]: Parameters<typeof ${n.data}.remove>) => ${n.data}.remove(viewer, id, together, seen, true)` : `(...args: Parameters<typeof ${n.data}.remove>) => ${n.data}.remove(...args)`}`}, update: (viewer: Viewer | null, id: number, values: Parameters<typeof ${n.data}.update>[2]) => ${n.data}.update(viewer, id, values${granted ? ", undefined, undefined, undefined, undefined, true" : ""}) }`,
+      value: `{ get: (...args: Parameters<typeof ${n.data}.get>) => ${n.data}.get(...args), list: (...args: Parameters<typeof ${n.data}.list>) => ${n.data}.list(...args)${keys ? "" : `, create: (...args: Parameters<typeof ${n.data}.create>) => ${n.data}.create(...args), remove: ${granted ? `(...[viewer, id, together, seen]: Parameters<typeof ${n.data}.remove>) => ${n.data}.remove(viewer, id, together, seen, true)` : `(...args: Parameters<typeof ${n.data}.remove>) => ${n.data}.remove(...args)`}`}, update: (viewer: Viewer | null, id: number, values: Parameters<typeof ${n.data}.update>[2]) => ${n.data}.update(viewer, id, values${grants ? ", undefined, undefined, undefined, undefined, true" : ""}) }`,
       module: `${n.module}.server`,
       data: n.data,
     });

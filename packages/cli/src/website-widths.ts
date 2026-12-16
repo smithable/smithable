@@ -105,8 +105,9 @@ async function resize(input: Uint8Array, width: number, ms: number, end: AbortCo
       "80",
       "-threads",
       "1",
+      // The encoder's own file. FFmpeg's webp format fills in the size last, which a pipe refuses.
       "-f",
-      "webp",
+      "image2pipe",
       "pipe:1",
     ],
     input,
@@ -115,10 +116,25 @@ async function resize(input: Uint8Array, width: number, ms: number, end: AbortCo
   );
   const size = bytes && webpSize(bytes);
   if (!size || size.width < 100 || size.width > width) return;
+  // A file that says another length than it has is shown by no browser.
+  if (bytes.readUInt32LE(4) + 8 !== bytes.length) return;
   return { bytes, width: size.width };
 }
 
 type Version = { bytes: Buffer; width: number };
+
+/** One picture's narrower copies, narrowest first; its own file stays as it is. None without FFmpeg. */
+export async function narrowerCopies(bytes: Uint8Array, width: number): Promise<Version[]> {
+  const end = new AbortController();
+  const copies: Version[] = [];
+  for (const size of SIZES) {
+    if (size >= width) continue;
+    const copy = await resize(bytes, size, ATTEMPT_MS, end);
+    if (copy && copy.width < width && !copies.some((c) => c.width === copy.width))
+      copies.unshift(copy);
+  }
+  return copies;
+}
 
 /**
  * Each photo's versions, widest first, in the photos' order whichever is done first. A photo still

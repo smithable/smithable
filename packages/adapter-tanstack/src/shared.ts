@@ -354,7 +354,8 @@ export function ownerExpr(model: ModelIR, n: Names, values: string, from?: strin
 
 /**
  * `text` without the named imports it never uses: a generated module imports what its owner's
- * kind may need (kit/access's personOf, addressOf, addressOwner; kit/model's fits), and keeps only
+ * kind may need (kit/access's personOf, addressOf, addressOwner; kit/model's fits) and what a
+ * record's links or an action's input ask for (and, inArray; AccessDenied), and keeps only
  * what its body names, so the app's type-check (noUnusedLocals) stays clean.
  */
 export function dropUnused(text: string, names: string[]): string {
@@ -368,7 +369,7 @@ export function dropUnused(text: string, names: string[]): string {
     if ((code.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0) !== 1) continue;
     out = out
       .replace(
-        new RegExp(`^(import \\{[^}]*?)${name}, ([^}]*\\} from .*)$`, "m"),
+        new RegExp(`^(import \\{[^}]*?)\\b${name}, ([^}]*\\} from .*)$`, "m"),
         (_, a, b) => `${a}${b}`,
       )
       .replace(

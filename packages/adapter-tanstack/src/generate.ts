@@ -81,6 +81,7 @@ import {
   type GeneratedFile,
   type GenerateOptions,
   HEADER,
+  mergeActions,
   names,
   type SectionGenerator,
   standardActions,
@@ -192,7 +193,15 @@ export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFi
   // and keeps what its body names, so the app's type-check stays clean.
   for (const file of files)
     if (file.zone === "generated" && /\.tsx?$/.test(file.path))
-      file.content = dropUnused(file.content, ["personOf", "addressOf", "addressOwner", "fits"]);
+      file.content = dropUnused(file.content, [
+        "personOf",
+        "addressOf",
+        "addressOwner",
+        "fits",
+        "AccessDenied",
+        "and",
+        "inArray",
+      ]);
   if (content?.languages?.length) translatedApp(files, ctx);
   if (files.some((f) => f.path === "src/lib/auth.ts")) personTime(files);
   if (files.some((f) => f.path === "src/lib/auth.ts") && ir.models.some((m) => m.window))
@@ -1314,10 +1323,17 @@ function hasSite(ir: SpecIR, auth: AuthIR, ux: UxIR): boolean {
   );
 }
 
-/** Whether a crud list offers chosen rows: an action that changes records, or delete with sign-in. */
+/**
+ * Whether a crud list offers chosen rows (pages/list/page.ts): an action that changes records, a
+ * merge, a custom action on the rows picked, or delete with sign-in.
+ */
 function selects(ir: SpecIR, auth: AuthIR): boolean {
   return ir.pages.some(
     (p) =>
-      p.pattern.kind === "crud" && (hasSignIn(auth) || standardActions(p, ir).some((a) => !a.copy)),
+      p.pattern.kind === "crud" &&
+      (hasSignIn(auth) ||
+        standardActions(p, ir).some((a) => !a.copy) ||
+        mergeActions(p, ir).length > 0 ||
+        ir.actions.some((a) => a.custom && a.rows && p.actions?.includes(a.name))),
   );
 }

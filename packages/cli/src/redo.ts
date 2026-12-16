@@ -1,10 +1,14 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { imageAt } from "@smithable/core";
 import { git, gitRead, ownRepository, trailer, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
 import { type LockedOperation, type Outcome, withOperationMutation } from "./op.js";
 import { sha256 } from "./picture-style.js";
 import { projectRevision } from "./project-revision.js";
 import { restore } from "./restore.js";
+import { readTreeOrNone } from "./secrets.js";
 
 interface RedoFlags {
   yes?: boolean;
@@ -90,7 +94,19 @@ async function redoLocked(
       io.err("The original library picture could not be read from this change.\n");
       return 1;
     }
-    const files = [{ path, bytes: file.bytes }];
+    const files: { path: string; bytes: Buffer; fresh?: boolean }[] = [{ path, bytes: file.bytes }];
+    // Its smaller copies, as they were committed beside it (T3770).
+    const { widths = [] } = (args.rendition ?? {}) as { widths?: number[] };
+    for (const width of widths) {
+      const copy = `public/${imageAt(picture[0], width)}`;
+      const saved = gitRead(dir, ["show", `${target.change}:${copy}`], 2 * 1024 * 1024);
+      const there = existsSync(join(dir, copy));
+      if (!saved.ok || (there && !readTreeOrNone(join(dir, copy))?.equals(saved.bytes))) {
+        io.err(`The picture's copy ${copy} could not be put back as it was in this change.\n`);
+        return 1;
+      }
+      if (!there) files.push({ path: copy, bytes: saved.bytes, fresh: true });
+    }
     for (const recordPath of ["public/images/pictures.json", "public/images/CREDITS.md"]) {
       const saved = gitRead(dir, ["show", `${target.change}:${recordPath}`]);
       if (saved.ok) files.push({ path: recordPath, bytes: saved.bytes });

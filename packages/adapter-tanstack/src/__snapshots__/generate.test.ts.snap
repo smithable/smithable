@@ -482,6 +482,11 @@ function signedIn(role: string): Viewer {
 /** Owns the records that are someone else's. */
 const stranger = signedIn("member");
 
+/** A change without some of its values: what it leaves out stays as it was. */
+function without<T extends object, K extends keyof T>(values: T, ...keys: K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(values).filter(([key]) => !(keys as string[]).includes(key))) as Omit<T, K>;
+}
+
 /** Whether the action is allowed; any other failure fails the test. */
 async function can(action: () => unknown): Promise<boolean> {
   try {
@@ -718,7 +723,7 @@ describe("Task", () => {
       readOthers: await reads(taskData, viewer, others.id),
       readOwn: false,
       create: await can(() => taskData.create(viewer, taskValues(null))),
-      changeOthers: await can(() => taskData.update(viewer, others.id, taskValues(stranger.id))),
+      changeOthers: await can(() => taskData.update(viewer, others.id, without(taskValues(stranger.id), "projectId"))),
       changeOwn: false,
       deleteOthers: await can(() => taskData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -821,7 +826,7 @@ describe("Note", () => {
       readOthers: await reads(noteData, viewer, others.id),
       readOwn: false,
       create: await can(() => noteData.create(viewer, noteValues(null))),
-      changeOthers: await can(() => noteData.update(viewer, others.id, noteValues(stranger.id))),
+      changeOthers: await can(() => noteData.update(viewer, others.id, without(noteValues(stranger.id), "projectId"))),
       changeOwn: false,
       deleteOthers: await can(() => noteData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -14376,7 +14381,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "server.mjs": "d769c273 kit",
   "smithable.lock": "035ce4ef generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
-  "src/components/ui/button.tsx": "43356a7c kit",
+  "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
@@ -14385,7 +14390,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "99ac7850 generated",
   "src/db/seed.ts": "224df43d generated",
-  "src/generated/access.test.ts": "28dcd4da generated",
+  "src/generated/access.test.ts": "14fb49f4 generated",
   "src/generated/actions/complete.server.ts": "8885128f generated",
   "src/generated/actions/complete.ts": "cdd6a4a8 generated",
   "src/generated/actions/reopen.server.ts": "3e08eb91 generated",
@@ -14426,9 +14431,9 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "5512b5cf kit",
+  "src/kit/AppShell.tsx": "3290522d kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Ask.tsx": "f158ea7a kit",
+  "src/kit/Ask.tsx": "833d6c58 kit",
   "src/kit/Chat.tsx": "4f54c5e4 kit",
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
@@ -14436,9 +14441,9 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/FileInput.tsx": "5d567f82 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Keys.tsx": "f32c246d kit",
-  "src/kit/ModelForm.tsx": "c0b46eb4 kit",
+  "src/kit/Inspector.tsx": "bf781343 kit",
+  "src/kit/Keys.tsx": "ef953ff5 kit",
+  "src/kit/ModelForm.tsx": "c52ac280 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -14446,10 +14451,10 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/PictureInput.tsx": "c399c2c3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
-  "src/kit/SignIn.tsx": "323de548 kit",
+  "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "747e91fd kit",
+  "src/kit/Users.tsx": "1bc48d2f kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/api.server.ts": "3dcef74d kit",
@@ -14499,7 +14504,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c1e5aa0c kit",
+  "src/kit/words/en.ts": "fbc4dac3 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -22602,7 +22607,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "server.mjs": "d769c273 kit",
   "smithable.lock": "035ce4ef generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
-  "src/components/ui/button.tsx": "43356a7c kit",
+  "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
@@ -22653,7 +22658,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "5512b5cf kit",
+  "src/kit/AppShell.tsx": "3290522d kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Calendar.tsx": "16e3c0d5 kit",
   "src/kit/Combobox.tsx": "cdb85e8b kit",
@@ -22666,7 +22671,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Landing.tsx": "41e1039c kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "c0b46eb4 kit",
+  "src/kit/ModelForm.tsx": "c52ac280 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -22675,7 +22680,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
-  "src/kit/SignIn.tsx": "323de548 kit",
+  "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Slots.tsx": "2dc8163f kit",
   "src/kit/Together.tsx": "66a45263 kit",
   "src/kit/access.ts": "fa1402b7 kit",
@@ -22724,7 +22729,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c1e5aa0c kit",
+  "src/kit/words/en.ts": "fbc4dac3 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "071a0a10 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -25901,7 +25906,7 @@ export const bookingData = {
     if (taken >= (tx.select({ n: schema.sessions.capacity }).from(schema.sessions).where(eq(schema.sessions.id, values.sessionId)).get()?.n ?? 0)) throw new Conflict("full");
     if (!(!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role)))) {
       const closesAt = (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, values.sessionId)).get()?.t; return at ? new Date(at.getTime() - 0) : undefined; })();
-      if (closesAt && now().getTime() > closesAt.getTime()) throw new Conflict("closed");
+      if (closesAt && now().getTime() >= closesAt.getTime()) throw new Conflict("closed");
     }
     return values;
   },
@@ -25911,7 +25916,7 @@ export const bookingData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(tx: Tx, viewer: Viewer | null, id: number, given: Partial<BookingSettable>, before: typeof schema.bookings.$inferSelect): Partial<BookingSettable> {
+  checkUpdate(tx: Tx, viewer: Viewer | null, id: number, given: Partial<BookingSettable>, before: typeof schema.bookings.$inferSelect, granted: boolean): Partial<BookingSettable> {
     const updated = given;
     checkReferences(viewer, updated);
     const values = updated;
@@ -25921,20 +25926,27 @@ export const bookingData = {
         const moving = values.sessionId !== undefined && values.sessionId !== before.sessionId;
         const was = counted(before);
         const will = counted({ ...before, ...updated });
+        if (was && (!will || moving) && !granted) {
+          const cancelUntilAt = (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, before.sessionId)).get()?.t; return at ? new Date(at.getTime() - 0) : undefined; })();
+          if (cancelUntilAt && now().getTime() >= cancelUntilAt.getTime()) throw new Conflict(moving ? "change-closed" : "cancel-closed");
+        }
         if (will && (moving || !was)) {
           const taken = tx.select({ n: count() }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, perId), ne(schema.bookings.id, id))).get()?.n ?? 0;
           if (taken >= (tx.select({ n: schema.sessions.capacity }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.n ?? 0)) throw new Conflict("full");
           if (!(!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role)))) {
             const closesAt = (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.t; return at ? new Date(at.getTime() - 0) : undefined; })();
-            if (closesAt && now().getTime() > closesAt.getTime()) throw new Conflict("closed");
+            if (closesAt && now().getTime() >= closesAt.getTime()) throw new Conflict("closed");
           }
-        }
-        if (was && !will && !moving && !(!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role)))) {
-          const cancelUntilAt = (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.t; return at ? new Date(at.getTime() - 0) : undefined; })();
-          if (cancelUntilAt && now().getTime() > cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
         }
       }
     return updated;
+  },
+
+  /** Since when a booking is closed to its owner (booking.md §7), from its stored session, and whether it holds a place; nothing before. */
+  closedSince(id: number, from: Tx | typeof db = db): { at: Date; holds: boolean } | undefined {
+    const r = from.select().from(schema.bookings).where(eq(schema.bookings.id, id)).get();
+    const at = r && (() => { const at = from.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, r.sessionId)).get()?.t; return at ? new Date(at.getTime() - 0) : undefined; })();
+    return at && now().getTime() >= at.getTime() ? { at, holds: true } : undefined;
   },
 
   /** A condition for the bookings the viewer may read. */
@@ -26244,7 +26256,7 @@ export const bookingData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<BookingSettable> | ((before: typeof schema.bookings.$inferSelect) => Partial<BookingSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<BookingSettable> | ((before: typeof schema.bookings.$inferSelect) => Partial<BookingSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number, byGrant = false) {
     let given = (typeof values === "function" ? {} : values) as Partial<BookingSettable>;
     const row = db
       .select({ attendeeId: schema.bookings.attendeeId })
@@ -26275,7 +26287,7 @@ export const bookingData = {
         else if (before.attendeeId !== row.attendeeId && !(!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
         const updated = withOwner(before);
-        const checked = bookingData.checkUpdate(tx, viewer, id, updated, before);
+        const checked = bookingData.checkUpdate(tx, viewer, id, updated, before, byGrant || (!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role))));
         const after = tx.update(schema.bookings).set(checked).where(eq(schema.bookings.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Booking", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         outgoing(tx, viewer, "Booking", what, after, before);
@@ -26308,7 +26320,7 @@ export const bookingData = {
         if (!(!!viewer && (!!viewer.system || bookingAccess.delete.roles.includes(viewer.role)))) {
           const perId = tx.select({ p: schema.bookings.sessionId }).from(schema.bookings).where(eq(schema.bookings.id, id)).get()?.p;
           const cancelUntilAt = perId == null ? undefined : (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.t; return at ? new Date(at.getTime() - 0) : undefined; })();
-          if (cancelUntilAt && now().getTime() > cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
+          if (cancelUntilAt && now().getTime() >= cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
         }
         const gone = tx.delete(schema.bookings).where(eq(schema.bookings.id, id)).returning().get();
         if (gone) {
@@ -26344,7 +26356,7 @@ export const bookingData = {
           if (!(!!viewer && (!!viewer.system || bookingAccess.delete.roles.includes(viewer.role)))) {
             const perId = tx.select({ p: schema.bookings.sessionId }).from(schema.bookings).where(eq(schema.bookings.id, row.id)).get()?.p;
             const cancelUntilAt = perId == null ? undefined : (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.t; return at ? new Date(at.getTime() - 0) : undefined; })();
-            if (cancelUntilAt && now().getTime() > cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
+            if (cancelUntilAt && now().getTime() >= cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
           }
           const gone = tx.delete(schema.bookings).where(eq(schema.bookings.id, row.id)).returning().get();
           if (gone) {
@@ -26438,10 +26450,19 @@ export const getBooking = createServerFn()
     const viewer = await currentViewer();
     const row = await bookingData.get(viewer, id);
     if (!row) return null;
+    // Its place, kept from the deadline on (booking.md §7): its owner is offered no move and no Delete.
+    const late = bookingData.closedSince(id);
+    const closed = Boolean(late?.holds) && !(!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role)));
+    const deletes = allows(bookingAccess.delete, viewer, row.attendeeId);
+    const canDelete = deletes && !(late && !(!!viewer && (!!viewer.system || bookingAccess.delete.roles.includes(viewer.role))));
+    const canWrite = allows(bookingAccess.write, viewer, row.attendeeId);
     return {
       row,
-      canWrite: allows(bookingAccess.write, viewer, row.attendeeId),
-      canDelete: allows(bookingAccess.delete, viewer, row.attendeeId),
+      canWrite,
+      canDelete,
+      closed,
+      // Since when, for the page to say it to whoever may not give the place up themselves.
+      closedAt: late && !canDelete && (deletes || (closed && canWrite)) ? late.at.toISOString() : null,
     };
   });
 
@@ -35289,6 +35310,7 @@ import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { bookingUi, deleteBooking, getBooking, updateBooking } from "#/generated/booking";
 import { bookingSchema } from "#/generated/booking.schema";
 import { bookingName } from "#/generated/booking.name";
+import { PlaceClosed } from "#/kit/Reserve";
 import { sessionOptions } from "#/generated/session";
 import { bookingOwnerOptions } from "#/generated/booking";
 import { guardPage } from "#/kit/page-guard";
@@ -35340,7 +35362,7 @@ export const Route = createFileRoute("/bookings/$id")({
 });
 
 function BookingPage() {
-  const { row, canWrite, canDelete, options, history } = Route.useLoaderData();
+  const { row, canWrite, canDelete, closed, closedAt, options, history } = Route.useLoaderData();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -35357,6 +35379,7 @@ function BookingPage() {
         schema={bookingSchema}
         initial={row}
         readOnly={!canWrite}
+        fixed={closed ? ["sessionId"] : undefined}
         hold={fetching}
         options={options}
         submitLabel={w.saveChanges}
@@ -35374,6 +35397,7 @@ function BookingPage() {
             : undefined
         }
       />
+      {closedAt && <PlaceClosed at={closedAt} timeZone={app.timeZone} />}
 
       {history && history.length > 0 && (
         <section className="mt-10 max-w-3xl">
@@ -36550,6 +36574,7 @@ import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { bookingUi, deleteBooking, getBooking, updateBooking } from "#/generated/booking";
 import { bookingSchema } from "#/generated/booking.schema";
 import { bookingName } from "#/generated/booking.name";
+import { PlaceClosed } from "#/kit/Reserve";
 import { sessionOptions } from "#/generated/session";
 import { bookingOwnerOptions } from "#/generated/booking";
 import { guardPage } from "#/kit/page-guard";
@@ -36601,7 +36626,7 @@ export const Route = createFileRoute("/my-bookings/$id")({
 });
 
 function BookingPage() {
-  const { row, canWrite, canDelete, options, history } = Route.useLoaderData();
+  const { row, canWrite, canDelete, closed, closedAt, options, history } = Route.useLoaderData();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -36618,6 +36643,7 @@ function BookingPage() {
         schema={bookingSchema}
         initial={row}
         readOnly={!canWrite}
+        fixed={closed ? ["sessionId"] : undefined}
         hold={fetching}
         options={options}
         submitLabel={w.saveChanges}
@@ -36635,6 +36661,7 @@ function BookingPage() {
             : undefined
         }
       />
+      {closedAt && <PlaceClosed at={closedAt} timeZone={app.timeZone} />}
 
       {history && history.length > 0 && (
         <section className="mt-10 max-w-3xl">
@@ -38473,7 +38500,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "server.mjs": "d769c273 kit",
   "smithable.lock": "035ce4ef generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
-  "src/components/ui/button.tsx": "43356a7c kit",
+  "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
@@ -38492,8 +38519,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "de61c042 generated",
-  "src/generated/booking.server.ts": "f1405cbd generated",
-  "src/generated/booking.ts": "75d71ce1 generated",
+  "src/generated/booking.server.ts": "3e126c72 generated",
+  "src/generated/booking.ts": "c8e68fa2 generated",
   "src/generated/class-type.import.server.ts": "009fb685 generated",
   "src/generated/class-type.import.ts": "8b49796f generated",
   "src/generated/class-type.schema.ts": "c737b98d generated",
@@ -38541,10 +38568,10 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "5512b5cf kit",
+  "src/kit/AppShell.tsx": "3290522d kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Articles.tsx": "dc0a24cd kit",
-  "src/kit/Ask.tsx": "f158ea7a kit",
+  "src/kit/Ask.tsx": "833d6c58 kit",
   "src/kit/Calculator.tsx": "590a4703 kit",
   "src/kit/Calendar.tsx": "16e3c0d5 kit",
   "src/kit/Chat.tsx": "4f54c5e4 kit",
@@ -38555,23 +38582,23 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "91c6ce46 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Inspector.tsx": "2425cac5 kit",
+  "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "41e1039c kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "c0b46eb4 kit",
+  "src/kit/ModelForm.tsx": "c52ac280 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "c399c2c3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/Reserve.tsx": "0fdf155f kit",
+  "src/kit/Reserve.tsx": "150ae22f kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
-  "src/kit/SignIn.tsx": "323de548 kit",
+  "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
   "src/kit/Together.tsx": "66a45263 kit",
   "src/kit/access.ts": "fa1402b7 kit",
@@ -38628,7 +38655,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c1e5aa0c kit",
+  "src/kit/words/en.ts": "fbc4dac3 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -38668,7 +38695,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/blog/$address.tsx": "0fa31fdc generated",
   "src/routes/blog/index.tsx": "9ff11305 generated",
-  "src/routes/bookings/$id.tsx": "f8c759a5 generated",
+  "src/routes/bookings/$id.tsx": "17fd9fa1 generated",
   "src/routes/bookings/index.tsx": "64cdab3f generated",
   "src/routes/bookings/new.tsx": "09aebe1c generated",
   "src/routes/class-types/$id.tsx": "4979a890 generated",
@@ -38686,7 +38713,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/messages/$id.tsx": "8dc293dd generated",
   "src/routes/messages/index.tsx": "ba6a9a3f generated",
   "src/routes/messages/new.tsx": "09a8fde8 generated",
-  "src/routes/my-bookings/$id.tsx": "4a0bb4fd generated",
+  "src/routes/my-bookings/$id.tsx": "e4b31c63 generated",
   "src/routes/my-bookings/-my-bookings-parts.tsx": "c178be52 generated",
   "src/routes/my-bookings/index.tsx": "126a117f generated",
   "src/routes/my-bookings/new.tsx": "574871aa generated",
@@ -45809,7 +45836,11 @@ import { w } from "#/kit/words";
 import { count, optional, type Search } from "#/kit/params";
 
 export const Route = createFileRoute("/projects/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["projects"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["projects"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "crew"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("projects", w.newOne("project")),
   validateSearch: (s: Search) => optional({ service: count(s.service) }),
   loader: async () => ({ options: { serviceId: await serviceOptions(), ...((await projectWindowOptions()) === null ? { windowFrom: null, windowUntil: null } : {}) } }),
@@ -47151,7 +47182,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "server.mjs": "d769c273 kit",
   "smithable.lock": "035ce4ef generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
-  "src/components/ui/button.tsx": "43356a7c kit",
+  "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
@@ -47205,11 +47236,11 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "5512b5cf kit",
+  "src/kit/AppShell.tsx": "3290522d kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
-  "src/kit/ContactOwner.tsx": "77a395cc kit",
+  "src/kit/ContactOwner.tsx": "5a62d07b kit",
   "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
@@ -47218,7 +47249,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "41e1039c kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
-  "src/kit/ModelForm.tsx": "c0b46eb4 kit",
+  "src/kit/ModelForm.tsx": "c52ac280 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -47228,9 +47259,9 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
   "src/kit/ShowWindow.tsx": "bdad6100 kit",
-  "src/kit/SignIn.tsx": "323de548 kit",
+  "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "747e91fd kit",
+  "src/kit/Users.tsx": "1bc48d2f kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "e8f82a44 kit",
@@ -47272,7 +47303,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c1e5aa0c kit",
+  "src/kit/words/en.ts": "fbc4dac3 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -47299,7 +47330,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/privacy/index.tsx": "66a357d1 generated",
   "src/routes/projects/$id.tsx": "8ac2988b generated",
   "src/routes/projects/index.tsx": "3743437b generated",
-  "src/routes/projects/new.tsx": "b5b607b0 generated",
+  "src/routes/projects/new.tsx": "3bbf2923 generated",
   "src/routes/robots[.]txt.ts": "11965935 generated",
   "src/routes/services/$id.tsx": "e03608a3 generated",
   "src/routes/services/index.tsx": "9ae0d207 generated",
@@ -51837,7 +51868,11 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/people/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["people"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["people"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "staff"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("people", w.newOne("employee")),
   component: NewEmployeePage,
 });
@@ -52892,7 +52927,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "server.mjs": "d769c273 kit",
   "smithable.lock": "035ce4ef generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
-  "src/components/ui/button.tsx": "43356a7c kit",
+  "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
@@ -52931,7 +52966,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "5512b5cf kit",
+  "src/kit/AppShell.tsx": "3290522d kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
@@ -52942,7 +52977,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "41e1039c kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
-  "src/kit/ModelForm.tsx": "c0b46eb4 kit",
+  "src/kit/ModelForm.tsx": "c52ac280 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -52951,9 +52986,9 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
-  "src/kit/SignIn.tsx": "323de548 kit",
+  "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "747e91fd kit",
+  "src/kit/Users.tsx": "1bc48d2f kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -52994,7 +53029,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c1e5aa0c kit",
+  "src/kit/words/en.ts": "fbc4dac3 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "f0288b9b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -53021,7 +53056,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/messages/new.tsx": "09a8fde8 generated",
   "src/routes/people/$id.tsx": "ff5d2954 generated",
   "src/routes/people/index.tsx": "5662a505 generated",
-  "src/routes/people/new.tsx": "b284d877 generated",
+  "src/routes/people/new.tsx": "9be71cdd generated",
   "src/routes/privacy/index.tsx": "6fe857b5 generated",
   "src/routes/robots[.]txt.ts": "2a450a7d generated",
   "src/routes/services/index.tsx": "865cf84b generated",
@@ -53507,6 +53542,11 @@ function signedIn(role: string): Viewer {
 /** Owns the records that are someone else's. */
 const stranger = signedIn("sales");
 
+/** A change without some of its values: what it leaves out stays as it was. */
+function without<T extends object, K extends keyof T>(values: T, ...keys: K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(values).filter(([key]) => !(keys as string[]).includes(key))) as Omit<T, K>;
+}
+
 /** Whether the action is allowed; any other failure fails the test. */
 async function can(action: () => unknown): Promise<boolean> {
   try {
@@ -53696,7 +53736,7 @@ describe("Order", () => {
       readOthers: await reads(orderData, viewer, others.id),
       readOwn: false,
       create: await can(() => orderData.create(viewer, orderValues(null))),
-      changeOthers: await can(() => orderData.update(viewer, others.id, orderValues(stranger.id))),
+      changeOthers: await can(() => orderData.update(viewer, others.id, without(orderValues(stranger.id), "customerId"))),
       changeOwn: false,
       deleteOthers: await can(() => orderData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -53766,7 +53806,7 @@ describe("FollowUp", () => {
       readOthers: await reads(followUpData, viewer, others.id),
       readOwn: false,
       create: await can(() => followUpData.create(viewer, followUpValues(null))),
-      changeOthers: await can(() => followUpData.update(viewer, others.id, followUpValues(stranger.id))),
+      changeOthers: await can(() => followUpData.update(viewer, others.id, without(followUpValues(stranger.id), "customerId"))),
       changeOwn: false,
       deleteOthers: await can(() => followUpData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -63065,7 +63105,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "server.mjs": "d769c273 kit",
   "smithable.lock": "035ce4ef generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
-  "src/components/ui/button.tsx": "43356a7c kit",
+  "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
@@ -63075,7 +63115,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "53da9b50 generated",
   "src/db/seed.ts": "962bef0c generated",
-  "src/generated/access.test.ts": "0e8a6036 generated",
+  "src/generated/access.test.ts": "d35b178c generated",
   "src/generated/actions/merge-customers.server.ts": "dedbb075 generated",
   "src/generated/actions/merge-customers.ts": "68575f8a generated",
   "src/generated/actions/schedule-follow-ups.input.ts": "5ecb6336 generated",
@@ -63117,9 +63157,9 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "5512b5cf kit",
+  "src/kit/AppShell.tsx": "3290522d kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Ask.tsx": "f158ea7a kit",
+  "src/kit/Ask.tsx": "833d6c58 kit",
   "src/kit/Chat.tsx": "4f54c5e4 kit",
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
@@ -63128,10 +63168,10 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Filters.tsx": "91c6ce46 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Inspector.tsx": "2425cac5 kit",
+  "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "41e1039c kit",
   "src/kit/MergeDialog.tsx": "9794e745 kit",
-  "src/kit/ModelForm.tsx": "c0b46eb4 kit",
+  "src/kit/ModelForm.tsx": "c52ac280 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -63139,11 +63179,11 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
-  "src/kit/SignIn.tsx": "323de548 kit",
+  "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
   "src/kit/Together.tsx": "66a45263 kit",
   "src/kit/Trash.tsx": "23a35263 kit",
-  "src/kit/Users.tsx": "747e91fd kit",
+  "src/kit/Users.tsx": "1bc48d2f kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "e8f82a44 kit",
@@ -63191,7 +63231,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c1e5aa0c kit",
+  "src/kit/words/en.ts": "fbc4dac3 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -63808,6 +63848,11 @@ function signedIn(role: string): Viewer {
 /** Owns the records that are someone else's. */
 const stranger = signedIn("member");
 
+/** A change without some of its values: what it leaves out stays as it was. */
+function without<T extends object, K extends keyof T>(values: T, ...keys: K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(values).filter(([key]) => !(keys as string[]).includes(key))) as Omit<T, K>;
+}
+
 /** Whether the action is allowed; any other failure fails the test. */
 async function can(action: () => unknown): Promise<boolean> {
   try {
@@ -64059,7 +64104,7 @@ describe("Invoice", () => {
       readOthers: await reads(invoiceData, viewer, others.id),
       readOwn: await reads(invoiceData, viewer, own.id),
       create: await can(() => invoiceData.create(viewer, invoiceValues(viewer.id))),
-      changeOthers: await can(() => invoiceData.update(viewer, others.id, { ...invoiceValues(stranger.id), number: others.number, clientId: others.clientId, issuedOn: others.issuedOn, dueOn: others.dueOn, deliveryDate: others.deliveryDate, vatNote: others.vatNote })),
+      changeOthers: await can(() => invoiceData.update(viewer, others.id, without({ ...invoiceValues(stranger.id), number: others.number, clientId: others.clientId, issuedOn: others.issuedOn, dueOn: others.dueOn, deliveryDate: others.deliveryDate, vatNote: others.vatNote }, "clientId"))),
       changeOwn: await can(() => invoiceData.update(viewer, own.id, { ...invoiceValues(viewer.id), number: own.number, clientId: own.clientId, issuedOn: own.issuedOn, dueOn: own.dueOn, deliveryDate: own.deliveryDate, vatNote: own.vatNote })),
       deleteOthers: await can(() => invoiceData.remove(viewer, others.id)),
       deleteOwn: await can(() => invoiceData.remove(viewer, own.id)),
@@ -64081,7 +64126,7 @@ describe("Invoice", () => {
       readOthers: await reads(invoiceData, viewer, others.id),
       readOwn: false,
       create: await can(() => invoiceData.create(viewer, invoiceValues(null))),
-      changeOthers: await can(() => invoiceData.update(viewer, others.id, { ...invoiceValues(stranger.id), number: others.number, clientId: others.clientId, issuedOn: others.issuedOn, dueOn: others.dueOn, deliveryDate: others.deliveryDate, vatNote: others.vatNote })),
+      changeOthers: await can(() => invoiceData.update(viewer, others.id, without({ ...invoiceValues(stranger.id), number: others.number, clientId: others.clientId, issuedOn: others.issuedOn, dueOn: others.dueOn, deliveryDate: others.deliveryDate, vatNote: others.vatNote }, "clientId"))),
       changeOwn: false,
       deleteOthers: await can(() => invoiceData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -64135,7 +64180,7 @@ describe("InvoiceLine", () => {
       readOthers: await reads(invoiceLineData, viewer, others.id),
       readOwn: await reads(invoiceLineData, viewer, own.id),
       create: await can(() => invoiceLineData.create(viewer, invoiceLineValues(viewer.id))),
-      changeOthers: await can(() => invoiceLineData.update(viewer, others.id, invoiceLineValues(stranger.id))),
+      changeOthers: await can(() => invoiceLineData.update(viewer, others.id, without(invoiceLineValues(stranger.id), "invoiceId"))),
       changeOwn: await can(() => invoiceLineData.update(viewer, own.id, invoiceLineValues(viewer.id))),
       deleteOthers: await can(() => invoiceLineData.remove(viewer, others.id)),
       deleteOwn: await can(() => invoiceLineData.remove(viewer, own.id)),
@@ -64157,7 +64202,7 @@ describe("InvoiceLine", () => {
       readOthers: await reads(invoiceLineData, viewer, others.id),
       readOwn: false,
       create: await can(() => invoiceLineData.create(viewer, invoiceLineValues(null))),
-      changeOthers: await can(() => invoiceLineData.update(viewer, others.id, invoiceLineValues(stranger.id))),
+      changeOthers: await can(() => invoiceLineData.update(viewer, others.id, without(invoiceLineValues(stranger.id), "invoiceId"))),
       changeOwn: false,
       deleteOthers: await can(() => invoiceLineData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -73717,7 +73762,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "server.mjs": "d769c273 kit",
   "smithable.lock": "035ce4ef generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
-  "src/components/ui/button.tsx": "43356a7c kit",
+  "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
@@ -73726,7 +73771,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "f2084aa0 generated",
   "src/db/seed.ts": "f2caa039 generated",
-  "src/generated/access.test.ts": "da3be3a9 generated",
+  "src/generated/access.test.ts": "0b816213 generated",
   "src/generated/actions/mark-overdue.server.ts": "f50317d2 generated",
   "src/generated/actions/mark-overdue.ts": "0a89cc21 generated",
   "src/generated/actions/mark-paid.server.ts": "0d3507ba generated",
@@ -73774,9 +73819,9 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "5512b5cf kit",
+  "src/kit/AppShell.tsx": "3290522d kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Ask.tsx": "f158ea7a kit",
+  "src/kit/Ask.tsx": "833d6c58 kit",
   "src/kit/Chat.tsx": "4f54c5e4 kit",
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
@@ -73787,11 +73832,11 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Filters.tsx": "91c6ce46 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Inspector.tsx": "2425cac5 kit",
+  "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "41e1039c kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "c0b46eb4 kit",
+  "src/kit/ModelForm.tsx": "c52ac280 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
@@ -73801,7 +73846,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
-  "src/kit/SignIn.tsx": "323de548 kit",
+  "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
   "src/kit/Together.tsx": "66a45263 kit",
   "src/kit/access.ts": "fa1402b7 kit",
@@ -73859,7 +73904,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c1e5aa0c kit",
+  "src/kit/words/en.ts": "fbc4dac3 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "eacbd913 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -74637,6 +74682,11 @@ function signedIn(role: string): Viewer {
 /** Owns the records that are someone else's. */
 const stranger = signedIn("staff");
 
+/** A change without some of its values: what it leaves out stays as it was. */
+function without<T extends object, K extends keyof T>(values: T, ...keys: K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(values).filter(([key]) => !(keys as string[]).includes(key))) as Omit<T, K>;
+}
+
 /** Whether the action is allowed; any other failure fails the test. */
 async function can(action: () => unknown): Promise<boolean> {
   try {
@@ -74929,7 +74979,7 @@ describe("OrderLine", () => {
       readOthers: await reads(orderLineData, viewer, others.id),
       readOwn: false,
       create: await can(() => orderLineData.create(viewer, orderLineValues(null))),
-      changeOthers: await can(() => orderLineData.update(viewer, others.id, orderLineValues(stranger.id))),
+      changeOthers: await can(() => orderLineData.update(viewer, others.id, without(orderLineValues(stranger.id), "orderId"))),
       changeOwn: false,
       deleteOthers: await can(() => orderLineData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -84838,7 +84888,11 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/stops/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["stops"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["stops"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "staff"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("stops", w.newOne("stop")),
   component: NewStopPage,
 });
@@ -85763,7 +85817,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "server.mjs": "d769c273 kit",
   "smithable.lock": "035ce4ef generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
-  "src/components/ui/button.tsx": "43356a7c kit",
+  "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
@@ -85773,7 +85827,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "0ae89fec generated",
   "src/db/seed.ts": "5a610c35 generated",
-  "src/generated/access.test.ts": "0226bc9f generated",
+  "src/generated/access.test.ts": "f986d8c7 generated",
   "src/generated/actions/accept.server.ts": "e8e070ab generated",
   "src/generated/actions/accept.ts": "38e5215d generated",
   "src/generated/actions/back-on.server.ts": "2a47eeb1 generated",
@@ -85838,7 +85892,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "5512b5cf kit",
+  "src/kit/AppShell.tsx": "3290522d kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
@@ -85849,7 +85903,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "41e1039c kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "c0b46eb4 kit",
+  "src/kit/ModelForm.tsx": "c52ac280 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/OrderPage.tsx": "0d915352 kit",
@@ -85860,9 +85914,9 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
-  "src/kit/SignIn.tsx": "323de548 kit",
+  "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "747e91fd kit",
+  "src/kit/Users.tsx": "1bc48d2f kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -85914,7 +85968,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c1e5aa0c kit",
+  "src/kit/words/en.ts": "fbc4dac3 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "d20208f8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -85954,7 +86008,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/sitemap[.]xml.ts": "2e83acd6 generated",
   "src/routes/stops/$id.tsx": "f8b78b88 generated",
   "src/routes/stops/index.tsx": "4a06cd3e generated",
-  "src/routes/stops/new.tsx": "0033752d generated",
+  "src/routes/stops/new.tsx": "18b933d1 generated",
   "src/routes/team/activity.tsx": "8822160b generated",
   "src/routes/team/index.tsx": "d0aa5bca generated",
   "src/routes/where/index.tsx": "7e80c6dc generated",
@@ -90259,7 +90313,11 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["catalog"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["catalog"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "member"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("catalog", w.newOne("item")),
   component: NewItemPage,
 });
@@ -91414,7 +91472,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "server.mjs": "d769c273 kit",
   "smithable.lock": "035ce4ef generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
-  "src/components/ui/button.tsx": "43356a7c kit",
+  "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
@@ -91447,21 +91505,21 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "5512b5cf kit",
+  "src/kit/AppShell.tsx": "3290522d kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Ask.tsx": "f158ea7a kit",
+  "src/kit/Ask.tsx": "833d6c58 kit",
   "src/kit/Chat.tsx": "4f54c5e4 kit",
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
-  "src/kit/ContactOwner.tsx": "77a395cc kit",
+  "src/kit/ContactOwner.tsx": "5a62d07b kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
   "src/kit/Filters.tsx": "91c6ce46 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Inspector.tsx": "2425cac5 kit",
+  "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "41e1039c kit",
-  "src/kit/ModelForm.tsx": "c0b46eb4 kit",
+  "src/kit/ModelForm.tsx": "c52ac280 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -91471,7 +91529,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/Review.tsx": "3dc198b3 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
-  "src/kit/SignIn.tsx": "323de548 kit",
+  "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
   "src/kit/Together.tsx": "66a45263 kit",
   "src/kit/access.ts": "fa1402b7 kit",
@@ -91523,7 +91581,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c1e5aa0c kit",
+  "src/kit/words/en.ts": "fbc4dac3 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -91549,7 +91607,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/my-items/$id.tsx": "28cd403a generated",
   "src/routes/my-items/index.tsx": "131555d3 generated",
   "src/routes/my-items/new.tsx": "d513e438 generated",
-  "src/routes/new.tsx": "f7a5182d generated",
+  "src/routes/new.tsx": "1d03a21b generated",
   "src/routes/review/file.$id.ts": "e0b138f6 generated",
   "src/routes/review/index.tsx": "3fc62105 generated",
   "src/routes/robots[.]txt.ts": "cbf1bff5 generated",
@@ -97489,7 +97547,11 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/jobs/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["jobs"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["jobs"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "crew"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("jobs", w.newOne("job")),
   component: NewJobPage,
 });
@@ -98566,7 +98628,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "server.mjs": "d769c273 kit",
   "smithable.lock": "035ce4ef generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
-  "src/components/ui/button.tsx": "43356a7c kit",
+  "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
@@ -98614,11 +98676,11 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "5512b5cf kit",
+  "src/kit/AppShell.tsx": "3290522d kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
-  "src/kit/ContactOwner.tsx": "77a395cc kit",
+  "src/kit/ContactOwner.tsx": "5a62d07b kit",
   "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
@@ -98627,7 +98689,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "41e1039c kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
-  "src/kit/ModelForm.tsx": "c0b46eb4 kit",
+  "src/kit/ModelForm.tsx": "c52ac280 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -98636,9 +98698,9 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
-  "src/kit/SignIn.tsx": "323de548 kit",
+  "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "747e91fd kit",
+  "src/kit/Users.tsx": "1bc48d2f kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "e8f82a44 kit",
@@ -98680,7 +98742,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c1e5aa0c kit",
+  "src/kit/words/en.ts": "fbc4dac3 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "fa86ab68 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -98706,7 +98768,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/index.tsx": "6d135f0c generated",
   "src/routes/jobs/$id.tsx": "9d421cd4 generated",
   "src/routes/jobs/index.tsx": "44a3b1b0 generated",
-  "src/routes/jobs/new.tsx": "65893714 generated",
+  "src/routes/jobs/new.tsx": "2bba833f generated",
   "src/routes/privacy/index.tsx": "d583618f generated",
   "src/routes/robots[.]txt.ts": "e65ef773 generated",
   "src/routes/sign-in.tsx": "fc26205e generated",
@@ -99818,7 +99880,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "server.mjs": "d769c273 kit",
   "smithable.lock": "035ce4ef generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
-  "src/components/ui/button.tsx": "43356a7c kit",
+  "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
@@ -99836,7 +99898,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "5512b5cf kit",
+  "src/kit/AppShell.tsx": "3290522d kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
@@ -99844,7 +99906,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "41e1039c kit",
-  "src/kit/ModelForm.tsx": "c0b46eb4 kit",
+  "src/kit/ModelForm.tsx": "c52ac280 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -99889,7 +99951,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c1e5aa0c kit",
+  "src/kit/words/en.ts": "fbc4dac3 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -103351,7 +103413,11 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/items/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["items"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["items"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("items", w.newOne("item")),
   component: NewItemPage,
 });
@@ -104016,7 +104082,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "server.mjs": "d769c273 kit",
   "smithable.lock": "035ce4ef generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
-  "src/components/ui/button.tsx": "43356a7c kit",
+  "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
@@ -104047,9 +104113,9 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "5512b5cf kit",
+  "src/kit/AppShell.tsx": "3290522d kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Ask.tsx": "f158ea7a kit",
+  "src/kit/Ask.tsx": "833d6c58 kit",
   "src/kit/Chat.tsx": "4f54c5e4 kit",
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
@@ -104057,9 +104123,9 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "91c6ce46 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Inspector.tsx": "2425cac5 kit",
+  "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "41e1039c kit",
-  "src/kit/ModelForm.tsx": "c0b46eb4 kit",
+  "src/kit/ModelForm.tsx": "c52ac280 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -104067,7 +104133,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
-  "src/kit/SignIn.tsx": "323de548 kit",
+  "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
   "src/kit/Together.tsx": "66a45263 kit",
   "src/kit/access.ts": "fa1402b7 kit",
@@ -104116,7 +104182,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c1e5aa0c kit",
+  "src/kit/words/en.ts": "fbc4dac3 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "57b7eaca generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -104137,7 +104203,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/index.tsx": "781b7593 generated",
   "src/routes/items/$id.tsx": "9385cb5d generated",
   "src/routes/items/index.tsx": "b1939eda generated",
-  "src/routes/items/new.tsx": "6d8d9bc4 generated",
+  "src/routes/items/new.tsx": "a6974492 generated",
   "src/routes/robots[.]txt.ts": "472c1e51 generated",
   "src/routes/sign-in.tsx": "563d1820 generated",
   "src/routes/sitemap[.]xml.ts": "8c1882fb generated",
@@ -104682,6 +104748,11 @@ function signedIn(role: string): Viewer {
 /** Owns the records that are someone else's. */
 const stranger = signedIn("staff");
 
+/** A change without some of its values: what it leaves out stays as it was. */
+function without<T extends object, K extends keyof T>(values: T, ...keys: K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(values).filter(([key]) => !(keys as string[]).includes(key))) as Omit<T, K>;
+}
+
 /** Whether the action is allowed; any other failure fails the test. */
 async function can(action: () => unknown): Promise<boolean> {
   try {
@@ -104894,7 +104965,7 @@ describe("Dish", () => {
       readOthers: await reads(dishData, viewer, others.id),
       readOwn: false,
       create: await can(() => dishData.create(viewer, dishValues(null))),
-      changeOthers: await can(() => dishData.update(viewer, others.id, dishValues(stranger.id))),
+      changeOthers: await can(() => dishData.update(viewer, others.id, without(dishValues(stranger.id), "menuId"))),
       changeOwn: false,
       deleteOthers: await can(() => dishData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -111598,7 +111669,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "server.mjs": "d769c273 kit",
   "smithable.lock": "035ce4ef generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
-  "src/components/ui/button.tsx": "43356a7c kit",
+  "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
@@ -111610,7 +111681,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "97d5231d generated",
   "src/db/seed.ts": "5c4bd419 generated",
-  "src/generated/access.test.ts": "ba79057d generated",
+  "src/generated/access.test.ts": "75f50e34 generated",
   "src/generated/activity.server.ts": "1c3531e4 generated",
   "src/generated/app.ts": "460919da generated",
   "src/generated/custom.ts": "5801b2b0 generated",
@@ -111646,7 +111717,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "5512b5cf kit",
+  "src/kit/AppShell.tsx": "3290522d kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
@@ -111655,7 +111726,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "41e1039c kit",
-  "src/kit/ModelForm.tsx": "c0b46eb4 kit",
+  "src/kit/ModelForm.tsx": "c52ac280 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -111663,9 +111734,9 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
-  "src/kit/SignIn.tsx": "323de548 kit",
+  "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "747e91fd kit",
+  "src/kit/Users.tsx": "1bc48d2f kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -111704,7 +111775,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c1e5aa0c kit",
+  "src/kit/words/en.ts": "fbc4dac3 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -126501,7 +126572,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "server.mjs": "d769c273 kit",
   "smithable.lock": "035ce4ef generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
-  "src/components/ui/button.tsx": "43356a7c kit",
+  "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
@@ -126559,10 +126630,10 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "5512b5cf kit",
+  "src/kit/AppShell.tsx": "3290522d kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Articles.tsx": "dc0a24cd kit",
-  "src/kit/Ask.tsx": "f158ea7a kit",
+  "src/kit/Ask.tsx": "833d6c58 kit",
   "src/kit/Chat.tsx": "4f54c5e4 kit",
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
@@ -126571,12 +126642,12 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Filters.tsx": "91c6ce46 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Keys.tsx": "f32c246d kit",
+  "src/kit/Inspector.tsx": "bf781343 kit",
+  "src/kit/Keys.tsx": "ef953ff5 kit",
   "src/kit/Landing.tsx": "41e1039c kit",
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "c0b46eb4 kit",
+  "src/kit/ModelForm.tsx": "c52ac280 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -126584,10 +126655,10 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
-  "src/kit/SignIn.tsx": "323de548 kit",
+  "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "747e91fd kit",
+  "src/kit/Users.tsx": "1bc48d2f kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "e8f82a44 kit",
@@ -126637,7 +126708,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c1e5aa0c kit",
+  "src/kit/words/en.ts": "fbc4dac3 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -127219,6 +127290,11 @@ function signedIn(role: string): Viewer {
 /** Owns the records that are someone else's. */
 const stranger = signedIn("agent");
 
+/** A change without some of its values: what it leaves out stays as it was. */
+function without<T extends object, K extends keyof T>(values: T, ...keys: K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(values).filter(([key]) => !(keys as string[]).includes(key))) as Omit<T, K>;
+}
+
 /** Whether the action is allowed; any other failure fails the test. */
 async function can(action: () => unknown): Promise<boolean> {
   try {
@@ -127404,7 +127480,7 @@ describe("Message", () => {
       readOthers: await reads(messageData, viewer, others.id),
       readOwn: false,
       create: await can(() => messageData.create(viewer, messageValues(null))),
-      changeOthers: await can(() => messageData.update(viewer, others.id, messageValues(stranger.id))),
+      changeOthers: await can(() => messageData.update(viewer, others.id, without(messageValues(stranger.id), "supportCaseId"))),
       changeOwn: false,
       deleteOthers: await can(() => messageData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -134999,7 +135075,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "server.mjs": "d769c273 kit",
   "smithable.lock": "035ce4ef generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
-  "src/components/ui/button.tsx": "43356a7c kit",
+  "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
@@ -135008,7 +135084,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "f7e7e706 generated",
   "src/db/seed.ts": "59920618 generated",
-  "src/generated/access.test.ts": "4f8e17db generated",
+  "src/generated/access.test.ts": "05a05b48 generated",
   "src/generated/actions/assign-to-me.server.ts": "53216508 generated",
   "src/generated/actions/assign-to-me.ts": "7f1c30db generated",
   "src/generated/actions/assign-to.server.ts": "af50fb9b generated",
@@ -135046,9 +135122,9 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "5512b5cf kit",
+  "src/kit/AppShell.tsx": "3290522d kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Ask.tsx": "f158ea7a kit",
+  "src/kit/Ask.tsx": "833d6c58 kit",
   "src/kit/Chat.tsx": "4f54c5e4 kit",
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
@@ -135057,9 +135133,9 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "91c6ce46 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Inspector.tsx": "2425cac5 kit",
+  "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "c0b46eb4 kit",
+  "src/kit/ModelForm.tsx": "c52ac280 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -135068,10 +135144,10 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
-  "src/kit/SignIn.tsx": "323de548 kit",
+  "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
   "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Users.tsx": "747e91fd kit",
+  "src/kit/Users.tsx": "1bc48d2f kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -135125,7 +135201,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c1e5aa0c kit",
+  "src/kit/words/en.ts": "fbc4dac3 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -136238,6 +136314,11 @@ const mailOf = (id: string) => \`\${id.replace("test-user-", "user")}@example.co
 /** Owns the records that are someone else's. */
 const stranger = signedIn("member");
 
+/** A change without some of its values: what it leaves out stays as it was. */
+function without<T extends object, K extends keyof T>(values: T, ...keys: K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(values).filter(([key]) => !(keys as string[]).includes(key))) as Omit<T, K>;
+}
+
 /** Whether the action is allowed; any other failure fails the test. */
 async function can(action: () => unknown): Promise<boolean> {
   try {
@@ -137348,7 +137429,7 @@ describe("RepairUpdate", () => {
       readOthers: await reads(repairUpdateData, viewer, others.id),
       readOwn: await reads(repairUpdateData, viewer, own.id),
       create: await can(() => repairUpdateData.create(viewer, repairUpdateValues(viewer.id))),
-      changeOthers: await can(() => repairUpdateData.update(viewer, others.id, { ...repairUpdateValues(stranger.id), repairId: others.repairId })),
+      changeOthers: await can(() => repairUpdateData.update(viewer, others.id, without({ ...repairUpdateValues(stranger.id), repairId: others.repairId }, "repairId"))),
       changeOwn: await can(() => repairUpdateData.update(viewer, own.id, { ...repairUpdateValues(viewer.id), repairId: own.repairId })),
       deleteOthers: await can(() => repairUpdateData.remove(viewer, others.id)),
       deleteOwn: await can(() => repairUpdateData.remove(viewer, own.id)),
@@ -137371,7 +137452,7 @@ describe("RepairUpdate", () => {
       readOthers: await reads(repairUpdateData, viewer, others.id),
       readOwn: await reads(repairUpdateData, viewer, own.id),
       create: await can(() => repairUpdateData.create(viewer, repairUpdateValues(viewer.id))),
-      changeOthers: await can(() => repairUpdateData.update(viewer, others.id, { ...repairUpdateValues(stranger.id), repairId: others.repairId })),
+      changeOthers: await can(() => repairUpdateData.update(viewer, others.id, without({ ...repairUpdateValues(stranger.id), repairId: others.repairId }, "repairId"))),
       changeOwn: await can(() => repairUpdateData.update(viewer, own.id, { ...repairUpdateValues(viewer.id), repairId: own.repairId })),
       deleteOthers: await can(() => repairUpdateData.remove(viewer, others.id)),
       deleteOwn: await can(() => repairUpdateData.remove(viewer, own.id)),
@@ -137393,7 +137474,7 @@ describe("RepairUpdate", () => {
       readOthers: await reads(repairUpdateData, viewer, others.id),
       readOwn: false,
       create: await can(() => repairUpdateData.create(viewer, repairUpdateValues(null))),
-      changeOthers: await can(() => repairUpdateData.update(viewer, others.id, { ...repairUpdateValues(stranger.id), repairId: others.repairId })),
+      changeOthers: await can(() => repairUpdateData.update(viewer, others.id, without({ ...repairUpdateValues(stranger.id), repairId: others.repairId }, "repairId"))),
       changeOwn: false,
       deleteOthers: await can(() => repairUpdateData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -137625,7 +137706,7 @@ describe("BenchMaintenance", () => {
       readOthers: await reads(benchMaintenanceData, viewer, others.id),
       readOwn: false,
       create: await can(() => benchMaintenanceData.create(viewer, benchMaintenanceValues(null))),
-      changeOthers: await can(() => benchMaintenanceData.update(viewer, others.id, benchMaintenanceValues(stranger.id))),
+      changeOthers: await can(() => benchMaintenanceData.update(viewer, others.id, without(benchMaintenanceValues(stranger.id), "benchId"))),
       changeOwn: false,
       deleteOthers: await can(() => benchMaintenanceData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -137741,7 +137822,7 @@ describe("Appointment", () => {
       readOthers: await reads(appointmentData, viewer, others.id),
       readOwn: false,
       create: await can(() => appointmentData.create(viewer, appointmentValues(null))),
-      changeOthers: await can(() => appointmentData.update(viewer, others.id, { ...appointmentValues(stranger.id), benchId: others.benchId })),
+      changeOthers: await can(() => appointmentData.update(viewer, others.id, without({ ...appointmentValues(stranger.id), benchId: others.benchId }, "benchId"))),
       changeOwn: false,
       deleteOthers: await can(() => appointmentData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -138059,7 +138140,7 @@ describe("KitLine", () => {
       readOthers: await reads(kitLineData, viewer, others.id),
       readOwn: await reads(kitLineData, viewer, own.id),
       create: await can(() => kitLineData.create(viewer, kitLineValues(viewer.id))),
-      changeOthers: await can(() => kitLineData.update(viewer, others.id, kitLineValues(stranger.id))),
+      changeOthers: await can(() => kitLineData.update(viewer, others.id, without(kitLineValues(stranger.id), "orderId"))),
       changeOwn: await can(() => kitLineData.update(viewer, own.id, kitLineValues(viewer.id))),
       deleteOthers: await can(() => kitLineData.remove(viewer, others.id)),
       deleteOwn: await can(() => kitLineData.remove(viewer, own.id)),
@@ -138082,7 +138163,7 @@ describe("KitLine", () => {
       readOthers: await reads(kitLineData, viewer, others.id),
       readOwn: await reads(kitLineData, viewer, own.id),
       create: await can(() => kitLineData.create(viewer, kitLineValues(viewer.id))),
-      changeOthers: await can(() => kitLineData.update(viewer, others.id, kitLineValues(stranger.id))),
+      changeOthers: await can(() => kitLineData.update(viewer, others.id, without(kitLineValues(stranger.id), "orderId"))),
       changeOwn: await can(() => kitLineData.update(viewer, own.id, kitLineValues(viewer.id))),
       deleteOthers: await can(() => kitLineData.remove(viewer, others.id)),
       deleteOwn: await can(() => kitLineData.remove(viewer, own.id)),
@@ -138104,7 +138185,7 @@ describe("KitLine", () => {
       readOthers: await reads(kitLineData, viewer, others.id),
       readOwn: false,
       create: await can(() => kitLineData.create(viewer, kitLineValues(null))),
-      changeOthers: await can(() => kitLineData.update(viewer, others.id, kitLineValues(stranger.id))),
+      changeOthers: await can(() => kitLineData.update(viewer, others.id, without(kitLineValues(stranger.id), "orderId"))),
       changeOwn: false,
       deleteOthers: await can(() => kitLineData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -146436,7 +146517,7 @@ export const bookingData = {
     if (taken >= (tx.select({ n: schema.sessions.seats }).from(schema.sessions).where(eq(schema.sessions.id, values.sessionId)).get()?.n ?? 0)) throw new Conflict("full");
     if (!(!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role)))) {
       const closesAt = (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, values.sessionId)).get()?.t; return at ? new Date(at.getTime() - 7200000) : undefined; })();
-      if (closesAt && now().getTime() > closesAt.getTime()) throw new Conflict("closed");
+      if (closesAt && now().getTime() >= closesAt.getTime()) throw new Conflict("closed");
     }
     return values;
   },
@@ -146455,18 +146536,18 @@ export const bookingData = {
         const perId = values.sessionId ?? before.sessionId;
         const moving = values.sessionId !== undefined && values.sessionId !== before.sessionId;
         const was = counted(before);
-        const will = counted({ ...before, ...updated });
+        const will = counted({ ...before, ...Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined)) });
         if (will && (moving || !was)) {
           const taken = tx.select({ n: count() }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, perId), eq(schema.bookings.status, "confirmed"), ne(schema.bookings.id, id))).get()?.n ?? 0;
           if (taken >= (tx.select({ n: schema.sessions.seats }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.n ?? 0)) throw new Conflict("full");
           if (!(!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role)))) {
             const closesAt = (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.t; return at ? new Date(at.getTime() - 7200000) : undefined; })();
-            if (closesAt && now().getTime() > closesAt.getTime()) throw new Conflict("closed");
+            if (closesAt && now().getTime() >= closesAt.getTime()) throw new Conflict("closed");
           }
         }
         if (was && !will && !moving && !(!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role)))) {
           const cancelUntilAt = (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.t; return at ? new Date(at.getTime() - 86400000) : undefined; })();
-          if (cancelUntilAt && now().getTime() > cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
+          if (cancelUntilAt && now().getTime() >= cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
         }
       }
       if (before) {
@@ -146846,7 +146927,7 @@ export const bookingData = {
         if (!(!!viewer && (!!viewer.system || bookingAccess.delete.roles.includes(viewer.role)))) {
           const perId = tx.select({ p: schema.bookings.sessionId }).from(schema.bookings).where(eq(schema.bookings.id, id)).get()?.p;
           const cancelUntilAt = perId == null ? undefined : (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.t; return at ? new Date(at.getTime() - 86400000) : undefined; })();
-          if (cancelUntilAt && now().getTime() > cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
+          if (cancelUntilAt && now().getTime() >= cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
         }
         const gone = tx.delete(schema.bookings).where(eq(schema.bookings.id, id)).returning().get();
         if (gone) {
@@ -146881,7 +146962,7 @@ export const bookingData = {
           if (!(!!viewer && (!!viewer.system || bookingAccess.delete.roles.includes(viewer.role)))) {
             const perId = tx.select({ p: schema.bookings.sessionId }).from(schema.bookings).where(eq(schema.bookings.id, row.id)).get()?.p;
             const cancelUntilAt = perId == null ? undefined : (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.t; return at ? new Date(at.getTime() - 86400000) : undefined; })();
-            if (cancelUntilAt && now().getTime() > cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
+            if (cancelUntilAt && now().getTime() >= cancelUntilAt.getTime()) throw new Conflict("cancel-closed");
           }
           const gone = tx.delete(schema.bookings).where(eq(schema.bookings.id, row.id)).returning().get();
           if (gone) {
@@ -164610,7 +164691,11 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/benches/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["benches"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["benches"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "staff"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("benches", w.newOne("bench")),
   component: NewBenchPage,
 });
@@ -166606,7 +166691,11 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/kits/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["kits"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["kits"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "staff"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("kits", w.newOne("repair kit")),
   component: NewRepairKitPage,
 });
@@ -167358,7 +167447,11 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/people/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["people"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["people"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "staff"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("people", w.newOne("employee")),
   component: NewEmployeePage,
 });
@@ -168113,7 +168206,11 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 
 export const Route = createFileRoute("/repairs/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["repairs"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["repairs"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "staff"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("repairs", w.newOne("repair")),
   loader: async () => ({ options: { assigneeId: await repairUserOptions(), ...((await repairOwnerOptions()) === null ? { memberEmail: null } : {}) } }),
   component: NewRepairPage,
@@ -168460,7 +168557,11 @@ import { instantOf } from "#/kit/zoned";
 import { count, optional, type Search, text } from "#/kit/params";
 
 export const Route = createFileRoute("/saved-sessions/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["savedSessions"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["savedSessions"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "staff", "mentor"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("savedSessions", w.newOne("session")),
   validateSearch: (s: Search) => optional({ startsAt: text(s.startsAt, 40), mentor: count(s.mentor) }),
   loader: async () => ({ options: { mentorId: await employeeOptions() } }),
@@ -168885,7 +168986,11 @@ import { instantOf } from "#/kit/zoned";
 import { count, optional, type Search, text } from "#/kit/params";
 
 export const Route = createFileRoute("/sessions/new")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["sessions"], context.viewer, location.href),
+  // The page's rule, then who may add: the list shows its New button by the same one.
+  beforeLoad: ({ context, location }) => {
+    guardPage(pageAccess["sessions"], context.viewer, location.href);
+    guardPage({ public: false, roles: ["admin", "staff", "mentor"], owner: false }, context.viewer, location.href);
+  },
   head: () => pageHead("sessions", w.newOne("session")),
   validateSearch: (s: Search) => optional({ startsAt: text(s.startsAt, 40), mentor: count(s.mentor) }),
   loader: async () => ({ options: { mentorId: await employeeOptions() } }),
@@ -173874,7 +173979,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "server.mjs": "d769c273 kit",
   "smithable.lock": "035ce4ef generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
-  "src/components/ui/button.tsx": "43356a7c kit",
+  "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
@@ -173883,7 +173988,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/db/index.ts": "ba378d34 kit",
   "src/db/schema.ts": "cfc78479 generated",
   "src/db/seed.ts": "bce57779 generated",
-  "src/generated/access.test.ts": "34dac78c generated",
+  "src/generated/access.test.ts": "75b88837 generated",
   "src/generated/actions/answered.server.ts": "dbbce8c1 generated",
   "src/generated/actions/answered.ts": "b5d24732 generated",
   "src/generated/actions/begin-repair.server.ts": "6094aa94 generated",
@@ -173920,7 +174025,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "0560a9bc generated",
-  "src/generated/booking.server.ts": "da3df4e0 generated",
+  "src/generated/booking.server.ts": "b48158e7 generated",
   "src/generated/booking.ts": "eb65b6e9 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "a4f9148f generated",
@@ -174006,10 +174111,10 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "5512b5cf kit",
+  "src/kit/AppShell.tsx": "3290522d kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Articles.tsx": "dc0a24cd kit",
-  "src/kit/Ask.tsx": "f158ea7a kit",
+  "src/kit/Ask.tsx": "833d6c58 kit",
   "src/kit/Calculator.tsx": "590a4703 kit",
   "src/kit/Calendar.tsx": "16e3c0d5 kit",
   "src/kit/Chat.tsx": "4f54c5e4 kit",
@@ -174023,14 +174128,14 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Filters.tsx": "91c6ce46 kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Inspector.tsx": "2425cac5 kit",
-  "src/kit/Keys.tsx": "f32c246d kit",
+  "src/kit/Inspector.tsx": "bf781343 kit",
+  "src/kit/Keys.tsx": "ef953ff5 kit",
   "src/kit/Landing.tsx": "41e1039c kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "c0b46eb4 kit",
+  "src/kit/ModelForm.tsx": "c52ac280 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
@@ -174042,16 +174147,16 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/PictureInput.tsx": "c399c2c3 kit",
   "src/kit/RecordPayments.tsx": "8b426ac8 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/Reserve.tsx": "0fdf155f kit",
+  "src/kit/Reserve.tsx": "150ae22f kit",
   "src/kit/Review.tsx": "3dc198b3 kit",
   "src/kit/SearchBox.tsx": "7861f45a kit",
   "src/kit/SelectionBar.tsx": "97aa9165 kit",
-  "src/kit/SignIn.tsx": "323de548 kit",
+  "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Slots.tsx": "2dc8163f kit",
   "src/kit/SoundControls.tsx": "5699608e kit",
   "src/kit/Together.tsx": "66a45263 kit",
   "src/kit/Trash.tsx": "23a35263 kit",
-  "src/kit/Users.tsx": "747e91fd kit",
+  "src/kit/Users.tsx": "1bc48d2f kit",
   "src/kit/access.ts": "fa1402b7 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "e8f82a44 kit",
@@ -174115,7 +174220,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "c1e5aa0c kit",
+  "src/kit/words/en.ts": "fbc4dac3 kit",
   "src/kit/zoned.ts": "60f51d96 kit",
   "src/lib/app-card.server.ts": "0e591211 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -174148,7 +174253,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/bench-maintenance/new.tsx": "401a9d72 generated",
   "src/routes/benches/$id.tsx": "77cae459 generated",
   "src/routes/benches/index.tsx": "786641e9 generated",
-  "src/routes/benches/new.tsx": "58ef74b7 generated",
+  "src/routes/benches/new.tsx": "05c01971 generated",
   "src/routes/bookings/$id.tsx": "2f2a4a02 generated",
   "src/routes/bookings/index.tsx": "99ddba38 generated",
   "src/routes/bookings/new.tsx": "7770c591 generated",
@@ -174173,7 +174278,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/kit-orders/new.tsx": "064d8087 generated",
   "src/routes/kits/$id.tsx": "baa67f75 generated",
   "src/routes/kits/index.tsx": "b78f5c9c generated",
-  "src/routes/kits/new.tsx": "1df0d224 generated",
+  "src/routes/kits/new.tsx": "370dda6e generated",
   "src/routes/mcp.ts": "7c8c0be0 generated",
   "src/routes/messages/$id.tsx": "e675aff8 generated",
   "src/routes/messages/index.tsx": "b86fb47c generated",
@@ -174183,7 +174288,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/payments/index.tsx": "edae8a1f generated",
   "src/routes/people/$id.tsx": "de33b0a9 generated",
   "src/routes/people/index.tsx": "5662a505 generated",
-  "src/routes/people/new.tsx": "b284d877 generated",
+  "src/routes/people/new.tsx": "9be71cdd generated",
   "src/routes/privacy/index.tsx": "6c3b966b generated",
   "src/routes/profile/index.tsx": "4e2668cb generated",
   "src/routes/repair-desk/index.tsx": "e1ee315c generated",
@@ -174191,15 +174296,15 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/repairs/$id.tsx": "76da23ac generated",
   "src/routes/repairs/$id_.document.tsx": "b1b6f35b generated",
   "src/routes/repairs/index.tsx": "10d6b828 generated",
-  "src/routes/repairs/new.tsx": "7d567225 generated",
+  "src/routes/repairs/new.tsx": "b195385f generated",
   "src/routes/robots[.]txt.ts": "7cf690ef generated",
   "src/routes/saved-sessions/$id.tsx": "933fa8aa generated",
   "src/routes/saved-sessions/index.tsx": "2ceb36f6 generated",
-  "src/routes/saved-sessions/new.tsx": "06f0c8ae generated",
+  "src/routes/saved-sessions/new.tsx": "26e410c5 generated",
   "src/routes/services/index.tsx": "39452879 generated",
   "src/routes/sessions/$id.tsx": "03386ef5 generated",
   "src/routes/sessions/index.tsx": "5a98d57d generated",
-  "src/routes/sessions/new.tsx": "cdb33db2 generated",
+  "src/routes/sessions/new.tsx": "2381ea0f generated",
   "src/routes/sign-in.tsx": "1dedd1c4 generated",
   "src/routes/sitemap[.]xml.ts": "d693fe98 generated",
   "src/routes/supplies/index.tsx": "d9418439 generated",

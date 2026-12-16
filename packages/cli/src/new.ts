@@ -76,11 +76,10 @@ import {
 import {
   administered,
   defaultAssumptions,
+  exampleRecords,
   gitEmail,
   knownZone,
   named,
-  sampleFiles,
-  sampleModel,
   withoutSampleDomains,
   withTimeZone,
 } from "./new-files.js";
@@ -631,11 +630,16 @@ export async function create(
     io.err(`${dir} already exists and is not empty.\n`);
     return 1;
   }
+  // No model set up (T778): the starter as it is, built here and kept as private as the
+  // description below (keptPrivate), rather than a refusal that sends the person to build the
+  // starter alone, public as it is.
+  const starterOnly = saved
+    ? saved.hasModel === false
+    : (providers.length === 0 || Boolean(options.starterOnly)) && !website;
+  // Whether a drafted app's missing example records are said: not when none were asked for.
+  const writesSamples =
+    !starterOnly && options.sampleData !== false && process.env.SMITHABLE_NO_SAMPLES !== "1";
   if (description && !saved) {
-    // No model set up (T778): the starter as it is, built here and kept as private as the
-    // description below (keptPrivate), rather than a refusal that sends the person to build the
-    // starter alone, public as it is.
-    const starterOnly = (providers.length === 0 || Boolean(options.starterOnly)) && !website;
     // Said as what the person got and what not (Fable M647): the starter unchanged, not an app made
     // from the description; in Studio too, as the first of the draft's assumptions.
     const unchanged = options.starterOnly
@@ -880,6 +884,12 @@ export async function create(
         draftedSamples = drafted.samples;
       }
       if (preview) {
+        if (ir && writesSamples) {
+          // The pictures are picked when the app is made: any one stands for them here.
+          const any = Object.keys(draftedSamples).map((model) => ({ file: "", alt: "any", model }));
+          const { note } = exampleRecords(draftedSamples, ir, any);
+          if (note) io.out(note);
+        }
         try {
           writePreview(preview, {
             name,
@@ -1001,8 +1011,8 @@ export async function create(
   if (rejectInvalidWebsite(files)) return 1;
   // Its sample records; none at all with --no-sample-data, which also leaves the database empty.
   const sampleData = options.sampleData !== false;
-  // A drafted app keeps the starter's records for the models and fields it kept (fitSamples);
-  // the rest get generated rows.
+  // A drafted app has only the records drafted for it; a model without any gets generated rows,
+  // never the starter's, which are of another business (T3738).
   const starterSamples = Object.entries(STARTER_SAMPLES[name] ?? {}).map(([path, text]) => ({
     path,
     text,
@@ -1010,17 +1020,13 @@ export async function create(
   const drafted = options.describe
     ? validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).ir
     : undefined;
-  const samples = !options.describe
-    ? starterSamples
-    : drafted
-      ? fitSamples(
-          [
-            ...starterSamples.filter((s) => !(sampleModel(s.path) in draftedSamples)),
-            ...sampleFiles(draftedSamples, drafted, pictures, fromPage),
-          ],
-          drafted,
-        )
-      : [];
+  let samples = options.describe ? [] : starterSamples;
+  if (drafted && starterOnly) samples = fitSamples(starterSamples, drafted);
+  else if (drafted) {
+    const own = exampleRecords(draftedSamples, drafted, pictures, fromPage);
+    samples = own.files;
+    if (writesSamples && own.note) io.out(own.note);
+  }
   let repaired: Record<string, string> | undefined;
   if (website) {
     const copyFiles = {
@@ -1077,8 +1083,19 @@ export async function create(
       // The starter's own pictures (a drafted app's texts may still use them), then the page's as
       // sample pictures (never linked to the site) or the library's where its list says
       // (samples/<n>.webp, and hero.webp): the hero picked for this app replaces the starter's.
+      // Its sample pictures are its records': generated rows would take them (T3738).
       const starterAssets =
-        website || options.pictureData === false ? {} : (STARTER_ASSETS[name] ?? {});
+        website || options.pictureData === false
+          ? {}
+          : Object.fromEntries(
+              Object.entries(STARTER_ASSETS[name] ?? {}).filter(
+                ([file]) =>
+                  !options.describe ||
+                  starterOnly ||
+                  !file.startsWith("public/images/samples/") ||
+                  files["smithable.content.yml"]?.includes(file.slice("public/".length)),
+              ),
+            );
       // The record of what was placed names the library's version (first-look.md §4.2).
       if (
         library === undefined &&

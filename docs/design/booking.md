@@ -102,6 +102,42 @@ From the UI feedback's product decisions (a tester's report of 2026-10-17; Johan
   nothing is written for sessions in particular. A separate Reschedule action
   is words on top and waits for a case.
 
+The exact moment of either deadline is closed, on the server as on the pages (T3722).
+
 The split: the grammar, validation, the data layer's checks and fan-out, and the spec reference
 are core's (Fable 58 and 59); the words, the dialog and the starter's values are the kit's
 (A 133 and 134).
+
+## 7. A place is not moved out after the deadline (`closesChanges`, T3722)
+
+`cancelUntil` says until when a member may cancel. Moving the booking to a later session, and
+cancelling it there, gave the same place back after that. `closesChanges: true` beside it closes
+that too: the word and its meaning are the ones appointments have (appointments.md §10).
+
+- **One question:** does this write give up a counted place? A counted booking that moves to another
+  record, stops being counted (`where`), or both at once does. The deadline is the one of the session
+  as stored before the change, read in the write's own transaction, and it is asked before anything
+  about where the booking would go.
+- **Closed to the owner**, from the moment itself on, also through an action run only as the owner,
+  and by deleting what the booking belongs to and taking it along.
+- **Open to others**, each for what it is granted: a role with `write` on the model, a role granted
+  the action by name (a custom action's changes too), and the app itself. Delete keeps its own grant:
+  write gives no delete, delete gives no moves. Removing a person's account, and clearing the trash,
+  never ask.
+- **Open to the owner:** every other field, the same session sent back, and a booking that holds no
+  place. The destination's own checks (full for everyone, closed for those without write) are as
+  before.
+- **The pages:** past the deadline the booking's own page offers its owner no change of session or of
+  what counts it, no Delete and no action that gives the place up, and says since when, as Reserve
+  does. A page left open is refused in words (`change-closed`, `cancel-closed`).
+- **No key, no change.** An app without it keeps its moves, and its summary and `validate --explain`
+  say so and name the key. `setCapacity` and a draft write it where they make a new `capacity` with
+  `cancelUntil`, the booking starter has it, and nothing adds it on its own to one already there. It
+  is not written where the reference is `locked: true`: nothing moves there.
+- **Not part of it:** confirming again after a move, mails about moves, waiting lists, and a deadline
+  of its own for moves.
+
+ARCHITECTURE §2.4: every studio with a cancelling deadline has the question (1); it is one comparison
+of times, read from what is stored (2); in words it would be a rule on two fields, each action and
+the delete (3); it names no technology (4); and it must hold in the write's transaction, beside the
+count of places (5).

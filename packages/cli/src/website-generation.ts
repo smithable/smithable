@@ -4,6 +4,7 @@ import { parseExpression, parse as parseProgram } from "@babel/parser";
 import { generateApp, kitSources, starterSources } from "@smithable/adapter-tanstack";
 import { cardFiles } from "./card.js";
 import { templateKitRevision } from "./maintenance.js";
+import { taggedContent } from "./picture-style.js";
 import { treeText } from "./secrets.js";
 import { replaceSitePersonalText } from "./site-personal.js";
 import { loadSpec } from "./validate.js";
@@ -28,6 +29,7 @@ import {
   inertSampleContactText,
   personalReplacer,
   replaceWebsitePersonalFiles,
+  withoutHeldServices,
 } from "./website-personal-files.js";
 
 const folded = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -90,7 +92,8 @@ function compilerIdentity(
     auth,
     // The same spec files generate() passes, so the app card's facts match the written ones.
     cardFiles: cardFiles(dir, content ?? {}),
-    ...(content ? { content } : {}),
+    // With each picture's version in its address, as generate() compiles it.
+    ...(content ? { content: taggedContent(dir, content) } : {}),
     ...(ux ? { ux } : {}),
     ...(themes ? { themes } : {}),
     ...(plugins?.length ? { plugins } : {}),
@@ -116,8 +119,22 @@ function compilerIdentity(
       ? { timezone: neutralZone }
       : {};
   // Nor are the image library's words about its picture anyone's, where this build placed them.
-  const neutralContent = content && withoutLibraryWords(content, library, neutralName);
-  const neutralOptions = { ...options, ...(neutralContent ? { content: neutralContent } : {}) };
+  const neutralContent =
+    content && taggedContent(dir, withoutLibraryWords(content, library, neutralName));
+  // Nor is a service's name that the samples' own check keeps, where it came from its record.
+  const neutralSamples =
+    samples &&
+    withoutHeldServices(
+      samples,
+      treeText(join(dir, "smithable.yml")),
+      context.personalMap,
+      neutralName,
+    );
+  const neutralOptions = {
+    ...options,
+    ...(neutralContent ? { content: neutralContent } : {}),
+    ...(neutralSamples ? { samples: neutralSamples } : {}),
+  };
   const actual = generateApp(ir, options);
   const neutral = new Map(
     generateApp(
@@ -395,6 +412,8 @@ export function replaceWebsitePersonalArtifacts(
   const compiler = trustedCompilerOutput ? compilerIdentity(dir, context, library) : undefined;
   const withoutFixed = compiler && withoutFixedWords(compiler.inputs, context.personalMap);
   const replacePersonal = personalReplacer(context.personalMap);
+  const specFile = join(dir, "smithable.yml");
+  const spec = existsSync(specFile) ? treeText(specFile) : undefined;
   let count = 0;
   const visit = (path: string, relative: string) => {
     for (const entry of readdirSync(path, { withFileTypes: true })) {
@@ -430,6 +449,7 @@ export function replaceWebsitePersonalArtifacts(
             },
             context,
             library ?? NO_LIBRARY,
+            spec,
           );
           const next = checked[name];
           if (trustedCompilerOutput && next !== undefined && next !== source)

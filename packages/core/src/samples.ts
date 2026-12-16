@@ -488,14 +488,14 @@ function samplePicture(
 }
 
 /**
- * A starter's sample files fitted to an app drafted from it: the files of models the draft
- * kept, each record with only the fields the draft's model has, and without the records that
- * no longer fit (a choice value that went, a required field the starter never had, a reference
- * to a record that is gone). What is left passes validateSamples with nothing to say, so the
- * first preview shows real records wherever the draft kept the starter's shape. A record's
- * owner (`owner: Maja`) stays where the draft signs people in and has that sample user; else
- * the key goes, and with it the whole record of a model with a capacity or that occupies time
- * (a place or a time that is nobody's would be taken in every build).
+ * Sample files fitted to an app: those drafted for it, or the starter's own where the app is
+ * that starter (exampleRecords in the CLI's new-files.ts). Kept are the files of models it has,
+ * each record with only the fields its model has, and without the records that do not fit (a
+ * choice value that went, a required field with no value, a reference to a record that is
+ * gone). What is left passes validateSamples with nothing to say. A record's owner
+ * (`owner: Maja`) stays where the app signs people in and has that sample user; else the key
+ * goes, and with it the whole record of a model with a capacity or that occupies time (a place
+ * or a time that is nobody's would be taken in every build).
  */
 export function fitSamples(
   files: readonly { path: string; text: string }[],

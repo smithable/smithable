@@ -538,7 +538,7 @@ export const bookingData = {
         const perId = values.sessionId ?? before.sessionId;
         const moving = values.sessionId !== undefined && values.sessionId !== before.sessionId;
         const was = counted(before);
-        const will = counted({ ...before, ...updated });
+        const will = counted({ ...before, ...Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined)) });
         if (will && (moving || !was)) {
           const taken = tx.select({ n: count() }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, perId), eq(schema.bookings.status, "confirmed"), ne(schema.bookings.id, id))).get()?.n ?? 0;
           if (taken >= (tx.select({ n: schema.sessions.capacity }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.n ?? 0)) throw new Conflict("full");
