@@ -34,7 +34,7 @@ export interface LookSheet {
     skipped: { path: string; reason: string }[];
   };
   /** Each source page and the app page made from it, or none. */
-  map: { source: string; app: string | null }[];
+  map: { source: string; app: string | null; why?: string }[];
   /** Why the looks are missing, when they are. */
   notMeasured?: string;
 }
@@ -69,6 +69,8 @@ interface Deps {
 interface Site {
   url: string;
   pages: SiteReadPage[];
+  /** The addresses of the pages a sample had nothing to show for: not lost, left out. */
+  leftOut?: string[];
 }
 /** The source's side: the pages chosen for this app that were read, and those left out. */
 export type SourceRead = Pick<LookSheet["source"], "looks" | "skipped"> & {
@@ -155,7 +157,12 @@ export async function measureFromWebsite(
   if (!ir) return undefined;
   const structure = sourceStructure(site.pages, site.url);
   const app = appStructure(ir);
-  const map = pageMap(structure, app);
+  const leftOut = new Set(site.leftOut?.map(pageKey));
+  const map = pageMap(structure, app).map((entry) =>
+    !entry.app && leftOut.has(entry.source)
+      ? { ...entry, why: "only filler as a sample, so no page was made" }
+      : entry,
+  );
   const sheet: LookSheet = {
     version: 1,
     source: { url: site.url, structure, looks: [], skipped: [] },

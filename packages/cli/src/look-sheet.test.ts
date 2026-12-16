@@ -100,6 +100,14 @@ test("without a browser: the structure is written, the look is said to be unmeas
     { source: "/careers", app: null },
     { source: "/private", app: null },
   ]);
+  // A page left out of a sample says so; one that is there, or is missing, does not (T3720).
+  const why = await measureFromWebsite(
+    dir,
+    out,
+    { ...site, leftOut: ["https://joinery.example/careers", "https://joinery.example/services"] },
+    { browser: async () => undefined },
+  );
+  expect(why?.map.filter((entry) => entry.why).map((entry) => entry.source)).toEqual(["/careers"]);
   const written = JSON.parse(readFileSync(lookSheetPath(dir), "utf8")) as LookSheet;
   expect(written.source.structure.map((p) => p.path)).toEqual([
     "/",
