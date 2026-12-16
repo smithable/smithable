@@ -633,6 +633,110 @@ exports[`valid specs > ../../../examples/barbers/smithable.yml 1`] = `
         "model": "Appointment",
       },
     },
+    {
+      "channels": [
+        "mail",
+      ],
+      "fields": [
+        "startsAt",
+        "barber",
+        "service",
+      ],
+      "name": "appointmentChanged",
+      "previous": true,
+      "recipient": {
+        "kind": "role",
+        "role": "admin",
+      },
+      "show": [
+        "name",
+        "service",
+        "barber",
+        "startsAt",
+        "status",
+      ],
+      "to": "mail",
+      "when": {
+        "event": "changed",
+        "model": "Appointment",
+      },
+    },
+    {
+      "channels": [
+        "mail",
+      ],
+      "fields": [
+        "startsAt",
+        "barber",
+        "service",
+      ],
+      "name": "appointmentChangedOwner",
+      "previous": true,
+      "recipient": {
+        "kind": "owner",
+      },
+      "show": [
+        "name",
+        "service",
+        "barber",
+        "startsAt",
+        "status",
+      ],
+      "to": "mail",
+      "when": {
+        "event": "changed",
+        "model": "Appointment",
+      },
+    },
+    {
+      "channels": [
+        "mail",
+      ],
+      "name": "appointmentCancelled",
+      "recipient": {
+        "kind": "role",
+        "role": "admin",
+      },
+      "show": [
+        "name",
+        "service",
+        "barber",
+        "startsAt",
+        "status",
+      ],
+      "to": "mail",
+      "when": {
+        "event": "changed",
+        "model": "Appointment",
+      },
+      "where": {
+        "status": "cancelled",
+      },
+    },
+    {
+      "channels": [
+        "mail",
+      ],
+      "name": "appointmentCancelledOwner",
+      "recipient": {
+        "kind": "owner",
+      },
+      "show": [
+        "name",
+        "service",
+        "barber",
+        "startsAt",
+        "status",
+      ],
+      "to": "mail",
+      "when": {
+        "event": "changed",
+        "model": "Appointment",
+      },
+      "where": {
+        "status": "cancelled",
+      },
+    },
   ],
   "pages": [
     {
