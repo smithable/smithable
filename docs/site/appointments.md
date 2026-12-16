@@ -61,6 +61,7 @@ In words: *"An appointment takes its barber's time"*. The start and the length a
 - **The form** shows a strip of days from today and the chosen day's free times, every quarter hour (or the service's length, when shorter) where the whole appointment fits. The form opens on the first day with a free time, so the earliest time is one tap away. Leave the barber empty for *anyone*: each time goes to the first barber free then, and choosing it fills in the barber.
 - **Never two at once.** The time is checked again where the appointment is saved, in the same transaction: outside the hours, in a break, while away, or over another appointment (with the gap after it), it is refused with the next free times that day. Two people taking the same time at once cannot both get it. Moving an appointment is checked the same way.
 - **The shop's day.** A calendar of appointments switches between Week, Month and **Day**, the day with a column for each barber.
+- **Who is told.** In the Barbers starter, a changed time, barber or service and a cancelled appointment are mailed to the shop's administrators and to the customer, except the person who did it. A change to the note or the phone number mails nobody. These are four entries under `outgoing` in `smithable.yml`, yours to change; see [Mail and calls](outgoing.md).
 - **Tests.** The generated access test books a free time and sees the same time refused the second time.
 
 From the command line:

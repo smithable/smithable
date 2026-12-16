@@ -41,3 +41,15 @@ outgoing:
   appointmentConfirmed:
     subject: Your appointment is confirmed
     text: See you then. Please come a few minutes early. To cancel, sign in and open the appointment; within 12 hours of the time, call the shop instead.
+  appointmentChanged:
+    subject: An appointment was changed
+    text: Here it is as it is now, with what it was before. A confirmed appointment stays confirmed, so check the barber's day. If it does not work, cancel it and call the customer.
+  appointmentChangedOwner:
+    subject: Your appointment was changed
+    text: Here it is as it is now, with what it was before. If it does not suit you, cancel it online until 12 hours before, or call the shop.
+  appointmentCancelled:
+    subject: An appointment was cancelled
+    text: The barber's time is free again.
+  appointmentCancelledOwner:
+    subject: Your appointment was cancelled
+    text: Here it is as it was. Book another time online, or call the shop if this was a mistake.
