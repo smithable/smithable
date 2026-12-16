@@ -118,7 +118,7 @@ interface Words {
   said: Map<string, number>;
   /** Model, field and choice names: they say less (every app with a Booking is not a yoga studio). */
   spec: Set<string>;
-  /** For a hero: a tag that only a general word says ("lesson") counts as little as a generic one. */
+  /** For a hero: a tag that only a general word says ("lesson") does not count. */
   subjectsOnly?: true;
 }
 
@@ -135,15 +135,13 @@ function weights(entry: PictureEntry, w: Words): number[] {
   for (const tag of entry.tags) {
     const starter = tag.startsWith("starter-");
     const t = tag.replace(/^starter-/, "");
-    const parts = [t, ...t.split("-").filter((p) => p.length > 3)].map(singular);
+    const parts = [t, ...t.split("-").filter((p) => p.length > 3)]
+      .map(singular)
+      .filter((p) => !(w.subjectsOnly && GENERAL.has(p)));
     const said = Math.max(0, ...parts.map((p) => w.said.get(p) ?? 0));
     const inSpec = parts.some((p) => w.spec.has(p));
     if (!said && !inSpec && !meant.has(t)) continue;
-    const general =
-      w.subjectsOnly &&
-      !meant.has(t) &&
-      parts.every((p) => GENERAL.has(p) || !(w.said.has(p) || w.spec.has(p)));
-    if (starter || GENERIC.has(t) || general) all.push(0.1);
+    if (starter || GENERIC.has(t)) all.push(0.1);
     else if (said || meant.has(t)) all.push(1 + 0.25 * Math.min(2, Math.max(0, said - 1)));
     else all.push(0.3);
   }

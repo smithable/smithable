@@ -54,16 +54,24 @@ test("a general word is no subject: driving lessons get the road, music lessons 
     entry("open-road", "hero", ["hero", "road", "driving", "outdoor"]),
     entry("logo-cap", "logo", ["logo", "lesson", "course"]),
   ];
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Club }\nmodels: { Event: { fields: { music: string! } } }\npages: { events: { crud: Event } }\n",
+  });
   // A build from a website gives its offering; any other app its description.
   for (const site of [false, true]) {
-    const pick = (description: string) =>
-      pickPictures(heroes, { description, ...(site ? { heroSubject: description } : {}) });
+    const pick = (description: string, from = heroes) =>
+      pickPictures(from, { description, ir, ...(site ? { heroSubject: description } : {}) });
     for (const what of ["lessons", "courses", "classes", "lesson booking, class and course"]) {
       expect(pick(`Driving ${what}`).hero?.id, what).toBe("open-road");
       expect(pick(`Music ${what}`).hero?.id, what).toBe("hero-music");
       // With the general word alone, the page's plain hero: no music room for swimming.
       expect(pick(`Swimming ${what}`).hero, what).toBeUndefined();
     }
+    // Nor by a tag that holds it, where the rest is only a field of the app.
+    const room = entry("hero-room", "hero", ["hero", "music-lesson"]);
+    expect(pick("Swimming lessons", [room]).hero).toBeUndefined();
+    expect(pick("Music lessons", [room]).hero?.id).toBe("hero-room");
     // A mark for lessons fits any of them.
     expect(pick("Driving lessons").logo?.id).toBe("logo-cap");
   }

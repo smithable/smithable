@@ -6,5 +6,5 @@ export function writesWebp(path = process.env.PATH): boolean {
     encoding: "utf8",
     env: { ...process.env, PATH: path },
   });
-  return status === 0 && /^\s*V\S*\s+libwebp\s/m.test(stdout);
+  return status === 0 && /^\s*V\S*\s+libwebp(?:\s|$)/m.test(stdout);
 }
