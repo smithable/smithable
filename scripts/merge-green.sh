@@ -508,6 +508,17 @@ for attempt in 1 2 3 4 5 6 7 8; do
     still_read_head
     sleep 5
   done
+  # A pull request opened with two labels starts several runs on one head, and the newest cancels the
+  # others: one of those can leave GitHub blocking a head whose own run is green, also when it was
+  # cancelled before it made a job, so it is in no list of checks, only among the head's runs (T3657).
+  if [ "$(gh pr view "$pr" "${repo[@]}" --json mergeStateStatus -q .mergeStateStatus 2>/dev/null || true)" = BLOCKED ]; then
+    cancelled=$(gh api "repos/$nwo/actions/runs?head_sha=$read_head&per_page=100" --jq '.workflow_runs[] | select(.conclusion == "cancelled") | "\(.id) (\(.name))"' 2>/dev/null || true)
+    if [ -n "$cancelled" ]; then
+      echo "#$pr: its checks are green, yet GitHub blocks the merge. Runs of this head that were cancelled, which may still owe it a check:"
+      printf '%s\n' "$cancelled" | sed 's/^/  /'
+      refuse "run the first again (gh run rerun ${cancelled%% *}), and merge again when it has passed."
+    fi
+  fi
   echo "#$pr is green but not merged (behind main again?): going round again."
 done
 refuse "still not merged after eight rounds."

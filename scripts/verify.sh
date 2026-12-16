@@ -15,7 +15,8 @@
 # runs every test and decides the pull request. There is no full local run: pnpm test with no
 # path is refused outside CI and a gate (scripts/test.mjs, T2744).
 # --lint runs, when the change touches packages/core, the one test that compares the committed JSON
-# Schemas with core's sources, without a build, and says "run pnpm schema" when it fails (T1957).
+# Schemas with core's sources, without a build, and says "run pnpm schema" when it fails (T1957). While
+# Studio's walk runs no test may start (scripts/walk-guard.mjs): CI's units job has that test then (T3647).
 # --lint also runs, when the change touches apps/studio or examples and no gate runs or waits, the
 # build (it has Studio's own type check) and, for examples, the tests that create from a starter
 # (T1838): both failed first in CI.
@@ -51,10 +52,18 @@ changed_files_z() {
     git ls-files -z --others --exclude-standard
 }
 changed_files() { changed_files_z | tr '\0' '\n'; }
+# 78 is the guard's word for a walk; a guard that cannot be asked is no walk.
+walk_runs() {
+  local rc=0
+  node --input-type=module -e 'import { walkRunning } from "./scripts/walk-guard.mjs"; if (walkRunning()) process.exit(78);' 2>/dev/null || rc=$?
+  [ "$rc" = 78 ]
+}
 changed_checks() {
   local changed idle=0 tests
   changed=$(changed_files) || changed=$'apps/studio/\nexamples/\npackages/core/'
-  if grep -qE '^packages/core/' <<<"$changed"; then
+  if grep -qE '^packages/core/' <<<"$changed" && walk_runs; then
+    echo "verify: Studio's walk runs, and no test starts beside it: comparing the committed JSON Schemas with packages/core is left to CI."
+  elif grep -qE '^packages/core/' <<<"$changed"; then
     echo "verify: packages/core changed: the committed JSON Schemas are compared with its sources."
     if ! gently pnpm exec vitest run packages/core/src/schema.test.ts -t "committed schema file"; then
       echo "verify: if the failure above is the committed schema file, run pnpm schema and commit what it writes." >&2

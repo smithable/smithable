@@ -35,6 +35,7 @@ echo "$a" >> "$d/calls"
 head() { [ -n "$EMPTY_AFTER_ARM" ] && [ -e "$d/armed" ] && return 1; [ -n "$PUSH_AFTER_ARM" ] && [ -e "$d/armed" ] && echo pushed; [ -n "$PUSH_AFTER_ARM" ] && [ -e "$d/armed" ] && return; [ -e "$d/updated" ] && echo new || echo old; }
 case "$a" in
   *"--json state,isDraft,mergeable"*) echo "OPEN false MERGEABLE" ;;
+  "api repos/o/r/actions/runs?head_sha=new"*) printf '%s' "$CANCELLED" ;;
   *"--json mergeStateStatus"*) [ -e "$d/updated" ] && echo BLOCKED || echo BEHIND ;;
   *"--json headRefOid"*) head ;;
   "api repos/o/r/pulls/587 --jq "*.changed_files*)
@@ -74,7 +75,7 @@ case "$a" in
   *"--json baseRefName,labels"*".baseRefName, .labels[].name"*) printf '%s\\n' "\${BASE_REF:-main}"; printf '%s\\n' "$LABELS" | tr ',' '\\n' ;;
   "workflow run"*) touch "$d/dispatched" ;;
   *"--json statusCheckRollup"*) printf 'check\\tCOMPLETED\\tSUCCESS\\n' ;;
-  *"--json state "*|*"--json state") [ -e "$d/armed" ] && [ -z "$FAIL_WATCH" ] && echo MERGED || echo OPEN ;;
+  *"--json state "*|*"--json state") [ -e "$d/armed" ] && [ -z "$FAIL_WATCH$BLOCKED" ] && echo MERGED || echo OPEN ;;
   *"--json headRefName,baseRefName"*) echo "false c/x main" ;;
   *"--json baseRefName -q"*) echo main ;;
   *"--json headRefName -q"*) echo "\${HEAD_REF:-c/x}" ;;
@@ -517,6 +518,21 @@ test("a head merge-green did not see read is refused: the update of the branch b
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.match(run.stdout + run.stderr, /no second reviewer has read head new/);
   assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--auto/);
+});
+
+test("green and still blocked, it names the head's cancelled runs and the one to run again, and merges nothing (T3657)", () => {
+  const CANCELLED = "101 (CI)\n102 (CI)\n";
+  const { run, dir } = mergeGreen({ BLOCKED: "1", CANCELLED });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /cancelled.*\n {2}101 \(CI\)\n {2}102 \(CI\)\n/);
+  assert.match(run.stdout + run.stderr, /gh run rerun 101\)/);
+  assert.ok(existsSync(join(dir, "disarmed")), "the armed merge is disarmed");
+  assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--admin/);
+  // Cancelled runs alone stop nothing: GitHub merged it.
+  assert.equal(mergeGreen({ CANCELLED }).run.status, 0);
+  // Blocked with none cancelled: it goes round again, as before.
+  const other = mergeGreen({ BLOCKED: "1" }).run;
+  assert.match(other.stdout + other.stderr, /still not merged after eight rounds/);
 });
 
 test("the merge is armed for the read head only (T2231)", () => {
