@@ -530,6 +530,31 @@ function LandingLayoutView({
       landing.style.removeProperty("--landing-anchor-margin");
     };
   }, [sticky, open, compactOn, compact]);
+  useEffect(() => {
+    const brand = row.current?.firstElementChild as HTMLElement | undefined;
+    const wordmark = brand?.querySelector<HTMLElement>('[data-part="wordmark"]');
+    if (!grouped || !brand || !wordmark) return;
+    const icon = brand.querySelector('[data-part="logo"]');
+    const measure = () => {
+      brand.style.removeProperty("--fitted-wordmark-size");
+      if (wordmark.scrollWidth <= wordmark.clientWidth) return;
+      const { columnGap, fontSize } = getComputedStyle(brand);
+      const gap = icon ? Number.parseFloat(columnGap) : 0;
+      const width = wordmark.scrollWidth + (icon?.getBoundingClientRect().width ?? 0);
+      const fitted = (Number.parseFloat(fontSize) * (brand.clientWidth - gap)) / width;
+      brand.style.setProperty("--fitted-wordmark-size", `${Math.floor(fitted * 100) / 100}px`);
+    };
+    const size = new ResizeObserver(measure);
+    size.observe(brand);
+    if (row.current) size.observe(row.current);
+    document.fonts.addEventListener("loadingdone", measure);
+    measure();
+    return () => {
+      size.disconnect();
+      document.fonts.removeEventListener("loadingdone", measure);
+      brand.style.removeProperty("--fitted-wordmark-size");
+    };
+  }, [appName, grouped, logo]);
   const [tight, setTight] = useState(false);
   const fit = useRef<() => void>(undefined);
   useEffect(() => {
@@ -552,14 +577,9 @@ function LandingLayoutView({
       if (!word) return; // a phone
       if (getComputedStyle(middle as Element).position !== "absolute")
         buttons = account.getBoundingClientRect().width;
-      const name = brand as HTMLElement;
-      const { whiteSpace, flexShrink } = name.style;
-      name.style.whiteSpace = "nowrap";
-      name.style.flexShrink = "0";
-      const whole = name.getBoundingClientRect().width;
-      name.style.whiteSpace = whiteSpace;
-      name.style.flexShrink = flexShrink;
-      const need = whole + (buttons ?? 0) + Math.max(word, 96) + 2 * Number.parseFloat(columnGap);
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const need =
+        4 * rem + (buttons ?? 0) + Math.max(word, 6 * rem) + 2 * Number.parseFloat(columnGap);
       const folded = buttons !== undefined && need > room + 0.5;
       setTight(folded);
       // Opened on a phone that was turned: the whole menu is in the row.
@@ -589,36 +609,36 @@ function LandingLayoutView({
   const contactBand = footer?.contactBand && contact !== undefined;
   // Columns when there is something to put in them; otherwise the one line it always had.
   const columns = menu.length > 0 || contact !== undefined || home !== undefined;
-  const named = logo ? (
+  const named = (
     <>
-      {/* Not marked: the logo, not a picture that could pass for a photograph. */}
-      <img
-        src={logo}
-        alt=""
-        data-part="logo"
-        width={28}
-        height={28}
-        className="size-7 shrink-0 rounded-[4px] object-contain"
-      />
-      <span data-part="wordmark" className="min-w-0">
+      {logo && (
+        // The logo is decorative; the text gives the brand its accessible name.
+        <img
+          src={logo}
+          alt=""
+          data-part="logo"
+          width={28}
+          height={28}
+          className={cn(
+            "shrink-0 rounded-[4px] object-contain",
+            grouped ? "size-[1.4em]" : "size-7",
+          )}
+        />
+      )}
+      <span data-part="wordmark" className={cn("min-w-0", grouped && "truncate")}>
         {appName}
       </span>
     </>
-  ) : (
-    <span data-part="wordmark" className="min-w-0">
-      {appName}
-    </span>
   );
-  // Never cut: the menu gives way first, and a name too long for what is left wraps (a long one
-  // in smaller letters on a phone). In a narrow or low face it is set larger (themes.ts), its lines no
-  // further apart.
+  // In the grouped bar, More and the account buttons leave a single line for the brand.
   const nameClass = cn(
-    "flex min-h-11 min-w-0 items-center gap-2 text-[length:calc(1.25rem*var(--wordmark-scale,1))] leading-[1.5625rem] font-bold wrap-break-word",
-    appName.length > 24 &&
+    "flex min-h-11 min-w-0 items-center gap-2 leading-[1.5625rem] font-bold",
+    !grouped && "text-[length:calc(1.25rem*var(--wordmark-scale,1))] wrap-break-word",
+    !grouped &&
+      appName.length > 24 &&
       "max-md:text-[length:calc(1rem*var(--wordmark-scale,1))] max-md:leading-5",
-    // The buttons go to a second row only where the name's longest word has no room beside them,
-    // or a long name would stand in a column narrower than 8rem.
-    grouped && "max-md:min-w-min max-md:max-w-full max-md:flex-[1_1_min(8rem,var(--name))]",
+    grouped &&
+      "text-[length:max(0.875rem,var(--fitted-wordmark-size,calc(1.25rem*var(--wordmark-scale,1))))] max-md:max-w-full max-md:flex-[1_1_min(8rem,var(--name))]",
   );
   const nameStyle = grouped
     ? ({ "--name": `calc(${appName.length}ch${logo ? " + 2.25rem" : ""})` } as React.CSSProperties)

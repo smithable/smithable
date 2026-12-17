@@ -8938,15 +8938,29 @@ async function siteHeaderFlow(base) {
     const doubled = await lines(more);
     if (doubled.length || between.length) throw new Error([...doubled, ...between].join(", "));
     await page.keyboard.press("Escape");
-    // A name with no room beside it, the button and More: the phone's menu, the name still whole.
+    // At 800 pixels a long name stays on one line while More keeps its links.
     await page.setViewportSize({ width: 800, height: 800 });
-    await rename(
-      "The Fallowglass Community Repair and Learning Workshop and Library of the Northern Isles",
-    );
+    const longName =
+      "The Fallowglass Community Repair and Learning Workshop and Library of the Northern Isles";
+    await rename(longName);
+    await more.waitFor();
+    const wordmark = await name.evaluate((e) => {
+      const { fontSize, lineHeight, whiteSpace } = getComputedStyle(e);
+      return {
+        text: e.textContent,
+        sizeInRem:
+          Number.parseFloat(fontSize) /
+          Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+        oneLine:
+          whiteSpace === "nowrap" && e.getBoundingClientRect().height <= parseFloat(lineHeight),
+      };
+    });
+    if (wordmark.text !== longName || !wordmark.oneLine || wordmark.sizeInRem < 0.875)
+      throw new Error(`unexpected wordmark at 800px: ${JSON.stringify(wordmark)}`);
+    await more.locator("summary").click();
+    await more.getByRole("link").first().waitFor();
+    await page.keyboard.press("Escape");
     const menuButton = page.getByRole("banner").getByRole("button", { name: "Menu" });
-    await menuButton.waitFor();
-    await menuButton.click();
-    await page.locator("#site-menu").getByText("Workshop", { exact: true }).waitFor();
     await rename(was);
     await page.setViewportSize({ width: 390, height: 600 });
     await open(page, base);
