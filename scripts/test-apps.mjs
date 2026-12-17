@@ -7020,6 +7020,40 @@ async function askPanelFlow(dir, base) {
           `the Ask button covers ${found.covered} control(s) of the Save row (${size.width} px)`,
         );
     }
+    // The first-use hint is wider than the button and sits beside it: with a fresh hint on the
+    // form, at the widest phone that still shows it and on a low phone, the Save row's controls
+    // receive the pointer, the hint folding away where it would lie over one (T3978).
+    for (const size of [
+      { width: 700, height: 500 },
+      { width: 390, height: 500 },
+    ]) {
+      await page.evaluate(() => localStorage.removeItem("ask:hint-seen"));
+      await page.setViewportSize(size);
+      await page.goto(`${base}/admin/tasks/new`);
+      await hydrated(page);
+      await save.waitFor({ timeout: 10000 * P });
+      await page.waitForTimeout(600);
+      const reached = await page.evaluate(() => {
+        const hint = document.querySelector('[data-chat="hint"]');
+        const shown = Boolean(hint && getComputedStyle(hint).display !== "none");
+        const covered = [
+          ...document.querySelectorAll('[data-part="actions"] button, [data-part="actions"] a'),
+        ].filter((c) => {
+          const r = c.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return !(hit && c.contains(hit));
+        });
+        return {
+          shown,
+          folded: hint ? getComputedStyle(hint).visibility === "hidden" : null,
+          covered: covered.map((c) => c.textContent.trim()),
+        };
+      });
+      if (reached.covered.length)
+        throw new Error(
+          `the Ask hint lies over ${reached.covered.join(", ")} of the Save row (${size.width} px): ${JSON.stringify(reached)}`,
+        );
+    }
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(listed);
     await hydrated(page);

@@ -319,6 +319,28 @@ function useClearOfControls(open: boolean) {
         return at.width * at.height <= BIG * size * size;
       });
       el.toggleAttribute("data-tucked", covered);
+      // The first-use hint is wider than the button: folded (hidden, its place kept, so it is
+      // measured the same folded or not) while a control lies under it, shown again when none does.
+      const hint = el.querySelector<HTMLElement>('[data-chat="hint"]');
+      if (hint && getComputedStyle(hint).display !== "none") {
+        const at = hint.getBoundingClientRect();
+        const spots: [number, number][] = [];
+        for (const fx of [0.05, 0.3, 0.55, 0.8, 0.95])
+          for (const fy of [0.15, 0.5, 0.85])
+            spots.push([at.left + at.width * fx, at.top + at.height * fy]);
+        el.toggleAttribute(
+          "data-hint-folded",
+          spots.some(([x, y]) => {
+            const control = document
+              .elementsFromPoint(x, y)
+              .find((hit) => !el.contains(hit))
+              ?.closest(CONTROLS);
+            if (!control) return false;
+            const box = control.getBoundingClientRect();
+            return box.width * box.height <= BIG * size * size;
+          }),
+        );
+      }
     };
     const soon = () => {
       if (!frame) frame = requestAnimationFrame(look);
@@ -335,6 +357,7 @@ function useClearOfControls(open: boolean) {
       watch.disconnect();
       if (frame) cancelAnimationFrame(frame);
       corner()?.removeAttribute("data-tucked");
+      corner()?.removeAttribute("data-hint-folded");
     };
   }, [open]);
 }

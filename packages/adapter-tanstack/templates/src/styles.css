@@ -479,6 +479,9 @@
   [data-chat="corner"][data-tucked] > [data-chat="hint"] {
     display: none;
   }
+  [data-chat="corner"][data-hint-folded] > [data-chat="hint"] {
+    visibility: hidden;
+  }
   [data-chat="corner"][data-tucked]:not(:hover, :focus-within) {
     transform: translateX(2.75rem);
   }
