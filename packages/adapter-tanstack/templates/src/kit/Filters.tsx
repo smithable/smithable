@@ -615,7 +615,12 @@ function Field({ grouped = false, ...field }: FieldProps & { grouped?: boolean }
   }
   if (filter.kind === "toggle")
     return (
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div
+        className={cn(
+          "flex gap-3",
+          grouped ? "flex-col" : "flex-wrap items-center justify-between",
+        )}
+      >
         {grouped && <span className="text-sm font-semibold">{filter.label}</span>}
         <OneOf
           label={filter.label}
@@ -796,7 +801,8 @@ function Range({ filter, value, timeZone, grouped, onChange }: FieldProps & { gr
               data-part="open-side"
               className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-base peer-focus:hidden md:text-sm forced-colors:hidden"
             >
-              {open}
+              <span aria-hidden>-</span>
+              <span className="sr-only">{open}</span>
             </span>
           )}
         </div>
@@ -820,15 +826,12 @@ function Range({ filter, value, timeZone, grouped, onChange }: FieldProps & { gr
           <OneOf
             label={filter.label}
             options={[
-              // Alone, Reset takes the dates away; grouped, this does.
-              ...(grouped ? [{ value: "", label: w.anyDate }] : []),
+              { value: "", label: w.anyDate },
               ...(filter.relative ?? RELATIVE).map((r) => ({ value: r, label: relativeWord(r) })),
-              { value: "custom", label: w.customDates },
             ]}
-            value={!next ? "" : isRelative(next) ? next : "custom"}
+            // Dates of one's own are no chip's: the fields say them.
+            value={!next ? "" : isRelative(next) ? next : undefined}
             onChange={(picked) => {
-              // Dates of one's own start in the first field.
-              if (picked === "custom") return first.current?.focus();
               setDraft(picked);
               if (grouped) send(picked || undefined);
             }}
@@ -841,20 +844,24 @@ function Range({ filter, value, timeZone, grouped, onChange }: FieldProps & { gr
       </fieldset>
       {!grouped && (
         <div className="mt-4 flex items-center justify-between gap-3 border-t pt-4">
-          <Button
-            type="button"
-            variant="ghost"
-            className="disabled:bg-transparent"
-            disabled={!value && !next}
-            onClick={(e) => {
-              setDraft(undefined);
-              send(undefined);
-              closePanel(e.currentTarget);
-            }}
-          >
-            {date ? w.resetDate : w.reset}
+          {!date && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="disabled:bg-transparent"
+              disabled={!value && !next}
+              onClick={(e) => {
+                setDraft(undefined);
+                send(undefined);
+                closePanel(e.currentTarget);
+              }}
+            >
+              {w.reset}
+            </Button>
+          )}
+          <Button type="submit" className="ml-auto">
+            {w.apply}
           </Button>
-          <Button type="submit">{date ? w.applyDates : w.apply}</Button>
         </div>
       )}
     </form>

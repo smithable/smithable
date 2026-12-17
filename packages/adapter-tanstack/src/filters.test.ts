@@ -452,3 +452,25 @@ test("a period's order comes after the viewer's own and before the page's (T3903
     'periodSort(["endsAt", "startsAt"], data.f)',
   );
 });
+
+// The kit files as text (paths the build does not follow).
+const kitText = async (file: string): Promise<string> =>
+  (
+    (await import(/* @vite-ignore */ "../templates/src/kit/" + file + "?raw")) as {
+      default: string;
+    }
+  ).default;
+
+test("a date filter has no Custom chip or Reset date, one Apply, and an open side shows a dash for everyone but a screen reader", async () => {
+  const filters = await kitText("Filters.tsx");
+  for (const word of ["customDates", "resetDate", "applyDates"]) {
+    expect(filters).not.toContain(word);
+    expect(await kitText("words/en.ts")).not.toContain(word);
+    expect(await kitText("words/sv.ts")).not.toContain(word);
+  }
+  // The open side: a dash on screen, the words (No start, No end) for a screen reader.
+  expect(filters).toContain("<span aria-hidden>-</span>");
+  expect(filters).toContain('<span className="sr-only">{open}</span>');
+  // The filter's name sits on a row of its own above its choices in the phone's sheet.
+  expect(filters).toContain('grouped ? "flex-col"');
+});
