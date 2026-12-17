@@ -1221,7 +1221,8 @@ try {
           else await card.getByRole("button", { name: /^(Next|Done)$/ }).click();
         }
         await card.waitFor({ state: "detached" });
-        if (docked.join() !== "preview,behavior,change,changes")
+        // Changes is closed here, so its stop is left out: three stops.
+        if (docked.join() !== "preview,behavior,change")
           throw new Error(`docked tour: ${docked.join()}`);
       } catch (error) {
         await fresh.screenshot({ path: join(root, "failure.png") }).catch(() => {});
