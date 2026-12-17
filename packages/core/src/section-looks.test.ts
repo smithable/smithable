@@ -396,6 +396,51 @@ pages:
   expect(read("{}", "    header: { compact: shrink }\n")).not.toEqual([]);
 });
 
+test("soft-pools is for a plain hero only: refused on another section, skipped where inherited", () => {
+  const fieldSpec = `smithable: 0.1
+app: { name: Site }
+models:
+  Item: { fields: { name: string! } }
+pages:
+  home:
+    route: /
+    landing:
+      hero:
+      office: { mediaText: true }
+      callToAction: { button: items }
+      footer:
+  items: { crud: Item }
+`;
+  const fir = validateSpec({ path: "smithable.yml", text: fieldSpec }).ir;
+  if (!fir) throw new Error("no ir");
+  const run = (page: string) =>
+    validateUx(
+      { path: "smithable.ux.yml", text: `smithableUx: 0.1\npages:\n  home:\n${page}` },
+      fir,
+    );
+  const errors = (page: string) => run(page).diagnostics.filter((d) => d.severity === "error");
+  expect(errors("    sections: { hero: { layout: plain, field: soft-pools } }\n")).toEqual([]);
+  expect(errors("    sections: { hero: { layout: centered, field: soft-pools } }\n")).not.toEqual(
+    [],
+  );
+  expect(errors("    sections: { office: { band: inverse, field: soft-pools } }\n")).not.toEqual(
+    [],
+  );
+  expect(errors("    sections: { callToAction: { field: soft-pools } }\n")).not.toEqual([]);
+  // At the page's level the field is the one top treatment: the plain hero takes it, no other section.
+  const page = run("    field: soft-pools\n    sections: { hero: { layout: plain } }\n");
+  expect(page.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const looks = page.ux?.pages.home?.looks ?? {};
+  expect(looks.hero?.field).toBe("soft-pools");
+  expect(looks.office?.field).toBeUndefined();
+  expect(looks.callToAction?.field).toBeUndefined();
+  // Aurora at the page's level still reaches every section that takes a field.
+  const aurora = run(
+    "    field: aurora\n    sections: { hero: { layout: plain }, callToAction: {} }\n",
+  );
+  expect(aurora.ux?.pages.home?.looks?.callToAction?.field).toBe("aurora");
+});
+
 test("a hero layout that takes no field drops it; a field whose text would not read warns", () => {
   const plain = applyOperation({ spec }, "setSectionLook", {
     page: "home",
@@ -506,10 +551,16 @@ test("the field looks come from the registry, each name once, none no look's", (
   const names = LOOK_PLUGINS.flatMap((p) => Object.keys(p.looks));
   expect(new Set(names).size).toBe(names.length);
   expect(names).not.toContain("none");
-  expect(SECTION_LOOKS.hero?.field).toEqual(["none", "aurora", "rays-soft", "rays-bold"]);
+  expect(SECTION_LOOKS.hero?.field).toEqual([
+    "none",
+    "aurora",
+    "rays-soft",
+    "rays-bold",
+    "soft-pools",
+  ]);
   for (const name of (SECTION_LOOKS.hero?.field ?? []).slice(1) as string[]) {
     const envelope = fieldEnvelope(name as string);
-    expect(envelope && envelope.light > 0 && envelope.light < envelope.dark).toBe(true);
+    expect(envelope && envelope.light > 0 && envelope.light <= envelope.dark).toBe(true);
   }
 });
 

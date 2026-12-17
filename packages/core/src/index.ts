@@ -232,6 +232,7 @@ export {
   CARDS_LOOKS,
   FIELD_LOOKS,
   fieldEnvelope,
+  fieldOnlyOn,
   glassOpacity,
   HEADER_MATERIALS,
   LOOK_PLUGINS,

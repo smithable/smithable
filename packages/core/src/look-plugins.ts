@@ -37,6 +37,8 @@ export interface LookPlugin {
   looks: Record<string, { envelope: LookEnvelope | SurfaceEnvelope }>;
   /** What it shows with reduced motion, and in the first paint and the screenshots. */
   still: string;
+  /** A field only this section kind takes (a plain hero): refused on another, skipped where inherited. */
+  onlyOn?: string;
 }
 
 /** The registry. A look's name is unique across every plugin, and `none` is no look's name. */
@@ -62,12 +64,13 @@ export const LOOK_PLUGINS: readonly LookPlugin[] = [
   },
   {
     // Three large, soft pools of the primary and its hue turned each way, behind the top of a page
-    // and the header over it, fading to nothing at their edges; still. Their centres stand a whole
-    // radius apart, so where they meet they add up to at most one and a half pools' peak
-    // (10% light, 23% dark): the envelope.
+    // (a plain hero) and the header over it, fading to nothing at their edges; still. The pools
+    // composite over the page's surface, so the colour is at most 15% of a tint: the envelope.
+    // Only on a plain hero: a page-level choice is one top treatment, never a wash per section.
     name: "soft-pools",
     slot: "field",
-    looks: { "soft-pools": { envelope: { light: 0.15, dark: 0.35 } } },
+    onlyOn: "hero",
+    looks: { "soft-pools": { envelope: { light: 0.15, dark: 0.15 } } },
     still: "the same: the pools do not move",
   },
   {
@@ -108,6 +111,11 @@ export function lookNamed(
 /** The named looks of a slot, in the registry's order. */
 export function slotLooks(slot: LookSlot): string[] {
   return LOOK_PLUGINS.filter((p) => p.slot === slot).flatMap((p) => Object.keys(p.looks));
+}
+
+/** The one section kind a field look is for, when it has one (a look of another slot: none). */
+export function fieldOnlyOn(name: string): string | undefined {
+  return lookNamed(name)?.plugin.onlyOn;
 }
 
 /** A field look's envelope, by its name (none for a look of another slot). */
