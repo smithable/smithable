@@ -8945,17 +8945,19 @@ async function siteHeaderFlow(base) {
     await rename(longName);
     await more.waitFor();
     const wordmark = await name.evaluate((e) => {
-      const { fontSize, lineHeight, whiteSpace } = getComputedStyle(e);
+      const { fontSize } = getComputedStyle(e);
+      const text = document.createRange();
+      text.selectNodeContents(e);
+      const lines = new Set([...text.getClientRects()].map((rect) => Math.round(rect.bottom)));
       return {
         text: e.textContent,
         sizeInRem:
           Number.parseFloat(fontSize) /
           Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
-        oneLine:
-          whiteSpace === "nowrap" && e.getBoundingClientRect().height <= parseFloat(lineHeight),
+        lines: lines.size,
       };
     });
-    if (wordmark.text !== longName || !wordmark.oneLine || wordmark.sizeInRem < 0.875)
+    if (wordmark.text !== longName || wordmark.lines !== 1 || wordmark.sizeInRem < 0.875)
       throw new Error(`unexpected wordmark at 800px: ${JSON.stringify(wordmark)}`);
     await more.locator("summary").click();
     await more.getByRole("link").first().waitFor();
