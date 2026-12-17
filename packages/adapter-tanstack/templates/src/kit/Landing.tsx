@@ -614,12 +614,12 @@ function LandingLayoutView({
   // further apart.
   const nameClass = cn(
     "flex min-h-11 min-w-0 items-center gap-2 text-[length:calc(1.25rem*var(--wordmark-scale,1))] leading-[1.5625rem] font-bold wrap-break-word",
-    // A name of some length on a phone is a step smaller, so that a larger face (Instrument Serif)
-    // does not wrap it onto a second line the compact bar has no room for.
-    appName.length > 16 &&
-      "max-md:text-[length:calc(1.0625rem*var(--wordmark-scale,1))] max-md:leading-[1.375rem]",
+    // A name of some length on a phone takes no more than a third more of the face's size, so that
+    // a face set much larger (Instrument Serif) does not wrap it onto a second line, or a third,
+    // that the compact bar has no room for; a face set less larger is not touched.
+    appName.length > 16 && "max-md:text-[length:calc(1.25rem*min(var(--wordmark-scale,1),1.34))]",
     appName.length > 24 &&
-      "max-md:text-[length:calc(1rem*var(--wordmark-scale,1))] max-md:leading-5",
+      "max-md:text-[length:calc(1rem*min(var(--wordmark-scale,1),1.34))] max-md:leading-5",
     // The buttons go to a second row only where the name's longest word has no room beside them,
     // or a long name would stand in a column narrower than 8rem.
     grouped && "max-md:min-w-min max-md:max-w-full max-md:flex-[1_1_min(8rem,var(--name))]",
