@@ -91,6 +91,7 @@ export function Preview({
   pages = [],
   go,
   previewingAs,
+  unsureWho,
   following,
   onFollowing,
 }: {
@@ -117,6 +118,8 @@ export function Preview({
   go?: { path: string; key: number };
   /** The sample user Follow signed the preview in as: said beside the address (T1687). */
   previewingAs?: { name: string; role: string };
+  /** The check of whom the preview is signed in as got no answer: asks to check again (T3990). */
+  unsureWho?: () => void;
   /** Whether the editors open the preview's page as it changes (No code's Behavior and Layout);
    * offered beside the address only with `onFollowing`. */
   following?: boolean;
@@ -490,6 +493,15 @@ export function Preview({
               >
                 Previewing as {previewingAs.name}, {previewingAs.role}
               </span>
+            )}
+            {unsureWho && !previewingAs && (
+              <button
+                type="button"
+                onClick={unsureWho}
+                className="shrink-0 truncate rounded-md bg-accent-soft px-2 py-1 text-xs whitespace-nowrap"
+              >
+                Check who the preview is signed in as
+              </button>
             )}
             {onFollowing && (
               <button

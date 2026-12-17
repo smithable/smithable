@@ -1,5 +1,7 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
+  checkFollowed,
+  FOLLOW_CHECK,
   followedNow,
   keepFollowed,
   keptFollowed,
@@ -8,6 +10,15 @@ import {
 } from "./followed";
 
 afterEach(() => vi.unstubAllGlobals());
+// A storage the later tests keep followed people in.
+beforeEach(() => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+    removeItem: (key: string) => storage.delete(key),
+  });
+});
 
 test("whom the preview is signed in as is kept for its project alone, until nobody is followed (T3805)", () => {
   const storage = new Map<string, string>();
@@ -116,4 +127,83 @@ test("gone is said only after a fresh read of this project, with what is kept lo
     followedNow(shop, "sample-maja", () => Promise.reject(new Error("503"))),
   ).rejects.toThrow("503");
   expect(keptFollowed(shop)).toBe("sample-maja");
+});
+
+test("a read that hangs is given up and the next one decides; its late answer is dropped (T3990)", async () => {
+  vi.useFakeTimers();
+  try {
+    const shop = "/apps/shop";
+    keepFollowed(shop, "sample-maja");
+    let reads = 0;
+    const read = () => {
+      reads++;
+      // The first read answers only after the second one has.
+      return reads === 1
+        ? new Promise<{ project: string; ids: string[] }>((resolve) =>
+            setTimeout(() => resolve({ project: shop, ids: ["sample-maja"] }), 30_000),
+          )
+        : Promise.resolve({ project: shop, ids: [] });
+    };
+    const checked = checkFollowed(shop, "sample-maja", read, () => true);
+    await vi.advanceTimersByTimeAsync(FOLLOW_CHECK.readMs + FOLLOW_CHECK.wait);
+    expect((await checked).now).toBe("gone");
+    expect(reads).toBe(2);
+    // The late answer of the first read changes nothing, and nothing is read again.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(reads).toBe(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a check that gets no answer says so after its reads, and reads no more (T3990)", async () => {
+  vi.useFakeTimers();
+  try {
+    const shop = "/apps/shop";
+    keepFollowed(shop, "sample-maja");
+    let reads = 0;
+    const hangs = () => {
+      reads++;
+      return new Promise<{ project: string; ids: string[] }>(() => {});
+    };
+    const checked = checkFollowed(shop, "sample-maja", hangs, () => true);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect((await checked).now).toBe("unsure");
+    expect(reads).toBe(FOLLOW_CHECK.tries);
+    const failing = checkFollowed(
+      shop,
+      "sample-maja",
+      () => Promise.reject(new Error("503")),
+      () => true,
+    );
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect((await failing).now).toBe("unsure");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a removal is not acted on once the person followed, the project or the check has changed (T3990)", async () => {
+  const shop = "/apps/shop";
+  keepFollowed(shop, "sample-maja");
+  // The check is given up (another person followed, another project) while the read is out.
+  let held = true;
+  const gone = async () => {
+    held = false;
+    return { project: shop, ids: [] };
+  };
+  expect((await checkFollowed(shop, "sample-maja", gone, () => held)).now).toBe("stale");
+  // Another tab signed out or followed someone else meanwhile: kept for that tab, not restored here.
+  const elsewhere = async () => {
+    keepFollowed(shop, "sample-emil");
+    return { project: shop, ids: [] };
+  };
+  expect((await checkFollowed(shop, "sample-maja", elsewhere, () => true)).now).toBe("elsewhere");
+  // A read of another project says nothing about this one's people.
+  keepFollowed(shop, "sample-maja");
+  const other = async () => ({ project: "/apps/other", ids: [] });
+  expect((await checkFollowed(shop, "sample-maja", other, () => true)).now).toBe("elsewhere");
+  // Still there: here, with the read handed back.
+  const here = async () => ({ project: shop, ids: ["sample-maja"] });
+  expect(await checkFollowed(shop, "sample-maja", here, () => true)).toMatchObject({ now: "here" });
 });

@@ -51,7 +51,14 @@ import { type Spec, useSpec } from "./engine";
 import { FeedbackDialog } from "./Feedback";
 import { FirstLook } from "./FirstLook";
 import type { LookSession } from "./first-look";
-import { followedNow, keepFollowed, keptFollowed, onFollowedElsewhere } from "./followed";
+import {
+  bounded,
+  checkFollowed,
+  FOLLOW_CHECK,
+  keepFollowed,
+  keptFollowed,
+  onFollowedElsewhere,
+} from "./followed";
 import type { GuideLine, ShownChange } from "./GuideTour";
 import { guideOff, TOURS } from "./guide";
 import { grouped, line } from "./history";
@@ -270,40 +277,45 @@ export function App() {
   const previewingAs = people?.people.find((p) => p.id === followed);
   // Not said once it may be untrue: the person is gone from the sample users, or the preview
   // is on a sign-in page (the door refused, or they signed out of a page that needs a session).
+  // Each read is bounded and only a whole one, for this project and this person, says they are gone;
+  // with no answer the badge says it does not know and offers to check again (T3990).
+  const [unsure, setUnsure] = useState(false);
+  const [recheck, setRecheck] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: recheck is the person's ask to look again
   useEffect(() => {
+    setUnsure(false);
     if (!followed || !people || previewingAs) return;
     let current = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let fresh: PeopleState | undefined;
-    const look = (tries: number): void => {
-      followedNow(followKey, followed, async () => {
-        fresh = await api.people();
+    void checkFollowed(
+      followKey,
+      followed,
+      async () => {
+        const fresh = await api.people();
         return {
           project: onboardingProject(await api.project()),
           ids: fresh.people.map((p) => p.id),
+          state: fresh,
         };
-      }).then(
-        (now) => {
-          if (!current) return;
-          if (now === "here") return setPeople(fresh);
-          // Another tab signed out, or in as someone else: that stays, and nobody is signed in over it.
-          if (now === "elsewhere") return setFollowedNow(keptFollowed(followKey));
-          setFollowed(undefined);
-          // The preview's session is still the removed person's: its sign-in page, opened for the owner,
-          // signs in as the administrator again (T3786). Without ?redirect=, which a session goes straight on to.
-          setGo((g) => ({ path: "/sign-in?__sm_owner=1", key: (g?.key ?? 0) + 1 }));
-        },
-        () => {
-          if (current && tries > 0) timer = setTimeout(() => look(tries - 1), 2000);
-        },
-      );
-    };
-    look(3);
+      },
+      () => current,
+    ).then(({ now, fresh }) => {
+      if (now === "stale") return;
+      if (now === "unsure") return setUnsure(true);
+      if (now === "here" && fresh) return setPeople(fresh.state);
+      // Another tab signed out, or in as someone else: that stays, and nobody is signed in over it.
+      if (now === "elsewhere") {
+        const kept = keptFollowed(followKey);
+        return kept === followed ? setUnsure(true) : setFollowedNow(kept);
+      }
+      setFollowed(undefined);
+      // The preview's session is still the removed person's: its sign-in page, opened for the owner,
+      // signs in as the administrator again (T3786). Without ?redirect=, which a session goes straight on to.
+      setGo((g) => ({ path: "/sign-in?__sm_owner=1", key: (g?.key ?? 0) + 1 }));
+    });
     return () => {
       current = false;
-      clearTimeout(timer);
     };
-  }, [followed, people, previewingAs, setFollowed, followKey]);
+  }, [followed, people, previewingAs, setFollowed, followKey, recheck]);
   // The sample users are read again after each change while one is followed: the panel reads them
   // only while open, and a change made with it closed (removeSampleUser) must still clear this.
   // Keyed on the revision, which every change moves: the sample users (samples/people.yml) are
@@ -317,7 +329,7 @@ export function App() {
     // A read that fails is tried again a few times, so a removed user does not stay on the badge
     // until some later change (T1752).
     const read = (tries: number): void => {
-      api.people().then(
+      bounded(FOLLOW_CHECK.readMs, api.people).then(
         (people) => current && setPeople(people),
         () => {
           if (current && tries > 0) timer = setTimeout(() => read(tries - 1), 2000);
@@ -2104,6 +2116,7 @@ export function App() {
                     pages={pages}
                     go={go}
                     previewingAs={previewingAs}
+                    unsureWho={unsure ? () => setRecheck((n) => n + 1) : undefined}
                     following={following}
                     onFollowing={
                       // Behavior and Layout follow the preview; Who can and Content have no page
