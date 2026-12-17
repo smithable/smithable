@@ -614,6 +614,10 @@ function LandingLayoutView({
   // further apart.
   const nameClass = cn(
     "flex min-h-11 min-w-0 items-center gap-2 text-[length:calc(1.25rem*var(--wordmark-scale,1))] leading-[1.5625rem] font-bold wrap-break-word",
+    // A name of some length on a phone is a step smaller, so that a larger face (Instrument Serif)
+    // does not wrap it onto a second line the compact bar has no room for.
+    appName.length > 16 &&
+      "max-md:text-[length:calc(1.0625rem*var(--wordmark-scale,1))] max-md:leading-[1.375rem]",
     appName.length > 24 &&
       "max-md:text-[length:calc(1rem*var(--wordmark-scale,1))] max-md:leading-5",
     // The buttons go to a second row only where the name's longest word has no room beside them,
@@ -1068,12 +1072,15 @@ const HERO_WASH = {
  * Up to lg the brand's wash hides the picture behind the text, so the text leaves it room above:
  * the wash's side of that room (--text-top) and the text's, the same distance. The picture is
  * drawn in that room and a little more (under the wash's fade), not across the whole hero, so
- * that the room shows the picture scaled to cover it, and not only the top of a taller crop.
+ * that the room shows the picture scaled to cover it, and not only the top of a taller crop. In a
+ * hero as high as the window (height full) the text stands lower than the top, the room above it
+ * is larger and the picture stays across the whole hero.
  */
 const BRAND_ROOM = {
   wash: "top-0 [--text-top:13rem] sm:[--text-top:17rem]",
   text: "max-lg:pt-52 sm:max-lg:pt-68",
-  image: "max-lg:bottom-auto max-lg:h-64 sm:max-lg:h-84",
+  image:
+    "[[data-height=auto]_&]:max-lg:bottom-auto [[data-height=auto]_&]:max-lg:h-64 [[data-height=auto]_&]:sm:max-lg:h-84",
 };
 const WASH_TEXT = {
   dark: "text-white [&_p]:text-white/90",
