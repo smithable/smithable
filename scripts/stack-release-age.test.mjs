@@ -255,18 +255,18 @@ test("an impossible range, where every version the registry lists is young, fail
 test("conflicting times across retries keep each version's first readable one, young or old", async (t) => {
   const young = "2026-12-16T15:27:45.123Z";
   const old = "2020-01-01T00:00:00.000Z";
-  // "3.0.0" has no time until the third response, so the two others are answered again, the other
-  // way round, each time.
+  // "3.0.0" has its time in the second response alone and "4.0.0" in the third, so each response is
+  // needed; the first two versions are answered again, the other way round, each time.
   const responses = [
     { "1.0.0": young, "2.0.0": old },
-    { "1.0.0": old, "2.0.0": young },
     { "1.0.0": old, "2.0.0": young, "3.0.0": old },
+    { "1.0.0": old, "2.0.0": young, "4.0.0": old },
   ];
   let call = 0;
   const registry = await registryAt(t, (_name, res) => {
     res.end(JSON.stringify({ time: responses[call++] }));
   });
-  const pairs = Object.keys(responses[2]).map((version) => ["flip", version]);
+  const pairs = ["1.0.0", "2.0.0", "3.0.0", "4.0.0"].map((version) => ["flip", version]);
   const lines = await ageFailures(pairs, { registry, asOf });
   assert.equal(call, 3, "every response was asked for");
   assert.equal(lines.length, 1, lines.join("\n"));
