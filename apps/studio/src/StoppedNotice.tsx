@@ -6,6 +6,21 @@ import { Button } from "./ui";
 export const STOPPED_SENTENCE =
   "Smithable could not finish this change, so it was not applied. You can report it, and we will look at it.";
 
+/**
+ * What a result says in the notice. A change that stopped on Smithable's side (failed) says the plain
+ * sentence with the run's own text folded under it, and has Troubleshoot, also for a person who chose
+ * never to report (then no offer, so no Report this); a refusal of the person's input says its own words.
+ */
+export function stoppedNotice(
+  result: { ok: boolean; failed?: boolean; report?: "offer" },
+  text: string,
+): { text: string; detail?: string; failure: boolean; report?: "offer" } {
+  const failure = !result.ok && Boolean(result.failed || result.report);
+  return failure
+    ? { text: STOPPED_SENTENCE, detail: text, failure, report: result.report }
+    : { text, failure, report: result.report };
+}
+
 export function StoppedText({ text, detail }: { text: string; detail?: string }) {
   return (
     <span className="min-w-[14rem] flex-1 whitespace-pre-wrap">

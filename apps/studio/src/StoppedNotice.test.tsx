@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { STOPPED_SENTENCE, StoppedActions, StoppedText } from "./StoppedNotice";
+import { STOPPED_SENTENCE, StoppedActions, StoppedText, stoppedNotice } from "./StoppedNotice";
 
 const none = () => {};
 const actions = (props: { failure?: boolean; report?: "offer" }) =>
@@ -35,4 +35,24 @@ test("the plain sentence comes first and pnpm's text is folded under it", () => 
   expect(markup.indexOf("<details")).toBeLessThan(markup.indexOf("ERR_PNPM_NO_OFFLINE_META"));
   expect(markup).toContain("Technical details");
   expect(renderToStaticMarkup(<StoppedText text="Name taken." />)).not.toContain("<details");
+});
+
+test("a stopped change says the plain sentence with its text folded, offer or not; a refusal says its words", () => {
+  const raw = "Runtime update stopped: dependency install failed.";
+  expect(stoppedNotice({ ok: false, failed: true, report: "offer" }, raw)).toEqual({
+    text: STOPPED_SENTENCE,
+    detail: raw,
+    failure: true,
+    report: "offer",
+  });
+  // Reports set to never: the server sends no offer, the notice is the same and has no Report this.
+  const never = stoppedNotice({ ok: false, failed: true }, raw);
+  expect(never).toMatchObject({ text: STOPPED_SENTENCE, detail: raw, failure: true });
+  expect(never.report).toBeUndefined();
+  expect(actions(never)).not.toContain("Report this");
+  expect(actions(never)).toContain("Troubleshoot");
+  const refused = stoppedNotice({ ok: false }, "That name is used.");
+  expect(refused).toEqual({ text: "That name is used.", failure: false, report: undefined });
+  expect(actions(refused)).not.toContain("Troubleshoot");
+  expect(stoppedNotice({ ok: true }, "Done.").failure).toBe(false);
 });

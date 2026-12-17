@@ -237,8 +237,14 @@ test("a runtime update that stops on our side is a failure to report, with its e
   failInstalls();
   state.workspace = BEFORE + POLICY;
   const io = captureIo();
-  const code = await runOperation(dir, io, "applyTheme", theme, { yes: true, reportLater: true });
+  const outcome: { failed?: boolean } = {};
+  const code = await runOperation(dir, io, "applyTheme", theme, {
+    yes: true,
+    reportLater: true,
+    outcome,
+  });
   expect(code).toBe(1);
+  expect(outcome.failed).toBe(true); // said to the host whether or not a report is offered
   expect(io.stderr).toContain("Runtime update stopped");
   const failure = JSON.parse(readFileSync(join(dir, "data/.smithable/last-failure.json"), "utf8"));
   expect(failure.operation).toBe("applyTheme");
