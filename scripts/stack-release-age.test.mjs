@@ -252,18 +252,24 @@ test("an impossible range, where every version the registry lists is young, fail
   assert.ok(lines.every((l) => /eligible from .* \(in /.test(l)));
 });
 
-test("conflicting times across responses keep the first readable one, not a later older-looking one", async (t) => {
+test("conflicting times across retries keep each version's first readable one, young or old", async (t) => {
+  const young = "2026-12-16T15:27:45.123Z";
+  const old = "2020-01-01T00:00:00.000Z";
+  // "3.0.0" has its time in the second response alone and "4.0.0" in the third, so each response is
+  // needed; the first two versions are answered again, the other way round, each time.
+  const responses = [
+    { "1.0.0": young, "2.0.0": old },
+    { "1.0.0": old, "2.0.0": young, "3.0.0": old },
+    { "1.0.0": old, "2.0.0": young, "4.0.0": old },
+  ];
   let call = 0;
   const registry = await registryAt(t, (_name, res) => {
-    call++;
-    res.end(
-      JSON.stringify({
-        time: { "1.0.0": call === 1 ? "2026-12-16T15:27:45.123Z" : "2020-01-01T00:00:00.000Z" },
-      }),
-    );
+    res.end(JSON.stringify({ time: responses[call++] }));
   });
-  const lines = await ageFailures([["flip", "1.0.0"]], { registry, asOf });
-  assert.equal(lines.length, 1);
+  const pairs = ["1.0.0", "2.0.0", "3.0.0", "4.0.0"].map((version) => ["flip", version]);
+  const lines = await ageFailures(pairs, { registry, asOf });
+  assert.equal(call, 3, "every response was asked for");
+  assert.equal(lines.length, 1, lines.join("\n"));
   assert.match(lines[0], /^flip@1\.0\.0: released 2026-12-16T15:27:45\.123Z/);
 });
 
