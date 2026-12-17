@@ -269,7 +269,7 @@ function toolsModule(
 ${actions.length || rowsActions.length || app ? `import { AccessDenied, ${confirms ? "allows, type Rule, " : ""}type Viewer } from "#/kit/access";` : 'import type { Viewer } from "#/kit/access";'}
 ${
   app
-    ? `${worded.size ? 'import type { AskFilter, AskKind, Turn } from "#/kit/ask";\nimport type { ModelUi } from "#/kit/model";' : 'import type { AskKind, Turn } from "#/kit/ask";'}\nimport { STARTERS, suggestions } from "#/kit/ask";
+    ? `${worded.size ? 'import type { AskFilter, AskKind, Turn } from "#/kit/ask";\nimport type { ModelUi } from "#/kit/model";' : 'import type { AskKind, Turn } from "#/kit/ask";'}\nimport { STARTERS, starters } from "#/kit/ask";
 import { type Answer, answer, ${confirms ? "type Card, " : ""}hostModel${confirms ? ", type Json" : ""} } from "#/kit/assistant.server";\nimport { app as appUi } from "#/generated/app";\n`
     : ""
 }${app ? `import { count, LIMITS${confirms ? ", writeAllowed" : ""} } from "#/kit/limit";\nimport { w } from "#/kit/words";\n` : confirms ? 'import { writeAllowed } from "#/kit/limit";\n' : ""}import { BadInput, NotFound } from "#/kit/refusal";
@@ -591,7 +591,7 @@ export async function ask(viewer: Viewer | null, question: string, turns: Turn[]
   const kinds = Object.hasOwn(WORDS, caller) ? (WORDS[caller]?.() ?? []) : [];
   // The questions to start with (a panel opened empty): the rules' own, from what this person may
   // read, so no model is called and no question counted.
-  if (question === STARTERS) return { source: "none", steps: [], suggestions: suggestions(kinds), ms: 0 };
+  if (question === STARTERS) return { source: "none", steps: [], suggestions: starters(kinds), ms: 0 };
   // A person answered by the host's model spends its calls: they have a limit of their own.
   if (viewer && ASKS[caller] === "model") count(\`ask:\${viewer.id}\`, LIMITS.questions, w.questions, Date.now(), true);
   return answer(question, {

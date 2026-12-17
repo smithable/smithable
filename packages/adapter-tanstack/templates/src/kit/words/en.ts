@@ -390,6 +390,7 @@ export const w = {
   tryAsking: "Try asking:",
   howManyAre: (plural: string) => `How many ${plural} are there?`,
   perField: (plural: string, field: string) => `${plural} per ${field}`,
+  showAll: (plural: string) => `Show all ${plural}`,
   /** Ask's answer checks (ask-checks.md §3): a claim that a change was made, or that there is none. */
   doneWords:
     /\b(?:I(?:'ve| have)? (?:added|changed|renamed|updated|marked|created|deleted|removed|saved|moved)|(?:has|have) been (?:added|changed|renamed|updated|marked|created|deleted|removed|saved|moved))\b|^done\b/im,

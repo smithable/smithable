@@ -11,11 +11,14 @@ import { expect, test } from "vitest";
 
 // The kit file is the app's own; it is loaded as the app would have it, not compiled here.
 const path: string = "../templates/src/kit/ask.ts";
-const { STARTERS, readQuestion, smallTalk, suggestions, turnsOf } = (await import(path)) as {
+const { STARTERS, readQuestion, smallTalk, starters, suggestions, turnsOf } = (await import(
+  path
+)) as {
   STARTERS: string;
   readQuestion: (question: string, kinds: unknown[]) => Record<string, unknown> | undefined;
   smallTalk: (question: string) => string | undefined;
   suggestions: (kinds: unknown[]) => string[];
+  starters: (kinds: unknown[]) => string[];
   turnsOf: (value: unknown) => { question: string; answer: string }[];
 };
 
@@ -196,12 +199,20 @@ test("Ask opened with nothing asked starts with two to four questions the rules 
   // The page asks the app for them with this one question, which no person's own would be.
   expect(STARTERS).toBe("?");
   expect(readQuestion(STARTERS, crm)).toBeUndefined();
-  const tries = suggestions(crm);
+  const tries = starters(crm);
   expect(tries.length).toBeGreaterThanOrEqual(2);
   expect(tries.length).toBeLessThanOrEqual(4);
   expect(tries[0]).toMatch(/^How many .+ are there\?$/);
+  for (const question of tries) expect(ask(question), question).toBeDefined();
+  // A caller who can read one kind with nothing to split by still gets two, both read by the rules.
+  const one = crm.filter((k) => k.model === "Customer").map((k) => ({ ...k, by: [] }));
+  expect(one).toHaveLength(1);
+  const alone = starters(one);
+  expect(alone).toHaveLength(2);
+  expect(alone[1]).toBe("Show all customers");
+  for (const question of alone) expect(ask(question, one), question).toBeDefined();
   // No kinds to read, no questions: the box then stands alone.
-  expect(suggestions([])).toEqual([]);
+  expect(starters([])).toEqual([]);
 });
 
 test("three values of one choice field are any of the three, not the last (T812)", () => {

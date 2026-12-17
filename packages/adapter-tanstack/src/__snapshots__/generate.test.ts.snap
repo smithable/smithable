@@ -5244,7 +5244,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
 import { AccessDenied, type Viewer } from "#/kit/access";
 import type { AskFilter, AskKind, Turn } from "#/kit/ask";
 import type { ModelUi } from "#/kit/model";
-import { STARTERS, suggestions } from "#/kit/ask";
+import { STARTERS, starters } from "#/kit/ask";
 import { type Answer, answer, hostModel } from "#/kit/assistant.server";
 import { app as appUi } from "#/generated/app";
 import { count, LIMITS } from "#/kit/limit";
@@ -6134,7 +6134,7 @@ export async function ask(viewer: Viewer | null, question: string, turns: Turn[]
   const kinds = Object.hasOwn(WORDS, caller) ? (WORDS[caller]?.() ?? []) : [];
   // The questions to start with (a panel opened empty): the rules' own, from what this person may
   // read, so no model is called and no question counted.
-  if (question === STARTERS) return { source: "none", steps: [], suggestions: suggestions(kinds), ms: 0 };
+  if (question === STARTERS) return { source: "none", steps: [], suggestions: starters(kinds), ms: 0 };
   // A person answered by the host's model spends its calls: they have a limit of their own.
   if (viewer && ASKS[caller] === "model") count(\`ask:\${viewer.id}\`, LIMITS.questions, w.questions, Date.now(), true);
   return answer(question, {
@@ -14422,7 +14422,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/activity.server.ts": "3bfe13cf generated",
   "src/generated/api.server.ts": "c927ab08 generated",
   "src/generated/app.ts": "547ab03a generated",
-  "src/generated/ask.server.ts": "f0eeb759 generated",
+  "src/generated/ask.server.ts": "d663157b generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "4ab97120 generated",
   "src/generated/hooks.ts": "1435f858 generated",
@@ -14484,7 +14484,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/api.server.ts": "3dcef74d kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
-  "src/kit/ask.ts": "62a000bf kit",
+  "src/kit/ask.ts": "c1b5f782 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
   "src/kit/assistant.server.ts": "f9370726 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -14529,7 +14529,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1b021cc9 kit",
+  "src/kit/words/en.ts": "2f8830ac kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -22776,7 +22776,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1b021cc9 kit",
+  "src/kit/words/en.ts": "2f8830ac kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "5ed656f4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -24569,7 +24569,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
 import { AccessDenied, type Viewer } from "#/kit/access";
 import type { AskFilter, AskKind, Turn } from "#/kit/ask";
 import type { ModelUi } from "#/kit/model";
-import { STARTERS, suggestions } from "#/kit/ask";
+import { STARTERS, starters } from "#/kit/ask";
 import { type Answer, answer, hostModel } from "#/kit/assistant.server";
 import { app as appUi } from "#/generated/app";
 import { count, LIMITS } from "#/kit/limit";
@@ -25656,7 +25656,7 @@ export async function ask(viewer: Viewer | null, question: string, turns: Turn[]
   const kinds = Object.hasOwn(WORDS, caller) ? (WORDS[caller]?.() ?? []) : [];
   // The questions to start with (a panel opened empty): the rules' own, from what this person may
   // read, so no model is called and no question counted.
-  if (question === STARTERS) return { source: "none", steps: [], suggestions: suggestions(kinds), ms: 0 };
+  if (question === STARTERS) return { source: "none", steps: [], suggestions: starters(kinds), ms: 0 };
   // A person answered by the host's model spends its calls: they have a limit of their own.
   if (viewer && ASKS[caller] === "model") count(\`ask:\${viewer.id}\`, LIMITS.questions, w.questions, Date.now(), true);
   return answer(question, {
@@ -38607,7 +38607,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/actions/publish.ts": "21bb5fc0 generated",
   "src/generated/activity.server.ts": "b8ebc789 generated",
   "src/generated/app.ts": "7320a04b generated",
-  "src/generated/ask.server.ts": "4e1d2c9f generated",
+  "src/generated/ask.server.ts": "6865311f generated",
   "src/generated/booking.import.server.ts": "470b652d generated",
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
@@ -38698,7 +38698,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
-  "src/kit/ask.ts": "62a000bf kit",
+  "src/kit/ask.ts": "c1b5f782 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
   "src/kit/assistant.server.ts": "f9370726 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -38750,7 +38750,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1b021cc9 kit",
+  "src/kit/words/en.ts": "2f8830ac kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -47423,7 +47423,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1b021cc9 kit",
+  "src/kit/words/en.ts": "2f8830ac kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -53174,7 +53174,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1b021cc9 kit",
+  "src/kit/words/en.ts": "2f8830ac kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f0288b9b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -54631,7 +54631,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
 import { AccessDenied, type Viewer } from "#/kit/access";
 import type { AskFilter, AskKind, Turn } from "#/kit/ask";
 import type { ModelUi } from "#/kit/model";
-import { STARTERS, suggestions } from "#/kit/ask";
+import { STARTERS, starters } from "#/kit/ask";
 import { type Answer, answer, hostModel } from "#/kit/assistant.server";
 import { app as appUi } from "#/generated/app";
 import { count, LIMITS } from "#/kit/limit";
@@ -55425,7 +55425,7 @@ export async function ask(viewer: Viewer | null, question: string, turns: Turn[]
   const kinds = Object.hasOwn(WORDS, caller) ? (WORDS[caller]?.() ?? []) : [];
   // The questions to start with (a panel opened empty): the rules' own, from what this person may
   // read, so no model is called and no question counted.
-  if (question === STARTERS) return { source: "none", steps: [], suggestions: suggestions(kinds), ms: 0 };
+  if (question === STARTERS) return { source: "none", steps: [], suggestions: starters(kinds), ms: 0 };
   // A person answered by the host's model spends its calls: they have a limit of their own.
   if (viewer && ASKS[caller] === "model") count(\`ask:\${viewer.id}\`, LIMITS.questions, w.questions, Date.now(), true);
   return answer(question, {
@@ -63302,7 +63302,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/actions/schedule-follow-ups.ts": "3190ea81 generated",
   "src/generated/activity.server.ts": "b375128c generated",
   "src/generated/app.ts": "4f89cb6c generated",
-  "src/generated/ask.server.ts": "14f62fca generated",
+  "src/generated/ask.server.ts": "32a94efc generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/customer.import.server.ts": "205e9c05 generated",
   "src/generated/customer.import.ts": "14b32ff6 generated",
@@ -63368,7 +63368,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/aggregate.ts": "e8f82a44 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
-  "src/kit/ask.ts": "62a000bf kit",
+  "src/kit/ask.ts": "c1b5f782 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
   "src/kit/assistant.server.ts": "f9370726 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -63412,7 +63412,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1b021cc9 kit",
+  "src/kit/words/en.ts": "2f8830ac kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -65389,7 +65389,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
 import { AccessDenied, type Viewer } from "#/kit/access";
 import type { AskFilter, AskKind, Turn } from "#/kit/ask";
 import type { ModelUi } from "#/kit/model";
-import { STARTERS, suggestions } from "#/kit/ask";
+import { STARTERS, starters } from "#/kit/ask";
 import { type Answer, answer, hostModel } from "#/kit/assistant.server";
 import { app as appUi } from "#/generated/app";
 import { count, LIMITS } from "#/kit/limit";
@@ -66261,7 +66261,7 @@ export async function ask(viewer: Viewer | null, question: string, turns: Turn[]
   const kinds = Object.hasOwn(WORDS, caller) ? (WORDS[caller]?.() ?? []) : [];
   // The questions to start with (a panel opened empty): the rules' own, from what this person may
   // read, so no model is called and no question counted.
-  if (question === STARTERS) return { source: "none", steps: [], suggestions: suggestions(kinds), ms: 0 };
+  if (question === STARTERS) return { source: "none", steps: [], suggestions: starters(kinds), ms: 0 };
   // A person answered by the host's model spends its calls: they have a limit of their own.
   if (viewer && ASKS[caller] === "model") count(\`ask:\${viewer.id}\`, LIMITS.questions, w.questions, Date.now(), true);
   return answer(question, {
@@ -73996,7 +73996,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/actions/send-invoice.ts": "2efd6b21 generated",
   "src/generated/activity.server.ts": "2b56b888 generated",
   "src/generated/app.ts": "74f19a10 generated",
-  "src/generated/ask.server.ts": "afa3e323 generated",
+  "src/generated/ask.server.ts": "da9826f1 generated",
   "src/generated/business-profile.schema.ts": "7037e2dd generated",
   "src/generated/business-profile.server.ts": "2403509c generated",
   "src/generated/business-profile.ts": "a519ad5a generated",
@@ -74068,7 +74068,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/aggregate.ts": "e8f82a44 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
-  "src/kit/ask.ts": "62a000bf kit",
+  "src/kit/ask.ts": "c1b5f782 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
   "src/kit/assistant.server.ts": "f9370726 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -74120,7 +74120,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1b021cc9 kit",
+  "src/kit/words/en.ts": "2f8830ac kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "b135197f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -86222,7 +86222,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1b021cc9 kit",
+  "src/kit/words/en.ts": "2f8830ac kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "75666ed2 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -86955,7 +86955,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
 import { AccessDenied, type Viewer } from "#/kit/access";
 import type { AskFilter, AskKind, Turn } from "#/kit/ask";
 import type { ModelUi } from "#/kit/model";
-import { STARTERS, suggestions } from "#/kit/ask";
+import { STARTERS, starters } from "#/kit/ask";
 import { type Answer, answer, hostModel } from "#/kit/assistant.server";
 import { app as appUi } from "#/generated/app";
 import { count, LIMITS } from "#/kit/limit";
@@ -87563,7 +87563,7 @@ export async function ask(viewer: Viewer | null, question: string, turns: Turn[]
   const kinds = Object.hasOwn(WORDS, caller) ? (WORDS[caller]?.() ?? []) : [];
   // The questions to start with (a panel opened empty): the rules' own, from what this person may
   // read, so no model is called and no question counted.
-  if (question === STARTERS) return { source: "none", steps: [], suggestions: suggestions(kinds), ms: 0 };
+  if (question === STARTERS) return { source: "none", steps: [], suggestions: starters(kinds), ms: 0 };
   // A person answered by the host's model spends its calls: they have a limit of their own.
   if (viewer && ASKS[caller] === "model") count(\`ask:\${viewer.id}\`, LIMITS.questions, w.questions, Date.now(), true);
   return answer(question, {
@@ -91766,7 +91766,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/access.test.ts": "17492689 generated",
   "src/generated/activity.server.ts": "c6b9630b generated",
   "src/generated/app.ts": "5c3013b9 generated",
-  "src/generated/ask.server.ts": "08dc898d generated",
+  "src/generated/ask.server.ts": "694032e7 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "bf1566a8 generated",
   "src/generated/hooks.ts": "e9f6bbae generated",
@@ -91818,7 +91818,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
-  "src/kit/ask.ts": "62a000bf kit",
+  "src/kit/ask.ts": "c1b5f782 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
   "src/kit/assistant.server.ts": "f9370726 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -91865,7 +91865,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1b021cc9 kit",
+  "src/kit/words/en.ts": "2f8830ac kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -99051,7 +99051,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1b021cc9 kit",
+  "src/kit/words/en.ts": "2f8830ac kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "fa86ab68 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -100269,7 +100269,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1b021cc9 kit",
+  "src/kit/words/en.ts": "2f8830ac kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -100899,7 +100899,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
 import { AccessDenied, type Viewer } from "#/kit/access";
 import type { AskFilter, AskKind, Turn } from "#/kit/ask";
 import type { ModelUi } from "#/kit/model";
-import { STARTERS, suggestions } from "#/kit/ask";
+import { STARTERS, starters } from "#/kit/ask";
 import { type Answer, answer, hostModel } from "#/kit/assistant.server";
 import { app as appUi } from "#/generated/app";
 import { count, LIMITS } from "#/kit/limit";
@@ -101502,7 +101502,7 @@ export async function ask(viewer: Viewer | null, question: string, turns: Turn[]
   const kinds = Object.hasOwn(WORDS, caller) ? (WORDS[caller]?.() ?? []) : [];
   // The questions to start with (a panel opened empty): the rules' own, from what this person may
   // read, so no model is called and no question counted.
-  if (question === STARTERS) return { source: "none", steps: [], suggestions: suggestions(kinds), ms: 0 };
+  if (question === STARTERS) return { source: "none", steps: [], suggestions: starters(kinds), ms: 0 };
   // A person answered by the host's model spends its calls: they have a limit of their own.
   if (viewer && ASKS[caller] === "model") count(\`ask:\${viewer.id}\`, LIMITS.questions, w.questions, Date.now(), true);
   return answer(question, {
@@ -104440,7 +104440,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/access.test.ts": "2a3af11c generated",
   "src/generated/activity.server.ts": "4ed2a764 generated",
   "src/generated/app.ts": "2da3a528 generated",
-  "src/generated/ask.server.ts": "9992a524 generated",
+  "src/generated/ask.server.ts": "4cb6f85e generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "8d9bb3d1 generated",
   "src/generated/hooks.ts": "e9f6bbae generated",
@@ -104486,7 +104486,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
-  "src/kit/ask.ts": "62a000bf kit",
+  "src/kit/ask.ts": "c1b5f782 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
   "src/kit/assistant.server.ts": "f9370726 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -104530,7 +104530,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1b021cc9 kit",
+  "src/kit/words/en.ts": "2f8830ac kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "57b7eaca generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -112149,7 +112149,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1b021cc9 kit",
+  "src/kit/words/en.ts": "2f8830ac kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -116215,7 +116215,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
 import { AccessDenied, type Viewer } from "#/kit/access";
 import type { AskFilter, AskKind, Turn } from "#/kit/ask";
 import type { ModelUi } from "#/kit/model";
-import { STARTERS, suggestions } from "#/kit/ask";
+import { STARTERS, starters } from "#/kit/ask";
 import { type Answer, answer, hostModel } from "#/kit/assistant.server";
 import { app as appUi } from "#/generated/app";
 import { count, LIMITS } from "#/kit/limit";
@@ -117036,7 +117036,7 @@ export async function ask(viewer: Viewer | null, question: string, turns: Turn[]
   const kinds = Object.hasOwn(WORDS, caller) ? (WORDS[caller]?.() ?? []) : [];
   // The questions to start with (a panel opened empty): the rules' own, from what this person may
   // read, so no model is called and no question counted.
-  if (question === STARTERS) return { source: "none", steps: [], suggestions: suggestions(kinds), ms: 0 };
+  if (question === STARTERS) return { source: "none", steps: [], suggestions: starters(kinds), ms: 0 };
   // A person answered by the host's model spends its calls: they have a limit of their own.
   if (viewer && ASKS[caller] === "model") count(\`ask:\${viewer.id}\`, LIMITS.questions, w.questions, Date.now(), true);
   return answer(question, {
@@ -126993,7 +126993,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/activity.server.ts": "dc01d286 generated",
   "src/generated/api.server.ts": "612331e0 generated",
   "src/generated/app.ts": "c7fc730f generated",
-  "src/generated/ask.server.ts": "873dddb3 generated",
+  "src/generated/ask.server.ts": "3b7044d3 generated",
   "src/generated/component.import.server.ts": "ed7a7b38 generated",
   "src/generated/component.import.ts": "b12379cf generated",
   "src/generated/component.schema.ts": "8a49641f generated",
@@ -127066,7 +127066,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/api.server.ts": "3dcef74d kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
-  "src/kit/ask.ts": "62a000bf kit",
+  "src/kit/ask.ts": "c1b5f782 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
   "src/kit/assistant.server.ts": "f9370726 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -127111,7 +127111,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1b021cc9 kit",
+  "src/kit/words/en.ts": "2f8830ac kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -129047,7 +129047,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
 import { AccessDenied, type Viewer } from "#/kit/access";
 import type { AskFilter, AskKind, Turn } from "#/kit/ask";
 import type { ModelUi } from "#/kit/model";
-import { STARTERS, suggestions } from "#/kit/ask";
+import { STARTERS, starters } from "#/kit/ask";
 import { type Answer, answer, hostModel } from "#/kit/assistant.server";
 import { app as appUi } from "#/generated/app";
 import { count, LIMITS } from "#/kit/limit";
@@ -129755,7 +129755,7 @@ export async function ask(viewer: Viewer | null, question: string, turns: Turn[]
   const kinds = Object.hasOwn(WORDS, caller) ? (WORDS[caller]?.() ?? []) : [];
   // The questions to start with (a panel opened empty): the rules' own, from what this person may
   // read, so no model is called and no question counted.
-  if (question === STARTERS) return { source: "none", steps: [], suggestions: suggestions(kinds), ms: 0 };
+  if (question === STARTERS) return { source: "none", steps: [], suggestions: starters(kinds), ms: 0 };
   // A person answered by the host's model spends its calls: they have a limit of their own.
   if (viewer && ASKS[caller] === "model") count(\`ask:\${viewer.id}\`, LIMITS.questions, w.questions, Date.now(), true);
   return answer(question, {
@@ -135528,7 +135528,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/actions/start-work.ts": "dd76c1d2 generated",
   "src/generated/activity.server.ts": "958f7815 generated",
   "src/generated/app.ts": "50242584 generated",
-  "src/generated/ask.server.ts": "646db7c8 generated",
+  "src/generated/ask.server.ts": "4965bb18 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "3782a982 generated",
   "src/generated/hooks.ts": "48998562 generated",
@@ -135583,7 +135583,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
-  "src/kit/ask.ts": "62a000bf kit",
+  "src/kit/ask.ts": "c1b5f782 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
   "src/kit/assistant.server.ts": "f9370726 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -135634,7 +135634,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1b021cc9 kit",
+  "src/kit/words/en.ts": "2f8830ac kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -143104,7 +143104,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { AccessDenied, type Viewer } from "#/kit/access";
 import type { AskFilter, AskKind, Turn } from "#/kit/ask";
 import type { ModelUi } from "#/kit/model";
-import { STARTERS, suggestions } from "#/kit/ask";
+import { STARTERS, starters } from "#/kit/ask";
 import { type Answer, answer, hostModel } from "#/kit/assistant.server";
 import { app as appUi } from "#/generated/app";
 import { count, LIMITS } from "#/kit/limit";
@@ -145040,7 +145040,7 @@ export async function ask(viewer: Viewer | null, question: string, turns: Turn[]
   const kinds = Object.hasOwn(WORDS, caller) ? (WORDS[caller]?.() ?? []) : [];
   // The questions to start with (a panel opened empty): the rules' own, from what this person may
   // read, so no model is called and no question counted.
-  if (question === STARTERS) return { source: "none", steps: [], suggestions: suggestions(kinds), ms: 0 };
+  if (question === STARTERS) return { source: "none", steps: [], suggestions: starters(kinds), ms: 0 };
   // A person answered by the host's model spends its calls: they have a limit of their own.
   if (viewer && ASKS[caller] === "model") count(\`ask:\${viewer.id}\`, LIMITS.questions, w.questions, Date.now(), true);
   return answer(question, {
@@ -174546,7 +174546,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/appointment.schema.ts": "8064c91e generated",
   "src/generated/appointment.server.ts": "c8c0abee generated",
   "src/generated/appointment.ts": "24448fe6 generated",
-  "src/generated/ask.server.ts": "1b0b9975 generated",
+  "src/generated/ask.server.ts": "acd92381 generated",
   "src/generated/bench-maintenance.import.server.ts": "45142018 generated",
   "src/generated/bench-maintenance.import.ts": "50d7fa84 generated",
   "src/generated/bench-maintenance.schema.ts": "a44415b1 generated",
@@ -174699,7 +174699,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/api.server.ts": "3dcef74d kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
-  "src/kit/ask.ts": "62a000bf kit",
+  "src/kit/ask.ts": "c1b5f782 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
   "src/kit/assistant.server.ts": "f9370726 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -174758,7 +174758,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1b021cc9 kit",
+  "src/kit/words/en.ts": "2f8830ac kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "0e591211 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
