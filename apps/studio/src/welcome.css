@@ -45,7 +45,12 @@
   flex: none;
   width: min(35%, 13rem);
   height: auto;
-  filter: drop-shadow(0 6px 6px #10112618);
+}
+
+@media (prefers-color-scheme: light) {
+  .smith-welcome-hero img {
+    filter: drop-shadow(0 6px 6px #10112618);
+  }
 }
 
 .smith-welcome-bubble,
