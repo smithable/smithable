@@ -447,6 +447,27 @@ function linearMix(a: string, b: string, share: number) {
   return `#${hex.join("")}`;
 }
 
+test("Ask's panel reads in both modes of every built-in theme: header text on the header, the question's bubble", () => {
+  for (const preset of themeNames()) {
+    const css = themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, preset } });
+    for (const selector of [":root", ':root[data-appearance="dark"]']) {
+      const scope = css.split(`${selector} {`)[1]?.split("}")[0] ?? "";
+      const token = (key: string) => hexOf(new RegExp(`--${key}: ([^;]+);`).exec(scope)?.[1] ?? "");
+      // The header is the theme's primary with its own foreground (styles.css: --chat-header).
+      expect(
+        contrast(token("primary-foreground"), token("primary")),
+        `${preset} ${selector} header`,
+      ).toBeGreaterThanOrEqual(4.5);
+      // The question's bubble: the primary mixed 14% into the card, with the card's text.
+      const bubble = linearMix(token("card"), token("primary"), 0.14);
+      expect(
+        contrast(token("card-foreground"), bubble),
+        `${preset} ${selector} bubble`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
+
 test("every built-in theme keeps all three Ask stars and the gradient rim visible", () => {
   for (const preset of themeNames()) checkAskColors(preset);
 });

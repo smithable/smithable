@@ -30,13 +30,36 @@ test("every kit component's hooks, as they are", () => {
     expect(hooks[`src/kit/${file}.tsx`]).toContain(`data-kit="${kit}"`);
 });
 
-test("the app shell is a screen less Ask's row, which pads the body: a short page does not scroll", () => {
+test("Ask floats: no lane in the body, the shell a full screen, local clearance at the foot", () => {
   const shell = TEMPLATES["src/kit/AppShell.tsx"] ?? "";
+  const css = TEMPLATES["src/styles.css"] ?? "";
   expect(shell).not.toContain("min-h-screen");
-  expect(shell.match(/min-h-\[calc\(100dvh-var\(--ask-lane,0px\)\)\]/g)).toHaveLength(2);
-  expect(TEMPLATES["src/styles.css"]).toMatch(
-    /body:has\(\[data-kit="ask-launch"\]\) \{\s*padding-bottom: var\(--ask-lane\);/,
+  expect(shell.match(/"min-h-dvh/g)).toHaveLength(2);
+  for (const source of [
+    shell,
+    css,
+    TEMPLATES["src/kit/ModelForm.tsx"],
+    TEMPLATES["src/kit/OrderPage.tsx"],
+  ])
+    expect(source).not.toContain("--ask-lane");
+  // No strip on the body, and no plate over the page's foot.
+  expect(css).not.toMatch(/body:has\(\[data-kit="ask-launch"\]\)(::after)? \{/);
+  // What stands at the foot keeps its own end clear of the button; the main column scrolls clear.
+  expect(css).toMatch(
+    /\[data-part="actions"\][^{]*\[data-kit="order-total"\][^{]*\[data-part="consent"\][^{]*\{\s*padding-inline-end: var\(--ask-clear\);/,
   );
+  expect(css).toMatch(
+    /\[data-kit="app-shell"\] > main \{\s*padding-bottom: calc\(1.5rem \+ var\(--ask-clear\)\);/,
+  );
+  // The button tucks to the edge where a control would be under it; hover and focus bring it out.
+  expect(css).toMatch(/\[data-chat="corner"\]\[data-tucked\]:not\(:hover, :focus-within\)/);
+  // Tucked, the hint folds away and 1.25rem of the button stays in the window for a tap.
+  expect(css).toMatch(/\[data-tucked\] > \[data-chat="hint"\] \{\s*display: none;/);
+  expect(css).toMatch(
+    /\[data-tucked\]:not\(:hover, :focus-within\) \{\s*transform: translateX\(2.75rem\);/,
+  );
+  // The panel stands over the consent bar (z-50), so Ask is usable before a choice is made.
+  expect(css).toMatch(/\[data-part="consent"\]\) \[data-chat="panel"\] \{\s*z-index: 52;/);
 });
 
 test("a brand face fits the sidebar's name: whole words, its size stepped down by the face's widths (T3180)", () => {

@@ -2,8 +2,9 @@
 // button that opens a sheet with a question field; the answer is worked out by the app with what
 // the person may read, marked as from the records or by an AI, and can be read aloud. A chat
 // (A 152): oldest first, earlier turns go with each question, and the conversation stays for the
-// browser tab, kept by person, so a reload keeps it and signing out forgets it. It looks like
-// Studio's chat (./Chat.tsx, T2775): a round button with a hint beside it until it first opens.
+// browser tab, kept by person, so a reload keeps it and signing out forgets it. It is the shared
+// chat (./Chat.tsx, T2775, T3977): a round button with a hint beside it until it first opens, and
+// a panel above the button that leaves the page behind it in use (T3978).
 import { useEffect, useRef, useState } from "react";
 import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
@@ -11,7 +12,7 @@ import { Input } from "#/components/ui/input";
 import { AppLink } from "./AppLink";
 import type { Turn } from "./ask";
 import type { Answer } from "./assistant.server";
-import { ChatLauncher, ChatNotice, MINE } from "./Chat";
+import { Turn as Bubble, ChatHeader, ChatLauncher, ChatLog, ChatNotice, ChatPanel } from "./Chat";
 import { Shown } from "./Inspector";
 import { w } from "./words";
 
@@ -109,12 +110,10 @@ export function Ask({
   privacy?: string;
 }) {
   const name = texts.name ?? w.ask;
-  const sheet = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState("");
   const [asked, setAsked] = useState<Asked[]>([]);
   const [busy, setBusy] = useState(false);
-  const end = useRef<HTMLLIElement>(null);
   // The tab's conversation for this person, once the page runs in the browser; another person's
   // (signed out, or someone else signed in) is forgotten.
   useEffect(() => {
@@ -138,10 +137,6 @@ export function Ask({
       return next;
     });
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the newest answer, when one comes
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: "nearest" });
-  }, [asked.length]);
   const send = async (q: string) => {
     if (!q || busy) return;
     setBusy(true);
@@ -161,82 +156,86 @@ export function Ask({
     event.preventDefault();
     void send(question.trim());
   };
+  useClearOfControls(open);
+  const closePanel = () => setOpen(false);
   return (
     <>
       <ChatLauncher
         data-kit="ask-launch"
+        aria-expanded={open}
         name={name}
         hint={w.askTheApp}
         seenKey="ask:hint-seen"
         open={open}
-        onOpen={() => {
-          setOpen(true);
-          sheet.current?.showModal();
-        }}
+        onOpen={() => setOpen((now) => !now)}
       >
         <LauncherIcon />
       </ChatLauncher>
-      <dialog
-        ref={sheet}
-        onClose={() => {
-          setOpen(false);
-          // Opened from the hint, which is gone now, the dialog has nothing to give the focus back
-          // to: the launcher takes it, once the browser has put the focus where it can.
-          setTimeout(() => {
-            const at = document.activeElement;
-            if (!at || at === document.body || sheet.current?.contains(at))
-              document.querySelector<HTMLElement>('[data-kit="ask-launch"]')?.focus();
-          });
-        }}
-        aria-labelledby="ask-title"
-        className="m-0 mt-auto w-full max-w-none rounded-t-xl border bg-background p-0 text-foreground backdrop:bg-black/40 sm:m-auto sm:max-w-xl sm:rounded-xl"
-      >
-        <div className="flex max-h-[85vh] flex-col gap-4 overflow-y-auto p-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 id="ask-title" className="text-lg font-semibold">
-              <AskLabel name={name} />
-            </h2>
-            <Button type="button" variant="ghost" size="sm" onClick={() => sheet.current?.close()}>
-              {w.close}
-            </Button>
-          </div>
-          {(texts.greeting || texts.about) && (
-            <div className="space-y-1 text-sm">
-              {texts.greeting && <p>{texts.greeting}</p>}
-              {texts.about && <p className="text-muted-foreground">{texts.about}</p>}
-            </div>
-          )}
-          {ai && (
-            // That it is AI, may be wrong and what is sent, at the first interaction and on (U6):
-            // its first sentence, the whole of it with which service and where under "?".
-            <ChatNotice text={w.aiNotice(Boolean(ai.eu))} label={w.aiWhich} close={w.close}>
-              <p>
-                {w.aiSentTo(
-                  ai.region
-                    ? w.aiIn(ai.provider ?? w.aiConfigured, ai.region)
-                    : (ai.provider ?? w.aiConfigured),
-                )}
-              </p>
-              <p>{w.aiWhat}</p>
-              {privacy && (
-                <p>
-                  <AppLink href={privacy} className="underline">
-                    {w.privacy}
-                  </AppLink>
-                </p>
+      {open && (
+        <ChatPanel
+          data-kit="ask-panel"
+          label={name}
+          onClose={closePanel}
+          header={
+            <ChatHeader title={<AskLabel name={name} />}>
+              {ai && (
+                // That it is AI, may be wrong and what is sent, at the first interaction and on
+                // (U6): its first sentence, the whole of it with which service and where under "?".
+                <ChatNotice text={w.aiNotice(Boolean(ai.eu))} label={w.aiWhich} close={w.close}>
+                  <p>
+                    {w.aiSentTo(
+                      ai.region
+                        ? w.aiIn(ai.provider ?? w.aiConfigured, ai.region)
+                        : (ai.provider ?? w.aiConfigured),
+                    )}
+                  </p>
+                  <p>{w.aiWhat}</p>
+                  {privacy && (
+                    <p>
+                      <AppLink href={privacy} className="underline">
+                        {w.privacy}
+                      </AppLink>
+                    </p>
+                  )}
+                </ChatNotice>
               )}
-            </ChatNotice>
-          )}
-          <ol className="space-y-3">
+              <button type="button" aria-label={w.close} onClick={closePanel}>
+                ✕
+              </button>
+            </ChatHeader>
+          }
+          composer={
+            <form method="post" onSubmit={submit} className="space-y-2">
+              <div className="flex gap-2">
+                <Input
+                  aria-label={w.question}
+                  placeholder={texts.placeholder ?? w.askPlaceholder}
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  className="flex-1"
+                />
+                <Button type="submit" disabled={busy || !question.trim()}>
+                  {busy ? w.asking : name}
+                </Button>
+              </div>
+            </form>
+          }
+        >
+          <ChatLog label={name}>
+            {(texts.greeting || texts.about) && (
+              <div className="space-y-1 text-sm">
+                {texts.greeting && <p>{texts.greeting}</p>}
+                {texts.about && <p className="text-muted-foreground">{texts.about}</p>}
+              </div>
+            )}
             {asked.map((a, i) => (
-              <li
+              <div
                 // biome-ignore lint/suspicious/noArrayIndexKey: a conversation's turns by their place
                 key={`${who}-${i}`}
-                ref={i === asked.length - 1 ? end : undefined}
                 data-answer
-                className="space-y-2"
+                className="flex flex-col gap-2"
               >
-                <p className={MINE}>{a.question}</p>
+                <Bubble who="mine">{a.question}</Bubble>
                 <div className="space-y-2 rounded-lg border p-3">
                   {(a.answer?.source === "records" || a.answer?.source === "ai") && (
                     <div className="flex justify-end">
@@ -272,28 +271,101 @@ export function Ask({
                     </div>
                   ) : null}
                 </div>
-              </li>
+              </div>
             ))}
-          </ol>
-          <form method="post" onSubmit={submit} className="space-y-2">
-            <div className="flex gap-2">
-              <Input
-                aria-label={w.question}
-                placeholder={texts.placeholder ?? w.askPlaceholder}
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                className="flex-1"
-              />
-              <Button type="submit" disabled={busy || !question.trim()}>
-                {busy ? w.asking : name}
-              </Button>
-            </div>
-          </form>
-        </div>
-      </dialog>
+          </ChatLog>
+        </ChatPanel>
+      )}
     </>
   );
 }
+
+/**
+ * The button stays clear of what the page has under it (T3978): while the page scrolls, and when
+ * it stops, a control (a button, a field, a link, a menu item) at the button's place tucks it
+ * against the window's edge, its hint folded away, where a tap, hover or focus brings it out
+ * again. A control as big as a row or a card (the whole row opens a record) does not count: it is
+ * the page itself, and the button floats over it. Not while Ask is open: the panel stands above it
+ * then. The page never reserves a strip for the button.
+ */
+function useClearOfControls(open: boolean) {
+  useEffect(() => {
+    const corner = () => document.querySelector<HTMLElement>('[data-chat="corner"]');
+    if (open) {
+      corner()?.removeAttribute("data-tucked");
+      return;
+    }
+    let frame = 0;
+    const look = () => {
+      frame = 0;
+      const el = corner();
+      const button = el?.querySelector<HTMLElement>('[data-chat="launcher"]');
+      if (!el || !button) return;
+      const size = button.offsetWidth;
+      const box = button.getBoundingClientRect();
+      // Where the button stands when it is out (1rem from the edge), tucked now or not.
+      const left = document.documentElement.clientWidth - 16 - size;
+      const spots: [number, number][] = [];
+      for (const fx of [0.1, 0.5, 0.9])
+        for (const fy of [0.1, 0.5, 0.9]) spots.push([left + size * fx, box.top + box.height * fy]);
+      // What shows where the button would stand: the topmost thing that is not the button.
+      const covered = spots.some(([x, y]) => {
+        const control = document
+          .elementsFromPoint(x, y)
+          .find((hit) => !el.contains(hit))
+          ?.closest(CONTROLS);
+        if (!control) return false;
+        const at = control.getBoundingClientRect();
+        return at.width * at.height <= BIG * size * size;
+      });
+      el.toggleAttribute("data-tucked", covered);
+      // The first-use hint is wider than the button: folded (hidden, its place kept, so it is
+      // measured the same folded or not) while a control lies under it, shown again when none does.
+      const hint = el.querySelector<HTMLElement>('[data-chat="hint"]');
+      if (hint && getComputedStyle(hint).display !== "none") {
+        const at = hint.getBoundingClientRect();
+        const spots: [number, number][] = [];
+        for (const fx of [0.05, 0.3, 0.55, 0.8, 0.95])
+          for (const fy of [0.15, 0.5, 0.85])
+            spots.push([at.left + at.width * fx, at.top + at.height * fy]);
+        el.toggleAttribute(
+          "data-hint-folded",
+          spots.some(([x, y]) => {
+            const control = document
+              .elementsFromPoint(x, y)
+              .find((hit) => !el.contains(hit))
+              ?.closest(CONTROLS);
+            if (!control) return false;
+            const box = control.getBoundingClientRect();
+            return box.width * box.height <= BIG * size * size;
+          }),
+        );
+      }
+    };
+    const soon = () => {
+      if (!frame) frame = requestAnimationFrame(look);
+    };
+    // Scrolling and a resize move the page under the button; a page that changes by itself too.
+    window.addEventListener("scroll", soon, { passive: true, capture: true });
+    window.addEventListener("resize", soon);
+    const watch = new MutationObserver(soon);
+    watch.observe(document.body, { childList: true, subtree: true });
+    soon();
+    return () => {
+      window.removeEventListener("scroll", soon, true);
+      window.removeEventListener("resize", soon);
+      watch.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+      corner()?.removeAttribute("data-tucked");
+      corner()?.removeAttribute("data-hint-folded");
+    };
+  }, [open]);
+}
+
+/** What a button must not cover. */
+const CONTROLS = "a, button, input, select, textarea, [role='menuitem']";
+/** A control more than this many times the button's own area is a whole row or card. */
+const BIG = 6;
 
 /**
  * The icon on the button. About once a minute, while the page is in view, the stars' colours fill the

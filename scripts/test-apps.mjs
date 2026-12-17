@@ -6844,53 +6844,98 @@ async function askPanelFlow(dir, base) {
       { timeout: 5000 },
     );
     await page.mouse.move(0, 0);
-    // Ask's button and its hint cover nothing (T2755): with them hidden, what is where they stand
-    // is their own row, never a link, a button, a field or a table cell; at the top and at the end
-    // of the page, on a desktop and on a phone.
+    // Ask's button covers no control (T2755, T3978): with it hidden, what is where it stands is
+    // the page's own, never a small link, button, field or menu item, or the button stands aside
+    // with a part showing that a tap reaches; whole rows and cards, which open a record, are the page.
     const behindLauncher = () =>
-      page.locator('[data-chat="corner"]').evaluate((launcher) => {
-        const box = launcher.getBoundingClientRect();
-        launcher.style.visibility = "hidden";
-        const found = [];
-        for (const [x, y] of [
-          [box.left + 2, box.top + 2],
-          [box.right - 2, box.top + 2],
-          [box.left + 2, box.bottom - 2],
-          [box.right - 2, box.bottom - 2],
-          [(box.left + box.right) / 2, (box.top + box.bottom) / 2],
-        ]) {
-          const hit = document
-            .elementFromPoint(x, y)
-            ?.closest("a, button, input, select, textarea, td, th");
-          if (hit)
-            found.push(`${hit.tagName.toLowerCase()} "${hit.textContent?.trim().slice(0, 40)}"`);
+      page.locator('[data-chat="corner"]').evaluate((corner) => {
+        const button = corner.querySelector('[data-chat="launcher"]');
+        const size = button.offsetWidth;
+        const box = button.getBoundingClientRect();
+        if (corner.hasAttribute("data-tucked")) {
+          // Stepped aside for a control: what shows of it is a target a tap reaches.
+          const shown = document.documentElement.clientWidth - box.left;
+          const tap = document.elementFromPoint(
+            document.documentElement.clientWidth - 6,
+            box.top + box.height / 2,
+          );
+          return shown >= 16 && tap && button.contains(tap)
+            ? []
+            : [`a tucked button shows ${shown} px, tap hits ${tap?.tagName}`];
         }
-        launcher.style.visibility = "";
-        return found;
+        // Where the button stands when it is out; a 5 x 5 grid over it, not the kit's own samples.
+        const left = document.documentElement.clientWidth - 16 - size;
+        corner.style.visibility = "hidden";
+        const found = [];
+        for (let i = 0; i < 5; i++)
+          for (let j = 0; j < 5; j++) {
+            const hit = document
+              .elementFromPoint(
+                left + 2 + ((size - 4) * i) / 4,
+                box.top + 2 + ((box.height - 4) * j) / 4,
+              )
+              ?.closest("a, button, input, select, textarea, [role='menuitem']");
+            if (!hit) continue;
+            const at = hit.getBoundingClientRect();
+            // A control as big as a row or a card is the page itself.
+            if (at.width * at.height > 6 * size * size) continue;
+            found.push(`${hit.tagName.toLowerCase()} "${hit.textContent?.trim().slice(0, 40)}"`);
+          }
+        corner.style.visibility = "";
+        return [...new Set(found)];
       });
-    for (const size of [
-      { width: 1440, height: 1000 },
-      { width: 390, height: 844 },
-    ]) {
-      await page.setViewportSize(size);
-      for (const end of [false, true]) {
-        await page.evaluate(
-          (bottom) => window.scrollTo(0, bottom ? document.body.scrollHeight : 0),
-          end,
-        );
-        const under = await behindLauncher();
-        if (under.length)
+    // At the top, the middle and the end of the page, on a desktop, a phone and a low phone, with
+    // the hint and without it: the button covers no control (it tucks to the edge where one would
+    // be under it, T3978), and it takes no room from the page: the main column is as wide with the
+    // button as with it taken away.
+    const probeLauncher = async (hinted) => {
+      for (const size of [
+        { width: 1440, height: 1000 },
+        { width: 390, height: 844 },
+        { width: 390, height: 500 },
+      ]) {
+        await page.setViewportSize(size);
+        for (const [place, share] of [
+          ["top", 0],
+          ["middle", 0.5],
+          ["end", 1],
+        ]) {
+          await page.evaluate(
+            (at) => window.scrollTo(0, (document.body.scrollHeight - window.innerHeight) * at),
+            share,
+          );
+          // The button's own step aside (a frame, then its short glide).
+          await page.waitForTimeout(400);
+          const under = await behindLauncher();
+          if (under.length)
+            throw new Error(
+              `Ask's button covers ${under.join(", ")} (${size.width}x${size.height}, ${place}, ${hinted ? "with" : "without"} the hint, ${page.url()})`,
+            );
+        }
+        const widths = await page.evaluate(() => {
+          const main = document.querySelector('[data-kit="app-shell"] main');
+          const corner = document.querySelector('[data-chat="corner"]');
+          const before = main.getBoundingClientRect().width;
+          const parent = corner.parentNode;
+          const next = corner.nextSibling;
+          corner.remove();
+          const after = main.getBoundingClientRect().width;
+          parent.insertBefore(corner, next);
+          return { before, after };
+        });
+        if (widths.before !== widths.after)
           throw new Error(
-            `Ask's button covers ${under.join(", ")} (${size.width} px, ${end ? "end" : "top"} of ${page.url()})`,
+            `Ask's button takes ${widths.after - widths.before} px of the page's width (${size.width} px)`,
           );
       }
-    }
+    };
+    await probeLauncher(true);
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.evaluate(() => window.scrollTo(0, 0));
     // The hint opens Ask as the button does, and once Ask has opened it is gone for good.
     await hydrated(page);
     await hint.click();
-    const askSheet = page.getByRole("dialog", { name: "Ask" });
+    const askSheet = page.getByRole("region", { name: "Ask" });
     await askSheet.waitFor();
     // The notice's "?" overlay, whole on top of Ask at both widths: Escape and a click beside it
     // close it, not Ask, and the focus goes back to "?".
@@ -6933,14 +6978,18 @@ async function askPanelFlow(dir, base) {
     await page.reload();
     await hydrated(page);
     await page.locator('[data-kit="ask-launch"]').waitFor();
-    // A wide screen with the sidebar: the shell and the sidebar are a screen less Ask's row, so
-    // a page as short as this one does not scroll (T2767).
+    await probeLauncher(false);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    // A wide screen with the sidebar: the shell is a screen, its main column padded at the end for
+    // the button, so a page as short as this one does not scroll (T2767, T3978).
     const over = await page.evaluate(
       () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
     );
-    if (over > 1) throw new Error(`a short page scrolls by ${over}px beside Ask's row`);
+    if (over > 1) throw new Error(`a short page scrolls by ${over}px with Ask on it`);
     if (await hint.count()) throw new Error("Ask's hint came back after Ask had opened");
-    // A form's sticky Save row stands on Ask's row: its foot is the row's top.
+    // A form's sticky Save row stands at the window's foot, and what is in it is clear of the
+    // button, which floats at the right (T3978).
     const listed = page.url();
     await page.goto(`${base}/admin/tasks/new`);
     const save = page.locator('[data-kit="model-form"] [data-part="actions"]');
@@ -6950,19 +6999,110 @@ async function askPanelFlow(dir, base) {
       { width: 390, height: 500 },
     ]) {
       await page.setViewportSize(size);
-      const gap = await save.evaluate((bar) => {
-        const lane = Number.parseFloat(getComputedStyle(document.body, "::after").height);
-        if (!(lane > 0) || !(bar.getBoundingClientRect().height > 0)) return Number.NaN;
-        return Math.round(window.innerHeight - lane - bar.getBoundingClientRect().bottom);
+      const found = await save.evaluate((bar) => {
+        const box = bar.getBoundingClientRect();
+        const corner = document.querySelector('[data-chat="corner"]');
+        const out = corner.getBoundingClientRect();
+        // Where the button stands when it is out: 1rem from the right edge.
+        const left = document.documentElement.clientWidth - 16 - out.width;
+        const covered = [...bar.querySelectorAll("button, a, input")].filter((c) => {
+          const r = c.getBoundingClientRect();
+          return r.width > 0 && r.right > left && r.bottom > out.top && r.top < out.bottom;
+        });
+        return { gap: Math.round(window.innerHeight - box.bottom), covered: covered.length };
       });
-      if (!(Math.abs(gap) <= 1))
-        throw new Error(`a form's Save row ends ${gap} px above Ask's row (${size.width} px)`);
+      if (Math.abs(found.gap) > 1)
+        throw new Error(
+          `a form's Save row ends ${found.gap} px above the window's foot (${size.width} px)`,
+        );
+      if (found.covered)
+        throw new Error(
+          `the Ask button covers ${found.covered} control(s) of the Save row (${size.width} px)`,
+        );
+    }
+    // The first-use hint is wider than the button and sits beside it: with a fresh hint on the
+    // form, at the widest phone that still shows it and on a low phone, the Save row's controls
+    // receive the pointer, the hint folding away where it would lie over one (T3978).
+    for (const size of [
+      { width: 700, height: 500 },
+      { width: 390, height: 500 },
+    ]) {
+      await page.evaluate(() => localStorage.removeItem("ask:hint-seen"));
+      await page.setViewportSize(size);
+      await page.goto(`${base}/admin/tasks/new`);
+      await hydrated(page);
+      await save.waitFor({ timeout: 10000 * P });
+      await page.waitForTimeout(600);
+      const reached = await page.evaluate(() => {
+        const hint = document.querySelector('[data-chat="hint"]');
+        const shown = Boolean(hint && getComputedStyle(hint).display !== "none");
+        const covered = [
+          ...document.querySelectorAll('[data-part="actions"] button, [data-part="actions"] a'),
+        ].filter((c) => {
+          const r = c.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return !(hit && c.contains(hit));
+        });
+        return {
+          shown,
+          folded: hint ? getComputedStyle(hint).visibility === "hidden" : null,
+          covered: covered.map((c) => c.textContent.trim()),
+        };
+      });
+      if (reached.covered.length)
+        throw new Error(
+          `the Ask hint lies over ${reached.covered.join(", ")} of the Save row (${size.width} px): ${JSON.stringify(reached)}`,
+        );
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(listed);
     await hydrated(page);
     await page.locator('[data-kit="ask-launch"]').click();
-    const sheet = page.getByRole("dialog", { name: "Ask" });
+    const sheet = page.getByRole("region", { name: "Ask" });
+    // With a tall consent bar on a low phone (it wraps there), Ask is still usable before a choice
+    // is made, the box and the send button receive the pointer, and the bar is reachable again once
+    // Ask is closed (T3978).
+    await page.setViewportSize({ width: 390, height: 500 });
+    await page.evaluate(() => {
+      const bar = document.createElement("section");
+      bar.setAttribute("data-part", "consent");
+      bar.setAttribute("aria-label", "Test consent");
+      bar.style.cssText =
+        "position:fixed;left:0;right:0;bottom:0;z-index:50;height:220px;background:#fff;border-top:1px solid #000";
+      bar.innerHTML = '<button type="button" id="t-consent-ok" style="margin:8px">OK</button>';
+      document.body.appendChild(bar);
+    });
+    // A disabled button takes no pointer, so the box gets a word first; the panel's glide has ended.
+    await sheet.getByLabel("Question").fill("hello");
+    await page.waitForTimeout(500);
+    const hitsUnderConsent = await page.evaluate(() => {
+      const panel = document.querySelector('[data-chat="panel"]');
+      const reach = (el) => {
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return Boolean(hit && el.contains(hit));
+      };
+      return {
+        box: reach(panel.querySelector("input")),
+        send: reach(panel.querySelector('form button[type="submit"]')),
+      };
+    });
+    if (!hitsUnderConsent.box || !hitsUnderConsent.send)
+      throw new Error(
+        `consent covers Ask's box or send button: ${JSON.stringify(hitsUnderConsent)}`,
+      );
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await sheet.waitFor({ state: "hidden" });
+    const consentReachable = await page.evaluate(() => {
+      const r = document.getElementById("t-consent-ok").getBoundingClientRect();
+      return (
+        document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id === "t-consent-ok"
+      );
+    });
+    if (!consentReachable) throw new Error("the consent bar is not reachable after Ask closed");
+    await page.evaluate(() => document.querySelector('[data-part="consent"]')?.remove());
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.locator('[data-kit="ask-launch"]').click();
     await sheet.getByLabel("Question").fill("how many tasks");
     await sheet.getByRole("button", { name: "Ask", exact: true }).click();
     const answered = sheet.locator("[data-answer]").first();
@@ -7079,7 +7219,8 @@ async function askPanelFlow(dir, base) {
     await page.reload({ waitUntil: "networkidle" });
     await hydrated(page);
     for (let tries = 0; tries < 30 * P && !(await sheet.isVisible()); tries++) {
-      await page.locator('[data-kit="ask-launch"]').click();
+      // The button opens and closes it: click only while it is not there.
+      if (!(await sheet.count())) await page.locator('[data-kit="ask-launch"]').click();
       await sheet.waitFor({ timeout: 1000 }).catch(() => {});
     }
     await sheet.locator("[data-answer]").nth(2).getByText("From your records").waitFor();
