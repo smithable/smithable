@@ -987,6 +987,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           "src/kit/SoundControls.tsx",
           "src/kit/speech.ts",
           "src/kit/speech.test.ts",
+          "src/kit/voice-options.ts",
         ],
         used: ({ ir, auth }) =>
           Boolean(auth.assistant) ||

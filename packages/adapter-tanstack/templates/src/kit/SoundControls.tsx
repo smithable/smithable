@@ -5,6 +5,7 @@ import { Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { playback } from "./speech";
+import { voiceOptions } from "./voice-options";
 import { language, w } from "./words";
 
 const KEY = "ask:speech";
@@ -61,6 +62,7 @@ export function SoundControls({ text }: { text: string }) {
   const matching = voices.filter((v) => v.lang.split("-")[0] === language().split("-")[0]);
   const offered = matching.length ? matching : voices;
   const voice = offered.find((v) => v.name === choice.voice) ?? offered[0];
+  const options = voiceOptions(offered, offered[0]?.name, language(), w.speechVoiceNumber);
   useEffect(() => {
     if (voice) player.current?.configure(voice, choice.rate);
   }, [voice, choice.rate]);
@@ -103,7 +105,7 @@ export function SoundControls({ text }: { text: string }) {
           aria-label={w.speechVoice}
           value={voice?.name ?? ""}
           disabled={!voice}
-          className="h-8 max-w-32 rounded-md border border-input bg-background text-xs"
+          className="h-8 max-w-56 rounded-md border border-input bg-background text-xs"
           onChange={(e) => {
             const selected = offered.find((v) => v.name === e.target.value);
             if (!selected) return;
@@ -111,9 +113,9 @@ export function SoundControls({ text }: { text: string }) {
             if (!player.current?.busy) sample.current?.speak(w.voiceSample, selected, choice.rate);
           }}
         >
-          {offered.map((v) => (
-            <option key={v.name} value={v.name}>
-              {v.name}
+          {options.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
             </option>
           ))}
         </select>
