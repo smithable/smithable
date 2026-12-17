@@ -4,5 +4,5 @@ severity: fix
 exposure: none
 introduced: unknown
 affects:
-  kit: [src/kit/Ask.tsx, src/kit/AppShell.tsx, src/kit/ModelForm.tsx, src/kit/OrderPage.tsx, src/kit/Chat.tsx, src/kit/chat.css, src/styles.css]
+  kit: [src/kit/Ask.tsx, src/kit/AppShell.tsx, src/kit/ModelForm.tsx, src/kit/OrderPage.tsx]
 migration: none
