@@ -71,6 +71,8 @@ const recognitionClass = (): RecognitionClass | undefined =>
 
 type Call = "idle" | "starting" | "active";
 
+export type CallProblem = "refused" | "unavailable";
+
 export interface Speech {
   /** Smith can speak here (a voice the policy allows), and can hear (recognition allowed). */
   canSpeak: boolean;
@@ -91,6 +93,8 @@ export interface Speech {
   hearingNote: string | undefined;
   /** A line about the current or most recent call. */
   callNote?: string;
+  callProblem?: CallProblem;
+  canStartCall: boolean;
   listening: boolean;
   /** Words heard so far and not final yet, shown greyed. */
   interim: string;
@@ -107,6 +111,7 @@ export interface Speech {
   endCall: () => void;
   speak: (text: string) => void;
   stopSpeaking: () => void;
+  playVoiceSample: (name: string | undefined, rate: number) => void;
   speaking: boolean;
 }
 
@@ -157,6 +162,7 @@ export function useSpeech(
   const [hearingError, setHearingError] = useState<string>();
   const canHear = Boolean(Rec) && (!onDeviceOnly || localHearing !== false);
   const canSpeak = Boolean(synth) && voices.length > 0;
+  const canStartCall = canHear && Boolean(navigator.mediaDevices?.getUserMedia);
   const why = !providers.length
     ? "Speech is off for this project: its AI policy does not let a voice leave this computer."
     : !Rec
@@ -229,6 +235,7 @@ export function useSpeech(
     return true;
   };
   const [callNote, setCallNote] = useState<string>();
+  const [callProblem, setCallProblem] = useState<CallProblem>();
   const ear = useRef<Ear | undefined>(undefined);
   const lastHeard = useRef(0);
   const speakingNow = useRef(false);
@@ -351,10 +358,9 @@ export function useSpeech(
   const openCallMicrophone = async (mine: number): Promise<boolean> => {
     if (!Rec) return false;
     setHearingError(undefined);
+    setCallProblem(undefined);
     if (!settings.told) {
-      flushSync(() =>
-        setNotice(whereLine("browser", browser, onDeviceOnly && localHearing === true)),
-      );
+      flushSync(() => setNotice(whereLine("browser", browser, onDeviceOnly)));
       save({ ...settings, told: true });
     }
     const cancelled = () => mine !== generation.current;
@@ -415,7 +421,15 @@ export function useSpeech(
       });
       [opened, detector] = audio;
     } catch (error) {
-      if (!cancelled() && error instanceof Error) setCallNote(error.message);
+      if (!cancelled() && error instanceof Error) {
+        setCallNote(error.message);
+        const reason = error.cause;
+        if (reason instanceof DOMException) {
+          if (reason.name === "NotAllowedError") setCallProblem("refused");
+          if (reason.name === "NotFoundError" || reason.name === "DevicesNotFoundError")
+            setCallProblem("unavailable");
+        }
+      }
       return false;
     } finally {
       if (callStart.current === controller) callStart.current = undefined;
@@ -544,9 +558,11 @@ export function useSpeech(
             ? why
             : undefined),
     ...(callNote ? { callNote } : {}),
+    ...(callProblem ? { callProblem } : {}),
+    canStartCall,
     listening,
     interim,
-    where: whereLine("browser", browser, onDeviceOnly && localHearing === true),
+    where: whereLine("browser", browser, onDeviceOnly),
     told: Boolean(settings.told),
     ...(notice ? { notice } : {}),
     toggleMic: () => {
@@ -563,6 +579,14 @@ export function useSpeech(
     endCall: () => stopCall(),
     speak,
     stopSpeaking,
+    playVoiceSample: (name, rate) => {
+      const selected = voices.find((candidate) => candidate.name === name) ?? voice;
+      if (!selected || !player.current || callNow.current !== "idle") return;
+      player.current.stop();
+      player.current.resume();
+      setBlocked(false);
+      player.current.speak("Hello, I’m Smith. This is my voice.", selected, rate, 0.65);
+    },
     speaking,
   };
 }

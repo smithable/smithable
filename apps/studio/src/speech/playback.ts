@@ -58,13 +58,14 @@ export function playback(
     get busy() {
       return queue.length > 0;
     },
-    speak(text: string, voice: SpeechSynthesisVoice, rate: number) {
+    speak(text: string, voice: SpeechSynthesisVoice, rate: number, volume = 1) {
       if (held) return;
       for (const piece of sentences(text)) {
         const utterance = new SpeechSynthesisUtterance(piece);
         utterance.voice = voice;
         utterance.lang = voice.lang;
         utterance.rate = voiceRate(rate);
+        utterance.volume = volume;
         queue.push(utterance);
       }
       next();
@@ -87,6 +88,7 @@ export function playback(
           restart.voice = current.voice;
           restart.lang = current.lang;
           restart.rate = current.rate;
+          restart.volume = current.volume;
           queue[0] = restart;
           current = undefined;
           synth.cancel();
