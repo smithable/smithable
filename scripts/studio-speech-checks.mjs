@@ -11,6 +11,11 @@ export async function checkStudioSpeech(
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     try {
       await page.addInitScript((support) => {
+        // This fixture stands in for real Chrome, the one browser the notice names Google for.
+        Object.defineProperty(navigator, "userAgentData", {
+          value: { brands: [{ brand: "Chromium" }, { brand: "Google Chrome" }] },
+          configurable: true,
+        });
         window.speechFixture = {
           starts: 0,
           captures: 0,
