@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { write } from "./studio-fixture.mjs";
 import { openStudioGuide } from "./studio-form-checks.mjs";
 
 export async function checkStudioGuideSpeech(browser, base) {
@@ -198,10 +199,7 @@ export async function checkStudioGuideSpeech(browser, base) {
     await done.click();
     assert.ok(await input.isEnabled());
     // Keep is a real local operation; restore the fixture after checking that path too.
-    const undo = await page.request.post(`${base}/api/undo`, {
-      data: {},
-      headers: { "X-Smithable": "1" },
-    });
+    const undo = await write(`${base}/api/undo`, { body: "{}" });
     const undone = await undo.json();
     assert.equal(undone.ok, true, JSON.stringify(undone));
     console.log(

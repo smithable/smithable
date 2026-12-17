@@ -36,6 +36,7 @@ import { checkSmithWalk } from "./smith-walk-checks.mjs";
 import { checkStaticStates } from "./static-state-checks.mjs";
 import { stopProcessesIn } from "./stop-leftovers.mjs";
 import { checkStudioDraft } from "./studio-draft-checks.mjs";
+import { write } from "./studio-fixture.mjs";
 import {
   checkAppOwnsPhoneSwipe,
   codeModeOn as codeModeOnIn,
@@ -71,14 +72,16 @@ import { focusOn, wholeInWindow } from "./whole-in-window.mjs";
 
 // A request on a kept-alive connection the server closed as idle at the same moment is reset
 // (ECONNRESET) before it is read: under load the client's own idle timer fires late, so it
-// reuses a connection the server has just let go. Nothing was done with it, so a GET is sent
-// again once; any other request, and a second failure, are the server's answer.
+// reuses a connection the server has just let go. A GET is sent again once; a write goes on a
+// connection of its own (write), so it never meets one, and is never sent twice.
 const fetch = (url, init) =>
-  globalThis.fetch(url, init).catch((error) => {
-    const reset = error?.cause?.code === "ECONNRESET" || error?.cause?.code === "UND_ERR_SOCKET";
-    if (!reset || (init?.method && init.method !== "GET")) throw error;
-    return globalThis.fetch(url, init);
-  });
+  init?.method && init.method !== "GET"
+    ? write(url, { headers: {}, ...init })
+    : globalThis.fetch(url, init).catch((error) => {
+        const { code } = error?.cause ?? {};
+        if (code !== "ECONNRESET" && code !== "UND_ERR_SOCKET") throw error;
+        return globalThis.fetch(url, init);
+      });
 
 const repo = new URL("..", import.meta.url).pathname;
 // A walk on a Studio built before its source changed tests the old Studio (T1777): stop and say so.
@@ -3664,12 +3667,17 @@ try {
       ])
         if (spawnSync("git", args, { cwd: dir }).status !== 0)
           throw new Error(`git ${args.at(-3)}`);
+      // Studio has the change before the click: a form opened on the project as it was before has
+      // its first choice refused ("The project changed while this change waited", T3435), and is
+      // drawn again under the focus when the picture arrives (T3596).
+      await watchChanges();
       await op("setSectionPicture", {
         page: "home",
         section: "hero",
         src: "images/walk-hero.png",
         alt: "A grey square",
       });
+      await changesReached();
       await openPreview("/home");
       // The thumbnail's first ask finds nothing, as in a hosted workspace before its fetch (T1691).
       let asked = 0;
@@ -3696,9 +3704,17 @@ try {
           break;
         if (i > 12 * P) throw new Error("the picture's click opened no form at the picture");
       }
-      // Its picture's control has the focus, not the form's heading.
-      if (!(await page.evaluate(() => !!document.activeElement?.closest("[data-section-picture]"))))
-        throw new Error("the picture's control does not have the focus");
+      // Its picture's control has the focus, not the form's heading. It is given in an effect after
+      // the form is drawn, so the field can show a moment before: waited for, not read once.
+      await page
+        .waitForFunction(
+          () => !!document.activeElement?.closest("[data-section-picture]"),
+          undefined,
+          { timeout: 5000 * P },
+        )
+        .catch((cause) => {
+          throw new Error("the picture's control does not have the focus", { cause });
+        });
       await page.waitForFunction(
         () => (document.querySelector("[data-section-picture] img")?.naturalWidth ?? 0) > 0,
         undefined,

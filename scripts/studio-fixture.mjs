@@ -2,11 +2,13 @@
 // and stopped with its whole process group. The scripts' own checks stay in each script.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { request as httpRequest } from "node:http";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 const repo = resolve(import.meta.dirname, "..");
 const cli = join(repo, "packages/cli/dist/bin.js");
+const WRITES = { "content-type": "application/json", "x-smithable": "1" };
 
 /** The caller's environment without keys, mail or Smithable settings, configured under root. */
 export function studioEnv(root) {
@@ -70,13 +72,53 @@ export async function startStudio({ dir, port, env }) {
   }
 }
 
+/**
+ * A write to Studio from Node, always on a connection of its own. Studio closes a connection idle
+ * for five seconds; a client that keeps its connections (Playwright's page.request and route.fetch,
+ * Node's fetch) can send on one just closed and gets ECONNRESET, and a write is never sent twice on
+ * a guess. Answers as fetch does, with a Response; no whole answer in five minutes (the limit
+ * Node's fetch has for the headers) is an error. Headers given replace the usual ones.
+ */
+export function write(url, { method = "POST", headers = WRITES, body = "", limit = 300_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const sent = httpRequest(
+      url,
+      {
+        method,
+        agent: false,
+        signal: AbortSignal.timeout(limit),
+        headers: { ...headers, "content-length": Buffer.byteLength(body) },
+      },
+      (answer) => {
+        const chunks = [];
+        answer.on("data", (chunk) => chunks.push(chunk));
+        answer.on("error", reject);
+        answer.on("end", () => {
+          const { statusCode: status } = answer;
+          const empty = [204, 205, 304].includes(status); // a Response of these takes no body
+          const kept = new Headers();
+          for (const [name, values] of Object.entries(answer.headersDistinct))
+            for (const value of values) kept.append(name, value);
+          resolve(new Response(empty ? null : Buffer.concat(chunks), { status, headers: kept }));
+        });
+      },
+    );
+    sent.on("error", reject);
+    sent.end(body);
+  });
+}
+
+/** A page's own write, sent on as route.fetch would (its method and headers), through write. */
+export async function passOn(request, body = request.postDataBuffer() ?? "") {
+  const headers = await request.allHeaders();
+  // The answer is read here, not by the browser: not compressed.
+  delete headers["accept-encoding"];
+  return write(request.url(), { method: request.method(), headers, body });
+}
+
 /** One operation through Studio's /api/op, as Studio's own client sends it; a refusal fails. */
 export async function op(base, name, args) {
-  const response = await fetch(`${base}/api/op`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-smithable": "1" },
-    body: JSON.stringify({ name, args }),
-  });
+  const response = await write(`${base}/api/op`, { body: JSON.stringify({ name, args }) });
   const result = await response.json();
   assert.ok(result.ok, result.output);
   return result;

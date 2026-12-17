@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { passOn } from "./studio-fixture.mjs";
 import { openStudioGuide } from "./studio-form-checks.mjs";
 
 const { parse } = createRequire(new URL("../packages/core/package.json", import.meta.url))("yaml");
@@ -32,18 +33,17 @@ export async function checkStudioValidation(browser, base) {
       // The new timer form cannot submit an unfinished timer. Exercise an older client's
       // refused edit against the real daemon; the engine still supplies all finding metadata.
       // Replace the whole section so this also works when the fixture has no timers map.
-      const response = await route.fetch(
+      const response = await passOn(
+        route.request(),
         request.name === "addTimer" && request.args.name === "markOverdue"
-          ? {
-              postData: JSON.stringify({
-                name: "editSpec",
-                args: {
-                  file: "smithable.yml",
-                  path: ["timers"],
-                  value: { ...initialTimers, markOverdue: {} },
-                },
-              }),
-            }
+          ? JSON.stringify({
+              name: "editSpec",
+              args: {
+                file: "smithable.yml",
+                path: ["timers"],
+                value: { ...initialTimers, markOverdue: {} },
+              },
+            })
           : undefined,
       );
       const body = await response.json();
@@ -52,7 +52,7 @@ export async function checkStudioValidation(browser, base) {
         // Keep the real engine metadata; only the older-engine case removes the optional field.
         if (!plain) body.diagnostics = body.diagnostics.map((d) => ({ ...d, plain: undefined }));
       }
-      await route.fulfill({ response, json: body });
+      await route.fulfill({ status: response.status, json: body });
     });
     await page.goto(base);
     const overlay = page.getByRole("dialog", { name: /^Smith presents / });

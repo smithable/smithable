@@ -169,8 +169,11 @@ export async function checkStudioSelection(browser, base, shot) {
     // Playwright, the hero being partly in view, scrolls no further: every try hit the header
     // (T3283). The target's top is brought a third of the way down the view, and again after a try
     // the header took, since the page can scroll back after it loads (its place, a change shown).
-    // A try is tried again only when its log shows it never clicked (the header took it, and no
-    // "performing click action"): nothing is clicked twice. The form showing (`unless`) ends the
+    // A try is tried again only when its log shows the target never got the click: nothing is clicked
+    // twice. "performing click action" alone does not say it did (T3462): Playwright looks again at
+    // what is under the pointer as the click goes out, and when the page moved in between it blocks
+    // the click and logs "intercepts pointer events" after it. A click that went through logs
+    // "click action done". The form showing (`unless`) ends the
     // tries. Six tries of 5 s; the error of the last, or nothing when the click was made.
     const clickBelowHeader = async (element, options, unless) => {
       let failed;
@@ -182,10 +185,23 @@ export async function checkStudioSelection(browser, base, shot) {
         );
         const log = String(failed?.message ?? "");
         if (!failed || !log.includes("intercepts pointer events")) return failed;
-        if (log.includes("performing click action")) return failed;
+        const sent = log.lastIndexOf("performing click action");
+        if (log.includes("click action done")) return failed;
+        if (sent > log.lastIndexOf("intercepts pointer events")) return failed;
         if (await unless?.isVisible()) return failed;
       }
       return failed;
+    };
+    // Cancel closes the form once its changes are undone. One that could not be undone leaves it
+    // open with the reason at its end, below what shows: the reason goes into the failure.
+    const cancelForm = async () => {
+      await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
+      await sectionForm.waitFor({ state: "hidden" }).catch(async (error) => {
+        const said = await sectionForm.getByRole("alert").allTextContents();
+        throw new Error(
+          `Cancel left the form open, saying ${JSON.stringify(said)}: ${error.message}`,
+        );
+      });
     };
     // After a change the preview reloads, and the outgoing page can still show Select on (T1767):
     // a click on it opens nothing. The clicked page is marked, so a second click goes only to a
@@ -357,8 +373,7 @@ export async function checkStudioSelection(browser, base, shot) {
     );
     await choose("Text over picture");
     await frame.locator('[data-hero][data-layout="centered"]').waitFor();
-    await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
-    await sectionForm.waitFor({ state: "hidden" });
+    await cancelForm();
     await frame.locator('[data-hero][data-layout="centered"]').waitFor({ state: "hidden" });
     await frame.locator("[data-hero]").first().waitFor();
     await selectOn();
@@ -391,8 +406,7 @@ export async function checkStudioSelection(browser, base, shot) {
       .click();
     assert.equal((await (await removed).json()).ok, true);
     await heroPicture.waitFor({ state: "detached" });
-    await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
-    await sectionForm.waitFor({ state: "hidden" });
+    await cancelForm();
     await frame.locator("[data-hero] img").first().waitFor();
     // The media library (T1458, T1814): a dialog named for the slot it fills. Locally it lists the
     // project's pictures and marks the one in use. Escape changes nothing and gives focus back to
@@ -442,8 +456,7 @@ export async function checkStudioSelection(browser, base, shot) {
     assert.equal((await op.json()).ok, true);
     await library.waitFor({ state: "detached" });
     await frame.locator('[data-hero] img[src*="logo"]').first().waitFor();
-    await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
-    await sectionForm.waitFor({ state: "hidden" });
+    await cancelForm();
     await frame.locator('[data-hero] img[src*="hero"]').first().waitFor();
     // The top bar's library says where a file is used, and a use opens its section (T1818).
     await page.getByRole("button", { name: "Media library", exact: true }).click();
@@ -456,8 +469,7 @@ export async function checkStudioSelection(browser, base, shot) {
     await use.click();
     await managing.waitFor({ state: "detached" });
     await sectionForm.waitFor();
-    await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
-    await sectionForm.waitFor({ state: "hidden" });
+    await cancelForm();
     // Bulk import (T1890), against a stand-in for the hosted library: three files at once, one
     // refused while the others are made ready; a retry sends only that one, under the import id it
     // kept; the list is still there when the panel is opened again, and nothing was placed.
@@ -569,8 +581,7 @@ export async function checkStudioSelection(browser, base, shot) {
     // Placed: the class picture (place 2) gave way to the studio's; Cancel brings it back.
     const classPicture = frame.locator('[data-section="gallery"] img[src*="class"]');
     await classPicture.first().waitFor({ state: "detached" });
-    await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
-    await sectionForm.waitFor({ state: "hidden" });
+    await cancelForm();
     await classPicture.first().waitFor();
     // Its film (T1278): a file that breaks a rule is refused with the rule named; one within them is
     // tried on, and Cancel takes it away again.
@@ -625,19 +636,44 @@ export async function checkStudioSelection(browser, base, shot) {
       `Remove was refused: ${JSON.stringify(filmAnswer).slice(0, 600)}`,
     );
     await filmRow.getByText("No video: the picture stands still.", { exact: true }).waitFor();
-    await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
-    await sectionForm.waitFor({ state: "hidden" });
+    await cancelForm();
     for (const { src } of [tried, again])
       assert.equal(await filmServed(src), false, `Cancel left ${src} in the app`);
     await selectOn();
     await pickAfterChange(hero, sectionForm, { position: { x: 4, y: 4 } });
     await filmRow.getByText("No video: the picture stands still.", { exact: true }).waitFor();
-    await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
-    await sectionForm.waitFor({ state: "hidden" });
+    await cancelForm();
     // Select stays on after a form closes (T1684): with it on, the link is selected, not followed.
     if ((await select.getAttribute("aria-pressed")) === "true") await select.click();
     await frame.locator("html[data-sm-selecting]").waitFor({ state: "hidden" });
-    await renamed.click();
+    // The undo of the film reloads the preview: a click on the page going out follows nothing
+    // (T3401), and Select is off there too. The page of the very link that is clicked is marked, so
+    // it is clicked again only on a new page; on the same page, a link that is not followed fails.
+    const href = await renamed.getAttribute("href");
+    let refused;
+    const followed = async () => {
+      const until = Date.now() + 60000;
+      while (Date.now() < until) {
+        if (page.frames().some((at) => URL.parse(at.url())?.pathname === href)) return true;
+        const marked = await frame.locator("html[data-sm-followed]").count();
+        if (!marked && (await renamed.isVisible())) return false;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error(`The link to ${href} was clicked and not followed`, { cause: refused });
+    };
+    let clicks = 0;
+    do {
+      assert.ok(clicks++ < 5, "The preview was loaded anew after each of five clicks on the link");
+      await frame.locator("body[data-hydrated=true]").waitFor();
+      const link = await renamed.elementHandle();
+      refused = await link
+        .evaluate((a) => a.ownerDocument.documentElement.setAttribute("data-sm-followed", ""))
+        .then(() => link.click())
+        .then(
+          () => undefined,
+          (error) => error,
+        );
+    } while (!(await followed()));
     await hero.waitFor({ state: "hidden" });
   } catch (error) {
     if (shot) await wide.page.screenshot({ path: shot }).catch(() => {});
