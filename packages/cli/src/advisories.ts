@@ -333,6 +333,27 @@ const DAY = 86_400_000;
 export const RELEASE_AGE_MS = DAY;
 
 /**
+ * A release time as milliseconds, only in the registry's own form (2026-12-01T22:35:30.123Z) and
+ * only for a date that exists: Date.parse rolls 2026-02-30 over to March 2, so the parsed instant
+ * must read back as the same date and time. Anything else is NaN: unread, no eligible time (T4044).
+ */
+export function releaseTime(time: unknown): number {
+  if (typeof time !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(time))
+    return Number.NaN;
+  const at = Date.parse(time);
+  return !Number.isNaN(at) && new Date(at).toISOString().slice(0, 19) === time.slice(0, 19)
+    ? at
+    : Number.NaN;
+}
+
+/** A time left as whole minutes rounded up, in hours and minutes: 1 ms short is "1 min". */
+export function minutesLeft(ms: number): string {
+  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  const hours = Math.floor(minutes / 60);
+  return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
+}
+
+/**
  * The exact pins released less than RELEASE_AGE_MS before `now`, and those whose release time is
  * not known (fail closed). `released` maps "name@version" to its registry time; a range is skipped.
  */
@@ -344,17 +365,15 @@ export function youngPins(
   return Object.entries(pins).flatMap(([name, version]) => {
     if (!parts(version)) return [];
     const time = released[`${name}@${version}`];
-    // Only the registry's own form (2026-12-01T22:35:30.123Z); anything else counts as unread.
-    const at =
-      typeof time === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(time)
-        ? Date.parse(time)
-        : Number.NaN;
+    const at = releaseTime(time);
     if (Number.isNaN(at) || at > now)
       return [`${name}@${version}: its release time could not be read`];
-    const hours = (now - at) / 3_600_000;
-    return now - at < RELEASE_AGE_MS
+    // The release's own instant plus the age: the earliest an install takes it, to the millisecond;
+    // the time left is rounded up to a whole minute, so that "24.0 h" never hides a minute short.
+    const eligible = at + RELEASE_AGE_MS;
+    return now < eligible
       ? [
-          `${name}@${version}: released ${hours.toFixed(1)} h ago, under the ${RELEASE_AGE_MS / 3_600_000} h an install accepts`,
+          `${name}@${version}: released ${new Date(at).toISOString()}, eligible from ${new Date(eligible).toISOString()} (in ${minutesLeft(eligible - now)}), under the ${RELEASE_AGE_MS / 3_600_000} h an install accepts`,
         ]
       : [];
   });
