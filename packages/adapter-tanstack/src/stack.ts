@@ -80,6 +80,20 @@ export const STACK_INSTALL_INPUTS = {
   },
 } as const;
 
+/**
+ * The install's release-age policy, in every app's pnpm-workspace.yaml (T4044): a version is taken
+ * only when it is a full day old (scripts/stack-release-age.mjs and advisories.ts's RELEASE_AGE_MS
+ * check the same day), a range with no old enough version fails the install instead of falling
+ * back to a younger one or writing an exception into the file, and a release whose age the registry
+ * does not say fails too. pnpm 12 alone treats its built-in 1440 minutes as non-strict: it takes a
+ * younger version and records it in minimumReleaseAgeExclude.
+ */
+export const RELEASE_POLICY = {
+  minimumReleaseAge: 1440,
+  minimumReleaseAgeStrict: true,
+  minimumReleaseAgeIgnoreMissingTime: false,
+} as const;
+
 /** The tested stack profile and the managed pins installed with it. */
 export const STACK_PROFILE = {
   id: "2026-09",

@@ -8,6 +8,7 @@ import {
   generateApp,
   inTurn,
   quoteReferences,
+  RELEASE_POLICY,
   renameColumnSql,
   renameInSnapshot,
   renameModelInSnapshot,
@@ -219,13 +220,30 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
 }
 
 /**
- * Keeps the stack profile's security overrides in pnpm-workspace.yaml. The file belongs to
- * the project (pnpm edits it too): only these entries are Smithable's, the rest is left alone.
+ * Keeps the stack profile's security overrides and the release-age policy in
+ * pnpm-workspace.yaml. The file belongs to the project (pnpm edits it too): only these entries are
+ * Smithable's, the rest is left alone.
  */
 function applyOverrides(dir: string, writes?: ProjectWrites): boolean {
   const path = join(dir, "pnpm-workspace.yaml");
   if (!existsSync(path)) return false;
-  const workspace = new YamlEditor(treeText(path));
+  const before = treeText(path);
+  const text = reconcileWorkspace(before);
+  if (text === before) return false;
+  if (writes) writes.change([{ path, data: text }]);
+  else writeTreeFile(path, text);
+  return true;
+}
+
+/**
+ * A pnpm-workspace.yaml with the stack profile's overrides and the release-age policy (T4044) in
+ * place, whatever the file said before: the three policy settings are written as they are (an
+ * app that says another value gets ours back), and no exception or exclusion is ever added.
+ */
+export function reconcileWorkspace(text: string): string {
+  const workspace = new YamlEditor(text);
+  for (const [setting, value] of Object.entries(RELEASE_POLICY))
+    if (workspace.get([setting]) !== value) workspace.put([setting], value);
   for (const retired of STACK_PROFILE.retiredOverrides)
     if (workspace.has(["overrides", retired])) workspace.removeAndPrune(["overrides", retired], 0);
   for (const [dependency, version] of Object.entries(STACK_PROFILE.overrides)) {
@@ -235,10 +253,7 @@ function applyOverrides(dir: string, writes?: ProjectWrites): boolean {
     } else if (workspace.has(["overrides"])) workspace.add(["overrides"], dependency, version);
     else workspace.add([], "overrides", { [dependency]: version });
   }
-  if (workspace.text === treeText(path)) return false;
-  if (writes) writes.change([{ path, data: workspace.text }]);
-  else writeTreeFile(path, workspace.text);
-  return true;
+  return workspace.text;
 }
 
 /**

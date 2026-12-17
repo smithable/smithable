@@ -10,6 +10,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
+- Every app's `pnpm-workspace.yaml` says the install's release-age policy itself: a version is taken only when a day old, an install with no old enough version fails instead of taking a younger one and writing an exception, and a release whose age the registry does not say fails too (fix `release-age-strict`). The release-age check names the exact UTC time a young release becomes eligible and the minutes left, rounded up.
 - The foot of a public site is the page's own background, flat, all the way down, with the thin line above it; the fade towards grey and the three grey pools stay only in a site whose looks have a field that moves (aurora, rays), the same on every page of the site (fix `flat-foot`).
 - Studio and generated apps show numbered voices, with language or region when the choices differ. The voice you saved still plays (fix `numbered-voice-labels`).
 - The search, the filters and the sort above a list stand in one row. On a computer each filter is a small button that opens its panel, and those that `filters.shown` does not name wait behind a filter icon that counts the ones in use ("More filters" is gone). On a phone there are three round buttons, and every filter is in a sheet. A date filter is one control: a period fills the two dates, and the button says the period or the dates (fix `list-toolbar`).
