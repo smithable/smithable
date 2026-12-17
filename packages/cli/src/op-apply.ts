@@ -229,7 +229,9 @@ export async function applyAndCheckpoint(
     flags.outcome.runtime = { commit: runtime.update.commit, revision: projectRevision(dir) };
   if (!runtime.ok) {
     if (flags.outcome) flags.outcome.runtimeFailed = true;
-    return 1;
+    // The runtime update stopped on our side (its dependencies, routes or checks), and nothing of
+    // the person's was wrong: a failure worth a report (T4140).
+    return FAILED;
   }
   if (runtime.update || resumedRuntime) {
     const revision = projectRevision(dir);

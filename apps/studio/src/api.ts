@@ -324,7 +324,9 @@ export interface Result {
     confirmation: string;
     warning: string;
   };
-  /** A failure whose report can be offered. */
+  /** It stopped on Smithable's side: the notice says so, whether or not a report is offered. */
+  failed?: boolean;
+  /** A failure whose report can be offered (not when reports are set to never). */
   report?: "offer";
   /** For an editSpec: the newest change's id after it (grown or new), for the editor to grow. */
   change?: string;

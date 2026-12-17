@@ -98,13 +98,14 @@ function app(workspace = BEFORE) {
   const log = join(root, "pnpm.log");
   writeFileSync(
     join(bin, "pnpm"),
-    `#!${process.execPath}\nconst fs = require('node:fs');\nfs.appendFileSync(${JSON.stringify(log)}, JSON.stringify([process.argv.slice(2), Object.keys(process.env)]) + '\\n');\nif (process.argv[2] === 'install') fs.mkdirSync('node_modules', { recursive: true });\n`,
+    `#!${process.execPath}\nconst fs = require('node:fs');\nfs.appendFileSync(${JSON.stringify(log)}, JSON.stringify([process.argv.slice(2), Object.keys(process.env)]) + '\\n');\nif (process.argv[2] === 'install' && fs.existsSync(${JSON.stringify(join(root, "fail"))})) { console.error('ERR_PNPM_NO_OFFLINE_META for the test'); process.exit(1); }\nif (process.argv[2] === 'install') fs.mkdirSync('node_modules', { recursive: true });\n`,
     { mode: 0o755 },
   );
   vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH}`);
   ensureRepository(dir);
   return {
     dir,
+    failInstalls: () => writeFileSync(join(root, "fail"), ""),
     calls: () => recorded(log).map(([args]) => args),
     envs: () => recorded(log).map(([, names]) => names),
     installEnvs: () =>
@@ -227,6 +228,28 @@ test("hosted: only the frozen offline install gets the relaxation, never route, 
     ["typecheck", false],
     ["test", false],
   ]);
+});
+
+test("a runtime update that stops on our side is a failure to report, with its error kept", async () => {
+  hosted();
+  sharedSet();
+  const { dir, failInstalls } = app();
+  failInstalls();
+  state.workspace = BEFORE + POLICY;
+  const io = captureIo();
+  const outcome: { failed?: boolean } = {};
+  const code = await runOperation(dir, io, "applyTheme", theme, {
+    yes: true,
+    reportLater: true,
+    outcome,
+  });
+  expect(code).toBe(1);
+  expect(outcome.failed).toBe(true); // said to the host whether or not a report is offered
+  expect(io.stderr).toContain("Runtime update stopped");
+  const failure = JSON.parse(readFileSync(join(dir, "data/.smithable/last-failure.json"), "utf8"));
+  expect(failure.operation).toBe("applyTheme");
+  expect(failure.error).toContain("Runtime update stopped");
+  expect(failure.error).toContain("Your app edit was not applied.");
 });
 
 test("an app that already has the policy and no other change installs from the lock as before", async () => {
