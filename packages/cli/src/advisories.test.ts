@@ -525,6 +525,11 @@ describe("youngPins (T2110)", () => {
       { time: published },
       "2026-12-15T15:27:45.123+01:00",
       "2027-01-01T00:00:00Z",
+      "2026-02-30T10:00:00Z",
+      "2026-13-01T10:00:00Z",
+      "2026-12-15T25:00:00Z",
+      "2026-12-15T10:00:60Z",
+      "2025-02-29T10:00:00Z",
     ]) {
       const lines = youngPins({ p: "1.0.0" }, { "p@1.0.0": time }, eligible - 1);
       expect(lines).toEqual(["p@1.0.0: its release time could not be read"]);

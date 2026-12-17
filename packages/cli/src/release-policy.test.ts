@@ -53,16 +53,34 @@ describe("the release-age policy of a generated app", () => {
     expect(fixed).toContain("minimumReleaseAge: 1440\n");
     expect(fixed).toContain("minimumReleaseAgeStrict: true\n");
     expect(fixed).toContain("minimumReleaseAgeIgnoreMissingTime: false\n");
-    expect(fixed).not.toMatch(/Exclude|trustPolicy/);
-    expect(reconcileWorkspace(BASE)).not.toMatch(/Exclude|trustPolicy/);
+    expect(fixed).not.toMatch(/Exclude/);
+    expect(reconcileWorkspace(BASE)).not.toMatch(/Exclude/);
+    expect(reconcileWorkspace(fixed)).toBe(fixed);
   });
 
-  it("leaves what the project wrote beside it as it was, comments included", () => {
-    const own = `# ours\nallowBuilds:\n  esbuild: true # needed\npackages:\n  - tools/*\nminimumReleaseAgeExclude:\n  - left-pad@1.3.0 # by hand\n`;
+  it("removes an old exclusion, pnpm's non-strict mode wrote one, and keeps everything else", () => {
+    const own = `# ours\nallowBuilds:\n  esbuild: true # needed\npackages:\n  - tools/*\nminimumReleaseAgeExclude:\n  - left-pad@1.3.0\n  - "@scope/young@2.0.0"\ntrustPolicy: no-downgrade\n`;
     const out = reconcileWorkspace(own);
+    expect(out).not.toContain("minimumReleaseAgeExclude");
+    expect(out).not.toContain("left-pad");
     expect(out).toContain("# ours\n");
     expect(out).toContain("esbuild: true # needed");
-    expect(out).toContain("minimumReleaseAgeExclude:\n  - left-pad@1.3.0 # by hand\n");
+    expect(out).toContain("packages:\n  - tools/*\n");
+    expect(out).toContain("trustPolicy: no-downgrade");
     expect(out).toContain("minimumReleaseAgeStrict: true");
+    expect(reconcileWorkspace(out)).toBe(out);
+  });
+
+  it("removes an exclusion written inline or last in the file, and stays the same on a second run", () => {
+    for (const own of [
+      `${BASE}minimumReleaseAgeExclude: [a@1.0.0]\n`,
+      `minimumReleaseAgeExclude:\n  - a@1.0.0\n${BASE}`,
+      `${BASE}minimumReleaseAgeExclude: []\nminimumReleaseAge: 60\n`,
+    ]) {
+      const out = reconcileWorkspace(own);
+      expect(out).not.toMatch(/Exclude/);
+      expect(out).toContain("minimumReleaseAge: 1440\n");
+      expect(reconcileWorkspace(out)).toBe(out);
+    }
   });
 });

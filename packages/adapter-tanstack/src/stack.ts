@@ -94,6 +94,9 @@ export const RELEASE_POLICY = {
   minimumReleaseAgeIgnoreMissingTime: false,
 } as const;
 
+/** Settings that exempt a package from that age: pnpm's non-strict mode writes one, and none stays. */
+export const RELEASE_EXCLUSIONS = ["minimumReleaseAgeExclude"] as const;
+
 /** The tested stack profile and the managed pins installed with it. */
 export const STACK_PROFILE = {
   id: "2026-09",

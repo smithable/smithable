@@ -8,6 +8,7 @@ import {
   generateApp,
   inTurn,
   quoteReferences,
+  RELEASE_EXCLUSIONS,
   RELEASE_POLICY,
   renameColumnSql,
   renameInSnapshot,
@@ -238,12 +239,15 @@ function applyOverrides(dir: string, writes?: ProjectWrites): boolean {
 /**
  * A pnpm-workspace.yaml with the stack profile's overrides and the release-age policy (T4044) in
  * place, whatever the file said before: the three policy settings are written as they are (an
- * app that says another value gets ours back), and no exception or exclusion is ever added.
+ * app that says another value gets ours back), and a release-age exclusion (pnpm writes one in its
+ * non-strict mode, or a hand) is removed: no persisted exception stays, none is ever added.
  */
 export function reconcileWorkspace(text: string): string {
   const workspace = new YamlEditor(text);
   for (const [setting, value] of Object.entries(RELEASE_POLICY))
     if (workspace.get([setting]) !== value) workspace.put([setting], value);
+  for (const exclusion of RELEASE_EXCLUSIONS)
+    if (workspace.has([exclusion])) workspace.removeAndPrune([exclusion], 0);
   for (const retired of STACK_PROFILE.retiredOverrides)
     if (workspace.has(["overrides", retired])) workspace.removeAndPrune(["overrides", retired], 0);
   for (const [dependency, version] of Object.entries(STACK_PROFILE.overrides)) {

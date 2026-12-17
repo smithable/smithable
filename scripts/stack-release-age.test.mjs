@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { ageFailures } from "./release-age-registry.mjs";
 
 // stack-release-age.mjs --lock against a registry stand-in: one package released two hours ago,
 // one long ago, one the registry does not know.
@@ -25,7 +26,7 @@ const times = {
   "@s/scoped": { "3.1.0": "2020-01-01T00:00:00.000Z" },
 };
 
-async function run(t, lockText, respond, extraEnv = {}) {
+async function run(t, lockText, respond) {
   const calls = new Map();
   const server = createServer((req, res) => {
     const name = decodeURIComponent(req.url.slice(1));
@@ -45,11 +46,7 @@ async function run(t, lockText, respond, extraEnv = {}) {
   const file = join(dir, "pnpm-lock.yaml");
   writeFileSync(file, lockText);
   const child = spawn("node", ["scripts/stack-release-age.mjs", "--lock", file], {
-    env: {
-      ...process.env,
-      NPM_REGISTRY: `http://127.0.0.1:${server.address().port}`,
-      ...extraEnv,
-    },
+    env: { ...process.env, NPM_REGISTRY: `http://127.0.0.1:${server.address().port}` },
   });
   let out = "";
   child.stdout.on("data", (data) => (out += data));
@@ -152,46 +149,127 @@ test("the checker makes at most six registry requests at a time", async (t) => {
   assert.ok(peak <= 6, `registry received ${peak} concurrent requests`);
 });
 
-// T4044: the boundary, with the stand-in registry's own clock (STACK_RELEASE_AGE_NOW counts only
-// with NPM_REGISTRY): a release published at 2026-12-15T15:27:45.123Z is eligible from exactly
-// 2026-12-16T15:27:45.123Z; a millisecond or a minute short fails and names that instant.
-const edgeLock = `lockfileVersion: '9.0'
-packages:
-  edge-pkg@1.0.0:
-    resolution: {integrity: x}
-`;
-const edgeTimes = { "1.0.0": "2026-12-15T15:27:45.123Z" };
+// T4044: the boundary and the graphs, against a stand-in registry and a clock the test gives
+// release-age-registry.mjs (the check itself always passes Date.now()). Offline, nothing installed.
+async function registryAt(t, respond) {
+  const server = createServer((req, res) => respond(decodeURIComponent(req.url.slice(1)), res));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  return `http://127.0.0.1:${server.address().port}`;
+}
+const documents = (byName) => (name, res) => {
+  res.statusCode = byName[name] ? 200 : 404;
+  res.end(JSON.stringify({ time: byName[name] }));
+};
 const eligibleAt = Date.parse("2026-12-16T15:27:45.123Z");
-const edge = (t, now, time = edgeTimes) =>
-  run(t, edgeLock, (_n, _a, res) => res.end(JSON.stringify({ time })), {
-    STACK_RELEASE_AGE_NOW: new Date(now).toISOString(),
-  });
 
-test("the exact eligible instant passes", async (t) => {
-  const { status, out } = await edge(t, eligibleAt);
-  assert.equal(status, 0, out);
-});
-
-test("one millisecond short fails, naming the instant and one minute", async (t) => {
-  const { status, out } = await edge(t, eligibleAt - 1);
-  assert.equal(status, 1, out);
-  assert.match(
-    out,
-    /edge-pkg@1\.0\.0: released 2026-12-15T15:27:45\.123Z, eligible from 2026-12-16T15:27:45\.123Z \(in 1 min\)/,
+test("the exact eligible instant passes; a millisecond and a minute short fail, naming the instant", async (t) => {
+  const registry = await registryAt(
+    t,
+    documents({ edge: { "1.0.0": "2026-12-15T15:27:45.123Z" } }),
   );
-  assert.doesNotMatch(out, /24\.0 h/);
+  const at = (asOf) => ageFailures([["edge", "1.0.0"]], { registry, asOf });
+  assert.deepEqual(await at(eligibleAt), []);
+  assert.deepEqual(await at(eligibleAt + 1), []);
+  const [short] = await at(eligibleAt - 1);
+  assert.match(
+    short,
+    /^edge@1\.0\.0: released 2026-12-15T15:27:45\.123Z, eligible from 2026-12-16T15:27:45\.123Z \(in 1 min\).* \(too young\)$/,
+  );
+  assert.match((await at(eligibleAt - 60_000))[0], /\(in 1 min\)/);
+  assert.match((await at(eligibleAt - 60_001))[0], /\(in 2 min\)/);
 });
 
-test("one minute short is one minute; a minute and a millisecond short is two", async (t) => {
-  assert.match((await edge(t, eligibleAt - 60_000)).out, /\(in 1 min\)/);
-  assert.match((await edge(t, eligibleAt - 60_001)).out, /\(in 2 min\)/);
-});
-
-test("a missing, malformed or future time fails with no invented eligible time", async (t) => {
-  for (const time of [{}, { "1.0.0": "yesterday" }, { "1.0.0": "2027-01-01T00:00:00Z" }]) {
-    const { status, out } = await edge(t, eligibleAt, time);
-    assert.equal(status, 1, out);
-    assert.match(out, /edge-pkg@1\.0\.0: its release time could not be read after 3 tries/);
-    assert.doesNotMatch(out, /eligible from/);
+test("a missing, malformed, impossible or future time fails with no invented eligible time", async (t) => {
+  for (const time of [
+    {},
+    { "1.0.0": "yesterday" },
+    { "1.0.0": "2027-01-01T00:00:00Z" },
+    { "1.0.0": "2026-02-30T10:00:00Z" },
+    { "1.0.0": "2026-13-01T10:00:00Z" },
+    { "1.0.0": "2026-12-15T25:00:00Z" },
+  ]) {
+    const registry = await registryAt(t, documents({ edge: time }));
+    const lines = await ageFailures([["edge", "1.0.0"]], { registry, asOf: eligibleAt });
+    assert.equal(lines.length, 1, JSON.stringify(time));
+    assert.match(lines[0], /^edge@1\.0\.0: its release time could not be read after 3 tries$/);
   }
+});
+
+// A graph, as the lockfile of an app lists it: a parent and the child it needs.
+const graph = {
+  parent: { "1.0.0": "2026-11-01T00:00:00.000Z", "2.0.0": "2026-12-01T00:00:00.000Z" },
+  child: { "1.0.0": "2026-11-01T00:00:00.000Z", "2.0.0": "2026-12-16T15:27:45.123Z" },
+};
+const asOf = Date.parse("2026-12-16T15:28:00.000Z");
+
+test("a mature parent that needs a young child fails on the child, with when it is eligible", async (t) => {
+  const registry = await registryAt(t, documents(graph));
+  const lines = await ageFailures(
+    [
+      ["parent", "2.0.0"],
+      ["child", "2.0.0"],
+    ],
+    { registry, asOf },
+  );
+  assert.equal(lines.length, 1);
+  assert.match(
+    lines[0],
+    /^child@2\.0\.0: released 2026-12-16T15:27:45\.123Z, eligible from 2026-12-17T15:27:45\.123Z \(in 24 h 0 min\)/,
+  );
+  assert.doesNotMatch(lines[0], /parent/);
+});
+
+test("a viable older parent, with the older child it takes, passes", async (t) => {
+  const registry = await registryAt(t, documents(graph));
+  assert.deepEqual(
+    await ageFailures(
+      [
+        ["parent", "1.0.0"],
+        ["child", "1.0.0"],
+      ],
+      { registry, asOf },
+    ),
+    [],
+  );
+});
+
+test("an impossible range, where every version the registry lists is young, fails on all of them", async (t) => {
+  const registry = await registryAt(
+    t,
+    documents({
+      only: { "1.0.0": "2026-12-16T10:00:00.000Z", "1.1.0": "2026-12-16T15:27:45.123Z" },
+    }),
+  );
+  const lines = await ageFailures(
+    [
+      ["only", "1.0.0"],
+      ["only", "1.1.0"],
+    ],
+    { registry, asOf },
+  );
+  assert.equal(lines.length, 2);
+  assert.ok(lines.every((l) => /eligible from .* \(in /.test(l)));
+});
+
+test("conflicting times across responses keep the first readable one, not a later older-looking one", async (t) => {
+  let call = 0;
+  const registry = await registryAt(t, (_name, res) => {
+    call++;
+    res.end(
+      JSON.stringify({
+        time: { "1.0.0": call === 1 ? "2026-12-16T15:27:45.123Z" : "2020-01-01T00:00:00.000Z" },
+      }),
+    );
+  });
+  const lines = await ageFailures([["flip", "1.0.0"]], { registry, asOf });
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^flip@1\.0\.0: released 2026-12-16T15:27:45\.123Z/);
+});
+
+test("the check script always reads the clock itself: no test clock is accepted", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync("scripts/stack-release-age.mjs", "utf8");
+  assert.doesNotMatch(source, /STACK_RELEASE_AGE_NOW|process\.env\.[A-Z_]*NOW/);
+  assert.match(source, /const asOf = Date\.now\(\);/);
 });
