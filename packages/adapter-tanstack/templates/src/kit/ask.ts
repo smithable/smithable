@@ -387,13 +387,15 @@ export function smallTalk(question: string): string | undefined {
 }
 
 /**
- * The questions Ask opens with (T4157): the questions to try, and when the person's kinds give
- * fewer than two (one kind, no number to split by), a list of the kinds with a page first, so a
- * simple app or a narrow role still gets two; at most four, each one the rules read.
+ * The questions Ask opens with (T4157): the questions to try, from the kinds that have a list page
+ * the person can open first (the app's pages lead, in the app's own order, then the rest), and
+ * when that gives fewer than two (one kind, no number to split by), a list of them, so a simple
+ * app or a narrow role still gets two; at most four, each one the rules read.
  */
 export function starters(kinds: AskKind[]): string[] {
-  const tries = suggestions(kinds);
-  const listed = [...kinds.filter((k) => k.path), ...kinds.filter((k) => !k.path)]
+  const paged = [...kinds.filter((k) => k.path), ...kinds.filter((k) => !k.path)];
+  const tries = suggestions(paged);
+  const listed = paged
     .map((k) => w.showAll(k.pluralLabel.toLowerCase()))
     .filter((question) => readQuestion(question, kinds) && !tries.includes(question));
   return [...tries, ...listed.slice(0, Math.max(0, 2 - tries.length))].slice(0, 4);

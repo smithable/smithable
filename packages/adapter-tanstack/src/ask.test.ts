@@ -211,6 +211,15 @@ test("Ask opened with nothing asked starts with two to four questions the rules 
   expect(alone).toHaveLength(2);
   expect(alone[1]).toBe("Show all customers");
   for (const question of alone) expect(ask(question, one), question).toBeDefined();
+  // The app's pages lead: a kind with no list page the person can open comes after those with one,
+  // so the first questions are about the pages they see.
+  const [first, second, ...rest] = crm.map((k) => ({ ...k }));
+  expect(first && second).toBeTruthy();
+  const withPages = [first, second, ...rest].map((k) => ({ ...k, path: `/${k?.model}` }));
+  const firstNoPage = withPages.map((k, i) => (i === 0 ? { ...k, path: undefined } : k));
+  expect(starters(withPages)[0]).toContain((first?.pluralLabel ?? "").toLowerCase());
+  expect(starters(firstNoPage)[0]).not.toContain((first?.pluralLabel ?? "").toLowerCase());
+  expect(starters(firstNoPage)[0]).toContain((second?.pluralLabel ?? "").toLowerCase());
   // No kinds to read, no questions: the box then stands alone.
   expect(starters([])).toEqual([]);
 });
