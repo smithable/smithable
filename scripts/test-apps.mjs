@@ -7038,7 +7038,9 @@ async function askPanelFlow(dir, base) {
       bar.innerHTML = '<button type="button" id="t-consent-ok" style="margin:8px">OK</button>';
       document.body.appendChild(bar);
     });
-    await sheet.getByLabel("Question").waitFor();
+    // A disabled button takes no pointer, so the box gets a word first; the panel's glide has ended.
+    await sheet.getByLabel("Question").fill("hello");
+    await page.waitForTimeout(500);
     const hitsUnderConsent = await page.evaluate(() => {
       const panel = document.querySelector('[data-chat="panel"]');
       const reach = (el) => {
