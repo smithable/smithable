@@ -164,7 +164,7 @@ export function affected(versions: Map<string, string[]>, advisories: Advisory[]
   return lines;
 }
 
-const OWNER = /^[a-z\d](?:[a-z\d-]{0,38})$/i;
+const OWNER = /^(?=.{1,39}$)[a-z\d]+(?:-[a-z\d]+)*$/i;
 const REPO = /^[\w.-]{1,100}$/;
 
 /**
@@ -183,19 +183,24 @@ function githubOf(url: unknown): string | undefined {
   const short = /^(?:github:)?([^/:@#?\s]+)\/([^/:@#?\s]+)(?:#.*)?$/.exec(text);
   if (short) [, owner, repo] = short;
   else {
-    // A path that climbs or stays put, or a backslash, is read differently by different readers.
+    // A path that climbs or stays put, an encoded character or a backslash is read differently by
+    // different readers, and none of them is in a repository's address.
+    if (/%/.test(text.split("#")[0] ?? "")) return undefined;
     if (/\\|(^|\/)\.\.?(?=[/#?]|$)/.test(text.replace(/^[a-z+]+:\/\//i, ""))) return undefined;
-    const scp = /^git@github\.com:(.+)$/.exec(text);
+    const scp = /^git@github\.com:(.+)$/i.exec(text);
+    const source = scp ? `ssh://git@github.com/${scp[1]}` : text.replace(/^git\+/, "");
     let parsed: URL;
     try {
-      parsed = new URL(scp ? `ssh://git@github.com/${scp[1]}` : text.replace(/^git\+/, ""));
+      parsed = new URL(source);
     } catch {
       return undefined;
     }
     if (!["https:", "http:", "git:", "ssh:"].includes(parsed.protocol)) return undefined;
-    if (parsed.hostname !== "github.com" && parsed.hostname !== "www.github.com") return undefined;
-    if (parsed.port || parsed.password || (parsed.username && parsed.username !== "git"))
-      return undefined;
+    const host = parsed.hostname.toLowerCase();
+    if (host !== "github.com" && host !== "www.github.com") return undefined;
+    // A port, also the default one, which the parser drops; a password; a user other than git.
+    if (/^[a-z+]+:\/\/([^/@]*@)?[^/]*:/i.test(source) || parsed.password) return undefined;
+    if (parsed.username && parsed.username !== "git") return undefined;
     [owner, repo] = parsed.pathname.slice(1).split("/");
   }
   repo = repo?.replace(/\.git$/, "");

@@ -294,6 +294,9 @@ describe("which repository a package's registry entry names (T4013)", () => {
       "git+ssh://git@github.com/owner/repo.git",
       "ssh://git@github.com/owner/repo",
       "git@github.com:owner/repo.git",
+      "git@GitHub.com:owner/repo.git",
+      "ssh://git@GitHub.com/owner/repo.git",
+      "HTTPS://GitHub.com/owner/repo",
     ]) {
       for (const repository of [url, { url }]) {
         const { read, urls } = await asked({ [PKG]: repository });
@@ -330,6 +333,13 @@ describe("which repository a package's registry entry names (T4013)", () => {
       dot: "owner/.",
       encoded: "https://github.com/owner%2Fx/repo",
       traversal: "https://github.com/owner/repo/../../other/thing",
+      encodedTraversal: "https://github.com/owner/repo/%2e%2e/%2e%2e/other/thing",
+      encodedRepo: "https://github.com/owner/re%70o",
+      defaultPort: "https://github.com:443/owner/repo",
+      sshPort: "ssh://git@github.com:22/owner/repo",
+      trailingHyphen: "owner-/repo",
+      doubleHyphen: "own--er/repo",
+      backslash: "https://github.com\\owner/repo",
       deep: "owner/repo/extra",
       ownerHyphen: "-owner/repo",
       ownerLong: `${"a".repeat(40)}/repo`,
