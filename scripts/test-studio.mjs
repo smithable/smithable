@@ -989,6 +989,41 @@ try {
           .waitFor();
         // Smith's line for the stop, in his thread (smith-first.md §7).
         const card = fresh.locator("[data-guide-card]");
+        const highlighted = (stop) =>
+          fresh
+            .waitForFunction(
+              (anchor) => {
+                const target = document.querySelector(`[data-guide="${anchor}"]`);
+                const ring = document.querySelector(`[data-guide-lit="${anchor}"]`);
+                if (!target || !ring) return false;
+                const box = target.getBoundingClientRect();
+                const lit = ring.getBoundingClientRect();
+                return (
+                  box.width > 0 &&
+                  Math.abs(lit.left - Math.max(box.left - 4, 0)) < 2 &&
+                  Math.abs(lit.top - Math.max(box.top - 4, 0)) < 2 &&
+                  // All four sides are on top: nothing, Smith's panel included, covers them
+                  // (T3974). The frame takes no clicks, so it is let to for the look.
+                  [
+                    [lit.left + lit.width / 2, lit.top + 1],
+                    [lit.left + lit.width / 2, lit.bottom - 1],
+                    [lit.left + 1, lit.top + lit.height / 2],
+                    [lit.right - 1, lit.top + lit.height / 2],
+                  ].every(([x, y]) => {
+                    ring.style.pointerEvents = "auto";
+                    const top = document.elementFromPoint(x, y);
+                    ring.style.pointerEvents = "";
+                    // The guide's own card may lie over a side of a place as large as the window.
+                    return top === ring || Boolean(top?.closest("[data-guide-card]"));
+                  })
+                );
+              },
+              stop,
+              { timeout: 5000 * P },
+            )
+            .catch((error) => {
+              throw new Error(`The guide highlight is out of place at "${stop}"`, { cause: error });
+            });
         const seen = [];
         for (let i = 0; i < 4; i++) {
           await card.waitFor({ timeout: 20000 * P });
@@ -998,27 +1033,7 @@ try {
           if (!(await fresh.locator(`[data-guide="${at}"]`).first().isVisible()))
             throw new Error(`the line for ${at} points at nothing`);
           await fresh.locator(`[data-guide-lit="${at}"]`).waitFor({ state: "attached" });
-          const waitForHighlight = () =>
-            fresh
-              .waitForFunction(
-                (anchor) => {
-                  const target = document.querySelector(`[data-guide="${anchor}"]`);
-                  const ring = document.querySelector(`[data-guide-lit="${anchor}"]`);
-                  if (!target || !ring) return false;
-                  const box = target.getBoundingClientRect();
-                  const lit = ring.getBoundingClientRect();
-                  return (
-                    box.width > 0 &&
-                    Math.abs(lit.left - box.left + 4) < 2 &&
-                    Math.abs(lit.top - box.top + 4) < 2
-                  );
-                },
-                at,
-                { timeout: 5000 * P },
-              )
-              .catch((error) => {
-                throw new Error(`The guide highlight is out of place at "${at}"`, { cause: error });
-              });
+          const waitForHighlight = () => highlighted(at);
           await waitForHighlight();
           if (at === "changes") {
             // A notice can move the window after it has settled, without a viewport resize.
@@ -1167,6 +1182,48 @@ try {
         await fresh.locator('[data-part="app"]:visible').waitFor();
         if (await fresh.getByRole("dialog", { name: /^Smith presents / }).count())
           throw new Error("Present the app again opened the overlay");
+        // Smith docked beside the preview covers no side of the frame at any stop (T3974).
+        await fresh.reload();
+        await (await toolbarAction(fresh, "Help")).waitFor();
+        const noCode = fresh.getByRole("tab", { name: "No code", exact: true });
+        if (await noCode.isVisible()) await noCode.click();
+        const undock = fresh.getByRole("button", { name: "Undock Smith", exact: true });
+        if (!(await undock.isVisible())) {
+          const dock = fresh.getByRole("button", { name: "Dock", exact: true });
+          if (!(await dock.isVisible()))
+            await fresh
+              .locator("[data-studio-header]")
+              .getByRole("button", { name: /^Smith(?:, a question is waiting)?$/ })
+              .click();
+          await dock.click();
+          await undock.waitFor();
+        }
+        await openStudioGuide(fresh);
+        await card.waitFor({ timeout: 20000 * P });
+        const docked = [];
+        for (let i = 0, last; i < 8; i++) {
+          // Each line said is new text: a new stop, or the offer of a shown change on the same one.
+          await fresh.waitForFunction(
+            (seen) => document.querySelector("[data-guide-card]")?.textContent !== seen,
+            last ?? "",
+            { timeout: 20000 * P },
+          );
+          if (!(await card.count())) break;
+          last = await card.textContent();
+          const at = await card.getAttribute("data-guide-card");
+          if (docked.at(-1) !== at) docked.push(at);
+          await highlighted(at);
+          if (i === 0 && process.env.GUIDE_SHOT)
+            await fresh.screenshot({ path: process.env.GUIDE_SHOT });
+          // The offer is skipped ("Skip guide" is another chip).
+          const skip = card.getByRole("button", { name: "Skip", exact: true });
+          if (await skip.count()) await skip.click();
+          else await card.getByRole("button", { name: /^(Next|Done)$/ }).click();
+        }
+        await card.waitFor({ state: "detached" });
+        // Changes is closed here, so its stop is left out: three stops.
+        if (docked.join() !== "preview,behavior,change")
+          throw new Error(`docked tour: ${docked.join()}`);
       } catch (error) {
         await fresh.screenshot({ path: join(root, "failure.png") }).catch(() => {});
         throw error;

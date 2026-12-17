@@ -389,13 +389,26 @@ export function Guide({
   // Named for the place the ring was last measured at, so a step whose place is not on screen
   // never says it is lit.
   const lit = litAt;
+  // The frame, 4 px out from its place but never off the window. It lies above Smith's panel, docked
+  // or floating (z-50), which would else hide the side next to it; it takes no clicks.
+  const frame = {
+    top: Math.max(box.top - 4, 0),
+    left: Math.max(box.left - 4, 0),
+    right: Math.min(box.right + 4, window.innerWidth),
+    bottom: Math.min(box.bottom + 4, window.innerHeight),
+  };
   const ring = (
     <div
       key={lit}
       aria-hidden
       data-guide-lit={lit}
-      className="guide-lit pointer-events-none fixed z-[45] rounded-md ring-2 ring-accent"
-      style={{ top: box.top - 4, left: box.left - 4, width: box.width + 8, height: box.height + 8 }}
+      className="guide-lit pointer-events-none fixed z-[52] rounded-md ring-2 ring-inset ring-accent"
+      style={{
+        top: frame.top,
+        left: frame.left,
+        width: frame.right - frame.left,
+        height: frame.bottom - frame.top,
+      }}
     />
   );
   // A phone: the place lit, nothing dimmed; Smith's line says the stop.
