@@ -6085,7 +6085,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
 const ASKS: Record<string, string> = {"admin":"model","member":"model","assistant":"model"};
 
 /** A kind's words for the wording rules, read from its module: the fields the caller reads. */
-function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string): AskKind {
+function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string, opens?: boolean): AskKind {
   const field = (name: string) => ui.fields.find((f) => f.name === name || f.relation?.key === name);
   return {
     model: ui.model ?? "",
@@ -6100,6 +6100,7 @@ function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers:
     numbers,
     by,
     path,
+    opens,
   };
 }
 
@@ -14422,7 +14423,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/activity.server.ts": "3bfe13cf generated",
   "src/generated/api.server.ts": "c927ab08 generated",
   "src/generated/app.ts": "547ab03a generated",
-  "src/generated/ask.server.ts": "d663157b generated",
+  "src/generated/ask.server.ts": "c05195b4 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "4ab97120 generated",
   "src/generated/hooks.ts": "1435f858 generated",
@@ -14484,7 +14485,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/api.server.ts": "3dcef74d kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
-  "src/kit/ask.ts": "a979c113 kit",
+  "src/kit/ask.ts": "937d08e5 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
   "src/kit/assistant.server.ts": "f9370726 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -25598,7 +25599,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
 const ASKS: Record<string, string> = {"admin":"model","staff":"model","member":"model"};
 
 /** A kind's words for the wording rules, read from its module: the fields the caller reads. */
-function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string): AskKind {
+function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string, opens?: boolean): AskKind {
   const field = (name: string) => ui.fields.find((f) => f.name === name || f.relation?.key === name);
   return {
     model: ui.model ?? "",
@@ -25613,32 +25614,33 @@ function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers:
     numbers,
     by,
     path,
+    opens,
   };
 }
 
 /** Each caller's kinds of record in the words people use, for the wording rules (read when asked, in the language then). */
 const WORDS: Record<string, () => AskKind[]> = {
   "admin": () => [
-    kindWords(classTypeUi, ["name","summary","level","durationMinutes"], [{"field":"name","by":"text"},{"field":"level","by":"value","values":["beginner","allLevels","advanced"]},{"field":"durationMinutes","by":"number"}], ["durationMinutes"], ["level"], "/class-types"),
-    kindWords(instructorUi, ["name","bio","portrait"], [{"field":"name","by":"text"}], [], [], "/instructors"),
-    kindWords(sessionUi, ["classType","instructor","startsAt","capacity"], [{"field":"classType","by":"reference","model":"ClassType"},{"field":"instructor","by":"reference","model":"Instructor"},{"field":"startsAt","by":"date"},{"field":"capacity","by":"number"}], ["capacity"], ["classType","instructor","startsAt"], "/sessions"),
-    kindWords(bookingUi, ["session","attendee"], [{"field":"session","by":"reference","model":"Session"},{"field":"attendee","by":"reference","model":"User"}], [], ["session","attendee"], "/my-bookings"),
-    kindWords(postUi, ["title","address","summary","cover","body","publishedOn","status"], [{"field":"title","by":"text"},{"field":"address","by":"text"},{"field":"publishedOn","by":"date"},{"field":"status","by":"value","values":["draft","published"]}], [], ["publishedOn","status"], "/posts"),
-    kindWords(messageUi, ["name","email","message"], [{"field":"name","by":"text"},{"field":"email","by":"text"}], [], [], "/messages"),
+    kindWords(classTypeUi, ["name","summary","level","durationMinutes"], [{"field":"name","by":"text"},{"field":"level","by":"value","values":["beginner","allLevels","advanced"]},{"field":"durationMinutes","by":"number"}], ["durationMinutes"], ["level"], "/class-types", true),
+    kindWords(instructorUi, ["name","bio","portrait"], [{"field":"name","by":"text"}], [], [], "/instructors", true),
+    kindWords(sessionUi, ["classType","instructor","startsAt","capacity"], [{"field":"classType","by":"reference","model":"ClassType"},{"field":"instructor","by":"reference","model":"Instructor"},{"field":"startsAt","by":"date"},{"field":"capacity","by":"number"}], ["capacity"], ["classType","instructor","startsAt"], "/sessions", true),
+    kindWords(bookingUi, ["session","attendee"], [{"field":"session","by":"reference","model":"Session"},{"field":"attendee","by":"reference","model":"User"}], [], ["session","attendee"], "/my-bookings", true),
+    kindWords(postUi, ["title","address","summary","cover","body","publishedOn","status"], [{"field":"title","by":"text"},{"field":"address","by":"text"},{"field":"publishedOn","by":"date"},{"field":"status","by":"value","values":["draft","published"]}], [], ["publishedOn","status"], "/posts", true),
+    kindWords(messageUi, ["name","email","message"], [{"field":"name","by":"text"},{"field":"email","by":"text"}], [], [], "/messages", true),
   ],
   "staff": () => [
     kindWords(classTypeUi, ["name","summary","level","durationMinutes"], [{"field":"name","by":"text"},{"field":"level","by":"value","values":["beginner","allLevels","advanced"]},{"field":"durationMinutes","by":"number"}], ["durationMinutes"], ["level"], "/class-types"),
     kindWords(instructorUi, ["name","bio","portrait"], [{"field":"name","by":"text"}], [], [], "/instructors"),
-    kindWords(sessionUi, ["classType","instructor","startsAt","capacity"], [{"field":"classType","by":"reference","model":"ClassType"},{"field":"instructor","by":"reference","model":"Instructor"},{"field":"startsAt","by":"date"},{"field":"capacity","by":"number"}], ["capacity"], ["classType","instructor","startsAt"], "/sessions"),
+    kindWords(sessionUi, ["classType","instructor","startsAt","capacity"], [{"field":"classType","by":"reference","model":"ClassType"},{"field":"instructor","by":"reference","model":"Instructor"},{"field":"startsAt","by":"date"},{"field":"capacity","by":"number"}], ["capacity"], ["classType","instructor","startsAt"], "/sessions", true),
     kindWords(bookingUi, ["session","attendee"], [{"field":"session","by":"reference","model":"Session"},{"field":"attendee","by":"reference","model":"User"}], [], ["session","attendee"], "/my-bookings"),
     kindWords(postUi, ["title","address","summary","cover","body","publishedOn","status"], [{"field":"title","by":"text"},{"field":"address","by":"text"},{"field":"publishedOn","by":"date"},{"field":"status","by":"value","values":["draft","published"]}], [], ["publishedOn","status"], "/posts"),
-    kindWords(messageUi, ["name","email","message"], [{"field":"name","by":"text"},{"field":"email","by":"text"}], [], [], "/messages"),
+    kindWords(messageUi, ["name","email","message"], [{"field":"name","by":"text"},{"field":"email","by":"text"}], [], [], "/messages", true),
   ],
   "member": () => [
     kindWords(classTypeUi, ["name","summary","level","durationMinutes"], [{"field":"name","by":"text"},{"field":"level","by":"value","values":["beginner","allLevels","advanced"]},{"field":"durationMinutes","by":"number"}], ["durationMinutes"], ["level"], "/class-types"),
     kindWords(instructorUi, ["name","bio","portrait"], [{"field":"name","by":"text"}], [], [], "/instructors"),
     kindWords(sessionUi, ["classType","instructor","startsAt","capacity"], [{"field":"classType","by":"reference","model":"ClassType"},{"field":"instructor","by":"reference","model":"Instructor"},{"field":"startsAt","by":"date"},{"field":"capacity","by":"number"}], ["capacity"], ["classType","instructor","startsAt"], "/sessions"),
-    kindWords(bookingUi, ["session","attendee"], [{"field":"session","by":"reference","model":"Session"},{"field":"attendee","by":"reference","model":"User"}], [], ["session","attendee"], "/my-bookings"),
+    kindWords(bookingUi, ["session","attendee"], [{"field":"session","by":"reference","model":"Session"},{"field":"attendee","by":"reference","model":"User"}], [], ["session","attendee"], "/my-bookings", true),
     kindWords(postUi, ["title","address","summary","cover","body","publishedOn","status"], [{"field":"title","by":"text"},{"field":"address","by":"text"},{"field":"publishedOn","by":"date"},{"field":"status","by":"value","values":["draft","published"]}], [], ["publishedOn","status"], "/posts"),
     kindWords(messageUi, ["name","email","message"], [{"field":"name","by":"text"},{"field":"email","by":"text"}], [], [], "/messages"),
   ],
@@ -38607,7 +38609,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/actions/publish.ts": "21bb5fc0 generated",
   "src/generated/activity.server.ts": "b8ebc789 generated",
   "src/generated/app.ts": "7320a04b generated",
-  "src/generated/ask.server.ts": "6865311f generated",
+  "src/generated/ask.server.ts": "1cabe5d8 generated",
   "src/generated/booking.import.server.ts": "470b652d generated",
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
@@ -38698,7 +38700,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
-  "src/kit/ask.ts": "a979c113 kit",
+  "src/kit/ask.ts": "937d08e5 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
   "src/kit/assistant.server.ts": "f9370726 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -55381,7 +55383,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
 const ASKS: Record<string, string> = {"admin":"model","sales":"model"};
 
 /** A kind's words for the wording rules, read from its module: the fields the caller reads. */
-function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string): AskKind {
+function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string, opens?: boolean): AskKind {
   const field = (name: string) => ui.fields.find((f) => f.name === name || f.relation?.key === name);
   return {
     model: ui.model ?? "",
@@ -55396,20 +55398,21 @@ function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers:
     numbers,
     by,
     path,
+    opens,
   };
 }
 
 /** Each caller's kinds of record in the words people use, for the wording rules (read when asked, in the language then). */
 const WORDS: Record<string, () => AskKind[]> = {
   "admin": () => [
-    kindWords(customerUi, ["name","email","phone","segment","creditLimit","notes","accountManager"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"segment","by":"value","values":["smb","enterprise","government"]},{"field":"creditLimit","by":"number"},{"field":"accountManager","by":"reference","model":"User"}], ["creditLimit"], ["segment","accountManager"], "/customers"),
-    kindWords(orderUi, ["number","customer","status","total","shippingMethod","placedAt"], [{"field":"number","by":"text"},{"field":"customer","by":"reference","model":"Customer"},{"field":"status","by":"value","values":["draft","placed","shipped","canceled"]},{"field":"total","by":"number"},{"field":"shippingMethod","by":"value","values":["standard","express"]},{"field":"placedAt","by":"date"}], ["total"], ["customer","status","shippingMethod","placedAt"], "/orders"),
-    kindWords(followUpUi, ["customer","dueOn","done","note"], [{"field":"customer","by":"reference","model":"Customer"},{"field":"dueOn","by":"date"},{"field":"done","by":"yesNo"}], [], ["customer","dueOn","done"], "/follow-ups"),
+    kindWords(customerUi, ["name","email","phone","segment","creditLimit","notes","accountManager"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"segment","by":"value","values":["smb","enterprise","government"]},{"field":"creditLimit","by":"number"},{"field":"accountManager","by":"reference","model":"User"}], ["creditLimit"], ["segment","accountManager"], "/customers", true),
+    kindWords(orderUi, ["number","customer","status","total","shippingMethod","placedAt"], [{"field":"number","by":"text"},{"field":"customer","by":"reference","model":"Customer"},{"field":"status","by":"value","values":["draft","placed","shipped","canceled"]},{"field":"total","by":"number"},{"field":"shippingMethod","by":"value","values":["standard","express"]},{"field":"placedAt","by":"date"}], ["total"], ["customer","status","shippingMethod","placedAt"], "/orders", true),
+    kindWords(followUpUi, ["customer","dueOn","done","note"], [{"field":"customer","by":"reference","model":"Customer"},{"field":"dueOn","by":"date"},{"field":"done","by":"yesNo"}], [], ["customer","dueOn","done"], "/follow-ups", true),
   ],
   "sales": () => [
-    kindWords(customerUi, ["name","email","phone","segment","creditLimit","notes","accountManager"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"segment","by":"value","values":["smb","enterprise","government"]},{"field":"creditLimit","by":"number"},{"field":"accountManager","by":"reference","model":"User"}], ["creditLimit"], ["segment","accountManager"], "/customers"),
-    kindWords(orderUi, ["number","customer","status","total","shippingMethod","placedAt"], [{"field":"number","by":"text"},{"field":"customer","by":"reference","model":"Customer"},{"field":"status","by":"value","values":["draft","placed","shipped","canceled"]},{"field":"total","by":"number"},{"field":"shippingMethod","by":"value","values":["standard","express"]},{"field":"placedAt","by":"date"}], ["total"], ["customer","status","shippingMethod","placedAt"], "/orders"),
-    kindWords(followUpUi, ["customer","dueOn","done","note"], [{"field":"customer","by":"reference","model":"Customer"},{"field":"dueOn","by":"date"},{"field":"done","by":"yesNo"}], [], ["customer","dueOn","done"], "/follow-ups"),
+    kindWords(customerUi, ["name","email","phone","segment","creditLimit","notes","accountManager"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"segment","by":"value","values":["smb","enterprise","government"]},{"field":"creditLimit","by":"number"},{"field":"accountManager","by":"reference","model":"User"}], ["creditLimit"], ["segment","accountManager"], "/customers", true),
+    kindWords(orderUi, ["number","customer","status","total","shippingMethod","placedAt"], [{"field":"number","by":"text"},{"field":"customer","by":"reference","model":"Customer"},{"field":"status","by":"value","values":["draft","placed","shipped","canceled"]},{"field":"total","by":"number"},{"field":"shippingMethod","by":"value","values":["standard","express"]},{"field":"placedAt","by":"date"}], ["total"], ["customer","status","shippingMethod","placedAt"], "/orders", true),
+    kindWords(followUpUi, ["customer","dueOn","done","note"], [{"field":"customer","by":"reference","model":"Customer"},{"field":"dueOn","by":"date"},{"field":"done","by":"yesNo"}], [], ["customer","dueOn","done"], "/follow-ups", true),
   ],
 };
 
@@ -63302,7 +63305,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/actions/schedule-follow-ups.ts": "3190ea81 generated",
   "src/generated/activity.server.ts": "b375128c generated",
   "src/generated/app.ts": "4f89cb6c generated",
-  "src/generated/ask.server.ts": "32a94efc generated",
+  "src/generated/ask.server.ts": "f7ff4f45 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/customer.import.server.ts": "205e9c05 generated",
   "src/generated/customer.import.ts": "14b32ff6 generated",
@@ -63368,7 +63371,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/aggregate.ts": "e8f82a44 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
-  "src/kit/ask.ts": "a979c113 kit",
+  "src/kit/ask.ts": "937d08e5 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
   "src/kit/assistant.server.ts": "f9370726 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -66215,7 +66218,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
 const ASKS: Record<string, string> = {"admin":"model","member":"model"};
 
 /** A kind's words for the wording rules, read from its module: the fields the caller reads. */
-function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string): AskKind {
+function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string, opens?: boolean): AskKind {
   const field = (name: string) => ui.fields.find((f) => f.name === name || f.relation?.key === name);
   return {
     model: ui.model ?? "",
@@ -66230,6 +66233,7 @@ function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers:
     numbers,
     by,
     path,
+    opens,
   };
 }
 
@@ -66237,14 +66241,14 @@ function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers:
 const WORDS: Record<string, () => AskKind[]> = {
   "admin": () => [
     kindWords(businessProfileUi, ["businessName","businessId","registeredOffice","address","vatNumber","iban","paymentTermDays","invoiceFooter"], [{"field":"businessName","by":"text"},{"field":"businessId","by":"text"},{"field":"registeredOffice","by":"text"},{"field":"vatNumber","by":"text"},{"field":"iban","by":"text"},{"field":"paymentTermDays","by":"number"}], ["paymentTermDays"], []),
-    kindWords(clientUi, ["name","email","address","vatNumber"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"vatNumber","by":"text"}], [], [], "/clients"),
-    kindWords(invoiceUi, ["number","client","issuedOn","dueOn","deliveryDate","status","sentAt","vatNote","contract"], [{"field":"number","by":"text"},{"field":"client","by":"reference","model":"Client"},{"field":"issuedOn","by":"date"},{"field":"dueOn","by":"date"},{"field":"deliveryDate","by":"date"},{"field":"status","by":"value","values":["draft","sent","paid","overdue"]},{"field":"sentAt","by":"date"}], [], ["client","issuedOn","dueOn","deliveryDate","status","sentAt"], "/invoices"),
+    kindWords(clientUi, ["name","email","address","vatNumber"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"vatNumber","by":"text"}], [], [], "/clients", true),
+    kindWords(invoiceUi, ["number","client","issuedOn","dueOn","deliveryDate","status","sentAt","vatNote","contract"], [{"field":"number","by":"text"},{"field":"client","by":"reference","model":"Client"},{"field":"issuedOn","by":"date"},{"field":"dueOn","by":"date"},{"field":"deliveryDate","by":"date"},{"field":"status","by":"value","values":["draft","sent","paid","overdue"]},{"field":"sentAt","by":"date"}], [], ["client","issuedOn","dueOn","deliveryDate","status","sentAt"], "/invoices", true),
     kindWords(invoiceLineUi, ["invoice","description","quantity","unitPrice","vatRate"], [{"field":"invoice","by":"reference","model":"Invoice"},{"field":"description","by":"text"},{"field":"quantity","by":"number"},{"field":"unitPrice","by":"number"},{"field":"vatRate","by":"number"}], ["quantity","unitPrice","vatRate"], ["invoice"]),
   ],
   "member": () => [
     kindWords(businessProfileUi, ["businessName","businessId","registeredOffice","address","vatNumber","iban","paymentTermDays","invoiceFooter"], [{"field":"businessName","by":"text"},{"field":"businessId","by":"text"},{"field":"registeredOffice","by":"text"},{"field":"vatNumber","by":"text"},{"field":"iban","by":"text"},{"field":"paymentTermDays","by":"number"}], ["paymentTermDays"], []),
-    kindWords(clientUi, ["name","email","address","vatNumber"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"vatNumber","by":"text"}], [], [], "/clients"),
-    kindWords(invoiceUi, ["number","client","issuedOn","dueOn","deliveryDate","status","sentAt","vatNote","contract"], [{"field":"number","by":"text"},{"field":"client","by":"reference","model":"Client"},{"field":"issuedOn","by":"date"},{"field":"dueOn","by":"date"},{"field":"deliveryDate","by":"date"},{"field":"status","by":"value","values":["draft","sent","paid","overdue"]},{"field":"sentAt","by":"date"}], [], ["client","issuedOn","dueOn","deliveryDate","status","sentAt"], "/invoices"),
+    kindWords(clientUi, ["name","email","address","vatNumber"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"vatNumber","by":"text"}], [], [], "/clients", true),
+    kindWords(invoiceUi, ["number","client","issuedOn","dueOn","deliveryDate","status","sentAt","vatNote","contract"], [{"field":"number","by":"text"},{"field":"client","by":"reference","model":"Client"},{"field":"issuedOn","by":"date"},{"field":"dueOn","by":"date"},{"field":"deliveryDate","by":"date"},{"field":"status","by":"value","values":["draft","sent","paid","overdue"]},{"field":"sentAt","by":"date"}], [], ["client","issuedOn","dueOn","deliveryDate","status","sentAt"], "/invoices", true),
     kindWords(invoiceLineUi, ["invoice","description","quantity","unitPrice","vatRate"], [{"field":"invoice","by":"reference","model":"Invoice"},{"field":"description","by":"text"},{"field":"quantity","by":"number"},{"field":"unitPrice","by":"number"},{"field":"vatRate","by":"number"}], ["quantity","unitPrice","vatRate"], ["invoice"]),
   ],
 };
@@ -73996,7 +74000,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/actions/send-invoice.ts": "2efd6b21 generated",
   "src/generated/activity.server.ts": "2b56b888 generated",
   "src/generated/app.ts": "74f19a10 generated",
-  "src/generated/ask.server.ts": "da9826f1 generated",
+  "src/generated/ask.server.ts": "bfda3306 generated",
   "src/generated/business-profile.schema.ts": "7037e2dd generated",
   "src/generated/business-profile.server.ts": "2403509c generated",
   "src/generated/business-profile.ts": "a519ad5a generated",
@@ -74068,7 +74072,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/aggregate.ts": "e8f82a44 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
-  "src/kit/ask.ts": "a979c113 kit",
+  "src/kit/ask.ts": "937d08e5 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
   "src/kit/assistant.server.ts": "f9370726 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -87523,7 +87527,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
 const ASKS: Record<string, string> = {"admin":"model","member":"model"};
 
 /** A kind's words for the wording rules, read from its module: the fields the caller reads. */
-function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string): AskKind {
+function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string, opens?: boolean): AskKind {
   const field = (name: string) => ui.fields.find((f) => f.name === name || f.relation?.key === name);
   return {
     model: ui.model ?? "",
@@ -87538,16 +87542,17 @@ function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers:
     numbers,
     by,
     path,
+    opens,
   };
 }
 
 /** Each caller's kinds of record in the words people use, for the wording rules (read when asked, in the language then). */
 const WORDS: Record<string, () => AskKind[]> = {
   "admin": () => [
-    kindWords(itemUi, ["title","photos","description","price","category","condition","place","available"], [{"field":"title","by":"text"},{"field":"price","by":"number"},{"field":"category","by":"value","values":["furniture","bikes","electronics","sports","kids","other"]},{"field":"condition","by":"value","values":["likeNew","good","worn"]},{"field":"place","by":"text"},{"field":"available","by":"yesNo"}], ["price"], ["category","condition","available"], "/"),
+    kindWords(itemUi, ["title","photos","description","price","category","condition","place","available"], [{"field":"title","by":"text"},{"field":"price","by":"number"},{"field":"category","by":"value","values":["furniture","bikes","electronics","sports","kids","other"]},{"field":"condition","by":"value","values":["likeNew","good","worn"]},{"field":"place","by":"text"},{"field":"available","by":"yesNo"}], ["price"], ["category","condition","available"], "/", true),
   ],
   "member": () => [
-    kindWords(itemUi, ["title","photos","description","price","category","condition","place","available"], [{"field":"title","by":"text"},{"field":"price","by":"number"},{"field":"category","by":"value","values":["furniture","bikes","electronics","sports","kids","other"]},{"field":"condition","by":"value","values":["likeNew","good","worn"]},{"field":"place","by":"text"},{"field":"available","by":"yesNo"}], ["price"], ["category","condition","available"], "/"),
+    kindWords(itemUi, ["title","photos","description","price","category","condition","place","available"], [{"field":"title","by":"text"},{"field":"price","by":"number"},{"field":"category","by":"value","values":["furniture","bikes","electronics","sports","kids","other"]},{"field":"condition","by":"value","values":["likeNew","good","worn"]},{"field":"place","by":"text"},{"field":"available","by":"yesNo"}], ["price"], ["category","condition","available"], "/", true),
   ],
 };
 
@@ -91766,7 +91771,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/access.test.ts": "17492689 generated",
   "src/generated/activity.server.ts": "c6b9630b generated",
   "src/generated/app.ts": "5c3013b9 generated",
-  "src/generated/ask.server.ts": "694032e7 generated",
+  "src/generated/ask.server.ts": "15af74b8 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "bf1566a8 generated",
   "src/generated/hooks.ts": "e9f6bbae generated",
@@ -91818,7 +91823,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
-  "src/kit/ask.ts": "a979c113 kit",
+  "src/kit/ask.ts": "937d08e5 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
   "src/kit/assistant.server.ts": "f9370726 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -101462,7 +101467,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
 const ASKS: Record<string, string> = {"admin":"model","member":"model"};
 
 /** A kind's words for the wording rules, read from its module: the fields the caller reads. */
-function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string): AskKind {
+function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string, opens?: boolean): AskKind {
   const field = (name: string) => ui.fields.find((f) => f.name === name || f.relation?.key === name);
   return {
     model: ui.model ?? "",
@@ -101477,16 +101482,17 @@ function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers:
     numbers,
     by,
     path,
+    opens,
   };
 }
 
 /** Each caller's kinds of record in the words people use, for the wording rules (read when asked, in the language then). */
 const WORDS: Record<string, () => AskKind[]> = {
   "admin": () => [
-    kindWords(itemUi, ["name","summary","kind","link","addedOn"], [{"field":"name","by":"text"},{"field":"kind","by":"value","values":["general","favorite","archived"]},{"field":"link","by":"text"},{"field":"addedOn","by":"date"}], [], ["kind","addedOn"], "/items"),
+    kindWords(itemUi, ["name","summary","kind","link","addedOn"], [{"field":"name","by":"text"},{"field":"kind","by":"value","values":["general","favorite","archived"]},{"field":"link","by":"text"},{"field":"addedOn","by":"date"}], [], ["kind","addedOn"], "/items", true),
   ],
   "member": () => [
-    kindWords(itemUi, ["name","summary","kind","link","addedOn"], [{"field":"name","by":"text"},{"field":"kind","by":"value","values":["general","favorite","archived"]},{"field":"link","by":"text"},{"field":"addedOn","by":"date"}], [], ["kind","addedOn"], "/items"),
+    kindWords(itemUi, ["name","summary","kind","link","addedOn"], [{"field":"name","by":"text"},{"field":"kind","by":"value","values":["general","favorite","archived"]},{"field":"link","by":"text"},{"field":"addedOn","by":"date"}], [], ["kind","addedOn"], "/items", true),
   ],
 };
 
@@ -104440,7 +104446,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/access.test.ts": "2a3af11c generated",
   "src/generated/activity.server.ts": "4ed2a764 generated",
   "src/generated/app.ts": "2da3a528 generated",
-  "src/generated/ask.server.ts": "4cb6f85e generated",
+  "src/generated/ask.server.ts": "85839455 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "8d9bb3d1 generated",
   "src/generated/hooks.ts": "e9f6bbae generated",
@@ -104486,7 +104492,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
-  "src/kit/ask.ts": "a979c113 kit",
+  "src/kit/ask.ts": "937d08e5 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
   "src/kit/assistant.server.ts": "f9370726 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -116990,7 +116996,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
 const ASKS: Record<string, string> = {"admin":"model","staff":"model"};
 
 /** A kind's words for the wording rules, read from its module: the fields the caller reads. */
-function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string): AskKind {
+function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string, opens?: boolean): AskKind {
   const field = (name: string) => ui.fields.find((f) => f.name === name || f.relation?.key === name);
   return {
     model: ui.model ?? "",
@@ -117005,22 +117011,23 @@ function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers:
     numbers,
     by,
     path,
+    opens,
   };
 }
 
 /** Each caller's kinds of record in the words people use, for the wording rules (read when asked, in the language then). */
 const WORDS: Record<string, () => AskKind[]> = {
   "admin": () => [
-    kindWords(componentUi, ["name","status","description"], [{"field":"name","by":"text"},{"field":"status","by":"value","values":["operational","degraded","down","maintenance"]}], [], ["status"], "/components"),
-    kindWords(incidentUi, ["title","status","component","detectedAt","resolvedAt","summary"], [{"field":"title","by":"text"},{"field":"status","by":"value","values":["investigating","identified","monitoring","resolved"]},{"field":"component","by":"reference","model":"Component"},{"field":"detectedAt","by":"date"},{"field":"resolvedAt","by":"date"}], [], ["status","component","detectedAt","resolvedAt"], "/incidents"),
-    kindWords(incidentUpdateUi, ["incident","at","status","message"], [{"field":"incident","by":"reference","model":"Incident"},{"field":"at","by":"date"},{"field":"status","by":"value","values":["investigating","identified","monitoring","resolved"]}], [], ["incident","at","status"], "/updates"),
-    kindWords(maintenanceUi, ["title","component","startsAt","endsAt","description"], [{"field":"title","by":"text"},{"field":"component","by":"reference","model":"Component"},{"field":"startsAt","by":"date"},{"field":"endsAt","by":"date"}], [], ["component","startsAt","endsAt"], "/maintenance"),
+    kindWords(componentUi, ["name","status","description"], [{"field":"name","by":"text"},{"field":"status","by":"value","values":["operational","degraded","down","maintenance"]}], [], ["status"], "/components", true),
+    kindWords(incidentUi, ["title","status","component","detectedAt","resolvedAt","summary"], [{"field":"title","by":"text"},{"field":"status","by":"value","values":["investigating","identified","monitoring","resolved"]},{"field":"component","by":"reference","model":"Component"},{"field":"detectedAt","by":"date"},{"field":"resolvedAt","by":"date"}], [], ["status","component","detectedAt","resolvedAt"], "/incidents", true),
+    kindWords(incidentUpdateUi, ["incident","at","status","message"], [{"field":"incident","by":"reference","model":"Incident"},{"field":"at","by":"date"},{"field":"status","by":"value","values":["investigating","identified","monitoring","resolved"]}], [], ["incident","at","status"], "/updates", true),
+    kindWords(maintenanceUi, ["title","component","startsAt","endsAt","description"], [{"field":"title","by":"text"},{"field":"component","by":"reference","model":"Component"},{"field":"startsAt","by":"date"},{"field":"endsAt","by":"date"}], [], ["component","startsAt","endsAt"], "/maintenance", true),
   ],
   "staff": () => [
     kindWords(componentUi, ["name","status","description"], [{"field":"name","by":"text"},{"field":"status","by":"value","values":["operational","degraded","down","maintenance"]}], [], ["status"], "/components"),
-    kindWords(incidentUi, ["title","status","component","detectedAt","resolvedAt","summary"], [{"field":"title","by":"text"},{"field":"status","by":"value","values":["investigating","identified","monitoring","resolved"]},{"field":"component","by":"reference","model":"Component"},{"field":"detectedAt","by":"date"},{"field":"resolvedAt","by":"date"}], [], ["status","component","detectedAt","resolvedAt"], "/incidents"),
-    kindWords(incidentUpdateUi, ["incident","at","status","message"], [{"field":"incident","by":"reference","model":"Incident"},{"field":"at","by":"date"},{"field":"status","by":"value","values":["investigating","identified","monitoring","resolved"]}], [], ["incident","at","status"], "/updates"),
-    kindWords(maintenanceUi, ["title","component","startsAt","endsAt","description"], [{"field":"title","by":"text"},{"field":"component","by":"reference","model":"Component"},{"field":"startsAt","by":"date"},{"field":"endsAt","by":"date"}], [], ["component","startsAt","endsAt"], "/maintenance"),
+    kindWords(incidentUi, ["title","status","component","detectedAt","resolvedAt","summary"], [{"field":"title","by":"text"},{"field":"status","by":"value","values":["investigating","identified","monitoring","resolved"]},{"field":"component","by":"reference","model":"Component"},{"field":"detectedAt","by":"date"},{"field":"resolvedAt","by":"date"}], [], ["status","component","detectedAt","resolvedAt"], "/incidents", true),
+    kindWords(incidentUpdateUi, ["incident","at","status","message"], [{"field":"incident","by":"reference","model":"Incident"},{"field":"at","by":"date"},{"field":"status","by":"value","values":["investigating","identified","monitoring","resolved"]}], [], ["incident","at","status"], "/updates", true),
+    kindWords(maintenanceUi, ["title","component","startsAt","endsAt","description"], [{"field":"title","by":"text"},{"field":"component","by":"reference","model":"Component"},{"field":"startsAt","by":"date"},{"field":"endsAt","by":"date"}], [], ["component","startsAt","endsAt"], "/maintenance", true),
   ],
 };
 
@@ -126993,7 +127000,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/activity.server.ts": "dc01d286 generated",
   "src/generated/api.server.ts": "612331e0 generated",
   "src/generated/app.ts": "c7fc730f generated",
-  "src/generated/ask.server.ts": "3b7044d3 generated",
+  "src/generated/ask.server.ts": "c80f82c6 generated",
   "src/generated/component.import.server.ts": "ed7a7b38 generated",
   "src/generated/component.import.ts": "b12379cf generated",
   "src/generated/component.schema.ts": "8a49641f generated",
@@ -127066,7 +127073,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/api.server.ts": "3dcef74d kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
-  "src/kit/ask.ts": "a979c113 kit",
+  "src/kit/ask.ts": "937d08e5 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
   "src/kit/assistant.server.ts": "f9370726 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -129713,7 +129720,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
 const ASKS: Record<string, string> = {"admin":"model","agent":"model"};
 
 /** A kind's words for the wording rules, read from its module: the fields the caller reads. */
-function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string): AskKind {
+function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string, opens?: boolean): AskKind {
   const field = (name: string) => ui.fields.find((f) => f.name === name || f.relation?.key === name);
   return {
     model: ui.model ?? "",
@@ -129728,17 +129735,18 @@ function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers:
     numbers,
     by,
     path,
+    opens,
   };
 }
 
 /** Each caller's kinds of record in the words people use, for the wording rules (read when asked, in the language then). */
 const WORDS: Record<string, () => AskKind[]> = {
   "admin": () => [
-    kindWords(supportCaseUi, ["subject","customerEmail","status","priority","assignee","body","attachments"], [{"field":"subject","by":"text"},{"field":"customerEmail","by":"text"},{"field":"status","by":"value","values":["open","inProgress","closed","reopened"]},{"field":"priority","by":"number"},{"field":"assignee","by":"reference","model":"User"}], ["priority"], ["status","assignee"], "/cases"),
+    kindWords(supportCaseUi, ["subject","customerEmail","status","priority","assignee","body","attachments"], [{"field":"subject","by":"text"},{"field":"customerEmail","by":"text"},{"field":"status","by":"value","values":["open","inProgress","closed","reopened"]},{"field":"priority","by":"number"},{"field":"assignee","by":"reference","model":"User"}], ["priority"], ["status","assignee"], "/cases", true),
     kindWords(messageUi, ["content","sender","agent","fromEmail","attachments","supportCase"], [{"field":"sender","by":"value","values":["agent","customer"]},{"field":"agent","by":"reference","model":"User"},{"field":"fromEmail","by":"text"},{"field":"supportCase","by":"reference","model":"SupportCase"}], [], ["sender","agent","supportCase"]),
   ],
   "agent": () => [
-    kindWords(supportCaseUi, ["subject","customerEmail","status","priority","assignee","body","attachments"], [{"field":"subject","by":"text"},{"field":"customerEmail","by":"text"},{"field":"status","by":"value","values":["open","inProgress","closed","reopened"]},{"field":"priority","by":"number"},{"field":"assignee","by":"reference","model":"User"}], ["priority"], ["status","assignee"], "/cases"),
+    kindWords(supportCaseUi, ["subject","customerEmail","status","priority","assignee","body","attachments"], [{"field":"subject","by":"text"},{"field":"customerEmail","by":"text"},{"field":"status","by":"value","values":["open","inProgress","closed","reopened"]},{"field":"priority","by":"number"},{"field":"assignee","by":"reference","model":"User"}], ["priority"], ["status","assignee"], "/cases", true),
     kindWords(messageUi, ["content","sender","agent","fromEmail","attachments","supportCase"], [{"field":"sender","by":"value","values":["agent","customer"]},{"field":"agent","by":"reference","model":"User"},{"field":"fromEmail","by":"text"},{"field":"supportCase","by":"reference","model":"SupportCase"}], [], ["sender","agent","supportCase"]),
   ],
 };
@@ -135528,7 +135536,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/actions/start-work.ts": "dd76c1d2 generated",
   "src/generated/activity.server.ts": "958f7815 generated",
   "src/generated/app.ts": "50242584 generated",
-  "src/generated/ask.server.ts": "4965bb18 generated",
+  "src/generated/ask.server.ts": "2ed40f7b generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "3782a982 generated",
   "src/generated/hooks.ts": "48998562 generated",
@@ -135583,7 +135591,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
-  "src/kit/ask.ts": "a979c113 kit",
+  "src/kit/ask.ts": "937d08e5 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
   "src/kit/assistant.server.ts": "f9370726 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -144942,7 +144950,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
 const ASKS: Record<string, string> = {"admin":"model","staff":"model","mentor":"model","member":"model"};
 
 /** A kind's words for the wording rules, read from its module: the fields the caller reads. */
-function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string): AskKind {
+function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string, opens?: boolean): AskKind {
   const field = (name: string) => ui.fields.find((f) => f.name === name || f.relation?.key === name);
   return {
     model: ui.model ?? "",
@@ -144957,72 +144965,73 @@ function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers:
     numbers,
     by,
     path,
+    opens,
   };
 }
 
 /** Each caller's kinds of record in the words people use, for the wording rules (read when asked, in the language then). */
 const WORDS: Record<string, () => AskKind[]> = {
   "admin": () => [
-    kindWords(employeeUi, ["name","role","about","photo","order"], [{"field":"name","by":"text"},{"field":"role","by":"text"},{"field":"order","by":"number"}], ["order"], [], "/people"),
-    kindWords(messageUi, ["name","email","phone","message","status"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"status","by":"value","values":["new","answered"]}], [], ["status"], "/messages"),
-    kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions"),
-    kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","canceled"]}], [], ["session","status"], "/bookings"),
-    kindWords(guideUi, ["title","address","summary","body","cover","publishedOn","status","resource"], [{"field":"title","by":"text"},{"field":"address","by":"text"},{"field":"publishedOn","by":"date"},{"field":"status","by":"value","values":["draft","published"]},{"field":"resource","by":"text"}], [], ["publishedOn","status"], "/guide-desk"),
+    kindWords(employeeUi, ["name","role","about","photo","order"], [{"field":"name","by":"text"},{"field":"role","by":"text"},{"field":"order","by":"number"}], ["order"], [], "/people", true),
+    kindWords(messageUi, ["name","email","phone","message","status"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"status","by":"value","values":["new","answered"]}], [], ["status"], "/messages", true),
+    kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions", true),
+    kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","canceled"]}], [], ["session","status"], "/bookings", true),
+    kindWords(guideUi, ["title","address","summary","body","cover","publishedOn","status","resource"], [{"field":"title","by":"text"},{"field":"address","by":"text"},{"field":"publishedOn","by":"date"},{"field":"status","by":"value","values":["draft","published"]},{"field":"resource","by":"text"}], [], ["publishedOn","status"], "/guide-desk", true),
     kindWords(memberProfileUi, ["displayName","topic","updates","interests"], [{"field":"displayName","by":"text"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"updates","by":"yesNo"}], [], ["topic","updates"]),
-    kindWords(repairUi, ["number","item","memberEmail","condition","status","estimate","paid","hours","receivedOn","assignee","assessment","attachments"], [{"field":"number","by":"number"},{"field":"item","by":"text"},{"field":"memberEmail","by":"text"},{"field":"status","by":"value","values":["received","working","ready","collected"]},{"field":"estimate","by":"number"},{"field":"paid","by":"yesNo"},{"field":"hours","by":"number"},{"field":"receivedOn","by":"date"},{"field":"assignee","by":"reference","model":"User"}], ["number","estimate","hours"], ["status","paid","receivedOn","assignee"], "/repairs"),
+    kindWords(repairUi, ["number","item","memberEmail","condition","status","estimate","paid","hours","receivedOn","assignee","assessment","attachments"], [{"field":"number","by":"number"},{"field":"item","by":"text"},{"field":"memberEmail","by":"text"},{"field":"status","by":"value","values":["received","working","ready","collected"]},{"field":"estimate","by":"number"},{"field":"paid","by":"yesNo"},{"field":"hours","by":"number"},{"field":"receivedOn","by":"date"},{"field":"assignee","by":"reference","model":"User"}], ["number","estimate","hours"], ["status","paid","receivedOn","assignee"], "/repairs", true),
     kindWords(repairUpdateUi, ["repair","note","attachment"], [{"field":"repair","by":"reference","model":"Repair"}], [], ["repair"]),
-    kindWords(benchUi, ["name","instructions"], [{"field":"name","by":"text"}], [], [], "/benches"),
-    kindWords(benchMaintenanceUi, ["bench","startsAt","endsAt","reason"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"endsAt","by":"date"},{"field":"reason","by":"text"}], [], ["bench","startsAt","endsAt"], "/bench-maintenance"),
-    kindWords(appointmentUi, ["bench","startsAt","minutes","status","project"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"minutes","by":"number"},{"field":"status","by":"value","values":["booked","canceled"]},{"field":"project","by":"text"}], ["minutes"], ["bench","startsAt","status"], "/appointments"),
-    kindWords(repairKitUi, ["name","description","price","available","photo"], [{"field":"name","by":"text"},{"field":"price","by":"number"},{"field":"available","by":"yesNo"}], ["price"], ["available"], "/kits"),
-    kindWords(kitOrderUi, ["number","name","email","notes","status"], [{"field":"number","by":"number"},{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"status","by":"value","values":["placed","packed","collected"]}], ["number"], ["status"], "/kit-orders"),
+    kindWords(benchUi, ["name","instructions"], [{"field":"name","by":"text"}], [], [], "/benches", true),
+    kindWords(benchMaintenanceUi, ["bench","startsAt","endsAt","reason"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"endsAt","by":"date"},{"field":"reason","by":"text"}], [], ["bench","startsAt","endsAt"], "/bench-maintenance", true),
+    kindWords(appointmentUi, ["bench","startsAt","minutes","status","project"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"minutes","by":"number"},{"field":"status","by":"value","values":["booked","canceled"]},{"field":"project","by":"text"}], ["minutes"], ["bench","startsAt","status"], "/appointments", true),
+    kindWords(repairKitUi, ["name","description","price","available","photo"], [{"field":"name","by":"text"},{"field":"price","by":"number"},{"field":"available","by":"yesNo"}], ["price"], ["available"], "/kits", true),
+    kindWords(kitOrderUi, ["number","name","email","notes","status"], [{"field":"number","by":"number"},{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"status","by":"value","values":["placed","packed","collected"]}], ["number"], ["status"], "/kit-orders", true),
     kindWords(kitLineUi, ["order","kit","quantity","unitPrice"], [{"field":"order","by":"reference","model":"KitOrder"},{"field":"kit","by":"reference","model":"RepairKit"},{"field":"quantity","by":"number"},{"field":"unitPrice","by":"number"}], ["quantity","unitPrice"], ["order","kit"]),
   ],
   "staff": () => [
-    kindWords(employeeUi, ["name","role","about","photo","order"], [{"field":"name","by":"text"},{"field":"role","by":"text"},{"field":"order","by":"number"}], ["order"], [], "/people"),
-    kindWords(messageUi, ["name","email","phone","message","status"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"status","by":"value","values":["new","answered"]}], [], ["status"], "/messages"),
-    kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions"),
-    kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","canceled"]}], [], ["session","status"], "/bookings"),
-    kindWords(guideUi, ["title","address","summary","body","cover","publishedOn","status","resource"], [{"field":"title","by":"text"},{"field":"address","by":"text"},{"field":"publishedOn","by":"date"},{"field":"status","by":"value","values":["draft","published"]},{"field":"resource","by":"text"}], [], ["publishedOn","status"], "/guide-desk"),
+    kindWords(employeeUi, ["name","role","about","photo","order"], [{"field":"name","by":"text"},{"field":"role","by":"text"},{"field":"order","by":"number"}], ["order"], [], "/people", true),
+    kindWords(messageUi, ["name","email","phone","message","status"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"status","by":"value","values":["new","answered"]}], [], ["status"], "/messages", true),
+    kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions", true),
+    kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","canceled"]}], [], ["session","status"], "/bookings", true),
+    kindWords(guideUi, ["title","address","summary","body","cover","publishedOn","status","resource"], [{"field":"title","by":"text"},{"field":"address","by":"text"},{"field":"publishedOn","by":"date"},{"field":"status","by":"value","values":["draft","published"]},{"field":"resource","by":"text"}], [], ["publishedOn","status"], "/guide-desk", true),
     kindWords(memberProfileUi, ["displayName","topic","updates","interests"], [{"field":"displayName","by":"text"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"updates","by":"yesNo"}], [], ["topic","updates"]),
-    kindWords(repairUi, ["number","item","memberEmail","condition","status","estimate","paid","hours","receivedOn","assignee","assessment","attachments"], [{"field":"number","by":"number"},{"field":"item","by":"text"},{"field":"memberEmail","by":"text"},{"field":"status","by":"value","values":["received","working","ready","collected"]},{"field":"estimate","by":"number"},{"field":"paid","by":"yesNo"},{"field":"hours","by":"number"},{"field":"receivedOn","by":"date"},{"field":"assignee","by":"reference","model":"User"}], ["number","estimate","hours"], ["status","paid","receivedOn","assignee"], "/repairs"),
+    kindWords(repairUi, ["number","item","memberEmail","condition","status","estimate","paid","hours","receivedOn","assignee","assessment","attachments"], [{"field":"number","by":"number"},{"field":"item","by":"text"},{"field":"memberEmail","by":"text"},{"field":"status","by":"value","values":["received","working","ready","collected"]},{"field":"estimate","by":"number"},{"field":"paid","by":"yesNo"},{"field":"hours","by":"number"},{"field":"receivedOn","by":"date"},{"field":"assignee","by":"reference","model":"User"}], ["number","estimate","hours"], ["status","paid","receivedOn","assignee"], "/repairs", true),
     kindWords(repairUpdateUi, ["repair","note","attachment"], [{"field":"repair","by":"reference","model":"Repair"}], [], ["repair"]),
-    kindWords(benchUi, ["name","instructions"], [{"field":"name","by":"text"}], [], [], "/benches"),
-    kindWords(benchMaintenanceUi, ["bench","startsAt","endsAt","reason"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"endsAt","by":"date"},{"field":"reason","by":"text"}], [], ["bench","startsAt","endsAt"], "/bench-maintenance"),
-    kindWords(appointmentUi, ["bench","startsAt","minutes","status","project"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"minutes","by":"number"},{"field":"status","by":"value","values":["booked","canceled"]},{"field":"project","by":"text"}], ["minutes"], ["bench","startsAt","status"], "/appointments"),
-    kindWords(repairKitUi, ["name","description","price","available","photo"], [{"field":"name","by":"text"},{"field":"price","by":"number"},{"field":"available","by":"yesNo"}], ["price"], ["available"], "/kits"),
-    kindWords(kitOrderUi, ["number","name","email","notes","status"], [{"field":"number","by":"number"},{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"status","by":"value","values":["placed","packed","collected"]}], ["number"], ["status"], "/kit-orders"),
+    kindWords(benchUi, ["name","instructions"], [{"field":"name","by":"text"}], [], [], "/benches", true),
+    kindWords(benchMaintenanceUi, ["bench","startsAt","endsAt","reason"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"endsAt","by":"date"},{"field":"reason","by":"text"}], [], ["bench","startsAt","endsAt"], "/bench-maintenance", true),
+    kindWords(appointmentUi, ["bench","startsAt","minutes","status","project"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"minutes","by":"number"},{"field":"status","by":"value","values":["booked","canceled"]},{"field":"project","by":"text"}], ["minutes"], ["bench","startsAt","status"], "/appointments", true),
+    kindWords(repairKitUi, ["name","description","price","available","photo"], [{"field":"name","by":"text"},{"field":"price","by":"number"},{"field":"available","by":"yesNo"}], ["price"], ["available"], "/kits", true),
+    kindWords(kitOrderUi, ["number","name","email","notes","status"], [{"field":"number","by":"number"},{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"status","by":"value","values":["placed","packed","collected"]}], ["number"], ["status"], "/kit-orders", true),
     kindWords(kitLineUi, ["order","kit","quantity","unitPrice"], [{"field":"order","by":"reference","model":"KitOrder"},{"field":"kit","by":"reference","model":"RepairKit"},{"field":"quantity","by":"number"},{"field":"unitPrice","by":"number"}], ["quantity","unitPrice"], ["order","kit"]),
   ],
   "mentor": () => [
-    kindWords(employeeUi, ["name","role","about","photo","order"], [{"field":"name","by":"text"},{"field":"role","by":"text"},{"field":"order","by":"number"}], ["order"], [], "/people"),
+    kindWords(employeeUi, ["name","role","about","photo","order"], [{"field":"name","by":"text"},{"field":"role","by":"text"},{"field":"order","by":"number"}], ["order"], [], "/people", true),
     kindWords(messageUi, ["name","email","phone","message","status"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"status","by":"value","values":["new","answered"]}], [], ["status"], "/messages"),
-    kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions"),
-    kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","canceled"]}], [], ["session","status"], "/bookings"),
+    kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions", true),
+    kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","canceled"]}], [], ["session","status"], "/bookings", true),
     kindWords(guideUi, ["title","address","summary","body","cover","publishedOn","status","resource"], [{"field":"title","by":"text"},{"field":"address","by":"text"},{"field":"publishedOn","by":"date"},{"field":"status","by":"value","values":["draft","published"]},{"field":"resource","by":"text"}], [], ["publishedOn","status"], "/guide-desk"),
     kindWords(memberProfileUi, ["displayName","topic","updates","interests"], [{"field":"displayName","by":"text"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"updates","by":"yesNo"}], [], ["topic","updates"]),
     kindWords(repairUi, ["number","item","memberEmail","condition","status","estimate","paid","hours","receivedOn","assignee","assessment","attachments"], [{"field":"number","by":"number"},{"field":"item","by":"text"},{"field":"memberEmail","by":"text"},{"field":"status","by":"value","values":["received","working","ready","collected"]},{"field":"estimate","by":"number"},{"field":"paid","by":"yesNo"},{"field":"hours","by":"number"},{"field":"receivedOn","by":"date"},{"field":"assignee","by":"reference","model":"User"}], ["number","estimate","hours"], ["status","paid","receivedOn","assignee"], "/repairs"),
     kindWords(repairUpdateUi, ["repair","note","attachment"], [{"field":"repair","by":"reference","model":"Repair"}], [], ["repair"]),
-    kindWords(benchUi, ["name","instructions"], [{"field":"name","by":"text"}], [], [], "/benches"),
+    kindWords(benchUi, ["name","instructions"], [{"field":"name","by":"text"}], [], [], "/benches", true),
     kindWords(benchMaintenanceUi, ["bench","startsAt","endsAt","reason"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"endsAt","by":"date"},{"field":"reason","by":"text"}], [], ["bench","startsAt","endsAt"], "/bench-maintenance"),
-    kindWords(appointmentUi, ["bench","startsAt","minutes","status","project"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"minutes","by":"number"},{"field":"status","by":"value","values":["booked","canceled"]},{"field":"project","by":"text"}], ["minutes"], ["bench","startsAt","status"], "/appointments"),
-    kindWords(repairKitUi, ["name","description","price","available","photo"], [{"field":"name","by":"text"},{"field":"price","by":"number"},{"field":"available","by":"yesNo"}], ["price"], ["available"], "/kits"),
+    kindWords(appointmentUi, ["bench","startsAt","minutes","status","project"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"minutes","by":"number"},{"field":"status","by":"value","values":["booked","canceled"]},{"field":"project","by":"text"}], ["minutes"], ["bench","startsAt","status"], "/appointments", true),
+    kindWords(repairKitUi, ["name","description","price","available","photo"], [{"field":"name","by":"text"},{"field":"price","by":"number"},{"field":"available","by":"yesNo"}], ["price"], ["available"], "/kits", true),
     kindWords(kitOrderUi, ["number","name","email","notes","status"], [{"field":"number","by":"number"},{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"status","by":"value","values":["placed","packed","collected"]}], ["number"], ["status"], "/kit-orders"),
     kindWords(kitLineUi, ["order","kit","quantity","unitPrice"], [{"field":"order","by":"reference","model":"KitOrder"},{"field":"kit","by":"reference","model":"RepairKit"},{"field":"quantity","by":"number"},{"field":"unitPrice","by":"number"}], ["quantity","unitPrice"], ["order","kit"]),
   ],
   "member": () => [
-    kindWords(employeeUi, ["name","role","about","photo","order"], [{"field":"name","by":"text"},{"field":"role","by":"text"},{"field":"order","by":"number"}], ["order"], [], "/people"),
+    kindWords(employeeUi, ["name","role","about","photo","order"], [{"field":"name","by":"text"},{"field":"role","by":"text"},{"field":"order","by":"number"}], ["order"], [], "/people", true),
     kindWords(messageUi, ["name","email","phone","message","status"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"status","by":"value","values":["new","answered"]}], [], ["status"], "/messages"),
-    kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions"),
-    kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","canceled"]}], [], ["session","status"], "/bookings"),
+    kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions", true),
+    kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","canceled"]}], [], ["session","status"], "/bookings", true),
     kindWords(guideUi, ["title","address","summary","body","cover","publishedOn","status","resource"], [{"field":"title","by":"text"},{"field":"address","by":"text"},{"field":"publishedOn","by":"date"},{"field":"status","by":"value","values":["draft","published"]},{"field":"resource","by":"text"}], [], ["publishedOn","status"], "/guide-desk"),
     kindWords(memberProfileUi, ["displayName","topic","updates","interests"], [{"field":"displayName","by":"text"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"updates","by":"yesNo"}], [], ["topic","updates"]),
-    kindWords(repairUi, ["number","item","memberEmail","condition","status","estimate","paid","hours","receivedOn","assignee","assessment","attachments"], [{"field":"number","by":"number"},{"field":"item","by":"text"},{"field":"memberEmail","by":"text"},{"field":"status","by":"value","values":["received","working","ready","collected"]},{"field":"estimate","by":"number"},{"field":"paid","by":"yesNo"},{"field":"hours","by":"number"},{"field":"receivedOn","by":"date"},{"field":"assignee","by":"reference","model":"User"}], ["number","estimate","hours"], ["status","paid","receivedOn","assignee"], "/repairs"),
+    kindWords(repairUi, ["number","item","memberEmail","condition","status","estimate","paid","hours","receivedOn","assignee","assessment","attachments"], [{"field":"number","by":"number"},{"field":"item","by":"text"},{"field":"memberEmail","by":"text"},{"field":"status","by":"value","values":["received","working","ready","collected"]},{"field":"estimate","by":"number"},{"field":"paid","by":"yesNo"},{"field":"hours","by":"number"},{"field":"receivedOn","by":"date"},{"field":"assignee","by":"reference","model":"User"}], ["number","estimate","hours"], ["status","paid","receivedOn","assignee"], "/repairs", true),
     kindWords(repairUpdateUi, ["repair","note","attachment"], [{"field":"repair","by":"reference","model":"Repair"}], [], ["repair"]),
-    kindWords(benchUi, ["name","instructions"], [{"field":"name","by":"text"}], [], [], "/benches"),
+    kindWords(benchUi, ["name","instructions"], [{"field":"name","by":"text"}], [], [], "/benches", true),
     kindWords(benchMaintenanceUi, ["bench","startsAt","endsAt","reason"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"endsAt","by":"date"},{"field":"reason","by":"text"}], [], ["bench","startsAt","endsAt"], "/bench-maintenance"),
-    kindWords(appointmentUi, ["bench","startsAt","minutes","status","project"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"minutes","by":"number"},{"field":"status","by":"value","values":["booked","canceled"]},{"field":"project","by":"text"}], ["minutes"], ["bench","startsAt","status"], "/appointments"),
-    kindWords(repairKitUi, ["name","description","price","available","photo"], [{"field":"name","by":"text"},{"field":"price","by":"number"},{"field":"available","by":"yesNo"}], ["price"], ["available"], "/kits"),
+    kindWords(appointmentUi, ["bench","startsAt","minutes","status","project"], [{"field":"bench","by":"reference","model":"Bench"},{"field":"startsAt","by":"date"},{"field":"minutes","by":"number"},{"field":"status","by":"value","values":["booked","canceled"]},{"field":"project","by":"text"}], ["minutes"], ["bench","startsAt","status"], "/appointments", true),
+    kindWords(repairKitUi, ["name","description","price","available","photo"], [{"field":"name","by":"text"},{"field":"price","by":"number"},{"field":"available","by":"yesNo"}], ["price"], ["available"], "/kits", true),
     kindWords(kitOrderUi, ["number","name","email","notes","status"], [{"field":"number","by":"number"},{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"status","by":"value","values":["placed","packed","collected"]}], ["number"], ["status"], "/kit-orders"),
     kindWords(kitLineUi, ["order","kit","quantity","unitPrice"], [{"field":"order","by":"reference","model":"KitOrder"},{"field":"kit","by":"reference","model":"RepairKit"},{"field":"quantity","by":"number"},{"field":"unitPrice","by":"number"}], ["quantity","unitPrice"], ["order","kit"]),
   ],
@@ -174546,7 +174555,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/appointment.schema.ts": "8064c91e generated",
   "src/generated/appointment.server.ts": "c8c0abee generated",
   "src/generated/appointment.ts": "24448fe6 generated",
-  "src/generated/ask.server.ts": "acd92381 generated",
+  "src/generated/ask.server.ts": "42be5b0a generated",
   "src/generated/bench-maintenance.import.server.ts": "45142018 generated",
   "src/generated/bench-maintenance.import.ts": "50d7fa84 generated",
   "src/generated/bench-maintenance.schema.ts": "a44415b1 generated",
@@ -174699,7 +174708,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/api.server.ts": "3dcef74d kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
-  "src/kit/ask.ts": "a979c113 kit",
+  "src/kit/ask.ts": "937d08e5 kit",
   "src/kit/asked.ts": "be1fc9b1 kit",
   "src/kit/assistant.server.ts": "f9370726 kit",
   "src/kit/audit.server.ts": "d14de961 kit",

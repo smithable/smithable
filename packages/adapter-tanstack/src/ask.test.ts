@@ -2,12 +2,14 @@ import {
   type AuthIR,
   assistantOffer,
   type ContentIR,
+  emptyContent,
   type SpecIR,
   validateAuth,
   validateContent,
   validateSpec,
 } from "@smithable/core";
 import { expect, test } from "vitest";
+import { generateApp } from "./generate.js";
 
 // The kit file is the app's own; it is loaded as the app would have it, not compiled here.
 const path: string = "../templates/src/kit/ask.ts";
@@ -215,13 +217,58 @@ test("Ask opened with nothing asked starts with two to four questions the rules 
   // so the first questions are about the pages they see.
   const [first, second, ...rest] = crm.map((k) => ({ ...k }));
   expect(first && second).toBeTruthy();
-  const withPages = [first, second, ...rest].map((k) => ({ ...k, path: `/${k?.model}` }));
-  const firstNoPage = withPages.map((k, i) => (i === 0 ? { ...k, path: undefined } : k));
+  const withPages = [first, second, ...rest].map((k) => ({
+    ...k,
+    path: `/${k?.model}`,
+    opens: true,
+  }));
+  const firstNoPage = withPages.map((k, i) => (i === 0 ? { ...k, opens: false } : k));
   expect(starters(withPages)[0]).toContain((first?.pluralLabel ?? "").toLowerCase());
   expect(starters(firstNoPage)[0]).not.toContain((first?.pluralLabel ?? "").toLowerCase());
   expect(starters(firstNoPage)[0]).toContain((second?.pluralLabel ?? "").toLowerCase());
   // No kinds to read, no questions: the box then stands alone.
   expect(starters([])).toEqual([]);
+});
+
+test("Ask's starters rank by the pages this caller can open, not by what they can read (T4157)", () => {
+  // staff read every record (shared access) but open only the tasks page: the notes page is not theirs.
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Desk }
+models:
+  Note:
+    fields:
+      title: string!
+  Task:
+    fields:
+      title: string!
+pages:
+  notes: { crud: Note }
+  tasks: { crud: Task }
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles:\n  staff: { pages: [tasks] }\nassistant: { for: signed-in }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const file = generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() }).find(
+    (f) => f.path === "src/generated/ask.server.ts",
+  )?.content as string;
+  const block = (role: string) =>
+    file.slice(file.indexOf(`"${role}": () => [`)).split("\n  ],")[0] as string;
+  const kind = (role: string, ui: string) =>
+    block(role)
+      .split("\n")
+      .find((line) => line.includes(`kindWords(${ui},`)) as string;
+  // An administrator opens both pages; staff read both kinds and open only tasks.
+  expect(kind("admin", "noteUi")).toMatch(/"\/notes", true\)/);
+  expect(kind("staff", "taskUi")).toMatch(/"\/tasks", true\)/);
+  expect(kind("staff", "noteUi")).toMatch(/"\/notes"\)/);
+  expect(kind("staff", "noteUi")).not.toContain("true)");
 });
 
 test("three values of one choice field are any of the three, not the last (T812)", () => {

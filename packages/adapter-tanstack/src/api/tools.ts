@@ -10,6 +10,8 @@ import {
   type CustomActionIR,
   type FieldIR,
   kebab,
+  pageAccess,
+  roleMay,
   type SpecIR,
   type StandardActionIR,
   USER_MODEL,
@@ -239,13 +241,23 @@ function toolsModule(
       const kinds = assistantOffer(ir, auth, caller, { scope, content }).kinds.map((k) => {
         const n = models.find((m) => m.model.name === k.model)?.n;
         // The list page the kind is read on, where a row's record opens; a kind without one has no link.
-        const page = ir.pages.find(
+        const listPage = ir.pages.find(
           (p) => p.pattern.kind === "crud" && p.pattern.model === k.model,
-        )?.route;
+        );
+        const page = listPage?.route;
+        // Whether this caller may open that page: reading its records is not that (a role reads what
+        // the default access shares and opens only the pages its grant names), and Ask's first
+        // questions are about the pages the person can open (T4157).
+        const opens =
+          listPage &&
+          (auth.signIn === "none" ||
+            (caller === "visitor"
+              ? pageAccess(listPage, auth).public
+              : roleMay(pageAccess(listPage, auth), caller.role)));
         const filters = k.filters.map((f) => (f.by === "value" ? { ...f, labels: undefined } : f));
         if (!n) return JSON.stringify({ ...k, description: undefined });
         worded.add(`import { ${n.ui} } from "./${n.module.slice("#/generated/".length)}";`);
-        return `kindWords(${n.ui}, ${JSON.stringify(k.fields.map((f) => f.name))}, ${JSON.stringify(filters)}, ${JSON.stringify(k.numbers)}, ${JSON.stringify(k.by)}${page ? `, ${JSON.stringify(page)}` : ""})`;
+        return `kindWords(${n.ui}, ${JSON.stringify(k.fields.map((f) => f.name))}, ${JSON.stringify(filters)}, ${JSON.stringify(k.numbers)}, ${JSON.stringify(k.by)}${page ? `, ${JSON.stringify(page)}${opens ? ", true" : ""}` : ""})`;
       });
       return `  ${JSON.stringify(caller === "visitor" ? "visitor" : caller.role)}: () => [${kinds.map((k) => `\n    ${k},`).join("")}\n  ],`;
     })
@@ -554,7 +566,7 @@ const ASKS: Record<string, string> = ${JSON.stringify(asks)};
 ${
   worded.size
     ? `/** A kind's words for the wording rules, read from its module: the fields the caller reads. */
-function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string): AskKind {
+function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string, opens?: boolean): AskKind {
   const field = (name: string) => ui.fields.find((f) => f.name === name || f.relation?.key === name);
   return {
     model: ui.model ?? "",
@@ -569,6 +581,7 @@ function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers:
     numbers,
     by,
     path,
+    opens,
   };
 }
 

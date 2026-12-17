@@ -25,6 +25,8 @@ export interface AskKind {
   by: string[];
   /** The list page, where a record is at path/id; none when the kind has no page. */
   path?: string;
+  /** Whether this person may open that page (reading its records is not that); Ask's first questions lead with such kinds. */
+  opens?: boolean;
 }
 
 export type Range = { from?: string | number; to?: string | number; over?: number; under?: number };
@@ -387,13 +389,13 @@ export function smallTalk(question: string): string | undefined {
 }
 
 /**
- * The questions Ask opens with (T4157): the questions to try, from the kinds that have a list page
- * the person can open first (the app's pages lead, in the app's own order, then the rest), and
+ * The questions Ask opens with (T4157): the questions to try, from the kinds whose list page the
+ * person can open first (the app's pages lead, in the app's own order, then the rest), and
  * when that gives fewer than two (one kind, no number to split by), a list of them, so a simple
  * app or a narrow role still gets two; at most four, each one the rules read.
  */
 export function starters(kinds: AskKind[]): string[] {
-  const paged = [...kinds.filter((k) => k.path), ...kinds.filter((k) => !k.path)];
+  const paged = [...kinds.filter((k) => k.opens), ...kinds.filter((k) => !k.opens)];
   const tries = suggestions(paged);
   const listed = paged
     .map((k) => w.showAll(k.pluralLabel.toLowerCase()))
