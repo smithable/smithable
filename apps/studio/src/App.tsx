@@ -2119,7 +2119,7 @@ export function App() {
                 onFocus={() => setHolding(true)}
                 onBlur={() => setHolding(false)}
                 className={cx(
-                  "flex items-center gap-3 border-b px-4 py-2 text-sm",
+                  "flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-2 text-sm",
                   pending
                     ? "border-amber-200 bg-amber-50"
                     : message?.ok
@@ -2128,7 +2128,7 @@ export function App() {
                 )}
               >
                 {pending ? (
-                  <span className="min-w-0 flex-1 whitespace-pre-wrap">{pending.impact}</span>
+                  <span className="min-w-[14rem] flex-1 whitespace-pre-wrap">{pending.impact}</span>
                 ) : (
                   <StoppedText text={message?.text ?? ""} detail={message?.detail} />
                 )}

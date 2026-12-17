@@ -8,7 +8,7 @@ export const STOPPED_SENTENCE =
 
 export function StoppedText({ text, detail }: { text: string; detail?: string }) {
   return (
-    <span className="min-w-0 flex-1 whitespace-pre-wrap">
+    <span className="min-w-[14rem] flex-1 whitespace-pre-wrap">
       {text}
       {detail && (
         <details className="mt-1 text-xs text-fg-soft">
