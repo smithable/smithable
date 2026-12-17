@@ -203,12 +203,15 @@ const fontStack = (font: string) => {
  * How much larger the public header sets the app's name in a face whose letters are narrow or low,
  * so that it looks about as large as in Inter: by the letters' mean side (the root of width times
  * height), capitals' under headings in capitals. Never smaller, and no wider than the widest faces.
+ * A face of hairline strokes takes one step more for its small letters: they look smaller than their
+ * width and height say, beside a heavy face such as Bungee (T4057); capitals are large in any face.
  */
+const THIN: Partial<Record<keyof typeof FONT_ADVANCE, number>> = { "Instrument Serif": 1.12 };
 export function nameScale(font: string, upper: boolean): number {
   const face = font as keyof typeof FONT_ADVANCE;
   if (!FONT_ADVANCE[face]) return 1;
   const side = Math.sqrt(FONT_ADVANCE[face][upper ? 0 : 1] * FONT_HEIGHT[face][upper ? 0 : 1]);
-  return Math.max(1, Math.round((0.55 / side) * 100) / 100);
+  return Math.max(1, Math.round((0.55 / side) * (upper ? 1 : (THIN[face] ?? 1)) * 100) / 100);
 }
 
 const wordmarkScale = (style: ThemeIR["style"], bodyFont: string) =>
