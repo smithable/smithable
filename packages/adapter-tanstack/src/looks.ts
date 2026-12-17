@@ -12,6 +12,15 @@ export const LOOK_FILES: Record<string, string> = {
   bar: "src/kit/looks/bar.css",
 };
 
+/** The landing footer's fade, in the kit: only with a field that moves (T4038). */
+export const FOOT_FILE = "src/kit/looks/foot.css";
+
+/** Whether the app's looks have a field that moves: the footer's fade goes with it. */
+export function footFades(ux: UxIR, themes?: readonly ThemeIR[]): boolean {
+  const used = usedLookPlugins(ux, themes);
+  return LOOK_PLUGINS.some((p) => p.slot === "field" && !p.fixed && used.includes(p.name));
+}
+
 /** The plugins the app's looks use, in the registry's order. */
 export function usedLookPlugins(ux: UxIR, themes?: readonly ThemeIR[]): string[] {
   const used = new Set<string>();
@@ -40,5 +49,6 @@ export function looksCss(ux: UxIR, themes?: readonly ThemeIR[]): string {
     const file = LOOK_FILES[name];
     return file ? [`@import "./${file.slice("src/".length)}";`] : [];
   });
+  if (footFades(ux, themes)) files.push(`@import "./${FOOT_FILE.slice("src/".length)}";`);
   return `/* The looks this app uses (generated): each look plugin's stylesheet in src/kit/looks/. */\n${files.join("\n")}${files.length ? "\n" : ""}`;
 }
