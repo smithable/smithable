@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { applyOperation } from "./apply.js";
 import { contrast, gamutMap, hexToRgb, rgbToOklch } from "./color.js";
 import type { SpecIR } from "./ir.js";
-import { fieldEnvelope, LOOK_PLUGINS } from "./look-plugins.js";
+import { fieldEnvelope, fieldTurns, LOOK_PLUGINS } from "./look-plugins.js";
 import { MEDIA_LOOKS, SECTION_LOOKS } from "./section-looks.js";
 import { validateSpec } from "./spec.js";
 import { builtInThemes, fieldLowContrast, themeNamed, tokensOf, towards } from "./theme.js";
@@ -668,7 +668,12 @@ test("every built-in theme reads on every field look, in both tones and modes", 
         for (const tone of ["light", "dark"] as const)
           for (const envelope of [fieldEnvelope(name)])
             expect(
-              fieldLowContrast(tokensOf(theme, mode, {}), tone, envelope?.[tone] ?? 1),
+              fieldLowContrast(
+                tokensOf(theme, mode, {}),
+                tone,
+                envelope?.[tone] ?? 1,
+                fieldTurns(name),
+              ),
               `${theme.name} ${mode} ${name} ${tone}`,
             ).toEqual([]);
 });
@@ -757,34 +762,44 @@ pages:
   ).toContain("field-contrast");
 });
 
-test("soft-pools: the turned tints read as the primary's own at the envelope, for extreme primaries", () => {
+test("soft-pools checks every turned tint and their overlaps, to the 4.5 floor", () => {
+  expect(fieldTurns("soft-pools")).toEqual([55, -55]);
+  expect(fieldTurns("aurora")).toEqual([]);
   const share = fieldEnvelope("soft-pools")?.light ?? 0;
-  expect(share).toBe(0.15);
-  // The kit turns the primary's hue 55 degrees each way in OKLCH, keeping lightness and chroma
-  // (the browser maps what leaves the gamut by chroma, as gamutMap does).
-  for (const primary of [
-    "#ffff00",
-    "#0000ff",
-    "#00ff00",
-    "#ff0000",
-    "#7a1f52",
-    "#a8482a",
-    "#ffffff",
-  ])
-    for (const [background, foreground] of [
-      ["#ffffff", "#111111"],
-      ["#fbf6ed", "#1f1c17"],
-      ["#191613", "#efe9df"],
-    ] as const) {
-      const [l, c, h] = rgbToOklch(hexToRgb(primary));
-      const own = contrast(foreground, towards(background, primary, share));
-      for (const turn of [55, -55]) {
-        const tint = gamutMap([l, c, (h + turn + 360) % 360]);
-        const got = contrast(foreground, towards(background, tint, share));
-        // No turned pool is meaningfully harder on the text than the primary's own pool.
-        expect(got).toBeGreaterThan(own - 0.4);
-      }
-    }
+  // Grey text on white with a blue primary: the primary's own pool passes (4.527:1), the pool
+  // turned 55 degrees does not (4.486:1), so the field is refused for this theme, as aurora is not.
+  const tokens = {
+    ...tokensOf(themeNamed("modern") ?? builtInThemes()[0]!, "light", {}),
+    background: "#ffffff",
+    foreground: "#666666",
+    primary: "#2255aa",
+  };
+  expect(fieldLowContrast(tokens, "light", share)).toEqual([]);
+  const low = fieldLowContrast(tokens, "light", share, fieldTurns("soft-pools"));
+  expect(low.map((l) => l.text)).toEqual(["foreground"]);
+  expect(low[0]?.got).toBeLessThan(4.5);
+  expect(low[0]?.got).toBeGreaterThan(4.3);
+  // A text that reads on every pool passes.
+  expect(fieldLowContrast({ ...tokens, foreground: "#444444" }, "light", share, [55, -55])).toEqual(
+    [],
+  );
+  // And at generation: the same colours in a theme refuse the field on a plain hero.
+  const gray = {
+    ...(themeNamed("modern") ?? builtInThemes()[0]!),
+    name: "gray",
+    light: { ...tokens },
+  };
+  const read = (field: string) =>
+    validateUx(
+      {
+        path: "smithable.ux.yml",
+        text: `smithableUx: 0.1\ntheme: { preset: gray }\npages:\n  home:\n    sections: { hero: { layout: plain, field: ${field} } }\n`,
+      },
+      ir,
+      [gray],
+    ).diagnostics.filter((d) => d.code === "field-contrast");
+  expect(read("aurora")).toEqual([]);
+  expect(read("soft-pools")).not.toEqual([]);
 });
 
 test("soft-pools is set, replaced and removed through setSectionLook, and a split layout refuses it", () => {

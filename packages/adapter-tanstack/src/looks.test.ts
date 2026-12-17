@@ -64,9 +64,10 @@ test("soft-pools alone brings its own stylesheet, only the hero's layer, and no 
   expect(pools.map((f) => f.path)).toContain(LOOK_FILES["soft-pools"]);
   for (const other of [LOOK_FILES.aurora, LOOK_FILES.rays, LOOK_FILES.glass, LOOK_FILES.bar])
     expect(pools.map((f) => f.path)).not.toContain(other);
-  // One layer on the page: the plain hero's, not one per section.
-  const landing = pools.find((f) => f.path.endsWith("routes/index.tsx") || f.path.includes("home"));
-  expect(landing?.content.split('field="soft-pools"').length ?? 0).toBeLessThanOrEqual(2);
+  // One layer on the page: the plain hero's, exactly one in all the generated files.
+  const layers = pools.filter((f) => f.content.includes('field="soft-pools"'));
+  expect(layers.map((f) => f.path)).toEqual(["src/routes/index.tsx"]);
+  expect(layers[0]?.content.split('field="soft-pools"').length).toBe(2);
   // An app that does not use it gets no byte of it; aurora's file is the one it always was.
   const none = generate(home("    sections: { hero: { layout: plain, field: aurora } }\n"));
   expect(none.map((f) => f.path)).not.toContain(LOOK_FILES["soft-pools"]);
@@ -78,7 +79,16 @@ test("soft-pools: three pools of fixed size that fade out, each tint at most the
   expect(css.match(/radial-gradient\(/g)?.length).toBe(3);
   expect(css).toContain("--field-share: 15%");
   expect(css).toContain("mask-image: linear-gradient(to bottom");
-  expect(css).not.toMatch(/animation|@keyframes|url\(/);
+  expect(css).not.toMatch(/@keyframes|url\(/);
+  // The pools stay put when the page scrolls off the hero (the lively theme's travel), as they
+  // do not drift; the travel stays for the other fields.
+  expect(css).toMatch(/\[data-hero\] > \[data-field-layer="soft-pools"\] \{\s*animation: none;/);
+  expect((css.match(/animation/g) ?? []).length).toBe(1);
+  expect(css).toContain("calc(h + 55)");
+  expect(css).toContain("calc(h - 55)");
+  expect(TEMPLATES["src/styles.css"]).toMatch(
+    /\[data-hero\] > \[data-field-layer\] \{\s*animation: var\(--field-travel\)/,
+  );
   const envelope = LOOK_PLUGINS.find((p) => p.name === "soft-pools")?.looks["soft-pools"]
     ?.envelope as { light: number } | undefined;
   expect(envelope?.light).toBe(0.15);

@@ -233,6 +233,7 @@ export {
   FIELD_LOOKS,
   fieldEnvelope,
   fieldOnlyOn,
+  fieldTurns,
   glassOpacity,
   HEADER_MATERIALS,
   LOOK_PLUGINS,

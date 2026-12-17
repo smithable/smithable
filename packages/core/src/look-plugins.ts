@@ -39,6 +39,8 @@ export interface LookPlugin {
   still: string;
   /** A field only this section kind takes (a plain hero): refused on another, skipped where inherited. */
   onlyOn?: string;
+  /** A field look that turns the primary's hue by these degrees for its other tints (the kit's CSS says the same). */
+  turns?: readonly number[];
 }
 
 /** The registry. A look's name is unique across every plugin, and `none` is no look's name. */
@@ -70,6 +72,7 @@ export const LOOK_PLUGINS: readonly LookPlugin[] = [
     name: "soft-pools",
     slot: "field",
     onlyOn: "hero",
+    turns: [55, -55],
     looks: { "soft-pools": { envelope: { light: 0.15, dark: 0.15 } } },
     still: "the same: the pools do not move",
   },
@@ -116,6 +119,11 @@ export function slotLooks(slot: LookSlot): string[] {
 /** The one section kind a field look is for, when it has one (a look of another slot: none). */
 export function fieldOnlyOn(name: string): string | undefined {
   return lookNamed(name)?.plugin.onlyOn;
+}
+
+/** The degrees a field look turns the primary's hue by for its other tints (none: only the primary). */
+export function fieldTurns(name: string): readonly number[] {
+  return lookNamed(name)?.plugin.turns ?? [];
 }
 
 /** A field look's envelope, by its name (none for a look of another slot). */

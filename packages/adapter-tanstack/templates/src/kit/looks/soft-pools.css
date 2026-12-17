@@ -49,3 +49,9 @@
     }
   }
 }
+
+/* The pools stay where they are when the page scrolls off the hero: no travel (the lively
+   theme's --field-travel, styles.css), beside the fields that keep it. */
+[data-kit="landing"] [data-hero] > [data-field-layer="soft-pools"] {
+  animation: none;
+}
