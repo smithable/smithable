@@ -594,25 +594,25 @@ export const api = {
     revision: string,
     lookProject: string,
     pictureOffer: string,
-  ) =>
-    changing(
-      call<Result>("/api/op", {
-        name: "setPictureStyle",
-        args: { style },
-        expectedRevision: revision,
-        lookProject,
-        pictureOffer,
-      }),
-    ),
+    { quiet = false } = {},
+  ) => {
+    const result = call<Result>("/api/op", {
+      name: "setPictureStyle",
+      args: { style },
+      expectedRevision: revision,
+      lookProject,
+      pictureOffer,
+    });
+    return quiet ? result : changing(result);
+  },
+  // The first-look picker coordinates its own preview wait.
   chooseTheme: (preset: string, revision: string, lookProject: string) =>
-    changing(
-      call<Result>("/api/op", {
-        name: "setTheme",
-        args: { preset },
-        expectedRevision: revision,
-        lookProject,
-      }),
-    ),
+    call<Result>("/api/op", {
+      name: "setTheme",
+      args: { preset },
+      expectedRevision: revision,
+      lookProject,
+    }),
   /**
    * One change of the Look panel, made against the exact revision it was chosen on. `confirm`
    * when the person's own click on what they see is the confirmation (a stored picture replaced).

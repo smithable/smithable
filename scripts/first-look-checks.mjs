@@ -266,6 +266,25 @@ export async function checkFirstLook(browser, base, shot) {
     // sends the moved one, never the one the page opened on, and is accepted (T2465's 409).
     const now = (await project()).revision;
     assert.notEqual(now, openedOn, "the change did not move the revision: nothing is proved");
+    await tried.waitFor({ state: "attached" });
+    await page.evaluate(() => {
+      const current = document.querySelector('iframe[title="App preview"]');
+      const status = "Updating the preview…";
+      window.keepPreview = { current, dimmed: false, updating: false };
+      const observer = new MutationObserver(() => {
+        const previous = document.querySelector('iframe[title="Previous preview"]');
+        const updating = [...document.querySelectorAll('[role="status"]')].some(
+          (node) => node.textContent === status,
+        );
+        window.keepPreview.dimmed ||= previous?.classList.contains("opacity-60") === true;
+        window.keepPreview.updating ||= updating;
+      });
+      observer.observe(document.querySelector('[data-guide="preview"]'), {
+        childList: true,
+        subtree: true,
+        attributes: true,
+      });
+    });
     let keptRevision;
     const { status: keptStatus, body: keptResult } = await receipt(
       page,
@@ -281,6 +300,26 @@ export async function checkFirstLook(browser, base, shot) {
     assert.equal(keptStatus, 200, `Keep was refused: ${JSON.stringify(keptResult).slice(0, 200)}`);
     assert.ok(keptResult.ok, keptResult.output);
     await picker.waitFor({ state: "detached" });
+    await page.waitForFunction(
+      () => {
+        const current = document.querySelector('iframe[title="App preview"]');
+        return (
+          current &&
+          current !== window.keepPreview.current &&
+          !document.querySelector('iframe[title="Previous preview"]')
+        );
+      },
+      undefined,
+      { timeout: 45000 },
+    );
+    assert.deepEqual(
+      await page.evaluate(() => {
+        const { dimmed, updating } = window.keepPreview;
+        return { dimmed, updating };
+      }),
+      { dimmed: false, updating: false },
+      "Keep dimmed the preview or displayed a second waiting state",
+    );
     assert.deepEqual(sent, ["setTheme"], "Keep made other changes than one setTheme");
     const kept = await project();
     // Keep applied (one setTheme, accepted above): the overlay does not come back after it.

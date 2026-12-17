@@ -1,5 +1,5 @@
-import { describe, expect, test } from "vitest";
-import { keepLook, LookSession } from "./first-look";
+import { describe, expect, test, vi } from "vitest";
+import { FirstLookReload, keepLook, LookSession } from "./first-look";
 
 describe("keep in the first-look picker", () => {
   test("each step runs on the revision the one before left", async () => {
@@ -31,6 +31,85 @@ describe("keep in the first-look picker", () => {
   });
   test("nothing chosen makes no change", async () => {
     await expect(keepLook("opening", [])).resolves.toBeUndefined();
+  });
+});
+
+describe("preview handoff after Keep", () => {
+  test("a theme opens Smith immediately and its late refresh is quiet", async () => {
+    const refresh = vi.fn();
+    const reload = new FirstLookReload(refresh);
+
+    reload.record("12345679abc");
+    await reload.finish(true);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(reload.changed("1234567")).toBe(true);
+    expect(reload.changed("1234567")).toBe(false);
+    expect(reload.changed("unrelated")).toBe(false);
+    expect(refresh.mock.calls).toEqual([[true]]);
+  });
+
+  test("picture and theme changes wait for only the final frame, even with an early event", async () => {
+    const refresh = vi.fn();
+    const reload = new FirstLookReload(refresh);
+    const openSmith = vi.fn();
+
+    expect(reload.changed("abcdef0")).toBe(true);
+    reload.record("abcdef01234");
+    reload.record("12345679abc");
+    expect(reload.changed("1234567")).toBe(true);
+    const wait = reload.finish(true, true).then(openSmith);
+
+    expect(refresh.mock.calls).toEqual([[true]]);
+    await Promise.resolve();
+    expect(openSmith).not.toHaveBeenCalled();
+
+    reload.ready();
+    await wait;
+    expect(openSmith).toHaveBeenCalledOnce();
+  });
+
+  test("a refused Keep leaves an earlier picture write on the normal refresh path", async () => {
+    const refresh = vi.fn();
+    const reload = new FirstLookReload(refresh);
+    const save = keepLook(
+      "opening",
+      [
+        async () => {
+          reload.changed("abcdef0");
+          return { ok: true, output: "Pictures", change: "abcdef01234" };
+        },
+        async () => ({ ok: false, output: "Theme was refused" }),
+      ],
+      (change) => reload.record(change),
+    );
+
+    await expect(save).rejects.toThrow("Theme was refused");
+    await reload.finish(false);
+    expect(refresh.mock.calls).toEqual([[false]]);
+    expect(reload.changed("abcdef0")).toBe(false);
+  });
+
+  test("a slow picture frame releases Smith at the deadline and still reloads quietly", async () => {
+    vi.useFakeTimers();
+    try {
+      const refresh = vi.fn();
+      const reload = new FirstLookReload(refresh);
+      const openSmith = vi.fn();
+
+      reload.record("12345679abc");
+      const wait = reload.finish(true, true).then(openSmith);
+      await vi.advanceTimersByTimeAsync(3999);
+      expect(openSmith).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await wait;
+      expect(openSmith).toHaveBeenCalledOnce();
+      expect(reload.changed("1234567")).toBe(true);
+      expect(refresh.mock.calls).toEqual([[true]]);
+      reload.ready();
+      expect(openSmith).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

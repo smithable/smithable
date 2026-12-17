@@ -50,7 +50,7 @@ import { type CodeJump, CodeModeContext, SHOW_CODE } from "./code-jump";
 import { type Spec, useSpec } from "./engine";
 import { FeedbackDialog } from "./Feedback";
 import { FirstLook } from "./FirstLook";
-import type { LookSession } from "./first-look";
+import { FirstLookReload, keepLook, type LookChange, type LookSession } from "./first-look";
 import {
   checkFollowed,
   keepFollowed,
@@ -371,7 +371,8 @@ export function App() {
     return () => clearTimeout(timer);
   }, [message, holding]);
   const [pending, setPending] = useState<Pending>();
-  const [version, setVersion] = useState(0);
+  const [previewVersion, setVersion] = useState({ version: 0, quiet: false });
+  const firstLookReload = useRef<FirstLookReload>(undefined);
   // A change went through and the preview will reload with it (EXPECT_RELOAD), until "changed".
   const [updating, setUpdating] = useState(false);
   const [checkingRuntime, setCheckingRuntime] = useState(false);
@@ -705,42 +706,48 @@ export function App() {
       keepNewerBeta(next, betaEvents.current === asked ? undefined : { beta: lastBeta.current }),
     [],
   );
-  const refresh = useCallback(async () => {
-    const asked = betaEvents.current;
-    // While the daemon restarts, what is shown stays; the next event brings it up to date.
-    const next = await api.project().catch(() => undefined);
-    if (!next) return;
-    noticed(next);
-    setProject((p) => keepWaiting(p, sinceAsked(asked)(next)));
-    // The preview loads again only when the change touches the page it shows (studio-v2 §2):
-    // another kind of record's field leaves it, and the person's place in it, as it is.
-    const change = next.trace[0];
-    // A project without changes yet has "" as its newest, so its first change is a new one too
-    // and reloads the preview only when it touches the page shown (A 121).
-    const key = change ? `${change.at}:${change.description}` : "";
-    const fresh = seen.current !== undefined && key !== seen.current;
-    seen.current = key;
-    // An undo is reloaded as a change without an operation, unless it only changed words.
-    if (
-      !fresh ||
-      !change ||
-      touchesPage(
-        change.isUndo ? undefined : change.operation,
-        keptPage(),
-        shownIR.current,
-        change.rewritten,
+  const refresh = useCallback(
+    async (quiet = false) => {
+      const asked = betaEvents.current;
+      // While the daemon restarts, what is shown stays; the next event brings it up to date.
+      const next = await api.project().catch(() => undefined);
+      if (!next) return;
+      noticed(next);
+      setProject((p) => keepWaiting(p, sinceAsked(asked)(next)));
+      // The preview loads again only when the change touches the page it shows (studio-v2 §2):
+      // another kind of record's field leaves it, and the person's place in it, as it is.
+      const change = next.trace[0];
+      // A project without changes yet has "" as its newest, so its first change is a new one too
+      // and reloads the preview only when it touches the page shown (A 121).
+      const key = change ? `${change.at}:${change.description}` : "";
+      const fresh = seen.current !== undefined && key !== seen.current;
+      seen.current = key;
+      // An undo is reloaded as a change without an operation, unless it only changed words.
+      if (
+        quiet ||
+        !fresh ||
+        !change ||
+        touchesPage(
+          change.isUndo ? undefined : change.operation,
+          keptPage(),
+          shownIR.current,
+          change.rewritten,
+        )
       )
-    )
-      setVersion((v) => v + 1);
-    setUpdating(false);
-  }, [noticed, sinceAsked]);
+        setVersion(({ version }) => ({ version: version + 1, quiet }));
+      setUpdating(false);
+    },
+    [noticed, sinceAsked],
+  );
 
   useEffect(() => {
     refresh();
     api.logs().then(logStore.set, () => {});
     return api.events((event, data) => {
-      if (event === "changed") refresh();
-      else if (event === "runtime") setCheckingRuntime(data === true);
+      if (event === "changed") {
+        const { change } = (data ?? {}) as { change?: string };
+        if (!firstLookReload.current?.changed(change)) void refresh();
+      } else if (event === "runtime") setCheckingRuntime(data === true);
       else if (event === "runtime-progress") setRuntimeProgress(readRuntimeProgress(data));
       else if (event === "disconnect") {
         setCheckingRuntime(false);
@@ -902,6 +909,29 @@ export function App() {
   const refreshLook = async () => {
     await catchUp();
   };
+
+  const keepFirstLook = async (
+    revision: string,
+    steps: ((revision: string) => Promise<LookChange>)[],
+    pictures: boolean,
+  ) => {
+    if (!steps.length) return false;
+    const reload = new FirstLookReload((quiet) => void refresh(quiet));
+    firstLookReload.current = reload;
+    let saved = false;
+    try {
+      await keepLook(revision, steps, (change) => {
+        reload.record(change);
+        saved = true;
+      });
+    } catch (error) {
+      void reload.finish(false);
+      throw error;
+    }
+    await reload.finish(true, pictures);
+    return saved;
+  };
+  const keptLookReady = useCallback(() => firstLookReload.current?.ready(), []);
 
   const checkVersion = async (commit: string, revision: string) => {
     const target = { commit, revision };
@@ -2097,7 +2127,9 @@ export function App() {
                 >
                   <Preview
                     url={project.preview}
-                    version={version}
+                    version={previewVersion.version}
+                    quiet={previewVersion.quiet}
+                    onQuietReady={keptLookReady}
                     updating={updating || busy}
                     checkingRuntime={checkingRuntime}
                     runtimeProgress={runtimeProgress}
@@ -2421,6 +2453,7 @@ export function App() {
               preset={spec.ux?.theme.preset ?? pickingLook.preset}
               aiBadge={spec.ux?.aiBadge}
               onRefresh={refreshLook}
+              onKeep={keepFirstLook}
               onClose={({ error, kept }) => {
                 const finishedApp = onboardingProject(pickingLook.project);
                 finishOnboarding("look", finishedApp);
