@@ -230,3 +230,26 @@ test("the sample users read again after a change: none answering is said, and a 
     vi.useRealTimers();
   }
 });
+
+test("what a read given up on says later is not the answer of the attempt after it (T3990)", async () => {
+  vi.useFakeTimers();
+  try {
+    const shop = "/apps/shop";
+    keepFollowed(shop, "sample-maja");
+    const late: ((answer: { project: string; ids: string[] }) => void)[] = [];
+    const read = () =>
+      new Promise<{ project: string; ids: string[] }>((resolve) => late.push(resolve));
+    const checked = checkFollowed(shop, "sample-maja", read, () => true);
+    // The first read times out; the second starts.
+    await vi.advanceTimersByTimeAsync(FOLLOW_CHECK.readMs + FOLLOW_CHECK.wait);
+    expect(late).toHaveLength(2);
+    // The second answers, then the first, late, with an older list of another project.
+    late[1]({ project: shop, ids: ["sample-maja"] });
+    late[0]({ project: "/apps/old", ids: [] });
+    const got = await checked;
+    expect(got.now).toBe("here");
+    expect(got.fresh).toEqual({ project: shop, ids: ["sample-maja"] });
+  } finally {
+    vi.useRealTimers();
+  }
+});

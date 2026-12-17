@@ -121,16 +121,19 @@ export async function checkFollowed<T extends { project: string; ids: string[] }
   current: () => boolean,
   tune = FOLLOW_CHECK,
 ): Promise<{ now: "here" | "gone" | "elsewhere" | "unsure" | "stale"; fresh?: T }> {
-  let fresh: T | undefined;
+  // What each attempt read stays in that attempt: a read given up on may still answer, late.
   const got = await attempts(
-    () =>
-      followedNow(project, id, async () => {
+    async () => {
+      let fresh: T | undefined;
+      const now = await followedNow(project, id, async () => {
         fresh = await read();
         return fresh;
-      }),
+      });
+      return { now, fresh };
+    },
     current,
     tune,
   );
-  if ("value" in got) return { now: got.value, fresh };
+  if ("value" in got) return got.value;
   return { now: "unsure" in got ? "unsure" : "stale" };
 }
