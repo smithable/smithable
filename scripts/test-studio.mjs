@@ -1115,34 +1115,6 @@ try {
         await card.waitFor({ state: "detached" });
         // Floating, the tour gives back the screen it found: the preview alone (§12.3).
         await fresh.getByRole("tab", { name: "Code", exact: true }).waitFor({ state: "detached" });
-        // Smith docked beside the preview covers no side of the frame at any stop (T3974).
-        const dock = fresh.getByRole("button", { name: "Dock", exact: true });
-        if (!(await dock.isVisible()))
-          await fresh
-            .locator("[data-studio-header]")
-            .getByRole("button", { name: /^Smith(?:, a question is waiting)?$/ })
-            .click();
-        await dock.click();
-        await openStudioGuide(fresh);
-        for (let i = 0, last; i < 8; i++) {
-          // Each line said is new text: a new stop, or the offer of a shown change on the same one.
-          await fresh.waitForFunction(
-            (seen) => document.querySelector("[data-guide-card]")?.textContent !== seen,
-            last ?? "",
-            { timeout: 20000 * P },
-          );
-          if (!(await card.count())) break;
-          last = await card.textContent();
-          await highlighted(await card.getAttribute("data-guide-card"));
-          if (i === 0 && process.env.GUIDE_SHOT)
-            await fresh.screenshot({ path: process.env.GUIDE_SHOT });
-          // The offer is skipped ("Skip guide" is another chip).
-          const skip = card.getByRole("button", { name: "Skip", exact: true });
-          if (await skip.count()) await skip.click();
-          else await card.getByRole("button", { name: /^(Next|Done)$/ }).click();
-        }
-        await card.waitFor({ state: "detached" });
-        await fresh.getByRole("button", { name: "Undock Smith", exact: true }).click();
         // With Code open, Guide is Code's own tour (Code mode is a developer's setting).
         await codeModeOnIn(fresh);
         await fresh.getByRole("tab", { name: "Code", exact: true }).click();
@@ -1210,6 +1182,37 @@ try {
         await fresh.locator('[data-part="app"]:visible').waitFor();
         if (await fresh.getByRole("dialog", { name: /^Smith presents / }).count())
           throw new Error("Present the app again opened the overlay");
+        // Smith docked beside the preview covers no side of the frame at any stop (T3974).
+        await fresh.reload();
+        await (await toolbarAction(fresh, "Help")).waitFor();
+        const noCode = fresh.getByRole("tab", { name: "No code", exact: true });
+        if (await noCode.isVisible()) await noCode.click();
+        const dock = fresh.getByRole("button", { name: "Dock", exact: true });
+        if (!(await dock.isVisible()))
+          await fresh
+            .locator("[data-studio-header]")
+            .getByRole("button", { name: /^Smith(?:, a question is waiting)?$/ })
+            .click();
+        await dock.click();
+        await openStudioGuide(fresh);
+        for (let i = 0, last; i < 8; i++) {
+          // Each line said is new text: a new stop, or the offer of a shown change on the same one.
+          await fresh.waitForFunction(
+            (seen) => document.querySelector("[data-guide-card]")?.textContent !== seen,
+            last ?? "",
+            { timeout: 20000 * P },
+          );
+          if (!(await card.count())) break;
+          last = await card.textContent();
+          await highlighted(await card.getAttribute("data-guide-card"));
+          if (i === 0 && process.env.GUIDE_SHOT)
+            await fresh.screenshot({ path: process.env.GUIDE_SHOT });
+          // The offer is skipped ("Skip guide" is another chip).
+          const skip = card.getByRole("button", { name: "Skip", exact: true });
+          if (await skip.count()) await skip.click();
+          else await card.getByRole("button", { name: /^(Next|Done)$/ }).click();
+        }
+        await card.waitFor({ state: "detached" });
       } catch (error) {
         await fresh.screenshot({ path: join(root, "failure.png") }).catch(() => {});
         throw error;
