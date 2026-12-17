@@ -386,6 +386,9 @@ export function smallTalk(question: string): string | undefined {
   return replies.find(([words]) => words.test(said))?.[1];
 }
 
+/** What Ask sends when it opens with nothing asked: it is answered with the questions to try, for nothing. */
+export const STARTERS = "?";
+
 /**
  * Questions to try, from the kinds the person may read (A 152): a count of the first two and a
  * number split by a field, which the rules read, so trying one costs nothing.

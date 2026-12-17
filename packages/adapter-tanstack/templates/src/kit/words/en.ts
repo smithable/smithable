@@ -90,7 +90,7 @@ export const w = {
   areRequired: "are required.",
   as: "As",
   ask: "Ask",
-  askPlaceholder: "How many … ? Show the … that …",
+  askPlaceholder: "",
   askTheApp: "Ask the app",
   asking: "Asking…",
   awaitingReview: "Awaiting review",

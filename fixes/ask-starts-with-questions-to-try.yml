@@ -1,0 +1,8 @@
+id: ask-starts-with-questions-to-try
+title: Ask opens with an empty box and two to four questions to try above it, made from what the person may read; the long placeholder sentence is gone.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Ask.tsx, src/kit/ask.ts, src/kit/words/en.ts, src/kit/words/sv.ts]
+migration: none

@@ -11,7 +11,8 @@ import { expect, test } from "vitest";
 
 // The kit file is the app's own; it is loaded as the app would have it, not compiled here.
 const path: string = "../templates/src/kit/ask.ts";
-const { readQuestion, smallTalk, suggestions, turnsOf } = (await import(path)) as {
+const { STARTERS, readQuestion, smallTalk, suggestions, turnsOf } = (await import(path)) as {
+  STARTERS: string;
   readQuestion: (question: string, kinds: unknown[]) => Record<string, unknown> | undefined;
   smallTalk: (question: string) => string | undefined;
   suggestions: (kinds: unknown[]) => string[];
@@ -189,6 +190,18 @@ test("a chat: small talk by rule, questions to try that the rules read, earlier 
   expect(turns.map((t) => t.question)).toEqual(["q3", "q4", "q5", "q6", "q7"]);
   expect(turns[0]?.answer.length).toBe(500);
   expect(turnsOf("nope")).toEqual([]);
+});
+
+test("Ask opened with nothing asked starts with two to four questions the rules read (T4157)", () => {
+  // The page asks the app for them with this one question, which no person's own would be.
+  expect(STARTERS).toBe("?");
+  expect(readQuestion(STARTERS, crm)).toBeUndefined();
+  const tries = suggestions(crm);
+  expect(tries.length).toBeGreaterThanOrEqual(2);
+  expect(tries.length).toBeLessThanOrEqual(4);
+  expect(tries[0]).toMatch(/^How many .+ are there\?$/);
+  // No kinds to read, no questions: the box then stands alone.
+  expect(suggestions([])).toEqual([]);
 });
 
 test("three values of one choice field are any of the three, not the last (T812)", () => {

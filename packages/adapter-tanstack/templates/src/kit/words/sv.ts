@@ -98,7 +98,7 @@ export const w = {
   areRequired: "är obligatoriska.",
   as: "Som",
   ask: "Fråga",
-  askPlaceholder: "Hur många … ? Visa de … som …",
+  askPlaceholder: "",
   askTheApp: "Fråga appen",
   asking: "Frågar…",
   awaitingReview: "Väntar på granskning",
