@@ -21,11 +21,17 @@ function operations(page) {
   return sent;
 }
 
+/** These cases exercise the presentation-first order for browsers that completed welcome. */
+export async function skipVoiceWelcome(target) {
+  await target.addInitScript(() => localStorage.setItem("smithable:voice-welcome", "previous app"));
+}
+
 /**
  * The app as made, whatever ran on it before (T1163): Studio reads it from the project, so the
  * picker opens as for a new app. For checks on a project that earlier checks have changed.
  */
 export async function asNewApp(target) {
+  await skipVoiceWelcome(target);
   await target.route("**/api/project", async (route) => {
     // A request still in flight when Studio stops (the checks' end) is reset: that page is done
     // with, and an uncaught rejection here would end the whole check. The page then sees only
@@ -150,6 +156,7 @@ async function checkPickerAlone(browser, base, shot) {
 export async function checkFirstLook(browser, base, shot) {
   await checkPickerAlone(browser, base, shot);
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await skipVoiceWelcome(context);
   const page = await context.newPage();
   await stubPictureCatalogue(context);
   const project = () =>

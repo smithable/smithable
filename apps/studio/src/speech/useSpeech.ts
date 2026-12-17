@@ -26,16 +26,19 @@ interface Settings {
 }
 
 function load(): Settings {
+  const defaults: Settings = { sound: true, mic: "off", rate: 1 };
   try {
-    const kept = JSON.parse(localStorage.getItem(KEY) ?? "{}");
+    const kept = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    if (!kept || typeof kept !== "object") return defaults;
     return {
-      sound: true,
-      mic: "off",
-      ...kept,
-      rate: [1, 1.5, 2].includes(kept?.rate) ? kept.rate : 1,
+      sound: typeof kept.sound === "boolean" ? kept.sound : defaults.sound,
+      mic: kept.mic === "press" ? kept.mic : defaults.mic,
+      rate: [1, 1.5, 2].includes(kept.rate) ? kept.rate : defaults.rate,
+      ...(typeof kept.voice === "string" && kept.voice ? { voice: kept.voice } : {}),
+      ...(kept.told === true ? { told: true } : {}),
     };
   } catch {
-    return { sound: true, mic: "off", rate: 1 };
+    return defaults;
   }
 }
 
@@ -88,6 +91,11 @@ export interface Speech {
   setVoice: (name: string) => void;
   rate: number;
   setRate: (rate: number) => void;
+  applyVoicePreferences: (choice: {
+    sound: boolean;
+    voice: string | undefined;
+    rate: number;
+  }) => void;
   needsLocalCheck: boolean;
   checkingHearing: boolean;
   hearingNote: string | undefined;
@@ -115,6 +123,39 @@ export interface Speech {
   speaking: boolean;
 }
 
+// Making and reference help can have a text composer without opening another speech controller.
+const noop = () => undefined;
+export const speechOff: Speech = {
+  canSpeak: false,
+  canHear: false,
+  canStartCall: false,
+  why: "Speech is off for this project: its AI policy does not let a voice leave this computer.",
+  sound: false,
+  setSound: noop,
+  blocked: false,
+  voices: [],
+  setVoice: noop,
+  rate: 1,
+  setRate: noop,
+  applyVoicePreferences: noop,
+  needsLocalCheck: false,
+  checkingHearing: false,
+  hearingNote: undefined,
+  listening: false,
+  interim: "",
+  where: "",
+  told: false,
+  toggleMic: noop,
+  stopListening: noop,
+  call: "idle",
+  startCall: noop,
+  endCall: noop,
+  speak: noop,
+  stopSpeaking: noop,
+  playVoiceSample: noop,
+  speaking: false,
+};
+
 /** Speech for Smith in this browser, under the providers the host allows. */
 export function useSpeech(
   providers: Provider[],
@@ -123,6 +164,8 @@ export function useSpeech(
   onEnd: (heard: boolean) => void,
   /** The guide owns the conversation: keep the call open and pause recognition. */
   inputBlocked = false,
+  /** Welcome can explicitly open a call while recognition remains paused. */
+  allowCallWhilePaused = false,
 ): Speech {
   const inputBlockedNow = useRef(inputBlocked);
   inputBlockedNow.current = inputBlocked;
@@ -262,7 +305,7 @@ export function useSpeech(
       if (onDeviceOnly && "processLocally" in r) r.processLocally = true;
       let heardAny = false;
       r.onresult = (e) => {
-        if (rec.current !== r) return;
+        if (rec.current !== r || inputBlockedNow.current) return;
         let heard = "";
         for (let i = e.resultIndex; i < e.results.length; i++) {
           const result = e.results[i];
@@ -301,7 +344,7 @@ export function useSpeech(
         rec.current = undefined;
         setListening(false);
         setInterim("");
-        ended.current(heardAny);
+        ended.current(heardAny && !inputBlockedNow.current);
         if (clash.current) {
           clash.current = false;
           stopCall(
@@ -445,7 +488,13 @@ export function useSpeech(
     return true;
   };
   const startCall = async () => {
-    if (!voice || !canHear || inputBlockedNow.current || callNow.current !== "idle") return;
+    if (
+      !voice ||
+      !canHear ||
+      (inputBlockedNow.current && !allowCallWhilePaused) ||
+      callNow.current !== "idle"
+    )
+      return;
     rec.current?.abort();
     const mine = ++generation.current;
     setCall("starting");
@@ -539,6 +588,16 @@ export function useSpeech(
     rate: settings.rate,
     setRate: (rate) => {
       if ([1, 1.5, 2].includes(rate)) save({ ...settings, rate });
+    },
+    applyVoicePreferences: ({ sound, voice: name, rate }) => {
+      player.current?.stop();
+      setBlocked(false);
+      save({
+        ...settings,
+        sound,
+        rate: [1, 1.5, 2].includes(rate) ? rate : settings.rate,
+        ...(name && voices.some((voice) => voice.name === name) ? { voice: name } : {}),
+      });
     },
     needsLocalCheck: Boolean(Rec) && onDeviceOnly && localHearing === undefined,
     checkingHearing,

@@ -2,7 +2,7 @@
 // first, in the summary's words, and waits for Apply (Johan, 2026-10-11: one click more is the
 // design); Discard, or Refine it in a few more words (ARCHITECTURE §9.4).
 
-import { useEffect, useId, useRef, useState } from "react";
+import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   type Assumption,
   api,
@@ -15,7 +15,7 @@ import type { GuideChip, GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
 import { usageReceipt } from "../receipt";
 import { SpeechControls } from "../speech/SpeechControls";
-import { type Speech, useSpeech } from "../speech/useSpeech";
+import { type Speech, speechOff } from "../speech/useSpeech";
 import type { StudioQuestion } from "../studio-questions";
 import { Button, cx } from "../ui";
 import { AiNotice } from "./AiNotice";
@@ -84,6 +84,11 @@ export type AudioActivity = Pick<
   "call" | "listening" | "speaking" | "endCall" | "stopListening"
 >;
 
+export interface SpeechInput {
+  final: (text: string) => void;
+  end: (heard: boolean) => void;
+}
+
 export function Ask({
   ai,
   aiEu,
@@ -118,8 +123,11 @@ export function Ask({
   peopleRunning = false,
   onShowChanges,
   onFeedback,
-  speech: speechProviders = [],
-  onAudioActivity,
+  speech = speechOff,
+  speechInput,
+  speechPaused = false,
+  introduced = false,
+  sharedDraft,
   helpRequest,
   onApplyingChange,
 }: {
@@ -127,9 +135,12 @@ export function Ask({
   helpRequest?: string;
   /** Reports a confirmed change in flight to the dialog owning the help view. */
   onApplyingChange?: (applying: boolean) => void;
-  /** Where Smith may hear and speak, from the host's policy layer (smith-speech.md §3). */
-  speech?: { name: "browser" | "service"; onDeviceOnly?: true }[];
-  onAudioActivity?: (activity: AudioActivity | undefined) => void;
+  /** The controller lives in Studio across the making screen and ready chat. */
+  speech?: Speech;
+  speechInput?: RefObject<SpeechInput | undefined>;
+  speechPaused?: boolean;
+  introduced?: boolean;
+  sharedDraft?: RefObject<string | undefined>;
   /** Opens Leave feedback (A 242), with the words said to Smith when there are some. */
   onFeedback?: (prefill: string) => void;
   /** Opens the Changes window, at a change when one is given (ask-flows.md §8). */
@@ -201,6 +212,7 @@ export function Ask({
   // comes back: kept for the browser tab's session.
   const [request, setRequestState] = useState(() => {
     if (helpRequest !== undefined) return helpRequest;
+    if (sharedDraft?.current !== undefined) return sharedDraft.current;
     try {
       return sessionStorage.getItem(DRAFT) ?? "";
     } catch {
@@ -212,6 +224,7 @@ export function Ask({
     draftRevision.current++;
     setRequestState(text);
     if (helpRequest !== undefined) return;
+    if (sharedDraft) sharedDraft.current = text;
     try {
       if (text) sessionStorage.setItem(DRAFT, text);
       else sessionStorage.removeItem(DRAFT);
@@ -459,44 +472,46 @@ export function Ask({
   const guidingNow = useRef(guiding);
   guidingNow.current = guiding;
   const [topicsOpen, setTopicsOpen] = useState(false);
-  const speech = useSpeech(
-    speechProviders,
-    (text) => {
-      if (!text || guidingNow.current) return;
+  const speechNow = useRef(speech);
+  speechNow.current = speech;
+  const input = useRef<SpeechInput>(undefined);
+  input.current = {
+    final: (text) => {
+      if (!text || speechPaused || guidingNow.current) return;
       clearTimeout(sendLater.current);
       const next = requestNow.current.trim() ? `${requestNow.current.trim()} ${text}` : text;
       requestNow.current = next;
       setRequest(next);
     },
-    (heard) => {
-      if (!heard || guidingNow.current || speechNow.current.call !== "active") return;
+    end: (heard) => {
+      if (!heard || speechPaused || guidingNow.current || speechNow.current.call !== "active")
+        return;
       clearTimeout(sendLater.current);
       sendLater.current = setTimeout(() => {
         if (speechNow.current.call === "active") sendNow.current();
       }, 1500);
     },
-    guiding,
-  );
+  };
+  useLayoutEffect(() => {
+    if (!speechInput) return;
+    const reader: SpeechInput = {
+      final: (text) => input.current?.final(text),
+      end: (heard) => input.current?.end(heard),
+    };
+    speechInput.current = reader;
+    return () => {
+      clearTimeout(sendLater.current);
+      if (speechInput.current === reader) speechInput.current = undefined;
+    };
+  }, [speechInput]);
   useEffect(() => {
-    if (speech.call !== "active") clearTimeout(sendLater.current);
-  }, [speech.call]);
-  const speechNow = useRef(speech);
-  speechNow.current = speech;
-  const { call, listening, speaking } = speech;
+    if (speechPaused || speech.call !== "active") clearTimeout(sendLater.current);
+  }, [speechPaused, speech.call]);
+  const { call } = speech;
   const askingNow = useRef<string>(undefined);
-  useEffect(() => {
-    onAudioActivity?.({
-      call,
-      listening,
-      speaking,
-      endCall: () => speechNow.current.endCall(),
-      stopListening: () => speechNow.current.stopListening(),
-    });
-  }, [onAudioActivity, call, listening, speaking]);
-  useEffect(() => () => onAudioActivity?.(undefined), [onAudioActivity]);
   // Ctrl+Shift+Space toggles the mic from anywhere in Studio.
   useEffect(() => {
-    if (helpRequest !== undefined) return;
+    if (helpRequest !== undefined || speechPaused || !speechInput) return;
     const down = (e: KeyboardEvent) => {
       if (!(e.ctrlKey && e.shiftKey && e.code === "Space")) return;
       e.preventDefault();
@@ -504,7 +519,7 @@ export function Ask({
     };
     window.addEventListener("keydown", down);
     return () => window.removeEventListener("keydown", down);
-  }, [helpRequest]);
+  }, [helpRequest, speechPaused, speechInput]);
   const apply = async () => {
     if (!proposal) return;
     const revision = proposalRevision.current;
@@ -779,10 +794,11 @@ export function Ask({
   const greeted = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when a voice is there
   useEffect(() => {
-    if (greeted.current || !speech.canSpeak || !ready || making || !questionVisible) return;
+    if (introduced || greeted.current || !speech.canSpeak || !ready || making || !questionVisible)
+      return;
     greeted.current = true;
     speech.speak(greetingText(ready.appName, partsSaid > 0, true).join(" "));
-  }, [speech.canSpeak, Boolean(ready), making, questionVisible]);
+  }, [introduced, speech.canSpeak, Boolean(ready), making, questionVisible]);
   // Each part of the presentation aloud as it shows, after the greeting (Johan, 2026-12-05: the
   // voice does not fall silent midway); the next part waits for it (usePresentation).
   // Once per part, as soon as there is a voice (after the greeting, which waits for one too); a
@@ -904,14 +920,16 @@ export function Ask({
         {/* While presenting, the greeting goes right before the parts it announces ("here is what
             it is"), so a change made before (the starter's theme) comes first. */}
         {ready && !making && !greetsParts && (
-          <Greeting ready={ready} presenting={false} speech={speech} />
+          <Greeting ready={ready} presenting={false} speech={speech} introduced={introduced} />
         )}
         {beta && !making && <BetaLines beta={beta} left={left} />}
         {/* The presentation where it was said: after the lines before it, before the ones since. */}
         {trace && (
           <Thread trace={trace} said={said} words={words} showMe={showMe} upTo={show?.startedAt} />
         )}
-        {ready && !making && greetsParts && <Greeting ready={ready} presenting speech={speech} />}
+        {ready && !making && greetsParts && (
+          <Greeting ready={ready} presenting speech={speech} introduced={introduced} />
+        )}
         {ready && !making && show && partsSaid > 0 && (
           <Presentation
             parts={parts.slice(0, partsSaid)}
@@ -1154,10 +1172,10 @@ export function Ask({
             </>
           )}
         </div>
-        {helpRequest === undefined && (speechProviders.length > 0 || speech.why) ? (
+        {helpRequest === undefined && (speech.canSpeak || speech.canHear || speech.why) ? (
           <SpeechControls
             speech={speech}
-            inputDisabled={guiding}
+            inputDisabled={guiding || speechPaused}
             noMic={Boolean(asking)}
             soundOnly={overlay}
           />
