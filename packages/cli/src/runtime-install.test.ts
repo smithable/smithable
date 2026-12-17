@@ -204,6 +204,31 @@ test("hosted: a changed package.json resolves again, with or without the policy"
   expect(installEnvs().flat()).not.toContain(RELAX);
 });
 
+test("a local frozen install with no modules (network allowed) and every other child get no relaxation", async () => {
+  const { dir, installs, envs } = app();
+  rmSync(join(dir, "node_modules"), { recursive: true, force: true });
+  state.workspace = BEFORE + POLICY;
+  await update(dir);
+  expect(installs().map((args) => args.includes("--frozen-lockfile"))).toEqual([true]);
+  expect(installs()[0]).not.toContain("--offline");
+  expect(envs().flat()).not.toContain(RELAX);
+});
+
+test("hosted: only the frozen offline install gets the relaxation, never route, type check or test", async () => {
+  hosted();
+  sharedSet();
+  const { dir, calls, envs } = app();
+  state.workspace = BEFORE + POLICY;
+  await update(dir);
+  const all = calls().map(([phase], i) => [phase, envs()[i]?.includes(RELAX)]);
+  expect(all).toEqual([
+    ["install", true],
+    ["exec", false],
+    ["typecheck", false],
+    ["test", false],
+  ]);
+});
+
 test("an app that already has the policy and no other change installs from the lock as before", async () => {
   hosted();
   sharedSet();

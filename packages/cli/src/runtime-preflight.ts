@@ -164,6 +164,7 @@ export async function runtimePreflight(
     if (reuseModules) copyCoderPackages(modules, join(app, "node_modules"));
     else {
       const finishInstall = staged.watch(() => [join(app, "pnpm-lock.yaml")]);
+      const offline = Boolean(sharedStore || process.env.SMITHABLE_HOSTED_LEVEL);
       const frozen = !changedInputs && existsSync(join(app, "pnpm-lock.yaml"));
       await check(
         app,
@@ -173,12 +174,12 @@ export async function runtimePreflight(
           "--silent",
           frozen ? "--frozen-lockfile" : "--no-frozen-lockfile",
           "--virtual-store-dir=node_modules/.pnpm",
-          ...(sharedStore || process.env.SMITHABLE_HOSTED_LEVEL ? ["--offline"] : []),
+          ...(offline ? ["--offline"] : []),
         ],
-        // A frozen install resolves nothing: the lock's versions are installed as they are, and pnpm
+        // A frozen offline install resolves nothing: the lock's versions are installed as they are, and pnpm
         // would still ask the package mirror for each one's publication time, which a prepared set
         // need not hold (T4139). Any install that resolves keeps the whole release-age rule.
-        frozen ? { pnpm_config_minimum_release_age_ignore_missing_time: "true" } : {},
+        frozen && offline ? { pnpm_config_minimum_release_age_ignore_missing_time: "true" } : {},
       );
       finishInstall();
     }
