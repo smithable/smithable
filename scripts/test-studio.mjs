@@ -4926,7 +4926,7 @@ try {
         if (!drafted) throw new Error("the draft's files were never shown while it was built");
         if (!refused) throw new Error("a change was let through while the app was being made");
         await seen.finally(() => watcher.close());
-        await notStartedAgain(other);
+        await notStartedAgain(other, pool);
       },
     );
     await step(
