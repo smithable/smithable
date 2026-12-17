@@ -4,7 +4,14 @@ import { copyFileSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { authorsOf, branchAuthor, check, familyOf, globToRegExp } from "./sensitive-read.mjs";
+import {
+  authorsOf,
+  branchAuthor,
+  check,
+  familyOf,
+  globToRegExp,
+  speaksFor,
+} from "./sensitive-read.mjs";
 
 const globs = ["packages/core/src/auth*.ts", ".github/**", "**/KIT-LICENSE", "LICENSE"];
 const r = (reader, verdict = "verdict=approve") => ({ reader, verdict });
@@ -111,6 +118,23 @@ test("the branch names its author only as <model>[-<advisor>]-<nr>/ with a known
   for (const b of ["w4/x", "mystery-1/x", "sonnet/x", "sonnet-1", undefined])
     assert.equal(branchAuthor(b, known), undefined);
 });
+test("a family with an @only line is spoken for by the readers it names", () => {
+  const strict = { ...families, "@only:q": ["r1", "old"], old: "q" };
+  const go = (...reads) =>
+    check({ globs, paths: ["LICENSE"], reads, messages: [sonnet], families: strict });
+  assert.equal(go(r("r1", "verdict=none"), r("r3", "verdict=none")), "");
+  assert.equal(go(r("old", "verdict=none"), r("r3", "verdict=none")), "");
+  assert.match(go(r("r2"), r("r3")), /needs an approve by fable, or.*A read by r2 does not count/);
+  assert.equal(go(r("r2"), r("r1"), r("r3")), "");
+  // A family without such a line is as it was, and an author is known whatever the line says.
+  assert.equal(speaksFor("r3", strict), "s");
+  assert.equal(familyOf("r2", strict), "q");
+});
+test("a name that every object has, or a setting's, is no reader", () => {
+  for (const name of ["constructor", "toString", "__proto__", "@default", "@approver"])
+    assert.equal(familyOf(name, families), undefined, name);
+  assert.match(run(["LICENSE"], [r("constructor"), r("r3")]), /LICENSE/);
+});
 test("a medium read does not approve", () => {
   assert.match(run(["LICENSE"], [r("r1"), r("r3", "verdict=medium")]), /LICENSE/);
 });
@@ -144,6 +168,18 @@ test("the command prints ok on a pass and the reason on a refusal, through a sym
   }
   writeFileSync(join(dir, "reads"), "o/r #1 h rx 2026-12-07T00:00:00Z verdict=approve\n");
   assert.equal(go(join(odd, "sensitive-read.mjs"), "LICENSE\n").status, 0);
+  // Two families, then the same with the first one's reader left out of its family's @only line.
+  writeFileSync(
+    join(dir, "reads"),
+    "o/r #1 h r1 2026-12-07T00:00:00Z verdict=none\no/r #1 h r2 2026-12-07T00:00:00Z verdict=none\n",
+  );
+  assert.equal(go(join(odd, "sensitive-read.mjs"), "LICENSE\n").status, 0);
+  writeFileSync(join(dir, "fam"), "r1 q\nr2 s\nrx q\nsonnet p\n@only:q rx old\n@default p\n");
+  const left = go(join(odd, "sensitive-read.mjs"), "LICENSE\n");
+  assert.equal(left.status, 1);
+  assert.match(left.stdout, /A read by r1 does not count for a sensitive path/);
+  writeFileSync(join(dir, "fam"), "r1 q\nr2 s\nsonnet p\n@approver fable rx\nrx q\n@default p\n");
+  writeFileSync(join(dir, "reads"), "o/r #1 h rx 2026-12-07T00:00:00Z verdict=approve\n");
   const own = go(join(odd, "sensitive-read.mjs"), "LICENSE\n", "rx-1/t");
   assert.equal(own.status, 1);
   assert.match(own.stdout, /an approve by fable, or/);
