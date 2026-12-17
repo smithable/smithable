@@ -632,13 +632,15 @@ function LandingLayoutView({
   );
   // In the grouped bar, More and the account buttons leave a single line for the brand.
   const nameClass = cn(
-    "flex min-h-11 min-w-0 items-center gap-2 leading-[1.5625rem] font-bold",
-    !grouped && "text-[length:calc(1.25rem*var(--wordmark-scale,1))] wrap-break-word",
-    !grouped &&
-      appName.length > 24 &&
-      "max-md:text-[length:calc(1rem*var(--wordmark-scale,1))] max-md:leading-5",
+    "flex min-h-11 min-w-0 items-center gap-2 leading-[1.5625rem] font-bold [--landing-wordmark-size:calc(1.25rem*var(--wordmark-scale,1))]",
+    // On phones, cap the initial boost for longer names in a face such as Instrument Serif.
+    appName.length > 24
+      ? "max-md:leading-5 max-md:[--landing-wordmark-size:calc(1rem*min(var(--wordmark-scale,1),1.34))]"
+      : appName.length > 16 &&
+          "max-md:[--landing-wordmark-size:calc(1.25rem*min(var(--wordmark-scale,1),1.34))]",
+    !grouped && "text-[length:var(--landing-wordmark-size)] wrap-break-word",
     grouped &&
-      "text-[length:max(0.875rem,var(--fitted-wordmark-size,calc(1.25rem*var(--wordmark-scale,1))))] max-md:max-w-full max-md:flex-[1_1_min(8rem,var(--name))]",
+      "text-[length:max(0.875rem,var(--fitted-wordmark-size,var(--landing-wordmark-size)))] max-md:max-w-full max-md:flex-[1_1_min(8rem,var(--name))]",
   );
   const nameStyle = grouped
     ? ({ "--name": `calc(${appName.length}ch${logo ? " + 2.25rem" : ""})` } as React.CSSProperties)
@@ -1086,11 +1088,17 @@ const HERO_WASH = {
 };
 /**
  * Up to lg the brand's wash hides the picture behind the text, so the text leaves it room above:
- * the wash's side of that room (--text-top) and the text's, the same distance.
+ * the wash's side of that room (--text-top) and the text's, the same distance. The picture is
+ * drawn in that room and a little more (under the wash's fade), not across the whole hero, so
+ * that the room shows the picture scaled to cover it, and not only the top of a taller crop. In a
+ * hero as high as the window (height full) the text stands lower than the top, the room above it
+ * is larger and the picture stays across the whole hero.
  */
 const BRAND_ROOM = {
-  wash: "top-0 [--text-top:11rem] sm:[--text-top:15rem]",
-  text: "max-lg:pt-44 sm:max-lg:pt-60",
+  wash: "top-0 [--text-top:13rem] sm:[--text-top:17rem]",
+  text: "max-lg:pt-52 sm:max-lg:pt-68",
+  image:
+    "[[data-height=auto]_&]:max-lg:bottom-auto [[data-height=auto]_&]:max-lg:h-64 [[data-height=auto]_&]:sm:max-lg:h-84",
 };
 const WASH_TEXT = {
   dark: "text-white [&_p]:text-white/90",
@@ -1571,7 +1579,11 @@ function HeroView({
             width={1600}
             height={900}
             fetchPriority="high"
-            className={cn("absolute inset-0 -z-10 size-full object-cover", ...crop)}
+            className={cn(
+              "absolute inset-0 -z-10 size-full object-cover",
+              wash === "brand" && BRAND_ROOM.image,
+              ...crop,
+            )}
           />
           {across}
           {heroMark}
@@ -1739,7 +1751,11 @@ function HeroView({
           width={1600}
           height={900}
           fetchPriority="high"
-          className={cn("absolute inset-0 -z-10 size-full object-cover", ...crop)}
+          className={cn(
+            "absolute inset-0 -z-10 size-full object-cover",
+            wash === "brand" && BRAND_ROOM.image,
+            ...crop,
+          )}
         />
         {across}
         {heroMark}

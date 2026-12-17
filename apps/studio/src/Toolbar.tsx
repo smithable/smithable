@@ -344,7 +344,9 @@ export function Toolbar({
                         ? "Smith is speaking"
                         : audio.call === "starting"
                           ? callStartingNote
-                          : "Listening"}
+                          : listening
+                            ? "Listening"
+                            : "Call paused"}
                     </span>
                     {(onCall || listening) && (
                       <button

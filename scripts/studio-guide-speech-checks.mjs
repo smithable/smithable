@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { skipVoiceWelcome } from "./first-look-checks.mjs";
 import { write } from "./studio-fixture.mjs";
 import { openStudioGuide } from "./studio-form-checks.mjs";
 
@@ -6,6 +7,8 @@ export async function checkStudioGuideSpeech(browser, base) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   let notice = false;
   try {
+    // Exercise the existing guide narration with a previously saved voice choice.
+    await skipVoiceWelcome(page);
     await page.addInitScript(() => {
       // This check needs a stop after Ask me to observe the tour after the demonstration.
       localStorage.setItem("smithable:changes-beside-smith", "1");
