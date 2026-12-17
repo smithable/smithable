@@ -57,7 +57,8 @@ test("a write has a connection of its own and is sent once, also when that is re
     headers = request.headers;
     if (request.url === "/silent") return;
     if (request.url === "/reset") return request.socket.resetAndDestroy();
-    response.statusCode = 409;
+    response.statusCode = request.url === "/empty" ? 205 : 409;
+    response.setHeader("set-cookie", ["a=1", "b=2"]);
     response.end(JSON.stringify({ method: request.method }));
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -68,13 +69,16 @@ test("a write has a connection of its own and is sent once, also when that is re
       assert.equal(answer.ok, false);
       assert.equal(answer.status, 409);
       assert.deepEqual(await answer.json(), { method });
+      assert.deepEqual(answer.headers.getSetCookie(), ["a=1", "b=2"]);
     }
     assert.notEqual(ports[0], ports[1]);
     await assert.rejects(write(`${base}/reset`), { code: "ECONNRESET" });
     assert.equal(ports.length, 3);
     await assert.rejects(write(`${base}/silent`, { limit: 50 }), { name: "AbortError" });
     assert.equal(ports.length, 4);
-    const own = { method: () => "PUT", url: () => `${base}/api/op`, postData: () => "{}" };
+    assert.equal(await (await write(`${base}/empty`)).text(), "");
+    const postDataBuffer = () => Buffer.from("{}");
+    const own = { method: () => "PUT", url: () => `${base}/api/op`, postDataBuffer };
     await passOn({ ...own, allHeaders: async () => ({ "accept-encoding": "br", origin: "o" }) });
     assert.equal(headers.origin, "o");
     assert.equal(headers["accept-encoding"], undefined);

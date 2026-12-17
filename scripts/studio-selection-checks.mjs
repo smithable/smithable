@@ -647,10 +647,11 @@ export async function checkStudioSelection(browser, base, shot) {
     if ((await select.getAttribute("aria-pressed")) === "true") await select.click();
     await frame.locator("html[data-sm-selecting]").waitFor({ state: "hidden" });
     // The undo of the film reloads the preview: a click on the page going out follows nothing
-    // (T3401), and Select is off there too. The clicked page is marked, so the link is clicked
-    // again only on a new page; on the same page, a link that is not followed fails.
+    // (T3401), and Select is off there too. The page of the very link that is clicked is marked, so
+    // it is clicked again only on a new page; on the same page, a link that is not followed fails.
     const href = await renamed.getAttribute("href");
     const until = Date.now() + 60000;
+    let refused;
     const followed = async () => {
       while (Date.now() < until) {
         if (page.frames().some((at) => URL.parse(at.url())?.pathname === href)) return true;
@@ -658,12 +659,18 @@ export async function checkStudioSelection(browser, base, shot) {
         if (!marked && (await renamed.isVisible())) return false;
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
-      throw new Error(`The link to ${href} was clicked and not followed`);
+      throw new Error(`The link to ${href} was clicked and not followed`, { cause: refused });
     };
     do {
       await frame.locator("body[data-hydrated=true]").waitFor();
-      await frame.locator("html").evaluate((html) => html.setAttribute("data-sm-followed", ""));
-      await renamed.click();
+      const link = await renamed.elementHandle();
+      refused = await link
+        .evaluate((a) => a.ownerDocument.documentElement.setAttribute("data-sm-followed", ""))
+        .then(() => link.click())
+        .then(
+          () => undefined,
+          (error) => error,
+        );
     } while (!(await followed()));
     await hero.waitFor({ state: "hidden" });
   } catch (error) {

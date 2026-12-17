@@ -95,9 +95,10 @@ export function write(url, { method = "POST", headers = WRITES, body = "", limit
         answer.on("error", reject);
         answer.on("end", () => {
           const { statusCode: status } = answer;
-          const empty = status === 204 || status === 304;
+          const empty = [204, 205, 304].includes(status); // a Response of these takes no body
           const kept = new Headers();
-          for (const [name, value] of Object.entries(answer.headers)) kept.set(name, String(value));
+          for (const [name, values] of Object.entries(answer.headersDistinct))
+            for (const value of values) kept.append(name, value);
           resolve(new Response(empty ? null : Buffer.concat(chunks), { status, headers: kept }));
         });
       },
@@ -108,7 +109,7 @@ export function write(url, { method = "POST", headers = WRITES, body = "", limit
 }
 
 /** A page's own write, sent on as route.fetch would (its method and headers), through write. */
-export async function passOn(request, body = request.postData() ?? "") {
+export async function passOn(request, body = request.postDataBuffer() ?? "") {
   const headers = await request.allHeaders();
   // The answer is read here, not by the browser: not compressed.
   delete headers["accept-encoding"];

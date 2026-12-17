@@ -76,7 +76,7 @@ import { focusOn, wholeInWindow } from "./whole-in-window.mjs";
 // connection of its own (write), so it never meets one, and is never sent twice.
 const fetch = (url, init) =>
   init?.method && init.method !== "GET"
-    ? write(url, init)
+    ? write(url, { headers: {}, ...init })
     : globalThis.fetch(url, init).catch((error) => {
         const { code } = error?.cause ?? {};
         if (code !== "ECONNRESET" && code !== "UND_ERR_SOCKET") throw error;
