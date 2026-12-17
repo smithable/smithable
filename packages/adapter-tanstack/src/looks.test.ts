@@ -52,6 +52,56 @@ test("a look plugin's stylesheet comes only with a look the app uses, imported b
   expect(plain.find((f) => f.path === "src/looks.css")?.content).not.toContain("@import");
 });
 
+test("soft-pools alone brings its own stylesheet, only the hero's layer, and no other plugin's", () => {
+  const home = (lines: string) =>
+    `smithableUx: 0.1\ntheme: { preset: modern }\npages:\n  home:\n${lines}`;
+  const pools = generate(
+    home("    field: soft-pools\n    sections: { hero: { layout: plain } }\n"),
+  );
+  expect(pools.find((f) => f.path === "src/looks.css")?.content).toContain(
+    '@import "./kit/looks/soft-pools.css";\n',
+  );
+  expect(pools.map((f) => f.path)).toContain(LOOK_FILES["soft-pools"]);
+  for (const other of [LOOK_FILES.aurora, LOOK_FILES.rays, LOOK_FILES.glass, LOOK_FILES.bar])
+    expect(pools.map((f) => f.path)).not.toContain(other);
+  // One layer on the page: the plain hero's, exactly one in all the generated files.
+  const layers = pools.filter((f) => f.content.includes('field="soft-pools"'));
+  expect(layers.map((f) => f.path)).toEqual(["src/routes/index.tsx"]);
+  expect(layers[0]?.content.split('field="soft-pools"').length).toBe(2);
+  // An app that does not use it gets no byte of it; aurora's file is the one it always was.
+  const none = generate(home("    sections: { hero: { layout: plain, field: aurora } }\n"));
+  expect(none.map((f) => f.path)).not.toContain(LOOK_FILES["soft-pools"]);
+  expect(none.find((f) => f.path === "src/looks.css")?.content).not.toContain("soft-pools");
+});
+
+test("soft-pools: three pools of fixed size that fade out, each tint at most the envelope", () => {
+  const css = TEMPLATES["src/kit/looks/soft-pools.css"] ?? "";
+  expect(css.match(/radial-gradient\(/g)?.length).toBe(3);
+  expect(css).toContain("--field-share: 15%");
+  expect(css).toContain("mask-image: linear-gradient(to bottom");
+  expect(css).not.toMatch(/@keyframes|url\(/);
+  // The pools stay put when the page scrolls off the hero (the lively theme's travel): the layer
+  // sets the token styles.css's hero rule reads to none on itself, where an inherited theme token
+  // cannot win and the order of the two files does not matter; the rule stays for other fields.
+  expect(css).toMatch(/\[data-field-layer="soft-pools"\] \{[^}]*--field-travel: none;/);
+  expect(css).not.toMatch(/animation/);
+  const styles = TEMPLATES["src/styles.css"] ?? "";
+  expect(styles).toMatch(
+    /\[data-hero\] > \[data-field-layer\] \{\s*animation: var\(--field-travel\) linear both;/,
+  );
+  expect(styles).not.toContain("soft-pools");
+  // The theme still sets the token to kit-travel when lively: the layer overrides it, others inherit it.
+  expect(TEMPLATES["src/kit/looks/aurora.css"] ?? "").not.toContain("--field-travel");
+  expect(css).toContain("calc(h + 55)");
+  expect(css).toContain("calc(h - 55)");
+  expect(TEMPLATES["src/styles.css"]).toMatch(
+    /\[data-hero\] > \[data-field-layer\] \{\s*animation: var\(--field-travel\)/,
+  );
+  const envelope = LOOK_PLUGINS.find((p) => p.name === "soft-pools")?.looks["soft-pools"]
+    ?.envelope as { light: number } | undefined;
+  expect(envelope?.light).toBe(0.15);
+});
+
 test("rays alone bring rays only; glass cards and a glass header bring theirs, the props named", () => {
   const home = (lines: string) =>
     `smithableUx: 0.1\ntheme: { preset: modern }\npages:\n  home:\n${lines}`;

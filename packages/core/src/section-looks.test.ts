@@ -1,10 +1,11 @@
 import { expect, test } from "vitest";
 import { applyOperation } from "./apply.js";
+import { contrast, gamutMap, hexToRgb, rgbToOklch } from "./color.js";
 import type { SpecIR } from "./ir.js";
-import { fieldEnvelope, LOOK_PLUGINS } from "./look-plugins.js";
+import { fieldEnvelope, fieldTurns, LOOK_PLUGINS } from "./look-plugins.js";
 import { MEDIA_LOOKS, SECTION_LOOKS } from "./section-looks.js";
 import { validateSpec } from "./spec.js";
-import { builtInThemes, fieldLowContrast, themeNamed, tokensOf } from "./theme.js";
+import { builtInThemes, fieldLowContrast, themeNamed, tokensOf, towards } from "./theme.js";
 import { validateUx } from "./ux.js";
 
 const spec = `smithable: 0.1
@@ -396,6 +397,51 @@ pages:
   expect(read("{}", "    header: { compact: shrink }\n")).not.toEqual([]);
 });
 
+test("soft-pools is for a plain hero only: refused on another section, skipped where inherited", () => {
+  const fieldSpec = `smithable: 0.1
+app: { name: Site }
+models:
+  Item: { fields: { name: string! } }
+pages:
+  home:
+    route: /
+    landing:
+      hero:
+      office: { mediaText: true }
+      callToAction: { button: items }
+      footer:
+  items: { crud: Item }
+`;
+  const fir = validateSpec({ path: "smithable.yml", text: fieldSpec }).ir;
+  if (!fir) throw new Error("no ir");
+  const run = (page: string) =>
+    validateUx(
+      { path: "smithable.ux.yml", text: `smithableUx: 0.1\npages:\n  home:\n${page}` },
+      fir,
+    );
+  const errors = (page: string) => run(page).diagnostics.filter((d) => d.severity === "error");
+  expect(errors("    sections: { hero: { layout: plain, field: soft-pools } }\n")).toEqual([]);
+  expect(errors("    sections: { hero: { layout: centered, field: soft-pools } }\n")).not.toEqual(
+    [],
+  );
+  expect(errors("    sections: { office: { band: inverse, field: soft-pools } }\n")).not.toEqual(
+    [],
+  );
+  expect(errors("    sections: { callToAction: { field: soft-pools } }\n")).not.toEqual([]);
+  // At the page's level the field is the one top treatment: the plain hero takes it, no other section.
+  const page = run("    field: soft-pools\n    sections: { hero: { layout: plain } }\n");
+  expect(page.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const looks = page.ux?.pages.home?.looks ?? {};
+  expect(looks.hero?.field).toBe("soft-pools");
+  expect(looks.office?.field).toBeUndefined();
+  expect(looks.callToAction?.field).toBeUndefined();
+  // Aurora at the page's level still reaches every section that takes a field.
+  const aurora = run(
+    "    field: aurora\n    sections: { hero: { layout: plain }, callToAction: {} }\n",
+  );
+  expect(aurora.ux?.pages.home?.looks?.callToAction?.field).toBe("aurora");
+});
+
 test("a hero layout that takes no field drops it; a field whose text would not read warns", () => {
   const plain = applyOperation({ spec }, "setSectionLook", {
     page: "home",
@@ -506,10 +552,16 @@ test("the field looks come from the registry, each name once, none no look's", (
   const names = LOOK_PLUGINS.flatMap((p) => Object.keys(p.looks));
   expect(new Set(names).size).toBe(names.length);
   expect(names).not.toContain("none");
-  expect(SECTION_LOOKS.hero?.field).toEqual(["none", "aurora", "rays-soft", "rays-bold"]);
+  expect(SECTION_LOOKS.hero?.field).toEqual([
+    "none",
+    "aurora",
+    "rays-soft",
+    "rays-bold",
+    "soft-pools",
+  ]);
   for (const name of (SECTION_LOOKS.hero?.field ?? []).slice(1) as string[]) {
     const envelope = fieldEnvelope(name as string);
-    expect(envelope && envelope.light > 0 && envelope.light < envelope.dark).toBe(true);
+    expect(envelope && envelope.light > 0 && envelope.light <= envelope.dark).toBe(true);
   }
 });
 
@@ -616,7 +668,12 @@ test("every built-in theme reads on every field look, in both tones and modes", 
         for (const tone of ["light", "dark"] as const)
           for (const envelope of [fieldEnvelope(name)])
             expect(
-              fieldLowContrast(tokensOf(theme, mode, {}), tone, envelope?.[tone] ?? 1),
+              fieldLowContrast(
+                tokensOf(theme, mode, {}),
+                tone,
+                envelope?.[tone] ?? 1,
+                fieldTurns(name),
+              ),
               `${theme.name} ${mode} ${name} ${tone}`,
             ).toEqual([]);
 });
@@ -703,4 +760,72 @@ pages:
       pale,
     ]).diagnostics.map((d) => d.code),
   ).toContain("field-contrast");
+});
+
+test("soft-pools checks every turned tint and their overlaps, to the 4.5 floor", () => {
+  expect(fieldTurns("soft-pools")).toEqual([55, -55]);
+  expect(fieldTurns("aurora")).toEqual([]);
+  const share = fieldEnvelope("soft-pools")?.light ?? 0;
+  // Grey text on white with a blue primary: the primary's own pool passes (4.527:1), the pool
+  // turned 55 degrees does not (4.486:1), so the field is refused for this theme, as aurora is not.
+  const tokens = {
+    ...tokensOf(themeNamed("modern") ?? builtInThemes()[0]!, "light", {}),
+    background: "#ffffff",
+    foreground: "#666666",
+    primary: "#2255aa",
+  };
+  expect(fieldLowContrast(tokens, "light", share)).toEqual([]);
+  const low = fieldLowContrast(tokens, "light", share, fieldTurns("soft-pools"));
+  expect(low.map((l) => l.text)).toEqual(["foreground"]);
+  expect(low[0]?.got).toBeLessThan(4.5);
+  expect(low[0]?.got).toBeGreaterThan(4.3);
+  // A text that reads on every pool passes.
+  expect(fieldLowContrast({ ...tokens, foreground: "#444444" }, "light", share, [55, -55])).toEqual(
+    [],
+  );
+  // And at generation: the same colours in a theme refuse the field on a plain hero.
+  const gray = {
+    ...(themeNamed("modern") ?? builtInThemes()[0]!),
+    name: "gray",
+    light: { ...tokens },
+  };
+  const read = (field: string) =>
+    validateUx(
+      {
+        path: "smithable.ux.yml",
+        text: `smithableUx: 0.1\ntheme: { preset: gray }\npages:\n  home:\n    sections: { hero: { layout: plain, field: ${field} } }\n`,
+      },
+      ir,
+      [gray],
+    ).diagnostics.filter((d) => d.code === "field-contrast");
+  expect(read("aurora")).toEqual([]);
+  expect(read("soft-pools")).not.toEqual([]);
+});
+
+test("soft-pools is set, replaced and removed through setSectionLook, and a split layout refuses it", () => {
+  const look = (files: Parameters<typeof applyOperation>[0], key: string, value: string) => {
+    const r = applyOperation(files, "setSectionLook", {
+      page: "home",
+      section: "hero",
+      key,
+      value,
+    });
+    if (!r.ok) throw new Error(r.message);
+    return r.files;
+  };
+  const plain = look({ spec }, "layout", "plain");
+  const pools = look(plain, "field", "soft-pools");
+  expect(pools.ux).toContain("field: soft-pools");
+  const swapped = look(pools, "field", "aurora");
+  expect(swapped.ux).toContain("field: aurora");
+  expect(swapped.ux).not.toContain("soft-pools");
+  const removed = look(pools, "field", "none");
+  expect(removed.ux ?? "").not.toContain("soft-pools");
+  const split = applyOperation(pools, "setSectionLook", {
+    page: "home",
+    section: "hero",
+    key: "layout",
+    value: "split",
+  });
+  expect(split.ok ? (split.files.ux ?? "") : "").not.toContain("field: soft-pools");
 });
