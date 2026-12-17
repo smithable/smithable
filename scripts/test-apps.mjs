@@ -3867,6 +3867,8 @@ async function filtersFlow(base) {
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     };
     const away = () => page.mouse.move(5, 5);
+    // The pointer coming in within a second of a choice is the picker closing, no new hover.
+    await page.waitForTimeout(1100);
     await away();
     await over();
     await tipIs(true, "on a new hover");

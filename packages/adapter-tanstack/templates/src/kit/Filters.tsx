@@ -146,8 +146,10 @@ export function Filters({
   onChange: (next: FilterValues & { sort?: string }, change: FilterChange) => void;
 }) {
   // The sort icon's tip stays away after an order is chosen (the select keeps the focus and the
-  // pointer): until the focus leaves, or the pointer comes in again.
+  // pointer): until the focus leaves, or the pointer leaves and comes in again. A picker closing
+  // lets the pointer in again at once, which is no new hover: a second goes by first.
   const [chosen, setChosen] = useState(false);
+  const chosenAt = useRef(0);
   // The labels in the language now (languages.md §4).
   const filters = given.map((f) => ({
     ...f,
@@ -268,7 +270,8 @@ export function Filters({
             sorted && IN_USE,
           )}
           data-chosen={chosen || undefined}
-          onPointerEnter={() => setChosen(false)}
+          onPointerLeave={() => setChosen(false)}
+          onPointerEnter={() => Date.now() - chosenAt.current > 1000 && setChosen(false)}
         >
           <ArrowDownWideNarrow aria-hidden className="size-5" />
           <label htmlFor={`${id}-sort`} className="sr-only">
@@ -279,6 +282,7 @@ export function Filters({
             value={sort ?? ""}
             onChange={(e) => {
               const sort = e.target.value || undefined;
+              chosenAt.current = Date.now();
               setChosen(true);
               send(() => ({ sort }));
             }}
