@@ -320,7 +320,7 @@ export function Toolbar({
                       : "border-line hover:border-accent",
                 )}
               >
-                <span className="scale-[0.8]">
+                <span className="origin-top scale-[1.8]">
                   <SmithFace mood={guiding ? "pointing" : "waiting"} />
                 </span>
                 {questionWaiting && (

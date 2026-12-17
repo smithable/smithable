@@ -915,7 +915,7 @@ async function personTimeFlow(dir, base) {
       await open(page, `${base}/sessions?startsAt=thisMonth`);
       const dates = await openFilter(page, /This month$/);
       await dates.getByRole("radio", { name: "Today" }).check();
-      await dates.getByRole("button", { name: "Apply dates" }).click();
+      await dates.getByRole("button", { name: "Apply", exact: true }).click();
       await page.waitForURL(/[?&]startsAt=today/, { timeout: 10000 * P });
       await oneRow("through the filter");
     } finally {
@@ -1168,7 +1168,8 @@ async function bookingsListFlow(dir, base) {
     };
     await count(1, "today's bookings");
     const dates = await openFilter(page, "Session: starts at: Today");
-    await dates.getByRole("button", { name: "Reset date" }).click();
+    await dates.getByRole("radio", { name: "Any date" }).check();
+    await dates.getByRole("button", { name: "Apply", exact: true }).click();
     await page.waitForURL(/[?&]session\.startsAt=all/, { timeout: 10000 * P });
     await count(2, "all bookings");
     const later = new URL(page.url());
@@ -1208,7 +1209,7 @@ async function bookingsListFlow(dir, base) {
       throw new Error(`the staff open the owner's class types: ${owners?.status()}`);
     await staff.context().close();
     console.log(
-      "  ✓ browser: the staff's bookings open on today's classes through the session they name, Reset date shows every one, a class type narrows them, a member is not let in; the staff role has the day, not the owner's pages",
+      "  ✓ browser: the staff's bookings open on today's classes through the session they name, Any date shows every one, a class type narrows them, a member is not let in; the staff role has the day, not the owner's pages",
     );
   } catch (error) {
     console.log(
@@ -1248,7 +1249,8 @@ async function sessionsListFlow(base) {
       .waitFor({ timeout: 10000 * P });
     const upcoming = await rows();
     const dates = await openFilter(page, /Upcoming$/);
-    await dates.getByRole("button", { name: "Reset date" }).click();
+    await dates.getByRole("radio", { name: "Any date" }).check();
+    await dates.getByRole("button", { name: "Apply", exact: true }).click();
     await page.waitForURL(/[?&]startsAt=all/, { timeout: 10000 * P });
     // The button says any date, and the list has at least what Upcoming did. More only when a session is
     // past: from Monday 00:00 until the week's first class every sample session is still to come.
@@ -1273,7 +1275,7 @@ async function sessionsListFlow(base) {
       .first()
       .waitFor({ state: "detached", timeout: 10000 * P });
     console.log(
-      "  ✓ browser: the sessions list opens on upcoming ones, Reset date shows the past too, the instructor filter waits behind the filter icon, which counts it, and its chips have the instructors' portraits",
+      "  ✓ browser: the sessions list opens on upcoming ones, Any date shows the past too, the instructor filter waits behind the filter icon, which counts it, and its chips have the instructors' portraits",
     );
   } catch (error) {
     console.log(
@@ -8177,13 +8179,14 @@ async function periodFlow(dir, base) {
     if (all < 2) throw new Error(`the overview lists ${all} invoices, too few to tell`);
     const period = await openFilter(page, "Period: Any date");
     await period.getByRole("radio", { name: "Last month" }).check();
-    await period.getByRole("button", { name: "Apply dates" }).click();
+    await period.getByRole("button", { name: "Apply", exact: true }).click();
     await page.waitForURL(/[?&]period=lastMonth/, { timeout: 10000 * P });
     for (let i = 0; i < 100 * P && (await rows.count()) !== 1; i++) await page.waitForTimeout(100);
     if ((await rows.count()) !== 1)
       throw new Error(`last month lists ${await rows.count()} invoices, not 1`);
     const chosen = await openFilter(page, "Period: Last month");
-    await chosen.getByRole("button", { name: "Reset date" }).click();
+    await chosen.getByRole("radio", { name: "Any date" }).check();
+    await chosen.getByRole("button", { name: "Apply", exact: true }).click();
     await page.waitForURL((url) => !url.searchParams.has("period"), { timeout: 10000 * P });
     for (let i = 0; i < 100 * P && (await rows.count()) !== all; i++)
       await page.waitForTimeout(100);
