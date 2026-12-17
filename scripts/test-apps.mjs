@@ -3082,6 +3082,7 @@ async function mailThreadFlow(dir, base) {
         dir,
         `select count(*) as n from mail_threads where record_id = ${Number(id)} and message_id = '' and sender = 'ada@example.org'`,
       )[0].n;
+    const expected = blanks();
     for (const text of ["Once more by the tag.", "And again."]) {
       const again = await post({
         from: "ada@example.org",
@@ -3093,8 +3094,12 @@ async function mailThreadFlow(dir, base) {
         autoSubmitted: "",
       });
       if ((await again.json()).thread !== id) throw new Error("a known sender's tag did not join");
+      const actual = blanks();
+      if (actual !== expected)
+        throw new Error(
+          `a known sender's rows without a Message-ID: expected ${expected}, got ${actual}`,
+        );
     }
-    if (blanks() > 1) throw new Error(`a known sender's rows without a Message-ID: ${blanks()}`);
     console.log(
       "  ✓ mail threads: the acknowledgement carries the tag and the thread's headers and is kept; an answer by its headers, and one by the tag from its own address, become replies on the message; an auto-reply joins and tells nobody; a stranger's tag starts a new one, and so does it after its answer by a passed-on Message-ID; a known sender without a Message-ID is kept once",
     );
