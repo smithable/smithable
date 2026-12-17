@@ -282,9 +282,11 @@ export function Ask({
 
 /**
  * The button stays clear of what the page has under it (T3978): while the page scrolls, and when
- * it stops, a control (a button, a field, a menu item; not a link or the button that opens a whole row, which a card or row is) at the button's place tucks it
- * against the window's edge, where hover or focus slides it out again. Not while Ask is open: the
- * panel stands above it then. The page never reserves a strip for the button.
+ * it stops, a control (a button, a field, a link, a menu item) at the button's place tucks it
+ * against the window's edge, its hint folded away, where a tap, hover or focus brings it out
+ * again. A control as big as a row or a card (the whole row opens a record) does not count: it is
+ * the page itself, and the button floats over it. Not while Ask is open: the panel stands above it
+ * then. The page never reserves a strip for the button.
  */
 function useClearOfControls(open: boolean) {
   useEffect(() => {
@@ -297,24 +299,25 @@ function useClearOfControls(open: boolean) {
     const look = () => {
       frame = 0;
       const el = corner();
-      if (!el) return;
-      const box = el.getBoundingClientRect();
-      // Where it stands when it is out (1rem from the edge), whether or not it is tucked now.
-      const at = document.documentElement.clientWidth - 16 - box.width;
-      const spots = [
-        [at + 2, box.top + 2],
-        [at + box.width - 2, box.top + 2],
-        [at + 2, box.bottom - 2],
-        [at + box.width - 2, box.bottom - 2],
-        [at + box.width / 2, (box.top + box.bottom) / 2],
-      ];
+      const button = el?.querySelector<HTMLElement>('[data-chat="launcher"]');
+      if (!el || !button) return;
+      const size = button.offsetWidth;
+      const box = button.getBoundingClientRect();
+      // Where the button stands when it is out (1rem from the edge), tucked now or not.
+      const left = document.documentElement.clientWidth - 16 - size;
+      const spots: [number, number][] = [];
+      for (const fx of [0.1, 0.5, 0.9])
+        for (const fy of [0.1, 0.5, 0.9]) spots.push([left + size * fx, box.top + box.height * fy]);
       // What shows where the button would stand: the topmost thing that is not the button.
-      const covered = spots.some(([x, y]) =>
-        document
-          .elementsFromPoint(x ?? 0, y ?? 0)
+      const covered = spots.some(([x, y]) => {
+        const control = document
+          .elementsFromPoint(x, y)
           .find((hit) => !el.contains(hit))
-          ?.closest(CONTROLS),
-      );
+          ?.closest(CONTROLS);
+        if (!control) return false;
+        const at = control.getBoundingClientRect();
+        return at.width * at.height <= BIG * size * size;
+      });
       el.toggleAttribute("data-tucked", covered);
     };
     const soon = () => {
@@ -337,8 +340,9 @@ function useClearOfControls(open: boolean) {
 }
 
 /** What a button must not cover. */
-const CONTROLS =
-  "button:not([data-part='record-open']), input, select, textarea, [role='menuitem']";
+const CONTROLS = "a, button, input, select, textarea, [role='menuitem']";
+/** A control more than this many times the button's own area is a whole row or card. */
+const BIG = 6;
 
 /**
  * The icon on the button. About once a minute, while the page is in view, the stars' colours fill the

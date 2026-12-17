@@ -474,8 +474,18 @@
   html:has([data-part="consent"]) [data-chat="corner"] {
     z-index: 51;
   }
+  /* Tucked: the hint folds away and the button's last 1.25rem stay in the window, where a tap or
+     a hover brings it out (its own area is the target). */
+  [data-chat="corner"][data-tucked] > [data-chat="hint"] {
+    display: none;
+  }
   [data-chat="corner"][data-tucked]:not(:hover, :focus-within) {
-    transform: translateX(calc(100% + 0.5rem));
+    transform: translateX(2.75rem);
+  }
+  /* The panel stands over the consent bar too, so Ask is usable before a choice is made; the
+     bar is reachable again once Ask is closed. */
+  html:has([data-part="consent"]) [data-chat="panel"] {
+    z-index: 52;
   }
   @media (prefers-reduced-motion: no-preference) {
     [data-chat="corner"] {

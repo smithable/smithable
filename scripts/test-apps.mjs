@@ -6844,31 +6844,45 @@ async function askPanelFlow(dir, base) {
       { timeout: 5000 },
     );
     await page.mouse.move(0, 0);
-    // Ask's button and its hint cover nothing (T2755): with them hidden, what is where they stand
-    // is their own row, never a link, a button, a field or a table cell; at the top and at the end
-    // of the page, on a desktop and on a phone.
+    // Ask's button covers no control (T2755, T3978): with it hidden, what is where it stands is
+    // the page's own, never a small link, button, field or menu item, or the button stands aside
+    // with a part showing that a tap reaches; whole rows and cards, which open a record, are the page.
     const behindLauncher = () =>
-      page.locator('[data-chat="corner"]').evaluate((launcher) => {
-        const box = launcher.getBoundingClientRect();
-        launcher.style.visibility = "hidden";
-        const found = [];
-        for (const [x, y] of [
-          [box.left + 2, box.top + 2],
-          [box.right - 2, box.top + 2],
-          [box.left + 2, box.bottom - 2],
-          [box.right - 2, box.bottom - 2],
-          [(box.left + box.right) / 2, (box.top + box.bottom) / 2],
-        ]) {
-          const hit = document
-            .elementFromPoint(x, y)
-            ?.closest(
-              "button:not([data-part='record-open']), input, select, textarea, [role='menuitem']",
-            );
-          if (hit)
-            found.push(`${hit.tagName.toLowerCase()} "${hit.textContent?.trim().slice(0, 40)}"`);
+      page.locator('[data-chat="corner"]').evaluate((corner) => {
+        const button = corner.querySelector('[data-chat="launcher"]');
+        const size = button.offsetWidth;
+        const box = button.getBoundingClientRect();
+        if (corner.hasAttribute("data-tucked")) {
+          // Stepped aside for a control: what shows of it is a target a tap reaches.
+          const shown = document.documentElement.clientWidth - box.left;
+          const tap = document.elementFromPoint(
+            document.documentElement.clientWidth - 6,
+            box.top + box.height / 2,
+          );
+          return shown >= 16 && tap && button.contains(tap)
+            ? []
+            : [`a tucked button shows ${shown} px, tap hits ${tap?.tagName}`];
         }
-        launcher.style.visibility = "";
-        return found;
+        // Where the button stands when it is out; a 5 x 5 grid over it, not the kit's own samples.
+        const left = document.documentElement.clientWidth - 16 - size;
+        corner.style.visibility = "hidden";
+        const found = [];
+        for (let i = 0; i < 5; i++)
+          for (let j = 0; j < 5; j++) {
+            const hit = document
+              .elementFromPoint(
+                left + 2 + ((size - 4) * i) / 4,
+                box.top + 2 + ((box.height - 4) * j) / 4,
+              )
+              ?.closest("a, button, input, select, textarea, [role='menuitem']");
+            if (!hit) continue;
+            const at = hit.getBoundingClientRect();
+            // A control as big as a row or a card is the page itself.
+            if (at.width * at.height > 6 * size * size) continue;
+            found.push(`${hit.tagName.toLowerCase()} "${hit.textContent?.trim().slice(0, 40)}"`);
+          }
+        corner.style.visibility = "";
+        return [...new Set(found)];
       });
     // At the top, the middle and the end of the page, on a desktop, a phone and a low phone, with
     // the hint and without it: the button covers no control (it tucks to the edge where one would
@@ -7011,6 +7025,48 @@ async function askPanelFlow(dir, base) {
     await hydrated(page);
     await page.locator('[data-kit="ask-launch"]').click();
     const sheet = page.getByRole("region", { name: "Ask" });
+    // With a tall consent bar on a low phone (it wraps there), Ask is still usable before a choice
+    // is made, the box and the send button receive the pointer, and the bar is reachable again once
+    // Ask is closed (T3978).
+    await page.setViewportSize({ width: 390, height: 500 });
+    await page.evaluate(() => {
+      const bar = document.createElement("section");
+      bar.setAttribute("data-part", "consent");
+      bar.setAttribute("aria-label", "Test consent");
+      bar.style.cssText =
+        "position:fixed;left:0;right:0;bottom:0;z-index:50;height:220px;background:#fff;border-top:1px solid #000";
+      bar.innerHTML = '<button type="button" id="t-consent-ok" style="margin:8px">OK</button>';
+      document.body.appendChild(bar);
+    });
+    await sheet.getByLabel("Question").waitFor();
+    const hitsUnderConsent = await page.evaluate(() => {
+      const panel = document.querySelector('[data-chat="panel"]');
+      const reach = (el) => {
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return Boolean(hit && el.contains(hit));
+      };
+      return {
+        box: reach(panel.querySelector("input")),
+        send: reach(panel.querySelector('form button[type="submit"]')),
+      };
+    });
+    if (!hitsUnderConsent.box || !hitsUnderConsent.send)
+      throw new Error(
+        `consent covers Ask's box or send button: ${JSON.stringify(hitsUnderConsent)}`,
+      );
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await sheet.waitFor({ state: "hidden" });
+    const consentReachable = await page.evaluate(() => {
+      const r = document.getElementById("t-consent-ok").getBoundingClientRect();
+      return (
+        document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id === "t-consent-ok"
+      );
+    });
+    if (!consentReachable) throw new Error("the consent bar is not reachable after Ask closed");
+    await page.evaluate(() => document.querySelector('[data-part="consent"]')?.remove());
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.locator('[data-kit="ask-launch"]').click();
     await sheet.getByLabel("Question").fill("how many tasks");
     await sheet.getByRole("button", { name: "Ask", exact: true }).click();
     const answered = sheet.locator("[data-answer]").first();

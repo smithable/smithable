@@ -53,6 +53,13 @@ test("Ask floats: no lane in the body, the shell a full screen, local clearance 
   );
   // The button tucks to the edge where a control would be under it; hover and focus bring it out.
   expect(css).toMatch(/\[data-chat="corner"\]\[data-tucked\]:not\(:hover, :focus-within\)/);
+  // Tucked, the hint folds away and 1.25rem of the button stays in the window for a tap.
+  expect(css).toMatch(/\[data-tucked\] > \[data-chat="hint"\] \{\s*display: none;/);
+  expect(css).toMatch(
+    /\[data-tucked\]:not\(:hover, :focus-within\) \{\s*transform: translateX\(2.75rem\);/,
+  );
+  // The panel stands over the consent bar (z-50), so Ask is usable before a choice is made.
+  expect(css).toMatch(/\[data-part="consent"\]\) \[data-chat="panel"\] \{\s*z-index: 52;/);
 });
 
 test("a brand face fits the sidebar's name: whole words, its size stepped down by the face's widths (T3180)", () => {
