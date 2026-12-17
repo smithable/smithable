@@ -223,7 +223,13 @@ export function ChatLog({
     toEnd();
     const watch = new MutationObserver(toEnd);
     watch.observe(el, { childList: true, subtree: true, characterData: true });
-    return () => watch.disconnect();
+    // The log itself shrinking (a phone keyboard, a resize) keeps the end in view too.
+    const resized = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(toEnd);
+    resized?.observe(el);
+    return () => {
+      watch.disconnect();
+      resized?.disconnect();
+    };
   }, []);
   return (
     <div
@@ -296,7 +302,11 @@ export function ChatPanel({
     const before = document.activeElement as HTMLElement | null;
     root.current?.focus();
     return () => {
-      if (before?.isConnected) before.focus();
+      // The launcher may have been made anew while the panel was open: then the one there now.
+      const back = before?.isConnected
+        ? before
+        : document.querySelector<HTMLElement>('[data-chat="launcher"]');
+      back?.focus();
     };
   }, []);
   return (
