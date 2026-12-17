@@ -1,10 +1,11 @@
 import { expect, test } from "vitest";
 import { applyOperation } from "./apply.js";
+import { contrast, gamutMap, hexToRgb, rgbToOklch } from "./color.js";
 import type { SpecIR } from "./ir.js";
 import { fieldEnvelope, LOOK_PLUGINS } from "./look-plugins.js";
 import { MEDIA_LOOKS, SECTION_LOOKS } from "./section-looks.js";
 import { validateSpec } from "./spec.js";
-import { builtInThemes, fieldLowContrast, themeNamed, tokensOf } from "./theme.js";
+import { builtInThemes, fieldLowContrast, themeNamed, tokensOf, towards } from "./theme.js";
 import { validateUx } from "./ux.js";
 
 const spec = `smithable: 0.1
@@ -754,4 +755,62 @@ pages:
       pale,
     ]).diagnostics.map((d) => d.code),
   ).toContain("field-contrast");
+});
+
+test("soft-pools: the turned tints read as the primary's own at the envelope, for extreme primaries", () => {
+  const share = fieldEnvelope("soft-pools")?.light ?? 0;
+  expect(share).toBe(0.15);
+  // The kit turns the primary's hue 55 degrees each way in OKLCH, keeping lightness and chroma
+  // (the browser maps what leaves the gamut by chroma, as gamutMap does).
+  for (const primary of [
+    "#ffff00",
+    "#0000ff",
+    "#00ff00",
+    "#ff0000",
+    "#7a1f52",
+    "#a8482a",
+    "#ffffff",
+  ])
+    for (const [background, foreground] of [
+      ["#ffffff", "#111111"],
+      ["#fbf6ed", "#1f1c17"],
+      ["#191613", "#efe9df"],
+    ] as const) {
+      const [l, c, h] = rgbToOklch(hexToRgb(primary));
+      const own = contrast(foreground, towards(background, primary, share));
+      for (const turn of [55, -55]) {
+        const tint = gamutMap([l, c, (h + turn + 360) % 360]);
+        const got = contrast(foreground, towards(background, tint, share));
+        // No turned pool is meaningfully harder on the text than the primary's own pool.
+        expect(got).toBeGreaterThan(own - 0.4);
+      }
+    }
+});
+
+test("soft-pools is set, replaced and removed through setSectionLook, and a split layout refuses it", () => {
+  const look = (files: Parameters<typeof applyOperation>[0], key: string, value: string) => {
+    const r = applyOperation(files, "setSectionLook", {
+      page: "home",
+      section: "hero",
+      key,
+      value,
+    });
+    if (!r.ok) throw new Error(r.message);
+    return r.files;
+  };
+  const plain = look({ spec }, "layout", "plain");
+  const pools = look(plain, "field", "soft-pools");
+  expect(pools.ux).toContain("field: soft-pools");
+  const swapped = look(pools, "field", "aurora");
+  expect(swapped.ux).toContain("field: aurora");
+  expect(swapped.ux).not.toContain("soft-pools");
+  const removed = look(pools, "field", "none");
+  expect(removed.ux ?? "").not.toContain("soft-pools");
+  const split = applyOperation(pools, "setSectionLook", {
+    page: "home",
+    section: "hero",
+    key: "layout",
+    value: "split",
+  });
+  expect(split.ok ? (split.files.ux ?? "") : "").not.toContain("field: soft-pools");
 });
