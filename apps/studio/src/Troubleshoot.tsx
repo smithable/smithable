@@ -15,7 +15,8 @@ export function TroubleshootDialog({
 }: {
   error: string;
   canUndo: boolean;
-  onReport: () => void;
+  /** Not given when no report is offered for this change (reports set to never). */
+  onReport?: () => void;
   onUndo: () => void;
   onClose: () => void;
 }) {
@@ -41,9 +42,11 @@ export function TroubleshootDialog({
           </pre>
         </section>
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" onClick={onReport}>
-            Report
-          </Button>
+          {onReport && (
+            <Button variant="ghost" onClick={onReport}>
+              Report
+            </Button>
+          )}
           <Button
             variant="ghost"
             disabled={!canUndo}
