@@ -4,5 +4,5 @@ severity: fix
 exposure: An app could start on an incomplete database and fail on the first request that needs the missing table or column; no data was exposed.
 introduced: unknown
 affects:
-  kit: [src/db/index.ts]
+  features: [any]
 migration: none
