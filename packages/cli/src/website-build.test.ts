@@ -243,9 +243,10 @@ test("real multi-page extraction feeds only facts into the existing create pipel
       undefined,
       make,
     );
-    // Until the build ends, however busy the machine is (a second of waiting was too little, T3382);
-    // the test's own limit ends one that never does.
-    while (generationReceipt(dir, "job")?.status === "running")
+    // Until the build ends: a second of waiting was too little on a busy machine (T3382). Under the
+    // test's own 30 s, so a build that never ends leaves no loop running beside the next tests.
+    const end = Date.now() + 25_000;
+    while (generationReceipt(dir, "job")?.status === "running" && Date.now() < end)
       await new Promise((done) => setTimeout(done, 10));
     const receipt = generationReceipt(dir, "job");
     expect(receipt?.status).toBe("ready");
