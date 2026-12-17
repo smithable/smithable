@@ -349,4 +349,8 @@ test("the journal's times are only raised for this operation's entries; an unrea
   writeFileSync(journal, "{ not json");
   expect(() => raiseJournalTimes(journal, 1)).toThrow();
   expect(readFileSync(journal, "utf8")).toBe("{ not json");
+  // No journal at all: nothing to order when there was none before; gone history is a failure.
+  rmSync(journal);
+  expect(() => raiseJournalTimes(journal, 0)).not.toThrow();
+  expect(() => raiseJournalTimes(journal, 3)).toThrow();
 });

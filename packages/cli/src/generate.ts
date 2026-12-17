@@ -377,8 +377,9 @@ function journalEntries(journal: string): { when: number }[] {
 
 /** Entries from `known` on get a time later than the one before: only this operation's own. */
 export function raiseJournalTimes(journal: string, known: number): void {
-  // No journal: drizzle-kit wrote nothing to put in order. One that is there but unreadable throws.
-  if (!existsSync(journal)) return;
+  // No journal and none before (known is 0): drizzle-kit wrote nothing to put in order. History
+  // that is gone, or a journal that is unreadable, throws.
+  if (!existsSync(journal) && known === 0) return;
   const parsed = JSON.parse(treeText(journal)) as { entries: { when: number }[] };
   // The history is never rewritten: fewer entries than before is a failure, not a fix to make.
   if (parsed.entries.length < known) throw new Error("the journal has fewer entries than before");
