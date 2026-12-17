@@ -13,7 +13,9 @@ import { AppLink } from "./AppLink";
 import { STARTERS, type Turn } from "./ask";
 import type { Answer } from "./assistant.server";
 import { Turn as Bubble, ChatHeader, ChatLauncher, ChatLog, ChatNotice, ChatPanel } from "./Chat";
+import { appended, type Dictating, dictation as newDictation, recognitionOf } from "./dictation";
 import { Shown } from "./Inspector";
+import { browserOf } from "./speech-words";
 import { w } from "./words";
 
 /** Its texts from the content file (docs/design/ask-defaults.md §2); the kit's words otherwise. */
@@ -40,6 +42,39 @@ const KEPT = "ask:";
 interface Kept {
   asked: Asked[];
 }
+
+/** Whether this browser was told where dictation sends the voice, by the person's own press on Start. */
+const TOLD = "ask:dictation-told";
+const told = () => {
+  try {
+    return localStorage.getItem(TOLD) === "1";
+  } catch {
+    return false;
+  }
+};
+const tell = () => {
+  try {
+    localStorage.setItem(TOLD, "1");
+  } catch {}
+};
+/** Who the voice goes to, said only for a browser known for certain (Chrome, Edge, Safari). */
+const makerOf = (): string | undefined => {
+  const nav = navigator as Navigator & {
+    userAgentData?: { brands?: { brand: string }[] };
+    brave?: unknown;
+  };
+  const browser = browserOf(nav.userAgent, {
+    brands: nav.userAgentData?.brands?.map((b) => b.brand),
+    brave: Boolean(nav.brave),
+  });
+  return browser === "chrome"
+    ? "Google"
+    : browser === "edge"
+      ? "Microsoft"
+      : browser === "safari"
+        ? "Apple"
+        : undefined;
+};
 
 const kept = (who: string): Asked[] => {
   try {
@@ -97,6 +132,7 @@ export function Ask({
   texts = {},
   ai,
   privacy,
+  dictation = false,
 }: {
   /** Who is asking (a person's id, or "visitor"): whose conversation the tab keeps. */
   who: string;
@@ -108,6 +144,8 @@ export function Ask({
   ai?: { provider?: string; region?: string; eu?: true } | null;
   /** The app's privacy page, linked from the notice's "Which AI?" overlay. */
   privacy?: string;
+  /** The owner switched press-to-dictate on (smithable.ux.yml assistant.dictation, T4065); off unless true. */
+  dictation?: boolean;
 }) {
   const name = texts.name ?? w.ask;
   const [open, setOpen] = useState(false);
@@ -140,8 +178,54 @@ export function Ask({
       return next;
     });
   };
+  // Press-to-dictate (T4065): only where the owner switched it on and the browser can, and only a
+  // person's press starts it, never opening, restoring or a change of setting.
+  const [canDictate, setCanDictate] = useState(false);
+  const [dictating, setDictating] = useState<Dictating>("idle");
+  const [hearing, setHearing] = useState("");
+  const [telling, setTelling] = useState(false);
+  const dictate = useRef<ReturnType<typeof newDictation>>(undefined);
+  useEffect(() => {
+    setCanDictate(dictation && recognitionOf(window) !== undefined);
+  }, [dictation]);
+  // It stops when the panel closes, when the owner's switch goes off, when another person is
+  // there, and when the page goes; what the old listener says afterwards is dropped.
+  useEffect(() => {
+    if (!open || !dictation) {
+      dictate.current?.stop();
+      setTelling(false);
+    }
+  }, [open, dictation]);
+  useEffect(() => {
+    dictate.current?.stop();
+    setTelling(false);
+  }, [who]);
+  useEffect(() => () => dictate.current?.stop(), []);
+  const begin = () => {
+    const Rec = recognitionOf(window);
+    if (!Rec || !dictation || dictate.current?.listening) return;
+    const startedFor = who;
+    dictate.current = newDictation({
+      Rec,
+      lang: document.documentElement.lang || navigator.language || "en",
+      final: (words) => {
+        if (asking.current === startedFor) setQuestion((typed) => appended(typed, words));
+      },
+      interim: setHearing,
+      state: setDictating,
+    });
+    dictate.current.start();
+  };
+  const press = () => {
+    if (dictate.current?.listening) return dictate.current.stop();
+    // The first time, where the voice goes is said before anything listens.
+    if (!told()) return setTelling(true);
+    begin();
+  };
   const send = async (q: string) => {
     if (!q || busy) return;
+    // Words that arrive after the question is sent belong to no question.
+    dictate.current?.stop();
     setBusy(true);
     const asker = who;
     try {
@@ -243,6 +327,55 @@ export function Ask({
                   </div>
                 </div>
               )}
+              {canDictate && telling && (
+                <fieldset
+                  data-part="dictation-note"
+                  aria-label={w.dictate}
+                  className="space-y-2 rounded-lg border p-3 text-sm"
+                >
+                  <p>{w.dictateWhere(makerOf())}</p>
+                  <p className="text-muted-foreground">{w.dictateNote}</p>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => {
+                        tell();
+                        setTelling(false);
+                        begin();
+                      }}
+                    >
+                      {w.dictateStart}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setTelling(false)}
+                    >
+                      {w.dictateNotNow}
+                    </Button>
+                  </div>
+                </fieldset>
+              )}
+              {canDictate && (dictating === "refused" || dictating === "failed") && (
+                <p
+                  data-part="dictation-problem"
+                  role="status"
+                  className="text-xs text-muted-foreground"
+                >
+                  {dictating === "refused" ? w.dictateRefused : w.dictateFailed}
+                </p>
+              )}
+              {canDictate && dictating === "listening" && hearing && (
+                <p
+                  data-part="dictation-hearing"
+                  aria-live="polite"
+                  className="text-xs text-muted-foreground"
+                >
+                  {w.dictateHearing(hearing)}
+                </p>
+              )}
               <div className="flex gap-2">
                 <Input
                   aria-label={w.question}
@@ -251,6 +384,20 @@ export function Ask({
                   onChange={(e) => setQuestion(e.target.value)}
                   className="flex-1"
                 />
+                {canDictate && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    data-part="dictate"
+                    aria-pressed={dictating === "listening"}
+                    aria-label={dictating === "listening" ? w.dictateStop : w.dictate}
+                    title={dictating === "listening" ? w.dictateStop : w.dictate}
+                    disabled={busy}
+                    onClick={press}
+                  >
+                    <MicIcon listening={dictating === "listening"} />
+                  </Button>
+                )}
                 <Button type="submit" disabled={busy || !question.trim()}>
                   {busy ? w.asking : name}
                 </Button>
@@ -408,6 +555,25 @@ const BIG = 6;
  * The icon on the button. About once a minute, while the page is in view, the stars' colours fill the
  * button's circle and fade back (ask-colours in styles.css); between two plays nothing runs.
  */
+/** A microphone; filled while it listens. */
+function MicIcon({ listening }: { listening: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="size-4"
+      fill={listening ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+    </svg>
+  );
+}
+
 function LauncherIcon() {
   const at = useRef<HTMLSpanElement>(null);
   useEffect(() => {

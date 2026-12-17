@@ -388,6 +388,20 @@ export const w = {
   chatGoodbye: "Bye for now.",
   chatNext: "Good. What would you like to know next?",
   tryAsking: "Try asking:",
+  // Press-to-dictate in Ask (T4065): the maker is named only for a browser known for certain.
+  dictate: "Dictate",
+  dictateStop: "Stop dictating",
+  dictateStart: "Start dictating",
+  dictateNotNow: "Not now",
+  dictateNote:
+    "What you say is written into the box for you to read and change. Nothing is sent until you send your question.",
+  dictateWhere: (maker: string | undefined) =>
+    maker
+      ? `Your voice is sent to ${maker} to be written out, and kept under ${maker}'s terms.`
+      : "Your voice is sent to your browser's maker to be written out, and kept under its terms.",
+  dictateHearing: (words: string) => `Hearing: ${words}`,
+  dictateRefused: "The microphone was not allowed. You can type your question.",
+  dictateFailed: "Dictation could not start. You can type your question.",
   howManyAre: (plural: string) => `How many ${plural} are there?`,
   perField: (plural: string, field: string) => `${plural} per ${field}`,
   showAll: (plural: string) => `Show all ${plural}`,
