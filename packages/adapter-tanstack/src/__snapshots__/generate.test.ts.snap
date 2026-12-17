@@ -14146,6 +14146,7 @@ function codeFor(address: string): string | undefined {
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
   // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
   for (let attempt = 1; ; attempt++) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
@@ -14581,7 +14582,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "88f0d2d7 generated",
+  "tests/smoke.spec.ts": "846c722d generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -22410,6 +22411,7 @@ function codeFor(address: string): string | undefined {
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
   // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
   for (let attempt = 1; ; attempt++) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
@@ -22811,7 +22813,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "4c85752f generated",
+  "tests/smoke.spec.ts": "5e89f745 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -38276,6 +38278,7 @@ function codeFor(address: string): string | undefined {
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
   // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
   for (let attempt = 1; ; attempt++) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
@@ -38813,7 +38816,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "99303847 generated",
+  "tests/smoke.spec.ts": "c0b731fd generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -47054,6 +47057,7 @@ function codeFor(address: string): string | undefined {
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
   // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
   for (let attempt = 1; ; attempt++) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
@@ -47449,7 +47453,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "69125409 generated",
+  "tests/smoke.spec.ts": "98150a9b generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -52844,6 +52848,7 @@ function codeFor(address: string): string | undefined {
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
   // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
   for (let attempt = 1; ; attempt++) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
@@ -53197,7 +53202,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "18510504 generated",
+  "tests/smoke.spec.ts": "1dff9eea generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -63023,6 +63028,7 @@ function codeFor(address: string): string | undefined {
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@acme.example\`;
   // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
   for (let attempt = 1; ; attempt++) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
@@ -63432,7 +63438,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "b270dded generated",
+  "tests/smoke.spec.ts": "8e5d220f generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -73694,6 +73700,7 @@ function codeFor(address: string): string | undefined {
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
   // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
   for (let attempt = 1; ; attempt++) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
@@ -74133,7 +74140,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "c62ca829 generated",
+  "tests/smoke.spec.ts": "a4ddbbfb generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -85768,6 +85775,7 @@ function codeFor(address: string): string | undefined {
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
   // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
   for (let attempt = 1; ; attempt++) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
@@ -86241,7 +86249,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "14f65b1d generated",
+  "tests/smoke.spec.ts": "56fa5a9f generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -91499,6 +91507,7 @@ function codeFor(address: string): string | undefined {
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
   // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
   for (let attempt = 1; ; attempt++) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
@@ -91870,7 +91879,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "2668fe00 generated",
+  "tests/smoke.spec.ts": "a5fd9026 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -98678,6 +98687,7 @@ function codeFor(address: string): string | undefined {
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
   // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
   for (let attempt = 1; ; attempt++) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
@@ -99053,7 +99063,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "996f8864 generated",
+  "tests/smoke.spec.ts": "542bac0a generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -104186,6 +104196,7 @@ function codeFor(address: string): string | undefined {
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
   // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
   for (let attempt = 1; ; attempt++) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
@@ -104517,7 +104528,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "a535653a generated",
+  "tests/smoke.spec.ts": "117de35c generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -111785,6 +111796,7 @@ function codeFor(address: string): string | undefined {
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
   // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
   for (let attempt = 1; ; attempt++) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
@@ -112144,7 +112156,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "68c9e079 generated",
+  "tests/smoke.spec.ts": "bbdbe4ab generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -126662,6 +126674,7 @@ function codeFor(address: string): string | undefined {
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
   // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
   for (let attempt = 1; ; attempt++) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
@@ -127117,7 +127130,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "f6faad7e generated",
+  "tests/smoke.spec.ts": "95f9fe70 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -135219,6 +135232,7 @@ function codeFor(address: string): string | undefined {
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
   // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
   for (let attempt = 1; ; attempt++) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
@@ -135614,7 +135628,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "696af417 generated",
+  "tests/smoke.spec.ts": "dea679ed generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -173999,6 +174013,7 @@ function codeFor(address: string): string | undefined {
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
   // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
   for (let attempt = 1; ; attempt++) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
@@ -174840,7 +174855,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "cf9e9500 generated",
+  "tests/smoke.spec.ts": "a5300f26 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",

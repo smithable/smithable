@@ -164,6 +164,7 @@ function codeFor(address: string): string | undefined {
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@${devDomain(auth)}\`;
   // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
   for (let attempt = 1; ; attempt++) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });

@@ -436,13 +436,18 @@ test("the smoke test of the mailed code opens sign-in again when the page did no
     ?.split('test("signing in with a code from the outbox"')[1]
     ?.match(/ {2}for \(let attempt[\s\S]*?\n {2}\}\n/)?.[0];
   expect(steps).toBeDefined();
+  expect(smoke).toContain("test.setTimeout(180_000)");
   // The generated steps themselves, on a page whose first loads never hydrate.
   const opened = async (failing: number) => {
     let opens = 0;
     const page = {
-      goto: async () => void opens++,
-      locator: () => ({
+      goto: async (url: string) => {
+        expect(url).toBe("/sign-in");
+        opens++;
+      },
+      locator: (selector: string) => ({
         waitFor: async () => {
+          expect(selector).toBe('body[data-hydrated="true"]');
           if (opens <= failing) throw new Error("not hydrated");
         },
       }),
