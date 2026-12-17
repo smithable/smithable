@@ -3858,6 +3858,46 @@ async function filtersFlow(base) {
     const shown = await names();
     if (shown.join() !== "Nordic Timber Oy,Helios Energy")
       throw new Error(`the list shows ${shown.join()}`);
+    // The sort icon's tip goes once an order is chosen (the select keeps the focus and the pointer),
+    // and comes back on a new hover or when the keyboard reaches the select again; the focus stays.
+    const sortBy = page.getByLabel("Sort by");
+    const tip = sortBy.locator("xpath=..").locator("> span[aria-hidden]");
+    const tipIs = async (shown, when) => {
+      await tip.waitFor({ state: shown ? "visible" : "hidden", timeout: 5000 * P }).catch(() => {});
+      if ((await tip.isVisible()) !== shown)
+        throw new Error(`the sort tip is ${shown ? "gone" : "shown"} ${when}`);
+    };
+    const over = async () => {
+      const box = await sortBy.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    };
+    const away = () => page.mouse.move(5, 5);
+    // The pointer coming in within a second of a choice is the picker closing, no new hover.
+    await page.waitForTimeout(1100);
+    await away();
+    await over();
+    await tipIs(true, "on a new hover");
+    await sortBy.selectOption({ label: "Credit limit, low to high" });
+    await page.waitForURL(/sort=creditLimit(&|$)/);
+    await tipIs(false, "after a choice with the pointer on it");
+    await away();
+    await over();
+    await tipIs(true, "on the next hover");
+    await away();
+    await page.keyboard.press("Shift");
+    await sortBy.focus();
+    await tipIs(true, "when the keyboard reaches it");
+    await sortBy.selectOption({ label: "Credit limit, high to low" });
+    await page.waitForURL(/sort=-creditLimit/);
+    await tipIs(false, "after a choice with the keyboard");
+    if (!(await sortBy.evaluate((e) => e === document.activeElement)))
+      throw new Error("the select lost the focus after a choice");
+    await sortBy.blur();
+    await page.keyboard.press("Shift");
+    await sortBy.focus();
+    await tipIs(true, "when the keyboard reaches it again");
+    await sortBy.blur();
+    await away();
     // The address alone gives the same list (a linked view).
     await open(page, page.url());
     if ((await names()).join() !== "Nordic Timber Oy,Helios Energy")
