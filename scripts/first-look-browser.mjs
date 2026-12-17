@@ -4,11 +4,13 @@ import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
+import { checkChatPanel } from "./chat-panel-checks.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { checkFirstLook } from "./first-look-checks.mjs";
 import { P } from "./patience.mjs";
 import { checkPorts } from "./ports.mjs";
 import { checkSmithWalk } from "./smith-walk-checks.mjs";
+import { checkStudioChatLog, checkStudioSmithKeyboard } from "./studio-chat-checks.mjs";
 import { studioEnv } from "./studio-fixture.mjs";
 import { checkStudioGuideSpeech } from "./studio-guide-speech-checks.mjs";
 import { checkStudioQuestions } from "./studio-question-checks.mjs";
@@ -132,6 +134,9 @@ try {
     await checkStudioSpeech(returning, base);
     await checkStudioGuideSpeech(browser, base);
     await checkStudioQuestions(returning, base);
+    await checkStudioChatLog(returning, base);
+    await checkChatPanel(browser);
+    await checkStudioSmithKeyboard(returning, base);
   } else if (smithWalk)
     await checkSmithWalk(browser, base, {
       P,

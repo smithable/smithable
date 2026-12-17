@@ -489,6 +489,8 @@ export function App() {
   const [smithAt, setSmithAt] = useSmithPlace();
   const floating = !narrow && smithAt === "floating";
   const [panelOpen, setPanelOpen] = useState(false);
+  // Counts the times the person opened the floating Smith themselves (focus goes in, T3977).
+  const [smithAsked, setSmithAsked] = useState(0);
   const [smithHidden, setSmithHidden] = useState(false);
   const smithFace = useRef<HTMLButtonElement>(null);
   // The preview's edges on the screen, which the floating panel hangs between.
@@ -1724,6 +1726,7 @@ export function App() {
     hint.dismiss("smith-hidden");
     if (floating) {
       setPanelOpen(true);
+      setSmithAsked((n) => n + 1);
     } else if (narrow) {
       setPhoneSub("smith");
       showWindow("preview");
@@ -2716,6 +2719,7 @@ export function App() {
               onFold={() => setPanelOpen(false)}
               onHide={hideSmith}
               onDock={dock}
+              focusRequest={smithAsked}
             >
               {smith(layer === "overlay" ? "overlay" : "panel")}
             </SmithLayer>
