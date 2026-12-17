@@ -139,7 +139,14 @@ export interface UxIR {
    */
   menuActive?: (typeof ACTIVES)[number];
   /** Ask's manner (docs/design/ask-defaults.md §2): a fixed set of prompt lines each, plain by default. */
-  assistant: { voice: Voice };
+  assistant: {
+    voice: Voice;
+    /**
+     * Whether Ask offers press-to-dictate (docs/design/ask-defaults.md §2, T4065): off unless the
+     * owner switches it on; the browser may send speech to its maker, which Ask says first.
+     */
+    dictation: boolean;
+  };
 }
 
 /** Where the menu sits, and its surface (look-gap.md §4). */
@@ -366,7 +373,7 @@ export function emptyUx(): UxIR {
     theme: { preset: "modern", density: "comfortable", motion: "subtle" },
     pages: {},
     tones: {},
-    assistant: { voice: "plain" },
+    assistant: { voice: "plain", dictation: false },
   };
 }
 
@@ -599,9 +606,14 @@ export function validateUx(
         mapEntries(ctx, value, '"assistant"') ?? [],
         '"assistant"',
         {
-          allowed: ["voice"],
+          allowed: ["voice", "dictation"],
         },
       )) {
+        if (option.key === "dictation") {
+          const said = readBoolean(ctx, option.value, '"dictation" of "assistant"');
+          if (said !== undefined) ux.assistant.dictation = said;
+          continue;
+        }
         const voice = readString(ctx, option.value, '"voice" of "assistant"');
         if ((VOICES as readonly string[]).includes(voice ?? ""))
           ux.assistant.voice = voice as Voice;

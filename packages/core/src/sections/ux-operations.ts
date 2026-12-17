@@ -15,7 +15,13 @@ export type { ApplyThemeArgs } from "./ux-operations/theme.js";
 
 // The parts load after the modules above, which load in the order they always have: core's
 // modules import one another, and a part loaded first would reach them in another order.
-import { setAiBadge, setAssistantVoice, setPictureStyle, setTone } from "./ux-operations/app.js";
+import {
+  setAiBadge,
+  setAssistantDictation,
+  setAssistantVoice,
+  setPictureStyle,
+  setTone,
+} from "./ux-operations/app.js";
 import {
   setCalendarCapacity,
   setCalendarColor,
@@ -87,6 +93,7 @@ export const uxOperations: AnyOperation[] = [
   setAiBadge,
   setPictureStyle,
   setAssistantVoice,
+  setAssistantDictation,
   setSort,
   setFiltersShown,
   setFilterPick,
