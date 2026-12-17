@@ -1085,9 +1085,9 @@ function Assistant({
             />
           </div>
           <p className="text-xs text-muted">
-            Dictation is off until you switch it on. It adds a microphone for the people who may ask;
-            their browser may send what they say to its maker, which Ask tells them before their
-            first use. It changes nothing about who may ask.
+            Dictation is off until you switch it on. It adds a microphone for the people who may
+            ask; their browser may send what they say to its maker, which Ask tells them before
+            their first use. It changes nothing about who may ask.
           </p>
         </>
       )}

@@ -56,6 +56,7 @@ as every kit text is read, through the words of the app's language when the cont
 - `setAssistantTexts [--name …] [--greeting …] [--placeholder …] [--about …]` (content; a bare
   flag clears one).
 - `setAssistantVoice plain | friendly | formal` (ux).
+- `setAssistantDictation on | off` (ux, T4065, H554 A): `assistant.dictation` in `smithable.ux.yml`, off unless `true`. It is the way the person gives the question (presentation), so it is the ux file's; it grants no data and no right, so the auth file's `assistant` (who, may) is untouched.
 - In Builder the Who can tab's Ask block (A 95) holds all of it in one place, since it is one
   feature to the person: off / for roles / signed-in / anyone; read or change; the name, the
   greeting, the placeholder, the sentence; the voice as three choices; the cost line. It writes
