@@ -11,6 +11,7 @@ import {
   type StyleProposal,
   type TraceEntry,
 } from "../api";
+import { ChatLog } from "../chat/Chat";
 import type { GuideChip, GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
 import { usageReceipt } from "../receipt";
@@ -572,8 +573,6 @@ export function Ask({
   // A chat (A 162): the conversation fills the window top down, the greeting first and the
   // newest last, in view; the person's words on the right and Smith's on the left; one box at
   // the foot sends, with the ready prompts under it (Johan, 2026-10-27).
-  const scroller = useRef<HTMLDivElement>(null);
-  const grown = (trace?.length ?? 0) + said.length;
   // Smith's face says what is going on: hammering while he works or the app is made, then
   // how the last request went, and waiting while nothing is asked.
   const left = useMinutesLeft(beta?.until);
@@ -627,22 +626,7 @@ export function Ask({
   const runsAt = show?.runsAt;
   const runsLine =
     overlay && runsAt !== undefined && (partsSaid > runsAt || runsAt >= parts.length);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: when the conversation grows
-  useEffect(() => {
-    const box = scroller.current;
-    if (box) box.scrollTop = box.scrollHeight;
-  }, [
-    grown,
-    proposal,
-    busy,
-    docs,
-    output,
-    local,
-    waiting.length,
-    guide,
-    partsSaid,
-    optionalQuestion?.id,
-  ]);
+  // The shared log follows what grows in it while it is at its end (chat/Chat.tsx ChatLog).
   const lastPart = overlay && presenting && partsSaid >= parts.length;
   const mood: Mood =
     guide || walk
@@ -916,7 +900,7 @@ export function Ask({
           {beta.invite && <InviteChip href={beta.invite} />}
         </p>
       )}
-      <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+      <ChatLog label="Conversation with Smith">
         {/* Whenever Smith can be asked, the app being made included (legal-1.0 U6). */}
         {ai && <AiNotice to={ai} eu={Boolean(aiEu)} privacy={aiPrivacy} onOpenChange={onWhichAi} />}
         {/* While presenting, the greeting goes right before the parts it announces ("here is what
@@ -1105,9 +1089,10 @@ export function Ask({
         {history.view}
         {/* A ready prompt's answer comes last, where the thread is scrolled to (A 200). */}
         {ready && !making && local && <ReadyAnswer shown={local} ready={ready} />}
-      </div>
+      </ChatLog>
       <form
-        className="shrink-0 space-y-2 border-t border-line p-3"
+        data-chat="dock"
+        className="shrink-0 space-y-2"
         onSubmit={(e) => {
           e.preventDefault();
           send();

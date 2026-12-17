@@ -5,6 +5,7 @@
 // element; docked, it moves to the left window, where it is drawn anew with everything said and
 // the presentation as it was (Studio holds those), a proposal not yet applied being asked again.
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { ChatHeader } from "./chat/Chat";
 import { OverlayPositionControl, useOverlayPosition } from "./StudioOverlay";
 import { cx } from "./ui";
 
@@ -184,10 +185,7 @@ export function SmithLayer({
         )}
         style={movement.position ? { ...rect, ...movement.position } : rect}
       >
-        <header className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
-          <h2 className="flex-1 text-xs font-semibold tracking-wide text-quiet uppercase">
-            {mode === "panel" ? "Smith" : phone ? appName : "Smith"}
-          </h2>
+        <ChatHeader title={mode === "panel" ? "Smith" : phone ? appName : "Smith"}>
           {mode === "panel" ? (
             <>
               {movable && <OverlayPositionControl label="Smith" movement={movement} />}
@@ -195,7 +193,8 @@ export function SmithLayer({
                 type="button"
                 onClick={onDock}
                 title="Put Smith in the window on the left"
-                className="text-xs font-medium text-muted hover:underline"
+                style={{ minWidth: "auto", padding: "0 0.5rem" }}
+                className="text-xs font-medium hover:underline"
               >
                 Dock
               </button>
@@ -204,7 +203,6 @@ export function SmithLayer({
                 onClick={onHide}
                 aria-label="Close Smith"
                 title="Close Smith. Select Smith in the toolbar to reopen."
-                className="flex size-6 items-center justify-center rounded text-muted hover:bg-subtle hover:text-fg"
               >
                 ✕
               </button>
@@ -213,12 +211,13 @@ export function SmithLayer({
             <button
               type="button"
               onClick={onSkip}
-              className="smith-chip rounded-full border border-line px-2.5 py-0.5 text-xs text-muted hover:border-accent hover:text-accent"
+              style={{ minWidth: "auto", padding: "0 0.75rem" }}
+              className="smith-chip rounded-full border border-current text-xs"
             >
               Skip
             </button>
           )}
-        </header>
+        </ChatHeader>
         <div className="flex min-h-0 flex-1 flex-col">{children}</div>
       </div>
     </>

@@ -7,6 +7,7 @@ import {
   type ButtonHTMLAttributes,
   type HTMLAttributes,
   type ReactNode,
+  type Ref,
   useEffect,
   useId,
   useRef,
@@ -202,19 +203,36 @@ export function atEnd(box: { scrollTop: number; clientHeight: number; scrollHeig
 export function ChatLog({
   label,
   children,
+  ref,
   ...div
-}: { label: string; children: ReactNode } & Omit<HTMLAttributes<HTMLDivElement>, "children">) {
-  const box = useRef<HTMLDivElement>(null);
+}: {
+  label: string;
+  children: ReactNode;
+  ref?: Ref<HTMLDivElement>;
+} & Omit<HTMLAttributes<HTMLDivElement>, "children">) {
+  const box = useRef<HTMLDivElement | null>(null);
   const follow = useRef(true);
-  // Every render with new content: stay at the end only when the log was at the end before.
+  // Whatever grows in the log (a streamed answer, a new turn, a card opening) is followed only
+  // while the reader is at its end.
   useEffect(() => {
     const el = box.current;
-    if (el && follow.current) el.scrollTop = el.scrollHeight;
-  });
+    if (!el) return;
+    const toEnd = () => {
+      if (follow.current) el.scrollTop = el.scrollHeight;
+    };
+    toEnd();
+    const watch = new MutationObserver(toEnd);
+    watch.observe(el, { childList: true, subtree: true, characterData: true });
+    return () => watch.disconnect();
+  }, []);
   return (
     <div
       {...div}
-      ref={box}
+      ref={(el) => {
+        box.current = el;
+        if (typeof ref === "function") ref(el);
+        else if (ref) (ref as { current: HTMLDivElement | null }).current = el;
+      }}
       role="log"
       aria-live="polite"
       aria-label={label}

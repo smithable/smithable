@@ -149,7 +149,7 @@
     font-size: 1rem;
     font-weight: 650;
   }
-  [data-chat="header"] button {
+  [data-chat="header"] > button {
     display: grid;
     place-items: center;
     min-width: 2.25rem;
@@ -157,7 +157,7 @@
     border-radius: 0.5rem;
     cursor: pointer;
   }
-  [data-chat="header"] button:hover {
+  [data-chat="header"] > button:hover {
     background: color-mix(in srgb, currentColor 16%, transparent);
   }
   [data-chat="header"] button:focus-visible,
