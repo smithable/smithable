@@ -98,7 +98,7 @@ export const w = {
   areRequired: "är obligatoriska.",
   as: "Som",
   ask: "Fråga",
-  askPlaceholder: "Hur många … ? Visa de … som …",
+  askPlaceholder: "",
   askTheApp: "Fråga appen",
   asking: "Frågar…",
   awaitingReview: "Väntar på granskning",
@@ -381,6 +381,7 @@ export const w = {
   tryAsking: "Fråga till exempel:",
   howManyAre: (plural: string) => `Hur många ${plural} finns det?`,
   perField: (plural: string, field: string) => `${plural} per ${field}`,
+  showAll: (plural: string) => `Visa alla ${plural}`,
   doneWords:
     /(?<!\p{L})(?:jag har (?:lagt till|ändrat|bytt namn på|uppdaterat|markerat|skapat|tagit bort|sparat|flyttat)|har (?:lagts till|ändrats|uppdaterats|markerats|skapats|tagits bort|sparats|flyttats))(?!\p{L})|^klart(?!\p{L})/imu,
   noneWords: /(?<!\p{L})(?:inga|inget|ingenting|noll|inte några|det finns ingen)(?!\p{L})/imu,

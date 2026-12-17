@@ -6937,6 +6937,52 @@ async function askPanelFlow(dir, base) {
     await hint.click();
     const askSheet = page.getByRole("region", { name: "Ask" });
     await askSheet.waitFor();
+    // Opened with nothing asked (T4157): the box is empty, no sentence in it, and two to four
+    // questions to try stand above it, the rules' own (the app's records), no turn in the log yet.
+    const startersBox = askSheet.locator('[data-part="starters"]');
+    await startersBox.waitFor({ timeout: 10000 * P });
+    const questionBox = askSheet.getByLabel("Question");
+    if (await questionBox.getAttribute("placeholder"))
+      throw new Error("Ask's box has a placeholder text; it stands empty");
+    const startQuestions = await startersBox.getByRole("button").allTextContents();
+    if (startQuestions.length < 2 || startQuestions.length > 4)
+      throw new Error(
+        `Ask offers ${startQuestions.length} questions to start with, not two to four`,
+      );
+    if (!/^How many .+ are there\?$/.test(startQuestions[0]))
+      throw new Error(`Ask's first question to try is "${startQuestions[0]}"`);
+    if (
+      (await startersBox.boundingBox()).y + (await startersBox.boundingBox()).height >
+      (await questionBox.boundingBox()).y
+    )
+      throw new Error("Ask's questions to try are not above its box");
+    if (await askSheet.locator("[data-answer]").count())
+      throw new Error("Ask's log has a turn before anything was asked");
+    // Tapping one asks it, answered from the records, and the questions to try are gone. A tab of
+    // its own, so the turns the walk below counts stay as they are.
+    {
+      const fresh = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+      try {
+        await signInAs(fresh, base, "member");
+        await fresh.waitForURL(`${base}/admin`, { timeout: 10000 * P });
+        await hydrated(fresh);
+        const freshSheet = fresh.getByRole("region", { name: "Ask" });
+        for (let tries = 0; tries < 30 * P && !(await freshSheet.isVisible()); tries++) {
+          if (!(await freshSheet.count())) await fresh.locator('[data-kit="ask-launch"]').click();
+          await freshSheet.waitFor({ timeout: 1000 }).catch(() => {});
+        }
+        await freshSheet.locator('[data-part="starters"]').getByRole("button").first().click();
+        await freshSheet
+          .locator("[data-answer]")
+          .first()
+          .getByText("From your records")
+          .waitFor({ timeout: 10000 * P });
+        if (await freshSheet.locator('[data-part="starters"]').count())
+          throw new Error("Ask's questions to start with stay after one was asked");
+      } finally {
+        await fresh.close();
+      }
+    }
     // The notice's "?" overlay, whole on top of Ask at both widths: Escape and a click beside it
     // close it, not Ask, and the focus goes back to "?".
     const whichAi = askSheet.locator('[data-part="which-ai"]');
@@ -7199,6 +7245,8 @@ async function askPanelFlow(dir, base) {
     );
     // A chat (A 152): small talk is answered by rule with questions to try; one picked is asked,
     // and the conversation stays on a reload.
+    if (await sheet.locator('[data-part="starters"]').count())
+      throw new Error("Ask still offers its questions to start with after a question was asked");
     await sheet.getByLabel("Question").fill("Hi!");
     await sheet.getByRole("button", { name: "Ask", exact: true }).click();
     const hello = sheet.locator("[data-answer]").nth(1);

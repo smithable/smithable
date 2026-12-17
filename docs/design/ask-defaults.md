@@ -35,7 +35,7 @@ Each companion file keeps its concern (CLAUDE.md rule 1):
 | Where | Keys | Meaning |
 |---|---|---|
 | `smithable.auth.yml` `assistant` | `for`, `may` | who gets it and what it may do (as today) |
-| `smithable.content.yml` `assistant` | `name`, `greeting`, `placeholder`, `about` | its visible texts, in the app's language: the panel's name ("Ask" by default), the first line it shows, the input's placeholder, and one sentence of what it is for, shown under the greeting and given to the model |
+| `smithable.content.yml` `assistant` | `name`, `greeting`, `placeholder`, `about` | its visible texts, in the app's language: the panel's name ("Ask" by default), the first line it shows, the input's placeholder (empty unless the owner sets one: the panel opened with nothing asked shows two to four questions to try above the box instead, T4157), and one sentence of what it is for, shown under the greeting and given to the model |
 | `smithable.ux.yml` `assistant` | `voice: plain \| friendly \| formal` | its manner, as a theme is a manner: `plain` (the default: short, no pleasantries), `friendly`, `formal` |
 
 The five questions (ARCHITECTURE §2.4): the manner is wanted in every app that has the panel;

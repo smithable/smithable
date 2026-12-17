@@ -10,7 +10,7 @@ import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { AppLink } from "./AppLink";
-import type { Turn } from "./ask";
+import { STARTERS, type Turn } from "./ask";
 import type { Answer } from "./assistant.server";
 import { Turn as Bubble, ChatHeader, ChatLauncher, ChatLog, ChatNotice, ChatPanel } from "./Chat";
 import { Shown } from "./Inspector";
@@ -114,6 +114,9 @@ export function Ask({
   const [question, setQuestion] = useState("");
   const [asked, setAsked] = useState<Asked[]>([]);
   const [busy, setBusy] = useState(false);
+  // The questions to start with, asked of the app once when the panel opens with nothing asked
+  // (the rules' own, from what this person may read: no model); they go once a question is asked.
+  const [starters, setStarters] = useState<{ who: string; questions: string[] }>();
   // The tab's conversation for this person, once the page runs in the browser; another person's
   // (signed out, or someone else signed in) is forgotten.
   useEffect(() => {
@@ -156,6 +159,21 @@ export function Ask({
     event.preventDefault();
     void send(question.trim());
   };
+  // The page makes its `ask` anew at each render: the effect reads the latest, never restarts for it.
+  const latestAsk = useRef(ask);
+  latestAsk.current = ask;
+  useEffect(() => {
+    if (!open || asked.length || starters?.who === who) return;
+    let current = true;
+    latestAsk
+      .current(STARTERS, [])
+      .then((found) => current && setStarters({ who, questions: found.suggestions ?? [] }))
+      .catch(() => current && setStarters({ who, questions: [] }));
+    return () => {
+      current = false;
+    };
+  }, [open, asked.length, starters, who]);
+  const tries = !asked.length && starters?.who === who ? starters.questions : [];
   useClearOfControls(open);
   const closePanel = () => setOpen(false);
   return (
@@ -206,6 +224,25 @@ export function Ask({
           }
           composer={
             <form method="post" onSubmit={submit} className="space-y-2">
+              {tries.length > 0 && (
+                <div data-part="starters" className="space-y-1">
+                  <p className="text-xs text-muted-foreground">{w.tryAsking}</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {tries.map((s) => (
+                      <Button
+                        key={s}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => void send(s)}
+                      >
+                        {s}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="flex gap-2">
                 <Input
                   aria-label={w.question}
