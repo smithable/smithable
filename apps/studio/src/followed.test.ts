@@ -6,6 +6,7 @@ import {
   keepFollowed,
   keptFollowed,
   onFollowedElsewhere,
+  refreshPeople,
   stillFollowed,
 } from "./followed";
 
@@ -206,4 +207,26 @@ test("a removal is not acted on once the person followed, the project or the che
   // Still there: here, with the read handed back.
   const here = async () => ({ project: shop, ids: ["sample-maja"] });
   expect(await checkFollowed(shop, "sample-maja", here, () => true)).toMatchObject({ now: "here" });
+});
+
+test("the sample users read again after a change: none answering is said, and a later ask recovers (T3990)", async () => {
+  vi.useFakeTimers();
+  try {
+    let healthy = false;
+    let reads = 0;
+    const read = () => {
+      reads++;
+      return healthy ? Promise.resolve(["sample-emil"]) : new Promise<string[]>(() => {});
+    };
+    const first = refreshPeople(read, () => true);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(await first).toEqual({ unsure: true });
+    expect(reads).toBe(FOLLOW_CHECK.tries);
+    // Asked again, with the server back: the list is the answer, and a given-up ask says nothing.
+    healthy = true;
+    expect(await refreshPeople(read, () => true)).toEqual({ people: ["sample-emil"] });
+    expect(await refreshPeople(read, () => false)).toEqual({ stale: true });
+  } finally {
+    vi.useRealTimers();
+  }
 });

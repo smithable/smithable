@@ -486,7 +486,7 @@ export function Preview({
                 <path d="m5 6 3 3 3-3" />
               </svg>
             </button>
-            {previewingAs && (
+            {previewingAs && !unsureWho && (
               <span
                 role="status"
                 className="shrink-0 truncate rounded-md bg-accent-soft px-2 py-1 text-xs whitespace-nowrap"
@@ -494,7 +494,7 @@ export function Preview({
                 Previewing as {previewingAs.name}, {previewingAs.role}
               </span>
             )}
-            {unsureWho && !previewingAs && (
+            {unsureWho && (
               <button
                 type="button"
                 onClick={unsureWho}

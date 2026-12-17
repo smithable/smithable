@@ -52,12 +52,11 @@ import { FeedbackDialog } from "./Feedback";
 import { FirstLook } from "./FirstLook";
 import type { LookSession } from "./first-look";
 import {
-  bounded,
   checkFollowed,
-  FOLLOW_CHECK,
   keepFollowed,
   keptFollowed,
   onFollowedElsewhere,
+  refreshPeople,
 } from "./followed";
 import type { GuideLine, ShownChange } from "./GuideTour";
 import { guideOff, TOURS } from "./guide";
@@ -321,27 +320,22 @@ export function App() {
   // Keyed on the revision, which every change moves: the sample users (samples/people.yml) are
   // not among the spec files in project.files.
   const revision = project?.revision;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: recheck is the person's ask to look again
   useEffect(() => {
     if (!followed || !revision) return;
     // Only the latest revision's answer counts: an older one arriving last would bring back a removed user.
     let current = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     // A read that fails is tried again a few times, so a removed user does not stay on the badge
     // until some later change (T1752).
-    const read = (tries: number): void => {
-      bounded(FOLLOW_CHECK.readMs, api.people).then(
-        (people) => current && setPeople(people),
-        () => {
-          if (current && tries > 0) timer = setTimeout(() => read(tries - 1), 2000);
-        },
-      );
-    };
-    read(3);
+    // The list is not trusted when no read answers: the badge says so and offers to look again (T3990).
+    void refreshPeople(api.people, () => current).then((got) => {
+      if ("people" in got) setPeople(got.people);
+      else if ("unsure" in got) setUnsure(true);
+    });
     return () => {
       current = false;
-      clearTimeout(timer);
     };
-  }, [followed, revision]);
+  }, [followed, revision, recheck]);
   useEffect(() => {
     if (!followed) return;
     const onMessage = (e: MessageEvent) => {

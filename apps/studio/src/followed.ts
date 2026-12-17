@@ -79,6 +79,34 @@ export function bounded<T>(ms: number, read: () => Promise<T>): Promise<T> {
   });
 }
 
+/** Up to `tune.tries` bounded runs, one at a time; `stale` once `current()` no longer holds, `unsure` when none answered. */
+async function attempts<T>(
+  run: () => Promise<T>,
+  current: () => boolean,
+  tune: typeof FOLLOW_CHECK,
+): Promise<{ value: T } | { unsure: true } | { stale: true }> {
+  for (let attempt = 0; attempt < tune.tries; attempt++) {
+    if (!current()) return { stale: true };
+    try {
+      const value = await bounded(tune.readMs, run);
+      return current() ? { value } : { stale: true };
+    } catch {
+      if (attempt < tune.tries - 1) await new Promise((r) => setTimeout(r, tune.wait));
+    }
+  }
+  return current() ? { unsure: true } : { stale: true };
+}
+
+/** The sample users read again after a change: the answer, `unsure` when no read answered, `stale` when given up. */
+export async function refreshPeople<T>(
+  read: () => Promise<T>,
+  current: () => boolean,
+  tune = FOLLOW_CHECK,
+): Promise<{ people: T } | { unsure: true } | { stale: true }> {
+  const got = await attempts(read, current, tune);
+  return "value" in got ? { people: got.value } : got;
+}
+
 /**
  * Whether the followed person is still among the sample users, by reads that are each bounded, a few
  * of them, one at a time. `gone` is said only by a read that came back whole for this project while
@@ -93,18 +121,16 @@ export async function checkFollowed<T extends { project: string; ids: string[] }
   current: () => boolean,
   tune = FOLLOW_CHECK,
 ): Promise<{ now: "here" | "gone" | "elsewhere" | "unsure" | "stale"; fresh?: T }> {
-  for (let attempt = 0; attempt < tune.tries; attempt++) {
-    if (!current()) return { now: "stale" };
-    try {
-      let fresh: T | undefined;
-      const now = await followedNow(project, id, async () => {
-        fresh = await bounded(tune.readMs, read);
+  let fresh: T | undefined;
+  const got = await attempts(
+    () =>
+      followedNow(project, id, async () => {
+        fresh = await read();
         return fresh;
-      });
-      return current() ? { now, fresh } : { now: "stale" };
-    } catch {
-      if (attempt < tune.tries - 1) await new Promise((r) => setTimeout(r, tune.wait));
-    }
-  }
-  return { now: current() ? "unsure" : "stale" };
+      }),
+    current,
+    tune,
+  );
+  if ("value" in got) return { now: got.value, fresh };
+  return { now: "unsure" in got ? "unsure" : "stale" };
 }
