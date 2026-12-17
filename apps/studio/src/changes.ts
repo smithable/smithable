@@ -5,6 +5,7 @@ import { type ApplyVersionResult, api, type OperationEnvelope, type Project } fr
 import type { Spec } from "./engine";
 import type { OpenOld } from "./OldVersion";
 import { plainRefusal } from "./refusal";
+import { STOPPED_SENTENCE } from "./StoppedNotice";
 import type { Hint } from "./StudioHints";
 import type { PresentedDiagnostic } from "./validation-notice";
 
@@ -157,7 +158,9 @@ export function useChanges({
         result.ok && spec.ir ? describeChange(name, args, spec.ir, spec.content) : undefined;
       setMessage({
         ok: result.ok,
-        text: plain ?? summary,
+        // A failure on our side: a plain sentence first, what the run said folded under it (T4140).
+        text: result.report ? STOPPED_SENTENCE : (plain ?? summary),
+        ...(result.report ? { detail: summary } : {}),
         change: result.ok,
         report: result.report,
         failure: Boolean(result.report),

@@ -95,6 +95,7 @@ import { ReportDialog } from "./Report";
 import { type RuntimeProgress, readRuntimeProgress } from "./RuntimeProgress";
 import { needsLook, releaseProgress, trustedRelease } from "./release-review";
 import { type Bounds, type LayerMode, SmithLayer, sideFor, useSmithPlace } from "./SmithLayer";
+import { StoppedActions, StoppedText } from "./StoppedNotice";
 import { StudioHelp } from "./StudioHelp";
 import { type Hint, StudioHint, useStudioHint } from "./StudioHints";
 import { StudioOverlay } from "./StudioOverlay";
@@ -175,6 +176,8 @@ export function App() {
     report?: "offer";
     /** Something went wrong (not a change refused): the bar offers Troubleshoot. */
     failure?: boolean;
+    /** The technical text of a failure, folded under its plain sentence. */
+    detail?: string;
     /** Left for Studio by the making or the daemon (a description that could not be used): its id. */
     notice?: string;
     diagnostics?: PresentedDiagnostic[];
@@ -2124,9 +2127,11 @@ export function App() {
                       : "border-red-200 bg-red-50",
                 )}
               >
-                <span className="min-w-0 flex-1 whitespace-pre-wrap">
-                  {pending ? pending.impact : message?.text}
-                </span>
+                {pending ? (
+                  <span className="min-w-0 flex-1 whitespace-pre-wrap">{pending.impact}</span>
+                ) : (
+                  <StoppedText text={message?.text ?? ""} detail={message?.detail} />
+                )}
                 {pending ? (
                   <>
                     <Button
@@ -2153,14 +2158,13 @@ export function App() {
                   </Button>
                 ) : (
                   <>
-                    {message?.failure && (
-                      <Button variant="ghost" onClick={() => setTroubleshooting(true)}>
-                        Troubleshoot
-                      </Button>
-                    )}
-                    <Button variant="ghost" onClick={() => setMessage(undefined)}>
-                      Dismiss
-                    </Button>
+                    <StoppedActions
+                      failure={message?.failure}
+                      report={message?.report}
+                      onReport={() => setReporting(true)}
+                      onTroubleshoot={() => setTroubleshooting(true)}
+                      onDismiss={() => setMessage(undefined)}
+                    />
                   </>
                 )}
               </div>
@@ -2182,7 +2186,7 @@ export function App() {
           )}
           {troubleshooting && message && (
             <TroubleshootDialog
-              error={message.text}
+              error={[message.text, message.detail].filter(Boolean).join("\n\n")}
               canUndo={project.trace.some((t) => !t.undone && !t.isUndo)}
               onReport={() => setReporting(true)}
               onUndo={() => void undo()}
