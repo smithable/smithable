@@ -650,9 +650,9 @@ export async function checkStudioSelection(browser, base, shot) {
     // (T3401), and Select is off there too. The page of the very link that is clicked is marked, so
     // it is clicked again only on a new page; on the same page, a link that is not followed fails.
     const href = await renamed.getAttribute("href");
-    const until = Date.now() + 60000;
     let refused;
     const followed = async () => {
+      const until = Date.now() + 60000;
       while (Date.now() < until) {
         if (page.frames().some((at) => URL.parse(at.url())?.pathname === href)) return true;
         const marked = await frame.locator("html[data-sm-followed]").count();
@@ -661,7 +661,9 @@ export async function checkStudioSelection(browser, base, shot) {
       }
       throw new Error(`The link to ${href} was clicked and not followed`, { cause: refused });
     };
+    let clicks = 0;
     do {
+      assert.ok(clicks++ < 5, "The preview was loaded anew after each of five clicks on the link");
       await frame.locator("body[data-hydrated=true]").waitFor();
       const link = await renamed.elementHandle();
       refused = await link
