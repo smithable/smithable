@@ -1,6 +1,6 @@
 # Applying an old version
 
-Design, 2026-11-20. Not built. The core contract for the eighth build of the preview-first Studio (studio-preview-first.md, "History you can try before applying"): a person looks at an earlier version of the app and makes it the current one. Looking is designed in old-version-preview.md; this note is only about **Apply this version**.
+Design, 2026-11-20. Implemented by the `restoreVersion` operation in `packages/cli/src/restore.ts` and `ApplyVersionDialog` in Studio. The core contract for the eighth build of the preview-first Studio (studio-preview-first.md, "History you can try before applying"): a person looks at an earlier version of the app and makes it the current one. Looking is designed in old-version-preview.md; this note is only about **Apply this version**.
 
 ## 1. What a version is
 
