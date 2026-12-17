@@ -110,8 +110,13 @@ export async function checkStudioDraft(browser, base) {
           .waitFor({ state: "hidden" });
       const expected = kind === "follow-up" ? "" : draft;
       assert.equal(await input.inputValue(), expected, `${kind} completion lost the newer draft`);
+      const draftKey = `smithable:ask-draft:${JSON.stringify([
+        project.localDir ?? "studio",
+        project.name,
+        "ready",
+      ])}`;
       assert.equal(
-        await input.evaluate(() => sessionStorage.getItem("smithable:ask-draft")),
+        await input.evaluate((key) => sessionStorage.getItem(key), draftKey),
         expected || null,
       );
       if (kind === "follow-up")
