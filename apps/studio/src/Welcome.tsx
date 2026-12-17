@@ -40,10 +40,12 @@ export function Welcome({
   build,
   speech,
   onContinue,
+  visible = true,
 }: {
   build: Build;
   speech: WelcomeSpeech;
   onContinue: (choice: WelcomeChoice) => void;
+  visible?: boolean;
 }) {
   const [mode, setMode] = useState<Mode>();
   const [draftVoice, setDraftVoice] = useState<string>();
@@ -56,14 +58,25 @@ export function Welcome({
   const currentSpeech = useRef(speech);
   currentSpeech.current = speech;
   const transferCall = useRef(false);
+  const focused = useRef(false);
 
   useEffect(() => {
-    greeting.current?.focus();
-    return () => {
+    if (!visible) {
+      currentSpeech.current.stopSpeaking();
+      currentSpeech.current.endCall();
+    } else if (!focused.current) {
+      greeting.current?.focus();
+      focused.current = true;
+    }
+  }, [visible]);
+
+  useEffect(
+    () => () => {
       currentSpeech.current.stopSpeaking();
       if (!transferCall.current) currentSpeech.current.endCall();
-    };
-  }, []);
+    },
+    [],
+  );
 
   const choose = (choice: Mode) => {
     if (choice !== "call") speech.endCall();

@@ -22,12 +22,15 @@ export function Greeting({
   ready,
   presenting,
   speech,
+  introduced = false,
 }: {
   ready: Ready;
   presenting: boolean;
+  introduced?: boolean;
   /** The line about his voice is true only when he can speak and the sound is on. */
   speech: { canSpeak: boolean; sound: boolean };
 }) {
+  if (introduced) return null;
   return (
     <div className={cx(SMITHS, "space-y-1")}>
       {greetingText(ready.appName, presenting, speech.canSpeak && speech.sound).map((line) => (

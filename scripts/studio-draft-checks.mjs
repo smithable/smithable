@@ -110,10 +110,6 @@ export async function checkStudioDraft(browser, base) {
           .waitFor({ state: "hidden" });
       const expected = kind === "follow-up" ? "" : draft;
       assert.equal(await input.inputValue(), expected, `${kind} completion lost the newer draft`);
-      assert.equal(
-        await input.evaluate(() => sessionStorage.getItem("smithable:ask-draft")),
-        expected || null,
-      );
       if (kind === "follow-up")
         assert.equal(
           requests[1],
@@ -121,6 +117,10 @@ export async function checkStudioDraft(browser, base) {
           "follow-up context was lost",
         );
       else assert.ok(await send.isEnabled(), `${kind} left the retained draft unsendable`);
+      await page.reload();
+      await openSmith(page);
+      await input.waitFor();
+      assert.equal(await input.inputValue(), expected, `${kind} draft changed after reloading`);
       console.log(`  ✓ Smith draft: ${kind}`);
     } finally {
       release();

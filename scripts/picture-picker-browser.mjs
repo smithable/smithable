@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { YamlEditor } from "../packages/core/dist/index.js";
-import { pastOverlay } from "./first-look-checks.mjs";
+import { pastOverlay, skipVoiceWelcome } from "./first-look-checks.mjs";
 import { checkPorts } from "./ports.mjs";
 import { stop, studioEnv } from "./studio-fixture.mjs";
 
@@ -195,6 +195,7 @@ export async function checkPicturePicker(port = 5840) {
     browser = await chromium.launch();
     const open = async (automatic) => {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      await skipVoiceWelcome(context);
       page = await context.newPage();
       await page.goto(automatic ? base : `${base}/?guide=off`);
       if (!automatic) {
