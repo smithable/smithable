@@ -368,9 +368,12 @@ export async function checkFirstLook(browser, base, shot) {
       "a tried density or font wrote something",
     );
     assert.deepEqual(settingOps, [], "a tried density or font sent an operation");
+    // A color picked and Apply pressed at once still keeps the color (the draft takes it at once).
+    await panel.getByLabel("Brand color", { exact: true }).fill("#336699");
     await panel.getByRole("button", { name: "Apply", exact: true }).click();
     await page.waitForFunction(() => document.querySelector('.look-panel[aria-busy="false"]'));
     const appliedSettings = (await project()).files.ux;
+    assert.match(appliedSettings, /#336699/i, "Apply pressed at once dropped the color");
     assert.match(appliedSettings, /density: compact/);
     assert.ok(appliedSettings.includes(fontChoice), "Apply did not keep the font tried on");
     assert.deepEqual(

@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import {
+  draftAfterApply,
   draftIsEmpty,
   draftSteps,
   draftWords,
@@ -200,6 +201,21 @@ describe("a look tried on in Look's preview (T4161)", () => {
       { op: "resetThemeOverride", args: { key: "primary" } },
       { op: "setTheme", args: { preset: "forest", density: "compact" } },
     ]);
+  });
+  test("after an Apply only what it kept comes off: a color changed meanwhile stays tried on", () => {
+    const applied = { density: "compact", font: "" };
+    expect(draftAfterApply(applied, applied)).toEqual({});
+    expect(draftAfterApply({ ...applied, primary: "#112233" }, applied)).toEqual({
+      primary: "#112233",
+    });
+    // The same setting changed again while it was written is not the one kept.
+    expect(draftAfterApply({ density: "comfortable", font: "" }, applied)).toEqual({
+      density: "comfortable",
+    });
+    // A theme left tried on for the lab (Customize keeps settings only) stays.
+    expect(
+      draftAfterApply({ preset: "forest", density: "compact" }, { density: "compact" }),
+    ).toEqual({ preset: "forest" });
   });
   test("said in a few words", () => {
     expect(draftWords({ preset: "forest" }, name)).toBe("FOREST");

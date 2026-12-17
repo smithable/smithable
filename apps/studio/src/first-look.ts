@@ -37,6 +37,13 @@ export function draftWords(draft: LookDraft, humanize: (name: string) => string)
     : (parts[0] ?? "");
 }
 
+/** What is still only tried on after an Apply that kept `applied`: a change made meanwhile stays. */
+export function draftAfterApply(now: LookDraft, applied: LookDraft): LookDraft {
+  return Object.fromEntries(
+    Object.entries(now).filter(([key, value]) => applied[key as keyof LookDraft] !== value),
+  ) as LookDraft;
+}
+
 /**
  * The operations that keep a draft, for one Undo step when there are several: a setting put back
  * to the theme's own is a reset, and the rest is one setTheme.

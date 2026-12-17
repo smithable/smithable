@@ -25,6 +25,7 @@ import {
 import { SiteHeader } from "./builder/SiteHeader";
 import type { Spec } from "./engine";
 import {
+  draftAfterApply,
   draftIsEmpty,
   draftSteps,
   draftWords,
@@ -190,23 +191,33 @@ export function LookPanel({
   const tried = !draftIsEmpty(draft);
   const applying = useRef(false);
   const applies = useRef(0);
+  const previewed = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!tried) return;
     let active = true;
-    adapter.then(
-      (loaded) => {
-        // Not after Apply: the refresh inside it re-renders while `tried` is still set.
-        if (!active || closed.current || applying.current || draftNow.current !== draft) return;
-        try {
-          tryThemeInPreview(triedThemeCss(loaded, spec, project, draft));
-        } catch (reason) {
-          setError((reason as Error).message);
-        }
-      },
-      (reason: Error) => active && setError(reason.message),
-    );
+    // The draft itself is always current (Apply reads it); only the preview's rebuild waits while
+    // a color is dragged.
+    const wait = draft.primary !== previewed.current ? 120 : 0;
+    previewed.current = draft.primary;
+    const timer = setTimeout(() => {
+      if (active) preview();
+    }, wait);
+    const preview = () =>
+      adapter.then(
+        (loaded) => {
+          // Not after Apply: the refresh inside it re-renders while `tried` is still set.
+          if (!active || closed.current || applying.current || draftNow.current !== draft) return;
+          try {
+            tryThemeInPreview(triedThemeCss(loaded, spec, project, draft));
+          } catch (reason) {
+            setError((reason as Error).message);
+          }
+        },
+        (reason: Error) => active && setError(reason.message),
+      );
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, [adapter, tried, draft, spec, project]);
   // Closing the panel any way takes a look only tried on off the preview.
@@ -257,7 +268,8 @@ export function LookPanel({
             ),
       );
       if (ok) {
-        update(settingsOnly && themeKept ? { preset: themeKept } : {});
+        // Only what was kept comes off: a color changed while the write ran is still tried on.
+        update(draftAfterApply(draftNow.current, taken));
         // The preview may take the new stylesheet without a new page: the tried CSS comes off,
         // or it would hide every later change. A theme still tried on goes back on.
         letGoTriedTheme(true);
@@ -650,7 +662,7 @@ function Row({
   );
 }
 
-/** The brand color, applied when the picker settles rather than at every step of a drag. */
+/** The brand color: the draft takes every step of a drag at once; the preview rebuilds when it settles. */
 function BrandColor({
   id,
   value,
@@ -661,9 +673,7 @@ function BrandColor({
   onChange: (color: string) => void;
 }) {
   const [shown, setShown] = useState(value || "#2563eb");
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => setShown(value || "#2563eb"), [value]);
-  useEffect(() => () => clearTimeout(timer.current), []);
   return (
     <div className="flex items-center justify-between gap-3 text-sm">
       <label htmlFor={id}>Brand color</label>
@@ -686,8 +696,7 @@ function BrandColor({
           onChange={(event) => {
             const color = event.target.value;
             setShown(color);
-            clearTimeout(timer.current);
-            timer.current = setTimeout(() => onChange(color), 150);
+            onChange(color);
           }}
         />
       </span>
