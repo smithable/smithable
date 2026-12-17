@@ -6933,14 +6933,15 @@ async function askPanelFlow(dir, base) {
     await page.reload();
     await hydrated(page);
     await page.locator('[data-kit="ask-launch"]').waitFor();
-    // A wide screen with the sidebar: the shell and the sidebar are a screen less Ask's row, so
-    // a page as short as this one does not scroll (T2767).
+    // A wide screen with the sidebar: the shell is a screen, its main column padded at the end for
+    // the button, so a page as short as this one does not scroll (T2767, T3978).
     const over = await page.evaluate(
       () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
     );
-    if (over > 1) throw new Error(`a short page scrolls by ${over}px beside Ask's row`);
+    if (over > 1) throw new Error(`a short page scrolls by ${over}px with Ask on it`);
     if (await hint.count()) throw new Error("Ask's hint came back after Ask had opened");
-    // A form's sticky Save row stands on Ask's row: its foot is the row's top.
+    // A form's sticky Save row stands at the window's foot, and what is in it is clear of the
+    // button, which floats at the right (T3978).
     const listed = page.url();
     await page.goto(`${base}/admin/tasks/new`);
     const save = page.locator('[data-kit="model-form"] [data-part="actions"]');
@@ -6950,13 +6951,26 @@ async function askPanelFlow(dir, base) {
       { width: 390, height: 500 },
     ]) {
       await page.setViewportSize(size);
-      const gap = await save.evaluate((bar) => {
-        const lane = Number.parseFloat(getComputedStyle(document.body, "::after").height);
-        if (!(lane > 0) || !(bar.getBoundingClientRect().height > 0)) return Number.NaN;
-        return Math.round(window.innerHeight - lane - bar.getBoundingClientRect().bottom);
+      const found = await save.evaluate((bar) => {
+        const box = bar.getBoundingClientRect();
+        const corner = document.querySelector('[data-chat="corner"]');
+        const out = corner.getBoundingClientRect();
+        // Where the button stands when it is out: 1rem from the right edge.
+        const left = document.documentElement.clientWidth - 16 - out.width;
+        const covered = [...bar.querySelectorAll("button, a, input")].filter((c) => {
+          const r = c.getBoundingClientRect();
+          return r.width > 0 && r.right > left && r.bottom > out.top && r.top < out.bottom;
+        });
+        return { gap: Math.round(window.innerHeight - box.bottom), covered: covered.length };
       });
-      if (!(Math.abs(gap) <= 1))
-        throw new Error(`a form's Save row ends ${gap} px above Ask's row (${size.width} px)`);
+      if (Math.abs(found.gap) > 1)
+        throw new Error(
+          `a form's Save row ends ${found.gap} px above the window's foot (${size.width} px)`,
+        );
+      if (found.covered)
+        throw new Error(
+          `the Ask button covers ${found.covered} control(s) of the Save row (${size.width} px)`,
+        );
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(listed);
