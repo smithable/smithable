@@ -3,9 +3,9 @@ import { useEffect, useState } from "react";
 const stages = {
   preparing: "Preparing runtime update",
   dependencies: "Preparing dependencies",
-  routes: "Generating routes",
-  typecheck: "Checking types",
-  tests: "Running tests",
+  routes: "Preparing app pages",
+  typecheck: "Checking the app's code",
+  tests: "Running the app's checks",
   publishing: "Updating app runtime",
   "applying-edit": "Applying your edit",
 };
