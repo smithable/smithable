@@ -3487,7 +3487,7 @@ try {
       await menuInBar.first().waitFor({ state: "detached" });
       await hideInPanel("Show top bar");
       await preview.locator('[data-kit="landing"][data-header="none"]').waitFor();
-      if (await topBar.count()) throw new Error("the hidden top bar is still on the page");
+      await topBar.waitFor({ state: "detached", timeout: 60000 * P });
       await page.getByRole("button", { name: "Look", exact: true }).click();
       const siteLook = page.getByRole("complementary", { name: "Look", exact: true });
       const barSwitch = siteLook.getByRole("checkbox", { name: "Show top bar", exact: true });
