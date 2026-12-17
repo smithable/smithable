@@ -252,6 +252,13 @@ test("a gate waits while the boot's clean-up of /tmp runs, and no longer than it
     // A systemctl that says "activating" until it has been asked as often as there are lines in left.
     const bin = join(home, "bin");
     mkdirSync(bin);
+    // SECONDS is normally wall time. Freeze it in this gate's Bash and advance it only
+    // when the sweep sleeps, so the deadline is independent of scheduling delays.
+    const clock = join(home, "clock.sh");
+    writeFileSync(
+      clock,
+      'unset SECONDS\nSECONDS=0\nsleep() { if [ "$1" = 0.123 ]; then SECONDS=$((SECONDS + 1)); else command sleep "$@"; fi; }\n',
+    );
     writeFileSync(
       join(bin, "systemctl"),
       '#!/bin/sh\necho x >> "$ASKED"\n[ "$(wc -l < "$ASKED")" -le "$SWEEPING" ] && echo activating || echo active\n',
@@ -265,7 +272,8 @@ test("a gate waits while the boot's clean-up of /tmp runs, and no longer than it
           PATH: `${bin}:${process.env.PATH}`,
           ASKED: join(home, "asked"),
           SWEEPING: String(sweeping),
-          GATE_SWEEP_EVERY: "1",
+          BASH_ENV: clock,
+          GATE_SWEEP_EVERY: "0.123",
           GATE_HOME: home,
           SESSION: "t",
           GATE_RUN: 'echo "ran after $(wc -l < "$ASKED")"',
@@ -283,7 +291,7 @@ test("a gate waits while the boot's clean-up of /tmp runs, and no longer than it
     assert.match(none.stdout, /ran after 1\n/);
     const limited = run(1000, { GATE_SWEEP_MAX: "2" });
     assert.equal(limited.status, 0, limited.stderr);
-    assert.match(limited.stdout, /ran after [2-4]\n/);
+    assert.match(limited.stdout, /waiting for the boot's clean-up[\s\S]*ran after 3\n/);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
