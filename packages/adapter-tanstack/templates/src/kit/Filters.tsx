@@ -145,6 +145,9 @@ export function Filters({
    */
   onChange: (next: FilterValues & { sort?: string }, change: FilterChange) => void;
 }) {
+  // The sort icon's tip stays away after an order is chosen (the select keeps the focus and the
+  // pointer): until the focus leaves, or the pointer comes in again.
+  const [chosen, setChosen] = useState(false);
   // The labels in the language now (languages.md §4).
   const filters = given.map((f) => ({
     ...f,
@@ -264,6 +267,8 @@ export function Filters({
             "md:self-start has-focus-visible:ring-2 has-focus-visible:ring-ring",
             sorted && IN_USE,
           )}
+          data-chosen={chosen || undefined}
+          onPointerEnter={() => setChosen(false)}
         >
           <ArrowDownWideNarrow aria-hidden className="size-5" />
           <label htmlFor={`${id}-sort`} className="sr-only">
@@ -274,8 +279,10 @@ export function Filters({
             value={sort ?? ""}
             onChange={(e) => {
               const sort = e.target.value || undefined;
+              setChosen(true);
               send(() => ({ sort }));
             }}
+            onBlur={() => setChosen(false)}
             className="absolute inset-0 size-full cursor-pointer appearance-none bg-card text-base text-foreground opacity-0"
           >
             <option value="">{unsorted}</option>
@@ -300,7 +307,7 @@ function Tip({ children, end = false }: { children: React.ReactNode; end?: boole
     <span
       aria-hidden
       className={cn(
-        "pointer-events-none absolute top-full z-30 mt-1.5 hidden whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background group-hover:block group-focus-visible:block group-has-focus-visible:block group-aria-expanded:hidden! pointer-coarse:hidden!",
+        "pointer-events-none absolute top-full z-30 mt-1.5 hidden whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background group-hover:block group-focus-visible:block group-has-focus-visible:block group-aria-expanded:hidden! group-data-chosen:hidden! pointer-coarse:hidden!",
         end && "right-0",
       )}
     >
