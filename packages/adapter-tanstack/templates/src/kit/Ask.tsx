@@ -282,7 +282,7 @@ export function Ask({
 
 /**
  * The button stays clear of what the page has under it (T3978): while the page scrolls, and when
- * it stops, a control (a link, a button, a field, a table cell) at the button's place tucks it
+ * it stops, a control (a button, a field, a menu item; not a link or the button that opens a whole row, which a card or row is) at the button's place tucks it
  * against the window's edge, where hover or focus slides it out again. Not while Ask is open: the
  * panel stands above it then. The page never reserves a strip for the button.
  */
@@ -308,10 +308,12 @@ function useClearOfControls(open: boolean) {
         [at + box.width - 2, box.bottom - 2],
         [at + box.width / 2, (box.top + box.bottom) / 2],
       ];
+      // What shows where the button would stand: the topmost thing that is not the button.
       const covered = spots.some(([x, y]) =>
         document
           .elementsFromPoint(x ?? 0, y ?? 0)
-          .some((hit) => !el.contains(hit) && hit.closest(CONTROLS)),
+          .find((hit) => !el.contains(hit))
+          ?.closest(CONTROLS),
       );
       el.toggleAttribute("data-tucked", covered);
     };
@@ -335,7 +337,8 @@ function useClearOfControls(open: boolean) {
 }
 
 /** What a button must not cover. */
-const CONTROLS = "a, button, input, select, textarea, td, th, [role='menuitem']";
+const CONTROLS =
+  "button:not([data-part='record-open']), input, select, textarea, [role='menuitem']";
 
 /**
  * The icon on the button. About once a minute, while the page is in view, the stars' colours fill the

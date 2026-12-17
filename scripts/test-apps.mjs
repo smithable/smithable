@@ -6861,7 +6861,9 @@ async function askPanelFlow(dir, base) {
         ]) {
           const hit = document
             .elementFromPoint(x, y)
-            ?.closest("a, button, input, select, textarea, td, th");
+            ?.closest(
+              "button:not([data-part='record-open']), input, select, textarea, [role='menuitem']",
+            );
           if (hit)
             found.push(`${hit.tagName.toLowerCase()} "${hit.textContent?.trim().slice(0, 40)}"`);
         }
