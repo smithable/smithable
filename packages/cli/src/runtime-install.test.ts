@@ -46,8 +46,13 @@ const LOCK = JSON.stringify({
 });
 const POLICY =
   "minimumReleaseAge: 1440\nminimumReleaseAgeStrict: true\nminimumReleaseAgeIgnoreMissingTime: false\n";
-const BEFORE =
-  "allowBuilds:\n  better-sqlite3: true\n  esbuild: true\noverrides:\n  esbuild: 0.28.2\n";
+// What generate wrote for an app before T4044: the scaffold and the profile's overrides as they were then
+// (the current ones: an older override is a resolution change of its own, and not this).
+const OVERRIDES = Object.entries(STACK_PROFILE.overrides)
+  .map(([name, version]) => `  ${name}: ${version}\n`)
+  .join("");
+const BEFORE = `allowBuilds:\n  better-sqlite3: true\n  esbuild: true\noverrides:\n${OVERRIDES}`;
+const OLDER = BEFORE.replace(/(esbuild: )[\d.]+\n$/, "$10.27.0\n");
 const theme = {
   name: "paper",
   text: 'smithableTheme: 0.1\nname: paper\nmodes: light\nlight: { background: "#ffffff", foreground: "#101522", primary: "#335588" }\n',
@@ -84,7 +89,7 @@ function app(workspace = BEFORE) {
   writeFileSync(join(dir, "generated.txt"), "prior runtime\n");
   writeFileSync(
     join(dir, "smithable.lock"),
-    JSON.stringify({ smithable: VERSION, stackPinsHash: "a".repeat(64) }),
+    JSON.stringify({ ...JSON.parse(LOCK), stackPinsHash: "a".repeat(64) }),
   );
   writeFileSync(join(dir, "package.json"), '{"name":"fixture","version":"1.0.0"}\n');
   writeFileSync(join(dir, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
@@ -93,26 +98,31 @@ function app(workspace = BEFORE) {
   const log = join(root, "pnpm.log");
   writeFileSync(
     join(bin, "pnpm"),
-    `#!${process.execPath}\nrequire('node:fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + '\\n');\n`,
+    `#!${process.execPath}\nconst fs = require('node:fs');\nfs.appendFileSync(${JSON.stringify(log)}, JSON.stringify([process.argv.slice(2), Object.keys(process.env)]) + '\\n');\nif (process.argv[2] === 'install') fs.mkdirSync('node_modules', { recursive: true });\n`,
     { mode: 0o755 },
   );
   vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH}`);
   ensureRepository(dir);
   return {
     dir,
-    calls: () =>
-      readFileSync(log, "utf8")
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => JSON.parse(line) as string[]),
+    calls: () => recorded(log).map(([args]) => args),
+    envs: () => recorded(log).map(([, names]) => names),
+    installEnvs: () =>
+      recorded(log)
+        .filter(([[phase]]) => phase === "install")
+        .map(([, names]) => names),
     installs: () =>
-      readFileSync(log, "utf8")
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => JSON.parse(line) as string[])
+      recorded(log)
+        .map(([args]) => args)
         .filter(([phase]) => phase === "install"),
   };
 }
+
+const recorded = (log: string) =>
+  readFileSync(log, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as [string[], string[]]);
 
 async function update(dir: string) {
   const io = captureIo();
@@ -120,6 +130,7 @@ async function update(dir: string) {
   expect(code, io.stderr).toBe(0);
 }
 
+const RELAX = "pnpm_config_minimum_release_age_ignore_missing_time";
 const hosted = () => vi.stubEnv("SMITHABLE_HOSTED_LEVEL", "normal");
 const sharedSet = () => vi.stubEnv("pnpm_config_virtual_store_dir", "/opt/deps/node_modules/.pnpm");
 
@@ -139,7 +150,7 @@ test("hosted, no prepared set: an app that only gained the policy installs nothi
 test("hosted, prepared set: only the policy added installs from the lock, offline, never resolving again", async () => {
   hosted();
   sharedSet();
-  const { dir, installs } = app();
+  const { dir, installs, installEnvs } = app();
   state.workspace = BEFORE + POLICY;
   await update(dir);
   expect(installs()).toEqual([
@@ -151,6 +162,8 @@ test("hosted, prepared set: only the policy added installs from the lock, offlin
       "--offline",
     ],
   ]);
+  // A frozen install resolves nothing, so it need not ask the mirror for publication times.
+  expect(installEnvs().flat()).toContain(RELAX);
 });
 
 test("hosted: an old exclusion taken out with the policy added is still only the policy", async () => {
@@ -166,7 +179,7 @@ test("hosted: any other change to the workspace file resolves again, as before",
   hosted();
   sharedSet();
   const { dir, installs } = app();
-  state.workspace = `${BEFORE.replace("esbuild: 0.28.2", "esbuild: 0.28.3")}${POLICY}`;
+  state.workspace = `${OLDER}${POLICY}`;
   await update(dir);
   expect(installs()).toEqual([
     [
@@ -182,11 +195,13 @@ test("hosted: any other change to the workspace file resolves again, as before",
 test("hosted: a changed package.json resolves again, with or without the policy", async () => {
   hosted();
   sharedSet();
-  const { dir, installs } = app();
+  const { dir, installs, installEnvs } = app();
   state.workspace = BEFORE + POLICY;
   state.other = { "package.json": '{"name":"fixture","version":"2.0.0"}\n' };
   await update(dir);
   expect(installs().map((args) => args.includes("--no-frozen-lockfile"))).toEqual([true]);
+  // An install that resolves keeps the whole release-age rule: nothing is relaxed for it.
+  expect(installEnvs().flat()).not.toContain(RELAX);
 });
 
 test("an app that already has the policy and no other change installs from the lock as before", async () => {
@@ -214,48 +229,62 @@ test("releasePolicyOnly: the policy and exclusions only, nothing else, and never
   // Any other setting, in either direction, is a resolution input.
   expect(releasePolicyOnly(BEFORE, `${BEFORE}${POLICY}trustPolicy: no-downgrade\n`)).toBe(false);
   expect(releasePolicyOnly(BEFORE, `${BEFORE}${POLICY}packages:\n  - tools/*\n`)).toBe(false);
-  expect(releasePolicyOnly(BEFORE, `${BEFORE.replace("0.28.2", "0.28.3")}${POLICY}`)).toBe(false);
+  expect(releasePolicyOnly(BEFORE, `${OLDER}${POLICY}`)).toBe(false);
   expect(releasePolicyOnly(BEFORE, `${BEFORE.replace("  esbuild: true\n", "")}${POLICY}`)).toBe(
     false,
   );
-  expect(releasePolicyOnly(BEFORE, `overrides:\n  esbuild: 0.28.2\n${POLICY}`)).toBe(false);
+  expect(releasePolicyOnly(BEFORE, `overrides:\n${OVERRIDES}${POLICY}`)).toBe(false);
   // A file that does not read as YAML on either side.
   expect(releasePolicyOnly("a: [", BEFORE + POLICY)).toBe(false);
   expect(releasePolicyOnly(BEFORE, "a: [")).toBe(false);
 });
 
-// What generate really writes (reconcileWorkspace), against what apps really have: the update must see
-// the policy and nothing else, whatever shape the old file had.
-test("reconcileWorkspace's own output of an old app's file is policy-only, and a real change is not", () => {
-  const old = [
-    "allowBuilds:\n  better-sqlite3: true\n  esbuild: true\n",
-    "# ours\nallowBuilds:\n  esbuild: true # needed\noverrides:\n  esbuild: 0.27.0\n",
-    "allowBuilds: { esbuild: true }\npackages:\n  - tools/*\n",
-    "allowBuilds:\n  esbuild: true\nminimumReleaseAgeExclude:\n  - young-pkg@1.0.0 # pnpm wrote it\n  - '@scope/other@2.0.0'\n",
-    "allowBuilds:\n  esbuild: true\nminimumReleaseAge: 60\nminimumReleaseAgeStrict: false\nminimumReleaseAgeExclude: [a@1.0.0]\n",
-    "allowBuilds:\r\n  esbuild: true\r\n",
-    "",
+// What generate really writes (reconcileWorkspace) against what apps really have: the update must see
+// the policy and nothing else, for the files an earlier generate left (the current overrides, comments
+// the project kept) and a change of resolution is never taken for it (T4139, the review of #2020).
+test("reconcileWorkspace's own output is policy-only for a prior generated file, never for a changed override", () => {
+  const prior = [
+    BEFORE,
+    `# ours: needed for the native build\n${BEFORE.replace("esbuild: true", "esbuild: true # needed")}`,
+    `${BEFORE}packages:\n  - tools/*\n`,
+    `${BEFORE}minimumReleaseAgeExclude:\n  - young-pkg@1.0.0 # pnpm wrote it\n  - '@scope/other@2.0.0'\n`,
+    `${BEFORE}minimumReleaseAge: 60\nminimumReleaseAgeStrict: false\nminimumReleaseAgeExclude: [a@1.0.0]\n`,
   ];
-  for (const before of old) {
+  for (const before of prior) {
     const after = reconcileWorkspace(before);
     expect(after, before).toContain("minimumReleaseAge: 1440");
     expect(after).not.toContain("minimumReleaseAgeExclude");
+    expect(after).toContain(OVERRIDES);
     expect(releasePolicyOnly(before, after), JSON.stringify(before)).toBe(true);
+    expect(after.includes("# ours") || !before.includes("# ours")).toBe(true);
   }
-  // The scaffold a new app gets, and the same file reconciled, are the policy only.
+  // The scaffold a new app gets, with and without the policy lines it carries now.
   const template = kitSources["pnpm-workspace.yaml"] ?? "";
-  expect(releasePolicyOnly(template, reconcileWorkspace(template))).toBe(true);
-  expect(
-    releasePolicyOnly(
-      template.replace(/^#.*\n/gm, "").replace(/^minimumRelease.*\n/gm, ""),
-      template,
-    ),
-  ).toBe(true);
-  // A resolution input changed by the same generate run is not.
-  const overridden = reconcileWorkspace(
-    "allowBuilds:\n  esbuild: true\noverrides:\n  esbuild: 0.1.0\n",
-  );
-  expect(
-    releasePolicyOnly("allowBuilds:\n  esbuild: true\noverrides:\n  esbuild: 0.1.0\n", overridden),
-  ).toBe(false);
+  expect(releasePolicyOnly(template, reconcileWorkspace(template))).toBe(false); // overrides are added
+  const withOverrides = `${template.replace(/^#.*\n/gm, "").replace(/^minimumRelease.*\n/gm, "")}overrides:\n${OVERRIDES}`;
+  expect(releasePolicyOnly(withOverrides, reconcileWorkspace(withOverrides))).toBe(true);
+  // A change of resolution made by the same generate run is not the policy: an added or an older override.
+  for (const before of [
+    "allowBuilds:\n  esbuild: true\n",
+    OLDER,
+    `allowBuilds:\n  esbuild: true\noverrides:\n  esbuild: 0.1.0\n`,
+  ]) {
+    expect(releasePolicyOnly(before, reconcileWorkspace(before)), JSON.stringify(before)).toBe(
+      false,
+    );
+  }
+});
+
+test("hosted: the install child gets the allow-listed environment only, no proxy or credential", async () => {
+  hosted();
+  sharedSet();
+  vi.stubEnv("HTTPS_PROXY", "http://user:secret@proxy.example:3128");
+  vi.stubEnv("npm_config_https_proxy", "http://user:secret@proxy.example:3128");
+  vi.stubEnv("ANTHROPIC_API_KEY", "sk-test-secret");
+  const { dir, envs } = app();
+  state.workspace = BEFORE + POLICY;
+  await update(dir);
+  const names = new Set(envs().flat());
+  for (const name of names) expect(name).not.toMatch(/proxy|secret|key|token|password/i);
+  expect(names.has("pnpm_config_virtual_store_dir")).toBe(false);
 });

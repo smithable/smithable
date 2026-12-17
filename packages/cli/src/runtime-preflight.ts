@@ -164,15 +164,22 @@ export async function runtimePreflight(
     if (reuseModules) copyCoderPackages(modules, join(app, "node_modules"));
     else {
       const finishInstall = staged.watch(() => [join(app, "pnpm-lock.yaml")]);
-      await check(app, "dependency install", [
-        "install",
-        "--silent",
-        !changedInputs && existsSync(join(app, "pnpm-lock.yaml"))
-          ? "--frozen-lockfile"
-          : "--no-frozen-lockfile",
-        "--virtual-store-dir=node_modules/.pnpm",
-        ...(sharedStore || process.env.SMITHABLE_HOSTED_LEVEL ? ["--offline"] : []),
-      ]);
+      const frozen = !changedInputs && existsSync(join(app, "pnpm-lock.yaml"));
+      await check(
+        app,
+        "dependency install",
+        [
+          "install",
+          "--silent",
+          frozen ? "--frozen-lockfile" : "--no-frozen-lockfile",
+          "--virtual-store-dir=node_modules/.pnpm",
+          ...(sharedStore || process.env.SMITHABLE_HOSTED_LEVEL ? ["--offline"] : []),
+        ],
+        // A frozen install resolves nothing: the lock's versions are installed as they are, and pnpm
+        // would still ask the package mirror for each one's publication time, which a prepared set
+        // need not hold (T4139). Any install that resolves keeps the whole release-age rule.
+        frozen ? { pnpm_config_minimum_release_age_ignore_missing_time: "true" } : {},
+      );
       finishInstall();
     }
     const finishRoutes = staged.watch(() => [join(app, "src/routeTree.gen.ts")]);
@@ -281,7 +288,12 @@ function filesDigest(dir: string, files: string[]): string {
   return digest.digest("hex");
 }
 
-function check(dir: string, phase: string, args: string[]): Promise<void> {
+function check(
+  dir: string,
+  phase: string,
+  args: string[],
+  extraEnv: Record<string, string> = {},
+): Promise<void> {
   // The checked app uses its candidate data directory and gets no live app service configuration.
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) =>
@@ -293,7 +305,7 @@ function check(dir: string, phase: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn("pnpm", args, {
       cwd: dir,
-      ...childOptions(env, { DATA_DIR: join(dir, "data") }),
+      ...childOptions({ ...env, ...extraEnv }, { DATA_DIR: join(dir, "data") }),
       stdio: ["ignore", "pipe", "pipe"],
     });
     let output = "";
