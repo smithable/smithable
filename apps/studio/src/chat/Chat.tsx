@@ -5,6 +5,7 @@
 // chat.css, on the host's colours. What the chat says and does stays with each host.
 import {
   type ButtonHTMLAttributes,
+  type HTMLAttributes,
   type ReactNode,
   useEffect,
   useId,
@@ -187,3 +188,136 @@ export function ChatNotice({
 /** The bubbles: the person's on the right, the chat's own on the left (chat.css). */
 export const MINE = "chat-mine";
 export const THEIRS = "chat-theirs";
+
+/** Whether a scrolling log is at its end (within a few pixels), so a growing answer is followed. */
+export function atEnd(box: { scrollTop: number; clientHeight: number; scrollHeight: number }) {
+  return box.scrollHeight - box.scrollTop - box.clientHeight <= 24;
+}
+
+/**
+ * The panel's log: a scrolling list the screen readers announce politely. While a turn grows it
+ * follows the end, as long as the reader has not scrolled back; scrolling back stops the
+ * following, and reaching the end again starts it.
+ */
+export function ChatLog({
+  label,
+  children,
+  ...div
+}: { label: string; children: ReactNode } & Omit<HTMLAttributes<HTMLDivElement>, "children">) {
+  const box = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  // Every render with new content: stay at the end only when the log was at the end before.
+  useEffect(() => {
+    const el = box.current;
+    if (el && follow.current) el.scrollTop = el.scrollHeight;
+  });
+  return (
+    <div
+      {...div}
+      ref={box}
+      role="log"
+      aria-live="polite"
+      aria-label={label}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must be reachable by keyboard
+      tabIndex={0}
+      data-chat="log"
+      onScroll={(e) => {
+        follow.current = atEnd(e.currentTarget);
+        div.onScroll?.(e);
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** One turn in the log: the person's words in a bubble on the right, the chat's on the left. */
+export function Turn({
+  who,
+  children,
+  ...p
+}: { who: "mine" | "theirs"; children: ReactNode } & Omit<
+  HTMLAttributes<HTMLElement>,
+  "children"
+>) {
+  return (
+    <div {...p} className={who === "mine" ? MINE : THEIRS} data-chat="turn" data-who={who}>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * The shared panel (T3977): a header, the log, and the dock under it for the composer and its
+ * tools, each a slot the host fills, so what it says, sends and shows stays with the host. Opened
+ * it takes the focus, Escape closes it unless something nested (the AI notice) took the key, and
+ * closed it gives the focus back to where it was. `place` "floating" hangs it above the
+ * launcher at the right, over the whole width on a phone; "inline" leaves the place to the host
+ * (Studio's own layer). The layout changes by CSS alone, so a draft in the composer survives a
+ * resize.
+ */
+export function ChatPanel({
+  label,
+  header,
+  composer,
+  children,
+  place = "floating",
+  onClose,
+  ...section
+}: {
+  label: string;
+  header: ReactNode;
+  composer: ReactNode;
+  children: ReactNode;
+  place?: "floating" | "inline";
+  onClose?: () => void;
+} & Omit<HTMLAttributes<HTMLElement>, "children" | "onKeyDown">) {
+  const root = useRef<HTMLElement>(null);
+  // The focus goes in when it opens and back where it was when it closes.
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    root.current?.focus();
+    return () => {
+      if (before?.isConnected) before.focus();
+    };
+  }, []);
+  return (
+    <section
+      {...section}
+      ref={root}
+      aria-label={label}
+      tabIndex={-1}
+      data-chat="panel"
+      data-place={place}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !e.defaultPrevented && onClose) {
+          e.preventDefault();
+          onClose();
+        }
+      }}
+    >
+      {header}
+      {children}
+      <div data-chat="dock">{composer}</div>
+    </section>
+  );
+}
+
+/** The panel's header: the host's face and title, then its controls (the notice, dock, close). */
+export function ChatHeader({
+  title,
+  face,
+  children,
+}: {
+  title: ReactNode;
+  face?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <header data-chat="header">
+      {face}
+      <h2>{title}</h2>
+      {children}
+    </header>
+  );
+}

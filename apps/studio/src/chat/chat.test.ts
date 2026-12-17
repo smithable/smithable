@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { firstSentence } from "./Chat";
+import { atEnd, firstSentence } from "./Chat";
 
 test("the notice shows its first sentence, and all of it when it has one", () => {
   expect(
@@ -12,4 +12,11 @@ test("the notice shows its first sentence, and all of it when it has one", () =>
   expect(firstSentence("Sent to smithable.ai for answers. More here.")).toBe(
     "Sent to smithable.ai for answers.",
   );
+});
+
+test("a growing log is followed only while it is at its end", () => {
+  expect(atEnd({ scrollTop: 600, clientHeight: 400, scrollHeight: 1000 })).toBe(true);
+  expect(atEnd({ scrollTop: 590, clientHeight: 400, scrollHeight: 1000 })).toBe(true);
+  expect(atEnd({ scrollTop: 300, clientHeight: 400, scrollHeight: 1000 })).toBe(false);
+  expect(atEnd({ scrollTop: 0, clientHeight: 400, scrollHeight: 400 })).toBe(true);
 });
