@@ -123,7 +123,8 @@ export function ChatNotice({
     box.focus();
     told.current?.(true);
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      // Not once the box has closed, in the moment before this listener is taken away.
+      if (e.key !== "Escape" || !box.open) return;
       e.preventDefault();
       e.stopPropagation();
       box.close();

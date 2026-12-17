@@ -35,6 +35,7 @@ export function SmithLayer({
   onFold,
   onHide,
   onDock,
+  focusRequest,
   children,
 }: {
   mode: LayerMode;
@@ -66,6 +67,8 @@ export function SmithLayer({
   onHide: () => void;
   /** Smith goes into the left window. */
   onDock: () => void;
+  /** Counts the person's own opening of the floating panel; the guide's never counts (T3977). */
+  focusRequest?: number;
   children: ReactNode;
 }) {
   const [size, setSize] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
@@ -104,6 +107,29 @@ export function SmithLayer({
     layer.current?.focus();
     return () => (before.current as HTMLElement | null)?.focus?.();
   }, [overlaid]);
+
+  // The person opens the floating panel on purpose (the toolbar's Smith, by keyboard or pointer):
+  // the focus goes in, and Close or Escape puts it back where it came from. A guide that opens it
+  // by itself never takes the focus.
+  const opener = useRef<HTMLElement | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each request
+  useEffect(() => {
+    if (!focusRequest || mode !== "panel" || !open) return;
+    opener.current = document.activeElement as HTMLElement | null;
+    layer.current?.focus();
+  }, [focusRequest]);
+  const closePanel = () => {
+    const inside = layer.current?.contains(document.activeElement);
+    onHide();
+    if (!inside) return;
+    // Once the panel is hidden: the button that opened it, or the toolbar's Smith.
+    setTimeout(() => {
+      const back = opener.current?.isConnected
+        ? opener.current
+        : document.querySelector<HTMLElement>('button[aria-pressed][aria-label^="Smith"]');
+      back?.focus();
+    });
+  };
 
   // The overlay's keys (§12.2): Enter or Space is Next and Esc is Skip while no control has the
   // focus, so nothing typed is eaten; no key reaches Studio behind it.
@@ -173,7 +199,15 @@ export function SmithLayer({
         data-smith-layer={mode}
         hidden={!shown}
         onPointerDown={stir}
-        onKeyDown={stir}
+        onKeyDown={(e) => {
+          stir();
+          // In the quiet panel Escape closes it, unless something inside took the key first: the
+          // speech stop, the AI notice, the position menu, the voice settings.
+          if (e.key === "Escape" && mode === "panel" && open && !e.defaultPrevented) {
+            e.preventDefault();
+            closePanel();
+          }
+        }}
         className={cx(
           "fixed z-50 flex flex-col overflow-hidden bg-panel shadow-2xl outline-none",
           phone && mode !== "panel" ? "" : "rounded-xl border border-line",
@@ -200,7 +234,7 @@ export function SmithLayer({
               </button>
               <button
                 type="button"
-                onClick={onHide}
+                onClick={closePanel}
                 aria-label="Close Smith"
                 title="Close Smith. Select Smith in the toolbar to reopen."
               >

@@ -64,3 +64,58 @@ export async function checkStudioChatLog(browser, base) {
     await page.close();
   }
 }
+
+/**
+ * Studio's floating Smith by keyboard: the toolbar's Smith opens it and the focus goes in; Escape
+ * in the quiet panel closes it and the focus is back on the toolbar's Smith. SmithLayer stays the
+ * one owner of both (T3977).
+ */
+export async function checkStudioSmithKeyboard(browser, base) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  try {
+    await page.addInitScript(() => {
+      try {
+        localStorage.setItem("smithable:smith", "floating");
+      } catch {}
+    });
+    await page.goto(`${base}/?guide=off`);
+    const face = page.locator('button[aria-pressed][aria-label^="Smith"]');
+    await face.waitFor();
+    const layer = page.locator('[data-smith-layer="panel"]');
+    assert.equal(await layer.isVisible(), false, "the floating Smith was open before it was asked");
+    await face.focus();
+    await page.keyboard.press("Enter");
+    await layer.waitFor({ state: "visible" });
+    const inside = () =>
+      page.evaluate(() => !!document.activeElement?.closest("[data-smith-layer]"));
+    assert.ok(await inside(), "opened by keyboard, the focus did not go into Smith");
+    await page.keyboard.press("Escape");
+    await layer.waitFor({ state: "hidden" });
+    await page.waitForTimeout(100);
+    assert.equal(
+      await page.evaluate(() =>
+        document.activeElement?.getAttribute("aria-label")?.startsWith("Smith"),
+      ),
+      true,
+      "closed by Escape, the focus did not go back to the toolbar's Smith",
+    );
+    // Open again and close with the Close button: the focus goes back the same way.
+    await page.keyboard.press("Enter");
+    await layer.waitFor({ state: "visible" });
+    await page.getByRole("button", { name: "Close Smith", exact: true }).click();
+    await layer.waitFor({ state: "hidden" });
+    await page.waitForTimeout(100);
+    assert.equal(
+      await page.evaluate(() =>
+        document.activeElement?.getAttribute("aria-label")?.startsWith("Smith"),
+      ),
+      true,
+      "closed with Close Smith, the focus did not go back to the toolbar's Smith",
+    );
+    console.log(
+      "  ✓ Studio Smith by keyboard: opens with the focus in, Escape and Close put it back",
+    );
+  } finally {
+    await page.close();
+  }
+}
