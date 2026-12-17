@@ -112,6 +112,11 @@ function run(command, args, cwd, env) {
   return result.stdout;
 }
 
+async function waitFor(url, gone) {
+  if (await answers(url, { gone })) return;
+  throw new Error(`${url} did not respond`);
+}
+
 /** Production needs a secret for sessions and the public address of the app. */
 const authEnv = (port) => ({
   BETTER_AUTH_SECRET: "test-secret-0123456789abcdef0123456789",
@@ -148,10 +153,11 @@ async function serve(dir, port, mode, env = {}) {
     live.delete(server.pid);
     killTree(server.pid);
   };
-  const health = `http://localhost:${port}/health`;
-  if (!(await answers(health, { gone: () => server.exitCode !== null }))) {
+  try {
+    await waitFor(`http://localhost:${port}/health`, () => server.exitCode !== null);
+  } catch (error) {
     stop();
-    throw new Error(`${health} did not respond. The server said:\n${output.slice(-2000)}`);
+    throw new Error(`${error.message}. The server said:\n${output.slice(-2000)}`);
   }
   // What the server has written so far: its access and app log lines.
   stop.output = () => output;
