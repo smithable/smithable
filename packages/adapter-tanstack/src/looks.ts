@@ -7,6 +7,7 @@ import { LOOK_PLUGINS, lookNamed, type ThemeIR, themeNamed, type UxIR } from "@s
 export const LOOK_FILES: Record<string, string> = {
   aurora: "src/kit/looks/aurora.css",
   rays: "src/kit/looks/rays.css",
+  "soft-pools": "src/kit/looks/soft-pools.css",
   glass: "src/kit/looks/glass.css",
   bar: "src/kit/looks/bar.css",
 };

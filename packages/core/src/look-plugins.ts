@@ -61,6 +61,16 @@ export const LOOK_PLUGINS: readonly LookPlugin[] = [
     still: "the rays at rest, fanned straight down from their source",
   },
   {
+    // Three large, soft pools of the primary and its hue turned each way, behind the top of a page
+    // and the header over it, fading to nothing at their edges; still. Their centres stand a whole
+    // radius apart, so where they meet they add up to at most one and a half pools' peak
+    // (10% light, 23% dark): the envelope.
+    name: "soft-pools",
+    slot: "field",
+    looks: { "soft-pools": { envelope: { light: 0.15, dark: 0.35 } } },
+    still: "the same: the pools do not move",
+  },
+  {
     // A card of tinted glass: what is behind shows through, blurred, under a hairline edge and a
     // layered shadow in the card's tint. Frosted is the theme's glass; clear tints less.
     name: "glass",
