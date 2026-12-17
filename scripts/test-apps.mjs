@@ -6868,23 +6868,52 @@ async function askPanelFlow(dir, base) {
         launcher.style.visibility = "";
         return found;
       });
-    for (const size of [
-      { width: 1440, height: 1000 },
-      { width: 390, height: 844 },
-    ]) {
-      await page.setViewportSize(size);
-      for (const end of [false, true]) {
-        await page.evaluate(
-          (bottom) => window.scrollTo(0, bottom ? document.body.scrollHeight : 0),
-          end,
-        );
-        const under = await behindLauncher();
-        if (under.length)
+    // At the top, the middle and the end of the page, on a desktop, a phone and a low phone, with
+    // the hint and without it: the button covers no control (it tucks to the edge where one would
+    // be under it, T3978), and it takes no room from the page: the main column is as wide with the
+    // button as with it taken away.
+    const probeLauncher = async (hinted) => {
+      for (const size of [
+        { width: 1440, height: 1000 },
+        { width: 390, height: 844 },
+        { width: 390, height: 500 },
+      ]) {
+        await page.setViewportSize(size);
+        for (const [place, share] of [
+          ["top", 0],
+          ["middle", 0.5],
+          ["end", 1],
+        ]) {
+          await page.evaluate(
+            (at) => window.scrollTo(0, (document.body.scrollHeight - window.innerHeight) * at),
+            share,
+          );
+          // The button's own step aside (a frame, then its short glide).
+          await page.waitForTimeout(400);
+          const under = await behindLauncher();
+          if (under.length)
+            throw new Error(
+              `Ask's button covers ${under.join(", ")} (${size.width}x${size.height}, ${place}, ${hinted ? "with" : "without"} the hint, ${page.url()})`,
+            );
+        }
+        const widths = await page.evaluate(() => {
+          const main = document.querySelector('[data-kit="app-shell"] main');
+          const corner = document.querySelector('[data-chat="corner"]');
+          const before = main.getBoundingClientRect().width;
+          const parent = corner.parentNode;
+          const next = corner.nextSibling;
+          corner.remove();
+          const after = main.getBoundingClientRect().width;
+          parent.insertBefore(corner, next);
+          return { before, after };
+        });
+        if (widths.before !== widths.after)
           throw new Error(
-            `Ask's button covers ${under.join(", ")} (${size.width} px, ${end ? "end" : "top"} of ${page.url()})`,
+            `Ask's button takes ${widths.after - widths.before} px of the page's width (${size.width} px)`,
           );
       }
-    }
+    };
+    await probeLauncher(true);
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.evaluate(() => window.scrollTo(0, 0));
     // The hint opens Ask as the button does, and once Ask has opened it is gone for good.
@@ -6933,6 +6962,9 @@ async function askPanelFlow(dir, base) {
     await page.reload();
     await hydrated(page);
     await page.locator('[data-kit="ask-launch"]').waitFor();
+    await probeLauncher(false);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
     // A wide screen with the sidebar: the shell is a screen, its main column padded at the end for
     // the button, so a page as short as this one does not scroll (T2767, T3978).
     const over = await page.evaluate(
