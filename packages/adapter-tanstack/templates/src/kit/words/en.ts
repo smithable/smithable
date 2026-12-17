@@ -403,6 +403,7 @@ export const w = {
   playSpeech: "Play or resume the answer",
   pauseSpeech: "Pause the answer",
   speechVoice: "Voice",
+  speechVoiceNumber: (index: number) => `Voice ${index}`,
   speechSpeed: "Speed",
   speakingSpeed: "Speaking speed",
   voiceSample: "Hello. This is my voice.",

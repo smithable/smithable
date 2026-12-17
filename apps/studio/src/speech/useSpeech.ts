@@ -3,6 +3,7 @@
 // and calls (the voice detector starts and ends each utterance while Smith is silent). Barge-in waits for the speaker test (§4.3); a `browser` voice never has it.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { voiceOptions } from "../../../../packages/adapter-tanstack/templates/src/kit/voice-options";
 import { callStartingNote, startCallAudio } from "./call-audio";
 import { playback } from "./playback";
 import type { Detector, Ear } from "./vad";
@@ -80,7 +81,7 @@ export interface Speech {
   setSound: (on: boolean) => void;
   /** The browser refused to play before the person touched the page: the sound button asks. */
   blocked: boolean;
-  voices: string[];
+  voices: ReturnType<typeof voiceOptions>;
   voice?: string;
   setVoice: (name: string) => void;
   rate: number;
@@ -512,7 +513,7 @@ export function useSpeech(
       save({ ...settings, sound: on });
     },
     blocked,
-    voices: voices.map((v) => v.name),
+    voices: voiceOptions(voices, voices[0]?.name, "en"),
     ...(voice ? { voice: voice.name } : {}),
     setVoice: (name) => {
       const selected = voices.find((voice) => voice.name === name);

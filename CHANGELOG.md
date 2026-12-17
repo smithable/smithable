@@ -10,6 +10,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
+- Studio and generated apps show numbered voices, with language or region when the choices differ. The voice you saved still plays (fix `numbered-voice-labels`).
 - The search, the filters and the sort above a list stand in one row. On a computer each filter is a small button that opens its panel, and those that `filters.shown` does not name wait behind a filter icon that counts the ones in use ("More filters" is gone). On a phone there are three round buttons, and every filter is in a sheet. A date filter is one control: a period fills the two dates, and the button says the period or the dates (fix `list-toolbar`).
 - A filter on a field that the read rule fixes for a viewer is not drawn for them: visitors who read only listed records get no Listed filter (fix `list-toolbar`).
 - The app's name in the public header is set larger in a narrow or low heading face, such as Instrument Serif or Zilla Slab, where it looked small; in a wide face it keeps its size (fix `header-name-size`).

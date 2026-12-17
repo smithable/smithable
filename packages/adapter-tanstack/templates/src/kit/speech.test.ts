@@ -1,8 +1,41 @@
 // Smithable app kit: generated-app tests for the answer reader, using a browser stand-in.
 import { afterEach, expect, test, vi } from "vitest";
 import { playback } from "./speech";
+import { voiceOptions } from "./voice-options";
 
 afterEach(() => vi.unstubAllGlobals());
+
+test("numbered voice options put the fallback first and keep saved names", () => {
+  const voices = [
+    { name: "Zulu", lang: "en-US" },
+    { name: "Default", lang: "en-GB" },
+    { name: "Daniel", lang: "en-GB" },
+  ];
+  const expected = [
+    { value: "Default", label: "Voice 1 (British English)" },
+    { value: "Daniel", label: "Voice 2 (British English)" },
+    { value: "Zulu", label: "Voice 3 (American English)" },
+  ];
+  const options = voiceOptions(voices, "Default", "en");
+  expect(options).toEqual(expected);
+  expect(voiceOptions([...voices].reverse(), "Default", "en")).toEqual(expected);
+  expect(options.find(({ value }) => value === "Daniel")?.label).toBe("Voice 2 (British English)");
+});
+
+test("a single region uses only the locally translated numbers", () => {
+  const voices = [
+    { name: "Second", lang: "en_gb" },
+    { name: "First", lang: "en-GB" },
+  ];
+  const number = (index: number) => `Röst ${index}`;
+  expect(voiceOptions(voices, "First", "sv", number)).toEqual([
+    { value: "First", label: "Röst 1" },
+    { value: "Second", label: "Röst 2" },
+  ]);
+  expect(voiceOptions(voices.slice(0, 1), "Second", "en")).toEqual([
+    { value: "Second", label: "Voice 1" },
+  ]);
+});
 
 function fixture() {
   vi.stubGlobal(

@@ -391,6 +391,7 @@ export const w = {
   playSpeech: "Spela eller fortsätt svaret",
   pauseSpeech: "Pausa svaret",
   speechVoice: "Röst",
+  speechVoiceNumber: (index: number) => `Röst ${index}`,
   speechSpeed: "Hastighet",
   speakingSpeed: "Uppläsningshastighet",
   voiceSample: "Hej. Det här är min röst.",

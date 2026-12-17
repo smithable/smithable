@@ -166,9 +166,9 @@ export function SpeechControls({
                   onChange={(e) => speech.setVoice(e.target.value)}
                   className="h-8 min-w-0 rounded-md border border-line bg-panel text-xs"
                 >
-                  {speech.voices.map((v) => (
-                    <option key={v} value={v}>
-                      {v}
+                  {speech.voices.map(({ value, label }) => (
+                    <option key={value} value={value}>
+                      {label}
                     </option>
                   ))}
                 </select>
