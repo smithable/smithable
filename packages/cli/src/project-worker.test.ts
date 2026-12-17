@@ -1,5 +1,14 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
@@ -95,6 +104,39 @@ export class Generator { async run() {} }`,
   );
   write(dir, "drizzle/meta/0000_snapshot.json", '{"id":"a"}');
 }
+
+function children(): Set<number> | undefined {
+  if (process.platform !== "linux" || !existsSync("/proc/thread-self/children")) return undefined;
+  const tasks = "/proc/self/task";
+  const pids = new Set<number>();
+  for (const tid of readdirSync(tasks)) {
+    try {
+      const list = readFileSync(join(tasks, tid, "children"), "utf8");
+      for (const pid of list.match(/\d+/g) ?? []) pids.add(Number(pid));
+    } catch (error) {
+      // A thread can exit between listing its directory and reading its children.
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ESRCH") throw error;
+    }
+  }
+  return pids;
+}
+
+test("children finds a real child only while it is running", async (t) => {
+  const before = children();
+  if (!before) return t.skip();
+  expect(before.size).toBe(0);
+  const child = spawn(process.execPath, ["-e", "process.stdin.resume()"]);
+  const closed = once(child, "close");
+  try {
+    await once(child, "spawn");
+    expect(children()).toEqual(new Set([child.pid]));
+  } finally {
+    child.stdin.end();
+    await closed;
+  }
+  expect(children()?.size).toBe(0);
+});
 
 test("the worker's answers are shape-checked: an id, a yes, no or nothing, a short text, nothing else", () => {
   expect(shaped('{"id":1,"value":true,"err":""}')).toEqual({ id: 1, value: true, err: "" });
@@ -208,15 +250,6 @@ function marked(): { dir: string; loads: () => number[] } {
   return { dir, loads };
 }
 
-// GNU ps (Linux, where workspaces run); elsewhere the marker alone is checked.
-const children = () =>
-  process.platform !== "linux"
-    ? 0
-    : execFileSync("ps", ["-o", "pid=", "--ppid", String(process.pid)], { encoding: "utf8" })
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean).length;
-
 test("Studio warms the tools in its own process only; the worker starts on its first step", async () => {
   const plain = marked();
   await warmTools(plain.dir);
@@ -227,7 +260,7 @@ test("Studio warms the tools in its own process only; the worker starts on its f
   const before = children();
   await warmTools(held.dir);
   expect(held.loads()).toEqual([]);
-  expect(children()).toBe(before);
+  if (before) expect(children()?.size).toBe(before.size);
 });
 
 test("a worker answering out of shape is started again once, then the tools run as processes", async () => {

@@ -225,6 +225,172 @@ describe("readAdvisories", () => {
   });
 });
 
+describe("which repository a package's registry entry names (T4013)", () => {
+  const PKG = "@tanstack/react-start";
+  /** What GitHub is asked for, when each package's registry entry says `repository` as given. */
+  const asked = async (repositories: Record<string, unknown>) => {
+    const urls: string[] = [];
+    const fetched = (async (input: string | URL | Request) => {
+      const url = String(input);
+      const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+      if (url.startsWith("https://registry.npmjs.org/")) {
+        const name = decodeURIComponent(url.slice("https://registry.npmjs.org/".length))
+          .split("/")
+          .slice(0, -1)
+          .join("/");
+        return name in repositories ? json({ repository: repositories[name] }) : json({}, 404);
+      }
+      urls.push(url);
+      return json(
+        url.includes("/owner/repo/")
+          ? [
+              {
+                ghsa_id: start.id,
+                severity: start.severity,
+                summary: start.summary,
+                vulnerabilities: start.affects.map((a) => ({
+                  package: { ecosystem: "npm", name: a.name },
+                  vulnerable_version_range: a.range,
+                  patched_versions: a.patched,
+                })),
+              },
+            ]
+          : [],
+      );
+    }) as typeof fetch;
+    const read = await readAdvisories(
+      Object.fromEntries(Object.keys(repositories).map((name) => [name, "1.168.58"])),
+      { fetch: fetched },
+    );
+    return { read, urls: urls.map((u) => u.split("/repos/")[1]?.split("/security-advisories")[0]) };
+  };
+
+  test("npm's shorthand, with and without github:, is read and its advisories are found", async () => {
+    for (const repository of [
+      "owner/repo",
+      "github:owner/repo",
+      "owner/repo#main",
+      "github:owner/repo#semver:^1",
+    ]) {
+      const { read, urls } = await asked({ [PKG]: repository });
+      expect(urls, repository).toEqual(["owner/repo"]);
+      expect(
+        read.advisories.map((a) => a.id),
+        repository,
+      ).toEqual([start.id]);
+      expect(read.unread, repository).toEqual([]);
+    }
+  });
+
+  test("the URL forms in `repository` and in `repository.url` name the same repository", async () => {
+    for (const url of [
+      "https://github.com/owner/repo",
+      "https://github.com/owner/repo.git",
+      "https://www.github.com/owner/repo/",
+      "https://github.com/owner/repo/tree/main/packages/x",
+      "https://github.com/owner/repo#readme",
+      "git+https://github.com/owner/repo.git",
+      "git://github.com/owner/repo.git",
+      "git+ssh://git@github.com/owner/repo.git",
+      "ssh://git@github.com/owner/repo",
+      "git@github.com:owner/repo.git",
+      "git@GitHub.com:owner/repo.git",
+      "ssh://git@GitHub.com/owner/repo.git",
+      "HTTPS://GitHub.com/owner/repo",
+    ]) {
+      for (const repository of [url, { url }]) {
+        const { read, urls } = await asked({ [PKG]: repository });
+        expect(urls, JSON.stringify(repository)).toEqual(["owner/repo"]);
+        expect(read.advisories.map((a) => a.id)).toEqual([start.id]);
+      }
+    }
+  });
+
+  test("the same repository written five ways is read once", async () => {
+    const { urls } = await asked({
+      a: "owner/repo",
+      b: "github:owner/repo",
+      c: { url: "git+https://github.com/owner/repo.git" },
+      d: "https://github.com/Owner/Repo",
+      e: { type: "git", url: "git@github.com:owner/repo.git" },
+    });
+    expect(urls).toHaveLength(1);
+  });
+
+  test("another host, an unsafe path or an owner or repository GitHub would not have asks GitHub nothing", async () => {
+    const { urls, read } = await asked({
+      gitlab: "gitlab:owner/repo",
+      bitbucket: "bitbucket:owner/repo",
+      gist: "gist:abcdef",
+      other: "https://gitlab.com/owner/repo.git",
+      inPath: "https://example.com/github.com/owner/repo",
+      inName: "https://github.com.evil.example/owner/repo",
+      suffixed: "https://notgithub.com/owner/repo",
+      port: "https://github.com:8443/owner/repo",
+      password: "https://user:secret@github.com/owner/repo",
+      user: "ssh://deploy@github.com/owner/repo",
+      dots: "owner/..",
+      dot: "owner/.",
+      encoded: "https://github.com/owner%2Fx/repo",
+      traversal: "https://github.com/owner/repo/../../other/thing",
+      encodedTraversal: "https://github.com/owner/repo/%2e%2e/%2e%2e/other/thing",
+      encodedRepo: "https://github.com/owner/re%70o",
+      defaultPort: "https://github.com:443/owner/repo",
+      sshPort: "ssh://git@github.com:22/owner/repo",
+      trailingHyphen: "owner-/repo",
+      doubleHyphen: "own--er/repo",
+      backslash: "https://github.com\\owner/repo",
+      tabbedDots: "https://github.com/owner/repo/.\t./other",
+      newline: "https://github.com/owner/repo\n/other",
+      doubledSlash: "https:///github.com:443/owner/repo",
+      upperUser: "GIT@github.com:owner/repo.git",
+      upperSshUser: "ssh://GIT@github.com/owner/repo",
+      deep: "owner/repo/extra",
+      ownerHyphen: "-owner/repo",
+      ownerLong: `${"a".repeat(40)}/repo`,
+      space: "owner/re po",
+      empty: "",
+      bare: "repo",
+      slash: "/",
+      number: 42,
+      file: "file:///etc/passwd",
+      object: { type: "git" },
+    });
+    expect(urls).toEqual([]);
+    // A package kept elsewhere is not an unread one: the registry answered, so nothing is missing.
+    expect(read.unread).toEqual([]);
+    expect(read.advisories).toEqual([]);
+  });
+
+  test("a failed read of a shorthand repository is recorded, not taken as clean", async () => {
+    const fetched = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.startsWith("https://registry.npmjs.org/"))
+        return new Response(JSON.stringify({ repository: "github:owner/repo" }));
+      return new Response("{}", { status: 500 });
+    }) as typeof fetch;
+    const read = await readAdvisories({ pkg: "1.0.0" }, { fetch: fetched });
+    expect(read.advisories).toEqual([]);
+    expect(read.unread).toEqual(["owner/repo"]);
+  });
+
+  test("the token goes to GitHub only, never to the registry", async () => {
+    const seen: [string, string | undefined][] = [];
+    const fetched = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      seen.push([new URL(url).host, (init?.headers as Record<string, string>)?.Authorization]);
+      return new Response(
+        JSON.stringify(url.includes("registry") ? { repository: "owner/repo" } : []),
+      );
+    }) as typeof fetch;
+    await readAdvisories({ pkg: "1.0.0" }, { fetch: fetched, token: "t0ken" });
+    expect(seen).toEqual([
+      ["registry.npmjs.org", undefined],
+      ["api.github.com", "Bearer t0ken"],
+    ]);
+  });
+});
+
 describe("the check in `smithable security`", () => {
   const app = (dependencies: Record<string, string>) => {
     const dir = tempDir("smithable-advisories-");

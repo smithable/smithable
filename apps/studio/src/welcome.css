@@ -1,0 +1,263 @@
+.smith-welcome {
+  --surface: #f6f7fc;
+  --panel: #fff;
+  --line: #d7d9e7;
+  --fg: #1d203b;
+  --fg-soft: #595e77;
+  --accent: #5143bd;
+  --accent-soft: #ece9ff;
+  --welcome-on-accent: #fff;
+
+  background: var(--surface);
+  color: var(--fg);
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 2.25rem 1.5rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  .smith-welcome {
+    --surface: #121322;
+    --panel: #202237;
+    --line: #41435d;
+    --fg: #f4f3ff;
+    --fg-soft: #bcbdd7;
+    --accent: #b8afff;
+    --accent-soft: #302c57;
+    --welcome-on-accent: #141329;
+  }
+}
+
+.smith-welcome-layout {
+  width: min(100%, 43.375rem);
+}
+
+.smith-welcome-hero {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  margin-bottom: 1.625rem;
+}
+
+.smith-welcome-hero img {
+  flex: none;
+  width: min(35%, 13rem);
+  height: auto;
+  filter: drop-shadow(0 6px 6px #10112618);
+}
+
+.smith-welcome-bubble,
+.smith-welcome-choice,
+.smith-welcome-details {
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.smith-welcome-bubble {
+  position: relative;
+  min-width: 0;
+  max-width: 23rem;
+  padding: 1.5rem 1.8rem;
+  border-radius: 1.625rem;
+  box-shadow: 0 6px 16px #15172d06;
+}
+
+.smith-welcome-bubble::before {
+  content: "";
+  position: absolute;
+  width: 1.25rem;
+  height: 1.25rem;
+  top: calc(50% - 0.625rem);
+  left: -0.6875rem;
+  background: inherit;
+  border-left: inherit;
+  border-bottom: inherit;
+  transform: rotate(45deg) skew(-12deg, -12deg);
+}
+
+.smith-welcome-bubble h1 {
+  font-size: 2.125rem;
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+  font-weight: 700;
+  text-wrap: balance;
+}
+
+.smith-welcome-bubble p {
+  margin-top: 0.5rem;
+  font-size: 1.1875rem;
+  line-height: 1.34;
+  text-wrap: balance;
+}
+
+.smith-welcome-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.smith-welcome-choice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  border-radius: 1.125rem;
+  padding: 1.25rem 0.625rem;
+  text-align: center;
+  cursor: pointer;
+}
+
+.smith-welcome-choice strong,
+.smith-welcome-choice small {
+  display: block;
+}
+
+.smith-welcome-choice strong {
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+
+.smith-welcome-choice small {
+  margin-top: 0.1875rem;
+  font-size: 0.875rem;
+  color: var(--fg-soft);
+}
+
+.smith-welcome-choice[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.smith-welcome-tick {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  width: 1.25rem;
+  height: 1.25rem;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--welcome-on-accent);
+  border-radius: 50%;
+  font-size: 0.75rem;
+}
+
+.smith-welcome-note {
+  margin-top: 1.1875rem;
+  color: var(--fg-soft);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.smith-welcome-details {
+  max-width: 34.375rem;
+  margin: 1.125rem auto 0;
+  padding: 1rem 1.25rem;
+  font-size: 0.9375rem;
+  border-radius: 1rem;
+}
+
+.smith-welcome-details > p,
+.smith-welcome-details [role="status"] > p {
+  color: var(--fg-soft);
+  margin-top: 0.3125rem;
+}
+
+.smith-welcome-footer {
+  display: grid;
+  justify-items: center;
+  gap: 0.875rem;
+  margin-top: 2.25rem;
+  text-align: center;
+}
+
+.smith-welcome-continue {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.75rem;
+  width: min(100%, 13.75rem);
+  min-height: 3.25rem;
+  padding: 0.5rem 1.25rem;
+  border-radius: 0.8125rem;
+  background: var(--accent);
+  color: var(--welcome-on-accent);
+  font-weight: 650;
+  font-size: 1.0625rem;
+  cursor: pointer;
+}
+
+@media (max-width: 47.5rem) {
+  .smith-welcome {
+    padding: 1.5rem 1.125rem;
+  }
+
+  .smith-welcome-layout {
+    width: min(100%, 28.75rem);
+  }
+
+  .smith-welcome-hero {
+    gap: 0.875rem;
+    margin-bottom: 1.25rem;
+  }
+
+  .smith-welcome-bubble {
+    padding: 1rem;
+    border-radius: 1.1875rem;
+  }
+
+  .smith-welcome-bubble::before {
+    width: 0.9375rem;
+    height: 0.9375rem;
+    left: -0.5rem;
+  }
+
+  .smith-welcome-bubble h1 {
+    font-size: 1.5rem;
+  }
+
+  .smith-welcome-bubble p {
+    font-size: 1rem;
+  }
+
+  .smith-welcome-choices {
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
+  }
+
+  .smith-welcome-choice {
+    flex-direction: row;
+    justify-content: start;
+    padding: 0.75rem 2rem 0.75rem 1rem;
+    gap: 1rem;
+    border-radius: 0.8125rem;
+    text-align: start;
+  }
+
+  .smith-welcome-choice small {
+    margin-top: 0;
+  }
+
+  .smith-welcome-tick {
+    top: calc(50% - 0.625rem);
+  }
+
+  .smith-welcome-footer {
+    margin-top: 1.5rem;
+  }
+}
+
+@media (max-width: 19rem) {
+  .smith-welcome-hero {
+    flex-direction: column;
+  }
+
+  .smith-welcome-bubble::before {
+    display: none;
+  }
+}

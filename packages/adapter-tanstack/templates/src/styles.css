@@ -255,6 +255,17 @@
     --primary-hover: color-mix(in oklab, var(--band-text) 85%, var(--band-surface));
     --hover: color-mix(in oklab, var(--band-text) 12%, transparent);
     --ring: var(--band-text);
+    /* The page's red is for the page: on a band it keeps nearly the band text's lightness (a mix
+       of the surface and the text, in OKLab where lightness is linear), so it reads where the text
+       does, and takes the red hue; a button of it has the surface's color for its words. */
+    @supports (color: oklch(from red l c h)) {
+      --destructive: oklch(
+        from color-mix(in oklab, var(--band-surface) 5%, var(--band-text)) l
+          min(0.17, calc((1 - l) * 0.9)) 25
+      );
+      --destructive-foreground: var(--band-surface);
+      --destructive-hover: color-mix(in oklab, var(--destructive) 85%, var(--band-surface));
+    }
   }
   /* In the site's frame the band runs across the window's width (a border image reaching out on
      both sides, which never scrolls), its content staying in the page's measure; on a page in

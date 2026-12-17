@@ -116,3 +116,15 @@ test("the voice is handed the chosen speed times Smith's pace, at most twice the
   expect(voiceRate(1.5)).toBeCloseTo(1.725);
   expect(voiceRate(2)).toBe(2);
 });
+
+test("the gentle sample keeps its volume if a paused utterance has to be replaced", () => {
+  const { player, synth, utterances, voice } = fixture();
+  player.speak("A quiet sample.", voice, 1, 0.65);
+  player.pause();
+  synth.speaking = false;
+  player.resume();
+  expect(utterances.map((utterance) => utterance.volume)).toEqual([0.65, 0.65]);
+  player.stop();
+  player.speak("A normal reply.", voice, 1);
+  expect(utterances.at(-1)?.volume).toBe(1);
+});

@@ -164,10 +164,42 @@ export function affected(versions: Map<string, string[]>, advisories: Advisory[]
   return lines;
 }
 
-const githubOf = (url: unknown) =>
-  typeof url === "string"
-    ? /github\.com[/:]([^/]+\/[^/#]+?)(?:\.git)?(?:[/#].*)?$/.exec(url)?.[1]
-    : undefined;
+const OWNER = /^(?=.{1,39}$)[a-z\d]+(?:-[a-z\d]+)*$/i;
+const REPO = /^[\w.-]{1,100}$/;
+
+/**
+ * "owner/repo" of a package's GitHub repository, from what its registry entry says: npm's
+ * shorthand ("owner/repo", "github:owner/repo") and the URL forms ("https", "git+https", "git",
+ * "ssh", "git@github.com:owner/repo"), a ".git" ending, a path or a fragment after the repository.
+ * Read as written, not through a URL parser. Anything else is not read: another host (also one that only has github.com in its path or name),
+ * a port, a password, a user other than "git", another shorthand host, or an owner or repository
+ * the host would not have. Returns undefined for those, so no request is made for them.
+ */
+function githubOf(url: unknown): string | undefined {
+  if (typeof url !== "string") return undefined;
+  const text = url.trim();
+  // Read as written, never through a URL parser, which would also tidy away what should refuse
+  // (tabs, a doubled slash, encoded dots, a default port). A climbing or encoded path, a backslash
+  // or a control character is not in a repository's address.
+  const control = [...text].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+  if (control || /[\\%]|(^|\/)\.\.?(?=[/#?]|$)/.test(text.replace(/^[a-z+]+:\/\//i, "")))
+    return undefined;
+  const pick = (m: RegExpExecArray | null) =>
+    m && (m[1] === undefined || m[1] === "git") ? m : null;
+  const found =
+    /^(?:github:)?([^/:@#?\s]+)\/([^/:@#?\s]+)(?:#\S*)?$/.exec(text)?.slice(1) ??
+    pick(
+      /^(?:git\+)?(?:https?|git|ssh):\/\/(?:([^/@:\s]+)@)?(?:www\.)?github\.com\/([^/#?\s]+)\/([^/#?\s]+)(?:[/#?]\S*)?$/i.exec(
+        text,
+      ),
+    )?.slice(2) ??
+    pick(/^([^/@:\s]+)@github\.com:([^/#?\s]+)\/([^/#?\s]+)(?:[/#?]\S*)?$/i.exec(text))?.slice(2);
+  let [owner, repo] = found ?? [];
+  repo = repo?.replace(/\.git$/, "");
+  if (!owner || !repo || !OWNER.test(owner) || !REPO.test(repo) || /^\.+$/.test(repo))
+    return undefined;
+  return `${owner}/${repo}`;
+}
 
 /**
  * The published advisories of the repositories these packages come from (name to version). One
@@ -222,7 +254,8 @@ export async function readAdvisories(
     } catch {}
   };
   const unread: string[] = [];
-  const repositories = new Set<string>();
+  // GitHub's names do not care about case: one read of a repository however it is written.
+  const repositories = new Map<string, string>();
   await Promise.all(
     Object.entries(packages).map(async ([name, version]) => {
       const doc = (await get(`https://registry.npmjs.org/${name}/${version}`)) as
@@ -233,12 +266,13 @@ export async function readAdvisories(
         typeof doc.repository === "string" ? doc.repository : doc.repository?.url,
       );
       // A package kept elsewhere has no list to read here; the databases still cover it.
-      if (repository) repositories.add(repository);
+      if (repository && !repositories.has(repository.toLowerCase()))
+        repositories.set(repository.toLowerCase(), repository);
     }),
   );
   const advisories: Advisory[] = [];
   await Promise.all(
-    [...repositories].map(async (repository) => {
+    [...repositories.values()].map(async (repository) => {
       const fetched =
         cached(repository) ??
         (await get(

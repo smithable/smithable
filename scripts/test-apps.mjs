@@ -3082,6 +3082,7 @@ async function mailThreadFlow(dir, base) {
         dir,
         `select count(*) as n from mail_threads where record_id = ${Number(id)} and message_id = '' and sender = 'ada@example.org'`,
       )[0].n;
+    const expected = blanks();
     for (const text of ["Once more by the tag.", "And again."]) {
       const again = await post({
         from: "ada@example.org",
@@ -3093,8 +3094,12 @@ async function mailThreadFlow(dir, base) {
         autoSubmitted: "",
       });
       if ((await again.json()).thread !== id) throw new Error("a known sender's tag did not join");
+      const actual = blanks();
+      if (actual !== expected)
+        throw new Error(
+          `a known sender's rows without a Message-ID: expected ${expected}, got ${actual}`,
+        );
     }
-    if (blanks() > 1) throw new Error(`a known sender's rows without a Message-ID: ${blanks()}`);
     console.log(
       "  ✓ mail threads: the acknowledgement carries the tag and the thread's headers and is kept; an answer by its headers, and one by the tag from its own address, become replies on the message; an auto-reply joins and tells nobody; a stranger's tag starts a new one, and so does it after its answer by a passed-on Message-ID; a known sender without a Message-ID is kept once",
     );
@@ -3853,6 +3858,46 @@ async function filtersFlow(base) {
     const shown = await names();
     if (shown.join() !== "Nordic Timber Oy,Helios Energy")
       throw new Error(`the list shows ${shown.join()}`);
+    // The sort icon's tip goes once an order is chosen (the select keeps the focus and the pointer),
+    // and comes back on a new hover or when the keyboard reaches the select again; the focus stays.
+    const sortBy = page.getByLabel("Sort by");
+    const tip = sortBy.locator("xpath=..").locator("> span[aria-hidden]");
+    const tipIs = async (shown, when) => {
+      await tip.waitFor({ state: shown ? "visible" : "hidden", timeout: 5000 * P }).catch(() => {});
+      if ((await tip.isVisible()) !== shown)
+        throw new Error(`the sort tip is ${shown ? "gone" : "shown"} ${when}`);
+    };
+    const over = async () => {
+      const box = await sortBy.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    };
+    const away = () => page.mouse.move(5, 5);
+    // The pointer coming in within a second of a choice is the picker closing, no new hover.
+    await page.waitForTimeout(1100);
+    await away();
+    await over();
+    await tipIs(true, "on a new hover");
+    await sortBy.selectOption({ label: "Credit limit, low to high" });
+    await page.waitForURL(/sort=creditLimit(&|$)/);
+    await tipIs(false, "after a choice with the pointer on it");
+    await away();
+    await over();
+    await tipIs(true, "on the next hover");
+    await away();
+    await page.keyboard.press("Shift");
+    await sortBy.focus();
+    await tipIs(true, "when the keyboard reaches it");
+    await sortBy.selectOption({ label: "Credit limit, high to low" });
+    await page.waitForURL(/sort=-creditLimit/);
+    await tipIs(false, "after a choice with the keyboard");
+    if (!(await sortBy.evaluate((e) => e === document.activeElement)))
+      throw new Error("the select lost the focus after a choice");
+    await sortBy.blur();
+    await page.keyboard.press("Shift");
+    await sortBy.focus();
+    await tipIs(true, "when the keyboard reaches it again");
+    await sortBy.blur();
+    await away();
     // The address alone gives the same list (a linked view).
     await open(page, page.url());
     if ((await names()).join() !== "Nordic Timber Oy,Helios Energy")
