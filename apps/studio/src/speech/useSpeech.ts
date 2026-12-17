@@ -179,7 +179,12 @@ export function useSpeech(
   };
   const browserProvider = providers.find((p) => p.name === "browser");
   const onDeviceOnly = Boolean(browserProvider?.onDeviceOnly);
-  const browser: Browser = browserOf(navigator.userAgent);
+  const browser: Browser = browserOf(navigator.userAgent, {
+    brands: (
+      navigator as { userAgentData?: { brands?: { brand: string }[] } }
+    ).userAgentData?.brands?.map((b) => b.brand),
+    brave: Boolean((navigator as { brave?: unknown }).brave),
+  });
   const synth =
     browserProvider && typeof window !== "undefined" ? window.speechSynthesis : undefined;
 
