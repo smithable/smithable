@@ -612,7 +612,7 @@ function LandingLayoutView({
   const named = (
     <>
       {logo && (
-        // The logo is decorative; the text gives the brand its accessible name.
+        // Not marked: the decorative app logo. The brand name is given by the text.
         <img
           src={logo}
           alt=""
