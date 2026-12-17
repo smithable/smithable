@@ -5,7 +5,8 @@
 // Exit 1 names each pin that is too young or whose time could not be read (fail closed).
 // With --lock <pnpm-lock.yaml> it reads every version in that lockfile instead (T2118): what the pins
 // pull in is installed too, and scripts/typecheck-app.sh passes it a generated app's lockfile.
-// NPM_REGISTRY names another registry (the test's).
+// NPM_REGISTRY names another registry (the test's); only with it, STACK_RELEASE_AGE_NOW (an ISO time)
+// sets the clock, so that the tests can stand on the boundary: the real check always reads Date.now().
 import { readFileSync } from "node:fs";
 import { setTimeout as pause } from "node:timers/promises";
 import { STACK_PROFILE } from "../packages/adapter-tanstack/src/stack.ts";
@@ -14,8 +15,11 @@ import { lockedVersions, RELEASE_AGE_MS, youngPins } from "../packages/cli/src/a
 const ATTEMPTS = 3;
 const WORKERS = 6;
 const RETRY_DELAY_MS = 250;
-const asOf = Date.now();
 const registry = process.env.NPM_REGISTRY ?? "https://registry.npmjs.org";
+const clock = process.env.NPM_REGISTRY
+  ? Date.parse(process.env.STACK_RELEASE_AGE_NOW ?? "")
+  : Number.NaN;
+const asOf = Number.isNaN(clock) ? Date.now() : clock;
 const lockAt = process.argv.indexOf("--lock");
 const lockFile = lockAt > 0 ? process.argv[lockAt + 1] : undefined;
 if (lockAt > 0 && !lockFile) {

@@ -8,6 +8,7 @@ import {
   compareVersions,
   inRange,
   lockedVersions,
+  minutesLeft,
   newerPatch,
   RELEASE_AGE_MS,
   readAdvisories,
@@ -486,8 +487,54 @@ describe("youngPins (T2110)", () => {
       now,
     );
     expect(young).toEqual([
-      "b@2.0.0: released 13.4 h ago, under the 24 h an install accepts",
+      "b@2.0.0: released 2026-12-01T22:35:30.000Z, eligible from 2026-12-02T22:35:30.000Z (in 10 h 36 min), under the 24 h an install accepts",
       "c@3.0.0: its release time could not be read",
+    ]);
+  });
+  // The boundary of a release published at 2026-12-15T15:27:45.123Z (T4044): eligible from exactly
+  // 2026-12-16T15:27:45.123Z; the time left is rounded up, so one millisecond short is a minute.
+  const published = "2026-12-15T15:27:45.123Z";
+  const eligible = Date.parse("2026-12-16T15:27:45.123Z");
+  const at = (now: number) => youngPins({ p: "1.0.0" }, { "p@1.0.0": published }, now);
+  test("the exact eligible instant passes; a millisecond short names that instant and one minute", () => {
+    expect(at(eligible)).toEqual([]);
+    expect(at(eligible + 1)).toEqual([]);
+    expect(at(eligible - 1)).toEqual([
+      "p@1.0.0: released 2026-12-15T15:27:45.123Z, eligible from 2026-12-16T15:27:45.123Z (in 1 min), under the 24 h an install accepts",
+    ]);
+  });
+  test("the time left rounds up to a whole minute, in hours and minutes", () => {
+    expect(at(eligible - 60_000)[0]).toContain("(in 1 min)");
+    expect(at(eligible - 60_001)[0]).toContain("(in 2 min)");
+    expect(at(eligible - 61 * 60_000)[0]).toContain("(in 1 h 1 min)");
+    expect(at(eligible - 3_600_000)[0]).toContain("(in 1 h 0 min)");
+    // Never a rounded "24.0 h" for a release that is a minute short.
+    expect(at(eligible - 60_000)[0]).not.toMatch(/\d h ago/);
+    expect(minutesLeft(1)).toBe("1 min");
+    expect(minutesLeft(RELEASE_AGE_MS)).toBe("24 h 0 min");
+  });
+  test("an unknown, malformed or conflicting release time gets no invented eligible time", () => {
+    for (const time of [
+      undefined,
+      null,
+      "",
+      "2026-12-15",
+      "2026-12-15T15:27:45",
+      1765812465123,
+      ["2026-12-15T15:27:45.123Z"],
+      { time: published },
+      "2026-12-15T15:27:45.123+01:00",
+      "2027-01-01T00:00:00Z",
+    ]) {
+      const lines = youngPins({ p: "1.0.0" }, { "p@1.0.0": time }, eligible - 1);
+      expect(lines).toEqual(["p@1.0.0: its release time could not be read"]);
+    }
+    // A name the registry did not list at all, and another version's time, are not this one's.
+    expect(youngPins({ p: "1.0.0" }, {}, eligible)).toEqual([
+      "p@1.0.0: its release time could not be read",
+    ]);
+    expect(youngPins({ p: "1.0.0" }, { "p@1.0.1": published }, eligible)).toEqual([
+      "p@1.0.0: its release time could not be read",
     ]);
   });
   test("a release time not in the registry's form, or in the future, counts as unread", () => {
