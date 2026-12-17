@@ -103,6 +103,7 @@ function StopCard({ stop }: { stop: Stops[number] }) {
 export function UpcomingStops({ name, texts, title, text }: CustomSectionProps) {
   const [stops, setStops] = useState<Stops>();
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -126,7 +127,7 @@ export function UpcomingStops({ name, texts, title, text }: CustomSectionProps) 
       active = false;
       clearTimeout(refresh);
     };
-  }, []);
+  }, [attempt]);
 
   return (
     <Section id={name} texts={texts} title={title} text={text}>
@@ -147,6 +148,18 @@ export function UpcomingStops({ name, texts, title, text }: CustomSectionProps) 
           </p>
         )}
       </div>
+      {failed && (
+        <button
+          type="button"
+          className="mt-3 flex min-h-11 items-center rounded-md border border-border px-4 font-semibold hover:bg-muted"
+          onClick={() => {
+            setFailed(false);
+            setAttempt((current) => current + 1);
+          }}
+        >
+          Retry
+        </button>
+      )}
       <AppLink
         href="/catering"
         className="mt-4 inline-flex min-h-11 items-center rounded-md border border-border px-4 font-semibold hover:bg-muted"
