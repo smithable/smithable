@@ -76,7 +76,8 @@ function measure(name) {
     const [low, high] = [luminance(painted(...list)), luminance(painted(...list, ink))].sort(
       (a, b) => a - b,
     );
-    return Math.round(((high + 0.05) / (low + 0.05)) * 100) / 100;
+    // Rounded down, so a ratio just under the line never passes as on it.
+    return Math.floor(((high + 0.05) / (low + 0.05)) * 100) / 100;
   };
   const destructive = (section) => {
     const one = (kind) => section.querySelector(`[data-destructive="${kind}"]`);
@@ -184,9 +185,8 @@ dark: { primary: "#9fcbb8", background: "#171a18", foreground: "#ebe7df" }
         for (const [band, { ratio, alpha, destructive }] of Object.entries(read)) {
           assert.ok(ratio >= 4.5, `${band}, ${mode}, ${name}: ${ratio}:1`);
           // Glass stays see-through on a band (not clear, not whole), another card whole.
-          assert.equal(
-            alpha > 0 && alpha < 255,
-            glass,
+          assert.ok(
+            glass ? alpha > 0 && alpha < 255 : alpha === 255,
             `${band}, ${mode}, ${name}: alpha ${alpha}`,
           );
           // The red reads on the band and on a card, as words and as a button's words; its line is a graphic.
