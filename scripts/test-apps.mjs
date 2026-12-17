@@ -38,6 +38,7 @@ import {
 import { killTree } from "./dev-app.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { heroUnreadable } from "./hero-contrast.mjs";
+import { answers, P } from "./patience.mjs";
 import { APP_OFFSETS, APP_PORT, checkPorts, claimPort, devServerArgs } from "./ports.mjs";
 import { checkSignInButtons } from "./sign-in-checks.mjs";
 import { commitIn } from "./test-apps-commit.mjs";
@@ -46,10 +47,6 @@ import { upgradeFlow } from "./upgrade-flow.mjs";
 import { walkRecord } from "./walk-record.mjs";
 import { focusOn, wholeInWindow } from "./whole-in-window.mjs";
 
-// How long the waits are, times TEST_PATIENCE (the gate sets it from the machine's load, 1 to 3):
-// a check that waits a minute on a quiet machine waits three under load, so a slow answer is
-// not read as a failure.
-const P = Math.max(1, Number(process.env.TEST_PATIENCE) || 1);
 /** The development door's secret in this run, as the host would give it (sample-users.md §4). */
 const DOOR_SECRET = `door-${process.pid}-${Date.now()}`;
 
@@ -115,15 +112,8 @@ function run(command, args, cwd, env) {
   return result.stdout;
 }
 
-async function waitFor(url) {
-  for (let i = 0; i < 60 * P; i++) {
-    try {
-      // Each try is bounded: a server that takes the connection and never answers would
-      // otherwise hold the run forever.
-      if ((await fetch(url, { signal: AbortSignal.timeout(2000) })).ok) return;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 250));
-  }
+async function waitFor(url, gone) {
+  if (await answers(url, { gone })) return;
   throw new Error(`${url} did not respond`);
 }
 
@@ -164,7 +154,7 @@ async function serve(dir, port, mode, env = {}) {
     killTree(server.pid);
   };
   try {
-    await waitFor(`http://localhost:${port}/health`);
+    await waitFor(`http://localhost:${port}/health`, () => server.exitCode !== null);
   } catch (error) {
     stop();
     throw new Error(`${error.message}. The server said:\n${output.slice(-2000)}`);

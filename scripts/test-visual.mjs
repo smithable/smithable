@@ -11,7 +11,7 @@ import { pairwise, VISUAL_DIMENSIONS } from "../packages/adapter-tanstack/dist/t
 import { builtInThemes, YamlEditor } from "../packages/core/dist/index.js";
 import { themeText } from "../packages/look-editor/dist/theme-text.js";
 import { cli, newApp, run } from "./dev-app.mjs";
-import { P } from "./patience.mjs";
+import { answers, P } from "./patience.mjs";
 import { checkPorts, devServerArgs } from "./ports.mjs";
 import { checkLoadedFont } from "./theme-lab-checks.mjs";
 import {
@@ -335,13 +335,7 @@ async function serve() {
     }
   };
   running = stop;
-  for (let attempt = 0; attempt < 240 * P; attempt++) {
-    try {
-      if ((await fetch(`${base}/health`, { signal: AbortSignal.timeout(2000) })).ok) return stop;
-    } catch {}
-    if (server.exitCode !== null) break;
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
+  if (await answers(`${base}/health`, { gone: () => server.exitCode !== null })) return stop;
   await stop();
   throw new Error(`Visual app did not start: ${log.slice(-3000)}`);
 }
