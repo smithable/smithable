@@ -163,8 +163,16 @@ function codeFor(address: string): string | undefined {
 
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@${devDomain(auth)}\`;
-  await page.goto("/sign-in");
-  await page.locator('body[data-hydrated="true"]').waitFor();
+  // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
   await page.getByLabel("Email address").fill(address);
   await page.getByRole("button", { name: "Send me a code" }).click();
   // The page asks for the code (its words differ when the mail stays in the outbox).

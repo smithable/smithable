@@ -426,6 +426,41 @@ models:
   );
 });
 
+test("the smoke test of the mailed code opens sign-in again when the page did not come up, three times at most", async () => {
+  const auth = authOf(authFiles["../../../examples/crm/smithable.auth.yml"] as string);
+  const spec = examples["../../../examples/crm/smithable.yml"] as string;
+  const smoke = generateApp(ir("smithable.yml", spec), { ...options, auth }).find(
+    (f) => f.path === "tests/smoke.spec.ts",
+  )?.content;
+  const steps = smoke
+    ?.split('test("signing in with a code from the outbox"')[1]
+    ?.match(/ {2}for \(let attempt[\s\S]*?\n {2}\}\n/)?.[0];
+  expect(steps).toBeDefined();
+  // The generated steps themselves, on a page whose first loads never hydrate.
+  const opened = async (failing: number) => {
+    let opens = 0;
+    const page = {
+      goto: async () => void opens++,
+      locator: () => ({
+        waitFor: async () => {
+          if (opens <= failing) throw new Error("not hydrated");
+        },
+      }),
+    };
+    const run = Function("page", `return (async () => {${steps}})()`) as (
+      p: unknown,
+    ) => Promise<void>;
+    const error = await run(page).then(
+      () => undefined,
+      (e: Error) => e.message,
+    );
+    return { opens, error };
+  };
+  expect(await opened(0)).toEqual({ opens: 1, error: undefined });
+  expect(await opened(1)).toEqual({ opens: 2, error: undefined });
+  expect(await opened(9)).toEqual({ opens: 3, error: "not hydrated" });
+});
+
 /** FNV-1a over the text: enough to notice any change, and runs anywhere. */
 function hash(text: string): string {
   let h = 0x811c9dc5;
