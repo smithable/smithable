@@ -151,6 +151,11 @@ densities. Uneven spacing (sections that differ by more than a step) becomes one
 seen, but reported only as "even spacing between sections", since it is not something an owner
 asked for.
 
+As built: the empty space between the content of blocks that follow each other (not at a hero, whose
+height is its own, nor where a dark ground meets a light one) on the site's home. Its middle value gives every landing section one `rhythm`:
+compact to 80 px, airy from 155 px, else the sections' own. Fewer than three such spaces say nothing.
+The check passes when the widest and the narrowest differ by at most 72 px.
+
 ### 2.4 A hero
 
 Every made home gets a hero with one main button. Where the site has a hero picture, it is used;
@@ -172,6 +177,10 @@ The made app is responsive by construction; what is reported is what the source 
 on a phone-sized viewport: sideways scrolling, tap targets under 44 px, text under 16 px, a menu
 that does not fit. Those that the source had and the app has not are the improvements.
 
+As built: each page read is opened once more on a 390 by 844 touch screen. A link inside a sentence
+is not a tap target; a page with no word for phones is laid out wide, and its sizes are told as the
+phone shows them.
+
 ### 2.7 A named look per section
 
 Where the source's sections have a recognisable kind (a hero with an overlay, a band of cards, a
@@ -182,6 +191,13 @@ a shadow or a border. One key gives one named look; a key not in the table keeps
 look. There is no "nearest": the table either has the key or it does not. This is the one
 step that changes what a section looks like beyond the theme, and it only ever picks among named
 looks.
+
+As built (`LOOKS` in look-rules.ts): a dark hero with a picture behind its text takes the photo
+layout with the dark overlay, and a dark block without a picture the inverse band, but not a form (the red
+of its marks and errors is faint there). The sections of
+the app's home are paired with the blocks of the site's home by kind, in order. No band follows
+another (each fades from the page and back), and a site that is dark all over gets none. A look that a section
+does not take, or that leaves a text hard to read in the app's colours, is left out.
 
 ### 2.8 What is not changed
 
@@ -269,11 +285,10 @@ The three gaps of the run of 2026-12-13, and where they land:
 2. Colours (§2.1) and type (§2.2) from the sheet, each check marked from the two sheets (§4's
    four marks) and recorded as §3's data.
 3. The list on Studio's first screen and the CLI's last lines (§3), from the measured marks only.
-   With step 2's five checks no part passes five lines, so "All improvements" comes with the step
-   that adds a sixth.
 4. Hero (§2.4), source pages as pages (§4's first gap), pictures (§2.5).
 5. The daily run's score (§4), so the steps after it are measured (built 2026-12-16).
-6. Mobile (§2.6), spacing (§2.3), named looks per section (§2.7).
+6. Mobile (§2.6), spacing (§2.3), named looks per section (§2.7) (built 2026-12-16), with "All
+   improvements" behind five lines a part.
 
 The CLI wording points of §4 are independent and small; they can go first.
 

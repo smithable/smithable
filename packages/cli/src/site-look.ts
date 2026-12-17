@@ -5,7 +5,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { allowedByRobots, get } from "./from-page.js";
 import { sameSiteAddress } from "./site-fetch-policy.js";
-import { pageKey } from "./site-structure.js";
+import { type BlockLook, blockLooks, LOOK_MARK, pageKey } from "./site-structure.js";
 import { VERSION } from "./version.js";
 
 /** What a page looks like in one color scheme, as its computed styles say. */
@@ -303,6 +303,18 @@ export interface ColorSheet {
   contrast: { checked: number; failing: number; lowest: number | null };
 }
 
+/** A page on a phone-sized touch screen (from-website-looks.md §2.6). */
+export interface PhoneSheet {
+  /** How far it scrolls sideways, in pixels. */
+  sideways: number;
+  /** Links, buttons and fields under 44 px in a direction; a link inside a sentence is not one. */
+  targets: number;
+  /** Size of the running text, half its letters this or smaller, as the phone shows it. */
+  text: number | null;
+  /** A menu or header whose parts run over the screen's edge. */
+  menuOver: boolean;
+}
+
 export interface PageLook {
   path: string;
   light: Look;
@@ -310,6 +322,11 @@ export interface PageLook {
   first?: { hero: boolean; logo: boolean };
   /** The bytes of the heaviest picture it loaded; missing when it loaded none. */
   heaviest?: number;
+  /** Its blocks in their order, and the empty space (px) between each two that follow each other. */
+  blocks?: BlockLook[];
+  gaps?: number[];
+  /** The page on a phone. */
+  phone?: PhoneSheet;
   /** Missing when the page has no dark mode of its own. */
   dark?: Look;
   type: TypeSheet;
@@ -347,6 +364,144 @@ ${COLOR_HELPERS}  const top = (el) => el.getBoundingClientRect().top + scrollY;
   });
   const logos = 'header img, [data-part="logo"], [class*="logo" i] img, img[class*="logo" i], img[alt*="logo" i], [class*="logo" i] svg';
   return { hero: Boolean(button), logo: [...document.querySelectorAll(logos)].some(visible) };
+})()`;
+
+/**
+ * Runs in the page: marks what a block can be (what holds a heading, a form or a picture) with
+ * where its content is drawn, whether it is light text on a dark ground, whether a picture is
+ * behind it, and what its cards stand out by; then gives the elements' bare outline with those
+ * marks, no text or address, for the host to find the blocks in. Nothing, and nothing measured,
+ * for a page of more than OUTLINE_CAP elements or 200 deep: the rest of its look stands.
+ */
+const OUTLINE_CAP = 8000;
+export const BLOCK_SAMPLE = `(() => {
+${COLOR_HELPERS}${CONTRAST}  const body = document.querySelector("main:not(svg *)") ?? document.body;
+  // A drawing is one element, whatever it holds: nothing in it is counted or measured.
+  const all = body.querySelectorAll(":not(svg *)");
+  if (all.length > ${OUTLINE_CAP}) return null;
+  const depths = new Map([[body, 0]]);
+  for (const el of all) {
+    const depth = depths.get(el.parentElement) + 1;
+    if (depth > 200) return null;
+    depths.set(el, depth);
+  }
+  const extents = new Map();
+  const add = (el, top, bottom) => {
+    for (let e = el; e && body.contains(e); e = e.parentElement) {
+      const has = extents.get(e);
+      extents.set(e, has ? [Math.min(has[0], top), Math.max(has[1], bottom)] : [top, bottom]);
+    }
+  };
+  const ground = (el) => /^(absolute|fixed)$/.test(getComputedStyle(el).position);
+  const range = document.createRange();
+  const walker = document.createTreeWalker(body, 5, (node) => (node.nodeType === 3 ? 1 : node.localName === "svg" ? 2 : 3));
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!node.data.trim() || !visible(node.parentElement)) continue;
+    range.selectNodeContents(node);
+    const r = range.getBoundingClientRect();
+    if (r.width > 1 && r.height > 1) add(node.parentElement, r.top + scrollY, r.bottom + scrollY);
+  }
+  const media = [...body.querySelectorAll(":is(img, svg, video, iframe, input, select, textarea, button):not(svg *)")].filter(visible);
+  for (const el of media) {
+    // A picture behind the text is the block's ground, not its content.
+    if (ground(el) || (el.parentElement && ground(el.parentElement) && el.matches("img, video"))) continue;
+    const r = el.getBoundingClientRect();
+    add(el, r.top + scrollY, r.bottom + scrollY);
+  }
+  const covers = (r, box) => r.left <= box.left + 1 && r.right >= box.right - 1 && r.top <= box.top + 1 && r.bottom >= box.bottom - 1;
+  const behind = media.filter((el) => el.matches("img, video")).map((el) => [el, el.getBoundingClientRect()]).filter(([, r]) => r.width > innerWidth / 2);
+  const holders = new Set();
+  for (const el of body.querySelectorAll(":is(h1, h2, h3, form, img):not(svg *)"))
+    for (let e = el; e && e !== body && holders.size < 2000; e = e.parentElement) holders.add(e);
+  const marks = new Map();
+  for (const [el, [top, bottom]] of extents) {
+    let dark = 0, picture = 0, edge = "none";
+    if (holders.has(el)) {
+      const title = el.matches("h1, h2, h3") ? el : el.querySelector(":is(h1, h2, h3):not(svg *)") ?? el;
+      const box = title.getBoundingClientRect();
+      picture = behind.some(([, r]) => covers(r, box)) ? 1 : 0;
+      for (let e = title; !picture && e && e !== body.parentElement; e = e.parentElement) {
+        const s = getComputedStyle(e);
+        if (/url\\(/.test(s.backgroundImage) && e.getBoundingClientRect().width > innerWidth / 2) picture = 1;
+        else if (parse(s.backgroundColor)) break;
+      }
+      const text = parse(getComputedStyle(title).color) ?? [0, 0, 0];
+      dark = (picture ? luminance(text) > 0.5 : luminance(text) > luminance(backgroundOf(title))) ? 1 : 0;
+      const cards = [...el.querySelectorAll(":is(div, article, li, a, section):not(svg *)")].slice(0, 400).filter((c) => {
+        const r = c.getBoundingClientRect();
+        return r.width >= 160 && r.height >= 80 && r.width < innerWidth * 0.6 && visible(c);
+      }).map((c) => getComputedStyle(c));
+      const shadows = cards.filter((s) => s.boxShadow !== "none").length;
+      const borders = cards.filter((s) => ["Top", "Right", "Bottom", "Left"].every((side) => parseFloat(s["border" + side + "Width"]) > 0)).length;
+      if (Math.max(shadows, borders) >= 2) edge = shadows >= borders ? "shadow" : "border";
+    }
+    marks.set(el, [Math.round(top), Math.round(bottom), dark, picture, edge].join(" "));
+  }
+  // The elements the blocks are found by keep their names; any other is a div.
+  const named = /^(main|section|article|header|footer|nav|form|h[1-3]|p|li|ul|ol|img)$/;
+  const outline = (el) => {
+    if (el.matches('script, style, template, [hidden], [aria-hidden="true"]')) return "";
+    const name = named.test(el.localName) ? el.localName : "div";
+    const look = marks.has(el) ? ' ${LOOK_MARK}="' + marks.get(el) + '"' : "";
+    if (name === "img") return "<img" + look + ">";
+    const inside = el.localName === "svg" ? "" : [...el.children].map(outline).join("");
+    return "<" + name + look + ">" + inside + "</" + name + ">";
+  };
+  return "<main>" + [...body.children].map(outline).join("") + "</main>";
+})()`;
+
+/**
+ * Runs in the page, on a phone-sized touch screen. A site with no word for phones is laid out wide
+ * and shown small, so its sizes are told as the phone shows them.
+ */
+export const PHONE_SAMPLE = `(() => {
+${COLOR_HELPERS}${TEXT_RUNS}  const root = document.documentElement;
+  const wide = root.clientWidth;
+  const shown = Math.min(1, screen.width / wide);
+  // What the page itself cuts off at its edge cannot be scrolled to.
+  const cut = [root, document.body].some((el) => /^(hidden|clip)$/.test(getComputedStyle(el).overflowX));
+  const over = Math.round(root.scrollWidth - wide);
+  const runs = textRuns("p, li, td, dd").map(({ style, letters }) => [parseFloat(style.fontSize) * shown, letters]).sort((a, b) => a[0] - b[0]);
+  let left = runs.reduce((n, [, letters]) => n + letters, 0) / 2;
+  const middle = runs.find(([, letters]) => (left -= letters) <= 0);
+  const inSentence = (el) => {
+    if (el.tagName !== "A" || getComputedStyle(el).display !== "inline") return false;
+    const around = el.closest("p, li, dd, td, blockquote");
+    return Boolean(around) && around.textContent.trim().length > el.textContent.trim().length * 2;
+  };
+  // Half a pixel is a rounding, not a small target. One box, its own or a label's, is large both ways.
+  const small = (el) => ![el, ...(el.labels ?? [])].some((e) => {
+    const r = e.getBoundingClientRect();
+    return Math.min(r.width, r.height) * shown >= 43.5;
+  });
+  const onScreen = (el) => {
+    const r = el.getBoundingClientRect();
+    return r.right > 0 && r.left < wide && r.width > 1 && r.height > 1 && getComputedStyle(el).opacity !== "0";
+  };
+  const targets = [...document.querySelectorAll('a[href], button, select, textarea, input:not([type="hidden"]), [role="button"]')]
+    .filter((el) => visible(el) && onScreen(el) && !inSentence(el) && small(el)).length;
+  const scrolls = (el) => {
+    for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) if (/^(auto|scroll)$/.test(getComputedStyle(e).overflowX)) return true;
+    return false;
+  };
+  // An item over either edge, or outside it whole in line with one that shows. A closed drawer, put outside, is none.
+  const items = [...document.querySelectorAll("header a, header button, nav a, nav button")].filter((el) => visible(el) && !scrolls(el));
+  const menu = (el) => el.closest("header") ?? el.closest("nav");
+  const shows = items.filter(onScreen).map((el) => [menu(el), el.getBoundingClientRect()]);
+  const placed = (el) => {
+    for (let e = el; e && e !== menu(el).parentElement; e = e.parentElement) {
+      const r = e.getBoundingClientRect();
+      const s = getComputedStyle(e);
+      if ((r.left >= wide || r.right <= 0) && (/^(absolute|fixed)$/.test(s.position) || s.transform !== "none" || s.translate !== "none")) return true;
+    }
+    return false;
+  };
+  const menuOver = items.some((el) => {
+    const r = el.getBoundingClientRect();
+    if (r.right <= wide + 1 && r.left >= -1) return false;
+    return onScreen(el) || (!placed(el) && shows.some(([its, s]) => its === menu(el) && s.top < r.bottom && s.bottom > r.top));
+  });
+  return { sideways: cut || over <= 1 ? 0 : over, targets, text: middle ? Math.round(middle[0] * 10) / 10 : null, menuOver };
 })()`;
 
 /** Runs in the page: each role's most used size by text length, and every size the role has. */
@@ -481,7 +636,7 @@ export interface LookPage {
 }
 
 /** The most a resource read for a look may be. */
-const RESOURCE_CAP = 8 * 1024 * 1024;
+export const RESOURCE_CAP = 8 * 1024 * 1024;
 /** Headers that describe the connection, not the resource: not passed on. */
 const HOP = new Set(["connection", "keep-alive", "transfer-encoding", "content-length"]);
 
@@ -693,6 +848,39 @@ export async function readPageLook(
   }
 }
 
+/** The same page on a phone, read once more in a context of its own (PHONE). Bounded as above, its opening too. */
+async function readPhone(open: () => Promise<LookPage>, href: string): Promise<PhoneSheet> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("the page took too long")), PAGE_LIMIT);
+  });
+  const opened = open();
+  const read = async () => {
+    const page = await opened;
+    const response = await page.goto(href, { timeout: 15000, waitUntil: "domcontentloaded" });
+    const status = response?.status() ?? 0;
+    if (status >= 400) throw new Error(`the page answered ${status}`);
+    await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
+    const value = await page.evaluate(PHONE_SAMPLE);
+    if (!samePage(page.url(), href)) throw new Error("the page moved to another address");
+    return value as PhoneSheet;
+  };
+  try {
+    return await Promise.race([read(), late]);
+  } finally {
+    clearTimeout(timer);
+    opened.then((page) => page.close()).catch(() => {});
+  }
+}
+
+/** A phone as the browser shows one: touch, and a page with no word for phones laid out wide. */
+const PHONE = {
+  viewport: { width: 390, height: 844 },
+  screen: { width: 390, height: 844 },
+  isMobile: true,
+  hasTouch: true,
+};
+
 /**
  * Whether an address is the page asked for: the same site, path and query (a fragment, a closing
  * slash or an index file aside: many sites send `/` to `/index.html`), so a sign-in page, another record or the browser's error page is never measured
@@ -726,6 +914,7 @@ async function samplePage(page: LookPage, href: string, withType: boolean): Prom
   const type = withType ? ((await sample(TYPE_SAMPLE)) as TypeSheet) : undefined;
   const colors = withType ? ((await sample(COLOR_SAMPLE)) as ColorSheet) : undefined;
   const first = withType ? ((await sample(FIRST_SAMPLE)) as PageLook["first"]) : undefined;
+  const marked = withType ? await sample(BLOCK_SAMPLE) : undefined;
   let dark: Look | undefined = await read("dark");
   if (dark.background === light.background) {
     await page.evaluate(DARK_CLASS);
@@ -742,6 +931,7 @@ async function samplePage(page: LookPage, href: string, withType: boolean): Prom
     ...(type ? { type } : {}),
     ...(colors ? { colors } : {}),
     ...(first ? { first } : {}),
+    ...(typeof marked === "string" ? blockLooks(marked) : {}),
     ...(darkColors ? { darkColors } : {}),
   };
 }
@@ -760,11 +950,8 @@ export async function readLooks(
   resolve: (url: URL) => Promise<URL | undefined> = resolveAddress,
 ): Promise<{ looks: PageLook[]; failed: { path: string; reason: string }[] }> {
   const origin = new URL(base).origin;
-  const context = await browser.newContext({
-    ...(visitor ? { userAgent: VISITOR_AGENT } : {}),
-    serviceWorkers: "block",
-    viewport: { width: 1280, height: 900 },
-  });
+  const own = { ...(visitor ? { userAgent: VISITOR_AGENT } : {}), serviceWorkers: "block" };
+  const context = await browser.newContext({ ...own, viewport: { width: 1280, height: 900 } });
   // Each picture counts for the page that was open when it was asked for.
   let weighed = { heaviest: 0 };
   const pictures = () => {
@@ -777,6 +964,17 @@ export async function readLooks(
   let open = 0;
   if (visitor) await guardVisitor(context, base, pictures);
   else await guardOrigin(context, origin, pictures);
+  const openPhone = async () => {
+    const phone = await browser.newContext({ ...own, ...PHONE });
+    if (visitor) await guardVisitor(phone, base);
+    else await guardOrigin(phone, origin);
+    return phone;
+  };
+  let phone: ReturnType<typeof openPhone> | undefined;
+  const onPhone = async () => {
+    phone ??= openPhone();
+    return (await phone).newPage();
+  };
   const looks: PageLook[] = [];
   const failed: { path: string; reason: string }[] = [];
   for (const { path, address } of pages) {
@@ -804,12 +1002,15 @@ export async function readLooks(
       const alone = !open;
       const read = await readPageLook(page, target.href, { type: true });
       const { heaviest } = weighed;
-      looks.push({
+      const look: PageLook = {
         path,
         ...read,
         type: read.type ?? {},
         ...(heaviest && alone ? { heaviest } : {}),
-      });
+      };
+      looks.push(look);
+      // Its look stands when the phone's reading fails, which is said beside it.
+      look.phone = await readPhone(onPhone, target.href);
     } catch (error) {
       failed.push({ path, reason: (error as Error).message.split("\n")[0] ?? "" });
       // Waited for a moment only: a page that hangs may not close before its browser does.

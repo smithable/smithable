@@ -33,6 +33,7 @@ import {
 import {
   applyOperations,
   fitSamples,
+  parseTheme,
   validateAuth,
   validateContent,
   validateSpec,
@@ -1523,8 +1524,8 @@ export async function buildDraft(
 }
 
 /**
- * The site's own colours, fonts and type scale by rule (from-website-looks.md §2.1, §2.2) in place
- * of the draft's theme. Returns how to put the draft's back; undefined when nothing was changed.
+ * The site's own colours, fonts, type scale, spacing and section looks by rule
+ * (from-website-looks.md §2.1 to §2.3, §2.7) in place of the draft's. Returns how to put the draft's back; undefined when nothing was changed.
  */
 async function themeFromSite(dir: string, look: PageLook): Promise<(() => void) | undefined> {
   const { ir, themes } = loadSpec(dir, { out: () => {}, err: () => {} });
@@ -1539,10 +1540,16 @@ async function themeFromSite(dir: string, look: PageLook): Promise<(() => void) 
       },
     ),
   );
-  const { siteTheme } = await import("./look-rules.js");
+  const { siteSections, siteTheme } = await import("./look-rules.js");
   const made = siteTheme(look, files, ir, themes);
   if (!made?.ok || !made.files.ux) return undefined;
-  const changes = [{ path: "smithable.ux.yml", text: made.files.ux }, ...made.added];
+  const own = made.added.flatMap((file) => parseTheme(file).theme ?? []);
+  const ux = siteSections(
+    look,
+    { ...made.files, ux: made.files.ux, themes: [...(themes ?? []), ...own] },
+    ir,
+  );
+  const changes = [{ path: "smithable.ux.yml", text: ux }, ...made.added];
   const before = changes.map(({ path }) => ({ path: join(dir, path), data: read(path) ?? null }));
   changeTree(changes.map(({ path, text }) => ({ path: join(dir, path), data: text })));
   return () => changeTree(before);

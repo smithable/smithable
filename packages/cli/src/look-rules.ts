@@ -1,19 +1,22 @@
 // The rules of docs/design/from-website-looks.md §2.1 and §2.2, and §4's marks: from the look
 // sheet's figures alone, with no model, so the same site gives the same theme and the same marks.
 import {
+  applyOperations,
   FONTS,
   hexOf,
   hexToRgb,
+  type ProjectFiles,
   parseTheme,
   resolveLook,
   rgbToOklch,
+  SECTION_LOOKS,
   type SpecIR,
   type ThemeIR,
   validateUx,
 } from "@smithable/core";
 import { type LookSheet, pagesToRead } from "./look-sheet.js";
-import type { ColorSheet, PageLook, TypeSheet } from "./site-look.js";
-import { pageKey } from "./site-structure.js";
+import { type ColorSheet, type PageLook, RESOURCE_CAP, type TypeSheet } from "./site-look.js";
+import { type BlockKind, type BlockLook, pageKey, SECTION_BLOCKS } from "./site-structure.js";
 import { matchSiteFont, themeFromLook } from "./theme-from.js";
 import { sourceFontTheme } from "./website-layout.js";
 import { PICTURE_CAP } from "./website-widths.js";
@@ -126,6 +129,111 @@ export function siteTheme(
   return sourceFontTheme({}, files, ir, measured, themes);
 }
 
+/** The fewest spaces between sections that say how even they are. */
+const SPACES = 3;
+/** A step between two rhythms' space between sections (compact's is about 64 px, airy's 208). */
+const SPACE_STEP = 72;
+
+/** The sections' rhythm nearest the site's space between its own; none where too little says it. */
+export function nearestRhythm(gaps: number[] | undefined): "compact" | "airy" | undefined {
+  if (!gaps || gaps.length < SPACES) return undefined;
+  const middle = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)] ?? 0;
+  return middle <= 80 ? "compact" : middle >= 155 ? "airy" : undefined;
+}
+
+type Ground = `${BlockKind} ${"dark" | "light"} ${"picture" | "plain"} ${BlockLook["edge"]}`;
+const DARK_BAND = { band: "inverse" };
+const DARK_PICTURE = { layout: "photo", overlay: "dark" };
+/**
+ * A section's named look by what is measured of the site's block: its kind, dark or light, a
+ * picture behind its text, and its cards' edge (§2.7). A key that is not here keeps the starter's
+ * look; there is no nearest. A dark form is not: the red of its marks and errors is faint on the band.
+ */
+const LOOKS: Partial<Record<Ground, Record<string, string>>> = {
+  "hero dark picture none": DARK_PICTURE,
+  "cards dark plain none": DARK_BAND,
+  "cards dark plain shadow": DARK_BAND,
+  "cards dark plain border": DARK_BAND,
+  "pictureProse dark plain none": DARK_BAND,
+  "gallery dark plain none": DARK_BAND,
+  "list dark plain none": DARK_BAND,
+  "prose dark plain none": DARK_BAND,
+};
+
+/** The operations that give an app's sections the site's rhythm and named looks, home to home. */
+export function sectionLooks(
+  home: PageLook,
+  ir: SpecIR,
+): { page: string; section: string; key: string; value: string }[] {
+  const landings = ir.pages.flatMap(({ id, route, pattern }) =>
+    pattern.kind === "landing" ? [{ id, route, sections: pattern.sections }] : [],
+  );
+  const rhythm = nearestRhythm(home.gaps);
+  const spaced = landings.flatMap(({ id, sections }) =>
+    rhythm
+      ? sections.flatMap(({ name, kind }) =>
+          SECTION_LOOKS[kind]?.rhythm
+            ? [{ page: id, section: name, key: "rhythm", value: rhythm }]
+            : [],
+        )
+      : [],
+  );
+  // The app's home alone: another landing page is not the site's home.
+  const start = landings.find(({ route }) => route === "/");
+  // On a site that is dark all over, a dark block is no band: the theme has that ground.
+  const ground = home.light.background;
+  const darkSite = ground !== null && rgbToOklch(hexToRgb(ground))[0] < 0.5;
+  const left = [...(home.blocks ?? [])];
+  let banded = false;
+  const looked = (start?.sections ?? []).flatMap(({ name, kind }) => {
+    // The first of the site's blocks of its kind that no section before it took.
+    const at = left.findIndex((block) => block.kind === SECTION_BLOCKS[kind]);
+    const [block] = at < 0 ? [] : left.splice(at, 1);
+    const named =
+      block &&
+      LOOKS[
+        `${block.kind} ${block.dark ? "dark" : "light"} ${block.picture ? "picture" : "plain"} ${block.edge}`
+      ];
+    // A band fades from the page and back: one right after another leaves a page-wide gap.
+    const look = named === DARK_BAND && (banded || darkSite) ? undefined : named;
+    banded = look === DARK_BAND;
+    return Object.entries(look ?? {}).map(([key, value]) => ({
+      page: start?.id ?? "",
+      section: name,
+      key,
+      value,
+    }));
+  });
+  return [...spaced, ...looked];
+}
+
+/**
+ * The ux file with the site's rhythm and named looks on the app's sections. One a section does not
+ * take, or whose text would be hard to read in the app's colours, leaves that section as it was.
+ */
+export function siteSections(
+  home: PageLook,
+  files: ProjectFiles & { ux: string },
+  ir: SpecIR,
+): string {
+  const { themes = [] } = files;
+  const faults = (text: string) =>
+    validateUx({ path: "smithable.ux.yml", text }, ir, themes).diagnostics.length;
+  const steps = Map.groupBy(
+    sectionLooks(home, ir),
+    ({ page, section, key }) => `${page} ${section} ${key === "rhythm"}`,
+  );
+  let { ux } = files;
+  for (const step of steps.values()) {
+    const made = applyOperations(
+      { ...files, ux },
+      step.map((args) => ({ op: "setSectionLook", args })),
+    );
+    if (made.ok && made.files.ux && faults(made.files.ux) <= faults(ux)) ux = made.files.ux;
+  }
+  return ux;
+}
+
 export type Mark = "already passed" | "improved" | "regressed" | "still failing";
 export interface Check {
   check:
@@ -135,7 +243,12 @@ export interface Check {
     | "bodySize"
     | "leading"
     | "darkMode"
+    | "spacing"
     | "pictures"
+    | "sideways"
+    | "menu"
+    | "targets"
+    | "phoneText"
     | "pages";
   mark: Mark;
   /** The figure on the site and in the new app. */
@@ -193,11 +306,41 @@ const CHECKS: Record<
   },
   // Pages with a dark mode of their own.
   darkMode: { of: ({ dark }) => [dark ? 1 : 0], over: sum, passes: (pages) => pages > 0 },
+  // How much the empty space between sections differs, in pixels.
+  spacing: {
+    of: ({ gaps }) => [
+      gaps && gaps.length >= SPACES ? Math.max(...gaps) - Math.min(...gaps) : undefined,
+    ],
+    over: (spreads) => Math.max(...spreads),
+    passes: (spread) => spread <= SPACE_STEP,
+  },
   // The bytes of the heaviest picture.
   pictures: {
     of: ({ heaviest }) => [heaviest],
     over: (sizes) => Math.max(...sizes),
     passes: (size) => size <= PICTURE_CAP,
+  },
+  // On a phone: the furthest a page scrolls sideways, pages whose menu runs over the edge, what is
+  // too small to tap, and the smallest running text.
+  sideways: {
+    of: ({ phone }) => [phone?.sideways],
+    over: (widths) => Math.max(...widths),
+    passes: (width) => width === 0,
+  },
+  menu: {
+    of: ({ phone }) => [phone && Number(phone.menuOver)],
+    over: sum,
+    passes: (pages) => pages === 0,
+  },
+  targets: {
+    of: ({ phone }) => [phone?.targets],
+    over: sum,
+    passes: (small) => small === 0,
+  },
+  phoneText: {
+    of: ({ phone }) => [phone?.text ?? undefined],
+    over: (sizes) => Math.min(...sizes),
+    passes: (size) => size >= 16,
   },
 };
 
@@ -251,8 +394,9 @@ export function marks(sheet: LookSheet): Check[] {
   return [...looks, { check: "pages", mark: mark(true, !missing), before: 0, after: missing }];
 }
 
-/** Bytes as whole kilobytes, rounded up: one just over the cap never reads as at it. */
-export const kilobytes = (bytes: number) => Math.ceil(bytes / 1024);
+/** Bytes as whole kilobytes, rounded up: one just over the cap never reads as at it. A file is read no further than RESOURCE_CAP. */
+export const kilobytes = (bytes: number) =>
+  bytes > RESOURCE_CAP ? `over ${RESOURCE_CAP / 1024} KB` : `${Math.ceil(bytes / 1024)} KB`;
 
 const SENTENCES: Record<Check["check"], (check: Check) => string> = {
   hero: ({ before, after }) =>
@@ -268,7 +412,17 @@ const SENTENCES: Record<Check["check"], (check: Check) => string> = {
   darkMode: ({ after, before }) =>
     `Dark mode: ${before ? "the site has one" : "the site has none"}, ${after ? "the new app has one" : "the new app has none"}.`,
   pictures: ({ before, after }) =>
-    `The heaviest picture: ${kilobytes(before)} KB on the site, ${kilobytes(after)} KB in the new app.`,
+    `The heaviest picture: ${kilobytes(before)} on the site, ${kilobytes(after)} in the new app.`,
+  spacing: ({ before, after }) =>
+    `How much the space between sections differs: ${before} pixels on the site, ${after} in the new app.`,
+  sideways: ({ before, after }) =>
+    `How far a page scrolls sideways on a phone: ${before} pixels on the site, ${after} in the new app.`,
+  menu: ({ before, after }) =>
+    `Pages whose menu does not fit a phone: ${before} on the site, ${after} in the new app.`,
+  targets: ({ before, after }) =>
+    `Links, buttons and fields too small to tap on a phone: ${before} on the site, ${after} in the new app.`,
+  phoneText: ({ before, after }) =>
+    `Size of the running text on a phone, half of it this or smaller: ${before} pixels on the site, ${after} in the new app.`,
   pages: ({ after }) =>
     `The site's pages with content of their own that the new app has no page for: ${after}.`,
 };

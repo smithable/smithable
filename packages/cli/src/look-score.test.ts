@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { type Check, type Mark, marks, marksFile } from "./look-rules.js";
 import { afterOperation, identityLost, listFaults, scoreLines } from "./look-score.js";
 import type { LookSheet } from "./look-sheet.js";
-import type { PageLook } from "./site-look.js";
+import type { PageLook, PhoneSheet } from "./site-look.js";
 import type { BlockKind } from "./site-structure.js";
 
 const check = (name: Check["check"], mark: Mark): Check => ({
@@ -187,4 +187,34 @@ test("a picture just over the cap fails, and the hero is judged on the home page
     map: ["/", "/info"].map((path) => ({ source: path, app: path })),
   });
   expect(marks(two).find(({ check: name }) => name === "hero")?.mark).toBe("regressed");
+});
+
+test("on a phone, and the space between sections: what must not be, is not", () => {
+  const phone = (some: Partial<PhoneSheet> = {}): PhoneSheet => ({
+    sideways: 0,
+    targets: 0,
+    text: 16,
+    menuOver: false,
+    ...some,
+  });
+  const bad = phone({ sideways: 120, targets: 7, text: 13, menuOver: true });
+  const of = (before: Partial<PageLook>, after: Partial<PageLook>) =>
+    Object.fromEntries(
+      marks(sheet({ source: { looks: [look(before)] }, app: { looks: [look(after)] } })).map(
+        ({ check: name, mark }) => [name, mark],
+      ),
+    );
+  expect(of({ phone: bad }, { phone: phone() })).toMatchObject({
+    sideways: "improved",
+    menu: "improved",
+    targets: "improved",
+    phoneText: "improved",
+  });
+  expect(of({ phone: phone() }, { phone: bad })).toMatchObject({ targets: "regressed" });
+  // A page with no running text on a phone says nothing of its size; one side unread, nothing at all.
+  expect(of({ phone: phone({ text: null }) }, { phone: phone() })).not.toHaveProperty("phoneText");
+  expect(of({}, { phone: phone() })).not.toHaveProperty("sideways");
+  expect(of({ gaps: [40, 200, 90] }, { gaps: [100, 96, 110] }).spacing).toBe("improved");
+  // Two spaces are too few to say how even they are.
+  expect(of({ gaps: [40, 200] }, { gaps: [100, 96, 110] })).not.toHaveProperty("spacing");
 });
