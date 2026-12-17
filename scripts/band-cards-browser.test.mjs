@@ -23,7 +23,13 @@ export const page = renderToString(
           {${JSON.stringify(BANDS)}.map((band) => (
             <section key={band} data-band={band === "none" ? undefined : band} data-test={band}>
               <div>
-                <Card>Words on a card</Card>
+                <Card>
+                  Words on a card
+                  <p data-destructive="card" className="text-destructive">Required</p>
+                </Card>
+                <p data-destructive="band" className="text-destructive">Required</p>
+                <button type="button" data-destructive="button" className="bg-destructive text-destructive-foreground">Delete</button>
+                <input aria-invalid data-destructive="line" className="border-2 border-destructive" />
               </div>
             </section>
           ))}
@@ -34,7 +40,11 @@ export const page = renderToString(
 );
 `;
 
-/** In the page: each card's surface, its line, and its words' contrast on the surface over what is behind. */
+/**
+ * In the page: each card's surface, its line, and its words' contrast on the surface over what is
+ * behind; and the destructive colour (words on the band and on a card, a button's words on its
+ * fill, an invalid field's line) read the same way.
+ */
 function measure(name) {
   const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   const painted = (...colors) => {
@@ -52,6 +62,34 @@ function measure(name) {
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
   const root = document.querySelector(`[data-page="${name}"]`);
+  // What lies under an element: the page's background, then every ancestor's, the element's own last.
+  const under = (el) => {
+    const list = [];
+    for (let e = el; e && e !== root.parentElement; e = e.parentElement)
+      list.unshift(getComputedStyle(e).backgroundColor);
+    list.unshift(
+      `rgb(${painted(getComputedStyle(root).getPropertyValue("--background")).slice(0, 3)})`,
+    );
+    return list;
+  };
+  const contrast = (list, ink) => {
+    const [low, high] = [luminance(painted(...list)), luminance(painted(...list, ink))].sort(
+      (a, b) => a - b,
+    );
+    return Math.round(((high + 0.05) / (low + 0.05)) * 100) / 100;
+  };
+  const destructive = (section) => {
+    const one = (kind) => section.querySelector(`[data-destructive="${kind}"]`);
+    const words = (el) => contrast(under(el), getComputedStyle(el).color);
+    const line = one("line");
+    return {
+      card: words(one("card")),
+      band: words(one("band")),
+      button: words(one("button")),
+      // The invalid field's border against what lies behind it (3:1 is a graphic's bar).
+      line: contrast(under(line.parentElement), getComputedStyle(line).borderTopColor),
+    };
+  };
   return Object.fromEntries(
     [...root.querySelectorAll("[data-test]")].map((section) => {
       const style = getComputedStyle(section.firstElementChild.firstElementChild);
@@ -70,6 +108,7 @@ function measure(name) {
           alpha: painted(style.backgroundColor)[3],
           surface: style.backgroundColor,
           line: style.borderTopColor,
+          destructive: destructive(section),
         },
       ];
     }),
@@ -142,10 +181,24 @@ dark: { primary: "#9fcbb8", background: "#171a18", foreground: "#ebe7df" }
         const glass = name === "home";
         t.diagnostic(`${mode}${glass ? ", glass" : ""}: ${JSON.stringify(read)}`);
         assert.deepEqual(Object.keys(read), BANDS);
-        for (const [band, { ratio, alpha }] of Object.entries(read)) {
+        for (const [band, { ratio, alpha, destructive }] of Object.entries(read)) {
           assert.ok(ratio >= 4.5, `${band}, ${mode}, ${name}: ${ratio}:1`);
-          // Glass stays see-through on a band, another card whole.
-          assert.equal(alpha < 255, glass, `${band}, ${mode}, ${name}: alpha ${alpha}`);
+          // Glass stays see-through on a band (not clear, not whole), another card whole.
+          assert.equal(
+            alpha > 0 && alpha < 255,
+            glass,
+            `${band}, ${mode}, ${name}: alpha ${alpha}`,
+          );
+          // The red reads on the band and on a card, as words and as a button's words; its line is a graphic.
+          for (const kind of ["card", "band", "button"])
+            assert.ok(
+              destructive[kind] >= 4.5,
+              `the red as ${kind} on ${band}, ${mode}, ${name}: ${destructive[kind]}:1`,
+            );
+          assert.ok(
+            destructive.line >= 3,
+            `an invalid field's line on ${band}, ${mode}, ${name}: ${destructive.line}:1`,
+          );
         }
         // The bands are drawn at all: their cards are not the page's.
         for (const band of ["inverse", "primary"]) {
