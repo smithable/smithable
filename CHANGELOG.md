@@ -10,6 +10,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
+- Studio's microphone notice names a company only for a browser it knows for certain (Chrome, Edge, Safari); Opera, Samsung Internet, Vivaldi, Brave and other browsers built on Chrome are told "your browser's maker" instead of Google.
 - A migration made after the computer's clock was put back is no longer skipped without a word. A new migration is always stamped later than the one before; a change counts as migrated only when every journal entry is in the database, and an app whose applied history does not fit its journal stops, naming the first migration affected, instead of starting on an incomplete schema (fix `migration-clock-skipped`).
 - The foot of a public site is the page's own background, flat, all the way down, with the thin line above it; the fade towards grey and the three grey pools stay only in a site whose looks have a field that moves (aurora, rays), the same on every page of the site (fix `flat-foot`).
 - Studio and generated apps show numbered voices, with language or region when the choices differ. The voice you saved still plays (fix `numbered-voice-labels`).
