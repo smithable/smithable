@@ -85,11 +85,6 @@
   text-wrap: balance;
 }
 
-/* The greeting receives focus for announcement. Interactive elements keep their focus ring. */
-.smith-welcome-bubble h1:focus {
-  outline: none;
-}
-
 .smith-welcome-bubble p {
   margin-top: 0.5rem;
   font-size: 1.1875rem;

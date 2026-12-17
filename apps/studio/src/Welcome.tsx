@@ -90,7 +90,7 @@ export function Welcome({
         <header className="smith-welcome-hero">
           <img alt="" src={smithWave} width={410} height={704} />
           <div className="smith-welcome-bubble">
-            <h1 id="smith-welcome-greeting" tabIndex={-1} ref={greeting}>
+            <h1 id="smith-welcome-greeting" tabIndex={-1} ref={greeting} className="outline-none">
               Hi, I’m Smith.
             </h1>
             <p>I'll help you build your app. How shall we talk?</p>
