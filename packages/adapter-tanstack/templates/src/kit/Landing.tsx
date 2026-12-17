@@ -1068,7 +1068,7 @@ const HERO_WASH = {
  * Up to lg the brand's wash hides the picture behind the text, so the text leaves it room above:
  * the wash's side of that room (--text-top) and the text's, the same distance. The picture is
  * drawn in that room and a little more (under the wash's fade), not across the whole hero, so
- * that the room shows the whole picture, scaled to fit, and not only the top of a larger one.
+ * that the room shows the picture scaled to cover it, and not only the top of a taller crop.
  */
 const BRAND_ROOM = {
   wash: "top-0 [--text-top:13rem] sm:[--text-top:17rem]",
