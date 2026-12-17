@@ -171,38 +171,30 @@ const REPO = /^[\w.-]{1,100}$/;
  * "owner/repo" of a package's GitHub repository, from what its registry entry says: npm's
  * shorthand ("owner/repo", "github:owner/repo") and the URL forms ("https", "git+https", "git",
  * "ssh", "git@github.com:owner/repo"), a ".git" ending, a path or a fragment after the repository.
- * Anything else is not read: another host (also one that only has github.com in its path or name),
+ * Read as written, not through a URL parser. Anything else is not read: another host (also one that only has github.com in its path or name),
  * a port, a password, a user other than "git", another shorthand host, or an owner or repository
  * the host would not have. Returns undefined for those, so no request is made for them.
  */
 function githubOf(url: unknown): string | undefined {
   if (typeof url !== "string") return undefined;
   const text = url.trim();
-  let owner: string | undefined;
-  let repo: string | undefined;
-  const short = /^(?:github:)?([^/:@#?\s]+)\/([^/:@#?\s]+)(?:#.*)?$/.exec(text);
-  if (short) [, owner, repo] = short;
-  else {
-    // A path that climbs or stays put, an encoded character or a backslash is read differently by
-    // different readers, and none of them is in a repository's address.
-    if (/%/.test(text.split("#")[0] ?? "")) return undefined;
-    if (/\\|(^|\/)\.\.?(?=[/#?]|$)/.test(text.replace(/^[a-z+]+:\/\//i, ""))) return undefined;
-    const scp = /^git@github\.com:(.+)$/i.exec(text);
-    const source = scp ? `ssh://git@github.com/${scp[1]}` : text.replace(/^git\+/, "");
-    let parsed: URL;
-    try {
-      parsed = new URL(source);
-    } catch {
-      return undefined;
-    }
-    if (!["https:", "http:", "git:", "ssh:"].includes(parsed.protocol)) return undefined;
-    const host = parsed.hostname.toLowerCase();
-    if (host !== "github.com" && host !== "www.github.com") return undefined;
-    // A port, also the default one, which the parser drops; a password; a user other than git.
-    if (/^[a-z+]+:\/\/([^/@]*@)?[^/]*:/i.test(source) || parsed.password) return undefined;
-    if (parsed.username && parsed.username !== "git") return undefined;
-    [owner, repo] = parsed.pathname.slice(1).split("/");
-  }
+  // Read as written, never through a URL parser, which would also tidy away what should refuse
+  // (tabs, a doubled slash, encoded dots, a default port). A climbing or encoded path, a backslash
+  // or a control character is not in a repository's address.
+  const control = [...text].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+  if (control || /[\\%]|(^|\/)\.\.?(?=[/#?]|$)/.test(text.replace(/^[a-z+]+:\/\//i, "")))
+    return undefined;
+  const pick = (m: RegExpExecArray | null) =>
+    m && (m[1] === undefined || m[1] === "git") ? m : null;
+  const found =
+    /^(?:github:)?([^/:@#?\s]+)\/([^/:@#?\s]+)(?:#\S*)?$/.exec(text)?.slice(1) ??
+    pick(
+      /^(?:git\+)?(?:https?|git|ssh):\/\/(?:([^/@:\s]+)@)?(?:www\.)?github\.com\/([^/#?\s]+)\/([^/#?\s]+)(?:[/#?]\S*)?$/i.exec(
+        text,
+      ),
+    )?.slice(2) ??
+    pick(/^([^/@:\s]+)@github\.com:([^/#?\s]+)\/([^/#?\s]+)(?:[/#?]\S*)?$/i.exec(text))?.slice(2);
+  let [owner, repo] = found ?? [];
   repo = repo?.replace(/\.git$/, "");
   if (!owner || !repo || !OWNER.test(owner) || !REPO.test(repo) || /^\.+$/.test(repo))
     return undefined;
