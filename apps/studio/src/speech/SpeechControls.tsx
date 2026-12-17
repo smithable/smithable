@@ -157,35 +157,15 @@ export function SpeechControls({
               hidden={!settingsOpen}
               className="absolute bottom-full left-0 z-20 mb-1.5 w-52 max-w-full space-y-2 rounded-md border border-line bg-panel p-2 shadow-lg"
             >
-              <label className="flex items-center justify-between gap-2 text-xs">
-                Voice
-                <select
-                  title={speech.where}
-                  value={speech.voice}
-                  onKeyDown={closeSettings}
-                  onChange={(e) => speech.setVoice(e.target.value)}
-                  className="h-8 min-w-0 rounded-md border border-line bg-panel text-xs"
-                >
-                  {speech.voices.map(({ value, label }) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex items-center justify-between gap-2 text-xs">
-                Speed
-                <select
-                  value={speech.rate}
-                  onKeyDown={closeSettings}
-                  onChange={(e) => speech.setRate(Number(e.target.value))}
-                  className="h-8 rounded-md border border-line bg-panel text-xs"
-                >
-                  <option value={1}>1.0x</option>
-                  <option value={1.5}>1.5x</option>
-                  <option value={2}>2.0x</option>
-                </select>
-              </label>
+              <VoiceSettings
+                voices={speech.voices}
+                voice={speech.voice}
+                rate={speech.rate}
+                where={speech.where}
+                onVoice={speech.setVoice}
+                onRate={speech.setRate}
+                onKeyDown={closeSettings}
+              />
             </div>
           </fieldset>
         )}
@@ -218,6 +198,62 @@ export function SpeechControls({
   );
 }
 
+export function VoiceSettings({
+  voices,
+  voice,
+  rate,
+  where,
+  onVoice,
+  onRate,
+  onKeyDown,
+  roomy = false,
+}: Pick<Speech, "voices" | "voice" | "rate" | "where"> & {
+  onVoice: Speech["setVoice"];
+  onRate: Speech["setRate"];
+  onKeyDown?: (event: KeyboardEvent) => void;
+  roomy?: boolean;
+}) {
+  const label = roomy
+    ? "flex min-w-0 flex-col gap-1 text-sm font-medium"
+    : "flex items-center justify-between gap-2 text-xs";
+  const select = roomy
+    ? "h-11 w-full min-w-0 rounded-lg border border-line bg-panel px-2 font-normal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+    : "h-8 min-w-0 rounded-md border border-line bg-panel text-xs";
+  return (
+    <>
+      <label className={label}>
+        Voice
+        <select
+          title={where}
+          value={voice}
+          onKeyDown={onKeyDown}
+          onChange={(event) => onVoice(event.target.value)}
+          className={select}
+        >
+          {voices.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={label}>
+        Speed
+        <select
+          value={rate}
+          onKeyDown={onKeyDown}
+          onChange={(event) => onRate(Number(event.target.value))}
+          className={select}
+        >
+          <option value={1}>1.0x</option>
+          <option value={1.5}>1.5x</option>
+          <option value={2}>2.0x</option>
+        </select>
+      </label>
+    </>
+  );
+}
+
 /** Drawn, not an emoji: a font without the emoji showed an empty box. */
 function MicIcon({ on }: { on: boolean }) {
   return (
@@ -236,12 +272,18 @@ function MicIcon({ on }: { on: boolean }) {
   );
 }
 
-function PhoneIcon({ active }: { active: boolean }) {
+export function PhoneIcon({
+  active,
+  className = "size-4",
+}: {
+  active: boolean;
+  className?: string;
+}) {
   return (
     <svg
       aria-hidden="true"
       viewBox="0 0 24 24"
-      className="size-4"
+      className={className}
       fill={active ? "currentColor" : "none"}
       stroke="currentColor"
       strokeWidth="1.8"
@@ -253,12 +295,12 @@ function PhoneIcon({ active }: { active: boolean }) {
   );
 }
 
-function SpeakerIcon({ on }: { on: boolean }) {
+export function SpeakerIcon({ on, className = "size-4" }: { on: boolean; className?: string }) {
   return (
     <svg
       aria-hidden="true"
       viewBox="0 0 24 24"
-      className="h-4 w-4"
+      className={className}
       fill="none"
       stroke="currentColor"
       strokeWidth="2"
