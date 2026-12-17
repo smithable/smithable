@@ -1,8 +1,28 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test } from "vitest";
-import { STOPPED_SENTENCE, StoppedActions, StoppedText, stoppedNotice } from "./StoppedNotice";
+import { expect, test, vi } from "vitest";
+import {
+  REPORT_HINT,
+  STOPPED_SENTENCE,
+  StoppedActions,
+  StoppedText,
+  stoppedNotice,
+} from "./StoppedNotice";
+import { TroubleshootDialog } from "./Troubleshoot";
+
+vi.mock("./logs", () => ({ useLogs: () => [] }));
 
 const none = () => {};
+const dialog = (onReport?: () => void) =>
+  renderToStaticMarkup(
+    <TroubleshootDialog error="x" canUndo onReport={onReport} onUndo={none} onClose={none} />,
+  );
+
+test("Troubleshoot's own Report button follows the offer for this change", () => {
+  expect(dialog(none)).toContain("Report");
+  expect(dialog()).not.toContain(">Report<");
+  expect(dialog()).toContain("Undo last change");
+});
+
 const actions = (props: { failure?: boolean; report?: "offer" }) =>
   renderToStaticMarkup(
     <StoppedActions {...props} onReport={none} onTroubleshoot={none} onDismiss={none} />,
@@ -40,7 +60,7 @@ test("the plain sentence comes first and pnpm's text is folded under it", () => 
 test("a stopped change says the plain sentence with its text folded, offer or not; a refusal says its words", () => {
   const raw = "Runtime update stopped: dependency install failed.";
   expect(stoppedNotice({ ok: false, failed: true, report: "offer" }, raw)).toEqual({
-    text: STOPPED_SENTENCE,
+    text: STOPPED_SENTENCE + REPORT_HINT,
     detail: raw,
     failure: true,
     report: "offer",
@@ -48,6 +68,8 @@ test("a stopped change says the plain sentence with its text folded, offer or no
   // Reports set to never: the server sends no offer, the notice is the same and has no Report this.
   const never = stoppedNotice({ ok: false, failed: true }, raw);
   expect(never).toMatchObject({ text: STOPPED_SENTENCE, detail: raw, failure: true });
+  expect(never.text).not.toContain("report");
+  expect(renderToStaticMarkup(<StoppedText text={never.text} />)).not.toContain("report");
   expect(never.report).toBeUndefined();
   expect(actions(never)).not.toContain("Report this");
   expect(actions(never)).toContain("Troubleshoot");

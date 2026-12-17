@@ -2188,7 +2188,7 @@ export function App() {
             <TroubleshootDialog
               error={[message.text, message.detail].filter(Boolean).join("\n\n")}
               canUndo={project.trace.some((t) => !t.undone && !t.isUndo)}
-              onReport={() => setReporting(true)}
+              onReport={message.report === "offer" ? () => setReporting(true) : undefined}
               onUndo={() => void undo()}
               onClose={() => setTroubleshooting(false)}
             />
