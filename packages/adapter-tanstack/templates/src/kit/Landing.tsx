@@ -191,12 +191,12 @@ function SiteMenu({
     // Wider than its word by the room the focus ring needs, and the ring inside: before the
     // script runs, what stands out of the row is cut off.
     grouped
-      ? "-mx-2 border-y-2 border-transparent px-2 -outline-offset-2 group-open:border-b-current"
+      ? "relative -mx-2 px-2 -outline-offset-2 after:pointer-events-none after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 group-open:after:bg-current"
       : "hover:underline",
     grouped && !onHero && "group-open:text-primary-text",
   );
   // Under More, in the menu's order: each group under its heading, links that stand side by side
-  // as one list, and one line between two of these.
+  // as one list, with space between sections.
   const rest: { label?: string; items: LandingLink[] }[] = [];
   for (const m of menu.slice(shown)) {
     const last = rest.at(-1);
@@ -246,7 +246,7 @@ function SiteMenu({
                   {tx(m.label)}
                   <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
                 </summary>
-                <div className={cn(panel, "left-0")}>{links(m.items, tx(m.label))}</div>
+                <div className={cn(panel, "-left-2")}>{links(m.items, tx(m.label))}</div>
               </details>
             ) : (
               entry(m)
@@ -266,13 +266,13 @@ function SiteMenu({
           <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
         </summary>
         {grouped ? (
-          <div className={cn(panel, "right-0 divide-y")}>
+          <div className={cn(panel, "-right-2 space-y-4")}>
             {rest.map(({ label, items }) => (
-              <div key={label ?? String(items[0]?.to)} className="py-2 first:pt-0 last:pb-0">
+              <div key={label ?? String(items[0]?.to)}>
                 {label && (
                   <p
                     aria-hidden
-                    className="px-3 pt-3 pb-1 text-xs font-semibold tracking-wide text-primary-text uppercase"
+                    className="px-3 pt-1 pb-1 text-xs font-semibold tracking-wide text-primary-text uppercase"
                   >
                     {tx(label)}
                   </p>
