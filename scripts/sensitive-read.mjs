@@ -24,7 +24,7 @@ export function familyOf(name, families) {
 export function speaksFor(reader, families) {
   const family = familyOf(reader, families);
   const only = family && families[`@only:${family}`];
-  return !only || [only].flat().includes(reader) ? family : undefined;
+  return !only || [only].flat().includes(reader.toLowerCase()) ? family : undefined;
 }
 
 /** A glob as a RegExp: `**` any depth, `*` within a folder, `?` one character. */

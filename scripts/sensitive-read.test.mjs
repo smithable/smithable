@@ -126,6 +126,7 @@ test("a family with an @only line is spoken for by the readers it names", () => 
   assert.equal(go(r("old", "verdict=none"), r("r3", "verdict=none")), "");
   assert.match(go(r("r2"), r("r3")), /needs an approve by fable, or.*A read by r2 does not count/);
   assert.equal(go(r("r2"), r("r1"), r("r3")), "");
+  assert.equal(go(r("R1"), r("r3")), "", "a name in capitals is the same reader");
   // A family without such a line is as it was, and an author is known whatever the line says.
   assert.equal(speaksFor("r3", strict), "s");
   assert.equal(familyOf("r2", strict), "q");
