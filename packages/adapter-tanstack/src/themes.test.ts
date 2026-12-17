@@ -266,7 +266,8 @@ test("a face fitted tight keeps wide tracking on its headings, and its own spaci
 });
 
 test("the public header's name is larger in a narrow or low face, never in a wide one, and never wider than the widest (T3839)", () => {
-  expect(nameScale("Instrument Serif", false)).toBe(1.23);
+  // Instrument Serif's hairlines take one step more than its size alone says (T4057).
+  expect(nameScale("Instrument Serif", false)).toBe(1.58);
   expect(nameScale("Zilla Slab", false)).toBe(1.14);
   for (const wide of ["Inter", "Bungee", "JetBrains Mono", "a face of the owner's"])
     expect(nameScale(wide, false)).toBe(1);
@@ -283,7 +284,7 @@ test("the public header's name is larger in a narrow or low face, never in a wid
         text: `smithableTheme: 0.1\nname: own\nfonts: { ${fonts} }\n${headings}light: { primary: "#2f5d50", background: "#f7f3ec", foreground: "#1f2420" }\ndark: { primary: "#9fcbb8", background: "#171a18", foreground: "#ebe7df" }\n`,
       }).theme as ThemeIR,
     ]);
-  expect(css("body: Inter, heading: Instrument Serif")).toContain("--wordmark-scale: 1.23;");
+  expect(css("body: Inter, heading: Instrument Serif")).toContain("--wordmark-scale: 1.58;");
   // The name's own face decides; capitals are large in any face; a wide face writes nothing.
   for (const wide of [
     css("body: Inter, heading: Instrument Serif, brand: Bungee"),
