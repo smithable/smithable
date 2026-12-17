@@ -80,10 +80,18 @@ test("soft-pools: three pools of fixed size that fade out, each tint at most the
   expect(css).toContain("--field-share: 15%");
   expect(css).toContain("mask-image: linear-gradient(to bottom");
   expect(css).not.toMatch(/@keyframes|url\(/);
-  // The pools stay put when the page scrolls off the hero (the lively theme's travel), as they
-  // do not drift; the travel stays for the other fields.
-  expect(css).toMatch(/\[data-hero\] > \[data-field-layer="soft-pools"\] \{\s*animation: none;/);
-  expect((css.match(/animation/g) ?? []).length).toBe(1);
+  // The pools stay put when the page scrolls off the hero (the lively theme's travel): the layer
+  // sets the token styles.css's hero rule reads to none on itself, where an inherited theme token
+  // cannot win and the order of the two files does not matter; the rule stays for other fields.
+  expect(css).toMatch(/\[data-field-layer="soft-pools"\] \{[^}]*--field-travel: none;/);
+  expect(css).not.toMatch(/animation/);
+  const styles = TEMPLATES["src/styles.css"] ?? "";
+  expect(styles).toMatch(
+    /\[data-hero\] > \[data-field-layer\] \{\s*animation: var\(--field-travel\) linear both;/,
+  );
+  expect(styles).not.toContain("soft-pools");
+  // The theme still sets the token to kit-travel when lively: the layer overrides it, others inherit it.
+  expect(TEMPLATES["src/kit/looks/aurora.css"] ?? "").not.toContain("--field-travel");
   expect(css).toContain("calc(h + 55)");
   expect(css).toContain("calc(h - 55)");
   expect(TEMPLATES["src/styles.css"]).toMatch(

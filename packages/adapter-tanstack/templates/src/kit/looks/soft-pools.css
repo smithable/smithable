@@ -12,6 +12,10 @@
     --field-share: 15%;
     --pool-rx: 28rem;
     --pool-ry: 24rem;
+    /* The pools stay where they are when the page scrolls off the hero: the layer's own token
+       beats the theme's inherited one (the lively theme's kit-travel, read by styles.css's
+       hero rule whatever the order of the two files), and the other fields keep the travel. */
+    --field-travel: none;
   }
   [data-field-layer="soft-pools"]::before {
     --pool-1: color-mix(in oklab, var(--field-tint) var(--field-share), var(--field-surface));
@@ -48,10 +52,4 @@
       );
     }
   }
-}
-
-/* The pools stay where they are when the page scrolls off the hero: no travel (the lively
-   theme's --field-travel, styles.css), beside the fields that keep it. */
-[data-kit="landing"] [data-hero] > [data-field-layer="soft-pools"] {
-  animation: none;
 }
