@@ -8913,6 +8913,12 @@ async function siteHeaderFlow(base) {
     await learn.locator("summary").focus();
     await page.keyboard.press("Enter");
     await learn.getByRole("link").first().waitFor();
+    const alignment = await learn.evaluate((e) => {
+      const trigger = e.querySelector("summary").getBoundingClientRect();
+      const panel = e.lastElementChild.getBoundingClientRect();
+      return Math.abs(panel.left - trigger.left);
+    });
+    if (alignment > 1) throw new Error(`group panel starts ${alignment}px from its trigger`);
     await page.keyboard.press("Tab");
     if (
       !(await learn
@@ -8957,26 +8963,51 @@ async function siteHeaderFlow(base) {
     const inRow = await site.locator('[data-part="menu-entry"]:visible').count();
     if (rest < 2 || rest !== 3 - inRow || (await more.getByRole("link").count()) !== 3 * rest)
       throw new Error(`${inRow} groups in the row and ${rest} under More are not the three`);
-    // One line between two groups, and none under the last.
-    const between = await more.evaluate((e) =>
-      [...e.lastElementChild.children].map((group) => {
+    // Whitespace between sections in More, with dividers only between links within a section.
+    const between = await more.evaluate((e) => {
+      const groups = [...e.lastElementChild.children];
+      const minimumGap = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+      return groups.flatMap((group, i) => {
         const { borderTopWidth, borderBottomWidth } = getComputedStyle(group);
-        return [borderTopWidth, borderBottomWidth].filter((w) => Number.parseFloat(w) > 0).length;
-      }),
-    );
+        const gap = i
+          ? group.getBoundingClientRect().top - groups[i - 1].getBoundingClientRect().bottom
+          : minimumGap;
+        return [
+          ...(Number.parseFloat(borderTopWidth) || Number.parseFloat(borderBottomWidth)
+            ? ["a line between groups"]
+            : []),
+          ...(gap < minimumGap ? [`only ${gap}px between groups`] : []),
+        ];
+      });
+    });
     const doubled = await lines(more);
-    if (doubled.length || between.reduce((a, b) => a + b, 0) !== rest - 1)
-      throw new Error(`under More ${doubled.join(", ")} lines between groups: ${between}`);
+    if (doubled.length || between.length) throw new Error([...doubled, ...between].join(", "));
     await page.keyboard.press("Escape");
-    // A name with no room beside it, the button and More: the phone's menu, the name still whole.
+    // At 800 pixels a long name stays on one line while More keeps its links.
     await page.setViewportSize({ width: 800, height: 800 });
-    await rename(
-      "The Fallowglass Community Repair and Learning Workshop and Library of the Northern Isles",
-    );
+    const longName =
+      "The Fallowglass Community Repair and Learning Workshop and Library of the Northern Isles";
+    await rename(longName);
+    await more.waitFor();
+    const wordmark = await name.evaluate((e) => {
+      const { fontSize } = getComputedStyle(e);
+      const text = document.createRange();
+      text.selectNodeContents(e);
+      const lines = new Set([...text.getClientRects()].map((rect) => Math.round(rect.bottom)));
+      return {
+        text: e.textContent,
+        sizeInRem:
+          Number.parseFloat(fontSize) /
+          Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+        lines: lines.size,
+      };
+    });
+    if (wordmark.text !== longName || wordmark.lines !== 1 || wordmark.sizeInRem < 0.875)
+      throw new Error(`unexpected wordmark at 800px: ${JSON.stringify(wordmark)}`);
+    await more.locator("summary").click();
+    await more.getByRole("link").first().waitFor();
+    await page.keyboard.press("Escape");
     const menuButton = page.getByRole("banner").getByRole("button", { name: "Menu" });
-    await menuButton.waitFor();
-    await menuButton.click();
-    await page.locator("#site-menu").getByText("Workshop", { exact: true }).waitFor();
     await rename(was);
     await page.setViewportSize({ width: 390, height: 600 });
     await open(page, base);
