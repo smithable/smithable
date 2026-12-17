@@ -313,8 +313,13 @@ export async function runTools(
       ...migrationOutputs(dir, journal).filter((path) => !existing?.has(path)),
     ]);
     try {
+      const known = journalEntries(journal).length;
       const made = await steps.createMigration(migration);
-      if (made === undefined && !migrate(dir, migration, run)) return 1;
+      if (made === undefined) {
+        if (!migrate(dir, migration, run)) return 1;
+        // drizzle-kit stamps the clock, which may have been put back since the last migration.
+        raiseJournalTimes(journal, known);
+      }
     } finally {
       finish?.();
     }
@@ -330,12 +335,42 @@ export async function runTools(
   lap("route generator");
   if (schema && migration?.apply) {
     // Here, or (undefined) by the app's own database module, in a process of its own.
-    const applied = (await steps.applyMigrations()) ?? run(["exec", "tsx", "src/db/index.ts"]);
+    let applied = await steps.applyMigrations();
+    if (applied === undefined) {
+      applied = run(["exec", "tsx", "src/db/index.ts"]);
+      // The app's own startup is not trusted to have applied every entry: the same check, after it.
+      if (applied) applied = (await steps.applyMigrations()) !== false;
+    }
     migration.outcome = applied ? "applied" : "failed";
     if (!applied) return 1;
     lap("migration");
   }
   return 0;
+}
+
+function journalEntries(journal: string): { when: number }[] {
+  try {
+    return (JSON.parse(treeText(journal)) as { entries: { when: number }[] }).entries;
+  } catch {
+    return [];
+  }
+}
+
+/** Entries from `known` on get a time later than the one before: only this operation's own. */
+export function raiseJournalTimes(journal: string, known: number): void {
+  try {
+    const parsed = JSON.parse(treeText(journal)) as { entries: { when: number }[] };
+    let changed = false;
+    for (let i = Math.max(known, 1); i < parsed.entries.length; i++) {
+      const floor = (parsed.entries[i - 1]?.when ?? 0) + 1;
+      const entry = parsed.entries[i];
+      if (entry && entry.when < floor) {
+        entry.when = floor;
+        changed = true;
+      }
+    }
+    if (changed) writeTreeFile(journal, JSON.stringify(parsed, null, 2));
+  } catch {}
 }
 
 function migrationOutputs(dir: string, journal: string): string[] {
