@@ -14145,8 +14145,17 @@ function codeFor(address: string): string | undefined {
 
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
-  await page.goto("/sign-in");
-  await page.locator('body[data-hydrated="true"]').waitFor();
+  // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
   await page.getByLabel("Email address").fill(address);
   await page.getByRole("button", { name: "Send me a code" }).click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
@@ -14397,7 +14406,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "ba378d34 kit",
+  "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "99ac7850 generated",
   "src/db/seed.ts": "224df43d generated",
   "src/generated/access.test.ts": "14fb49f4 generated",
@@ -14573,7 +14582,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "da71eb59 generated",
+  "tests/smoke.spec.ts": "846c722d generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -22401,8 +22410,17 @@ function codeFor(address: string): string | undefined {
 
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
-  await page.goto("/sign-in");
-  await page.locator('body[data-hydrated="true"]').waitFor();
+  // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
   await page.getByLabel("Email address").fill(address);
   await page.getByRole("button", { name: "Send me a code" }).click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
@@ -22636,7 +22654,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "ba378d34 kit",
+  "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "f39ae818 generated",
   "src/db/seed.ts": "aeda6345 generated",
   "src/generated/access.test.ts": "49882a29 generated",
@@ -22795,7 +22813,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "55a80551 generated",
+  "tests/smoke.spec.ts": "5e89f745 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -38259,8 +38277,17 @@ function codeFor(address: string): string | undefined {
 
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
-  await page.goto("/sign-in");
-  await page.locator('body[data-hydrated="true"]').waitFor();
+  // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
   await page.getByLabel("Email address").fill(address);
   await page.getByRole("button", { name: "Send me a code" }).click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
@@ -38562,7 +38589,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "ba378d34 kit",
+  "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "ee00e875 generated",
   "src/db/seed.ts": "64b9d0a4 generated",
   "src/generated/access.test.ts": "5a6ddbc6 generated",
@@ -38789,7 +38816,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "2cfd60c9 generated",
+  "tests/smoke.spec.ts": "c0b731fd generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -47029,8 +47056,17 @@ function codeFor(address: string): string | undefined {
 
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
-  await page.goto("/sign-in");
-  await page.locator('body[data-hydrated="true"]').waitFor();
+  // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
   await page.getByLabel("Email address").fill(address);
   await page.getByRole("button", { name: "Send me a code" }).click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
@@ -47261,7 +47297,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "ba378d34 kit",
+  "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "0670468a generated",
   "src/db/seed.ts": "263f799f generated",
   "src/generated/access.test.ts": "f8bcb27b generated",
@@ -47417,7 +47453,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "3f79461b generated",
+  "tests/smoke.spec.ts": "98150a9b generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -52811,8 +52847,17 @@ function codeFor(address: string): string | undefined {
 
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
-  await page.goto("/sign-in");
-  await page.locator('body[data-hydrated="true"]').waitFor();
+  // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
   await page.getByLabel("Email address").fill(address);
   await page.getByRole("button", { name: "Send me a code" }).click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
@@ -53022,7 +53067,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "ba378d34 kit",
+  "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "79351c1a generated",
   "src/db/seed.ts": "5913d110 generated",
   "src/generated/access.test.ts": "69d3da1a generated",
@@ -53157,7 +53202,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "f792de40 generated",
+  "tests/smoke.spec.ts": "1dff9eea generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -62982,8 +63027,17 @@ function codeFor(address: string): string | undefined {
 
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@acme.example\`;
-  await page.goto("/sign-in");
-  await page.locator('body[data-hydrated="true"]').waitFor();
+  // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
   await page.getByLabel("Email address").fill(address);
   await page.getByRole("button", { name: "Send me a code" }).click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
@@ -63222,7 +63276,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/custom/actions/schedule-follow-ups.ts": "f5749c9c custom",
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "ba378d34 kit",
+  "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "53da9b50 generated",
   "src/db/seed.ts": "962bef0c generated",
   "src/generated/access.test.ts": "d35b178c generated",
@@ -63384,7 +63438,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "7b346047 generated",
+  "tests/smoke.spec.ts": "8e5d220f generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -73645,8 +73699,17 @@ function codeFor(address: string): string | undefined {
 
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
-  await page.goto("/sign-in");
-  await page.locator('body[data-hydrated="true"]').waitFor();
+  // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
   await page.getByLabel("Email address").fill(address);
   await page.getByRole("button", { name: "Send me a code" }).click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
@@ -73899,7 +73962,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "ba378d34 kit",
+  "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "f2084aa0 generated",
   "src/db/seed.ts": "f2caa039 generated",
   "src/generated/access.test.ts": "0b816213 generated",
@@ -74077,7 +74140,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "733dba3b generated",
+  "tests/smoke.spec.ts": "a4ddbbfb generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -85711,8 +85774,17 @@ function codeFor(address: string): string | undefined {
 
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
-  await page.goto("/sign-in");
-  await page.locator('body[data-hydrated="true"]').waitFor();
+  // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
   await page.getByLabel("Email address").fill(address);
   await page.getByRole("button", { name: "Send me a code" }).click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
@@ -85985,7 +86057,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/sections/UpcomingStops.tsx": "bb6bf194 custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "ba378d34 kit",
+  "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "0ae89fec generated",
   "src/db/seed.ts": "5a610c35 generated",
   "src/generated/access.test.ts": "f986d8c7 generated",
@@ -86177,7 +86249,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "57405fb7 generated",
+  "tests/smoke.spec.ts": "56fa5a9f generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -91434,8 +91506,17 @@ function codeFor(address: string): string | undefined {
 
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
-  await page.goto("/sign-in");
-  await page.locator('body[data-hydrated="true"]').waitFor();
+  // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
   await page.getByLabel("Email address").fill(address);
   await page.getByRole("button", { name: "Send me a code" }).click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
@@ -91654,7 +91735,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "ba378d34 kit",
+  "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "9107ffae generated",
   "src/db/seed.ts": "c3d62db3 generated",
   "src/generated/access.test.ts": "17492689 generated",
@@ -91798,7 +91879,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "0dc63634 generated",
+  "tests/smoke.spec.ts": "a5fd9026 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -98605,8 +98686,17 @@ function codeFor(address: string): string | undefined {
 
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
-  await page.goto("/sign-in");
-  await page.locator('body[data-hydrated="true"]').waitFor();
+  // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
   await page.getByLabel("Email address").fill(address);
   await page.getByRole("button", { name: "Send me a code" }).click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
@@ -98827,7 +98917,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "ba378d34 kit",
+  "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "2b5141c0 generated",
   "src/db/seed.ts": "ceb2ebe7 generated",
   "src/generated/access.test.ts": "14ac947f generated",
@@ -98973,7 +99063,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "334de5a0 generated",
+  "tests/smoke.spec.ts": "542bac0a generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -100089,7 +100179,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/sections/ReleasePlan.tsx": "d14eccda custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "ba378d34 kit",
+  "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "a7fcd2b2 generated",
   "src/db/seed.ts": "21502ed9 generated",
   "src/generated/app.ts": "98498b9c generated",
@@ -104105,8 +104195,17 @@ function codeFor(address: string): string | undefined {
 
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
-  await page.goto("/sign-in");
-  await page.locator('body[data-hydrated="true"]').waitFor();
+  // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
   await page.getByLabel("Email address").fill(address);
   await page.getByRole("button", { name: "Send me a code" }).click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
@@ -104305,7 +104404,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "ba378d34 kit",
+  "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "742b88ca generated",
   "src/db/seed.ts": "71825882 generated",
   "src/generated/access.test.ts": "2a3af11c generated",
@@ -104429,7 +104528,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "22e07c3e generated",
+  "tests/smoke.spec.ts": "117de35c generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -111696,8 +111795,17 @@ function codeFor(address: string): string | undefined {
 
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
-  await page.goto("/sign-in");
-  await page.locator('body[data-hydrated="true"]').waitFor();
+  // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
   await page.getByLabel("Email address").fill(address);
   await page.getByRole("button", { name: "Send me a code" }).click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
@@ -111913,7 +112021,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/custom/sections/ServiceMenu.tsx": "00470a46 custom",
   "src/custom/sections/VisitToday.tsx": "b4b9672e custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "ba378d34 kit",
+  "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "97d5231d generated",
   "src/db/seed.ts": "5c4bd419 generated",
   "src/generated/access.test.ts": "75f50e34 generated",
@@ -112048,7 +112156,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "7ca39fcb generated",
+  "tests/smoke.spec.ts": "bbdbe4ab generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -126565,8 +126673,17 @@ function codeFor(address: string): string | undefined {
 
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
-  await page.goto("/sign-in");
-  await page.locator('body[data-hydrated="true"]').waitFor();
+  // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
   await page.getByLabel("Email address").fill(address);
   await page.getByRole("button", { name: "Send me a code" }).click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
@@ -126828,7 +126945,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/sections/Uptime.tsx": "b8180e0a custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "ba378d34 kit",
+  "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "7e82b7d4 generated",
   "src/db/seed.ts": "a04b6693 generated",
   "src/generated/access.test.ts": "1d025385 generated",
@@ -127013,7 +127130,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "2e2e1eea generated",
+  "tests/smoke.spec.ts": "95f9fe70 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -135114,8 +135231,17 @@ function codeFor(address: string): string | undefined {
 
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
-  await page.goto("/sign-in");
-  await page.locator('body[data-hydrated="true"]').waitFor();
+  // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
   await page.getByLabel("Email address").fill(address);
   await page.getByRole("button", { name: "Send me a code" }).click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
@@ -135346,7 +135472,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "ba378d34 kit",
+  "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "f7e7e706 generated",
   "src/db/seed.ts": "59920618 generated",
   "src/generated/access.test.ts": "05a05b48 generated",
@@ -135502,7 +135628,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "39de9f19 generated",
+  "tests/smoke.spec.ts": "dea679ed generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
@@ -173886,8 +174012,17 @@ function codeFor(address: string): string | undefined {
 
 test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@example.com\`;
-  await page.goto("/sign-in");
-  await page.locator('body[data-hydrated="true"]').waitFor();
+  // A script that did not load leaves the page without its handlers: open it again, as signIn does.
+  test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }
   await page.getByLabel("Email address").fill(address);
   await page.getByRole("button", { name: "Send me a code" }).click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
@@ -174341,7 +174476,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "ba378d34 kit",
+  "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "cfc78479 generated",
   "src/db/seed.ts": "bce57779 generated",
   "src/generated/access.test.ts": "75b88837 generated",
@@ -174720,7 +174855,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "21e33d6b kit",
   "src/theme.css": "73f6a281 generated",
-  "tests/smoke.spec.ts": "6bf6c334 generated",
+  "tests/smoke.spec.ts": "a5300f26 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "3ff88aaf kit",
