@@ -12,7 +12,7 @@ import productContent from "../../../examples/product/smithable.content.yml?raw"
 import productUx from "../../../examples/product/smithable.ux.yml?raw";
 import productSpec from "../../../examples/product/smithable.yml?raw";
 import { generateApp } from "./generate.js";
-import { LOOK_FILES } from "./looks.js";
+import { FOOT_FILE, LOOK_FILES } from "./looks.js";
 import { TEMPLATES } from "./templates.gen.js";
 
 const generate = (uxText?: string) => {
@@ -50,6 +50,39 @@ test("a look plugin's stylesheet comes only with a look the app uses, imported b
   for (const file of Object.values(LOOK_FILES))
     expect(plain.map((f) => f.path)).not.toContain(file);
   expect(plain.find((f) => f.path === "src/looks.css")?.content).not.toContain("@import");
+});
+
+test("the landing foot is flat unless the app has a field that moves: the fade is its own kit file", () => {
+  const home = (lines: string) =>
+    `smithableUx: 0.1\ntheme: { preset: modern }\npages:\n  home:\n${lines}`;
+  const foot = (files: ReturnType<typeof generate>) => ({
+    file: files.some((f) => f.path === FOOT_FILE),
+    imported: !!files.find((f) => f.path === "src/looks.css")?.content.includes("looks/foot.css"),
+    inStyles: !!files
+      .find((f) => f.path === "src/styles.css")
+      ?.content.includes('[data-part="footer"]'),
+  });
+  // No ux file, no field, a still field, a field on no landing section: the foot is flat everywhere.
+  expect(foot(generate())).toEqual({ file: false, imported: false, inStyles: false });
+  expect(foot(generate(home("    sections: { hero: { layout: plain } }\n")))).toEqual({
+    file: false,
+    imported: false,
+    inStyles: false,
+  });
+  expect(
+    foot(generate(home("    field: soft-pools\n    sections: { hero: { layout: plain } }\n"))),
+  ).toEqual({ file: false, imported: false, inStyles: false });
+  // A field that moves brings the fade, for the whole app (src/looks.css is the app's, not a page's).
+  for (const field of ["aurora", "rays-soft", "rays-bold"])
+    expect(
+      foot(generate(home(`    sections: { hero: { layout: plain, field: ${field} } }\n`))),
+    ).toEqual({ file: true, imported: true, inStyles: false });
+  // The product starter (aurora and rays) looks as it did: the same rule, now in its own file.
+  expect(foot(generate(productUx))).toEqual({ file: true, imported: true, inStyles: false });
+  const css = TEMPLATES[FOOT_FILE] ?? "";
+  expect(css).toContain('[data-kit="landing"] [data-part="footer"]:not(.bg-muted)');
+  expect(css.match(/radial-gradient\(/g)?.length).toBe(3);
+  expect(css).toContain("linear-gradient(to bottom, var(--background), var(--muted))");
 });
 
 test("soft-pools alone brings its own stylesheet, only the hero's layer, and no other plugin's", () => {
