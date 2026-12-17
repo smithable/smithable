@@ -191,7 +191,7 @@ function SiteMenu({
     // Wider than its word by the room the focus ring needs, and the ring inside: before the
     // script runs, what stands out of the row is cut off.
     grouped
-      ? "relative -mx-2 px-2 -outline-offset-2 after:pointer-events-none after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 group-open:after:bg-current"
+      ? "relative -mx-2 px-2 -outline-offset-2 after:pointer-events-none after:absolute after:inset-x-2 after:bottom-1 after:h-0.5 group-open:after:bg-current"
       : "hover:underline",
     grouped && !onHero && "group-open:text-primary-text",
   );
