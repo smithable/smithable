@@ -1066,11 +1066,14 @@ const HERO_WASH = {
 };
 /**
  * Up to lg the brand's wash hides the picture behind the text, so the text leaves it room above:
- * the wash's side of that room (--text-top) and the text's, the same distance.
+ * the wash's side of that room (--text-top) and the text's, the same distance. The picture is
+ * drawn in that room and a little more (under the wash's fade), not across the whole hero, so
+ * that the room shows the whole picture, scaled to fit, and not only the top of a larger one.
  */
 const BRAND_ROOM = {
-  wash: "top-0 [--text-top:11rem] sm:[--text-top:15rem]",
-  text: "max-lg:pt-44 sm:max-lg:pt-60",
+  wash: "top-0 [--text-top:13rem] sm:[--text-top:17rem]",
+  text: "max-lg:pt-52 sm:max-lg:pt-68",
+  image: "max-lg:bottom-auto max-lg:h-64 sm:max-lg:h-84",
 };
 const WASH_TEXT = {
   dark: "text-white [&_p]:text-white/90",
@@ -1551,7 +1554,11 @@ function HeroView({
             width={1600}
             height={900}
             fetchPriority="high"
-            className={cn("absolute inset-0 -z-10 size-full object-cover", ...crop)}
+            className={cn(
+              "absolute inset-0 -z-10 size-full object-cover",
+              wash === "brand" && BRAND_ROOM.image,
+              ...crop,
+            )}
           />
           {across}
           {heroMark}
@@ -1719,7 +1726,11 @@ function HeroView({
           width={1600}
           height={900}
           fetchPriority="high"
-          className={cn("absolute inset-0 -z-10 size-full object-cover", ...crop)}
+          className={cn(
+            "absolute inset-0 -z-10 size-full object-cover",
+            wash === "brand" && BRAND_ROOM.image,
+            ...crop,
+          )}
         />
         {across}
         {heroMark}
