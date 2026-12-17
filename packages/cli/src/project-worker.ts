@@ -18,9 +18,11 @@ export interface Steps {
   createMigration(migration?: MigrationPlan): Promise<boolean | undefined>;
   routeTree(): Promise<boolean>;
   applyMigrations(): Promise<boolean | undefined>;
+  /** Read only: is every journal entry in the database (undefined: not known). */
+  verifyMigrations(): Promise<boolean | undefined>;
 }
 
-type Step = "createMigration" | "routeTree" | "applyMigrations";
+type Step = "createMigration" | "routeTree" | "applyMigrations" | "verifyMigrations";
 interface Answer {
   value: boolean | undefined;
   err: string;
@@ -211,6 +213,7 @@ export function stepsFor(dir: string, say: local.Say): Steps {
       createMigration: (migration) => local.createMigration(dir, migration),
       routeTree: () => local.routeTree(dir, say),
       applyMigrations: async () => local.applyMigrations(dir, say),
+      verifyMigrations: async () => local.verifyMigrations(dir, say),
     };
   const worker = workerFor(dir);
   const ask = async (step: Step, migration?: MigrationPlan) => {
@@ -226,6 +229,7 @@ export function stepsFor(dir: string, say: local.Say): Steps {
     createMigration: (migration) => ask("createMigration", migration),
     routeTree: async () => (await ask("routeTree")) === true,
     applyMigrations: () => ask("applyMigrations"),
+    verifyMigrations: () => ask("verifyMigrations"),
   };
 }
 

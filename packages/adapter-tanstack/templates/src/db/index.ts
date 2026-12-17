@@ -4,6 +4,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import { dataDir, demo, visitor } from "#/kit/visitor";
 import * as schema from "./schema";
 
@@ -16,6 +17,47 @@ sqlite.pragma("foreign_keys = ON");
 const own = drizzle(sqlite, { schema, casing: "snake_case" });
 /** The database: the app's own, or in a demo the request's visitor's copy (src/kit/visitor.ts). */
 export const db: typeof own = demo ? visitorDb() : own;
+
+// The migrator applies a migration only if its time is later than the newest applied one, so one
+// that is not (a clock put back when it was made) would be skipped and the app would start on an
+// incomplete schema. The applied migrations must be the journal's first ones, in order, and each
+// pending one later than the newest applied; after the run, every entry must be applied. Else the
+// app does not start, and nothing is replayed or edited. A database that has more applied than the
+// journal lists (an older build started again after a newer one migrated it, which a rollback
+// after an additive migration does on purpose) is fine as long as the journal's own come first.
+function checkMigrations(complete: boolean) {
+  const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as {
+    entries: { tag: string }[];
+  };
+  const files = readMigrationFiles({ migrationsFolder: "drizzle" });
+  const tag = (i: number) => journal.entries[i]?.tag ?? `#${i}`;
+  const has = sqlite
+    .prepare("select 1 from sqlite_master where type = 'table' and name = '__drizzle_migrations'")
+    .get();
+  const rows = has
+    ? (sqlite.prepare("select hash, created_at from __drizzle_migrations order by rowid").all() as {
+        hash: string;
+        created_at: number | string;
+      }[])
+    : [];
+  const stop = (i: number, why: string) => {
+    throw new Error(
+      `Migration ${tag(i)} ${why}. Pause schema changes, keep the project and its database together, and ask for a reviewed recovery on a copy.`,
+    );
+  };
+  rows.forEach((row, i) => {
+    const file = files[i];
+    if (file && (row.hash !== file.hash || Number(row.created_at) !== file.folderMillis))
+      stop(i, "is not what the database applied at its place in the journal");
+  });
+  const newest = Math.max(-Infinity, ...rows.map((r) => Number(r.created_at)));
+  files.forEach((file, i) => {
+    if (i >= rows.length && file.folderMillis <= newest)
+      stop(i, "is older than one already applied, so it would be skipped");
+  });
+  if (complete && files.length > rows.length) stop(rows.length, "was not applied");
+}
+checkMigrations(false);
 
 // A new version with a migration to apply first keeps a copy of the database as it is
 // (db/before-migration.db, the last one only): whoever deploys the app puts it back if this
@@ -45,6 +87,7 @@ if (pendingMigrations()) {
 sqlite.pragma("foreign_keys = OFF");
 try {
   migrate(own, { migrationsFolder: "drizzle" });
+  checkMigrations(true);
   const broken = sqlite.pragma("foreign_key_check") as unknown[];
   if (broken.length > 0) throw new Error(`A migration left ${broken.length} broken references.`);
 } finally {
