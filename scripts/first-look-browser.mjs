@@ -9,6 +9,7 @@ import { checkFirstLook } from "./first-look-checks.mjs";
 import { P } from "./patience.mjs";
 import { checkPorts } from "./ports.mjs";
 import { checkSmithWalk } from "./smith-walk-checks.mjs";
+import { checkStudioChatLog } from "./studio-chat-checks.mjs";
 import { studioEnv } from "./studio-fixture.mjs";
 import { checkStudioGuideSpeech } from "./studio-guide-speech-checks.mjs";
 import { checkStudioQuestions } from "./studio-question-checks.mjs";
@@ -132,6 +133,7 @@ try {
     await checkStudioSpeech(returning, base);
     await checkStudioGuideSpeech(browser, base);
     await checkStudioQuestions(returning, base);
+    await checkStudioChatLog(returning, base);
   } else if (smithWalk)
     await checkSmithWalk(browser, base, {
       P,
