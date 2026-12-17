@@ -6890,7 +6890,7 @@ async function askPanelFlow(dir, base) {
     // The hint opens Ask as the button does, and once Ask has opened it is gone for good.
     await hydrated(page);
     await hint.click();
-    const askSheet = page.getByRole("dialog", { name: "Ask" });
+    const askSheet = page.getByRole("region", { name: "Ask" });
     await askSheet.waitFor();
     // The notice's "?" overlay, whole on top of Ask at both widths: Escape and a click beside it
     // close it, not Ask, and the focus goes back to "?".
@@ -6962,7 +6962,7 @@ async function askPanelFlow(dir, base) {
     await page.goto(listed);
     await hydrated(page);
     await page.locator('[data-kit="ask-launch"]').click();
-    const sheet = page.getByRole("dialog", { name: "Ask" });
+    const sheet = page.getByRole("region", { name: "Ask" });
     await sheet.getByLabel("Question").fill("how many tasks");
     await sheet.getByRole("button", { name: "Ask", exact: true }).click();
     const answered = sheet.locator("[data-answer]").first();
@@ -7079,7 +7079,8 @@ async function askPanelFlow(dir, base) {
     await page.reload({ waitUntil: "networkidle" });
     await hydrated(page);
     for (let tries = 0; tries < 30 * P && !(await sheet.isVisible()); tries++) {
-      await page.locator('[data-kit="ask-launch"]').click();
+      // The button opens and closes it: click only while it is not there.
+      if (!(await sheet.count())) await page.locator('[data-kit="ask-launch"]').click();
       await sheet.waitFor({ timeout: 1000 }).catch(() => {});
     }
     await sheet.locator("[data-answer]").nth(2).getByText("From your records").waitFor();
