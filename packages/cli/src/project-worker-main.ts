@@ -40,6 +40,7 @@ async function answer(line: string): Promise<void> {
     if (step === "createMigration") value = await steps.createMigration(dir, migration);
     else if (step === "routeTree") value = await steps.routeTree(dir, say);
     else if (step === "applyMigrations") value = steps.applyMigrations(dir, say);
+    else if (step === "verifyMigrations") value = steps.verifyMigrations(dir, say);
     else err = `No step "${step}".`;
   } catch (error) {
     err += error instanceof Error ? error.message : String(error);

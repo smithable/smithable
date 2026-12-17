@@ -22,7 +22,9 @@ export const db: typeof own = demo ? visitorDb() : own;
 // that is not (a clock put back when it was made) would be skipped and the app would start on an
 // incomplete schema. The applied migrations must be the journal's first ones, in order, and each
 // pending one later than the newest applied; after the run, every entry must be applied. Else the
-// app does not start, and nothing is replayed or edited.
+// app does not start, and nothing is replayed or edited. A database that has more applied than the
+// journal lists (an older build started again after a newer one migrated it, which a rollback
+// after an additive migration does on purpose) is fine as long as the journal's own come first.
 function checkMigrations(complete: boolean) {
   const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as {
     entries: { tag: string }[];
@@ -33,7 +35,7 @@ function checkMigrations(complete: boolean) {
     .prepare("select 1 from sqlite_master where type = 'table' and name = '__drizzle_migrations'")
     .get();
   const rows = has
-    ? (sqlite.prepare("select hash, created_at from __drizzle_migrations order by id").all() as {
+    ? (sqlite.prepare("select hash, created_at from __drizzle_migrations order by rowid").all() as {
         hash: string;
         created_at: number | string;
       }[])
@@ -45,8 +47,7 @@ function checkMigrations(complete: boolean) {
   };
   rows.forEach((row, i) => {
     const file = files[i];
-    if (!file) stop(i, "is applied in the database but not in the journal");
-    else if (row.hash !== file.hash || Number(row.created_at) !== file.folderMillis)
+    if (file && (row.hash !== file.hash || Number(row.created_at) !== file.folderMillis))
       stop(i, "is not what the database applied at its place in the journal");
   });
   const newest = Math.max(-Infinity, ...rows.map((r) => Number(r.created_at)));

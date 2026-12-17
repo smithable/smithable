@@ -228,19 +228,26 @@ const RECOVERY =
  * a migration only if its time is later than the newest applied one, so a pending entry that is
  * not is skipped without a word: refused here, with its tag. Applied must be a prefix of the
  * journal in order (hash and time); a pending tail is fine. With `complete` every entry must be
- * applied. Nothing is replayed, adjusted or edited. The app's startup (templates/src/db/index.ts)
+ * applied. A ledger longer than the journal (an older build started again on the database a newer
+ * one migrated, which the hosting allows after an additive migration) is refused here, in
+ * development, and allowed with `longerOk`, as the app's startup does: the journal's own entries
+ * must still be its first ones. Nothing is replayed, adjusted or edited. The app's startup (templates/src/db/index.ts)
  * carries the same rule.
  */
 export function migrationProblem(
   rows: { hash: string; created_at: number | string }[],
   files: { hash: string; folderMillis: number; tag: string }[],
   complete: boolean,
+  longerOk = false,
 ): string | undefined {
   const stop = (tag: string, why: string) =>
     `Migration ${tag} ${why}; the change is stopped. ${RECOVERY}`;
   for (const [i, row] of rows.entries()) {
     const file = files[i];
-    if (!file) return stop(`#${i}`, "is applied in the database but not in the journal");
+    if (!file) {
+      if (longerOk) break;
+      return stop(`#${i}`, "is applied in the database but not in the journal");
+    }
     if (row.hash !== file.hash || Number(row.created_at) !== file.folderMillis)
       return stop(file.tag, "is not what the database applied at its place in the journal");
   }
@@ -289,26 +296,14 @@ export function applyMigrations(dir: string, io: Say): boolean | undefined {
     const { readMigrationFiles } = load("drizzle-orm/migrator") as {
       readMigrationFiles(c: { migrationsFolder: string }): { hash: string; folderMillis: number }[];
     };
-    const tags = (
-      JSON.parse(readFileSync(join(folder, "meta", "_journal.json"), "utf8")) as {
-        entries: { tag: string }[];
-      }
-    ).entries.map((e) => e.tag);
-    const check = (complete: boolean) => {
-      const files = readMigrationFiles({ migrationsFolder: folder }).map((f, i) => ({
-        ...f,
-        tag: tags[i] ?? `#${i}`,
-      }));
-      const has = sqlite as unknown as {
-        prepare(s: string): { all(): { hash: string; created_at: number }[]; get(): unknown };
-      };
-      const rows = has
-        .prepare("select name from sqlite_master where name = '__drizzle_migrations'")
-        .get()
-        ? has.prepare("select hash, created_at from __drizzle_migrations order by id").all()
-        : [];
-      return migrationProblem(rows, files, complete);
-    };
+    const tags = journalTags(folder);
+    const check = (complete: boolean) =>
+      checkLedger(
+        sqlite as unknown as Ledger,
+        readMigrationFiles({ migrationsFolder: folder }),
+        tags,
+        complete,
+      );
     // Before any migration SQL runs, and after: a refusal is final, the app's own startup does not retry it.
     const before = check(false);
     if (before) {
@@ -336,6 +331,64 @@ export function applyMigrations(dir: string, io: Say): boolean | undefined {
     return undefined;
   } finally {
     sqlite?.pragma("foreign_keys = ON");
+    sqlite?.close();
+  }
+}
+
+interface Ledger {
+  prepare(s: string): { all(): { hash: string; created_at: number }[]; get(): unknown };
+}
+
+function journalTags(folder: string): string[] {
+  const journal = JSON.parse(readFileSync(join(folder, "meta", "_journal.json"), "utf8")) as {
+    entries: { tag: string }[];
+  };
+  return journal.entries.map((e) => e.tag);
+}
+
+function checkLedger(
+  db: Ledger,
+  read: { hash: string; folderMillis: number }[],
+  tags: string[],
+  complete: boolean,
+): string | undefined {
+  const files = read.map((f, i) => ({ ...f, tag: tags[i] ?? `#${i}` }));
+  const rows = db
+    .prepare("select name from sqlite_master where name = '__drizzle_migrations'")
+    .get()
+    ? db.prepare("select hash, created_at from __drizzle_migrations order by rowid").all()
+    : [];
+  return migrationProblem(rows, files, complete);
+}
+
+/**
+ * Whether every journal entry is in the dev database, read only (nothing is applied, adjusted or
+ * created): true when the ledger is the journal exactly, false (with the reason said) when not,
+ * undefined when it could not be read here, which is not a success. The positive check after the
+ * app's own startup ran the migrations in a process of its own.
+ */
+export function verifyMigrations(dir: string, io: Say): boolean | undefined {
+  let sqlite: { close(): void } | undefined;
+  try {
+    const load = createRequire(join(resolve(dir), "package.json"));
+    const Database = load("better-sqlite3");
+    const { readMigrationFiles } = load("drizzle-orm/migrator") as {
+      readMigrationFiles(c: { migrationsFolder: string }): { hash: string; folderMillis: number }[];
+    };
+    const folder = join(resolve(dir), "drizzle");
+    const file = join(resolve(dir), process.env.DATA_DIR ?? "data", "db", "app.db");
+    sqlite = new Database(file, { readonly: true, fileMustExist: true });
+    const problem = checkLedger(
+      sqlite as unknown as Ledger,
+      readMigrationFiles({ migrationsFolder: folder }),
+      journalTags(folder),
+      true,
+    );
+    if (problem) io.err(`${problem}\n`);
+    return !problem;
+  } catch {
+    return undefined;
+  } finally {
     sqlite?.close();
   }
 }

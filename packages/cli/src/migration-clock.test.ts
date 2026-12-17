@@ -8,7 +8,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { raiseJournalTimes } from "./generate.js";
-import { applyMigrations, createMigration, migrationProblem } from "./tool-steps.js";
+import {
+  applyMigrations,
+  createMigration,
+  migrationProblem,
+  verifyMigrations,
+} from "./tool-steps.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -64,6 +69,21 @@ test("migrationProblem: applied is a prefix of the journal, pending is later tha
   expect(migrationProblem([row("a", 100), row("b", 200)], [file("a", 100)], false)).toContain(
     "applied in the database but not in the journal",
   );
+  // A longer ledger (an older build on the newer database after an additive migration) is refused
+  // in development and allowed at the app's startup, which still refuses a gap or a changed entry.
+  const longer = [row("a", 100), row("b", 200), row("c", 300), row("d", 400)];
+  expect(migrationProblem(longer, journal, true)).toContain(
+    "applied in the database but not in the journal",
+  );
+  expect(migrationProblem(longer, journal, true, true)).toBeUndefined();
+  expect(
+    migrationProblem(
+      [row("a", 100), row("x", 250), row("c", 300), row("d", 400)],
+      journal,
+      true,
+      true,
+    ),
+  ).toContain("b is not what");
   // The way on is always the same: nothing is replayed or edited.
   expect(migrationProblem([row("a", 100), row("c", 300)], journal, false)).toContain(
     "reviewed recovery on a copy",
@@ -100,7 +120,7 @@ exports.readMigrationFiles = ({ migrationsFolder: m }) =>
     "node_modules/drizzle-orm/better-sqlite3/migrator.js",
     `const { readMigrationFiles } = require("../migrator.js");
 exports.migrate = (db, c) => {
-  db.exec("create table if not exists __drizzle_migrations (id integer primary key autoincrement, hash text not null, created_at numeric)");
+  db.exec("create table if not exists __drizzle_migrations (id SERIAL PRIMARY KEY, hash text not null, created_at numeric)");
   const last = db.prepare("select created_at from __drizzle_migrations order by created_at desc limit 1").get();
   for (const m of readMigrationFiles(c))
     if (!last || Number(last.created_at) < m.folderMillis) {
@@ -181,7 +201,7 @@ async function state(dir: string): Promise<{ tables: string[]; ledger: number[] 
     .get();
   const ledger = has
     ? (
-        db.prepare("select created_at from __drizzle_migrations order by id").all() as {
+        db.prepare("select created_at from __drizzle_migrations order by rowid").all() as {
           created_at: number;
         }[]
       ).map((r) => Number(r.created_at))
@@ -288,4 +308,45 @@ test("after the command line made migrations, this operation's entries are later
     (e: { when: number }) => e.when,
   );
   expect(times).toEqual([9000, 5000, 5001, 5002]);
+});
+
+test("verifyMigrations looks only: true when the ledger is the journal, false naming the tag when a row is missing, undefined when it cannot look", async () => {
+  const dir = app([
+    ["a", 100],
+    ["b", 200],
+    ["c", 300],
+  ]);
+  const { io, lines } = said();
+  // No database yet: nothing to confirm, not a success.
+  expect(verifyMigrations(dir, io)).toBeUndefined();
+  expect(applyMigrations(dir, io)).toBe(true);
+  expect(verifyMigrations(dir, io)).toBe(true);
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(join(dir, "data", "db", "app.db"));
+  db.exec("delete from __drizzle_migrations where created_at = 300");
+  db.close();
+  expect(verifyMigrations(dir, io)).toBe(false);
+  expect(lines.join("")).toContain("Migration c was not applied");
+  // It applied nothing.
+  expect((await state(dir)).ledger).toEqual([100, 200]);
+  // A project whose packages cannot be loaded cannot be looked at: unknown.
+  const bare = app([["a", 100]]);
+  rmSync(join(bare, "node_modules"), { recursive: true });
+  expect(verifyMigrations(bare, io)).toBeUndefined();
+});
+
+test("the journal's times are only raised for this operation's entries; an unreadable or shorter journal throws and nothing is written", () => {
+  const dir = app([
+    ["a", 9000],
+    ["b", 5000],
+    ["c", 10],
+  ]);
+  const journal = join(dir, "drizzle/meta/_journal.json");
+  // Fewer entries than there were before: history would be rewritten, so it is a failure.
+  const before = readFileSync(journal, "utf8");
+  expect(() => raiseJournalTimes(journal, 4)).toThrow("fewer entries");
+  expect(readFileSync(journal, "utf8")).toBe(before);
+  writeFileSync(journal, "{ not json");
+  expect(() => raiseJournalTimes(journal, 1)).toThrow();
+  expect(readFileSync(journal, "utf8")).toBe("{ not json");
 });

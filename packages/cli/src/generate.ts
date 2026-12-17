@@ -313,12 +313,27 @@ export async function runTools(
       ...migrationOutputs(dir, journal).filter((path) => !existing?.has(path)),
     ]);
     try {
-      const known = journalEntries(journal).length;
+      let known: number;
+      try {
+        known = journalEntries(journal).length;
+      } catch (error) {
+        io.err(
+          `The migration journal cannot be read (${errorText(error)}); the change is stopped.\n`,
+        );
+        return 1;
+      }
       const made = await steps.createMigration(migration);
       if (made === undefined) {
         if (!migrate(dir, migration, run)) return 1;
         // drizzle-kit stamps the clock, which may have been put back since the last migration.
-        raiseJournalTimes(journal, known);
+        try {
+          raiseJournalTimes(journal, known);
+        } catch (error) {
+          io.err(
+            `The new migrations' times could not be set (${errorText(error)}); the change is stopped.\n`,
+          );
+          return 1;
+        }
       }
     } finally {
       finish?.();
@@ -338,8 +353,12 @@ export async function runTools(
     let applied = await steps.applyMigrations();
     if (applied === undefined) {
       applied = run(["exec", "tsx", "src/db/index.ts"]);
-      // The app's own startup is not trusted to have applied every entry: the same check, after it.
-      if (applied) applied = (await steps.applyMigrations()) !== false;
+      // The app's own startup ran them in a process of its own: success only once a read-only
+      // look says every journal entry is in the database; not known is not a success.
+      if (applied && (await steps.verifyMigrations()) !== true) {
+        io.err("Could not confirm that every migration was applied; the change is stopped.\n");
+        applied = false;
+      }
     }
     migration.outcome = applied ? "applied" : "failed";
     if (!applied) return 1;
@@ -348,29 +367,29 @@ export async function runTools(
   return 0;
 }
 
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** The journal's entries: none when there is no journal yet; an unreadable one throws. */
 function journalEntries(journal: string): { when: number }[] {
-  try {
-    return (JSON.parse(treeText(journal)) as { entries: { when: number }[] }).entries;
-  } catch {
-    return [];
-  }
+  if (!existsSync(journal)) return [];
+  return (JSON.parse(treeText(journal)) as { entries: { when: number }[] }).entries;
 }
 
 /** Entries from `known` on get a time later than the one before: only this operation's own. */
 export function raiseJournalTimes(journal: string, known: number): void {
-  try {
-    const parsed = JSON.parse(treeText(journal)) as { entries: { when: number }[] };
-    let changed = false;
-    for (let i = Math.max(known, 1); i < parsed.entries.length; i++) {
-      const floor = (parsed.entries[i - 1]?.when ?? 0) + 1;
-      const entry = parsed.entries[i];
-      if (entry && entry.when < floor) {
-        entry.when = floor;
-        changed = true;
-      }
+  const parsed = JSON.parse(treeText(journal)) as { entries: { when: number }[] };
+  // The history is never rewritten: fewer entries than before is a failure, not a fix to make.
+  if (parsed.entries.length < known) throw new Error("the journal has fewer entries than before");
+  let changed = false;
+  for (let i = Math.max(known, 1); i < parsed.entries.length; i++) {
+    const floor = (parsed.entries[i - 1]?.when ?? 0) + 1;
+    const entry = parsed.entries[i];
+    if (entry && entry.when < floor) {
+      entry.when = floor;
+      changed = true;
     }
-    if (changed) writeTreeFile(journal, JSON.stringify(parsed, null, 2));
-  } catch {}
+  }
+  if (changed) writeTreeFile(journal, JSON.stringify(parsed, null, 2));
 }
 
 function migrationOutputs(dir: string, journal: string): string[] {
