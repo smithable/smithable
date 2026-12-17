@@ -1187,14 +1187,20 @@ try {
         await (await toolbarAction(fresh, "Help")).waitFor();
         const noCode = fresh.getByRole("tab", { name: "No code", exact: true });
         if (await noCode.isVisible()) await noCode.click();
-        const dock = fresh.getByRole("button", { name: "Dock", exact: true });
-        if (!(await dock.isVisible()))
-          await fresh
-            .locator("[data-studio-header]")
-            .getByRole("button", { name: /^Smith(?:, a question is waiting)?$/ })
-            .click();
-        await dock.click();
+        const undock = fresh.getByRole("button", { name: "Undock Smith", exact: true });
+        if (!(await undock.isVisible())) {
+          const dock = fresh.getByRole("button", { name: "Dock", exact: true });
+          if (!(await dock.isVisible()))
+            await fresh
+              .locator("[data-studio-header]")
+              .getByRole("button", { name: /^Smith(?:, a question is waiting)?$/ })
+              .click();
+          await dock.click();
+          await undock.waitFor();
+        }
         await openStudioGuide(fresh);
+        await card.waitFor({ timeout: 20000 * P });
+        const docked = [];
         for (let i = 0, last; i < 8; i++) {
           // Each line said is new text: a new stop, or the offer of a shown change on the same one.
           await fresh.waitForFunction(
@@ -1204,7 +1210,9 @@ try {
           );
           if (!(await card.count())) break;
           last = await card.textContent();
-          await highlighted(await card.getAttribute("data-guide-card"));
+          const at = await card.getAttribute("data-guide-card");
+          if (docked.at(-1) !== at) docked.push(at);
+          await highlighted(at);
           if (i === 0 && process.env.GUIDE_SHOT)
             await fresh.screenshot({ path: process.env.GUIDE_SHOT });
           // The offer is skipped ("Skip guide" is another chip).
@@ -1213,6 +1221,8 @@ try {
           else await card.getByRole("button", { name: /^(Next|Done)$/ }).click();
         }
         await card.waitFor({ state: "detached" });
+        if (docked.join() !== "preview,behavior,change,changes")
+          throw new Error(`docked tour: ${docked.join()}`);
       } catch (error) {
         await fresh.screenshot({ path: join(root, "failure.png") }).catch(() => {});
         throw error;
