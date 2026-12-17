@@ -164,10 +164,45 @@ export function affected(versions: Map<string, string[]>, advisories: Advisory[]
   return lines;
 }
 
-const githubOf = (url: unknown) =>
-  typeof url === "string"
-    ? /github\.com[/:]([^/]+\/[^/#]+?)(?:\.git)?(?:[/#].*)?$/.exec(url)?.[1]
-    : undefined;
+const OWNER = /^[a-z\d](?:[a-z\d-]{0,38})$/i;
+const REPO = /^[\w.-]{1,100}$/;
+
+/**
+ * "owner/repo" of a package's GitHub repository, from what its registry entry says: npm's
+ * shorthand ("owner/repo", "github:owner/repo") and the URL forms ("https", "git+https", "git",
+ * "ssh", "git@github.com:owner/repo"), a ".git" ending, a path or a fragment after the repository.
+ * Anything else is not read: another host (also one that only has github.com in its path or name),
+ * a port, a password, a user other than "git", another shorthand host, or an owner or repository
+ * the host would not have. Returns undefined for those, so no request is made for them.
+ */
+function githubOf(url: unknown): string | undefined {
+  if (typeof url !== "string") return undefined;
+  const text = url.trim();
+  let owner: string | undefined;
+  let repo: string | undefined;
+  const short = /^(?:github:)?([^/:@#?\s]+)\/([^/:@#?\s]+)(?:#.*)?$/.exec(text);
+  if (short) [, owner, repo] = short;
+  else {
+    // A path that climbs or stays put, or a backslash, is read differently by different readers.
+    if (/\\|(^|\/)\.\.?(?=[/#?]|$)/.test(text.replace(/^[a-z+]+:\/\//i, ""))) return undefined;
+    const scp = /^git@github\.com:(.+)$/.exec(text);
+    let parsed: URL;
+    try {
+      parsed = new URL(scp ? `ssh://git@github.com/${scp[1]}` : text.replace(/^git\+/, ""));
+    } catch {
+      return undefined;
+    }
+    if (!["https:", "http:", "git:", "ssh:"].includes(parsed.protocol)) return undefined;
+    if (parsed.hostname !== "github.com" && parsed.hostname !== "www.github.com") return undefined;
+    if (parsed.port || parsed.password || (parsed.username && parsed.username !== "git"))
+      return undefined;
+    [owner, repo] = parsed.pathname.slice(1).split("/");
+  }
+  repo = repo?.replace(/\.git$/, "");
+  if (!owner || !repo || !OWNER.test(owner) || !REPO.test(repo) || /^\.+$/.test(repo))
+    return undefined;
+  return `${owner}/${repo}`;
+}
 
 /**
  * The published advisories of the repositories these packages come from (name to version). One
@@ -222,7 +257,8 @@ export async function readAdvisories(
     } catch {}
   };
   const unread: string[] = [];
-  const repositories = new Set<string>();
+  // GitHub's names do not care about case: one read of a repository however it is written.
+  const repositories = new Map<string, string>();
   await Promise.all(
     Object.entries(packages).map(async ([name, version]) => {
       const doc = (await get(`https://registry.npmjs.org/${name}/${version}`)) as
@@ -233,12 +269,13 @@ export async function readAdvisories(
         typeof doc.repository === "string" ? doc.repository : doc.repository?.url,
       );
       // A package kept elsewhere has no list to read here; the databases still cover it.
-      if (repository) repositories.add(repository);
+      if (repository && !repositories.has(repository.toLowerCase()))
+        repositories.set(repository.toLowerCase(), repository);
     }),
   );
   const advisories: Advisory[] = [];
   await Promise.all(
-    [...repositories].map(async (repository) => {
+    [...repositories.values()].map(async (repository) => {
       const fetched =
         cached(repository) ??
         (await get(
