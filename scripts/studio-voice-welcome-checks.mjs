@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { stubPictureCatalogue } from "./first-look-checks.mjs";
+import { fakeDetector, feedSpeechFrames } from "./studio-speech-checks.mjs";
 
 const HEADING = "Hi, I’m Smith.";
 const READY = "Your app is ready. Take your time.";
@@ -10,9 +11,9 @@ const KEY = "smithable:voice-welcome";
 const SETTINGS = "smithable:speech";
 const write = { "content-type": "application/json" };
 
-async function fakeSpeech(page, { denyStorage = false } = {}) {
+async function fakeSpeech(page, { denyStorage = false, allowCall = false } = {}) {
   await page.addInitScript(
-    ({ denyStorage, key, settings }) => {
+    ({ denyStorage, allowCall, key, settings }) => {
       if (self !== top) return;
       if (denyStorage) {
         const get = Storage.prototype.getItem;
@@ -70,6 +71,11 @@ async function fakeSpeech(page, { denyStorage = false } = {}) {
             window.welcomeAudio.recognised++;
           }
           stop() {
+            if (allowCall)
+              this.onresult?.({
+                resultIndex: 0,
+                results: [Object.assign([{ transcript: "Check the orders" }], { isFinal: true })],
+              });
             this.onend?.();
           }
           abort() {
@@ -81,12 +87,43 @@ async function fakeSpeech(page, { denyStorage = false } = {}) {
         value: {
           async getUserMedia() {
             window.welcomeAudio.captures++;
-            throw new DOMException("Fixture permission denied", "NotAllowedError");
+            if (!allowCall) throw new DOMException("Fixture permission denied", "NotAllowedError");
+            const track = { stop() {}, getSettings: () => ({}) };
+            return { getTracks: () => [track], getAudioTracks: () => [track] };
           },
         },
       });
+      if (allowCall) {
+        const node = { connect: (target) => target };
+        Object.defineProperty(window, "AudioContext", {
+          value: class {
+            destination = {};
+            sampleRate = 16000;
+            audioWorklet = { async addModule() {} };
+            async resume() {}
+            async close() {}
+            createGain() {
+              return { ...node, gain: { value: 1 } };
+            }
+            createMediaStreamSource() {
+              return node;
+            }
+          },
+        });
+        Object.defineProperty(window, "AudioWorkletNode", {
+          value: class {
+            port = {};
+            constructor() {
+              window.welcomeAudio.worklet = this;
+            }
+            connect(target) {
+              return target;
+            }
+          },
+        });
+      }
     },
-    { denyStorage, key: KEY, settings: SETTINGS },
+    { denyStorage, allowCall, key: KEY, settings: SETTINGS },
   );
   // Even an attempted network load of the detector is answered by the fixture.
   await page.route("**/vad/**", (route) =>
@@ -181,6 +218,81 @@ export async function checkReadyVoiceWelcome(browser, base, evidence) {
   }
 }
 
+/** An explicitly transferred call does not receive input during the walk or guide handoff. */
+export async function checkVoiceWelcomeCall(browser, base) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const requests = [];
+  const frames = async () => {
+    await feedSpeechFrames(page, "welcomeAudio", true);
+    await feedSpeechFrames(page, "welcomeAudio", false);
+  };
+  const stillPaused = async () => {
+    await frames();
+    // Give the fake detector's queued frames a turn before asking whether recognition ran.
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    assert.deepEqual(
+      await page.evaluate(() => [window.welcomeAudio.captures, window.welcomeAudio.recognised]),
+      [1, 0],
+    );
+    assert.deepEqual(requests, []);
+  };
+  try {
+    await stubPictureCatalogue(context);
+    await fakeSpeech(page, { allowCall: true });
+    await fakeDetector(page);
+    await page.route("**/api/project", async (route) => {
+      const response = await route.fetch({ maxRetries: 1 });
+      await route.fulfill({
+        response,
+        json: { ...(await response.json()), asMade: true, speech: [{ name: "browser" }] },
+      });
+    });
+    page.on("request", (request) => {
+      if (request.method() === "POST" && new URL(request.url()).pathname === "/api/ask")
+        requests.push(request.postDataJSON().request);
+    });
+    const { greeting, next, look, presentation } = welcomeLocators(page);
+    await page.goto(base);
+    await greeting.waitFor();
+    await page.getByRole("button", { name: /^As a call/ }).click();
+    await page.getByRole("button", { name: "Start call", exact: true }).click();
+    await page.getByRole("button", { name: "End call", exact: true }).waitFor();
+    await stillPaused();
+    await next.click();
+    await look.waitFor();
+    await stillPaused();
+    await look.getByRole("button", { name: "Cancel", exact: true }).click();
+    await presentation.waitFor();
+    await presentation
+      .getByRole("button", { name: "Show me the app", exact: true })
+      .click({ timeout: 60000 });
+    await presentation.waitFor({ state: "detached" });
+    await page.locator("[data-walk-card]").first().waitFor();
+    await stillPaused();
+    await page.keyboard.press("a");
+    await page
+      .getByRole("button", { name: "Skip the guide", exact: true })
+      .waitFor({ timeout: 45000 });
+    await stillPaused();
+    await page.getByRole("button", { name: "Skip the guide", exact: true }).click();
+    await page.locator("[data-guide-card]").first().waitFor({ state: "detached" });
+    await frames();
+    await page.waitForFunction(() => window.welcomeAudio.recognised === 1);
+    const begin = Date.now();
+    while (!requests.length && Date.now() - begin < 6000)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(requests, ["Check the orders"]);
+    assert.equal(await page.evaluate(() => window.welcomeAudio.captures), 1);
+    console.log(
+      "  ✓ explicitly started call waits for welcome, look, presentation, walk and guide; one capture and one eligible send",
+    );
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await context.close();
+  }
+}
+
 async function changeMaking(page, making) {
   await page.evaluate((making) => {
     window.welcomeEvents.dispatchEvent(
@@ -191,7 +303,7 @@ async function changeMaking(page, making) {
 
 /** Build lifecycle is driven through Studio's normal project read and making events. */
 export async function checkMakingVoiceWelcome(browser, base) {
-  for (const order of ["ready first", "Continue first"]) {
+  for (const order of ["ready first", "Continue first", "unrelated replacement"]) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     try {
       const page = await context.newPage();
@@ -231,6 +343,36 @@ export async function checkMakingVoiceWelcome(browser, base) {
       await page.getByText(BUILDING, { exact: true }).waitFor();
       assert.equal(await presentation.count(), 0);
       assert.equal(await page.evaluate(() => window.welcomeAudio.spoken.length), 0);
+
+      if (order === "unrelated replacement") {
+        await next.click();
+        const draft = page.getByRole("textbox", { name: TEXTBOX, exact: true });
+        await draft.fill("Keep these words with the original build");
+        current = {
+          ...current,
+          name: "Unrelated project",
+          localDir: "/synthetic/unrelated-project",
+          making: undefined,
+        };
+        await page.evaluate(() =>
+          window.welcomeEvents.dispatchEvent(new MessageEvent("changed", { data: "{}" })),
+        );
+        await page
+          .getByRole("banner")
+          .getByText("Studio for Unrelated project", { exact: true })
+          .waitFor();
+        const skip = page.getByRole("button", { name: "Skip", exact: true });
+        if (await presentation.isVisible()) await skip.first().click();
+        await draft.or(skip.first()).first().waitFor({ timeout: 45000 });
+        if (!(await draft.count())) await skip.first().click();
+        await draft.waitFor();
+        assert.equal(await draft.inputValue(), "");
+        assert.equal(await page.evaluate(() => window.welcomeAudio.captures), 0);
+        console.log(
+          "  ✓ unrelated replacement does not inherit the construction draft or microphone",
+        );
+        continue;
+      }
 
       if (order === "ready first") {
         await page.getByRole("button", { name: /^As a call/ }).click();

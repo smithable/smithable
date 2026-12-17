@@ -24,6 +24,7 @@ import {
 import { Code, Guide, LookEditorDialog } from "./app-lazy";
 import { keepNewerBeta } from "./beta-read";
 import { Ask, asksIn, type SpeechInput, usePresentation, type WalkLine } from "./builder/Ask";
+import { type AskDraft, askDraftKey, keepAskDraft, readAskDraft } from "./builder/ask-draft";
 import { ContentLab } from "./builder/ContentLab";
 import { NoCode, OPEN_PART, type OpenPart } from "./builder/NoCode";
 import { mailTemplates, OutgoingTemplate } from "./builder/OutgoingTemplate";
@@ -118,6 +119,7 @@ import {
   readVoiceWelcome,
   readVoiceWelcomeProject,
   voiceWelcome,
+  welcomeInputPaused,
 } from "./voice-welcome";
 import { Welcome } from "./Welcome";
 import { stayAt } from "./walk-time";
@@ -141,6 +143,7 @@ export function App() {
   const [latest, setProject] = useState<Project>();
   const [whichAiOpen, setWhichAiOpen] = useState(false);
   const lastShown = useRef<Project>(undefined);
+  const arrivingBuild = useRef<{ location: string; since: string }>(undefined);
   const project = projectShown(lastShown.current, latest, whichAiOpen);
   // After the commit: a render React drops must not count as shown.
   useLayoutEffect(() => {
@@ -764,7 +767,17 @@ export function App() {
       // The final "changed" brings the replacement project. Keep the making state until that
       // read, so Studio never introduces the placeholder in the gap between the two events.
       else if (event === "making") {
-        if (data) setProject((p) => p && { ...p, making: data as MakingState });
+        if (data) {
+          arrivingBuild.current = undefined;
+          setProject((p) => p && { ...p, making: data as MakingState });
+        } else {
+          const previous = lastShown.current;
+          if (previous?.making && previous.making.stage !== "failed")
+            arrivingBuild.current = {
+              location: previous.localDir ?? "studio",
+              since: previous.making.since,
+            };
+        }
       } else if (event === "waiting")
         setProject((p) => p && { ...p, waiting: (data as string[] | null) ?? undefined });
       // The hosted beta's facts, written at a sandbox's hand-over (smith-first.md §8).
@@ -829,16 +842,28 @@ export function App() {
   const welcomeBuildingKey = JSON.stringify([welcomeOriginProject]);
   const [welcomed, setWelcomed] = useState(readVoiceWelcome);
   const [welcomeProject, setWelcomeProject] = useState(readVoiceWelcomeProject);
-  const [welcomeInMaking, setWelcomeInMaking] = useState(false);
+  const [welcomeInMaking, setWelcomeInMaking] = useState<{
+    location: string;
+    since: string;
+    ready?: string;
+  }>();
   const buildingWelcome = welcomed === welcomeBuildingKey;
+  const makingSince = project?.making?.since;
+  const welcomeBuild = Boolean(
+    welcomeInMaking &&
+      welcomeInMaking.location === welcomeOriginProject &&
+      (welcomeInMaking.since === makingSince ||
+        welcomeInMaking.ready === welcomeKey ||
+        (!makingSince && arrivingBuild.current?.since === welcomeInMaking.since)),
+  );
   const onboarding = !guideOff();
   const welcome = voiceWelcome({
     completed: buildingWelcome ? (welcomeProject ?? welcomeKey) : welcomed,
     key: welcomeKey,
     making: project?.making,
-    asMade: Boolean(project?.asMade || welcomeInMaking),
+    asMade: Boolean(project?.asMade || welcomeBuild),
     known:
-      !welcomeInMaking &&
+      !welcomeBuild &&
       (seenOnboarding("welcome", projectKey) ||
         seenOnboarding("guide", projectKey) ||
         seenOnboarding("look", projectKey)),
@@ -846,8 +871,9 @@ export function App() {
   });
   const making = Boolean(project?.making);
   useEffect(() => {
-    if (making && welcome.pending) setWelcomeInMaking(true);
-  }, [making, welcome.pending]);
+    if (makingSince && welcome.pending)
+      setWelcomeInMaking({ location: welcomeOriginProject, since: makingSince });
+  }, [makingSince, welcome.pending, welcomeOriginProject]);
   useEffect(() => {
     if (buildingWelcome && project && !making && !welcomeProject) {
       linkVoiceWelcomeProject(welcomeKey);
@@ -1048,6 +1074,7 @@ export function App() {
   // the first window.
   const [guiding, setGuiding] = useState(false);
   const [guideStarted, setGuideStarted] = useState(false);
+  const [guided, setGuided] = useState(false);
   const guideChange = useRef(changeKey);
   const guideBlocked =
     welcome.pending ||
@@ -1209,18 +1236,19 @@ export function App() {
       );
     } catch {}
   }, [madeAssumptions]);
-  // A new project: Smith presents it on the overlay, Studio loading behind; the overlay closes on
-  // the person's word, then the guide (smith-first.md §12.1). A reload between the two gives the
-  // guide alone; an app with nothing to present goes straight to the guide.
   const speechInput = useRef<SpeechInput | undefined>(undefined);
-  const sharedDraft = useRef<string | undefined>(undefined);
+  const sharedDraft = useRef<AskDraft | undefined>(undefined);
+  const draftKey = askDraftKey(welcomeOriginProject, project?.name ?? "", making);
   const speechPaused = Boolean(
     guiding ||
       making ||
       welcome.pending ||
       initialLook ||
       pickingLook ||
-      (welcome.lookFirst && firstVisit && !presented),
+      (welcome.lookFirst &&
+        firstVisit &&
+        !guided &&
+        welcomeInputPaused({ overlaid, walking, presented, guideStarted })),
   );
   const audio = useSpeech(
     project?.speech ?? [],
@@ -1230,18 +1258,45 @@ export function App() {
     welcome.visible,
   );
   const identity = project?.lookProject ?? projectKey;
-  const previousProject = useRef<{ identity: string; making: boolean }>(undefined);
+  const previousProject = useRef<{
+    identity: string;
+    location: string;
+    draftKey: string;
+    makingSince: string | undefined;
+  }>(undefined);
+  const previous = previousProject.current;
+  const arrival = arrivingBuild.current;
+  const expectedArrival = Boolean(
+    project &&
+      !making &&
+      arrival &&
+      previous?.makingSince === arrival.since &&
+      previous.location === arrival.location &&
+      welcomeOriginProject === arrival.location,
+  );
+  const draftFrom = expectedArrival ? previous?.draftKey : undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a transition between projects, not a change to the live speech object
   useLayoutEffect(() => {
     const previous = previousProject.current;
-    previousProject.current = { identity, making };
-    if (!previous?.identity || (previous.identity === identity && previous.making === making))
+    previousProject.current = { identity, location: welcomeOriginProject, draftKey, makingSince };
+    if (!previous?.identity) return;
+    if (expectedArrival && draftFrom) {
+      if (welcomeInMaking && welcomeInMaking.since === previous.makingSince)
+        setWelcomeInMaking({ ...welcomeInMaking, ready: welcomeKey });
+      arrivingBuild.current = undefined;
+      const text =
+        sharedDraft.current?.key === draftFrom ? sharedDraft.current.text : readAskDraft(draftFrom);
+      sharedDraft.current = { key: draftKey, text };
+      keepAskDraft(draftKey, text);
+      keepAskDraft(draftFrom, "");
       return;
-    if (previous.making && !making) return;
+    }
+    if (previous.identity === identity && Boolean(previous.makingSince) === making) return;
+    arrivingBuild.current = undefined;
     audio.stopSpeaking();
     audio.endCall();
     audio.stopListening();
-  }, [identity, making]);
+  }, [identity, welcomeOriginProject, draftKey, makingSince, making, expectedArrival, draftFrom]);
 
   const studioQuestion = useStudioQuestion({
     app: project?.name,
@@ -1370,7 +1425,6 @@ export function App() {
       : undefined;
   };
   // After the guide, the floating panel folds into his face when nothing happens in it a while.
-  const [guided, setGuided] = useState(false);
   const dock = () => {
     setSmithHidden(false);
     setLeftClosed(false);
@@ -1617,6 +1671,8 @@ export function App() {
         speechPaused={speechPaused}
         introduced={welcome.lookFirst}
         sharedDraft={sharedDraft}
+        draftKey={draftKey}
+        draftFrom={draftFrom}
         // A milestone named or an undo from Smith: the windows read the history again.
         onDone={() => void refresh()}
         onChangeApplied={() => reveal("change-applied")}
@@ -2196,6 +2252,7 @@ export function App() {
                 project={project}
                 onWhichAi={setWhichAiOpen}
                 sharedDraft={sharedDraft}
+                draftKey={draftKey}
               />
             </main>
           ) : (
@@ -2783,6 +2840,7 @@ export function App() {
       {welcome.pending && (
         <main className="h-full overflow-auto" hidden={!welcome.visible}>
           <Welcome
+            key={welcomeOriginProject}
             build={making ? "building" : "ready"}
             visible={welcome.visible}
             speech={audio}
@@ -2791,7 +2849,7 @@ export function App() {
               const completed = making ? welcomeBuildingKey : welcomeKey;
               completeVoiceWelcome(completed);
               setWelcomed(completed);
-              setWelcomeInMaking(false);
+              setWelcomeInMaking(undefined);
             }}
           />
         </main>

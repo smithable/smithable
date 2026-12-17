@@ -1,6 +1,11 @@
 import { expect, test } from "vitest";
 import type { Making } from "./api";
-import { completeVoiceWelcome, readVoiceWelcome, voiceWelcome } from "./voice-welcome";
+import {
+  completeVoiceWelcome,
+  readVoiceWelcome,
+  voiceWelcome,
+  welcomeInputPaused,
+} from "./voice-welcome";
 
 const project = {
   key: "first",
@@ -81,4 +86,17 @@ test("denied storage leaves the open page free to hold the completion in memory"
   expect(readVoiceWelcome({ getItem: denied })).toBeUndefined();
   expect(() => completeVoiceWelcome("first", { setItem: denied })).not.toThrow();
   expect(voiceWelcome({ ...project, completed: "first" }).visible).toBe(false);
+});
+
+test("a transferred call stays paused through the walk and the pending guide", () => {
+  const ready = { overlaid: false, walking: false, presented: true, guideStarted: true };
+  for (const phase of [
+    { presented: false },
+    { overlaid: true },
+    { walking: true },
+    { guideStarted: false },
+  ]) {
+    expect(welcomeInputPaused({ ...ready, ...phase })).toBe(true);
+  }
+  expect(welcomeInputPaused(ready)).toBe(false);
 });

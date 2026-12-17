@@ -19,6 +19,7 @@ import { type Speech, speechOff } from "../speech/useSpeech";
 import type { StudioQuestion } from "../studio-questions";
 import { Button, cx } from "../ui";
 import { AiNotice } from "./AiNotice";
+import { type AskDraft, keepAskDraft, readAskDraft } from "./ask-draft";
 import {
   feedbackRequest,
   followUp,
@@ -69,7 +70,6 @@ export { threadLines } from "./Thread";
  * server); once the app is in place each is taken in turn, as if typed then.
  */
 /** Where the words box keeps a request not yet sent. */
-const DRAFT = "smithable:ask-draft";
 
 /** One stop of Smith's walk through the preview (T3184): his line, where he is, what comes next. */
 export interface WalkLine {
@@ -128,6 +128,8 @@ export function Ask({
   speechPaused = false,
   introduced = false,
   sharedDraft,
+  draftKey,
+  draftFrom,
   helpRequest,
   onApplyingChange,
 }: {
@@ -140,7 +142,9 @@ export function Ask({
   speechInput?: RefObject<SpeechInput | undefined>;
   speechPaused?: boolean;
   introduced?: boolean;
-  sharedDraft?: RefObject<string | undefined>;
+  sharedDraft?: RefObject<AskDraft | undefined>;
+  draftKey?: string;
+  draftFrom?: string;
   /** Opens Leave feedback (A 242), with the words said to Smith when there are some. */
   onFeedback?: (prefill: string) => void;
   /** Opens the Changes window, at a change when one is given (ask-flows.md §8). */
@@ -212,23 +216,18 @@ export function Ask({
   // comes back: kept for the browser tab's session.
   const [request, setRequestState] = useState(() => {
     if (helpRequest !== undefined) return helpRequest;
-    if (sharedDraft?.current !== undefined) return sharedDraft.current;
-    try {
-      return sessionStorage.getItem(DRAFT) ?? "";
-    } catch {
-      return "";
-    }
+    if (!draftKey) return "";
+    const draft = sharedDraft?.current;
+    if (draft && (draft.key === draftKey || draft.key === draftFrom)) return draft.text;
+    return readAskDraft(draftFrom ?? draftKey);
   });
   const draftRevision = useRef(0);
   const setRequest = (text: string) => {
     draftRevision.current++;
     setRequestState(text);
-    if (helpRequest !== undefined) return;
-    if (sharedDraft) sharedDraft.current = text;
-    try {
-      if (text) sessionStorage.setItem(DRAFT, text);
-      else sessionStorage.removeItem(DRAFT);
-    } catch {}
+    if (!draftKey || helpRequest !== undefined) return;
+    if (sharedDraft) sharedDraft.current = { key: draftKey, text };
+    keepAskDraft(draftKey, text);
   };
   // A pending reply must not erase words typed or dictated after it was sent.
   const clearRequest = (revision: number) => {
@@ -471,6 +470,8 @@ export function Ask({
   const sendNow = useRef<() => void>(() => {});
   const guidingNow = useRef(guiding);
   guidingNow.current = guiding;
+  const speechPausedNow = useRef(speechPaused);
+  speechPausedNow.current = speechPaused;
   const [topicsOpen, setTopicsOpen] = useState(false);
   const speechNow = useRef(speech);
   speechNow.current = speech;
@@ -488,7 +489,8 @@ export function Ask({
         return;
       clearTimeout(sendLater.current);
       sendLater.current = setTimeout(() => {
-        if (speechNow.current.call === "active") sendNow.current();
+        if (speechNow.current.call === "active" && !speechPausedNow.current && !guidingNow.current)
+          sendNow.current();
       }, 1500);
     },
   };
@@ -511,7 +513,7 @@ export function Ask({
   const askingNow = useRef<string>(undefined);
   // Ctrl+Shift+Space toggles the mic from anywhere in Studio.
   useEffect(() => {
-    if (helpRequest !== undefined || speechPaused || !speechInput) return;
+    if (helpRequest !== undefined || stage === "overlay" || speechPaused || !speechInput) return;
     const down = (e: KeyboardEvent) => {
       if (!(e.ctrlKey && e.shiftKey && e.code === "Space")) return;
       e.preventDefault();
@@ -519,7 +521,7 @@ export function Ask({
     };
     window.addEventListener("keydown", down);
     return () => window.removeEventListener("keydown", down);
-  }, [helpRequest, speechPaused, speechInput]);
+  }, [helpRequest, stage, speechPaused, speechInput]);
   const apply = async () => {
     if (!proposal) return;
     const revision = proposalRevision.current;

@@ -63,3 +63,18 @@ export function voiceWelcome({
     lookFirst: enabled && completed === key,
   };
 }
+
+/** A transferred call waits until the first presentation, walk and guide have handed off. */
+export function welcomeInputPaused({
+  presented,
+  walking,
+  overlaid,
+  guideStarted,
+}: {
+  presented: boolean;
+  walking: boolean;
+  overlaid: boolean;
+  guideStarted: boolean;
+}): boolean {
+  return !presented || walking || overlaid || !guideStarted;
+}

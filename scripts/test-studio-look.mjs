@@ -15,7 +15,7 @@ import {
   checkStudioLookTimeout,
   checkStudioViewer,
 } from "./studio-look-checks.mjs";
-import { checkReadyVoiceWelcome } from "./studio-voice-welcome-checks.mjs";
+import { checkReadyVoiceWelcome, checkVoiceWelcomeCall } from "./studio-voice-welcome-checks.mjs";
 import { walkRecord } from "./walk-record.mjs";
 
 const record = walkRecord("scripts/test-studio-look.mjs");
@@ -62,6 +62,7 @@ try {
   }
   browser = await chromium.launch();
   await checkReadyVoiceWelcome(browser, base, process.env.STUDIO_WELCOME_EVIDENCE);
+  await checkVoiceWelcomeCall(browser, base);
   const context = await browser.newContext({ viewport: { width: 1920, height: 1000 } });
   page = await context.newPage();
   page.on("response", async (response) => {

@@ -8,6 +8,7 @@ import type { RefObject } from "react";
 import { useEffect, useMemo, useState } from "react";
 import { api, type Making as MakingState, type Project } from "./api";
 import { Ask } from "./builder/Ask";
+import type { AskDraft } from "./builder/ask-draft";
 import { useSpec } from "./engine";
 import { Button, cx, Input } from "./ui";
 
@@ -67,10 +68,12 @@ export function Making({
   project,
   onWhichAi,
   sharedDraft,
+  draftKey,
 }: {
   making: MakingState;
   onWhichAi: (open: boolean) => void;
-  sharedDraft: RefObject<string | undefined>;
+  sharedDraft: RefObject<AskDraft | undefined>;
+  draftKey: string;
   project: Pick<Project, "plugins" | "ownThemes" | "waiting" | "ai" | "aiEu" | "aiPrivacy">;
 }) {
   const [now, setNow] = useState(() => Date.now());
@@ -183,6 +186,7 @@ export function Making({
         <Ask
           making
           sharedDraft={sharedDraft}
+          draftKey={draftKey}
           onWhichAi={onWhichAi}
           waiting={project.waiting}
           {...(project.ai ? { ai: project.ai } : {})}
