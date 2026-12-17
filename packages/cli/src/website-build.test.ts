@@ -243,7 +243,9 @@ test("real multi-page extraction feeds only facts into the existing create pipel
       undefined,
       make,
     );
-    for (let i = 0; i < 100 && generationReceipt(dir, "job")?.status === "running"; i++)
+    // Until the build ends, however busy the machine is (a second of waiting was too little, T3382);
+    // the test's own limit ends one that never does.
+    while (generationReceipt(dir, "job")?.status === "running")
       await new Promise((done) => setTimeout(done, 10));
     const receipt = generationReceipt(dir, "job");
     expect(receipt?.status).toBe("ready");

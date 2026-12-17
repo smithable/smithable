@@ -6,12 +6,8 @@ import { mkdtempSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { answers, P } from "./patience.mjs";
 import { devServerArgs } from "./ports.mjs";
-
-// How long the waits are, times TEST_PATIENCE (the gate sets it from the machine's load, 1 to 3):
-// a check that waits a minute on a quiet machine waits three under load, so a slow answer is
-// not read as a failure.
-const P = Math.max(1, Number(process.env.TEST_PATIENCE) || 1);
 
 export const repo = new URL("..", import.meta.url).pathname;
 export const cli = join(repo, "packages/cli/dist/bin.js");
@@ -56,15 +52,8 @@ export async function serveDev(dir, port, env = {}) {
   server.stderr.on("data", (d) => (log += d));
   const stop = () => killTree(server.pid);
   process.on("exit", stop);
-  for (let i = 0; i < 240 * P; i++) {
-    try {
-      if (
-        (await fetch(`http://localhost:${port}/health`, { signal: AbortSignal.timeout(2000) })).ok
-      )
-        return stop;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 250));
-  }
+  const gone = () => server.exitCode !== null;
+  if (await answers(`http://localhost:${port}/health`, { gone })) return stop;
   stop();
   throw new Error(`the app did not start:\n${log.slice(-2000)}`);
 }
