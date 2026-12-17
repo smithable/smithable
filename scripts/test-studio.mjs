@@ -1125,26 +1125,21 @@ try {
         await dock.click();
         await openStudioGuide(fresh);
         for (let i = 0, last; i < 8; i++) {
+          // Each line said is new text: a new stop, or the offer of a shown change on the same one.
           await fresh.waitForFunction(
-            (seen) => {
-              const at = document
-                .querySelector("[data-guide-card]")
-                ?.getAttribute("data-guide-card");
-              return !at || at !== seen;
-            },
+            (seen) => document.querySelector("[data-guide-card]")?.textContent !== seen,
             last ?? "",
             { timeout: 20000 * P },
           );
           if (!(await card.count())) break;
-          last = await card.getAttribute("data-guide-card");
-          await highlighted(last);
+          last = await card.textContent();
+          await highlighted(await card.getAttribute("data-guide-card"));
           if (i === 0 && process.env.GUIDE_SHOT)
             await fresh.screenshot({ path: process.env.GUIDE_SHOT });
-          // The offer of a shown change is skipped; it leaves on the next stop.
-          await card
-            .getByRole("button", { name: /^(Skip|Next|Done)$/ })
-            .first()
-            .click();
+          // The offer is skipped ("Skip guide" is another chip).
+          const skip = card.getByRole("button", { name: "Skip", exact: true });
+          if (await skip.count()) await skip.click();
+          else await card.getByRole("button", { name: /^(Next|Done)$/ }).click();
         }
         await card.waitFor({ state: "detached" });
         await fresh.getByRole("button", { name: "Undock Smith", exact: true }).click();
