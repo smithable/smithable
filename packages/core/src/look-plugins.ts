@@ -41,6 +41,8 @@ export interface LookPlugin {
   onlyOn?: string;
   /** A field look that turns the primary's hue by these degrees for its other tints (the kit's CSS says the same). */
   turns?: readonly number[];
+  /** A field that never moves: the page's foot stays flat for it (the fade belongs to a moving field). */
+  fixed?: boolean;
 }
 
 /** The registry. A look's name is unique across every plugin, and `none` is no look's name. */
@@ -73,6 +75,7 @@ export const LOOK_PLUGINS: readonly LookPlugin[] = [
     slot: "field",
     onlyOn: "hero",
     turns: [55, -55],
+    fixed: true,
     looks: { "soft-pools": { envelope: { light: 0.15, dark: 0.15 } } },
     still: "the same: the pools do not move",
   },
