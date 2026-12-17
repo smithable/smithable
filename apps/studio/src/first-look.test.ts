@@ -1,5 +1,12 @@
 import { describe, expect, test, vi } from "vitest";
-import { FirstLookReload, keepLook, LookSession } from "./first-look";
+import {
+  draftIsEmpty,
+  draftSteps,
+  draftWords,
+  FirstLookReload,
+  keepLook,
+  LookSession,
+} from "./first-look";
 
 describe("keep in the first-look picker", () => {
   test("each step runs on the revision the one before left", async () => {
@@ -172,5 +179,35 @@ describe("the Look panel's own changes", () => {
     p.external();
     await expect(p.session.finish(false)).rejects.toThrow("Another change");
     expect(p.session.changed).toBe(true);
+  });
+});
+
+describe("a look tried on in Look's preview (T4161)", () => {
+  const name = (value: string) => value.toUpperCase();
+  test("empty until something is tried on", () => {
+    expect(draftIsEmpty({})).toBe(true);
+    expect(draftIsEmpty({ density: "compact" })).toBe(false);
+    // Back to the theme's own is a choice too: it is a reset to keep.
+    expect(draftIsEmpty({ font: "" })).toBe(false);
+  });
+  test("keeping it: a reset for each setting put back, and one setTheme for the rest", () => {
+    expect(draftSteps({})).toEqual([]);
+    expect(draftSteps({ density: "compact" })).toEqual([
+      { op: "setTheme", args: { density: "compact" } },
+    ]);
+    expect(draftSteps({ preset: "forest", font: "", density: "compact", primary: "" })).toEqual([
+      { op: "resetThemeOverride", args: { key: "font" } },
+      { op: "resetThemeOverride", args: { key: "primary" } },
+      { op: "setTheme", args: { preset: "forest", density: "compact" } },
+    ]);
+  });
+  test("said in a few words", () => {
+    expect(draftWords({ preset: "forest" }, name)).toBe("FOREST");
+    expect(draftWords({ density: "compact", font: "Lora" }, name)).toBe(
+      "the font Lora and compact density",
+    );
+    expect(draftWords({ preset: "a", font: "", primary: "#fff" }, name)).toBe(
+      "A, the theme's font and the brand color",
+    );
   });
 });

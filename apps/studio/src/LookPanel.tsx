@@ -24,7 +24,14 @@ import {
 } from "./builder/picture-suggestions";
 import { SiteHeader } from "./builder/SiteHeader";
 import type { Spec } from "./engine";
-import { LookSession, triedThemeCss } from "./first-look";
+import {
+  draftIsEmpty,
+  draftSteps,
+  draftWords,
+  type LookDraft,
+  LookSession,
+  triedThemeCss,
+} from "./first-look";
 import { LicensedLook } from "./LicensedLook";
 import { letGoTriedTheme, tryThemeInPreview } from "./preview";
 import { ThemeCards } from "./ThemeCards";
@@ -40,13 +47,16 @@ type Setting = keyof typeof SETTINGS;
 const OWN = "";
 
 /**
- * Look (T1145): the whole app's most used look settings beside the running preview, each applied
- * at once through the operation layer, except the theme: a card only tries it on in the preview,
- * as the first visit's picker does (T1164), and Apply (at the foot, once a theme is tried on) makes
- * it one setTheme. Close (X, Escape) keeps what was applied and applies a tried theme too, one Undo
- * step away (T1195); Cancel undoes this panel's own changes, a tried theme with them, and refuses
- * when another writer changed the app in between. Customize opens the theme lab on a draft of the
- * tried theme (else the app's), handing this panel's changes over so the lab's Cancel undoes all.
+ * Look (T1145): the whole app's most used look settings beside the running preview. The theme, the
+ * font, the density and the brand color are only tried on in the preview, as the first visit's
+ * picker does (T1164, T4161), and Apply (at the foot, once something is tried on) makes them one
+ * operation or one batch, one Undo step. The pictures, the AI badge and the site's top bar are
+ * applied at once through the operation layer: they cannot be shown without being written. Close
+ * (X, Escape) keeps what was applied and applies what is tried on too (T1195); Cancel drops what is
+ * tried on and undoes this panel's own changes, and refuses when another writer changed the app
+ * in between. Customize writes the font, density and color tried on as this panel's change, then
+ * opens the theme lab on a draft of the tried theme (else the app's), handing this panel's changes
+ * over so the lab's Cancel undoes all.
  */
 export function LookPanel({
   project,
@@ -175,18 +185,20 @@ export function LookPanel({
   // The tried theme's CSS is written again whenever the app's other settings change, so the
   // preview shows the theme with the font, density and color as they are now.
   const [adapter] = useState(() => import("@smithable/adapter-tanstack"));
-  const [tried, setTried] = useState<string>();
-  const triedNow = useRef<string>(undefined);
+  const [draft, setDraft] = useState<LookDraft>({});
+  const draftNow = useRef<LookDraft>({});
+  const tried = !draftIsEmpty(draft);
   const applying = useRef(false);
+  const applies = useRef(0);
   useEffect(() => {
-    if (tried === undefined) return;
+    if (!tried) return;
     let active = true;
     adapter.then(
       (loaded) => {
         // Not after Apply: the refresh inside it re-renders while `tried` is still set.
-        if (!active || closed.current || applying.current || triedNow.current !== tried) return;
+        if (!active || closed.current || applying.current || draftNow.current !== draft) return;
         try {
-          tryThemeInPreview(triedThemeCss(loaded, spec, project, tried));
+          tryThemeInPreview(triedThemeCss(loaded, spec, project, draft));
         } catch (reason) {
           setError((reason as Error).message);
         }
@@ -196,58 +208,89 @@ export function LookPanel({
     return () => {
       active = false;
     };
-  }, [adapter, tried, spec, project]);
-  // Closing the panel any way takes a theme only tried on off the preview.
-  useEffect(() => () => letGoTriedTheme(triedNow.current !== undefined), []);
-  const choose = (theme: string) => {
-    const back = theme === (spec.ux?.theme.preset ?? "");
-    triedNow.current = back ? undefined : theme;
-    setTried(triedNow.current);
-    if (back) letGoTriedTheme(true);
+  }, [adapter, tried, draft, spec, project]);
+  // Closing the panel any way takes a look only tried on off the preview.
+  useEffect(() => () => letGoTriedTheme(!draftIsEmpty(draftNow.current)), []);
+  // A draft keeps only what differs from the app: choosing the app's own value again drops it.
+  const update = (next: LookDraft) => {
+    const clean = Object.fromEntries(
+      Object.entries(next).filter(([, value]) => value !== undefined),
+    ) as LookDraft;
+    draftNow.current = clean;
+    setDraft(clean);
+    if (draftIsEmpty(clean)) letGoTriedTheme(true);
   };
-  const applyTried = async (): Promise<boolean> => {
-    const theme = triedNow.current;
-    if (!theme || applying.current) return false;
+  const choose = (theme: string) =>
+    update({
+      ...draftNow.current,
+      preset: theme === (spec.ux?.theme.preset ?? "") ? undefined : theme,
+    });
+  const chooseSetting = (key: Setting, value: string) =>
+    update({
+      ...draftNow.current,
+      [key]: value === authored(project.files.ux, key) ? undefined : value,
+    });
+  // Keeps what is tried on: one operation, or one batch, so one Undo step. Each Apply has its own
+  // key in the session, so a second one does not undo the first. With `settingsOnly` the theme stays
+  // tried on (Customize hands it to the lab).
+  const applyDraft = async (settingsOnly = false): Promise<boolean> => {
+    if (applying.current) return false;
+    const { preset: themeKept, ...rest } = draftNow.current;
+    const taken = settingsOnly ? rest : draftNow.current;
+    const steps = draftSteps(taken);
+    if (!steps.length) return true;
     applying.current = true;
-    // This page keeps the tried look until the theme is written.
+    // This page keeps the tried look until it is written.
     letGoTriedTheme(false);
     try {
-      if (await setTheme("preset", theme)) {
-        triedNow.current = undefined;
-        setTried(undefined);
+      const [only] = steps;
+      const ok = await change(`apply-${++applies.current}`, JSON.stringify(taken), (revision) =>
+        steps.length === 1 && only
+          ? api.lookChange(only.op, only.args, revision, lookProject)
+          : api.lookChange(
+              "batch",
+              { operations: steps, label: "Apply the look" },
+              revision,
+              lookProject,
+              undefined,
+              true,
+            ),
+      );
+      if (ok) {
+        update(settingsOnly && themeKept ? { preset: themeKept } : {});
         // The preview may take the new stylesheet without a new page: the tried CSS comes off,
-        // or it would hide every later change.
+        // or it would hide every later change. A theme still tried on goes back on.
         letGoTriedTheme(true);
+        if (settingsOnly && themeKept) {
+          const loaded = await adapter;
+          if (!closed.current) tryThemeInPreview(triedThemeCss(loaded, spec, project, themeKept));
+        }
         return true;
       }
     } finally {
       applying.current = false;
     }
-    // Refused: the theme stays tried on, and Apply can be pressed again.
+    // Refused: it stays tried on, and Apply can be pressed again.
     try {
       const loaded = await adapter;
-      if (triedNow.current === theme && !closed.current)
-        tryThemeInPreview(triedThemeCss(loaded, spec, project, theme));
+      if (!closed.current && !draftIsEmpty(draftNow.current))
+        tryThemeInPreview(triedThemeCss(loaded, spec, project, draftNow.current));
     } catch (reason) {
       setError((reason as Error).message);
     }
     return false;
   };
-  const setTheme = (key: Setting | "preset", value: string) =>
-    change(key, value, (revision) =>
-      value === OWN
-        ? api.lookChange("resetThemeOverride", { key }, revision, lookProject)
-        : api.lookChange("setTheme", { [key]: value }, revision, lookProject),
-    );
   const close = async (keep: boolean, customize = false) => {
     if (closed.current || applying.current) return;
-    // X and Escape apply a theme only tried on; a refused one keeps the panel open, still tried.
-    if (keep && !customize && triedNow.current && !(await applyTried())) return;
+    // X and Escape apply what is only tried on; a refused one keeps the panel open, still tried.
+    // Customize writes the font, density and color tried on first (the lab's Cancel undoes them).
+    if (keep && !customize && tried && !(await applyDraft())) return;
+    if (customize && !(await applyDraft(true))) return;
     closed.current = true;
     setClosing(true);
     if (customize) {
       // Nothing is finished here: the lab's Cancel undoes this session's changes, its Close keeps them.
-      const theme = triedNow.current;
+      const theme = draftNow.current.preset;
       await onRefresh();
       onClose({ customize: { ...(theme ? { theme } : {}), session }, kept: session.changed });
       return;
@@ -336,10 +379,15 @@ export function LookPanel({
             Theme <span className="font-normal text-muted">· {humanize(preset)}</span>
           </legend>
           <ThemeList count={themes.length}>
-            <ThemeCards themes={themes} preset={tried ?? preset} inUse={preset} onChoose={choose} />
+            <ThemeCards
+              themes={themes}
+              preset={draft.preset ?? preset}
+              inUse={preset}
+              onChoose={choose}
+            />
           </ThemeList>
           <p aria-live="polite" className="text-sm text-muted">
-            {tried && `Only the preview shows ${humanize(tried)}.`}
+            {tried && `Only the preview shows ${draftWords(draft, humanize)}. Apply keeps it.`}
           </p>
         </fieldset>
         <fieldset disabled={busy} className="space-y-3">
@@ -458,28 +506,28 @@ export function LookPanel({
           <Row label="Font" htmlFor={`${id}-font`}>
             <Select
               id={`${id}-font`}
-              value={authored(ux, "font")}
+              value={draft.font ?? authored(ux, "font")}
               options={[[OWN, "Theme's own"], ...FONTS.map((f) => [f, f] as [string, string])]}
-              onChange={(event) => void setTheme("font", event.target.value)}
+              onChange={(event) => chooseSetting("font", event.target.value)}
             />
           </Row>
           <Row label="Density" htmlFor={`${id}-density`}>
             <Select
               id={`${id}-density`}
-              value={authored(ux, "density")}
+              value={draft.density ?? authored(ux, "density")}
               options={[
                 [OWN, "Theme's own"],
                 ["comfortable", "Comfortable"],
                 ["standard", "Standard"],
                 ["compact", "Compact"],
               ]}
-              onChange={(event) => void setTheme("density", event.target.value)}
+              onChange={(event) => chooseSetting("density", event.target.value)}
             />
           </Row>
           <BrandColor
             id={`${id}-primary`}
-            value={authored(ux, "primary")}
-            onChange={(color) => void setTheme("primary", color)}
+            value={draft.primary ?? authored(ux, "primary")}
+            onChange={(color) => chooseSetting("primary", color)}
           />
           <BadgeSwitch
             id={`${id}-ai-badge`}
@@ -539,7 +587,7 @@ export function LookPanel({
             Customize
           </Button>
           {tried && (
-            <Button disabled={busy} onClick={() => void applyTried()}>
+            <Button disabled={busy} onClick={() => void applyDraft()}>
               Apply
             </Button>
           )}
@@ -639,7 +687,7 @@ function BrandColor({
             const color = event.target.value;
             setShown(color);
             clearTimeout(timer.current);
-            timer.current = setTimeout(() => onChange(color), 400);
+            timer.current = setTimeout(() => onChange(color), 150);
           }}
         />
       </span>

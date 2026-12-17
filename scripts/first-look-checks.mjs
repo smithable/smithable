@@ -351,9 +351,33 @@ export async function checkFirstLook(browser, base, shot) {
       "the Look panel covers the preview",
     );
     await applyCard(current);
+    // A density and a font are only tried on, as a theme is (T4161): nothing is sent or written
+    // until Apply, which keeps both in one setTheme (a batch when a setting is put back to the theme's own), one Undo step.
+    const settingOps = operations(page);
+    const beforeSettings = (await project()).files.ux;
     await panel.getByLabel("Density", { exact: true }).selectOption("compact");
+    const fontSelect = panel.getByLabel("Font", { exact: true });
+    const fontChoice = await fontSelect.locator("option").nth(1).getAttribute("value");
+    assert.ok(fontChoice, "Look lists no font to try");
+    await fontSelect.selectOption(fontChoice);
+    await tried.waitFor({ state: "attached" });
+    await panel.getByText(/^Only the preview shows .*font.*density/).waitFor();
+    assert.equal(
+      (await project()).files.ux,
+      beforeSettings,
+      "a tried density or font wrote something",
+    );
+    assert.deepEqual(settingOps, [], "a tried density or font sent an operation");
+    await panel.getByRole("button", { name: "Apply", exact: true }).click();
     await page.waitForFunction(() => document.querySelector('.look-panel[aria-busy="false"]'));
-    assert.match((await project()).files.ux, /density: compact/);
+    const appliedSettings = (await project()).files.ux;
+    assert.match(appliedSettings, /density: compact/);
+    assert.ok(appliedSettings.includes(fontChoice), "Apply did not keep the font tried on");
+    assert.deepEqual(
+      settingOps,
+      ["setTheme"],
+      "Apply of a density and a font was not one setTheme",
+    );
     // Cancel undoes both, newest first, back to the exact opening bytes.
     await panel.getByRole("button", { name: "Cancel", exact: true }).click();
     await panel.waitFor({ state: "detached" });
@@ -419,8 +443,12 @@ export async function checkFirstLook(browser, base, shot) {
     // Customize starts the lab from the tried theme; Cancel there undoes Look's changes too.
     const beforeCustomize = await project();
     await panel.getByLabel("Density", { exact: true }).selectOption("comfortable");
-    await page.waitForFunction(() => document.querySelector('.look-panel[aria-busy="false"]'));
-    assert.notEqual((await project()).files.ux, beforeCustomize.files.ux);
+    await tried.waitFor({ state: "attached" });
+    assert.equal(
+      (await project()).files.ux,
+      beforeCustomize.files.ux,
+      "a tried density wrote something",
+    );
     await panel
       .getByRole("list", { name: "Themes", exact: true })
       .locator('button[aria-pressed="false"]')
@@ -431,6 +459,12 @@ export async function checkFirstLook(browser, base, shot) {
     await panel.getByRole("button", { name: "Customize", exact: true }).click();
     const lab = page.getByRole("dialog", { name: "Look", exact: true });
     await lab.getByRole("tab", { name: "Customize", exact: true, selected: true }).waitFor();
+    // Customize wrote the density tried on as Look's change, which the lab's Cancel undoes.
+    assert.match(
+      (await project()).files.ux,
+      /density: comfortable/,
+      "Customize dropped the density",
+    );
     assert.equal(await page.getByRole("dialog", { name: /^Smith presents / }).count(), 0);
     await lab.getByRole("button", { name: "Cancel", exact: true }).click();
     await lab.waitFor({ state: "detached" });
