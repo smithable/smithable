@@ -39,6 +39,8 @@ test("the voices a policy allows, and where the voice goes", () => {
   // Chrome's own user agent without the Google Chrome brand is not known to be Chrome.
   expect(browserOf(chrome)).toBe("other");
   expect(browserOf(chrome, { brands: ["Chromium", "Brave"] })).toBe("other");
+  expect(browserOf(chrome, { brands: [...googleBrands, "Microsoft Edge"] })).toBe("other");
+  expect(browserOf(chrome, { brands: [...googleBrands, "Some Other Browser"] })).toBe("other");
   expect(browserOf(chrome, { brands: googleBrands, brave: true })).toBe("other");
   expect(browserOf(`${chrome} OPR/120.0`, { brands: ["Chromium", "Opera"] })).toBe("other");
   expect(browserOf(`${chrome} SamsungBrowser/27.0`)).toBe("other");

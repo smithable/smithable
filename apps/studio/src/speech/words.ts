@@ -114,7 +114,7 @@ export interface BrowserHints {
  * A company is named only for a browser known for certain. Many browsers carry Chrome's own user
  * agent (Opera, Samsung Internet, Vivaldi, Brave), so "Chrome" needs the "Google Chrome" brand and
  * no other maker's mark; without the brand it is "other". Edge and Safari are known by their own
- * marks; Chrome, Edge and Firefox on iOS are WebKit and are "other" too.
+ * marks; Chrome and Edge on iOS are WebKit and are "other" too (Firefox on iOS stays "firefox", whose line names no company).
  */
 export function browserOf(userAgent: string, hints: BrowserHints = {}): Browser {
   if (/Firefox\/|FxiOS\//.test(userAgent)) return "firefox";
@@ -128,7 +128,11 @@ export function browserOf(userAgent: string, hints: BrowserHints = {}): Browser 
   if (hints.brave || brands.some((b) => /brave|opera|vivaldi|samsung|yandex/i.test(b)))
     return "other";
   if (/Edg(?:A)?\//.test(userAgent)) return "edge";
-  if (/Chrome\//.test(userAgent)) return brands.includes("Google Chrome") ? "chrome" : "other";
+  // Chrome only when the brands are Chrome's own: "Google Chrome", "Chromium" and the random filler
+  // brand. Any other maker named beside them makes it unknown.
+  const own = (b: string) => b === "Google Chrome" || b === "Chromium" || /not.?a.?brand/i.test(b);
+  if (/Chrome\//.test(userAgent))
+    return brands.includes("Google Chrome") && brands.every(own) ? "chrome" : "other";
   if (/Version\/[\d.]+.*Safari\//.test(userAgent)) return "safari";
   return "other";
 }
