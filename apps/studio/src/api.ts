@@ -765,6 +765,8 @@ export const api = {
       scope?: "reference-help";
       /** The page and section the preview shows, for a style rule's question (T3060). */
       place?: { page?: string; section?: string };
+      /** The request holds words heard by dictation, so sound-alike words may be wrong (T4186). */
+      dictated?: boolean;
     } = {},
   ) => call<Proposal>("/api/ask", { request, ...around }),
   openQuestion: () =>

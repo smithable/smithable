@@ -341,8 +341,9 @@ const askApp = createServerFn({ method: "POST" })
   .validator((data: unknown) => ({
     question: field(data, "question", 500),
     turns: turnsOf((data as { turns?: unknown } | null)?.turns),
+    dictated: (data as { dictated?: unknown } | null)?.dictated === true,
   }))
-  .handler(async ({ data }) => ask(await currentViewer(), data.question, data.turns));${
+  .handler(async ({ data }) => ask(await currentViewer(), data.question, data.turns, data.dictated));${
     confirming
       ? `
 
@@ -484,7 +485,7 @@ ${analytics ? "  useEffect(() => startAnalytics(analytics), []);\n" : ""}${
           ${looking}{children}
         </AppShell>`
         }
-${asking ? `        {asks && <Ask who={viewer?.id ?? "visitor"} ai={ai}${privacy ? ` privacy=${JSON.stringify(privacy)}` : ""} ask={(question, turns) => askApp({ data: { question, turns } })}${ux.assistant.dictation ? " dictation" : ""}${confirming ? " confirm={(id) => confirmApp({ data: { id } })}" : ""}${assistant && Object.keys(assistant).length ? ` texts={${JSON.stringify(assistant)}}` : ""} />}\n` : ""}${t.translated ? "        <LanguageSwitch path={pathname} />\n" : ""}        <Consent${consentProps} />
+${asking ? `        {asks && <Ask who={viewer?.id ?? "visitor"} ai={ai}${privacy ? ` privacy=${JSON.stringify(privacy)}` : ""} ask={(question, turns, dictated) => askApp({ data: { question, turns, dictated } })}${ux.assistant.dictation ? " dictation" : ""}${confirming ? " confirm={(id) => confirmApp({ data: { id } })}" : ""}${assistant && Object.keys(assistant).length ? ` texts={${JSON.stringify(assistant)}}` : ""} />}\n` : ""}${t.translated ? "        <LanguageSwitch path={pathname} />\n" : ""}        <Consent${consentProps} />
         <Scripts />
       </body>
     </html>

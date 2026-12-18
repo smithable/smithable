@@ -223,8 +223,12 @@ export function Ask({
     return readAskDraft(draftFrom ?? draftKey);
   });
   const draftRevision = useRef(0);
+  // Whether the box holds words that were heard, not typed (T4186): said to the model, so it reads
+  // words that sound alike by what makes sense. An emptied box is a new request.
+  const dictated = useRef(false);
   const setRequest = (text: string) => {
     draftRevision.current++;
+    if (!text) dictated.current = false;
     setRequestState(text);
     if (!draftKey || helpRequest !== undefined) return;
     if (sharedDraft) sharedDraft.current = { key: draftKey, text };
@@ -337,6 +341,7 @@ export function Ask({
   }, [helpRequest, making]);
   const propose = async (text: string, revision = draftRevision.current) => {
     startedAsking.current = true;
+    const heard = dictated.current;
     // A change of the look with nothing named to change it to: its controls, with a line, by rule
     // before any model (Johan, 2026-12-05: never "This changes nothing").
     const about = onLook && !making ? lookRequest(text) : undefined;
@@ -418,6 +423,7 @@ export function Ask({
         ],
         docs: found.map(({ title, url, text, score }) => ({ title, url, text, score })),
         ...(place ? { place } : {}),
+        ...(heard ? { dictated: true } : {}),
       });
       last.current = { text, at: Date.now(), question: next.kind === "question" };
       proposalRevision.current = revision;
@@ -484,6 +490,7 @@ export function Ask({
       const next = requestNow.current.trim() ? `${requestNow.current.trim()} ${text}` : text;
       requestNow.current = next;
       setRequest(next);
+      dictated.current = true;
     },
     end: (heard) => {
       if (!heard || speechPaused || guidingNow.current || speechNow.current.call !== "active")

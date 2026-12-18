@@ -127,7 +127,8 @@ function AskPanel({
 }: {
   /** Who is asking (a person's id, or "visitor"): whose conversation the tab keeps. */
   who: string;
-  ask: (question: string, turns: Turn[]) => Promise<Answer>;
+  /** `dictated`: the question holds words the browser wrote down from speech (T4186). */
+  ask: (question: string, turns: Turn[], dictated?: boolean) => Promise<Answer>;
   /** With may: change: makes a proposed change once the person confirms it. */
   confirm?: (proposal: string) => Promise<unknown>;
   texts?: AskTexts;
@@ -180,6 +181,8 @@ function AskPanel({
   // browser are told one by one.
   const [told, setTold] = useState(false);
   const dictate = useRef<ReturnType<typeof newDictation>>(undefined);
+  // Whether the question in the box holds dictated words: typed alone, it is sent as it always was.
+  const dictated = useRef(false);
   useEffect(() => {
     setCanDictate(dictation && recognitionOf(window) !== undefined);
   }, [dictation]);
@@ -206,7 +209,9 @@ function AskPanel({
       Rec,
       lang: document.documentElement.lang || navigator.language || "en",
       final: (words) => {
-        if (asking.current === startedFor) setQuestion((typed) => appended(typed, words));
+        if (asking.current !== startedFor) return;
+        dictated.current = true;
+        setQuestion((typed) => appended(typed, words));
       },
       interim: setHearing,
       state: setDictating,
@@ -226,8 +231,9 @@ function AskPanel({
     setBusy(true);
     const asker = who;
     try {
-      const answer = await ask(q, asked.map(turnOf));
+      const answer = await ask(q, asked.map(turnOf), dictated.current || undefined);
       keep(asker, { question: q, answer });
+      dictated.current = false;
       setQuestion("");
     } catch (error) {
       const failed = error instanceof Error ? error.message : String(error);
@@ -378,7 +384,10 @@ function AskPanel({
                   aria-label={w.question}
                   placeholder={texts.placeholder ?? w.askPlaceholder}
                   value={question}
-                  onChange={(e) => setQuestion(e.target.value)}
+                  onChange={(e) => {
+                    if (!e.target.value) dictated.current = false;
+                    setQuestion(e.target.value);
+                  }}
                   className="flex-1"
                 />
                 {canDictate && (

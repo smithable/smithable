@@ -306,7 +306,7 @@ export async function proposeFor(
   io: Io,
   request: string,
   id: string = randomUUID(),
-  around: Pick<Parameters<typeof proposeChange>[0], "conversation" | "docs"> = {},
+  around: Pick<Parameters<typeof proposeChange>[0], "conversation" | "docs" | "dictated"> = {},
 ): Promise<Proposal | undefined> {
   const { ir, auth, content, ux } = loadSpec(dir, io);
   if (!ir || !auth) return undefined;

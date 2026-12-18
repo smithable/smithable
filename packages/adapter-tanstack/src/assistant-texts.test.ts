@@ -281,6 +281,9 @@ test("Ask's dictation reaches the panel only when the app owner switched it on (
   // On: the panel is given it, and the kit has what listens (and nothing is sent by it).
   const on = withUx("smithableUx: 0.1\nassistant: { voice: formal, dictation: true }\n");
   expect(on.root).toMatch(/<Ask [^\n]* dictation[ />]/);
+  // What was dictated is told to the server, which tells the model (T4186).
+  expect(on.root).toContain("askApp({ data: { question, turns, dictated } })");
+  expect(on.root).toContain("data.turns, data.dictated)");
   expect(on.file("src/kit/dictation.ts")?.content).toContain("continuous = false");
   // An app with no Ask has no dictation files, whatever its ux file says.
   const noAskAuth = validateAuth(
