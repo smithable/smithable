@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import {
   copyKeptColumns,
@@ -35,10 +35,15 @@ import { VERSION } from "./version.js";
 import { installing } from "./vite-cache.js";
 
 const RECORD = ".smithable/files.json";
+// These stubs import a per-concept generated contract. Incoming stubs use the
+// app's database and shared kit; custom pages and sections use shared props.
+const CONTRACT_STUB = /^src\/custom\/(actions|queries)\/[a-z][a-z0-9-]*\.ts$/;
 
 interface FileRecord {
   /** Smithable-owned files and the hash of what Smithable last wrote. */
   files: Record<string, string>;
+  /** Stubs actually created by the generator and their original content hashes. */
+  contractStubs?: Record<string, string>;
 }
 
 export interface GenerateFlags {
@@ -175,6 +180,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
   }
 
   const next: FileRecord = { files: {} };
+  const contractStubs: Record<string, string> = {};
   const changes: TreeChange[] = [];
   let written = 0;
   const changed: string[] = [];
@@ -186,8 +192,18 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     const path = join(dir, file.path);
     // Scaffold and custom files are created once and then belong to the project.
     if (file.zone === "scaffold" || file.zone === "custom") {
-      if (existsSync(path)) continue;
-      changes.push({ path, data: file.content });
+      if (file.zone === "custom" && CONTRACT_STUB.test(file.path)) {
+        const original = previous.contractStubs?.[file.path];
+        if (lstatSync(path, { throwIfNoEntry: false })) {
+          if (original) contractStubs[file.path] = original;
+          continue;
+        }
+        contractStubs[file.path] = hash(file.content);
+        changes.push({ path, data: file.content, fresh: true });
+      } else {
+        if (existsSync(path)) continue;
+        changes.push({ path, data: file.content });
+      }
       written++;
       changed.push(file.path);
       continue;
@@ -201,20 +217,61 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
   // Delete only what the generator no longer produces; scaffold files are never removed.
   const produced = new Set(files.map((f) => f.path));
   const removed = Object.keys(previous.files).filter((path) => !produced.has(path));
+  const stubCandidates = new Set([
+    ...Object.keys(previous.contractStubs ?? {}),
+    ...removed.map((path) => path.replace(/^src\/generated\//, "src/custom/")),
+    ...["actions", "queries"].flatMap((kind) => {
+      const folder = `src/custom/${kind}`;
+      const path = join(dir, folder);
+      return lstatSync(path, { throwIfNoEntry: false })?.isDirectory() &&
+        realpathSync(path) === join(realpathSync(dir), folder)
+        ? readdirSync(path).map((name) => `${folder}/${name}`)
+        : [];
+    }),
+  ]);
+  const removedStubs = new Map<string, string>();
+  for (const path of stubCandidates) {
+    if (!CONTRACT_STUB.test(path) || produced.has(path)) continue;
+    const target = join(dir, path);
+    const stat = lstatSync(target, { throwIfNoEntry: false });
+    if (!stat) continue;
+    const regular = stat.isFile() && realpathSync(target) === join(realpathSync(dir), path);
+    const original = previous.contractStubs?.[path];
+    const bytes = regular ? readFileSync(target) : undefined;
+    if (original && bytes && hash(bytes) === original) {
+      removedStubs.set(path, original);
+      continue;
+    }
+    const contract = path.replace("src/custom/", "src/generated/");
+    const module = contract.replace(/^src\//, "#/").slice(0, -3);
+    const dangling = new RegExp(`\\bfrom\\s*["']${module}["']`);
+    if (produced.has(contract) || (bytes && !dangling.test(bytes.toString("utf8")))) continue;
+    if (!bytes && !original && !removed.includes(contract)) continue;
+    io.err(
+      `Kept ${path} because its original contents could not be verified and its generated type would be missing. Remove the file if it is unused, update its imports, or restore the custom declaration in smithable.yml.\n`,
+    );
+    return 1;
+  }
+  next.contractStubs = contractStubs;
   for (const path of removed) changes.push({ path: join(dir, path), data: null });
+  for (const [path, sha256] of removedStubs) {
+    changes.push({ path: join(dir, path), data: null, removeIf: { root: dir, sha256 } });
+  }
   changes.push({ path: join(dir, RECORD), data: serializeRecord(next) });
   // One child for all of them where the project has its own user.
   if (flags.writes) flags.writes.change(changes);
   else changeTree(changes);
   if (applyOverrides(dir, flags.writes)) changed.push("pnpm-workspace.yaml");
-  io.out(`Generated ${files.length} files (${written} changed, ${removed.length} removed).\n`);
+  io.out(
+    `Generated ${files.length} files (${written} changed, ${removed.length + removedStubs.size} removed).\n`,
+  );
 
   if (!flags.tools) return 0;
   return runTools(
     dir,
     io,
     flags.migration,
-    flags.onlyChanged ? [...changed, ...removed] : undefined,
+    flags.onlyChanged ? [...changed, ...removed, ...removedStubs.keys()] : undefined,
     flags.installed,
     flags.writes,
   );
@@ -584,12 +641,16 @@ export function readRecord(dir: string): FileRecord {
   try {
     const saved = JSON.parse(treeText(join(dir, RECORD))) as {
       files: Record<string, string> | { path: string; sha256: string }[];
+      contractStubs?: { path: string; sha256: string }[];
     };
     // A list of { path, sha256 }; records written before 2026-09-28 map paths to hashes.
     return {
       files: Array.isArray(saved.files)
         ? Object.fromEntries(saved.files.map((f) => [f.path, f.sha256]))
         : saved.files,
+      ...(Array.isArray(saved.contractStubs)
+        ? { contractStubs: Object.fromEntries(saved.contractStubs.map((f) => [f.path, f.sha256])) }
+        : {}),
     };
   } catch {
     return { files: {} };
@@ -602,10 +663,14 @@ export function readRecord(dir: string): FileRecord {
  */
 function serializeRecord(record: FileRecord): string {
   const files = Object.entries(record.files).map(([path, sha256]) => ({ path, sha256 }));
-  return `${JSON.stringify({ files }, null, 2)}\n`;
+  const contractStubs = Object.entries(record.contractStubs ?? {}).map(([path, sha256]) => ({
+    path,
+    sha256,
+  }));
+  return `${JSON.stringify(contractStubs.length ? { files, contractStubs } : { files }, null, 2)}\n`;
 }
 
-function hash(text: string): string {
+function hash(text: string | Buffer): string {
   return createHash("sha256").update(text).digest("hex");
 }
 

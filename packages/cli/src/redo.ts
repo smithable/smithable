@@ -5,6 +5,7 @@ import { imageAt } from "@smithable/core";
 import { git, gitRead, ownRepository, trailer, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
 import { type LockedOperation, type Outcome, withOperationMutation } from "./op.js";
+import { queryRemovalArgs } from "./op-files.js";
 import { sha256 } from "./picture-style.js";
 import { projectRevision } from "./project-revision.js";
 import { restore } from "./restore.js";
@@ -59,7 +60,8 @@ async function redoLocked(
     recorded = JSON.parse(record ?? "{}");
   } catch {}
   // A whole edited spec keeps no arguments to run again.
-  if (!recorded.op || recorded.op === "editSpec") {
+  const queryRemoval = recorded.op === "editSpec" ? queryRemovalArgs(recorded.args) : undefined;
+  if (!recorded.op || (recorded.op === "editSpec" && !queryRemoval)) {
     io.err("This change cannot be redone: make it again.\n");
     return 1;
   }
@@ -80,7 +82,11 @@ async function redoLocked(
   // A theme Apply's precondition and request id are the host's, not the record's: this redo is
   // a request of its own, against the source as it is now. A record from before 2026-11-03 still
   // has them among its arguments; they are left out.
-  const { expectedRevision: _revision, requestId: _request, ...args } = recorded.args ?? {};
+  const {
+    expectedRevision: _revision,
+    requestId: _request,
+    ...args
+  } = queryRemoval ?? recorded.args ?? {};
   const picture =
     recorded.op === "setSectionPicture" &&
     typeof args.generated === "boolean" &&

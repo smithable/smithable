@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { PEOPLE_PATH, parseTheme } from "@smithable/core";
+import { nameProblem, type OperationArgs, PEOPLE_PATH, parseTheme } from "@smithable/core";
 import type { loadPlugins } from "./plugins.js";
 import { treeText } from "./secrets.js";
 import { projectThemeFiles, projectThemes, projectTranslations } from "./validate.js";
@@ -9,6 +9,23 @@ export const SPEC = "smithable.yml";
 export const CONTENT = "smithable.content.yml";
 export const AUTH = "smithable.auth.yml";
 export const UX = "smithable.ux.yml";
+
+/** The replayable part of editSpec: removing a query or the queries section by path. */
+export function queryRemovalArgs(args: OperationArgs | undefined): OperationArgs | undefined {
+  if (
+    args?.value !== null ||
+    args.text !== undefined ||
+    (args.file !== undefined && args.file !== SPEC) ||
+    !Array.isArray(args.path)
+  )
+    return undefined;
+  const [section, query] = args.path;
+  if (section !== "queries") return undefined;
+  if (args.path.length === 1) return { path: ["queries"], value: null };
+  if (args.path.length === 2 && typeof query === "string" && !nameProblem("query", query))
+    return { path: ["queries", query], value: null };
+  return undefined;
+}
 
 /** The project's files as the operation layer reads them: the spec files, plugins and themes. */
 export function projectFiles(dir: string, plugins: ReturnType<typeof loadPlugins>) {
