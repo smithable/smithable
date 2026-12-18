@@ -62,6 +62,34 @@ as every kit text is read, through the words of the app's language when the cont
   greeting, the placeholder, the sentence; the voice as three choices; the cost line. It writes
   the three operations.
 
+### Dictation (T4065)
+
+A microphone in Ask's panel, off unless the app's owner switches it on (`assistant.dictation`,
+`setAssistantDictation`; Johan, H554 A). It is the way a question is given, not what may be asked, so
+the ux file holds it and the auth file's `assistant` (who, may) is unchanged.
+
+| Growth question (ARCHITECTURE §2.4) | Reason |
+| --- | --- |
+| Common across applications? | Any app with Ask is used on a phone, where speaking is quicker than typing; Smith in Studio already takes speech. |
+| Deterministic? | One boolean; absent means off. The generated panel is the same for every app that says on. |
+| Reduces ambiguity or AI use? | It adds no AI: the browser writes the words out, Ask answers as before. |
+| Technology-neutral? | The ux file says "dictation", never a browser, a service or a company; the panel says who receives the voice from the browser it finds. |
+| Better than free text plus custom code? | The consent wording, the stop rules and the late-result rule are easy to get wrong; they come once, in the kit. |
+
+What the panel does, and never does:
+
+- Nothing listens until a person presses the microphone. Opening, restoring or changing a setting
+  starts nothing.
+- The first press says where the voice goes (to the browser's maker, named only for a browser known
+  for certain, else "your browser's maker") and listens only after Start; Not now neither listens nor
+  counts as told. The telling is kept in the browser.
+- Words the browser is sure of are added after what was typed, in the editable box. They are never
+  sent by themselves, and words still being worked on are shown, not placed.
+- It stops when the panel closes, when another person is there, when the owner's switch goes off, on
+  send, and on a second press. A result that arrives after any of these is dropped.
+- No audio is kept by the app. If the browser has no speech recognition, or the microphone is refused
+  or fails, the microphone says so and the person types.
+
 ## 4. What stays the host's
 
 The model's address, key and name, the limits per person and per app, and the cascade between
