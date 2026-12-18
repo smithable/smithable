@@ -1,8 +1,8 @@
 const DRAFT = "smithable:ask-draft";
 
 export interface AskDraft {
-  /** The text came from speech (T4186); the words are not kept. */
-  spoken?: boolean;
+  /** The stretches of the text that were dictated (T4186); the words are not kept. */
+  heard?: [number, number][];
   key: string;
   text: string;
 }

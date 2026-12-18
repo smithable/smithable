@@ -1300,8 +1300,8 @@ export function App() {
       sharedDraft.current = {
         key: draftKey,
         text,
-        ...(sharedDraft.current?.key === draftFrom && sharedDraft.current.spoken
-          ? { spoken: true }
+        ...(sharedDraft.current?.key === draftFrom && sharedDraft.current.heard
+          ? { heard: sharedDraft.current.heard }
           : {}),
       };
       keepAskDraft(draftKey, text);

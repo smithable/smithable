@@ -151,15 +151,49 @@ test("the browser's recognizer is found, or there is none", () => {
   expect(recognitionOf({})).toBeUndefined();
 });
 
-test("a box stays dictated only when words are added to its end or start (T4186)", async () => {
-  const { stillSpoken } = (await import(path)) as {
-    stillSpoken: (before: string, after: string) => boolean;
-  };
-  expect(stillSpoken("show orders", "show orders today please")).toBe(true);
-  expect(stillSpoken("show orders", "please show orders")).toBe(true);
-  // The heard words deleted after typing, a paste over them, a correction: typed.
-  expect(stillSpoken("show orders today please", "today please")).toBe(false);
-  expect(stillSpoken("show orders", "show invoices")).toBe(false);
-  expect(stillSpoken("how do a user add", "how does a user add")).toBe(false);
-  expect(stillSpoken("show orders", "")).toBe(false);
+const { afterEdit } = (await import(path)) as {
+  afterEdit: (
+    spans: [number, number][],
+    before: string,
+    after: string,
+    selected?: [number, number],
+  ) => [number, number][];
+};
+
+const heardWords = "show orders";
+
+test("an insertion keeps the dictated stretches, shifted (T4186)", () => {
+  // Typed after, typed before, typed in the middle of what was heard.
+  expect(afterEdit([[0, 11]], heardWords, `${heardWords} today`, [11, 11])).toEqual([[0, 11]]);
+  expect(afterEdit([[0, 11]], heardWords, `please ${heardWords}`, [0, 0])).toEqual([[7, 18]]);
+  expect(afterEdit([[0, 11]], heardWords, "show all orders", [5, 5])).toEqual([
+    [0, 5],
+    [9, 15],
+  ]);
+});
+
+test("the same before and after is an insertion or a replacement by the selection (T4186)", () => {
+  // "s" typed in front of "how", or "how" selected and "show" pasted over it: the same two strings.
+  expect(afterEdit([[0, 3]], "how", "show", [0, 0])).toEqual([[1, 4]]);
+  expect(afterEdit([[0, 3]], "how", "show", [0, 3])).toEqual([]);
+  // The selection of a replacement that shares words with what it replaces.
+  expect(afterEdit([[0, 11]], heardWords, "show invoices", [0, 11])).toEqual([]);
+  expect(afterEdit([[0, 11]], heardWords, "show invoices", [5, 11])).toEqual([[0, 5]]);
+});
+
+test("a correction in the middle leaves the rest dictated; deleting what was heard leaves typed (T4186)", () => {
+  const long = "how do a user add a new add";
+  expect(afterEdit([[0, 27]], long, "how does a user add a new add", [6, 6])).toEqual([
+    [0, 6],
+    [8, 29],
+  ]);
+  // Typed words after the heard ones, then the heard ones deleted (selected, or by the keys).
+  const both = `${heardWords} today please`;
+  expect(afterEdit([[0, 11]], both, "today please", [0, 12])).toEqual([]);
+  expect(afterEdit([[0, 11]], both, "today please")).toEqual([]);
+  expect(afterEdit([[0, 11]], heardWords, "", [0, 11])).toEqual([]);
+});
+
+test("a selection that does not fit the edit is ignored (T4186)", () => {
+  expect(afterEdit([[0, 11]], heardWords, `${heardWords}!`, [0, 4])).toEqual([[0, 11]]);
 });

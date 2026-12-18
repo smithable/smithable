@@ -14,11 +14,12 @@ import { STARTERS, type Turn } from "./ask";
 import type { Answer } from "./assistant.server";
 import { Turn as Bubble, ChatHeader, ChatLauncher, ChatLog, ChatNotice, ChatPanel } from "./Chat";
 import {
+  afterEdit,
   appended,
   type Dictating,
+  type Heard,
   dictation as newDictation,
   recognitionOf,
-  stillSpoken,
 } from "./dictation";
 import { Shown } from "./Inspector";
 import { browserOf } from "./speech-words";
@@ -187,9 +188,13 @@ function AskPanel({
   // browser are told one by one.
   const [told, setTold] = useState(false);
   const dictate = useRef<ReturnType<typeof newDictation>>(undefined);
-  // Whether the box came from speech, and stays so through edits that keep most of it; a question
-  // replaced, or set by a click, is sent as it always was. The words themselves are not kept.
-  const spoken = useRef(false);
+  // Which stretches of the box were dictated, moved along by each edit and gone when the edit
+  // replaced them; a question with none is sent as it always was. The words are not kept.
+  const heard = useRef<Heard[]>([]);
+  // The selection when an edit began, and the box as it was, for telling a replacement from an insertion.
+  const selected = useRef<Heard>(undefined);
+  const boxNow = useRef("");
+  boxNow.current = question;
   useEffect(() => {
     setCanDictate(dictation && recognitionOf(window) !== undefined);
   }, [dictation]);
@@ -217,8 +222,11 @@ function AskPanel({
       lang: document.documentElement.lang || navigator.language || "en",
       final: (words) => {
         if (asking.current !== startedFor) return;
-        spoken.current = true;
-        setQuestion((typed) => appended(typed, words));
+        const next = appended(boxNow.current, words);
+        const moved = afterEdit(heard.current, boxNow.current, next);
+        heard.current = words ? [...moved, [next.length - words.length, next.length]] : moved;
+        boxNow.current = next;
+        setQuestion(next);
       },
       interim: setHearing,
       state: setDictating,
@@ -239,9 +247,13 @@ function AskPanel({
     setBusy(true);
     const asker = who;
     try {
-      const answer = await ask(q, asked.map(turnOf), (fromBox && spoken.current) || undefined);
+      const answer = await ask(
+        q,
+        asked.map(turnOf),
+        (fromBox && heard.current.length > 0) || undefined,
+      );
       keep(asker, { question: q, answer });
-      spoken.current = false;
+      heard.current = [];
       setQuestion("");
     } catch (error) {
       const failed = error instanceof Error ? error.message : String(error);
@@ -393,8 +405,20 @@ function AskPanel({
                   placeholder={texts.placeholder ?? w.askPlaceholder}
                   value={question}
                   onChange={(e) => {
-                    spoken.current = spoken.current && stillSpoken(question, e.target.value);
+                    heard.current = afterEdit(
+                      heard.current,
+                      question,
+                      e.target.value,
+                      selected.current,
+                    );
+                    selected.current = undefined;
                     setQuestion(e.target.value);
+                  }}
+                  onSelect={(e) => {
+                    selected.current = [
+                      e.currentTarget.selectionStart ?? 0,
+                      e.currentTarget.selectionEnd ?? 0,
+                    ];
                   }}
                   className="flex-1"
                 />

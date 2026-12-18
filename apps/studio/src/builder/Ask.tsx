@@ -15,7 +15,7 @@ import { ChatLog } from "../chat/Chat";
 import type { GuideChip, GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
 import { usageReceipt } from "../receipt";
-import { stillSpoken } from "../speech/heard";
+import { afterEdit, type Heard } from "../speech/heard";
 import { SpeechControls } from "../speech/SpeechControls";
 import { type Speech, speechOff } from "../speech/useSpeech";
 import type { StudioQuestion } from "../studio-questions";
@@ -224,19 +224,20 @@ export function Ask({
     return readAskDraft(draftFrom ?? draftKey);
   });
   const draftRevision = useRef(0);
-  // Whether the box came from speech (T4186), kept with the draft so it follows it to another Smith on
-  // the page; the words are not kept. Set by hearing, kept through edits that keep most of the box,
-  // and lost by any other way the box gets its words (a click, a ready prompt, a replacement).
-  const spoken = useRef(
-    sharedDraft?.current?.key === draftKey && sharedDraft?.current?.spoken === true,
+  // Which stretches of the box were dictated (T4186), kept with the draft so they follow it to another
+  // Smith on the page; the words are not kept. Moved along by each typed edit and heard words (below);
+  // any other way the box gets its words (a click, a ready prompt, a replacement) leaves none.
+  const heard = useRef<Heard[]>(
+    sharedDraft?.current?.key === draftKey ? (sharedDraft?.current?.heard ?? []) : [],
   );
-  const setRequest = (text: string, how: "heard" | "typed" = "typed", before = "") => {
+  // The selection when a typed edit began, to tell a replacement from an insertion.
+  const selected = useRef<Heard>(undefined);
+  const setRequest = (text: string, stretches: Heard[] = []) => {
     draftRevision.current++;
-    spoken.current =
-      how === "heard" || (how === "typed" && spoken.current && stillSpoken(before, text));
+    heard.current = stretches;
     setRequestState(text);
     if (!draftKey || helpRequest !== undefined) return;
-    if (sharedDraft) sharedDraft.current = { key: draftKey, text, spoken: spoken.current };
+    if (sharedDraft) sharedDraft.current = { key: draftKey, text, heard: stretches };
     keepAskDraft(draftKey, text);
   };
   // A pending reply must not erase words typed or dictated after it was sent.
@@ -349,7 +350,7 @@ export function Ask({
     startedAsking.current = true;
     // Said to the model so it reads words that sound alike by what makes sense: only for the box's
     // own text while it came from speech, never for a click, a ready prompt or a typed-over box.
-    const heard = fromBox && spoken.current;
+    const dictated = fromBox && heard.current.length > 0;
     // A change of the look with nothing named to change it to: its controls, with a line, by rule
     // before any model (Johan, 2026-12-05: never "This changes nothing").
     const about = onLook && !making ? lookRequest(text) : undefined;
@@ -431,7 +432,7 @@ export function Ask({
         ],
         docs: found.map(({ title, url, text, score }) => ({ title, url, text, score })),
         ...(place ? { place } : {}),
-        ...(heard ? { dictated: true } : {}),
+        ...(dictated ? { dictated: true } : {}),
       });
       last.current = { text, at: Date.now(), question: next.kind === "question" };
       proposalRevision.current = revision;
@@ -495,9 +496,11 @@ export function Ask({
     final: (text) => {
       if (!text || speechPaused || guidingNow.current) return;
       clearTimeout(sendLater.current);
-      const next = requestNow.current.trim() ? `${requestNow.current.trim()} ${text}` : text;
+      const [before, trimmed] = [requestNow.current, requestNow.current.trim()];
+      const next = trimmed ? `${trimmed} ${text}` : text;
+      const moved = afterEdit(afterEdit(heard.current, before, trimmed), trimmed, next);
       requestNow.current = next;
-      setRequest(next, "heard");
+      setRequest(next, [...moved, [next.length - text.length, next.length]]);
     },
     end: (heard) => {
       if (!heard || speechPaused || guidingNow.current || speechNow.current.call !== "active")
@@ -1155,7 +1158,14 @@ export function Ask({
                 onChange={(e) => {
                   // Any touch of the box keeps a spoken message from going by itself.
                   clearTimeout(sendLater.current);
-                  setRequest(e.target.value, "typed", request);
+                  setRequest(
+                    e.target.value,
+                    afterEdit(heard.current, request, e.target.value, selected.current),
+                  );
+                  selected.current = undefined;
+                }}
+                onSelect={(e) => {
+                  selected.current = [e.currentTarget.selectionStart, e.currentTarget.selectionEnd];
                 }}
                 onPointerDown={() => clearTimeout(sendLater.current)}
                 // Enter sends, as in any chat; Shift-Enter starts a new line.
