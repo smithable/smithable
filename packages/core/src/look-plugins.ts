@@ -37,6 +37,12 @@ export interface LookPlugin {
   looks: Record<string, { envelope: LookEnvelope | SurfaceEnvelope }>;
   /** What it shows with reduced motion, and in the first paint and the screenshots. */
   still: string;
+  /** A field only this section kind takes (a plain hero): refused on another, skipped where inherited. */
+  onlyOn?: string;
+  /** A field look that turns the primary's hue by these degrees for its other tints (the kit's CSS says the same). */
+  turns?: readonly number[];
+  /** A field that never moves: the page's foot stays flat for it (the fade belongs to a moving field). */
+  fixed?: boolean;
 }
 
 /** The registry. A look's name is unique across every plugin, and `none` is no look's name. */
@@ -59,6 +65,19 @@ export const LOOK_PLUGINS: readonly LookPlugin[] = [
       "rays-bold": { envelope: { light: 0.22, dark: 0.45 } },
     },
     still: "the rays at rest, fanned straight down from their source",
+  },
+  {
+    // Three large, soft pools of the primary and its hue turned each way, behind the top of a page
+    // (a plain hero) and the header over it, fading to nothing at their edges; still. The pools
+    // composite over the page's surface, so the colour is at most 15% of a tint: the envelope.
+    // Only on a plain hero: a page-level choice is one top treatment, never a wash per section.
+    name: "soft-pools",
+    slot: "field",
+    onlyOn: "hero",
+    turns: [55, -55],
+    fixed: true,
+    looks: { "soft-pools": { envelope: { light: 0.15, dark: 0.15 } } },
+    still: "the same: the pools do not move",
   },
   {
     // A card of tinted glass: what is behind shows through, blurred, under a hairline edge and a
@@ -98,6 +117,16 @@ export function lookNamed(
 /** The named looks of a slot, in the registry's order. */
 export function slotLooks(slot: LookSlot): string[] {
   return LOOK_PLUGINS.filter((p) => p.slot === slot).flatMap((p) => Object.keys(p.looks));
+}
+
+/** The one section kind a field look is for, when it has one (a look of another slot: none). */
+export function fieldOnlyOn(name: string): string | undefined {
+  return lookNamed(name)?.plugin.onlyOn;
+}
+
+/** The degrees a field look turns the primary's hue by for its other tints (none: only the primary). */
+export function fieldTurns(name: string): readonly number[] {
+  return lookNamed(name)?.plugin.turns ?? [];
 }
 
 /** A field look's envelope, by its name (none for a look of another slot). */

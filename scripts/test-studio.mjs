@@ -65,6 +65,7 @@ import { checkStudioSpeech } from "./studio-speech-checks.mjs";
 import { checkStudioTimers } from "./studio-timer-checks.mjs";
 import { checkStudioUsage } from "./studio-usage-checks.mjs";
 import { checkStudioValidation } from "./studio-validation-checks.mjs";
+import { checkMakingVoiceWelcome } from "./studio-voice-welcome-checks.mjs";
 import { checkPublicLook } from "./test-public-look.mjs";
 import { checkThemeLab } from "./theme-lab-checks.mjs";
 import { walkRecord } from "./walk-record.mjs";
@@ -3486,7 +3487,7 @@ try {
       await menuInBar.first().waitFor({ state: "detached" });
       await hideInPanel("Show top bar");
       await preview.locator('[data-kit="landing"][data-header="none"]').waitFor();
-      if (await topBar.count()) throw new Error("the hidden top bar is still on the page");
+      await topBar.waitFor({ state: "detached", timeout: 60000 * P });
       await page.getByRole("button", { name: "Look", exact: true }).click();
       const siteLook = page.getByRole("complementary", { name: "Look", exact: true });
       const barSwitch = siteLook.getByRole("checkbox", { name: "Show top bar", exact: true });
@@ -5081,6 +5082,7 @@ try {
   // The first-look picker last: it keeps a theme and leaves its lines in Smith's thread, which
   // the checks before it do not expect; its own fresh browser shows it whatever ran before.
   await checkFirstLook(browser, base, join(root, "failure.png"));
+  await checkMakingVoiceWelcome(browser, base);
 } catch (error) {
   // A failed step has said so above; anything else (a check outside the steps, the site not
   // built) is said here, and fails the run rather than skipping the steps after it.

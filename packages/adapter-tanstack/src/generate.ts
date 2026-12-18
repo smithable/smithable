@@ -93,7 +93,7 @@ import { smokeTests } from "./smoke.js";
 import { splitActionModule, splitActionServer } from "./split.js";
 import "./stack.js";
 import "./stack-pins.js";
-import { LOOK_FILES, looksCss, usedLookPlugins } from "./looks.js";
+import { FOOT_FILE, footFades, LOOK_FILES, looksCss, usedLookPlugins } from "./looks.js";
 import { TEMPLATES } from "./templates.gen.js";
 import { themeCss, themeOf } from "./themes.js";
 import { timersModule, timersTestModule } from "./timers.js";
@@ -611,10 +611,19 @@ const SECTION_GENERATORS: SectionGenerator[] = [
     // The app as a whole: its package, theme, lock, README, root route, pages and smoke tests.
     key: "app",
     // Each look plugin's stylesheet, only in apps whose looks use it (looks.ts).
-    kit: Object.entries(LOOK_FILES).map(([name, file]) => ({
-      files: [file],
-      used: ({ ux, options }) => usedLookPlugins(ux, options.themes).includes(name),
-    })),
+    kit: [
+      ...Object.entries(LOOK_FILES).map(([name, file]) => ({
+        files: [file],
+        used: ({ ux, options }: { ux: UxIR; options: GenerateOptions }) =>
+          usedLookPlugins(ux, options.themes).includes(name),
+      })),
+      // The footer's fade, with a field that moves (looks.ts).
+      {
+        files: [FOOT_FILE],
+        used: ({ ux, options }: { ux: UxIR; options: GenerateOptions }) =>
+          footFades(ux, options.themes),
+      },
+    ],
     files: ({ ir, t, auth, ux, options }) => [
       generated("package.json", packageJson(ir, options.packages)),
       generated("src/theme.css", themeCss(ux, options.themes)),
@@ -987,6 +996,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           "src/kit/SoundControls.tsx",
           "src/kit/speech.ts",
           "src/kit/speech.test.ts",
+          "src/kit/voice-options.ts",
         ],
         used: ({ ir, auth }) =>
           Boolean(auth.assistant) ||
@@ -999,7 +1009,12 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       {
         // "Ask" for the people who use the app (docs/design/assistant.md §6).
-        files: ["src/kit/Ask.tsx", "src/kit/Chat.tsx"],
+        files: [
+          "src/kit/Ask.tsx",
+          "src/kit/Chat.tsx",
+          "src/kit/dictation.ts",
+          "src/kit/speech-words.ts",
+        ],
         used: ({ auth }) => Boolean(auth.assistant),
       },
       {

@@ -38,7 +38,7 @@ const ci = `on:
       # plain docs: end
 `;
 
-function scratch() {
+function scratch(noPush = false) {
   const dir = scratchDir("pre-push-");
   const bin = join(dir, "bin");
   mkdirSync(bin);
@@ -103,11 +103,46 @@ esac
   for (const script of ["mark-verified.sh", "walk-record.mjs", "commit-model.sh"])
     cpSync(join(repoRoot, "scripts", script), join(work, "scripts", script));
   writeFileSync(join(work, "code.ts"), "export const a = 1;\n");
+  const publishBase = noPush
+    ? "git update-ref refs/remotes/origin/main HEAD"
+    : "git push -q origin main 2>&1";
   const r = run(`git remote add origin ../origin.git && git add -A && git commit -q -m base &&
-    git push -q origin main 2>&1 && git config core.hooksPath .githooks && git switch -q -c c/x`);
+    ${publishBase} && git config core.hooksPath .githooks && git switch -q -c c/x`);
   assert.equal(r.status, 0, r.stderr);
   return { work, run, ghLog: env.GH_LOG };
 }
+
+test("lint marker reports working-tree differences without exposing paths and the hook checks the commit (T4016)", () => {
+  for (const kind of ["clean", "ignored", "untracked", "tracked"]) {
+    const { run } = scratch(true);
+    assert.equal(
+      run(
+        "echo '*.ignored' > .gitignore && git add .gitignore && echo 'export const a = 2;' > code.ts && git commit -qam change",
+      ).status,
+      0,
+    );
+    if (kind === "ignored") run("echo private > secret.ignored");
+    if (kind === "untracked") run("echo private > secret-untracked.ts");
+    if (kind === "tracked") run("echo private >> code.ts");
+    const marked = run("scripts/mark-verified.sh --lint");
+    assert.equal(marked.status, 0, marked.stderr);
+    assert.doesNotMatch(marked.stderr, /secret|code\.ts|private/);
+    if (kind === "untracked") assert.match(marked.stderr, /nonignored untracked files/);
+    else if (kind === "tracked") assert.match(marked.stderr, /tracked changes differ/);
+    else assert.doesNotMatch(marked.stderr, /differs from HEAD/);
+    if (kind === "tracked" || kind === "untracked")
+      assert.match(marked.stderr, /git status --short/);
+    const checked = run(
+      'printf "refs/heads/c/x %s refs/heads/c/x %s\\n" "$(git rev-parse HEAD)" "$(git rev-parse origin/main)" | .githooks/pre-push origin dummy',
+    );
+    if (kind === "tracked" || kind === "untracked") {
+      assert.notEqual(checked.status, 0);
+      assert.match(checked.stderr, /lint has not passed on this tree/);
+      assert.match(checked.stderr, /clean worktree.*git status --short/);
+      assert.doesNotMatch(checked.stderr, /secret|code\.ts|private|commit everything/);
+    } else assert.equal(checked.status, 0, checked.stderr);
+  }
+});
 
 test("a code change is refused until lint is marked on its tree; the units are not asked for (T3223)", () => {
   const { run, ghLog } = scratch();
@@ -320,6 +355,7 @@ test("the walks' files are what their entries import, without the support they s
       return existsSync(file) ? readFileSync(file, "utf8") : undefined;
     });
   assert.deepEqual(files("scripts/test-apps.mjs").sort(), [
+    "scripts/ask-dictation-harness.mjs",
     "scripts/hero-contrast.mjs",
     "scripts/sign-in-checks.mjs",
     "scripts/test-apps-commit.mjs",

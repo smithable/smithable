@@ -160,7 +160,7 @@ test("generation failure restores source/theme selection and the database togeth
   const outcome: Outcome = {};
   expect(await runOperation(dir, io, "applyTheme", args(dir), { ...flags, outcome })).toBe(1);
   expect(io.stderr).toContain("Nothing was changed");
-  expect(outcome).toEqual({ rolledBack: true });
+  expect(outcome).toEqual({ rolledBack: true, failed: true });
   expect(head(dir)).toBe(before);
   expect(existsSync(join(dir, "themes", "paper.yml"))).toBe(false);
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("modern");

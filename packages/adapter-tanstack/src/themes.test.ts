@@ -266,7 +266,8 @@ test("a face fitted tight keeps wide tracking on its headings, and its own spaci
 });
 
 test("the public header's name is larger in a narrow or low face, never in a wide one, and never wider than the widest (T3839)", () => {
-  expect(nameScale("Instrument Serif", false)).toBe(1.23);
+  // Instrument Serif's hairlines take one step more than its size alone says (T4057).
+  expect(nameScale("Instrument Serif", false)).toBe(1.58);
   expect(nameScale("Zilla Slab", false)).toBe(1.14);
   for (const wide of ["Inter", "Bungee", "JetBrains Mono", "a face of the owner's"])
     expect(nameScale(wide, false)).toBe(1);
@@ -283,7 +284,7 @@ test("the public header's name is larger in a narrow or low face, never in a wid
         text: `smithableTheme: 0.1\nname: own\nfonts: { ${fonts} }\n${headings}light: { primary: "#2f5d50", background: "#f7f3ec", foreground: "#1f2420" }\ndark: { primary: "#9fcbb8", background: "#171a18", foreground: "#ebe7df" }\n`,
       }).theme as ThemeIR,
     ]);
-  expect(css("body: Inter, heading: Instrument Serif")).toContain("--wordmark-scale: 1.23;");
+  expect(css("body: Inter, heading: Instrument Serif")).toContain("--wordmark-scale: 1.58;");
   // The name's own face decides; capitals are large in any face; a wide face writes nothing.
   for (const wide of [
     css("body: Inter, heading: Instrument Serif, brand: Bungee"),
@@ -445,6 +446,27 @@ function linearMix(a: string, b: string, share: number) {
   });
   return `#${hex.join("")}`;
 }
+
+test("Ask's panel reads in both modes of every built-in theme: header text on the header, the question's bubble", () => {
+  for (const preset of themeNames()) {
+    const css = themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, preset } });
+    for (const selector of [":root", ':root[data-appearance="dark"]']) {
+      const scope = css.split(`${selector} {`)[1]?.split("}")[0] ?? "";
+      const token = (key: string) => hexOf(new RegExp(`--${key}: ([^;]+);`).exec(scope)?.[1] ?? "");
+      // The header is the theme's primary with its own foreground (styles.css: --chat-header).
+      expect(
+        contrast(token("primary-foreground"), token("primary")),
+        `${preset} ${selector} header`,
+      ).toBeGreaterThanOrEqual(4.5);
+      // The question's bubble: the primary mixed 14% into the card, with the card's text.
+      const bubble = linearMix(token("card"), token("primary"), 0.14);
+      expect(
+        contrast(token("card-foreground"), bubble),
+        `${preset} ${selector} bubble`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
 
 test("every built-in theme keeps all three Ask stars and the gradient rim visible", () => {
   for (const preset of themeNames()) checkAskColors(preset);

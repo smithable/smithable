@@ -98,7 +98,7 @@ export const w = {
   areRequired: "är obligatoriska.",
   as: "Som",
   ask: "Fråga",
-  askPlaceholder: "Hur många … ? Visa de … som …",
+  askPlaceholder: "",
   askTheApp: "Fråga appen",
   asking: "Frågar…",
   awaitingReview: "Väntar på granskning",
@@ -379,8 +379,22 @@ export const w = {
   chatGoodbye: "Hej då så länge.",
   chatNext: "Bra. Vad vill du veta härnäst?",
   tryAsking: "Fråga till exempel:",
+  dictate: "Diktera",
+  dictateStop: "Sluta diktera",
+  dictateStart: "Börja diktera",
+  dictateNotNow: "Inte nu",
+  dictateNote:
+    "Det som hörs skrivs i rutan så att du kan läsa och ändra det. Din fråga ställs först när du skickar den.",
+  dictateWhere: (maker: string | undefined) =>
+    maker
+      ? `Din röst skickas till ${maker} för att skrivas ut och sparas enligt ${maker}s villkor.`
+      : "Din röst skickas till webbläsarens tillverkare för att skrivas ut och sparas enligt dess villkor.",
+  dictateHearing: (words: string) => `Hör: ${words}`,
+  dictateRefused: "Mikrofonen tilläts inte. Du kan skriva din fråga.",
+  dictateFailed: "Diktering kunde inte starta. Du kan skriva din fråga.",
   howManyAre: (plural: string) => `Hur många ${plural} finns det?`,
   perField: (plural: string, field: string) => `${plural} per ${field}`,
+  showAll: (plural: string) => `Visa alla ${plural}`,
   doneWords:
     /(?<!\p{L})(?:jag har (?:lagt till|ändrat|bytt namn på|uppdaterat|markerat|skapat|tagit bort|sparat|flyttat)|har (?:lagts till|ändrats|uppdaterats|markerats|skapats|tagits bort|sparats|flyttats))(?!\p{L})|^klart(?!\p{L})/imu,
   noneWords: /(?<!\p{L})(?:inga|inget|ingenting|noll|inte några|det finns ingen)(?!\p{L})/imu,
@@ -391,6 +405,7 @@ export const w = {
   playSpeech: "Spela eller fortsätt svaret",
   pauseSpeech: "Pausa svaret",
   speechVoice: "Röst",
+  speechVoiceNumber: (index: number) => `Röst ${index}`,
   speechSpeed: "Hastighet",
   speakingSpeed: "Uppläsningshastighet",
   voiceSample: "Hej. Det här är min röst.",

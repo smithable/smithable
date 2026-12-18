@@ -1,0 +1,24 @@
+/* The landing footer's still fade (T3040): the page's own background towards the muted surface,
+   with three very soft pools at its foot, deepest to the right. Only in an app whose looks have a
+   field that moves (aurora, rays: the fade belongs to them); an app without one has the page's own
+   background, flat, all the way down, on every page of the site (T4038). Unlayered, as it was in
+   styles.css, so that it wins over the footer's own utilities as before. */
+[data-kit="landing"] [data-part="footer"]:not(.bg-muted) {
+  background-image:
+    radial-gradient(
+      58% 72% at 82% 108%,
+      color-mix(in oklab, var(--foreground) 7%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      44% 48% at 50% 112%,
+      color-mix(in oklab, var(--foreground) 5%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      48% 62% at 14% 118%,
+      color-mix(in oklab, var(--foreground) 4%, transparent),
+      transparent 70%
+    ),
+    linear-gradient(to bottom, var(--background), var(--muted));
+}

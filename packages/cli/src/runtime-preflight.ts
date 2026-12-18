@@ -2,6 +2,8 @@ import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, readlinkSync, rmSync } from "node:fs";
 import { join, sep } from "node:path";
+import { RELEASE_EXCLUSIONS, RELEASE_POLICY } from "@smithable/adapter-tanstack";
+import { YamlEditor } from "@smithable/core";
 import { generate, readRecord } from "./generate.js";
 import { git, gitRead, ownRepository, trailer } from "./git.js";
 import type { Io } from "./io.js";
@@ -22,10 +24,34 @@ import {
   reopenScratchForCleanup,
   scratchDir,
   sealScratch,
+  treeText,
 } from "./secrets.js";
 import { changeTree, copyCoderPackages, removeTree, type TreeChange } from "./tree-files.js";
 
 const PACKAGE_INPUTS = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"];
+
+/** A pnpm-workspace.yaml without the release-age policy and its exclusions. */
+function withoutReleasePolicy(text: string): string {
+  const yaml = new YamlEditor(text);
+  for (const key of [...Object.keys(RELEASE_POLICY), ...RELEASE_EXCLUSIONS])
+    if (yaml.has([key])) yaml.removeAndPrune([key], 0);
+  return yaml.text;
+}
+
+/**
+ * True when two versions of pnpm-workspace.yaml differ only in the release-age policy (the three
+ * settings generate keeps there, T4044) and release-age exclusions: everything else, overrides and
+ * build settings included, is the same text. Such a change decides nothing about which versions the
+ * lock holds, so the runtime update treats the workspace file as unchanged (T4139). A file that does
+ * not read as YAML, or any other difference, is not this.
+ */
+export function releasePolicyOnly(before: string, after: string): boolean {
+  try {
+    return withoutReleasePolicy(before) === withoutReleasePolicy(after);
+  } catch {
+    return false;
+  }
+}
 
 function clean(dir: string): boolean {
   const status = git(dir, ["status", "--porcelain", "--untracked-files=all"]);
@@ -116,7 +142,20 @@ export async function runtimePreflight(
     );
     const beforeTools = filesDigest(app, installInputs);
     const modules = join(dir, "node_modules");
-    const changedInputs = staged.changedPaths().some((path) => PACKAGE_INPUTS.includes(path));
+    // A workspace file that only gained the release-age policy resolves nothing again: the lock stays
+    // as it is and the update installs from it, as it does for an app that already has the policy.
+    const baseWorkspace = gitRead(dir, ["show", `${head.out}:pnpm-workspace.yaml`]);
+    let policyOnly = false;
+    try {
+      policyOnly =
+        baseWorkspace.ok &&
+        releasePolicyOnly(baseWorkspace.out, treeText(join(app, "pnpm-workspace.yaml")));
+    } catch {
+      // The file is gone or unreadable: that is a change of its own.
+    }
+    const resolvesAgain = (path: string) =>
+      PACKAGE_INPUTS.includes(path) && !(path === "pnpm-workspace.yaml" && policyOnly);
+    const changedInputs = staged.changedPaths().some(resolvesAgain);
     // A prepared external store has links relative to the live app's location. Install a fresh
     // candidate from the same package cache when those links cannot travel with the copy.
     const sharedStore = process.env.pnpm_config_virtual_store_dir;
@@ -125,15 +164,24 @@ export async function runtimePreflight(
     if (reuseModules) copyCoderPackages(modules, join(app, "node_modules"));
     else {
       const finishInstall = staged.watch(() => [join(app, "pnpm-lock.yaml")]);
-      await check(app, "dependency install", [
-        "install",
-        "--silent",
-        !changedInputs && existsSync(join(app, "pnpm-lock.yaml"))
-          ? "--frozen-lockfile"
-          : "--no-frozen-lockfile",
-        "--virtual-store-dir=node_modules/.pnpm",
-        ...(sharedStore || process.env.SMITHABLE_HOSTED_LEVEL ? ["--offline"] : []),
-      ]);
+      const offline = Boolean(sharedStore || process.env.SMITHABLE_HOSTED_LEVEL);
+      const frozen = !changedInputs && existsSync(join(app, "pnpm-lock.yaml"));
+      await check(
+        app,
+        "dependency install",
+        [
+          "install",
+          "--silent",
+          frozen ? "--frozen-lockfile" : "--no-frozen-lockfile",
+          "--virtual-store-dir=node_modules/.pnpm",
+          ...(offline ? ["--offline"] : []),
+        ],
+        // A frozen install resolves nothing: the lock's versions are installed as they are, and pnpm
+        // would still ask for each one's publication time, which a prepared set's mirror need not
+        // hold, and a registry may leave out (T4139, T4151). Any install that resolves keeps the whole
+        // release-age rule.
+        frozen ? { pnpm_config_minimum_release_age_ignore_missing_time: "true" } : {},
+      );
       finishInstall();
     }
     const finishRoutes = staged.watch(() => [join(app, "src/routeTree.gen.ts")]);
@@ -160,7 +208,7 @@ export async function runtimePreflight(
       );
 
     const dependencies: RuntimeDependencies = lstatSync(modules, { throwIfNoEntry: false })
-      ? paths.some((path) => PACKAGE_INPUTS.includes(path))
+      ? paths.some(resolvesAgain)
         ? "present"
         : "keep"
       : "missing";
@@ -242,7 +290,12 @@ function filesDigest(dir: string, files: string[]): string {
   return digest.digest("hex");
 }
 
-function check(dir: string, phase: string, args: string[]): Promise<void> {
+function check(
+  dir: string,
+  phase: string,
+  args: string[],
+  extraEnv: Record<string, string> = {},
+): Promise<void> {
   // The checked app uses its candidate data directory and gets no live app service configuration.
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) =>
@@ -254,7 +307,7 @@ function check(dir: string, phase: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn("pnpm", args, {
       cwd: dir,
-      ...childOptions(env, { DATA_DIR: join(dir, "data") }),
+      ...childOptions({ ...env, ...extraEnv }, { DATA_DIR: join(dir, "data") }),
       stdio: ["ignore", "pipe", "pipe"],
     });
     let output = "";

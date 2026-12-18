@@ -861,7 +861,8 @@
                     "none",
                     "aurora",
                     "rays-soft",
-                    "rays-bold"
+                    "rays-bold",
+                    "soft-pools"
                   ]
                 }
               }
@@ -942,7 +943,8 @@
                     "none",
                     "aurora",
                     "rays-soft",
-                    "rays-bold"
+                    "rays-bold",
+                    "soft-pools"
                   ]
                 },
                 "cards": {
@@ -1209,7 +1211,8 @@
                     "none",
                     "aurora",
                     "rays-soft",
-                    "rays-bold"
+                    "rays-bold",
+                    "soft-pools"
                   ]
                 }
               }

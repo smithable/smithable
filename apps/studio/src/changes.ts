@@ -5,6 +5,7 @@ import { type ApplyVersionResult, api, type OperationEnvelope, type Project } fr
 import type { Spec } from "./engine";
 import type { OpenOld } from "./OldVersion";
 import { plainRefusal } from "./refusal";
+import { stoppedNotice } from "./StoppedNotice";
 import type { Hint } from "./StudioHints";
 import type { PresentedDiagnostic } from "./validation-notice";
 
@@ -157,10 +158,8 @@ export function useChanges({
         result.ok && spec.ir ? describeChange(name, args, spec.ir, spec.content) : undefined;
       setMessage({
         ok: result.ok,
-        text: plain ?? summary,
+        ...stoppedNotice(result, plain ?? summary),
         change: result.ok,
-        report: result.report,
-        failure: Boolean(result.report),
         diagnostics: result.diagnostics,
       });
       return result.ok;

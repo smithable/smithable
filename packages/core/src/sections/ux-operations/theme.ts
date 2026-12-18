@@ -122,6 +122,8 @@ export type ApplyThemeArgs = {
   mode: "create" | "update" | "select";
   page?: string;
   resets?: LookReset[];
+  /** The font, density and brand color chosen with the theme, kept in the same change (T4161). */
+  settings?: { font?: string; density?: string; primary?: string };
 };
 
 // The host's precondition (the source revision the draft was opened on) and its request id are
@@ -137,6 +139,15 @@ export const applyTheme: Operation<ApplyThemeArgs> = {
     required: ["name", "text", "mode"],
     properties: {
       name: { type: "string", pattern: "^[a-z][a-z0-9-]{0,63}$" },
+      settings: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          font: { type: "string" },
+          density: { type: "string", enum: ["comfortable", "standard", "compact"] },
+          primary: { type: "string" },
+        },
+      },
       text: { type: "string" },
       mode: { type: "string", enum: ["create", "update", "select"] },
       page: refTo({ ref: "page", label: "Landing page" }),
@@ -159,7 +170,7 @@ export const applyTheme: Operation<ApplyThemeArgs> = {
     `${mode === "update" ? "Update" : mode === "select" ? "Select" : "Create"} theme ${name} and use it${page ? ` on ${page}` : ""}`,
   destructive: () => false,
   apply(editors, args, ir) {
-    const { name, text, mode, page, resets = [] } = args;
+    const { name, text, mode, page, resets = [], settings } = args;
     if (text.length > 262144 || resets.length > 16)
       throw new OperationError(
         "A theme apply accepts at most 256 KiB of text and 16 override resets.",
@@ -196,6 +207,8 @@ export const applyTheme: Operation<ApplyThemeArgs> = {
     // Validate every scope before any host file is changed. Only explicitly requested resets go.
     for (const reset of resets) resetThemeOverride.apply(editors, reset, ir);
     setTheme.apply(editors, { preset: name, ...(page ? { page } : {}) }, ir);
+    // The settings are the app's, never one page's: the theme may be chosen for a page alone.
+    if (settings && Object.keys(settings).length) setTheme.apply(editors, { ...settings }, ir);
     const source = text.endsWith("\n") ? text : `${text}\n`;
     if (mode === "create") editors.themes.add(parsed.theme, source);
     else if (mode === "update") editors.themes.update?.(parsed.theme, source);

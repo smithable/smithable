@@ -190,7 +190,11 @@
         el(
           "li",
           {},
-          el("a", { href, textContent: kind === "answer" ? `Read more: ${title}` : title }),
+          el("a", {
+            href,
+            // "Read more" only before a docs page; the contact page of a not-covered answer is plain.
+            textContent: kind === "answer" && title !== "Contact" ? `Read more: ${title}` : title,
+          }),
         ),
       );
       if (seen.size === limit) break;

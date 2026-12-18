@@ -449,7 +449,8 @@
               "none",
               "aurora",
               "rays-soft",
-              "rays-bold"
+              "rays-bold",
+              "soft-pools"
             ],
             "description": "A landing page's field, for each of its sections that takes one (a plain hero, a mediaText on an inverse band, a call to action under no band): a field look by name, or none. A section's own field wins."
           },
@@ -539,9 +540,10 @@
                         "none",
                         "aurora",
                         "rays-soft",
-                        "rays-bold"
+                        "rays-bold",
+                        "soft-pools"
                       ],
-                      "description": "One of none, aurora, rays-soft, rays-bold; the first is the default."
+                      "description": "One of none, aurora, rays-soft, rays-bold, soft-pools; the first is the default."
                     }
                   }
                 },
@@ -648,9 +650,10 @@
                         "none",
                         "aurora",
                         "rays-soft",
-                        "rays-bold"
+                        "rays-bold",
+                        "soft-pools"
                       ],
-                      "description": "One of none, aurora, rays-soft, rays-bold; the first is the default."
+                      "description": "One of none, aurora, rays-soft, rays-bold, soft-pools; the first is the default."
                     },
                     "cards": {
                       "enum": [
@@ -957,9 +960,10 @@
                         "none",
                         "aurora",
                         "rays-soft",
-                        "rays-bold"
+                        "rays-bold",
+                        "soft-pools"
                       ],
-                      "description": "One of none, aurora, rays-soft, rays-bold; the first is the default."
+                      "description": "One of none, aurora, rays-soft, rays-bold, soft-pools; the first is the default."
                     }
                   }
                 },
@@ -1135,7 +1139,7 @@
     },
     "assistant": {
       "type": "object",
-      "description": "Ask, the assistant in the app: its manner, as a theme is a manner (its texts are smithable.content.yml's).",
+      "description": "Ask, the assistant in the app: its manner, as a theme is a manner, and whether it takes dictation (its texts are smithable.content.yml's).",
       "additionalProperties": false,
       "properties": {
         "voice": {
@@ -1145,6 +1149,10 @@
             "formal"
           ],
           "description": "plain (the default: short, no pleasantries), friendly or formal."
+        },
+        "dictation": {
+          "type": "boolean",
+          "description": "Whether Ask offers press-to-dictate, a microphone in its panel. Off unless true. A browser may send what is said to its maker; Ask says so before the first use."
         }
       }
     },
@@ -1153,7 +1161,8 @@
         "none",
         "aurora",
         "rays-soft",
-        "rays-bold"
+        "rays-bold",
+        "soft-pools"
       ],
       "description": "The field behind every landing page's sections that take one, unless a page or a section says its own; none stops it."
     },

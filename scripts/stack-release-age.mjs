@@ -5,81 +5,20 @@
 // Exit 1 names each pin that is too young or whose time could not be read (fail closed).
 // With --lock <pnpm-lock.yaml> it reads every version in that lockfile instead (T2118): what the pins
 // pull in is installed too, and scripts/typecheck-app.sh passes it a generated app's lockfile.
-// NPM_REGISTRY names another registry (the test's).
+// NPM_REGISTRY names another registry (the test's). The clock is always Date.now(): the reading of
+// the registry and the boundary are in release-age-registry.mjs, where a test gives it a time.
 import { readFileSync } from "node:fs";
-import { setTimeout as pause } from "node:timers/promises";
 import { STACK_PROFILE } from "../packages/adapter-tanstack/src/stack.ts";
-import { lockedVersions, RELEASE_AGE_MS, youngPins } from "../packages/cli/src/advisories.ts";
+import { lockedVersions, RELEASE_AGE_MS } from "../packages/cli/src/advisories.ts";
+import { ageFailures } from "./release-age-registry.mjs";
 
-const ATTEMPTS = 3;
-const WORKERS = 6;
-const RETRY_DELAY_MS = 250;
-const asOf = Date.now();
 const registry = process.env.NPM_REGISTRY ?? "https://registry.npmjs.org";
+const asOf = Date.now();
 const lockAt = process.argv.indexOf("--lock");
 const lockFile = lockAt > 0 ? process.argv[lockAt + 1] : undefined;
 if (lockAt > 0 && !lockFile) {
   console.error("stack-release-age: --lock needs a pnpm-lock.yaml");
   process.exit(2);
-}
-
-/** One attempt to read a package's release times, including the response body. */
-async function registryTimes(name) {
-  try {
-    const res = await fetch(`${registry}/${name.replaceAll("/", "%2F")}`, {
-      signal: AbortSignal.timeout(30_000),
-    });
-    if (res.ok) return (await res.json())?.time;
-    await res.body?.cancel();
-  } catch {
-    // A worker retries when the registry supplied no readable release time.
-  }
-}
-
-/** Release times by "name@version", in a bounded pool that retries only unread times. */
-async function releaseTimes(pairs) {
-  const versionsByName = new Map();
-  for (const [name, version] of pairs) {
-    const versions = versionsByName.get(name) ?? [];
-    versions.push(version);
-    versionsByName.set(name, versions);
-  }
-  const packages = versionsByName.entries();
-  const times = new Map();
-  const worker = async () => {
-    for (const [name, versions] of packages) {
-      let missing = versions;
-      for (let attempt = 1; attempt <= ATTEMPTS && missing.length; attempt++) {
-        const document = await registryTimes(name);
-        missing = missing.filter((version) => {
-          const time = document?.[version];
-          if (
-            typeof time !== "string" ||
-            !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(time) ||
-            !(Date.parse(time) <= asOf)
-          )
-            return true;
-          // Keep the first readable timestamp, even if a different version needs another try.
-          times.set(`${name}@${version}`, time);
-          return false;
-        });
-        if (missing.length && attempt < ATTEMPTS) await pause(attempt * RETRY_DELAY_MS);
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(WORKERS, versionsByName.size) }, worker));
-  return Object.fromEntries(times);
-}
-
-async function ageFailures(pairs) {
-  const released = await releaseTimes(pairs);
-  return pairs.flatMap(([name, version]) =>
-    youngPins({ [name]: version }, released, asOf).map((line) =>
-      Object.hasOwn(released, `${name}@${version}`)
-        ? `${line} (too young)`
-        : `${line} after ${ATTEMPTS} tries`,
-    ),
-  );
 }
 
 if (lockFile) {
@@ -90,7 +29,7 @@ if (lockFile) {
     console.error(`${lockFile}: no locked versions were read.`);
     process.exit(1);
   }
-  const failures = await ageFailures(pairs);
+  const failures = await ageFailures(pairs, { registry, asOf });
   console.log(
     [
       `Lockfile: ${pairs.length} package versions, each at least ${RELEASE_AGE_MS / 3_600_000} h old?`,
@@ -110,7 +49,7 @@ const pins = {
   ...STACK_PROFILE.devDependencies,
   ...STACK_PROFILE.overrides,
 };
-const failures = await ageFailures(Object.entries(pins));
+const failures = await ageFailures(Object.entries(pins), { registry, asOf });
 console.log(
   [
     `Stack profile ${STACK_PROFILE.id}: ${Object.keys(pins).length} pins, each at least ${RELEASE_AGE_MS / 3_600_000} h old?`,

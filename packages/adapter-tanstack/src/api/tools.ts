@@ -10,6 +10,8 @@ import {
   type CustomActionIR,
   type FieldIR,
   kebab,
+  pageAccess,
+  roleMay,
   type SpecIR,
   type StandardActionIR,
   USER_MODEL,
@@ -239,13 +241,23 @@ function toolsModule(
       const kinds = assistantOffer(ir, auth, caller, { scope, content }).kinds.map((k) => {
         const n = models.find((m) => m.model.name === k.model)?.n;
         // The list page the kind is read on, where a row's record opens; a kind without one has no link.
-        const page = ir.pages.find(
+        const listPage = ir.pages.find(
           (p) => p.pattern.kind === "crud" && p.pattern.model === k.model,
-        )?.route;
+        );
+        const page = listPage?.route;
+        // Whether this caller may open that page: reading its records is not that (a role reads what
+        // the default access shares and opens only the pages its grant names), and Ask's first
+        // questions are about the pages the person can open (T4157).
+        const opens =
+          listPage &&
+          (auth.signIn === "none" ||
+            (caller === "visitor"
+              ? pageAccess(listPage, auth).public
+              : roleMay(pageAccess(listPage, auth), caller.role)));
         const filters = k.filters.map((f) => (f.by === "value" ? { ...f, labels: undefined } : f));
         if (!n) return JSON.stringify({ ...k, description: undefined });
         worded.add(`import { ${n.ui} } from "./${n.module.slice("#/generated/".length)}";`);
-        return `kindWords(${n.ui}, ${JSON.stringify(k.fields.map((f) => f.name))}, ${JSON.stringify(filters)}, ${JSON.stringify(k.numbers)}, ${JSON.stringify(k.by)}${page ? `, ${JSON.stringify(page)}` : ""})`;
+        return `kindWords(${n.ui}, ${JSON.stringify(k.fields.map((f) => f.name))}, ${JSON.stringify(filters)}, ${JSON.stringify(k.numbers)}, ${JSON.stringify(k.by)}${page ? `, ${JSON.stringify(page)}${opens ? ", true" : ""}` : ""})`;
       });
       return `  ${JSON.stringify(caller === "visitor" ? "visitor" : caller.role)}: () => [${kinds.map((k) => `\n    ${k},`).join("")}\n  ],`;
     })
@@ -267,7 +279,12 @@ function toolsModule(
 // describes them for each caller; every call goes through the data functions, as the API's do.`
   }
 ${actions.length || rowsActions.length || app ? `import { AccessDenied, ${confirms ? "allows, type Rule, " : ""}type Viewer } from "#/kit/access";` : 'import type { Viewer } from "#/kit/access";'}
-${app ? `${worded.size ? 'import type { AskFilter, AskKind, Turn } from "#/kit/ask";\nimport type { ModelUi } from "#/kit/model";' : 'import type { AskKind, Turn } from "#/kit/ask";'}\nimport { type Answer, answer, ${confirms ? "type Card, " : ""}hostModel${confirms ? ", type Json" : ""} } from "#/kit/assistant.server";\nimport { app as appUi } from "#/generated/app";\n` : ""}${app ? `import { count, LIMITS${confirms ? ", writeAllowed" : ""} } from "#/kit/limit";\nimport { w } from "#/kit/words";\n` : confirms ? 'import { writeAllowed } from "#/kit/limit";\n' : ""}import { BadInput, NotFound } from "#/kit/refusal";
+${
+  app
+    ? `${worded.size ? 'import type { AskFilter, AskKind, Turn } from "#/kit/ask";\nimport type { ModelUi } from "#/kit/model";' : 'import type { AskKind, Turn } from "#/kit/ask";'}\nimport { STARTERS, starters } from "#/kit/ask";
+import { type Answer, answer, ${confirms ? "type Card, " : ""}hostModel${confirms ? ", type Json" : ""} } from "#/kit/assistant.server";\nimport { app as appUi } from "#/generated/app";\n`
+    : ""
+}${app ? `import { count, LIMITS${confirms ? ", writeAllowed" : ""} } from "#/kit/limit";\nimport { w } from "#/kit/words";\n` : confirms ? 'import { writeAllowed } from "#/kit/limit";\n' : ""}import { BadInput, NotFound } from "#/kit/refusal";
 import { NoSuchValue, nearest } from "#/kit/where";${people || askedPerson ? `\nimport { ${[people && "peopleNamed", askedPerson && "personName"].filter(Boolean).join(", ")} } from "./user-choices.server";` : ""}
 ${confirms ? 'import { type Offer, offered } from "#/kit/tools";\nimport { traceThrough } from "#/kit/trace.server";' : 'import type { Offer } from "#/kit/tools";'}
 ${
@@ -549,7 +566,7 @@ const ASKS: Record<string, string> = ${JSON.stringify(asks)};
 ${
   worded.size
     ? `/** A kind's words for the wording rules, read from its module: the fields the caller reads. */
-function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string): AskKind {
+function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers: string[], by: string[], path?: string, opens?: boolean): AskKind {
   const field = (name: string) => ui.fields.find((f) => f.name === name || f.relation?.key === name);
   return {
     model: ui.model ?? "",
@@ -564,6 +581,7 @@ function kindWords(ui: ModelUi, fields: string[], filters: AskFilter[], numbers:
     numbers,
     by,
     path,
+    opens,
   };
 }
 
@@ -583,11 +601,15 @@ export function asks(viewer: Viewer | null): boolean {
 export async function ask(viewer: Viewer | null, question: string, turns: Turn[] = []): Promise<Answer> {
   const caller = viewer?.role ?? "visitor";
   if (!Object.hasOwn(ASKS, caller)) throw new AccessDenied(viewer !== null);
+  const kinds = Object.hasOwn(WORDS, caller) ? (WORDS[caller]?.() ?? []) : [];
+  // The questions to start with (a panel opened empty): the rules' own, from what this person may
+  // read, so no model is called and no question counted.
+  if (question === STARTERS) return { source: "none", steps: [], suggestions: starters(kinds), ms: 0 };
   // A person answered by the host's model spends its calls: they have a limit of their own.
   if (viewer && ASKS[caller] === "model") count(\`ask:\${viewer.id}\`, LIMITS.questions, w.questions, Date.now(), true);
   return answer(question, {
     offer: offerFor(viewer),
-    kinds: Object.hasOwn(WORDS, caller) ? (WORDS[caller]?.() ?? []) : [],
+    kinds,
     call: (tool, args) => callTool(viewer, tool, args),
     turns,${ir.app.timezone ? `\n    timeZone: ${JSON.stringify(ir.app.timezone)},` : ""}
     model: viewer && ASKS[caller] === "model" ? hostModel(viewer.id) : undefined,

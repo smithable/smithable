@@ -6,7 +6,7 @@ import type { AuthIR } from "../auth.js";
 import { brandColors } from "../brand.js";
 import type { ParseContext } from "../context.js";
 import type { SpecIR } from "../ir.js";
-import { fieldEnvelope, glassOpacity } from "../look-plugins.js";
+import { fieldEnvelope, fieldTurns, glassOpacity } from "../look-plugins.js";
 import type { Band } from "../section-looks.js";
 import {
   bandLowContrast,
@@ -98,7 +98,7 @@ export function checkFields(
       f.tone === "dark" && !inSite ? (envelope.darkOutsideSite ?? envelope.dark) : envelope[f.tone];
     for (const mode of ["light", "dark"] as const) {
       const tokens = pageTokens(ux, f.page, mode, themes);
-      if (!tokens || !fieldLowContrast(tokens, f.tone, share).length) continue;
+      if (!tokens || !fieldLowContrast(tokens, f.tone, share, fieldTurns(f.look)).length) continue;
       ctx.error(
         f.node,
         "field-contrast",

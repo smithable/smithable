@@ -17,8 +17,9 @@ test("shows the named step and whole seconds since it started", () => {
     observedAt: 20_000,
   });
   if (!progress) throw new Error("Missing progress");
-  const markup = () => renderToStaticMarkup(<RuntimeProgressText progress={progress} />);
-  expect(markup()).toContain("Checking types…");
+  const markup = () =>
+    renderToStaticMarkup(<RuntimeProgressText progress={progress} />).replaceAll("&#x27;", "'");
+  expect(markup()).toContain("Checking the app's code…");
   expect(markup()).toContain(" · 7s");
   vi.setSystemTime(80_000);
   vi.advanceTimersByTime(1800);
@@ -64,4 +65,20 @@ test("receives the original stage start when the event stream reconnects", () =>
   expect(readRuntimeProgress(null)).toBeNull();
   unsubscribe();
   expect(close).toHaveBeenCalledOnce();
+});
+
+// T3934: a person making a first app sees these steps, so no developer words.
+test.each([
+  ["routes", "Preparing app pages…"],
+  ["typecheck", "Checking the app's code…"],
+  ["tests", "Running the app's checks…"],
+])("names the %s step in plain words", (stage, text) => {
+  const progress = readRuntimeProgress({ stage, startedAt: 1_000, observedAt: 1_000 });
+  if (!progress) throw new Error("Missing progress");
+  const markup = renderToStaticMarkup(<RuntimeProgressText progress={progress} />).replaceAll(
+    "&#x27;",
+    "'",
+  );
+  expect(markup).toContain(text);
+  expect(markup).not.toMatch(/routes|types|tests/i);
 });

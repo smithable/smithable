@@ -5,7 +5,9 @@
 // chat.css, on the host's colours. What the chat says and does stays with each host.
 import {
   type ButtonHTMLAttributes,
+  type HTMLAttributes,
   type ReactNode,
+  type Ref,
   useEffect,
   useId,
   useRef,
@@ -121,7 +123,8 @@ export function ChatNotice({
     box.focus();
     told.current?.(true);
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      // Not once the box has closed, in the moment before this listener is taken away.
+      if (e.key !== "Escape" || !box.open) return;
       e.preventDefault();
       e.stopPropagation();
       box.close();
@@ -187,3 +190,163 @@ export function ChatNotice({
 /** The bubbles: the person's on the right, the chat's own on the left (chat.css). */
 export const MINE = "chat-mine";
 export const THEIRS = "chat-theirs";
+
+/** Whether a scrolling log is at its end (within a few pixels), so a growing answer is followed. */
+export function atEnd(box: { scrollTop: number; clientHeight: number; scrollHeight: number }) {
+  return box.scrollHeight - box.scrollTop - box.clientHeight <= 24;
+}
+
+/**
+ * The panel's log: a scrolling list the screen readers announce politely. While a turn grows it
+ * follows the end, as long as the reader has not scrolled back; scrolling back stops the
+ * following, and reaching the end again starts it.
+ */
+export function ChatLog({
+  label,
+  children,
+  ref,
+  ...div
+}: {
+  label: string;
+  children: ReactNode;
+  ref?: Ref<HTMLDivElement>;
+} & Omit<HTMLAttributes<HTMLDivElement>, "children">) {
+  const box = useRef<HTMLDivElement | null>(null);
+  const follow = useRef(true);
+  // Whatever grows in the log (a streamed answer, a new turn, a card opening) is followed only
+  // while the reader is at its end.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const toEnd = () => {
+      if (follow.current) el.scrollTop = el.scrollHeight;
+    };
+    toEnd();
+    const watch = new MutationObserver(toEnd);
+    watch.observe(el, { childList: true, subtree: true, characterData: true });
+    // The log itself shrinking (a phone keyboard, a resize) keeps the end in view too.
+    const resized = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(toEnd);
+    resized?.observe(el);
+    return () => {
+      watch.disconnect();
+      resized?.disconnect();
+    };
+  }, []);
+  return (
+    <div
+      {...div}
+      ref={(el) => {
+        box.current = el;
+        if (typeof ref === "function") ref(el);
+        else if (ref) (ref as { current: HTMLDivElement | null }).current = el;
+      }}
+      role="log"
+      aria-live="polite"
+      aria-label={label}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must be reachable by keyboard
+      tabIndex={0}
+      data-chat="log"
+      onScroll={(e) => {
+        follow.current = atEnd(e.currentTarget);
+        div.onScroll?.(e);
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** One turn in the log: the person's words in a bubble on the right, the chat's on the left. */
+export function Turn({
+  who,
+  children,
+  ...p
+}: { who: "mine" | "theirs"; children: ReactNode } & Omit<
+  HTMLAttributes<HTMLElement>,
+  "children"
+>) {
+  return (
+    <div {...p} className={who === "mine" ? MINE : THEIRS} data-chat="turn" data-who={who}>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * The shared panel (T3977): a header, the log, and the dock under it for the composer and its
+ * tools, each a slot the host fills, so what it says, sends and shows stays with the host. Opened
+ * it takes the focus, Escape closes it unless something nested (the AI notice) took the key, and
+ * closed it gives the focus back to where it was. `place` "floating" hangs it above the
+ * launcher at the right, over the whole width on a phone; "inline" leaves the place to the host
+ * (Studio's own layer). The layout changes by CSS alone, so a draft in the composer survives a
+ * resize.
+ */
+export function ChatPanel({
+  label,
+  header,
+  composer,
+  children,
+  place = "floating",
+  onClose,
+  ...section
+}: {
+  label: string;
+  header: ReactNode;
+  composer: ReactNode;
+  children: ReactNode;
+  place?: "floating" | "inline";
+  onClose?: () => void;
+} & Omit<HTMLAttributes<HTMLElement>, "children" | "onKeyDown">) {
+  const root = useRef<HTMLElement>(null);
+  // The focus goes in when it opens and back where it was when it closes.
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    root.current?.focus();
+    return () => {
+      // The launcher may have been made anew while the panel was open: then the one there now.
+      const back = before?.isConnected
+        ? before
+        : document.querySelector<HTMLElement>('[data-chat="launcher"]');
+      back?.focus();
+    };
+  }, []);
+  return (
+    <section
+      {...section}
+      ref={root}
+      aria-label={label}
+      tabIndex={-1}
+      data-chat="panel"
+      data-place={place}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !e.defaultPrevented && onClose) {
+          e.preventDefault();
+          onClose();
+        }
+      }}
+    >
+      {header}
+      {children}
+      <div data-chat="dock">{composer}</div>
+    </section>
+  );
+}
+
+/** The panel's header: the host's face and title, then its controls (the notice, dock, close). */
+export function ChatHeader({
+  title,
+  face,
+  children,
+}: {
+  title: ReactNode;
+  face?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <header data-chat="header">
+      {face}
+      <h2>{title}</h2>
+      {children}
+    </header>
+  );
+}

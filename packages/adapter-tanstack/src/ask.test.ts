@@ -2,19 +2,25 @@ import {
   type AuthIR,
   assistantOffer,
   type ContentIR,
+  emptyContent,
   type SpecIR,
   validateAuth,
   validateContent,
   validateSpec,
 } from "@smithable/core";
 import { expect, test } from "vitest";
+import { generateApp } from "./generate.js";
 
 // The kit file is the app's own; it is loaded as the app would have it, not compiled here.
 const path: string = "../templates/src/kit/ask.ts";
-const { readQuestion, smallTalk, suggestions, turnsOf } = (await import(path)) as {
+const { STARTERS, readQuestion, smallTalk, starters, suggestions, turnsOf } = (await import(
+  path
+)) as {
+  STARTERS: string;
   readQuestion: (question: string, kinds: unknown[]) => Record<string, unknown> | undefined;
   smallTalk: (question: string) => string | undefined;
   suggestions: (kinds: unknown[]) => string[];
+  starters: (kinds: unknown[]) => string[];
   turnsOf: (value: unknown) => { question: string; answer: string }[];
 };
 
@@ -189,6 +195,80 @@ test("a chat: small talk by rule, questions to try that the rules read, earlier 
   expect(turns.map((t) => t.question)).toEqual(["q3", "q4", "q5", "q6", "q7"]);
   expect(turns[0]?.answer.length).toBe(500);
   expect(turnsOf("nope")).toEqual([]);
+});
+
+test("Ask opened with nothing asked starts with two to four questions the rules read (T4157)", () => {
+  // The page asks the app for them with this one question, which no person's own would be.
+  expect(STARTERS).toBe("?");
+  expect(readQuestion(STARTERS, crm)).toBeUndefined();
+  const tries = starters(crm);
+  expect(tries.length).toBeGreaterThanOrEqual(2);
+  expect(tries.length).toBeLessThanOrEqual(4);
+  expect(tries[0]).toMatch(/^How many .+ are there\?$/);
+  for (const question of tries) expect(ask(question), question).toBeDefined();
+  // A caller who can read one kind with nothing to split by still gets two, both read by the rules.
+  const one = crm.filter((k) => k.model === "Customer").map((k) => ({ ...k, by: [] }));
+  expect(one).toHaveLength(1);
+  const alone = starters(one);
+  expect(alone).toHaveLength(2);
+  expect(alone[1]).toBe("Show all customers");
+  for (const question of alone) expect(ask(question, one), question).toBeDefined();
+  // The app's pages lead: a kind with no list page the person can open comes after those with one,
+  // so the first questions are about the pages they see.
+  const [first, second, ...rest] = crm.map((k) => ({ ...k }));
+  expect(first && second).toBeTruthy();
+  const withPages = [first, second, ...rest].map((k) => ({
+    ...k,
+    path: `/${k?.model}`,
+    opens: true,
+  }));
+  const firstNoPage = withPages.map((k, i) => (i === 0 ? { ...k, opens: false } : k));
+  expect(starters(withPages)[0]).toContain((first?.pluralLabel ?? "").toLowerCase());
+  expect(starters(firstNoPage)[0]).not.toContain((first?.pluralLabel ?? "").toLowerCase());
+  expect(starters(firstNoPage)[0]).toContain((second?.pluralLabel ?? "").toLowerCase());
+  // No kinds to read, no questions: the box then stands alone.
+  expect(starters([])).toEqual([]);
+});
+
+test("Ask's starters rank by the pages this caller can open, not by what they can read (T4157)", () => {
+  // staff read every record (shared access) but open only the tasks page: the notes page is not theirs.
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Desk }
+models:
+  Note:
+    fields:
+      title: string!
+  Task:
+    fields:
+      title: string!
+pages:
+  notes: { crud: Note }
+  tasks: { crud: Task }
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles:\n  staff: { pages: [tasks] }\nassistant: { for: signed-in }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const file = generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() }).find(
+    (f) => f.path === "src/generated/ask.server.ts",
+  )?.content as string;
+  const block = (role: string) =>
+    file.slice(file.indexOf(`"${role}": () => [`)).split("\n  ],")[0] as string;
+  const kind = (role: string, ui: string) =>
+    block(role)
+      .split("\n")
+      .find((line) => line.includes(`kindWords(${ui},`)) as string;
+  // An administrator opens both pages; staff read both kinds and open only tasks.
+  expect(kind("admin", "noteUi")).toMatch(/"\/notes", true\)/);
+  expect(kind("staff", "taskUi")).toMatch(/"\/tasks", true\)/);
+  expect(kind("staff", "noteUi")).toMatch(/"\/notes"\)/);
+  expect(kind("staff", "noteUi")).not.toContain("true)");
 });
 
 test("three values of one choice field are any of the three, not the last (T812)", () => {

@@ -1,0 +1,8 @@
+id: ask-floats-no-bottom-row
+title: Ask now floats over the page as a panel; the strip along the foot of every page that held its button is gone, and the button steps aside where it would cover a control.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Ask.tsx, src/kit/AppShell.tsx, src/kit/ModelForm.tsx, src/kit/OrderPage.tsx]
+migration: none

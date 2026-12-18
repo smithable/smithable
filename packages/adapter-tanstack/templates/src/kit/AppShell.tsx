@@ -76,21 +76,12 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
   const top = shell.navigation === "topbar" || shell.navigation === "topbar-centered";
   const centered = shell.navigation === "topbar-centered";
   return (
-    // The body is padded by Ask's row (styles.css), so the shell is a screen less that row: a short
-    // page does not scroll.
-    <div
-      data-kit="app-shell"
-      className={
-        top
-          ? "min-h-[calc(100dvh-var(--ask-lane,0px))]"
-          : "min-h-[calc(100dvh-var(--ask-lane,0px))] lg:flex"
-      }
-    >
+    <div data-kit="app-shell" className={top ? "min-h-dvh" : "min-h-dvh lg:flex"}>
       {/* Desktop: a sidebar, unless the menu sits in the bar across the top. */}
       {!top && (
         <aside
           {...navigationMarker()}
-          className="hidden border-r bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:flex lg:h-[calc(100dvh-var(--ask-lane,0px))] lg:w-56 lg:shrink-0 lg:flex-col"
+          className="hidden border-r bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-56 lg:shrink-0 lg:flex-col"
         >
           <p
             data-part="app-name"

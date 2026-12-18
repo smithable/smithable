@@ -265,3 +265,42 @@ test("an empty reply from the model is no empty answer: said plainly, with what 
   // The model is told the app's own name and what it is for.
   expect(system).toContain('This app is called "Acme Orders": "Orders for a small shop."');
 });
+
+test("Ask's dictation reaches the panel only when the app owner switched it on (T4065)", () => {
+  const withUx = (text: string) => {
+    const ux = validateUx({ path: "smithable.ux.yml", text }, ir).ux;
+    const files = generateApp(ir, { smithableVersion: "0.0.0", auth, ux });
+    const file = (p: string) => files.find((f) => f.path === p);
+    return { root: file("src/routes/__root.tsx")?.content ?? "", file };
+  };
+  // Unsaid, or off: no prop, so the kit's default (off) holds and nothing could start.
+  expect(withUx("smithableUx: 0.1\n").root).not.toContain(" dictation");
+  expect(withUx("smithableUx: 0.1\nassistant: { dictation: false }\n").root).not.toContain(
+    " dictation",
+  );
+  // On: the panel is given it, and the kit has what listens (and nothing is sent by it).
+  const on = withUx("smithableUx: 0.1\nassistant: { voice: formal, dictation: true }\n");
+  expect(on.root).toMatch(/<Ask [^\n]* dictation[ />]/);
+  expect(on.file("src/kit/dictation.ts")?.content).toContain("continuous = false");
+  // An app with no Ask has no dictation files, whatever its ux file says.
+  const noAskAuth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\nroles: { admin: all }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const noAsk = generateApp(ir, {
+    smithableVersion: "0.0.0",
+    auth: noAskAuth,
+    ux: validateUx(
+      { path: "smithable.ux.yml", text: "smithableUx: 0.1\nassistant: { dictation: true }\n" },
+      ir,
+    ).ux,
+  });
+  expect(noAsk.some((f) => f.path === "src/kit/dictation.ts")).toBe(false);
+  expect(noAsk.some((f) => f.path === "src/kit/speech-words.ts")).toBe(false);
+  expect(noAsk.find((f) => f.path === "src/routes/__root.tsx")?.content).not.toContain(
+    " dictation",
+  );
+});

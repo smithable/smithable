@@ -558,17 +558,22 @@ function undoRuntimePackages(dir: string, io: Io, target: Change): boolean {
     changeTree([{ path: app, folder: true }]);
     const checkout = git(dir, ["checkout-index", "--all", `--prefix=${app}${sep}`]);
     if (!checkout.ok) throw new Error(checkout.out);
+    const frozen = existsSync(join(app, "pnpm-lock.yaml"));
     const args = [
       "install",
       "--silent",
-      existsSync(join(app, "pnpm-lock.yaml")) ? "--frozen-lockfile" : "--no-lockfile",
+      frozen ? "--frozen-lockfile" : "--no-lockfile",
       "--virtual-store-dir=node_modules/.pnpm",
       ...(process.env.pnpm_config_virtual_store_dir || process.env.SMITHABLE_HOSTED_LEVEL
         ? ["--offline"]
         : []),
     ];
-    if (exec("pnpm", args, app, { DATA_DIR: join(app, "data") }) !== 0)
-      throw new Error("reinstalling the packages failed.");
+    // The lock's versions are installed as they are: no publication time is asked for (T4151).
+    const env = {
+      DATA_DIR: join(app, "data"),
+      ...(frozen ? { pnpm_config_minimum_release_age_ignore_missing_time: "true" } : {}),
+    };
+    if (exec("pnpm", args, app, env) !== 0) throw new Error("reinstalling the packages failed.");
     sealScratch(scratch);
     const installed = join(app, "node_modules");
     const packages = lstatSync(installed, { throwIfNoEntry: false });

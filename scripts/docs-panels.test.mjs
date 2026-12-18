@@ -144,6 +144,23 @@ test("the docs panel displays no early links and then puts the cited title below
   );
 });
 
+test("a not-covered answer shows the plain word Contact, not Read more: Contact (T3953)", async () => {
+  const contact = { title: "Contact", url: "https://smithable.ai/contact" };
+  const { body, finish, done } = askPanel({
+    kind: "answer",
+    answer: "The docs don't say.",
+    view: { text: "The docs don't say.", links: [contact] },
+  });
+  finish();
+  await done;
+  assert.match(body.textContent, /The docs don't say\.Contact/);
+  assert.doesNotMatch(body.textContent, /Read more/);
+  assert.deepEqual(
+    body.querySelectorAll("a").map((link) => [link.textContent, link.href]),
+    [["Contact", contact.url]],
+  );
+});
+
 test("the docs panel handles an old response and caps safe fallback titles", async () => {
   const old = askPanel({
     kind: "answer",

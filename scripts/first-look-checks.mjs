@@ -21,11 +21,17 @@ function operations(page) {
   return sent;
 }
 
+/** These cases exercise the presentation-first order for browsers that completed welcome. */
+export async function skipVoiceWelcome(target) {
+  await target.addInitScript(() => localStorage.setItem("smithable:voice-welcome", "previous app"));
+}
+
 /**
  * The app as made, whatever ran on it before (T1163): Studio reads it from the project, so the
  * picker opens as for a new app. For checks on a project that earlier checks have changed.
  */
 export async function asNewApp(target) {
+  await skipVoiceWelcome(target);
   await target.route("**/api/project", async (route) => {
     // A request still in flight when Studio stops (the checks' end) is reset: that page is done
     // with, and an uncaught rejection here would end the whole check. The page then sees only
@@ -150,6 +156,7 @@ async function checkPickerAlone(browser, base, shot) {
 export async function checkFirstLook(browser, base, shot) {
   await checkPickerAlone(browser, base, shot);
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await skipVoiceWelcome(context);
   const page = await context.newPage();
   await stubPictureCatalogue(context);
   const project = () =>
@@ -344,9 +351,36 @@ export async function checkFirstLook(browser, base, shot) {
       "the Look panel covers the preview",
     );
     await applyCard(current);
+    // A density and a font are only tried on, as a theme is (T4161): nothing is sent or written
+    // until Apply, which keeps both in one setTheme (a batch when a setting is put back to the theme's own), one Undo step.
+    const settingOps = operations(page);
+    const beforeSettings = (await project()).files.ux;
     await panel.getByLabel("Density", { exact: true }).selectOption("compact");
+    const fontSelect = panel.getByLabel("Font", { exact: true });
+    const fontChoice = await fontSelect.locator("option").nth(1).getAttribute("value");
+    assert.ok(fontChoice, "Look lists no font to try");
+    await fontSelect.selectOption(fontChoice);
+    await tried.waitFor({ state: "attached" });
+    await panel.getByText(/^Only the preview shows .*font.*density/).waitFor();
+    assert.equal(
+      (await project()).files.ux,
+      beforeSettings,
+      "a tried density or font wrote something",
+    );
+    assert.deepEqual(settingOps, [], "a tried density or font sent an operation");
+    // A color picked and Apply pressed at once still keeps the color (the draft takes it at once).
+    await panel.getByLabel("Brand color", { exact: true }).fill("#336699");
+    await panel.getByRole("button", { name: "Apply", exact: true }).click();
     await page.waitForFunction(() => document.querySelector('.look-panel[aria-busy="false"]'));
-    assert.match((await project()).files.ux, /density: compact/);
+    const appliedSettings = (await project()).files.ux;
+    assert.match(appliedSettings, /#336699/i, "Apply pressed at once dropped the color");
+    assert.match(appliedSettings, /density: compact/);
+    assert.ok(appliedSettings.includes(fontChoice), "Apply did not keep the font tried on");
+    assert.deepEqual(
+      settingOps,
+      ["setTheme"],
+      "Apply of a density and a font was not one setTheme",
+    );
     // Cancel undoes both, newest first, back to the exact opening bytes.
     await panel.getByRole("button", { name: "Cancel", exact: true }).click();
     await panel.waitFor({ state: "detached" });
@@ -409,11 +443,16 @@ export async function checkFirstLook(browser, base, shot) {
     await sheet.waitFor();
     const box = await sheet.boundingBox();
     assert.ok(box && box.y > 250 && box.height < 550, "phone Look is not a lower sheet");
-    // Customize starts the lab from the tried theme; Cancel there undoes Look's changes too.
+    // Customize starts the lab from the tried theme and settings, written by nothing until Save; Cancel there undoes Look's changes too.
     const beforeCustomize = await project();
+    const labOps = operations(page);
     await panel.getByLabel("Density", { exact: true }).selectOption("comfortable");
-    await page.waitForFunction(() => document.querySelector('.look-panel[aria-busy="false"]'));
-    assert.notEqual((await project()).files.ux, beforeCustomize.files.ux);
+    await tried.waitFor({ state: "attached" });
+    assert.equal(
+      (await project()).files.ux,
+      beforeCustomize.files.ux,
+      "a tried density wrote something",
+    );
     await panel
       .getByRole("list", { name: "Themes", exact: true })
       .locator('button[aria-pressed="false"]')
@@ -424,6 +463,25 @@ export async function checkFirstLook(browser, base, shot) {
     await panel.getByRole("button", { name: "Customize", exact: true }).click();
     const lab = page.getByRole("dialog", { name: "Look", exact: true });
     await lab.getByRole("tab", { name: "Customize", exact: true, selected: true }).waitFor();
+    // Customize writes nothing: the density tried on waits in the lab as "not saved yet", with the
+    // theme, and the lab's one Apply keeps both as one operation.
+    await lab.getByText(/^Not saved yet: .*density/).waitFor();
+    assert.equal(
+      (await project()).files.ux,
+      beforeCustomize.files.ux,
+      "Customize wrote the density tried on",
+    );
+    assert.equal(
+      (await project()).revision,
+      beforeCustomize.revision,
+      "Customize moved the revision",
+    );
+    assert.deepEqual(labOps, [], "Customize sent an operation");
+    assert.equal(await lab.getByRole("button", { name: "Save them", exact: true }).count(), 0);
+    await lab.getByRole("button", { name: "Apply look", exact: true }).click();
+    await lab.getByText(/^Not saved yet/).waitFor({ state: "detached" });
+    assert.deepEqual(labOps, ["applyTheme"], "the lab's Apply was not one operation");
+    assert.match((await project()).files.ux, /density: comfortable/, "Apply dropped the density");
     assert.equal(await page.getByRole("dialog", { name: /^Smith presents / }).count(), 0);
     await lab.getByRole("button", { name: "Cancel", exact: true }).click();
     await lab.waitFor({ state: "detached" });

@@ -3,7 +3,17 @@
 // project's own live in themes/<name>.yml and are checked like the built-ins: every pair of
 // text and background the kit puts together must read. A theme never ships CSS or code.
 import { isScalar, LineCounter, parseDocument } from "yaml";
-import { clamp, contrast, gamutMap, hexOf, hexToRgb, over, rgbToOklch } from "./color.js";
+import {
+  clamp,
+  contrast,
+  gamutMap,
+  hexOf,
+  hexToRgb,
+  over,
+  type Rgb,
+  rgbToHex,
+  rgbToOklch,
+} from "./color.js";
 import { checkKeys, mapEntries, ParseContext, readString } from "./context.js";
 import type { Diagnostic } from "./diagnostics.js";
 import { glassOpacity } from "./look-plugins.js";
@@ -385,9 +395,12 @@ const GLASS_OPACITY = glassOpacity("glass-frosted") ?? 0.65;
  * apart took the ink's hue whenever the paper's chroma was low, and cream towards a green ink
  * came out a cool grey that read lilac beside the cream (the barbers' band, 2026-11-01).
  */
-export function towards(from: string, to: string, share: number): string {
+export function towards(from: string, to: string, share: number, turn = 0): string {
   const [l1, c1, h1] = rgbToOklch(hexToRgb(hexOf(from)));
-  const [l2, c2, h2] = rgbToOklch(hexToRgb(hexOf(to)));
+  const [l2, c2, h2Own] = rgbToOklch(hexToRgb(hexOf(to)));
+  // A turned tint keeps the colour's lightness and chroma and is not mapped into the gamut before
+  // the mix, as CSS's relative colour (oklch(from ... calc(h + turn))) is not.
+  const h2 = h2Own + turn;
   const ab = (c: number, h: number) =>
     [c * Math.cos((h * Math.PI) / 180), c * Math.sin((h * Math.PI) / 180)] as const;
   const [a1, b1] = ab(c1, h1);
@@ -679,12 +692,32 @@ export function fieldLowContrast(
   tokens: Tokens,
   tone: "light" | "dark",
   share: number,
+  /** A look that turns the primary's hue (soft-pools): each turned tint is checked as well. */
+  turns: readonly number[] = [],
 ): { text: TokenName; got: number }[] {
-  const surface = tone === "light" ? tokens.background : tokens.foreground;
-  const on = towards(surface, tokens.primary, share);
+  const surface = hexOf(tone === "light" ? tokens.background : tokens.foreground);
+  const pools = [0, ...turns].map((turn) => towards(surface, tokens.primary, share, turn));
+  // Pools that overlap, and that fade out into the surface, mix in sRGB: every pair of the
+  // surface and the pools at a quarter, a half and three quarters, and the pools' middle, is
+  // checked as well (a mix of colours of the same lightness can be darker or lighter than each).
+  const mix = (a: string, b: string, t: number) =>
+    rgbToHex(hexToRgb(a).map((v, i) => v + ((hexToRgb(b)[i] ?? 0) - v) * t) as Rgb);
+  const colors = [...pools];
+  if (turns.length) {
+    const all = [surface, ...pools];
+    for (const [i, a] of all.entries())
+      for (const b of all.slice(i + 1))
+        for (const t of [0.25, 0.5, 0.75]) colors.push(mix(a, b, t));
+    const rgbs = pools.map((p) => hexToRgb(p));
+    colors.push(
+      rgbToHex(
+        [0, 1, 2].map((i) => rgbs.reduce((sum, p) => sum + (p[i] ?? 0), 0) / rgbs.length) as Rgb,
+      ),
+    );
+  }
   const texts: TokenName[] = tone === "light" ? ["foreground"] : ["background"];
   return texts.flatMap((text) => {
-    const got = contrast(hexOf(tokens[text]), hexOf(on));
+    const got = Math.min(...colors.map((c) => contrast(hexOf(tokens[text]), c)));
     return got < 4.5 ? [{ text, got }] : [];
   });
 }

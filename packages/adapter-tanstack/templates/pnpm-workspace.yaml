@@ -1,3 +1,8 @@
 allowBuilds:
   better-sqlite3: true
   esbuild: true
+# A version is taken only when a day old; no old enough version fails the install, and no exception
+# is written here (Smithable keeps these three: pnpm's own default is not strict).
+minimumReleaseAge: 1440
+minimumReleaseAgeStrict: true
+minimumReleaseAgeIgnoreMissingTime: false

@@ -90,7 +90,7 @@ export const w = {
   areRequired: "are required.",
   as: "As",
   ask: "Ask",
-  askPlaceholder: "How many … ? Show the … that …",
+  askPlaceholder: "",
   askTheApp: "Ask the app",
   asking: "Asking…",
   awaitingReview: "Awaiting review",
@@ -388,8 +388,23 @@ export const w = {
   chatGoodbye: "Bye for now.",
   chatNext: "Good. What would you like to know next?",
   tryAsking: "Try asking:",
+  // Press-to-dictate in Ask (T4065): the maker is named only for a browser known for certain.
+  dictate: "Dictate",
+  dictateStop: "Stop dictating",
+  dictateStart: "Start dictating",
+  dictateNotNow: "Not now",
+  dictateNote:
+    "What is heard is written into the box for you to read and change. Your question is asked only when you send it.",
+  dictateWhere: (maker: string | undefined) =>
+    maker
+      ? `Your voice is sent to ${maker} to be written out, and kept under ${maker}'s terms.`
+      : "Your voice is sent to your browser's maker to be written out, and kept under its terms.",
+  dictateHearing: (words: string) => `Hearing: ${words}`,
+  dictateRefused: "The microphone was not allowed. You can type your question.",
+  dictateFailed: "Dictation could not start. You can type your question.",
   howManyAre: (plural: string) => `How many ${plural} are there?`,
   perField: (plural: string, field: string) => `${plural} per ${field}`,
+  showAll: (plural: string) => `Show all ${plural}`,
   /** Ask's answer checks (ask-checks.md §3): a claim that a change was made, or that there is none. */
   doneWords:
     /\b(?:I(?:'ve| have)? (?:added|changed|renamed|updated|marked|created|deleted|removed|saved|moved)|(?:has|have) been (?:added|changed|renamed|updated|marked|created|deleted|removed|saved|moved))\b|^done\b/im,
@@ -403,6 +418,7 @@ export const w = {
   playSpeech: "Play or resume the answer",
   pauseSpeech: "Pause the answer",
   speechVoice: "Voice",
+  speechVoiceNumber: (index: number) => `Voice ${index}`,
   speechSpeed: "Speed",
   speakingSpeed: "Speaking speed",
   voiceSample: "Hello. This is my voice.",

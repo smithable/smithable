@@ -537,6 +537,8 @@ export function operationFor(
     if (where === "navigation" && value !== true && value !== false)
       return ["setMenuLayout", { navigation: text ?? "inherit" }];
     if (where === "assistant.voice" && text) return ["setAssistantVoice", { voice: text }];
+    if (where === "assistant.dictation" && typeof value === "boolean")
+      return ["setAssistantDictation", { value: value ? "on" : "off" }];
     // A theme key taken away is "none" where setTheme has it (motion's "none" is no motion at all).
     if ((where === "theme.preset" || where === "theme.motion") && text)
       return ["setTheme", { [where.slice(6)]: text }];

@@ -203,12 +203,61 @@ export async function createMigration(
       statements.join("--> statement-breakpoint\n"),
     );
     writeFileSync(join(meta, `${numbered(idx)}_snapshot.json`), JSON.stringify(snapshot, null, 2));
-    journal.entries.push({ idx, version: last.version, when: Date.now(), tag, breakpoints: true });
+    // Later than the one before even if the clock was put back since: the migrator skips an older one.
+    journal.entries.push({
+      idx,
+      version: last.version,
+      when: Math.max(Date.now(), last.when + 1),
+      tag,
+      breakpoints: true,
+    });
     writeFileSync(join(meta, "_journal.json"), JSON.stringify(journal, null, 2));
     return true;
   } catch {
     return undefined;
   }
+}
+
+/** What a migration run says when the applied history is not the journal's, and what to do. */
+const RECOVERY =
+  "Pause schema changes, keep the project and its database together, and ask for a reviewed recovery on a copy.";
+
+/**
+ * Why the database's applied migrations (in the order applied) cannot go on with the journal's
+ * (what the installed migrator read, in journal order), or undefined when they can. Drizzle applies
+ * a migration only if its time is later than the newest applied one, so a pending entry that is
+ * not is skipped without a word: refused here, with its tag. Applied must be a prefix of the
+ * journal in order (hash and time); a pending tail is fine. With `complete` every entry must be
+ * applied. A ledger longer than the journal (an older build started again on the database a newer
+ * one migrated, which the hosting allows after an additive migration) is refused here, in
+ * development, and allowed with `longerOk`, as the app's startup does: the journal's own entries
+ * must still be its first ones. Nothing is replayed, adjusted or edited. The app's startup (templates/src/db/index.ts)
+ * carries the same rule.
+ */
+export function migrationProblem(
+  rows: { hash: string; created_at: number | string }[],
+  files: { hash: string; folderMillis: number; tag: string }[],
+  complete: boolean,
+  longerOk = false,
+): string | undefined {
+  const stop = (tag: string, why: string) =>
+    `Migration ${tag} ${why}; the change is stopped. ${RECOVERY}`;
+  for (const [i, row] of rows.entries()) {
+    const file = files[i];
+    if (!file) {
+      if (longerOk) break;
+      return stop(`#${i}`, "is applied in the database but not in the journal");
+    }
+    if (row.hash !== file.hash || Number(row.created_at) !== file.folderMillis)
+      return stop(file.tag, "is not what the database applied at its place in the journal");
+  }
+  const newest = Math.max(-Infinity, ...rows.map((r) => Number(r.created_at)));
+  for (const file of files.slice(rows.length))
+    if (file.folderMillis <= newest)
+      return stop(file.tag, "is older than one already applied, so it would be skipped");
+  const first = files[rows.length];
+  if (complete && first) return stop(first.tag, "was not applied");
+  return undefined;
 }
 
 /** A drizzle-kit SQLite snapshot, as far as Smithable reads it. */
@@ -243,17 +292,103 @@ export function applyMigrations(dir: string, io: Say): boolean | undefined {
     sqlite = new Database(join(data, "db", "app.db"));
     sqlite?.pragma("journal_mode = WAL");
     sqlite?.pragma("foreign_keys = OFF");
-    migrate(drizzle(sqlite), { migrationsFolder: join(resolve(dir), "drizzle") });
+    const folder = join(resolve(dir), "drizzle");
+    const { readMigrationFiles } = load("drizzle-orm/migrator") as {
+      readMigrationFiles(c: { migrationsFolder: string }): { hash: string; folderMillis: number }[];
+    };
+    const tags = journalTags(folder);
+    const check = (complete: boolean) =>
+      checkLedger(
+        sqlite as unknown as Ledger,
+        readMigrationFiles({ migrationsFolder: folder }),
+        tags,
+        complete,
+      );
+    // Before any migration SQL runs, and after: a refusal is final, the app's own startup does not retry it.
+    const before = check(false);
+    if (before) {
+      io.err(`${before}\n`);
+      return false;
+    }
+    migrate(drizzle(sqlite), { migrationsFolder: folder });
+    const after = check(true);
+    if (after) {
+      io.err(`${after}\n`);
+      return false;
+    }
     const broken = sqlite?.pragma("foreign_key_check") as unknown[];
     if (broken.length > 0) {
       io.err(`A migration left ${broken.length} broken references.\n`);
       return false;
     }
     return true;
-  } catch {
+  } catch (error) {
+    // The app's own startup tries next; if it fails too, this is what the database said first.
+    if (sqlite)
+      io.err(
+        `Applying the migrations in this process failed: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
     return undefined;
   } finally {
     sqlite?.pragma("foreign_keys = ON");
+    sqlite?.close();
+  }
+}
+
+interface Ledger {
+  prepare(s: string): { all(): { hash: string; created_at: number }[]; get(): unknown };
+}
+
+function journalTags(folder: string): string[] {
+  const journal = JSON.parse(readFileSync(join(folder, "meta", "_journal.json"), "utf8")) as {
+    entries: { tag: string }[];
+  };
+  return journal.entries.map((e) => e.tag);
+}
+
+function checkLedger(
+  db: Ledger,
+  read: { hash: string; folderMillis: number }[],
+  tags: string[],
+  complete: boolean,
+): string | undefined {
+  const files = read.map((f, i) => ({ ...f, tag: tags[i] ?? `#${i}` }));
+  const rows = db
+    .prepare("select name from sqlite_master where name = '__drizzle_migrations'")
+    .get()
+    ? db.prepare("select hash, created_at from __drizzle_migrations order by rowid").all()
+    : [];
+  return migrationProblem(rows, files, complete);
+}
+
+/**
+ * Whether every journal entry is in the dev database, read only (nothing is applied, adjusted or
+ * created): true when the ledger is the journal exactly, false (with the reason said) when not,
+ * undefined when it could not be read here, which is not a success. The positive check after the
+ * app's own startup ran the migrations in a process of its own.
+ */
+export function verifyMigrations(dir: string, io: Say): boolean | undefined {
+  let sqlite: { close(): void } | undefined;
+  try {
+    const load = createRequire(join(resolve(dir), "package.json"));
+    const Database = load("better-sqlite3");
+    const { readMigrationFiles } = load("drizzle-orm/migrator") as {
+      readMigrationFiles(c: { migrationsFolder: string }): { hash: string; folderMillis: number }[];
+    };
+    const folder = join(resolve(dir), "drizzle");
+    const file = join(resolve(dir), process.env.DATA_DIR ?? "data", "db", "app.db");
+    sqlite = new Database(file, { readonly: true, fileMustExist: true });
+    const problem = checkLedger(
+      sqlite as unknown as Ledger,
+      readMigrationFiles({ migrationsFolder: folder }),
+      journalTags(folder),
+      true,
+    );
+    if (problem) io.err(`${problem}\n`);
+    return !problem;
+  } catch {
+    return undefined;
+  } finally {
     sqlite?.close();
   }
 }

@@ -1,0 +1,356 @@
+// T4101: a migration made after the computer's clock was put back is never skipped without a word.
+// The app's database packages are stubs here (node:sqlite, and the migrator's own rule: apply an
+// entry only if its time is later than the newest applied); the real ones run in test:apps and in
+// the replay the task's note names.
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, test, vi } from "vitest";
+import { raiseJournalTimes } from "./generate.js";
+import {
+  applyMigrations,
+  createMigration,
+  migrationProblem,
+  verifyMigrations,
+} from "./tool-steps.js";
+
+const dirs: string[] = [];
+afterEach(() => {
+  vi.useRealTimers();
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+const file = (tag: string, when: number) => ({
+  tag,
+  hash: sha(`CREATE TABLE ${tag} (x integer);`),
+  folderMillis: when,
+});
+const row = (tag: string, when: number) => ({
+  hash: sha(`CREATE TABLE ${tag} (x integer);`),
+  created_at: when,
+});
+
+test("migrationProblem: applied is a prefix of the journal, pending is later than the newest applied", () => {
+  const journal = [file("a", 100), file("b", 200), file("c", 300)];
+  // An unchanged app, and a normal pending tail (one entry, then several, equal to nothing).
+  expect(
+    migrationProblem([row("a", 100), row("b", 200), row("c", 300)], journal, true),
+  ).toBeUndefined();
+  expect(migrationProblem([row("a", 100)], journal, false)).toBeUndefined();
+  expect(migrationProblem([], journal, false)).toBeUndefined();
+  // Complete asked while one is pending.
+  expect(migrationProblem([row("a", 100), row("b", 200)], journal, true)).toContain(
+    "c was not applied",
+  );
+  // Older than the newest applied: skipped by the migrator. Equal is skipped too.
+  expect(
+    migrationProblem(
+      [row("a", 100), row("b", 200)],
+      [file("a", 100), file("b", 200), file("c", 150)],
+      false,
+    ),
+  ).toContain("c is older");
+  expect(
+    migrationProblem(
+      [row("a", 100), row("b", 200)],
+      [file("a", 100), file("b", 200), file("c", 200)],
+      false,
+    ),
+  ).toContain("c is older");
+  // An interior gap followed by an applied entry; a changed entry; more applied than journalled.
+  expect(migrationProblem([row("a", 100), row("c", 300)], journal, false)).toContain(
+    "b is not what",
+  );
+  expect(
+    migrationProblem([row("a", 100), { ...row("b", 200), created_at: 201 }], journal, false),
+  ).toContain("b is not what");
+  expect(migrationProblem([row("a", 100), row("b", 200)], [file("a", 100)], false)).toContain(
+    "applied in the database but not in the journal",
+  );
+  // A longer ledger (an older build on the newer database after an additive migration) is refused
+  // in development and allowed at the app's startup, which still refuses a gap or a changed entry.
+  const longer = [row("a", 100), row("b", 200), row("c", 300), row("d", 400)];
+  expect(migrationProblem(longer, journal, true)).toContain(
+    "applied in the database but not in the journal",
+  );
+  expect(migrationProblem(longer, journal, true, true)).toBeUndefined();
+  expect(
+    migrationProblem(
+      [row("a", 100), row("x", 250), row("c", 300), row("d", 400)],
+      journal,
+      true,
+      true,
+    ),
+  ).toContain("b is not what");
+  // The way on is always the same: nothing is replayed or edited.
+  expect(migrationProblem([row("a", 100), row("c", 300)], journal, false)).toContain(
+    "reviewed recovery on a copy",
+  );
+});
+
+/** An app with stubs for better-sqlite3 and drizzle-orm, and a journal of `entries` (tag, when). */
+function app(entries: [string, number][]): string {
+  const dir = mkdtempSync(join(tmpdir(), "migration-clock-"));
+  dirs.push(dir);
+  const put = (path: string, text: string) => {
+    mkdirSync(join(dir, path, ".."), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  };
+  put("package.json", '{"name":"app","type":"module"}');
+  put(
+    "node_modules/better-sqlite3/index.js",
+    `const { DatabaseSync } = require("node:sqlite");
+module.exports = class { constructor(f) { this.db = new DatabaseSync(f); }
+  pragma(s) { return s === "foreign_key_check" ? [] : []; }
+  exec(s) { this.db.exec(s); } prepare(s) { return this.db.prepare(s); } close() { this.db.close(); } };`,
+  );
+  put("node_modules/drizzle-orm/better-sqlite3/index.js", "exports.drizzle = (d) => d;");
+  put(
+    "node_modules/drizzle-orm/migrator.js",
+    `const { createHash } = require("node:crypto"); const fs = require("node:fs");
+exports.readMigrationFiles = ({ migrationsFolder: m }) =>
+  JSON.parse(fs.readFileSync(m + "/meta/_journal.json", "utf8")).entries.map((e) => {
+    const q = fs.readFileSync(m + "/" + e.tag + ".sql", "utf8");
+    return { sql: q.split("--> statement-breakpoint"), folderMillis: e.when, hash: createHash("sha256").update(q).digest("hex") };
+  });`,
+  );
+  put(
+    "node_modules/drizzle-orm/better-sqlite3/migrator.js",
+    `const { readMigrationFiles } = require("../migrator.js");
+exports.migrate = (db, c) => {
+  db.exec("create table if not exists __drizzle_migrations (id SERIAL PRIMARY KEY, hash text not null, created_at numeric)");
+  const last = db.prepare("select created_at from __drizzle_migrations order by created_at desc limit 1").get();
+  for (const m of readMigrationFiles(c))
+    if (!last || Number(last.created_at) < m.folderMillis) {
+      for (const s of m.sql) db.exec(s);
+      db.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)").run(m.hash, m.folderMillis);
+    }
+};`,
+  );
+  put(
+    "node_modules/drizzle-orm/package.json",
+    JSON.stringify({
+      name: "drizzle-orm",
+      exports: {
+        "./better-sqlite3": "./better-sqlite3/index.js",
+        "./better-sqlite3/migrator": "./better-sqlite3/migrator.js",
+        "./migrator": "./migrator.js",
+      },
+    }),
+  );
+  put("node_modules/better-sqlite3/package.json", '{"name":"better-sqlite3","main":"index.js"}');
+  put(
+    "node_modules/drizzle-kit/api.js",
+    `exports.generateSQLiteDrizzleJson = async (_s, prevId) => ({ version: "6", dialect: "sqlite", id: "new", prevId, tables: {}, views: {}, enums: {}, _meta: { tables: {}, columns: {} }, internal: {} });
+exports.generateSQLiteMigration = async () => ["CREATE TABLE added (x integer);"];`,
+  );
+  put(
+    "node_modules/drizzle-kit/package.json",
+    '{"name":"drizzle-kit","exports":{"./api":"./api.js"}}',
+  );
+  put("src/db/schema.ts", "export const schema = 1;\n");
+  for (const [i, [tag, when]] of entries.entries()) {
+    put(`drizzle/${tag}.sql`, `CREATE TABLE ${tag} (x integer);`);
+    put(
+      `drizzle/meta/${String(i).padStart(4, "0")}_snapshot.json`,
+      JSON.stringify({
+        version: "6",
+        dialect: "sqlite",
+        id: `id${i}`,
+        prevId: "p",
+        tables: {},
+        views: {},
+        enums: {},
+        _meta: { tables: {}, columns: {} },
+        internal: {},
+      }),
+    );
+  }
+  put(
+    "drizzle/meta/_journal.json",
+    JSON.stringify({
+      version: "7",
+      dialect: "sqlite",
+      entries: entries.map(([tag, when], idx) => ({
+        idx,
+        version: "6",
+        when,
+        tag,
+        breakpoints: true,
+      })),
+    }),
+  );
+  return dir;
+}
+
+/** The tables of the app's database, and its ledger. */
+async function state(dir: string): Promise<{ tables: string[]; ledger: number[] }> {
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(join(dir, "data", "db", "app.db"));
+  const tables = (
+    db
+      .prepare(
+        "select name from sqlite_master where type = 'table' and name not like '\\_\\_%' escape '\\' and name not like 'sqlite_%' order by name",
+      )
+      .all() as { name: string }[]
+  ).map((r) => r.name);
+  const has = db
+    .prepare("select 1 as x from sqlite_master where name = '__drizzle_migrations'")
+    .get();
+  const ledger = has
+    ? (
+        db.prepare("select created_at from __drizzle_migrations order by rowid").all() as {
+          created_at: number;
+        }[]
+      ).map((r) => Number(r.created_at))
+    : [];
+  db.close();
+  return { tables, ledger };
+}
+
+const said = () => {
+  const lines: string[] = [];
+  return { io: { err: (t: string) => void lines.push(t) }, lines };
+};
+
+test("a normal run applies the pending tail, in order, and an unchanged app applies nothing", async () => {
+  const dir = app([
+    ["a", 100],
+    ["b", 200],
+  ]);
+  const { io, lines } = said();
+  const r0 = applyMigrations(dir, io);
+  expect(r0).toBe(true);
+  expect(await state(dir)).toEqual({ tables: ["a", "b"], ledger: [100, 200] });
+  expect(applyMigrations(dir, io)).toBe(true);
+  expect(await state(dir)).toEqual({ tables: ["a", "b"], ledger: [100, 200] });
+  expect(lines).toEqual([]);
+  // Several new ones, later than the newest applied.
+  const more = JSON.parse(readFileSync(join(dir, "drizzle/meta/_journal.json"), "utf8"));
+  for (const [i, tag, when] of [
+    [2, "c", 300],
+    [3, "d", 400],
+  ] as const) {
+    writeFileSync(join(dir, `drizzle/${tag}.sql`), `CREATE TABLE ${tag} (x integer);`);
+    more.entries.push({ idx: i, version: "6", when, tag, breakpoints: true });
+  }
+  writeFileSync(join(dir, "drizzle/meta/_journal.json"), JSON.stringify(more));
+  expect(applyMigrations(dir, io)).toBe(true);
+  expect((await state(dir)).tables).toEqual(["a", "b", "c", "d"]);
+});
+
+test("a pending migration older than, or as old as, the newest applied is refused by tag, nothing changes", async () => {
+  for (const when of [150, 200]) {
+    const dir = app([
+      ["a", 100],
+      ["b", 200],
+    ]);
+    const { io, lines } = said();
+    expect(applyMigrations(dir, io)).toBe(true);
+    const journal = JSON.parse(readFileSync(join(dir, "drizzle/meta/_journal.json"), "utf8"));
+    writeFileSync(join(dir, "drizzle/c.sql"), "CREATE TABLE c (x integer);");
+    journal.entries.push({ idx: 2, version: "6", when, tag: "c", breakpoints: true });
+    writeFileSync(join(dir, "drizzle/meta/_journal.json"), JSON.stringify(journal));
+    expect(applyMigrations(dir, io)).toBe(false);
+    // The tag is named, the way on is given, and the database is as it was (no table c).
+    expect(lines.join("")).toContain("Migration c is older");
+    expect(lines.join("")).toContain("reviewed recovery on a copy");
+    expect(await state(dir)).toEqual({ tables: ["a", "b"], ledger: [100, 200] });
+  }
+});
+
+test("an interior gap with a later entry applied is refused; a ledger longer than the journal too", async () => {
+  const dir = app([
+    ["a", 100],
+    ["b", 200],
+    ["c", 300],
+  ]);
+  const { io, lines } = said();
+  expect(applyMigrations(dir, io)).toBe(true);
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(join(dir, "data", "db", "app.db"));
+  db.exec("delete from __drizzle_migrations where created_at = 200");
+  db.close();
+  expect(applyMigrations(dir, io)).toBe(false);
+  expect(lines.join("")).toContain("Migration b is not what the database applied");
+  expect((await state(dir)).ledger).toEqual([100, 300]);
+});
+
+test("createMigration stamps a time later than the last one when the clock was put back", async () => {
+  const dir = app([["0000_a", 1_000_000_000_000]]);
+  // Now is far earlier than the last entry (the clock was put back).
+  vi.useFakeTimers({ now: 5_000, toFake: ["Date"] });
+  expect(await createMigration(dir, { name: "b", renames: [], apply: false })).toBe(true);
+  const entries = JSON.parse(readFileSync(join(dir, "drizzle/meta/_journal.json"), "utf8")).entries;
+  expect(entries.map((e: { when: number }) => e.when)).toEqual([
+    1_000_000_000_000, 1_000_000_000_001,
+  ]);
+  // On a clock that is right, the time is the clock's.
+  vi.setSystemTime(2_000_000_000_000);
+  expect(await createMigration(dir, { name: "c", renames: [], apply: false })).toBe(true);
+  const after = JSON.parse(readFileSync(join(dir, "drizzle/meta/_journal.json"), "utf8")).entries;
+  expect(after.at(-1).when).toBe(2_000_000_000_000);
+});
+
+test("after the command line made migrations, this operation's entries are later than the one before, the older ones untouched", () => {
+  // The clock was put back: drizzle-kit stamped 10 and 20 after an entry at 5000 (the first two entries are history).
+  const dir = app([
+    ["a", 9000],
+    ["b", 5000],
+    ["c", 10],
+    ["d", 20],
+  ]);
+  const journal = join(dir, "drizzle/meta/_journal.json");
+  raiseJournalTimes(journal, 2);
+  const times = JSON.parse(readFileSync(journal, "utf8")).entries.map(
+    (e: { when: number }) => e.when,
+  );
+  expect(times).toEqual([9000, 5000, 5001, 5002]);
+});
+
+test("verifyMigrations looks only: true when the ledger is the journal, false naming the tag when a row is missing, undefined when it cannot look", async () => {
+  const dir = app([
+    ["a", 100],
+    ["b", 200],
+    ["c", 300],
+  ]);
+  const { io, lines } = said();
+  // No database yet: nothing to confirm, not a success.
+  expect(verifyMigrations(dir, io)).toBeUndefined();
+  expect(applyMigrations(dir, io)).toBe(true);
+  expect(verifyMigrations(dir, io)).toBe(true);
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(join(dir, "data", "db", "app.db"));
+  db.exec("delete from __drizzle_migrations where created_at = 300");
+  db.close();
+  expect(verifyMigrations(dir, io)).toBe(false);
+  expect(lines.join("")).toContain("Migration c was not applied");
+  // It applied nothing.
+  expect((await state(dir)).ledger).toEqual([100, 200]);
+  // A project whose packages cannot be loaded cannot be looked at: unknown.
+  const bare = app([["a", 100]]);
+  rmSync(join(bare, "node_modules"), { recursive: true });
+  expect(verifyMigrations(bare, io)).toBeUndefined();
+});
+
+test("the journal's times are only raised for this operation's entries; an unreadable or shorter journal throws and nothing is written", () => {
+  const dir = app([
+    ["a", 9000],
+    ["b", 5000],
+    ["c", 10],
+  ]);
+  const journal = join(dir, "drizzle/meta/_journal.json");
+  // Fewer entries than there were before: history would be rewritten, so it is a failure.
+  const before = readFileSync(journal, "utf8");
+  expect(() => raiseJournalTimes(journal, 4)).toThrow("fewer entries");
+  expect(readFileSync(journal, "utf8")).toBe(before);
+  writeFileSync(journal, "{ not json");
+  expect(() => raiseJournalTimes(journal, 1)).toThrow();
+  expect(readFileSync(journal, "utf8")).toBe("{ not json");
+  // No journal at all: nothing to order when there was none before; gone history is a failure.
+  rmSync(journal);
+  expect(() => raiseJournalTimes(journal, 0)).not.toThrow();
+  expect(() => raiseJournalTimes(journal, 3)).toThrow();
+});

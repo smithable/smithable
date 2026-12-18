@@ -11,6 +11,11 @@ export async function checkStudioSpeech(
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     try {
       await page.addInitScript((support) => {
+        // This fixture stands in for real Chrome, the one browser the notice names Google for.
+        Object.defineProperty(navigator, "userAgentData", {
+          value: { brands: [{ brand: "Chromium" }, { brand: "Google Chrome" }] },
+          configurable: true,
+        });
         window.speechFixture = {
           starts: 0,
           captures: 0,
@@ -263,9 +268,14 @@ export async function checkStudioSpeech(
       await voice.waitFor();
       if (support === "browser") {
         assert.equal(await voice.inputValue(), "Google UK English Male");
-        assert.equal(
-          await voice.locator("option").filter({ hasText: "Google UK English Female" }).count(),
-          0,
+        assert.deepEqual(
+          await voice
+            .locator("option")
+            .evaluateAll((choices) => choices.map((choice) => [choice.value, choice.textContent])),
+          [
+            ["Google UK English Male", "Voice 1 (British English)"],
+            ["Fixture voice", "Voice 2 (American English)"],
+          ],
         );
         const old = await page.evaluate(() => window.speechFixture.utterances.length);
         await voice.selectOption("Fixture voice");
@@ -290,7 +300,13 @@ export async function checkStudioSpeech(
       await off.waitFor();
       await settings.click();
       assert.equal(await speed.inputValue(), "1.5");
-      if (support === "browser") assert.equal(await voice.inputValue(), "Fixture voice");
+      if (support === "browser") {
+        assert.equal(await voice.inputValue(), "Fixture voice");
+        assert.deepEqual(await voice.locator("option").allTextContents(), [
+          "Voice 1 (British English)",
+          "Voice 2 (American English)",
+        ]);
+      }
       await off.click();
       await sound.waitFor();
       await voice.waitFor({ state: "hidden" });

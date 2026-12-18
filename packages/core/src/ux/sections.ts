@@ -5,6 +5,7 @@ import type { AuthIR } from "../auth.js";
 import { checkKeys, mapEntries, type ParseContext, readNameList, readString } from "../context.js";
 import { UxDefaultContext } from "../default-context.js";
 import type { PageIR, SpecIR } from "../ir.js";
+import { fieldOnlyOn } from "../look-plugins.js";
 import { pageModel } from "../patterns.js";
 import { drawsCards, HERO_ACROSS, SECTION_LOOKS } from "../section-looks.js";
 import { didYouMean } from "../suggest.js";
@@ -401,12 +402,15 @@ export function readSectionLooks(
     const field = look.field && look.field !== "none" ? look.field : undefined;
     if (field && section.kind !== "hero") {
       const fieldNode = options.find((o) => o.key === "field");
+      const only = fieldOnlyOn(field);
       const refused =
-        section.kind === "mediaText"
-          ? look.band !== "inverse" && `"field" on a mediaText goes with band: inverse.`
-          : look.band !== undefined &&
-            look.band !== "none" &&
-            `"field" on a call to action goes with no band.`;
+        only && section.kind !== only
+          ? `"field: ${field}" goes with a plain ${only} only.`
+          : section.kind === "mediaText"
+            ? look.band !== "inverse" && `"field" on a mediaText goes with band: inverse.`
+            : look.band !== undefined &&
+              look.band !== "none" &&
+              `"field" on a call to action goes with no band.`;
       if (refused) {
         delete look.field;
         ctx.error(fieldNode?.keyNode ?? null, "invalid-key", refused);
@@ -483,7 +487,8 @@ export function inheritPageField(
       if (at >= 0) fields.splice(at, 1);
     }
     const tone = fieldTone(section.kind, look);
-    if (field === "none" || !tone) continue;
+    const only = field === "none" ? undefined : fieldOnlyOn(field);
+    if (field === "none" || !tone || (only && section.kind !== only)) continue;
     look.field = field;
     result.looks = { ...result.looks, [section.name]: look };
     fields.push({ page, section: section.name, look: field, tone, node });

@@ -2,20 +2,23 @@
 // (as-project.ts). Not here as this process: a file it wrote would be its own, 0644 under the usual
 // umask, which the project could not change, a file of the project's it could not overwrite, and
 // a link the project put in the tree would lead its write elsewhere.
+import { createHash } from "node:crypto";
 import {
   closeSync,
   constants,
   cpSync,
   fchmodSync,
+  lstatSync,
   mkdirSync,
   openSync,
+  readFileSync,
   realpathSync,
   renameSync,
   rmSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { asProject } from "./as-project.js";
 
 /**
@@ -32,6 +35,8 @@ export type TreeChange =
       append?: boolean;
       /** Only as a new file: the write fails (and the change with it) when one is there. */
       fresh?: boolean;
+      /** Delete only a regular project file with the exact contents observed when planning. */
+      removeIf?: { root: string; sha256: string };
     }
   | { path: string; from: string }
   | { path: string; folder: true };
@@ -47,8 +52,21 @@ export const changeTree = asProject("changeTree", (changes: TreeChange[]): void 
       renameSync(change.from, change.path);
       continue;
     }
-    const { path, data, mode, setMode, append, fresh } = change;
+    const { path, data, mode, setMode, append, fresh, removeIf } = change;
     if (data === null) {
+      if (removeIf) {
+        const stat = lstatSync(path, { throwIfNoEntry: false });
+        if (!stat) continue;
+        if (
+          !stat.isFile() ||
+          realpathSync(path) !== join(realpathSync(removeIf.root), relative(removeIf.root, path)) ||
+          createHash("sha256").update(readFileSync(path)).digest("hex") !== removeIf.sha256
+        ) {
+          throw new Error(
+            `The project path ${path} changed before it could be removed. Retry generation.`,
+          );
+        }
+      }
       rmSync(path, { force: true });
       continue;
     }

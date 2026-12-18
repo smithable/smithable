@@ -3,7 +3,8 @@
 // scripts/sensitive-paths.txt on main, one per line, `#` comments; in doubt a path is on it.
 // A pull request that changes a listed path is merged only when the head's read file holds
 //   - an approve by a reader the families file names `@approver` (never for a pull request it wrote), or
-//   - approving reads (approve, none, low) from two model families, both other than the author's.
+//   - approving reads (approve, none, low) from two model families, both other than the author's. A family with an
+//     `@only:<family>` line in the families file is spoken for by the readers named there, and by no other of its models.
 // Usage: sensitive-read.mjs <list file> <read file> <commit messages file, a JSON string per line> <families file> [branch]   (changed paths on stdin)
 // Exit 0 and one line `ok` on stdout: fine (or nothing listed is changed); 1: refused, the reason on stdout, naming the path.
 import { readFileSync, realpathSync } from "node:fs";
@@ -11,8 +12,20 @@ import { fileURLToPath } from "node:url";
 
 // Which model family each reader belongs to is kept outside this public repository, in a file beside the
 // records (reader-families: "<reader> <family>" per line; a reader not named there counts for nothing; `@approver`
-// names the readers whose approve is enough alone, in one line, `@default` the family of a pull request with no trailer naming a model).
-export const familyOf = (name, families) => families[name.toLowerCase()];
+// names the readers whose approve is enough alone, in one line, `@only:<family>` the readers that may speak for that family
+// in the reads of two families, `@default` the family of a pull request with no trailer naming a model).
+export function familyOf(name, families) {
+  const key = name.toLowerCase();
+  // Only a reader's own line: never a setting (`@...`), nor what every object inherits ("constructor").
+  return !key.startsWith("@") && Object.hasOwn(families, key) ? families[key] : undefined;
+}
+
+/** The family a read counts for among the two: none when the family's `@only` line names other readers. */
+export function speaksFor(reader, families) {
+  const family = familyOf(reader, families);
+  const only = family && families[`@only:${family}`];
+  return !only || [only].flat().includes(reader.toLowerCase()) ? family : undefined;
+}
 
 /** A glob as a RegExp: `**` any depth, `*` within a folder, `?` one character. */
 export function globToRegExp(glob) {
@@ -78,15 +91,21 @@ export function check({ globs, paths, reads, messages, families, branch }) {
   )
     return "";
   const others = new Set(
-    approving.map((r) => familyOf(r.reader, families)).filter((f) => f && !authorFamilies.has(f)),
+    approving.map((r) => speaksFor(r.reader, families)).filter((f) => f && !authorFamilies.has(f)),
   );
   if (others.size >= 2) return "";
   const need = mayApprove.length
     ? `an approve by ${mayApprove.join(" or ")}, or approving reads from two families other than the author's`
     : "approving reads from two families other than the author's";
   const have = [...new Set(approving.map((r) => r.reader))].join(", ") || "none";
+  const silent = [...new Set(approving.map((r) => r.reader))].filter(
+    (n) => familyOf(n, families) && !speaksFor(n, families),
+  );
+  const not = silent.length
+    ? ` A read by ${silent.join(" or ")} does not count for a sensitive path.`
+    : "";
   const why = unknown ? " A commit does not name a known model in Co-Authored-By." : "";
-  return `${listed} is on the sensitive list (scripts/sensitive-paths.txt): its head needs ${need} (approving so far: ${have}).${why}`;
+  return `${listed} is on the sensitive list (scripts/sensitive-paths.txt): its head needs ${need} (approving so far: ${have}).${not}${why}`;
 }
 
 // Run as a command, also through a symlink or a path with characters a URL encodes; otherwise nothing runs and the
@@ -102,7 +121,10 @@ if (
       .filter(Boolean)
       .map((l) => l.trim().split(/\s+/))
       .map(([name, ...rest]) => [name.toLowerCase(), rest.map((r) => r.toLowerCase())])
-      .map(([name, rest]) => [name, name === "@approver" ? rest : rest[0]]),
+      .map(([name, rest]) => [
+        name,
+        name === "@approver" || name.startsWith("@only:") ? rest : rest[0],
+      ]),
   );
   const globs = readFileSync(listFile, "utf8")
     .split("\n")

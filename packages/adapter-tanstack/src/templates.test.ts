@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import studioChat from "../../../apps/studio/src/chat/Chat.tsx?raw";
 import studioChatCss from "../../../apps/studio/src/chat/chat.css?raw";
+import studioSpeechWords from "../../../apps/studio/src/speech/words.ts?raw";
 import coreCsv from "../../core/src/csv.ts?raw";
 import { TEMPLATES } from "./templates.gen.js";
 
@@ -29,6 +30,8 @@ test("templates.gen.ts is in sync with packages/adapter-tanstack/templates/", ()
   // The chat's presentation is Studio's (T2775).
   expectedTemplates["src/kit/Chat.tsx"] = studioChat;
   expectedTemplates["src/kit/chat.css"] = studioChatCss;
+  // Which browser a company is named for: Studio's Smith and an app's Ask say it alike (T4065).
+  expectedTemplates["src/kit/speech-words.ts"] = studioSpeechWords;
 
   expect(Object.keys(TEMPLATES).sort()).toEqual(Object.keys(expectedTemplates).sort());
 

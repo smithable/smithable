@@ -10,6 +10,7 @@ import {
   appendFileSync,
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -35,9 +36,11 @@ import {
   validateUx,
   walk,
 } from "../packages/core/dist/index.js";
+import { checkAskDictation } from "./ask-dictation-harness.mjs";
 import { killTree } from "./dev-app.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { heroUnreadable } from "./hero-contrast.mjs";
+import { answers, P } from "./patience.mjs";
 import { APP_OFFSETS, APP_PORT, checkPorts, claimPort, devServerArgs } from "./ports.mjs";
 import { checkSignInButtons } from "./sign-in-checks.mjs";
 import { commitIn } from "./test-apps-commit.mjs";
@@ -46,10 +49,6 @@ import { upgradeFlow } from "./upgrade-flow.mjs";
 import { walkRecord } from "./walk-record.mjs";
 import { focusOn, wholeInWindow } from "./whole-in-window.mjs";
 
-// How long the waits are, times TEST_PATIENCE (the gate sets it from the machine's load, 1 to 3):
-// a check that waits a minute on a quiet machine waits three under load, so a slow answer is
-// not read as a failure.
-const P = Math.max(1, Number(process.env.TEST_PATIENCE) || 1);
 /** The development door's secret in this run, as the host would give it (sample-users.md §4). */
 const DOOR_SECRET = `door-${process.pid}-${Date.now()}`;
 
@@ -115,15 +114,8 @@ function run(command, args, cwd, env) {
   return result.stdout;
 }
 
-async function waitFor(url) {
-  for (let i = 0; i < 60 * P; i++) {
-    try {
-      // Each try is bounded: a server that takes the connection and never answers would
-      // otherwise hold the run forever.
-      if ((await fetch(url, { signal: AbortSignal.timeout(2000) })).ok) return;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 250));
-  }
+async function waitFor(url, gone) {
+  if (await answers(url, { gone })) return;
   throw new Error(`${url} did not respond`);
 }
 
@@ -164,7 +156,7 @@ async function serve(dir, port, mode, env = {}) {
     killTree(server.pid);
   };
   try {
-    await waitFor(`http://localhost:${port}/health`);
+    await waitFor(`http://localhost:${port}/health`, () => server.exitCode !== null);
   } catch (error) {
     stop();
     throw new Error(`${error.message}. The server said:\n${output.slice(-2000)}`);
@@ -3082,6 +3074,7 @@ async function mailThreadFlow(dir, base) {
         dir,
         `select count(*) as n from mail_threads where record_id = ${Number(id)} and message_id = '' and sender = 'ada@example.org'`,
       )[0].n;
+    const expected = blanks();
     for (const text of ["Once more by the tag.", "And again."]) {
       const again = await post({
         from: "ada@example.org",
@@ -3093,8 +3086,12 @@ async function mailThreadFlow(dir, base) {
         autoSubmitted: "",
       });
       if ((await again.json()).thread !== id) throw new Error("a known sender's tag did not join");
+      const actual = blanks();
+      if (actual !== expected)
+        throw new Error(
+          `a known sender's rows without a Message-ID: expected ${expected}, got ${actual}`,
+        );
     }
-    if (blanks() > 1) throw new Error(`a known sender's rows without a Message-ID: ${blanks()}`);
     console.log(
       "  ✓ mail threads: the acknowledgement carries the tag and the thread's headers and is kept; an answer by its headers, and one by the tag from its own address, become replies on the message; an auto-reply joins and tells nobody; a stranger's tag starts a new one, and so does it after its answer by a passed-on Message-ID; a known sender without a Message-ID is kept once",
     );
@@ -3853,6 +3850,46 @@ async function filtersFlow(base) {
     const shown = await names();
     if (shown.join() !== "Nordic Timber Oy,Helios Energy")
       throw new Error(`the list shows ${shown.join()}`);
+    // The sort icon's tip goes once an order is chosen (the select keeps the focus and the pointer),
+    // and comes back on a new hover or when the keyboard reaches the select again; the focus stays.
+    const sortBy = page.getByLabel("Sort by");
+    const tip = sortBy.locator("xpath=..").locator("> span[aria-hidden]");
+    const tipIs = async (shown, when) => {
+      await tip.waitFor({ state: shown ? "visible" : "hidden", timeout: 5000 * P }).catch(() => {});
+      if ((await tip.isVisible()) !== shown)
+        throw new Error(`the sort tip is ${shown ? "gone" : "shown"} ${when}`);
+    };
+    const over = async () => {
+      const box = await sortBy.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    };
+    const away = () => page.mouse.move(5, 5);
+    // The pointer coming in within a second of a choice is the picker closing, no new hover.
+    await page.waitForTimeout(1100);
+    await away();
+    await over();
+    await tipIs(true, "on a new hover");
+    await sortBy.selectOption({ label: "Credit limit, low to high" });
+    await page.waitForURL(/sort=creditLimit(&|$)/);
+    await tipIs(false, "after a choice with the pointer on it");
+    await away();
+    await over();
+    await tipIs(true, "on the next hover");
+    await away();
+    await page.keyboard.press("Shift");
+    await sortBy.focus();
+    await tipIs(true, "when the keyboard reaches it");
+    await sortBy.selectOption({ label: "Credit limit, high to low" });
+    await page.waitForURL(/sort=-creditLimit/);
+    await tipIs(false, "after a choice with the keyboard");
+    if (!(await sortBy.evaluate((e) => e === document.activeElement)))
+      throw new Error("the select lost the focus after a choice");
+    await sortBy.blur();
+    await page.keyboard.press("Shift");
+    await sortBy.focus();
+    await tipIs(true, "when the keyboard reaches it again");
+    await sortBy.blur();
+    await away();
     // The address alone gives the same list (a linked view).
     await open(page, page.url());
     if ((await names()).join() !== "Nordic Timber Oy,Helios Energy")
@@ -6761,6 +6798,17 @@ async function askPanelFlow(dir, base) {
   await page.addInitScript(() => {
     const speech = { utterances: [], current: null, pauses: 0, resumes: 0, cancels: 0 };
     window.__answerSpeech = speech;
+    // A recognizer that listens to nothing: the walk says what it heard (T4065).
+    window.__dictation = { made: [], started: 0 };
+    window.SpeechRecognition = class {
+      constructor() {
+        window.__dictation.made.push(this);
+      }
+      start() {
+        window.__dictation.started++;
+      }
+      abort() {}
+    };
     window.SpeechSynthesisUtterance = class {
       constructor(text) {
         this.text = text;
@@ -6809,54 +6857,256 @@ async function askPanelFlow(dir, base) {
       { timeout: 5000 },
     );
     await page.mouse.move(0, 0);
-    // Ask's button and its hint cover nothing (T2755): with them hidden, what is where they stand
-    // is their own row, never a link, a button, a field or a table cell; at the top and at the end
-    // of the page, on a desktop and on a phone.
+    // Ask's button covers no control (T2755, T3978): with it hidden, what is where it stands is
+    // the page's own, never a small link, button, field or menu item, or the button stands aside
+    // with a part showing that a tap reaches; whole rows and cards, which open a record, are the page.
     const behindLauncher = () =>
-      page.locator('[data-chat="corner"]').evaluate((launcher) => {
-        const box = launcher.getBoundingClientRect();
-        launcher.style.visibility = "hidden";
-        const found = [];
-        for (const [x, y] of [
-          [box.left + 2, box.top + 2],
-          [box.right - 2, box.top + 2],
-          [box.left + 2, box.bottom - 2],
-          [box.right - 2, box.bottom - 2],
-          [(box.left + box.right) / 2, (box.top + box.bottom) / 2],
-        ]) {
-          const hit = document
-            .elementFromPoint(x, y)
-            ?.closest("a, button, input, select, textarea, td, th");
-          if (hit)
-            found.push(`${hit.tagName.toLowerCase()} "${hit.textContent?.trim().slice(0, 40)}"`);
+      page.locator('[data-chat="corner"]').evaluate((corner) => {
+        const button = corner.querySelector('[data-chat="launcher"]');
+        const size = button.offsetWidth;
+        const box = button.getBoundingClientRect();
+        if (corner.hasAttribute("data-tucked")) {
+          // Stepped aside for a control: what shows of it is a target a tap reaches.
+          const shown = document.documentElement.clientWidth - box.left;
+          const tap = document.elementFromPoint(
+            document.documentElement.clientWidth - 6,
+            box.top + box.height / 2,
+          );
+          return shown >= 16 && tap && button.contains(tap)
+            ? []
+            : [`a tucked button shows ${shown} px, tap hits ${tap?.tagName}`];
         }
-        launcher.style.visibility = "";
-        return found;
+        // Where the button stands when it is out; a 5 x 5 grid over it, not the kit's own samples.
+        const left = document.documentElement.clientWidth - 16 - size;
+        corner.style.visibility = "hidden";
+        const found = [];
+        for (let i = 0; i < 5; i++)
+          for (let j = 0; j < 5; j++) {
+            const hit = document
+              .elementFromPoint(
+                left + 2 + ((size - 4) * i) / 4,
+                box.top + 2 + ((box.height - 4) * j) / 4,
+              )
+              ?.closest("a, button, input, select, textarea, [role='menuitem']");
+            if (!hit) continue;
+            const at = hit.getBoundingClientRect();
+            // A control as big as a row or a card is the page itself.
+            if (at.width * at.height > 6 * size * size) continue;
+            found.push(`${hit.tagName.toLowerCase()} "${hit.textContent?.trim().slice(0, 40)}"`);
+          }
+        corner.style.visibility = "";
+        return [...new Set(found)];
       });
-    for (const size of [
-      { width: 1440, height: 1000 },
-      { width: 390, height: 844 },
-    ]) {
-      await page.setViewportSize(size);
-      for (const end of [false, true]) {
-        await page.evaluate(
-          (bottom) => window.scrollTo(0, bottom ? document.body.scrollHeight : 0),
-          end,
-        );
-        const under = await behindLauncher();
-        if (under.length)
+    // At the top, the middle and the end of the page, on a desktop, a phone and a low phone, with
+    // the hint and without it: the button covers no control (it tucks to the edge where one would
+    // be under it, T3978), and it takes no room from the page: the main column is as wide with the
+    // button as with it taken away.
+    const probeLauncher = async (hinted) => {
+      for (const size of [
+        { width: 1440, height: 1000 },
+        { width: 390, height: 844 },
+        { width: 390, height: 500 },
+      ]) {
+        await page.setViewportSize(size);
+        for (const [place, share] of [
+          ["top", 0],
+          ["middle", 0.5],
+          ["end", 1],
+        ]) {
+          await page.evaluate(
+            (at) => window.scrollTo(0, (document.body.scrollHeight - window.innerHeight) * at),
+            share,
+          );
+          // The button's own step aside (a frame, then its short glide).
+          await page.waitForTimeout(400);
+          const under = await behindLauncher();
+          if (under.length)
+            throw new Error(
+              `Ask's button covers ${under.join(", ")} (${size.width}x${size.height}, ${place}, ${hinted ? "with" : "without"} the hint, ${page.url()})`,
+            );
+        }
+        const widths = await page.evaluate(() => {
+          const main = document.querySelector('[data-kit="app-shell"] main');
+          const corner = document.querySelector('[data-chat="corner"]');
+          const before = main.getBoundingClientRect().width;
+          const parent = corner.parentNode;
+          const next = corner.nextSibling;
+          corner.remove();
+          const after = main.getBoundingClientRect().width;
+          parent.insertBefore(corner, next);
+          return { before, after };
+        });
+        if (widths.before !== widths.after)
           throw new Error(
-            `Ask's button covers ${under.join(", ")} (${size.width} px, ${end ? "end" : "top"} of ${page.url()})`,
+            `Ask's button takes ${widths.after - widths.before} px of the page's width (${size.width} px)`,
           );
       }
-    }
+    };
+    await probeLauncher(true);
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.evaluate(() => window.scrollTo(0, 0));
     // The hint opens Ask as the button does, and once Ask has opened it is gone for good.
     await hydrated(page);
     await hint.click();
-    const askSheet = page.getByRole("dialog", { name: "Ask" });
+    const askSheet = page.getByRole("region", { name: "Ask" });
     await askSheet.waitFor();
+    // Opened with nothing asked (T4157): the box is empty, no sentence in it, and two to four
+    // questions to try stand above it, the rules' own (the app's records), no turn in the log yet.
+    const startersBox = askSheet.locator('[data-part="starters"]');
+    await startersBox.waitFor({ timeout: 10000 * P });
+    const questionBox = askSheet.getByLabel("Question");
+    if (await questionBox.getAttribute("placeholder"))
+      throw new Error("Ask's box has a placeholder text; it stands empty");
+    const startQuestions = await startersBox.getByRole("button").allTextContents();
+    if (startQuestions.length < 2 || startQuestions.length > 4)
+      throw new Error(
+        `Ask offers ${startQuestions.length} questions to start with, not two to four`,
+      );
+    if (!/^How many .+ are there\?$/.test(startQuestions[0]))
+      throw new Error(`Ask's first question to try is "${startQuestions[0]}"`);
+    if (
+      (await startersBox.boundingBox()).y + (await startersBox.boundingBox()).height >
+      (await questionBox.boundingBox()).y
+    )
+      throw new Error("Ask's questions to try are not above its box");
+    if (await askSheet.locator("[data-answer]").count())
+      throw new Error("Ask's log has a turn before anything was asked");
+    // Tapping one asks it, answered from the records, and the questions to try are gone. A tab of
+    // its own, so the turns the walk below counts stay as they are.
+    {
+      const fresh = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+      try {
+        await signInAs(fresh, base, "member");
+        await fresh.waitForURL(`${base}/admin`, { timeout: 10000 * P });
+        await hydrated(fresh);
+        const freshSheet = fresh.getByRole("region", { name: "Ask" });
+        for (let tries = 0; tries < 30 * P && !(await freshSheet.isVisible()); tries++) {
+          if (!(await freshSheet.count())) await fresh.locator('[data-kit="ask-launch"]').click();
+          await freshSheet.waitFor({ timeout: 1000 }).catch(() => {});
+        }
+        await freshSheet.locator('[data-part="starters"]').getByRole("button").first().click();
+        await freshSheet
+          .locator("[data-answer]")
+          .first()
+          .getByText("From your records")
+          .waitFor({ timeout: 10000 * P });
+        if (await freshSheet.locator('[data-part="starters"]').count())
+          throw new Error("Ask's questions to start with stay after one was asked");
+      } finally {
+        await fresh.close();
+      }
+    }
+    // Dictation (T4065): the owner switched it on in this app. Nothing listens until a press, the
+    // first press says where the voice goes, what is heard lands in the box beside what was typed,
+    // and a stopped listener is ignored.
+    {
+      const mic = askSheet.locator('[data-part="dictate"]');
+      const note = askSheet.locator('[data-part="dictation-note"]');
+      const started = () => page.evaluate(() => window.__dictation.started);
+      // Being told is the open panel's own memory: nothing about it, or about the person, is kept
+      // in the browser (a reload tells again; so does another person).
+      const told = async () =>
+        (await page.evaluate(() =>
+          [...Object.keys(localStorage), ...Object.keys(sessionStorage)].some((key) =>
+            /dictation|told/i.test(key),
+          ),
+        ))
+          ? "kept"
+          : null;
+      await mic.waitFor();
+      if ((await started()) !== 0) throw new Error("opening Ask started dictation");
+      await mic.click();
+      await note.waitFor();
+      if ((await started()) !== 0 || (await told()) !== null)
+        throw new Error("the first press listened before Start was pressed");
+      const sentence = (await note.innerText()).replace(/\s+/g, " ");
+      if (!/sent to .* to be written out/.test(sentence))
+        throw new Error(`the first press does not say where the voice goes: ${sentence}`);
+      await note.getByRole("button", { name: "Not now" }).click();
+      await note.waitFor({ state: "detached" });
+      if ((await started()) !== 0 || (await told()) !== null)
+        throw new Error("Not now started dictation or counted as told");
+      await mic.click();
+      await note.getByRole("button", { name: "Start dictating" }).click();
+      await note.waitFor({ state: "detached" });
+      if ((await started()) !== 1) throw new Error("Start did not listen once");
+      if ((await mic.getAttribute("aria-pressed")) !== "true")
+        throw new Error("the microphone does not show it is listening");
+      await questionBox.fill("show");
+      const hear = (words, isFinal, which = 0) =>
+        page.evaluate(
+          ([words, isFinal, which]) =>
+            window.__dictation.made[which].onresult?.({
+              resultIndex: 0,
+              results: [{ isFinal, 0: { transcript: words } }],
+            }),
+          [words, isFinal, which],
+        );
+      await hear("my ta", false);
+      if ((await questionBox.inputValue()) !== "show")
+        throw new Error("words still being worked on were put in the box");
+      await hear("my tasks", true);
+      if ((await questionBox.inputValue()) !== "show my tasks")
+        throw new Error(
+          `dictation did not add to what was typed: ${await questionBox.inputValue()}`,
+        );
+      // Never sent by itself: no turn in the log.
+      if (await askSheet.locator('[data-chat="turn"]').count())
+        throw new Error("dictation sent the question");
+      await mic.click();
+      if ((await mic.getAttribute("aria-pressed")) !== "false")
+        throw new Error("a second press did not stop it");
+      if (await page.evaluate(() => window.__dictation.made[0].onresult !== null))
+        throw new Error("a stopped listener can still place words");
+      // Told once, the next press listens at once.
+      await mic.click();
+      if ((await started()) !== 2 || (await note.count()))
+        throw new Error("the second use asked again or did not listen");
+      await mic.click();
+      // A short window (a phone with its keyboard up): the notice, the listening state with what is
+      // being heard, and a refusal each leave the composer and the stop button reachable (T4065).
+      const shots = process.env.DICTATION_SHOTS;
+      const shot = async (name) => {
+        // The notice and the lines fade in with the app's motion: the picture waits for them.
+        await page.waitForTimeout(500);
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          await page.screenshot({ path: join(shots, `${name}.png`) });
+        }
+      };
+      // A reload is a new panel, told again from the start.
+      await page.setViewportSize({ width: 390, height: 560 });
+      await page.reload();
+      await hydrated(page);
+      await page.locator('[data-kit="ask-launch"]').click();
+      await askSheet.waitFor();
+      await mic.click();
+      await note.waitFor();
+      await wholeInWindow(note, "Ask's dictation notice (390 x 560)");
+      await wholeInWindow(mic, "Ask's microphone with the notice up (390 x 560)");
+      // The composer is whole inside the panel too, not cut by its edge: the question box and the
+      // panel's foot.
+      {
+        const boxAt = await questionBox.boundingBox();
+        const panelAt = await askSheet.boundingBox();
+        if (!boxAt || !panelAt || boxAt.y + boxAt.height > panelAt.y + panelAt.height - 4)
+          throw new Error("the question box is cut by the panel's edge while the notice is up");
+      }
+      await shot("1-before-permission");
+      await note.getByRole("button", { name: "Start dictating" }).click();
+      await hear("show my ta", false, 0);
+      await askSheet.locator('[data-part="dictation-hearing"]').waitFor();
+      await wholeInWindow(mic, "Ask's stop button while listening (390 x 560)");
+      await wholeInWindow(questionBox, "Ask's question box while listening (390 x 560)");
+      await shot("2-listening");
+      await page.evaluate(() => window.__dictation.made[0].onerror?.({ error: "not-allowed" }));
+      await askSheet.locator('[data-part="dictation-problem"]').waitFor();
+      await wholeInWindow(questionBox, "Ask's question box after a refusal (390 x 560)");
+      await shot("3-after-refusal");
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await questionBox.fill("");
+      if ((await told()) !== null) throw new Error("dictation left a mark in the browser");
+    }
     // The notice's "?" overlay, whole on top of Ask at both widths: Escape and a click beside it
     // close it, not Ask, and the focus goes back to "?".
     const whichAi = askSheet.locator('[data-part="which-ai"]');
@@ -6898,14 +7148,18 @@ async function askPanelFlow(dir, base) {
     await page.reload();
     await hydrated(page);
     await page.locator('[data-kit="ask-launch"]').waitFor();
-    // A wide screen with the sidebar: the shell and the sidebar are a screen less Ask's row, so
-    // a page as short as this one does not scroll (T2767).
+    await probeLauncher(false);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    // A wide screen with the sidebar: the shell is a screen, its main column padded at the end for
+    // the button, so a page as short as this one does not scroll (T2767, T3978).
     const over = await page.evaluate(
       () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
     );
-    if (over > 1) throw new Error(`a short page scrolls by ${over}px beside Ask's row`);
+    if (over > 1) throw new Error(`a short page scrolls by ${over}px with Ask on it`);
     if (await hint.count()) throw new Error("Ask's hint came back after Ask had opened");
-    // A form's sticky Save row stands on Ask's row: its foot is the row's top.
+    // A form's sticky Save row stands at the window's foot, and what is in it is clear of the
+    // button, which floats at the right (T3978).
     const listed = page.url();
     await page.goto(`${base}/admin/tasks/new`);
     const save = page.locator('[data-kit="model-form"] [data-part="actions"]');
@@ -6915,19 +7169,110 @@ async function askPanelFlow(dir, base) {
       { width: 390, height: 500 },
     ]) {
       await page.setViewportSize(size);
-      const gap = await save.evaluate((bar) => {
-        const lane = Number.parseFloat(getComputedStyle(document.body, "::after").height);
-        if (!(lane > 0) || !(bar.getBoundingClientRect().height > 0)) return Number.NaN;
-        return Math.round(window.innerHeight - lane - bar.getBoundingClientRect().bottom);
+      const found = await save.evaluate((bar) => {
+        const box = bar.getBoundingClientRect();
+        const corner = document.querySelector('[data-chat="corner"]');
+        const out = corner.getBoundingClientRect();
+        // Where the button stands when it is out: 1rem from the right edge.
+        const left = document.documentElement.clientWidth - 16 - out.width;
+        const covered = [...bar.querySelectorAll("button, a, input")].filter((c) => {
+          const r = c.getBoundingClientRect();
+          return r.width > 0 && r.right > left && r.bottom > out.top && r.top < out.bottom;
+        });
+        return { gap: Math.round(window.innerHeight - box.bottom), covered: covered.length };
       });
-      if (!(Math.abs(gap) <= 1))
-        throw new Error(`a form's Save row ends ${gap} px above Ask's row (${size.width} px)`);
+      if (Math.abs(found.gap) > 1)
+        throw new Error(
+          `a form's Save row ends ${found.gap} px above the window's foot (${size.width} px)`,
+        );
+      if (found.covered)
+        throw new Error(
+          `the Ask button covers ${found.covered} control(s) of the Save row (${size.width} px)`,
+        );
+    }
+    // The first-use hint is wider than the button and sits beside it: with a fresh hint on the
+    // form, at the widest phone that still shows it and on a low phone, the Save row's controls
+    // receive the pointer, the hint folding away where it would lie over one (T3978).
+    for (const size of [
+      { width: 700, height: 500 },
+      { width: 390, height: 500 },
+    ]) {
+      await page.evaluate(() => localStorage.removeItem("ask:hint-seen"));
+      await page.setViewportSize(size);
+      await page.goto(`${base}/admin/tasks/new`);
+      await hydrated(page);
+      await save.waitFor({ timeout: 10000 * P });
+      await page.waitForTimeout(600);
+      const reached = await page.evaluate(() => {
+        const hint = document.querySelector('[data-chat="hint"]');
+        const shown = Boolean(hint && getComputedStyle(hint).display !== "none");
+        const covered = [
+          ...document.querySelectorAll('[data-part="actions"] button, [data-part="actions"] a'),
+        ].filter((c) => {
+          const r = c.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return !(hit && c.contains(hit));
+        });
+        return {
+          shown,
+          folded: hint ? getComputedStyle(hint).visibility === "hidden" : null,
+          covered: covered.map((c) => c.textContent.trim()),
+        };
+      });
+      if (reached.covered.length)
+        throw new Error(
+          `the Ask hint lies over ${reached.covered.join(", ")} of the Save row (${size.width} px): ${JSON.stringify(reached)}`,
+        );
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(listed);
     await hydrated(page);
     await page.locator('[data-kit="ask-launch"]').click();
-    const sheet = page.getByRole("dialog", { name: "Ask" });
+    const sheet = page.getByRole("region", { name: "Ask" });
+    // With a tall consent bar on a low phone (it wraps there), Ask is still usable before a choice
+    // is made, the box and the send button receive the pointer, and the bar is reachable again once
+    // Ask is closed (T3978).
+    await page.setViewportSize({ width: 390, height: 500 });
+    await page.evaluate(() => {
+      const bar = document.createElement("section");
+      bar.setAttribute("data-part", "consent");
+      bar.setAttribute("aria-label", "Test consent");
+      bar.style.cssText =
+        "position:fixed;left:0;right:0;bottom:0;z-index:50;height:220px;background:#fff;border-top:1px solid #000";
+      bar.innerHTML = '<button type="button" id="t-consent-ok" style="margin:8px">OK</button>';
+      document.body.appendChild(bar);
+    });
+    // A disabled button takes no pointer, so the box gets a word first; the panel's glide has ended.
+    await sheet.getByLabel("Question").fill("hello");
+    await page.waitForTimeout(500);
+    const hitsUnderConsent = await page.evaluate(() => {
+      const panel = document.querySelector('[data-chat="panel"]');
+      const reach = (el) => {
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return Boolean(hit && el.contains(hit));
+      };
+      return {
+        box: reach(panel.querySelector("input")),
+        send: reach(panel.querySelector('form button[type="submit"]')),
+      };
+    });
+    if (!hitsUnderConsent.box || !hitsUnderConsent.send)
+      throw new Error(
+        `consent covers Ask's box or send button: ${JSON.stringify(hitsUnderConsent)}`,
+      );
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await sheet.waitFor({ state: "hidden" });
+    const consentReachable = await page.evaluate(() => {
+      const r = document.getElementById("t-consent-ok").getBoundingClientRect();
+      return (
+        document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id === "t-consent-ok"
+      );
+    });
+    if (!consentReachable) throw new Error("the consent bar is not reachable after Ask closed");
+    await page.evaluate(() => document.querySelector('[data-part="consent"]')?.remove());
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.locator('[data-kit="ask-launch"]').click();
     await sheet.getByLabel("Question").fill("how many tasks");
     await sheet.getByRole("button", { name: "Ask", exact: true }).click();
     const answered = sheet.locator("[data-answer]").first();
@@ -7024,6 +7369,8 @@ async function askPanelFlow(dir, base) {
     );
     // A chat (A 152): small talk is answered by rule with questions to try; one picked is asked,
     // and the conversation stays on a reload.
+    if (await sheet.locator('[data-part="starters"]').count())
+      throw new Error("Ask still offers its questions to start with after a question was asked");
     await sheet.getByLabel("Question").fill("Hi!");
     await sheet.getByRole("button", { name: "Ask", exact: true }).click();
     const hello = sheet.locator("[data-answer]").nth(1);
@@ -7044,7 +7391,8 @@ async function askPanelFlow(dir, base) {
     await page.reload({ waitUntil: "networkidle" });
     await hydrated(page);
     for (let tries = 0; tries < 30 * P && !(await sheet.isVisible()); tries++) {
-      await page.locator('[data-kit="ask-launch"]').click();
+      // The button opens and closes it: click only while it is not there.
+      if (!(await sheet.count())) await page.locator('[data-kit="ask-launch"]').click();
       await sheet.waitFor({ timeout: 1000 }).catch(() => {});
     }
     await sheet.locator("[data-answer]").nth(2).getByText("From your records").waitFor();
@@ -8868,6 +9216,12 @@ async function siteHeaderFlow(base) {
     await learn.locator("summary").focus();
     await page.keyboard.press("Enter");
     await learn.getByRole("link").first().waitFor();
+    const alignment = await learn.evaluate((e) => {
+      const trigger = e.querySelector("summary").getBoundingClientRect();
+      const panel = e.lastElementChild.getBoundingClientRect();
+      return Math.abs(panel.left - trigger.left);
+    });
+    if (alignment > 1) throw new Error(`group panel starts ${alignment}px from its trigger`);
     await page.keyboard.press("Tab");
     if (
       !(await learn
@@ -8912,26 +9266,51 @@ async function siteHeaderFlow(base) {
     const inRow = await site.locator('[data-part="menu-entry"]:visible').count();
     if (rest < 2 || rest !== 3 - inRow || (await more.getByRole("link").count()) !== 3 * rest)
       throw new Error(`${inRow} groups in the row and ${rest} under More are not the three`);
-    // One line between two groups, and none under the last.
-    const between = await more.evaluate((e) =>
-      [...e.lastElementChild.children].map((group) => {
+    // Whitespace between sections in More, with dividers only between links within a section.
+    const between = await more.evaluate((e) => {
+      const groups = [...e.lastElementChild.children];
+      const minimumGap = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+      return groups.flatMap((group, i) => {
         const { borderTopWidth, borderBottomWidth } = getComputedStyle(group);
-        return [borderTopWidth, borderBottomWidth].filter((w) => Number.parseFloat(w) > 0).length;
-      }),
-    );
+        const gap = i
+          ? group.getBoundingClientRect().top - groups[i - 1].getBoundingClientRect().bottom
+          : minimumGap;
+        return [
+          ...(Number.parseFloat(borderTopWidth) || Number.parseFloat(borderBottomWidth)
+            ? ["a line between groups"]
+            : []),
+          ...(gap < minimumGap ? [`only ${gap}px between groups`] : []),
+        ];
+      });
+    });
     const doubled = await lines(more);
-    if (doubled.length || between.reduce((a, b) => a + b, 0) !== rest - 1)
-      throw new Error(`under More ${doubled.join(", ")} lines between groups: ${between}`);
+    if (doubled.length || between.length) throw new Error([...doubled, ...between].join(", "));
     await page.keyboard.press("Escape");
-    // A name with no room beside it, the button and More: the phone's menu, the name still whole.
+    // At 800 pixels a long name stays on one line while More keeps its links.
     await page.setViewportSize({ width: 800, height: 800 });
-    await rename(
-      "The Fallowglass Community Repair and Learning Workshop and Library of the Northern Isles",
-    );
+    const longName =
+      "The Fallowglass Community Repair and Learning Workshop and Library of the Northern Isles";
+    await rename(longName);
+    await more.waitFor();
+    const wordmark = await name.evaluate((e) => {
+      const { fontSize } = getComputedStyle(e);
+      const text = document.createRange();
+      text.selectNodeContents(e);
+      const lines = new Set([...text.getClientRects()].map((rect) => Math.round(rect.bottom)));
+      return {
+        text: e.textContent,
+        sizeInRem:
+          Number.parseFloat(fontSize) /
+          Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+        lines: lines.size,
+      };
+    });
+    if (wordmark.text !== longName || wordmark.lines !== 1 || wordmark.sizeInRem < 0.875)
+      throw new Error(`unexpected wordmark at 800px: ${JSON.stringify(wordmark)}`);
+    await more.locator("summary").click();
+    await more.getByRole("link").first().waitFor();
+    await page.keyboard.press("Escape");
     const menuButton = page.getByRole("banner").getByRole("button", { name: "Menu" });
-    await menuButton.waitFor();
-    await menuButton.click();
-    await page.locator("#site-menu").getByText("Workshop", { exact: true }).waitFor();
     await rename(was);
     await page.setViewportSize({ width: 390, height: 600 });
     await open(page, base);
@@ -10776,6 +11155,18 @@ for (const [index, example] of examples.entries()) {
       const status = spawnSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" });
       if (status.stdout.trim()) throw new Error(`uncommitted after new:\n${status.stdout}`);
     });
+    if (example === "api")
+      step(
+        "the starter ships with Ask's dictation off; the owner's operation switches it on (T4065)",
+        () => {
+          const ux = () => readFileSync(join(dir, "smithable.ux.yml"), "utf8");
+          if (/dictation/.test(ux())) throw new Error("the starter ships with dictation");
+          const result = smithable(dir, "op", "setAssistantDictation", "on");
+          if (result.code !== 0) throw new Error(result.out);
+          if (!/dictation: true/.test(ux()))
+            throw new Error("the operation did not write dictation");
+        },
+      );
     if (example === "crm") {
       step("the starter comes with its custom action implemented", () => {
         const code = readFileSync(join(dir, "src/custom/actions/schedule-follow-ups.ts"), "utf8");
@@ -12234,6 +12625,7 @@ test("the session cookie's name and attributes", async () => {
       if (example === "api") await apiFlow(base);
       if (example === "api") await apiTrashFlow(base);
       if (example === "api") await askPanelFlow(dir, base);
+      if (example === "api") await checkAskDictation(dir);
       if (example === "invoicing") {
         await invoiceMailFlow(dir, base);
         await sentLinkFlow(dir, base);

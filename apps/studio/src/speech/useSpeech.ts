@@ -3,6 +3,7 @@
 // and calls (the voice detector starts and ends each utterance while Smith is silent). Barge-in waits for the speaker test (§4.3); a `browser` voice never has it.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { voiceOptions } from "../../../../packages/adapter-tanstack/templates/src/kit/voice-options";
 import { callStartingNote, startCallAudio } from "./call-audio";
 import { playback } from "./playback";
 import type { Detector, Ear } from "./vad";
@@ -25,16 +26,19 @@ interface Settings {
 }
 
 function load(): Settings {
+  const defaults: Settings = { sound: true, mic: "off", rate: 1 };
   try {
-    const kept = JSON.parse(localStorage.getItem(KEY) ?? "{}");
+    const kept = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    if (!kept || typeof kept !== "object") return defaults;
     return {
-      sound: true,
-      mic: "off",
-      ...kept,
-      rate: [1, 1.5, 2].includes(kept?.rate) ? kept.rate : 1,
+      sound: typeof kept.sound === "boolean" ? kept.sound : defaults.sound,
+      mic: kept.mic === "press" ? kept.mic : defaults.mic,
+      rate: [1, 1.5, 2].includes(kept.rate) ? kept.rate : defaults.rate,
+      ...(typeof kept.voice === "string" && kept.voice ? { voice: kept.voice } : {}),
+      ...(kept.told === true ? { told: true } : {}),
     };
   } catch {
-    return { sound: true, mic: "off", rate: 1 };
+    return defaults;
   }
 }
 
@@ -70,6 +74,8 @@ const recognitionClass = (): RecognitionClass | undefined =>
 
 type Call = "idle" | "starting" | "active";
 
+export type CallProblem = "refused" | "unavailable";
+
 export interface Speech {
   /** Smith can speak here (a voice the policy allows), and can hear (recognition allowed). */
   canSpeak: boolean;
@@ -80,16 +86,23 @@ export interface Speech {
   setSound: (on: boolean) => void;
   /** The browser refused to play before the person touched the page: the sound button asks. */
   blocked: boolean;
-  voices: string[];
+  voices: ReturnType<typeof voiceOptions>;
   voice?: string;
   setVoice: (name: string) => void;
   rate: number;
   setRate: (rate: number) => void;
+  applyVoicePreferences: (choice: {
+    sound: boolean;
+    voice: string | undefined;
+    rate: number;
+  }) => void;
   needsLocalCheck: boolean;
   checkingHearing: boolean;
   hearingNote: string | undefined;
   /** A line about the current or most recent call. */
   callNote?: string;
+  callProblem?: CallProblem;
+  canStartCall: boolean;
   listening: boolean;
   /** Words heard so far and not final yet, shown greyed. */
   interim: string;
@@ -106,8 +119,42 @@ export interface Speech {
   endCall: () => void;
   speak: (text: string) => void;
   stopSpeaking: () => void;
+  playVoiceSample: (name: string | undefined, rate: number) => void;
   speaking: boolean;
 }
+
+// Making and reference help can have a text composer without opening another speech controller.
+const noop = () => undefined;
+export const speechOff: Speech = {
+  canSpeak: false,
+  canHear: false,
+  canStartCall: false,
+  why: "Speech is off for this project: its AI policy does not let a voice leave this computer.",
+  sound: false,
+  setSound: noop,
+  blocked: false,
+  voices: [],
+  setVoice: noop,
+  rate: 1,
+  setRate: noop,
+  applyVoicePreferences: noop,
+  needsLocalCheck: false,
+  checkingHearing: false,
+  hearingNote: undefined,
+  listening: false,
+  interim: "",
+  where: "",
+  told: false,
+  toggleMic: noop,
+  stopListening: noop,
+  call: "idle",
+  startCall: noop,
+  endCall: noop,
+  speak: noop,
+  stopSpeaking: noop,
+  playVoiceSample: noop,
+  speaking: false,
+};
 
 /** Speech for Smith in this browser, under the providers the host allows. */
 export function useSpeech(
@@ -117,6 +164,8 @@ export function useSpeech(
   onEnd: (heard: boolean) => void,
   /** The guide owns the conversation: keep the call open and pause recognition. */
   inputBlocked = false,
+  /** Welcome can explicitly open a call while recognition remains paused. */
+  allowCallWhilePaused = false,
 ): Speech {
   const inputBlockedNow = useRef(inputBlocked);
   inputBlockedNow.current = inputBlocked;
@@ -130,7 +179,12 @@ export function useSpeech(
   };
   const browserProvider = providers.find((p) => p.name === "browser");
   const onDeviceOnly = Boolean(browserProvider?.onDeviceOnly);
-  const browser: Browser = browserOf(navigator.userAgent);
+  const browser: Browser = browserOf(navigator.userAgent, {
+    brands: (
+      navigator as { userAgentData?: { brands?: { brand: string }[] } }
+    ).userAgentData?.brands?.map((b) => b.brand),
+    brave: Boolean((navigator as { brave?: unknown }).brave),
+  });
   const synth =
     browserProvider && typeof window !== "undefined" ? window.speechSynthesis : undefined;
 
@@ -156,6 +210,7 @@ export function useSpeech(
   const [hearingError, setHearingError] = useState<string>();
   const canHear = Boolean(Rec) && (!onDeviceOnly || localHearing !== false);
   const canSpeak = Boolean(synth) && voices.length > 0;
+  const canStartCall = canHear && Boolean(navigator.mediaDevices?.getUserMedia);
   const why = !providers.length
     ? "Speech is off for this project: its AI policy does not let a voice leave this computer."
     : !Rec
@@ -228,6 +283,7 @@ export function useSpeech(
     return true;
   };
   const [callNote, setCallNote] = useState<string>();
+  const [callProblem, setCallProblem] = useState<CallProblem>();
   const ear = useRef<Ear | undefined>(undefined);
   const lastHeard = useRef(0);
   const speakingNow = useRef(false);
@@ -254,7 +310,7 @@ export function useSpeech(
       if (onDeviceOnly && "processLocally" in r) r.processLocally = true;
       let heardAny = false;
       r.onresult = (e) => {
-        if (rec.current !== r) return;
+        if (rec.current !== r || inputBlockedNow.current) return;
         let heard = "";
         for (let i = e.resultIndex; i < e.results.length; i++) {
           const result = e.results[i];
@@ -293,7 +349,7 @@ export function useSpeech(
         rec.current = undefined;
         setListening(false);
         setInterim("");
-        ended.current(heardAny);
+        ended.current(heardAny && !inputBlockedNow.current);
         if (clash.current) {
           clash.current = false;
           stopCall(
@@ -350,10 +406,9 @@ export function useSpeech(
   const openCallMicrophone = async (mine: number): Promise<boolean> => {
     if (!Rec) return false;
     setHearingError(undefined);
+    setCallProblem(undefined);
     if (!settings.told) {
-      flushSync(() =>
-        setNotice(whereLine("browser", browser, onDeviceOnly && localHearing === true)),
-      );
+      flushSync(() => setNotice(whereLine("browser", browser, onDeviceOnly)));
       save({ ...settings, told: true });
     }
     const cancelled = () => mine !== generation.current;
@@ -414,7 +469,15 @@ export function useSpeech(
       });
       [opened, detector] = audio;
     } catch (error) {
-      if (!cancelled() && error instanceof Error) setCallNote(error.message);
+      if (!cancelled() && error instanceof Error) {
+        setCallNote(error.message);
+        const reason = error.cause;
+        if (reason instanceof DOMException) {
+          if (reason.name === "NotAllowedError") setCallProblem("refused");
+          if (reason.name === "NotFoundError" || reason.name === "DevicesNotFoundError")
+            setCallProblem("unavailable");
+        }
+      }
       return false;
     } finally {
       if (callStart.current === controller) callStart.current = undefined;
@@ -430,7 +493,13 @@ export function useSpeech(
     return true;
   };
   const startCall = async () => {
-    if (!voice || !canHear || inputBlockedNow.current || callNow.current !== "idle") return;
+    if (
+      !voice ||
+      !canHear ||
+      (inputBlockedNow.current && !allowCallWhilePaused) ||
+      callNow.current !== "idle"
+    )
+      return;
     rec.current?.abort();
     const mine = ++generation.current;
     setCall("starting");
@@ -512,7 +581,7 @@ export function useSpeech(
       save({ ...settings, sound: on });
     },
     blocked,
-    voices: voices.map((v) => v.name),
+    voices: voiceOptions(voices, voices[0]?.name, "en"),
     ...(voice ? { voice: voice.name } : {}),
     setVoice: (name) => {
       const selected = voices.find((voice) => voice.name === name);
@@ -524,6 +593,16 @@ export function useSpeech(
     rate: settings.rate,
     setRate: (rate) => {
       if ([1, 1.5, 2].includes(rate)) save({ ...settings, rate });
+    },
+    applyVoicePreferences: ({ sound, voice: name, rate }) => {
+      player.current?.stop();
+      setBlocked(false);
+      save({
+        ...settings,
+        sound,
+        rate: [1, 1.5, 2].includes(rate) ? rate : settings.rate,
+        ...(name && voices.some((voice) => voice.name === name) ? { voice: name } : {}),
+      });
     },
     needsLocalCheck: Boolean(Rec) && onDeviceOnly && localHearing === undefined,
     checkingHearing,
@@ -543,9 +622,11 @@ export function useSpeech(
             ? why
             : undefined),
     ...(callNote ? { callNote } : {}),
+    ...(callProblem ? { callProblem } : {}),
+    canStartCall,
     listening,
     interim,
-    where: whereLine("browser", browser, onDeviceOnly && localHearing === true),
+    where: whereLine("browser", browser, onDeviceOnly),
     told: Boolean(settings.told),
     ...(notice ? { notice } : {}),
     toggleMic: () => {
@@ -562,6 +643,14 @@ export function useSpeech(
     endCall: () => stopCall(),
     speak,
     stopSpeaking,
+    playVoiceSample: (name, rate) => {
+      const selected = voices.find((candidate) => candidate.name === name) ?? voice;
+      if (!selected || !player.current || callNow.current !== "idle") return;
+      player.current.stop();
+      player.current.resume();
+      setBlocked(false);
+      player.current.speak("Hello, I’m Smith. This is my voice.", selected, rate, 0.65);
+    },
     speaking,
   };
 }

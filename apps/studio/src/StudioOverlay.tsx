@@ -164,7 +164,7 @@ export function OverlayPositionControl({
         aria-label={`Move ${label}`}
         aria-expanded={open}
         title="Drag or choose a corner"
-        className="grid size-8 cursor-grab touch-none place-items-center rounded text-sm text-muted hover:bg-subtle active:cursor-grabbing"
+        className="grid size-8 cursor-grab touch-none place-items-center rounded text-sm text-current hover:bg-current/15 active:cursor-grabbing"
         {...movement.gestures}
         onClick={(event) => {
           if (event.detail !== 0 && movement.consumeDrag()) return;
@@ -179,7 +179,7 @@ export function OverlayPositionControl({
         <fieldset
           aria-label={`${label} position`}
           className={cx(
-            "absolute right-0 z-10 w-max rounded-md border border-line bg-panel p-1 text-sm shadow-xl",
+            "absolute right-0 z-10 w-max rounded-md border border-line bg-panel p-1 text-sm text-fg shadow-xl",
             above ? "bottom-full mb-1" : "top-full mt-1",
           )}
         >

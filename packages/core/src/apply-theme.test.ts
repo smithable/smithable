@@ -1,7 +1,9 @@
 import { expect, test } from "vitest";
+import { parse } from "yaml";
 import { applyOperation, applyOperations } from "./apply.js";
 import { parseTheme, type ThemeIR } from "./theme.js";
 import { THEME_LIBRARY } from "./theme-library.js";
+import { FONTS } from "./theme-style.js";
 
 const spec = Object.values(
   import.meta.glob("../../../examples/booking/smithable.yml", {
@@ -120,4 +122,34 @@ test("select uses a theme as it is: an unchanged project theme, or a built-in gi
       mode: "select",
     }).ok,
   ).toBe(false);
+});
+
+test("the font, density and color chosen with the theme are kept in the same change, for the whole app (T4161)", () => {
+  const result = applyOperation({ spec, ux: "smithableUx: 0.1\n" }, "applyTheme", {
+    ...args,
+    page: "home",
+    settings: { font: FONTS[1] as string, density: "comfortable", primary: "#336699" },
+  });
+  if (!result.ok) throw new Error(result.message);
+  const ux = result.files.ux ?? "";
+  // The theme is chosen for the page alone; the settings stay the app's.
+  expect(ux).toMatch(/home:\s*\n\s*theme:\s*\n\s*preset: paper/);
+  expect(ux).toContain(FONTS[1] as string);
+  expect(ux).toContain("density: comfortable");
+  expect(ux).toContain("#336699");
+  const parsed = parse(ux) as {
+    theme?: { density?: string; brand?: { font?: string; primary?: string } };
+    pages?: { home?: { theme?: Record<string, unknown> } };
+  };
+  expect(parsed.theme?.density).toBe("comfortable");
+  expect(parsed.theme?.brand).toEqual({ font: FONTS[1], primary: "#336699" });
+  expect(parsed.pages?.home?.theme).toEqual({ preset: "paper" });
+});
+
+test("a setting the app does not know is refused and writes nothing", () => {
+  const result = applyOperation({ spec, ux: "smithableUx: 0.1\n" }, "applyTheme", {
+    ...args,
+    settings: { density: "huge" },
+  });
+  expect(result.ok).toBe(false);
 });

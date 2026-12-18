@@ -1,5 +1,13 @@
 import { describe, expect, test, vi } from "vitest";
-import { FirstLookReload, keepLook, LookSession } from "./first-look";
+import {
+  draftAfterApply,
+  draftIsEmpty,
+  draftSteps,
+  draftWords,
+  FirstLookReload,
+  keepLook,
+  LookSession,
+} from "./first-look";
 
 describe("keep in the first-look picker", () => {
   test("each step runs on the revision the one before left", async () => {
@@ -172,5 +180,50 @@ describe("the Look panel's own changes", () => {
     p.external();
     await expect(p.session.finish(false)).rejects.toThrow("Another change");
     expect(p.session.changed).toBe(true);
+  });
+});
+
+describe("a look tried on in Look's preview (T4161)", () => {
+  const name = (value: string) => value.toUpperCase();
+  test("empty until something is tried on", () => {
+    expect(draftIsEmpty({})).toBe(true);
+    expect(draftIsEmpty({ density: "compact" })).toBe(false);
+    // Back to the theme's own is a choice too: it is a reset to keep.
+    expect(draftIsEmpty({ font: "" })).toBe(false);
+  });
+  test("keeping it: a reset for each setting put back, and one setTheme for the rest", () => {
+    expect(draftSteps({})).toEqual([]);
+    expect(draftSteps({ density: "compact" })).toEqual([
+      { op: "setTheme", args: { density: "compact" } },
+    ]);
+    expect(draftSteps({ preset: "forest", font: "", density: "compact", primary: "" })).toEqual([
+      { op: "resetThemeOverride", args: { key: "font" } },
+      { op: "resetThemeOverride", args: { key: "primary" } },
+      { op: "setTheme", args: { preset: "forest", density: "compact" } },
+    ]);
+  });
+  test("after an Apply only what it kept comes off: a color changed meanwhile stays tried on", () => {
+    const applied = { density: "compact", font: "" };
+    expect(draftAfterApply(applied, applied)).toEqual({});
+    expect(draftAfterApply({ ...applied, primary: "#112233" }, applied)).toEqual({
+      primary: "#112233",
+    });
+    // The same setting changed again while it was written is not the one kept.
+    expect(draftAfterApply({ density: "comfortable", font: "" }, applied)).toEqual({
+      density: "comfortable",
+    });
+    // A theme left tried on for the lab (Customize keeps settings only) stays.
+    expect(
+      draftAfterApply({ preset: "forest", density: "compact" }, { density: "compact" }),
+    ).toEqual({ preset: "forest" });
+  });
+  test("said in a few words", () => {
+    expect(draftWords({ preset: "forest" }, name)).toBe("FOREST");
+    expect(draftWords({ density: "compact", font: "Lora" }, name)).toBe(
+      "the font Lora and compact density",
+    );
+    expect(draftWords({ preset: "a", font: "", primary: "#fff" }, name)).toBe(
+      "A, the theme's font and the brand color",
+    );
   });
 });

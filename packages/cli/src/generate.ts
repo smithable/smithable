@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import {
   copyKeptColumns,
@@ -8,6 +8,8 @@ import {
   generateApp,
   inTurn,
   quoteReferences,
+  RELEASE_EXCLUSIONS,
+  RELEASE_POLICY,
   renameColumnSql,
   renameInSnapshot,
   renameModelInSnapshot,
@@ -33,10 +35,15 @@ import { VERSION } from "./version.js";
 import { installing } from "./vite-cache.js";
 
 const RECORD = ".smithable/files.json";
+// These stubs import a per-concept generated contract. Incoming stubs use the
+// app's database and shared kit; custom pages and sections use shared props.
+const CONTRACT_STUB = /^src\/custom\/(actions|queries)\/[a-z][a-z0-9-]*\.ts$/;
 
 interface FileRecord {
   /** Smithable-owned files and the hash of what Smithable last wrote. */
   files: Record<string, string>;
+  /** Stubs actually created by the generator and their original content hashes. */
+  contractStubs?: Record<string, string>;
 }
 
 export interface GenerateFlags {
@@ -173,6 +180,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
   }
 
   const next: FileRecord = { files: {} };
+  const contractStubs: Record<string, string> = {};
   const changes: TreeChange[] = [];
   let written = 0;
   const changed: string[] = [];
@@ -184,8 +192,18 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     const path = join(dir, file.path);
     // Scaffold and custom files are created once and then belong to the project.
     if (file.zone === "scaffold" || file.zone === "custom") {
-      if (existsSync(path)) continue;
-      changes.push({ path, data: file.content });
+      if (file.zone === "custom" && CONTRACT_STUB.test(file.path)) {
+        const original = previous.contractStubs?.[file.path];
+        if (lstatSync(path, { throwIfNoEntry: false })) {
+          if (original) contractStubs[file.path] = original;
+          continue;
+        }
+        contractStubs[file.path] = hash(file.content);
+        changes.push({ path, data: file.content, fresh: true });
+      } else {
+        if (existsSync(path)) continue;
+        changes.push({ path, data: file.content });
+      }
       written++;
       changed.push(file.path);
       continue;
@@ -199,33 +217,94 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
   // Delete only what the generator no longer produces; scaffold files are never removed.
   const produced = new Set(files.map((f) => f.path));
   const removed = Object.keys(previous.files).filter((path) => !produced.has(path));
+  const stubCandidates = new Set([
+    ...Object.keys(previous.contractStubs ?? {}),
+    ...removed.map((path) => path.replace(/^src\/generated\//, "src/custom/")),
+    ...["actions", "queries"].flatMap((kind) => {
+      const folder = `src/custom/${kind}`;
+      const path = join(dir, folder);
+      return lstatSync(path, { throwIfNoEntry: false })?.isDirectory() &&
+        realpathSync(path) === join(realpathSync(dir), folder)
+        ? readdirSync(path).map((name) => `${folder}/${name}`)
+        : [];
+    }),
+  ]);
+  const removedStubs = new Map<string, string>();
+  for (const path of stubCandidates) {
+    if (!CONTRACT_STUB.test(path) || produced.has(path)) continue;
+    const target = join(dir, path);
+    const stat = lstatSync(target, { throwIfNoEntry: false });
+    if (!stat) continue;
+    const regular = stat.isFile() && realpathSync(target) === join(realpathSync(dir), path);
+    const original = previous.contractStubs?.[path];
+    const bytes = regular ? readFileSync(target) : undefined;
+    if (original && bytes && hash(bytes) === original) {
+      removedStubs.set(path, original);
+      continue;
+    }
+    const contract = path.replace("src/custom/", "src/generated/");
+    const module = contract.replace(/^src\//, "#/").slice(0, -3);
+    const dangling = new RegExp(`\\bfrom\\s*["']${module}["']`);
+    if (produced.has(contract) || (bytes && !dangling.test(bytes.toString("utf8")))) continue;
+    if (!bytes && !original && !removed.includes(contract)) continue;
+    io.err(
+      `Kept ${path} because its original contents could not be verified and its generated type would be missing. Remove the file if it is unused, update its imports, or restore the custom declaration in smithable.yml.\n`,
+    );
+    return 1;
+  }
+  next.contractStubs = contractStubs;
   for (const path of removed) changes.push({ path: join(dir, path), data: null });
+  for (const [path, sha256] of removedStubs) {
+    changes.push({ path: join(dir, path), data: null, removeIf: { root: dir, sha256 } });
+  }
   changes.push({ path: join(dir, RECORD), data: serializeRecord(next) });
   // One child for all of them where the project has its own user.
   if (flags.writes) flags.writes.change(changes);
   else changeTree(changes);
   if (applyOverrides(dir, flags.writes)) changed.push("pnpm-workspace.yaml");
-  io.out(`Generated ${files.length} files (${written} changed, ${removed.length} removed).\n`);
+  io.out(
+    `Generated ${files.length} files (${written} changed, ${removed.length + removedStubs.size} removed).\n`,
+  );
 
   if (!flags.tools) return 0;
   return runTools(
     dir,
     io,
     flags.migration,
-    flags.onlyChanged ? [...changed, ...removed] : undefined,
+    flags.onlyChanged ? [...changed, ...removed, ...removedStubs.keys()] : undefined,
     flags.installed,
     flags.writes,
   );
 }
 
 /**
- * Keeps the stack profile's security overrides in pnpm-workspace.yaml. The file belongs to
- * the project (pnpm edits it too): only these entries are Smithable's, the rest is left alone.
+ * Keeps the stack profile's security overrides and the release-age policy in
+ * pnpm-workspace.yaml. The file belongs to the project (pnpm edits it too): only these entries are
+ * Smithable's, the rest is left alone.
  */
 function applyOverrides(dir: string, writes?: ProjectWrites): boolean {
   const path = join(dir, "pnpm-workspace.yaml");
   if (!existsSync(path)) return false;
-  const workspace = new YamlEditor(treeText(path));
+  const before = treeText(path);
+  const text = reconcileWorkspace(before);
+  if (text === before) return false;
+  if (writes) writes.change([{ path, data: text }]);
+  else writeTreeFile(path, text);
+  return true;
+}
+
+/**
+ * A pnpm-workspace.yaml with the stack profile's overrides and the release-age policy (T4044) in
+ * place, whatever the file said before: the three policy settings are written as they are (an
+ * app that says another value gets ours back), and a release-age exclusion (pnpm writes one in its
+ * non-strict mode, or a hand) is removed: no persisted exception stays, none is ever added.
+ */
+export function reconcileWorkspace(text: string): string {
+  const workspace = new YamlEditor(text);
+  for (const [setting, value] of Object.entries(RELEASE_POLICY))
+    if (workspace.get([setting]) !== value) workspace.put([setting], value);
+  for (const exclusion of RELEASE_EXCLUSIONS)
+    if (workspace.has([exclusion])) workspace.removeAndPrune([exclusion], 0);
   for (const retired of STACK_PROFILE.retiredOverrides)
     if (workspace.has(["overrides", retired])) workspace.removeAndPrune(["overrides", retired], 0);
   for (const [dependency, version] of Object.entries(STACK_PROFILE.overrides)) {
@@ -235,10 +314,7 @@ function applyOverrides(dir: string, writes?: ProjectWrites): boolean {
     } else if (workspace.has(["overrides"])) workspace.add(["overrides"], dependency, version);
     else workspace.add([], "overrides", { [dependency]: version });
   }
-  if (workspace.text === treeText(path)) return false;
-  if (writes) writes.change([{ path, data: workspace.text }]);
-  else writeTreeFile(path, workspace.text);
-  return true;
+  return workspace.text;
 }
 
 /**
@@ -313,8 +389,28 @@ export async function runTools(
       ...migrationOutputs(dir, journal).filter((path) => !existing?.has(path)),
     ]);
     try {
+      let known: number;
+      try {
+        known = journalEntries(journal).length;
+      } catch (error) {
+        io.err(
+          `The migration journal cannot be read (${errorText(error)}); the change is stopped.\n`,
+        );
+        return 1;
+      }
       const made = await steps.createMigration(migration);
-      if (made === undefined && !migrate(dir, migration, run)) return 1;
+      if (made === undefined) {
+        if (!migrate(dir, migration, run)) return 1;
+        // drizzle-kit stamps the clock, which may have been put back since the last migration.
+        try {
+          raiseJournalTimes(journal, known);
+        } catch (error) {
+          io.err(
+            `The new migrations' times could not be set (${errorText(error)}); the change is stopped.\n`,
+          );
+          return 1;
+        }
+      }
     } finally {
       finish?.();
     }
@@ -330,12 +426,49 @@ export async function runTools(
   lap("route generator");
   if (schema && migration?.apply) {
     // Here, or (undefined) by the app's own database module, in a process of its own.
-    const applied = (await steps.applyMigrations()) ?? run(["exec", "tsx", "src/db/index.ts"]);
+    let applied = await steps.applyMigrations();
+    if (applied === undefined) {
+      applied = run(["exec", "tsx", "src/db/index.ts"]);
+      // The app's own startup ran them in a process of its own: success only once a read-only
+      // look says every journal entry is in the database; not known is not a success.
+      if (applied && (await steps.verifyMigrations()) !== true) {
+        io.err("Could not confirm that every migration was applied; the change is stopped.\n");
+        applied = false;
+      }
+    }
     migration.outcome = applied ? "applied" : "failed";
     if (!applied) return 1;
     lap("migration");
   }
   return 0;
+}
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** The journal's entries: none when there is no journal yet; an unreadable one throws. */
+function journalEntries(journal: string): { when: number }[] {
+  if (!existsSync(journal)) return [];
+  return (JSON.parse(treeText(journal)) as { entries: { when: number }[] }).entries;
+}
+
+/** Entries from `known` on get a time later than the one before: only this operation's own. */
+export function raiseJournalTimes(journal: string, known: number): void {
+  // No journal and none before (known is 0): drizzle-kit wrote nothing to put in order. History
+  // that is gone, or a journal that is unreadable, throws.
+  if (!existsSync(journal) && known === 0) return;
+  const parsed = JSON.parse(treeText(journal)) as { entries: { when: number }[] };
+  // The history is never rewritten: fewer entries than before is a failure, not a fix to make.
+  if (parsed.entries.length < known) throw new Error("the journal has fewer entries than before");
+  let changed = false;
+  for (let i = Math.max(known, 1); i < parsed.entries.length; i++) {
+    const floor = (parsed.entries[i - 1]?.when ?? 0) + 1;
+    const entry = parsed.entries[i];
+    if (entry && entry.when < floor) {
+      entry.when = floor;
+      changed = true;
+    }
+  }
+  if (changed) writeTreeFile(journal, JSON.stringify(parsed, null, 2));
 }
 
 function migrationOutputs(dir: string, journal: string): string[] {
@@ -508,12 +641,16 @@ export function readRecord(dir: string): FileRecord {
   try {
     const saved = JSON.parse(treeText(join(dir, RECORD))) as {
       files: Record<string, string> | { path: string; sha256: string }[];
+      contractStubs?: { path: string; sha256: string }[];
     };
     // A list of { path, sha256 }; records written before 2026-09-28 map paths to hashes.
     return {
       files: Array.isArray(saved.files)
         ? Object.fromEntries(saved.files.map((f) => [f.path, f.sha256]))
         : saved.files,
+      ...(Array.isArray(saved.contractStubs)
+        ? { contractStubs: Object.fromEntries(saved.contractStubs.map((f) => [f.path, f.sha256])) }
+        : {}),
     };
   } catch {
     return { files: {} };
@@ -526,10 +663,14 @@ export function readRecord(dir: string): FileRecord {
  */
 function serializeRecord(record: FileRecord): string {
   const files = Object.entries(record.files).map(([path, sha256]) => ({ path, sha256 }));
-  return `${JSON.stringify({ files }, null, 2)}\n`;
+  const contractStubs = Object.entries(record.contractStubs ?? {}).map(([path, sha256]) => ({
+    path,
+    sha256,
+  }));
+  return `${JSON.stringify(contractStubs.length ? { files, contractStubs } : { files }, null, 2)}\n`;
 }
 
-function hash(text: string): string {
+function hash(text: string | Buffer): string {
   return createHash("sha256").update(text).digest("hex");
 }
 

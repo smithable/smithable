@@ -117,6 +117,41 @@ describe("smithable.ux.yml", () => {
     ).toMatchObject({ ok: false });
   });
 
+  test("Ask's dictation: off unless the owner says so, set and undone by its operation, nothing but a yes or no accepted (T4065)", () => {
+    const read = (text: string) => validateUx({ path: "smithable.ux.yml", text }, ir);
+    // Off by default, for new and existing apps: nothing said is off.
+    expect(read("smithableUx: 0.1\n").ux?.assistant.dictation).toBe(false);
+    expect(read("smithableUx: 0.1\nassistant: { voice: formal }\n").ux?.assistant.dictation).toBe(
+      false,
+    );
+    expect(read("smithableUx: 0.1\nassistant: { dictation: true }\n").ux?.assistant.dictation).toBe(
+      true,
+    );
+    expect(codes("smithableUx: 0.1\nassistant: { dictation: maybe }\n").length).toBeGreaterThan(0);
+    const on = applyOperation({ spec: crm, ux: "smithableUx: 0.1\n" }, "setAssistantDictation", {
+      value: "on",
+    });
+    if (!on.ok) throw new Error(on.message);
+    expect(on.files.ux).toMatch(/assistant:\n {2}dictation: true/);
+    expect(on.description).toBe("Ask takes dictation (a microphone in its panel)");
+    // The voice beside it is left as it was, and off writes nothing at all.
+    const both = applyOperation({ spec: crm, ux: on.files.ux }, "setAssistantVoice", {
+      voice: "friendly",
+    });
+    if (!both.ok) throw new Error(both.message);
+    expect(both.files.ux).toMatch(/dictation: true/);
+    const off = applyOperation({ spec: crm, ux: on.files.ux }, "setAssistantDictation", {
+      value: "off",
+    });
+    expect(off.ok && off.files.ux).not.toContain("assistant");
+    expect(off.ok && off.description).toBe("Ask takes no dictation");
+    expect(
+      applyOperation({ spec: crm, ux: "smithableUx: 0.1\n" }, "setAssistantDictation", {
+        value: "sometimes",
+      }),
+    ).toMatchObject({ ok: false });
+  });
+
   test("theme, brand and page settings", () => {
     const { ux } = validateUx(
       {
@@ -147,7 +182,7 @@ tones:
       pages: {
         customers: { columns: ["name", "segment", "email"], fieldOrder: ["name", "email"] },
       },
-      assistant: { voice: "plain" },
+      assistant: { voice: "plain", dictation: false },
       tones: { "Order.status": { shipped: "success", canceled: "danger" } },
     });
   });

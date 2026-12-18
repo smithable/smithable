@@ -130,6 +130,27 @@ function spawned(command: string, args: string[]): [string, string[], { shell?: 
   return [command, quoted, { shell: true }];
 }
 
+/**
+ * Like execQuiet, with more environment for the child (on top of childOptions(), as exec does).
+ * Its own function so that execQuiet's approved call stays exactly as the spawn guard has it.
+ */
+export function execQuietWith(
+  command: string,
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): number {
+  const [run, given, shell] = spawned(command, args);
+  const result = spawnSync(run, given, {
+    cwd,
+    encoding: "utf8",
+    ...shell,
+    ...childOptions(process.env, env),
+  });
+  if (result.status !== 0) process.stderr.write(`${result.stdout ?? ""}${result.stderr ?? ""}`);
+  return result.status ?? 1;
+}
+
 /** Runs a command and shows its output only when it fails (a tool that talks while it works). */
 export function execQuiet(command: string, args: string[], cwd: string): number {
   const [run, given, shell] = spawned(command, args);

@@ -1,0 +1,8 @@
+id: migration-clock-skipped
+title: A migration made after the computer's clock was put back could be skipped without a word, and the app started without its table or column.
+severity: fix
+exposure: An app could start on an incomplete database and fail on the first request that needs the missing table or column; no data was exposed.
+introduced: unknown
+affects:
+  features: [any]
+migration: none
