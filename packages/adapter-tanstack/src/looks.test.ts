@@ -272,7 +272,7 @@ test("hero-shapes' stylesheet draws three looks from the theme's own tokens, pas
   expect(css).toContain("--field-travel: none;");
   // The Landing kit says the same by the look's name, and draws the layer's three shapes.
   const landing = TEMPLATES["src/kit/Landing.tsx"] ?? "";
-  expect(landing).toContain('field.startsWith("shapes-")');
+  expect(landing).toContain('field?.startsWith("shapes-")');
   expect(landing).toContain('data-field-tone={onField ? (washed ? "wash" : "light") : undefined}');
   expect(landing).toMatch(/<span>\s*<i \/>\s*<i \/>\s*<i \/>\s*<\/span>/);
   // The headline is the large one of a hero with no picture, also where a kept picture is hidden.

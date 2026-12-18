@@ -1382,7 +1382,7 @@ function HeroView({
   const onField = !!field && field !== "none";
   // A field that fills the hero with the primary and sets the text on it (hero-shapes.css); the
   // registry's names for them (look-plugins.ts) all start so. Only a plain hero has a field.
-  const washed = onField && field.startsWith("shapes-");
+  const washed = onField && !!field?.startsWith("shapes-");
   // Over a picture across the width: the brand's wash (the cover's own) or a dark scrim (the
   // photo's own); each layout keeps its size and takes the wash it is given (look-gap §4).
   const wash = overlay ?? (layout === "cover" ? "brand" : "dark");
