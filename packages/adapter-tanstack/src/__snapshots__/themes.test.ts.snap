@@ -42,6 +42,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --ask-rim-end: #5a6172;
   --ask-play: ask-colours;
   --primary-text: #8fb4ff;
+  --wash-strength: 0.7;
   --picture-filter: none;
   --radius: 12px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -164,6 +165,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --ask-rim-end: #5a6172;
   --ask-play: ask-colours;
   --primary-text: #8fb4ff;
+  --wash-strength: 0.62;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -224,6 +226,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --ask-rim-end: #858996;
   --ask-play: ask-colours;
   --primary-text: #3043b6;
+  --wash-strength: 0.58;
   --picture-filter: none;
   --radius: 12px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -346,6 +349,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --ask-rim-end: #69645e;
   --ask-play: ask-colours;
   --primary-text: #e8b04a;
+  --wash-strength: 0.62;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -404,6 +408,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --ask-rim-end: #858996;
   --ask-play: ask-colours;
   --primary-text: #3043b6;
+  --wash-strength: 0.58;
   --picture-filter: none;
   --radius: 12px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -526,6 +531,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --ask-rim-end: #69645e;
   --ask-play: ask-colours;
   --primary-text: #e8b04a;
+  --wash-strength: 0.62;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -581,6 +587,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --ask-rim-end: #858996;
   --ask-play: ask-colours;
   --primary-text: #3043b6;
+  --wash-strength: 0.58;
   --picture-filter: grayscale(1) sepia(1) hue-rotate(194deg) saturate(1.6) contrast(1.05);
   --radius: 12px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -703,6 +710,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --ask-rim-end: #69645e;
   --ask-play: ask-colours;
   --primary-text: #e8b04a;
+  --wash-strength: 0.62;
   --picture-filter: grayscale(1) sepia(1) hue-rotate(1deg) saturate(1.6) contrast(1.05);
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);

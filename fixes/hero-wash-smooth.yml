@@ -4,5 +4,5 @@ severity: fix
 exposure: none
 introduced: unknown
 affects:
-  kit: [src/kit/Landing.tsx, src/styles.css]
+  kit: [src/kit/Landing.tsx]
 migration: none
