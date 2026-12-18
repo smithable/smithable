@@ -96,14 +96,16 @@ export async function checkAskDictation(dir) {
     const note = sheet.locator('[data-part="dictation-note"]');
     const box = sheet.getByLabel("Question");
     const made = () => page.evaluate(() => window.__rec.made.length);
+    // The handler itself is called, as the browser would call a saved one: a missing handler is a
+    // failure of the test, never a silent skip. "latest" is the newest recognizer's own; anything
+    // else is a function saved earlier (window.__saved).
     const hear = async (words, from = "latest") => {
       await page.evaluate(
         ([words, from]) => {
-          const one = from === "latest" ? window.__rec.made.at(-1) : window.__saved[from];
-          one.onresult?.({
-            resultIndex: 0,
-            results: [{ isFinal: true, 0: { transcript: words } }],
-          });
+          const handler =
+            from === "latest" ? window.__rec.made.at(-1).onresult : window.__saved[from];
+          if (typeof handler !== "function") throw new Error(`no handler to call for ${from}`);
+          handler({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: words } }] });
         },
         [words, from],
       );
@@ -140,7 +142,8 @@ export async function checkAskDictation(dir) {
       "send left A listening",
     );
     await set({ who: "b", dictation: true });
-    await page.locator('[data-kit="ask-launch"]').waitFor();
+    // The old panel is gone and the new one is closed (a closed panel stays in the page, hidden).
+    await sheet.waitFor({ state: "hidden" });
     // B's panel is new: closed, no draft, nothing heard, nothing left listening, no notice.
     assert.equal(await sheet.isVisible(), false, "B's panel opened with A's");
     await open();
@@ -184,6 +187,34 @@ export async function checkAskDictation(dir) {
     await mic.click();
     await note.waitFor();
     assert.equal(await made(), 2, "a stored mark started it without telling");
+
+    // Another person arrives while B is listening with an unsent question: it is aborted on the
+    // switch itself (nothing was sent), and what the old listener says later places nothing.
+    await note.getByRole("button", { name: "Start dictating" }).click();
+    const listening = (await made()) - 1;
+    await box.fill("unsent b");
+    await hear("heard b");
+    assert.equal(await box.inputValue(), "unsent b heard b", "B's words were not placed");
+    await page.evaluate((index) => {
+      window.__saved.b2 = window.__rec.made[index].onresult;
+    }, listening);
+    assert.equal(
+      await page.evaluate((index) => window.__rec.made[index].aborted === true, listening),
+      false,
+      "it was aborted before the switch",
+    );
+    await set({ who: "c", dictation: true });
+    // The old panel is gone and the new one is closed (a closed panel stays in the page, hidden).
+    await sheet.waitFor({ state: "hidden" });
+    assert.equal(
+      await page.evaluate((index) => window.__rec.made[index].aborted === true, listening),
+      true,
+      "the switch did not abort the listener",
+    );
+    await open();
+    assert.equal(await box.inputValue(), "", "C has B's unsent question");
+    await hear("late from B", "b2");
+    assert.equal(await box.inputValue(), "", "B's late words reached C's box");
 
     // A reload is anyone's first: told again, so are people sharing a browser who are not signed in.
     await load();
