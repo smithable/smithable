@@ -11,6 +11,12 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
+    /* Only the place of its parts: a folded hint keeps its place, and the box around it must not
+       take the clicks of a control that lies under it (T4177). */
+    pointer-events: none;
+  }
+  [data-chat="corner"] > * {
+    pointer-events: auto;
   }
   [data-chat="launcher"] {
     display: grid;
