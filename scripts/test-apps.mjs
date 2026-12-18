@@ -7078,6 +7078,14 @@ async function askPanelFlow(dir, base) {
       await note.waitFor();
       await wholeInWindow(note, "Ask's dictation notice (390 x 560)");
       await wholeInWindow(mic, "Ask's microphone with the notice up (390 x 560)");
+      // The composer is whole inside the panel too, not cut by its edge: the question box and the
+      // panel's foot.
+      {
+        const boxAt = await questionBox.boundingBox();
+        const panelAt = await askSheet.boundingBox();
+        if (!boxAt || !panelAt || boxAt.y + boxAt.height > panelAt.y + panelAt.height - 4)
+          throw new Error("the question box is cut by the panel's edge while the notice is up");
+      }
       await shot("1-before-permission");
       await note.getByRole("button", { name: "Start dictating" }).click();
       await hear("show my ta", false, 2);

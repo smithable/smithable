@@ -319,7 +319,7 @@ function AskPanel({
           }
           composer={
             <form method="post" onSubmit={submit} className="space-y-2">
-              {tries.length > 0 && (
+              {tries.length > 0 && !telling && (
                 <div data-part="starters" className="space-y-1">
                   <p className="text-xs text-muted-foreground">{w.tryAsking}</p>
                   <div className="flex flex-wrap gap-1.5">
