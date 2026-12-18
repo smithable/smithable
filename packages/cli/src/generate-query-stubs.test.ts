@@ -2,11 +2,27 @@ import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyOperation } from "@smithable/core";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { generate, readRecord } from "./generate.js";
+import { git } from "./git.js";
+import { runOperation } from "./op.js";
 import { withProjectWrites } from "./project-writes.js";
+import { redo } from "./redo.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
+import { undoLatest } from "./undo.js";
+
+vi.mock("./generate.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./generate.js")>();
+  return {
+    ...actual,
+    generate: (
+      dir: string,
+      io: Parameters<typeof actual.generate>[1],
+      flags: Parameters<typeof actual.generate>[2],
+    ) => actual.generate(dir, io, { ...flags, tools: false }),
+  };
+});
 
 const stub = "src/custom/queries/lately.ts";
 const contract = "src/generated/queries/lately.ts";
@@ -139,4 +155,80 @@ test("a later failure rolls back stub deletion, its contract and provenance", as
   expect(io.stderr).toContain("The command's file changes were undone.");
   expect(io.stderr).not.toContain("The generated stub was not removed.");
   expect([stub, contract, record].map((path) => readFileSync(join(app.dir, path)))).toEqual(before);
+});
+
+async function checkpointedProject() {
+  const app = project();
+  await app.generate();
+  for (const args of [
+    ["init", "-q"],
+    ["config", "user.name", "Integration Test"],
+    ["config", "user.email", "test@example.invalid"],
+    ["add", "-A"],
+    ["commit", "--quiet", "-m", "smithable: Test project"],
+  ]) {
+    const result = git(app.dir, args);
+    expect(result.ok, result.out).toBe(true);
+  }
+  return app;
+}
+
+test.each([
+  { label: "queries section", path: ["queries"], keepOther: false },
+  { label: "named query", path: ["queries", "lately"], keepOther: true },
+])(
+  "undo and redo of removing the $label restore and remove the stub",
+  async ({ path, keepOther }) => {
+    const app = await checkpointedProject();
+    async function add(query: string) {
+      const io = captureIo();
+      expect(
+        await runOperation(app.dir, io, "addQuery", { query, returns: "Order" }, { yes: true }),
+        io.stderr,
+      ).toBe(0);
+    }
+    await add("lately");
+    if (keepOther) await add("other");
+    const original = readFileSync(join(app.dir, stub));
+    let io = captureIo();
+    expect(
+      await runOperation(app.dir, io, "editSpec", { path, value: null }, { yes: true }),
+      io.stderr,
+    ).toBe(0);
+    expect(existsSync(join(app.dir, stub))).toBe(false);
+
+    io = captureIo();
+    expect(await undoLatest(app.dir, io), io.stderr).toBe(0);
+    expect(readFileSync(join(app.dir, stub))).toEqual(original);
+    expect(readRecord(app.dir).contractStubs?.[stub]).toBeDefined();
+
+    io = captureIo();
+    expect(await redo(app.dir, io), io.stderr).toBe(0);
+    expect(existsSync(join(app.dir, stub))).toBe(false);
+    expect(existsSync(join(app.dir, contract))).toBe(false);
+    expect(readRecord(app.dir).contractStubs?.[stub]).toBeUndefined();
+    expect(existsSync(join(app.dir, "src/custom/queries/other.ts"))).toBe(keepOther);
+  },
+);
+
+test("redo still refuses unrelated structured spec edits", async () => {
+  const app = await checkpointedProject();
+  const original = readFileSync(join(app.dir, "smithable.yml"));
+  const edited = captureIo();
+  expect(
+    await runOperation(
+      app.dir,
+      edited,
+      "editSpec",
+      { path: ["app", "description"], value: "A new CRM description." },
+      { yes: true },
+    ),
+    edited.stderr,
+  ).toBe(0);
+  expect(await undoLatest(app.dir, captureIo())).toBe(0);
+
+  const io = captureIo();
+  expect(await redo(app.dir, io)).toBe(1);
+  expect(io.stderr).toContain("This change cannot be redone");
+  expect(readFileSync(join(app.dir, "smithable.yml"))).toEqual(original);
 });

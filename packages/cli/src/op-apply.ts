@@ -55,7 +55,7 @@ import {
   outsideBounds,
   requiredButEmpty,
 } from "./op-data.js";
-import { AUTH, CONTENT, projectFiles, SPEC, UX } from "./op-files.js";
+import { AUTH, CONTENT, projectFiles, queryRemovalArgs, SPEC, UX } from "./op-files.js";
 import type { OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
 import { beginOp, endOp, recoverCutOff } from "./op-recovery.js";
@@ -685,7 +685,7 @@ export async function applyAndCheckpoint(
       : prepared && operation?.name === "importRecords"
         ? { ...args, text: undefined, from: keepImport(dir, id, prepared.text) }
         : operation?.name === "editSpec"
-          ? { ...(args.file ? { file: args.file } : {}) }
+          ? (queryRemovalArgs(args) ?? { ...(args.file ? { file: args.file } : {}) })
           : args;
     const recordedName = plan ? plan.recorded.op : (operation?.name ?? name);
     changeTree([
