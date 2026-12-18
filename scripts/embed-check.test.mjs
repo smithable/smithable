@@ -33,7 +33,7 @@ function embedFixture(t) {
     mkdirSync(join(repo, dir), { recursive: true });
   copyFileSync(new URL("embed.mjs", import.meta.url), join(repo, "scripts/embed.mjs"));
   writeFileSync(join(repo, "packages/core/src/csv.ts"), "");
-  writeFileSync(join(repo, "apps/studio/src/speech/words.ts"), "");
+  writeFileSync(join(repo, "apps/studio/src/speech/browser.ts"), "");
   for (const file of ["Chat.tsx", "chat.css"])
     writeFileSync(join(repo, "apps/studio/src/chat", file), "");
   const embed = (...args) =>

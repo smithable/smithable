@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import studioChat from "../../../apps/studio/src/chat/Chat.tsx?raw";
 import studioChatCss from "../../../apps/studio/src/chat/chat.css?raw";
-import studioSpeechWords from "../../../apps/studio/src/speech/words.ts?raw";
+import studioSpeechWords from "../../../apps/studio/src/speech/browser.ts?raw";
 import coreCsv from "../../core/src/csv.ts?raw";
 import { TEMPLATES } from "./templates.gen.js";
 
