@@ -359,7 +359,12 @@ export function typecheckCheck(
       const lockMode = existsSync(join(dir, "pnpm-lock.yaml"))
         ? "--frozen-lockfile"
         : "--no-lockfile";
-      const code = installing(dir, () => execQuiet("pnpm", ["install", lockMode], dir));
+      // A frozen install chooses no version: no publication time is asked for (T4151).
+      const relaxed =
+        lockMode === "--frozen-lockfile"
+          ? { pnpm_config_minimum_release_age_ignore_missing_time: "true" }
+          : undefined;
+      const code = installing(dir, () => execQuiet("pnpm", ["install", lockMode], dir, relaxed));
       if (code !== 0) {
         setCheck(v, "dependencies", "failed", `The app's dependency setup failed (exit ${code}).`, {
           reason: "dependency setup failed",
