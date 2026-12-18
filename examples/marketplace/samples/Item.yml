@@ -3,7 +3,7 @@
 # public/images/CREDITS.md. The first picture of each record is its cover.
 - title: Wooden sideboard
   photos:
-    - { file: market-sideboard-1.webp, alt: "A teak sideboard with two doors and four drawers against a white wall", generated: true }
+    - { file: market-sideboard-1.webp, alt: "A worn teak sideboard in a living room with a plant, a lamp and photographs on top", generated: true }
   description: Wooden sideboard with two doors and four central drawers.
   price: 180
   category: furniture
@@ -19,7 +19,7 @@
   place: Mariehamn
 - title: Green floor lamp
   photos:
-    - { file: market-lamp-1.webp, alt: "A green floor lamp against a pale green wall", generated: false }
+    - { file: market-lamp-1.webp, alt: "A green metal floor lamp in a living room corner next to an armchair", generated: true }
   description: Metal, 150 cm tall, with a shade that tilts. The bulb is included.
   price: 25
   category: furniture
@@ -27,7 +27,7 @@
   place: Lemland
 - title: City bike, seven gears
   photos:
-    - { file: market-city-bike-1.webp, alt: "A black bike on the grass by a pond at sunset", generated: false }
+    - { file: market-city-bike-1.webp, alt: "A black city bike with mudguards on a gravel drive by a house wall", generated: true }
   description: Black frame with mudguards and a kickstand. Serviced this spring.
   price: 180
   category: bikes
@@ -35,8 +35,8 @@
   place: Mariehamn
 - title: Wooden pull-along toys
   photos:
-    - { file: market-toys-1.webp, alt: "Three wooden pull-along toys: a car, a star and a duck", generated: false }
-  description: A car, a star and a duck in oiled wood, for ages 1 to 3. Our youngest has outgrown them.
+    - { file: market-toys-1.webp, alt: "Three wooden pull-along toys, a car, a star and a duck, on a wooden floor", generated: true }
+  description: A car, a star and a duck in wood, for ages 1 to 3. Our youngest has outgrown them.
   price: 20
   category: kids
   condition: good
@@ -51,7 +51,7 @@
   place: Saltvik
 - title: Silver laptop
   photos:
-    - { file: market-laptop-1.webp, alt: "A silver laptop open on a wooden kitchen table", generated: true }
+    - { file: market-laptop-1.webp, alt: "A silver laptop open on a kitchen table, its screen showing a blue desktop with a few icons", generated: true }
   description: 8 GB memory, 256 GB disk. Battery lasts about six hours. Charger included.
   price: 290
   category: electronics
@@ -83,17 +83,17 @@
   place: Sund
 - title: Wooden rowing boat
   photos:
-    - { file: market-rowboat-1.webp, alt: "A wooden rowing boat moored at a jetty", generated: true }
-  description: Varnished wooden rowing boat with three thwarts. Ready for the summer.
+    - { file: market-rowboat-1.webp, alt: "A worn wooden rowing boat moored at a jetty, with a rope, a bucket and two oars beside it", generated: true }
+  description: Wooden rowing boat with three thwarts and two oars. The varnish is worn in places. Ready for the summer.
   price: 600
   category: sports
   condition: good
   place: Eckerö
-- title: Three old books
+- title: "A Boatman's Year"
   photos:
-    - { file: market-books-1.webp, alt: "A stack of old leather-bound books", generated: false }
-  description: Leather-bound, from the 1890s. The spines are worn, the pages clean.
-  price: 30
+    - { file: market-books-1.webp, alt: "An old green cloth-bound book titled A Boatman's Year on a worn coffee table", generated: true }
+  description: "A Boatman's Year, a cloth-bound book from the 1890s, a boatman's notes through the seasons. Faded and worn at the corners, the pages clean."
+  price: 15
   category: other
   condition: worn
   place: Hammarland
