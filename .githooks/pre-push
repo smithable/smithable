@@ -130,6 +130,6 @@ while read -r _ lsha rref rsha; do
   merge_of_main "$lsha" "$rsha" && continue
   linted "$lsha" || merge_of_main "$lsha" "$rsha" linted ||
     refuse "lint has not passed on this tree ($(git rev-parse "$lsha^{tree}"))." \
-      "scripts/verify.sh --lint (commit everything first, or run it on the files as they will be committed)"
+      "scripts/verify.sh --lint in a clean worktree at the commit; inspect tracked and nonignored untracked changes with git status --short"
 done
 exit 0
