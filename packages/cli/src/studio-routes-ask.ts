@@ -54,7 +54,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
   if (req.method === "POST" && url.pathname === "/api/ask") {
     // A model proposes; nothing changes until the proposal is applied. The conversation so
     // far and the docs' parts the page found go with the request (A 152), each cut short.
-    const { request, conversation, docs, scope, place } = await body();
+    const { request, conversation, docs, scope, place, dictated } = await body();
     const slot = scope === "reference-help" ? "referenceHelp" : "standard";
     const text = (value: unknown, max: number) =>
       typeof value === "string" ? value.slice(0, max) : undefined;
@@ -87,6 +87,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     const proposal = await proposeFor(dir, quiet, String(request ?? ""), id, {
       conversation: turns,
       docs: parts,
+      dictated: dictated === true,
     });
     const before =
       proposal?.kind === "change" ? proposalVerification(proposal.operations) : undefined;

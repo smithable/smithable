@@ -598,7 +598,7 @@ export function asks(viewer: Viewer | null): boolean {
 }
 
 /** A question answered as the person asking (or a visitor), with what they may read and do. */
-export async function ask(viewer: Viewer | null, question: string, turns: Turn[] = []): Promise<Answer> {
+export async function ask(viewer: Viewer | null, question: string, turns: Turn[] = [], dictated = false): Promise<Answer> {
   const caller = viewer?.role ?? "visitor";
   if (!Object.hasOwn(ASKS, caller)) throw new AccessDenied(viewer !== null);
   const kinds = Object.hasOwn(WORDS, caller) ? (WORDS[caller]?.() ?? []) : [];
@@ -611,7 +611,8 @@ export async function ask(viewer: Viewer | null, question: string, turns: Turn[]
     offer: offerFor(viewer),
     kinds,
     call: (tool, args) => callTool(viewer, tool, args),
-    turns,${ir.app.timezone ? `\n    timeZone: ${JSON.stringify(ir.app.timezone)},` : ""}
+    turns,
+    dictated,${ir.app.timezone ? `\n    timeZone: ${JSON.stringify(ir.app.timezone)},` : ""}
     model: viewer && ASKS[caller] === "model" ? hostModel(viewer.id) : undefined,
     // A visitor is never answered by a model; a person signed in is told in the kit's words.
     unread: viewer

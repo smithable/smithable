@@ -256,6 +256,10 @@ interface Answer {
   rule?: string;
 }
 
+/** Said to the model only for a request that was dictated (T4186). */
+export const DICTATED =
+  "This request was dictated: a speech recogniser wrote it down, so a word may be one that sounds the same (add and ad, there and their, right and write). Read such words by what makes sense in this app, and ask back only when you truly cannot tell.";
+
 /**
  * Asks the allowed models, cheapest tier first, for the operations a request means. A model
  * gets two chances to repair an answer that does not apply; after that, or when it says no
@@ -279,6 +283,8 @@ export async function proposeChange(options: {
   conversation?: { request: string; reply: string }[];
   /** Parts of docs.smithable.ai the person's browser found for the request, to answer from, each with its search score when the search gave one. */
   docs?: { title: string; url: string; text: string; score?: number }[];
+  /** The request was dictated: the browser wrote down what was said, so a word may sound like the one meant (T4186). */
+  dictated?: boolean;
   /** The parts of the app's plain-language summary the request names, or the whole (T755). */
   app?: string;
   /** What every app does by itself, in the kit's words (the adapter's kitSummary). */
@@ -349,9 +355,10 @@ export async function proposeChange(options: {
     .join("\n");
   const docs = (options.docs ?? []).map((d) => `${d.title} (${d.url}): ${d.text}`).join("\n");
   // Both searches run for every request that reaches a model, each labelled (T755).
-  const around = `${said ? `\n\nThe conversation so far:\n${said}` : ""}${options.app ? `\n\nFrom this app:\n${options.app}` : ""}${docs ? `\n\nFrom the docs:\n${docs}` : ""}`;
+  const heard = options.dictated ? `\n\n${DICTATED}` : "";
+  const around = `${heard}${said ? `\n\nThe conversation so far:\n${said}` : ""}${options.app ? `\n\nFrom this app:\n${options.app}` : ""}${docs ? `\n\nFrom the docs:\n${docs}` : ""}`;
   // A change's prompt carries no docs parts: it chooses operations, not words to quote (T844 A).
-  const aroundChange = `${said ? `\n\nThe conversation so far:\n${said}` : ""}${options.app ? `\n\nFrom this app:\n${options.app}` : ""}`;
+  const aroundChange = `${heard}${said ? `\n\nThe conversation so far:\n${said}` : ""}${options.app ? `\n\nFrom this app:\n${options.app}` : ""}`;
   // Nothing of the app and nothing of the docs matches it (small talk, off topic): the short
   // conversation prompt answers it, not the whole app with its operations (T844 A). Should it be
   // a change after all, the model says so and the normal path below runs.

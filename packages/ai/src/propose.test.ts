@@ -3,6 +3,7 @@ import { buildContext, buildIndex } from "@smithable/index";
 import { describe, expect, test } from "vitest";
 import {
   answerSchema,
+  DICTATED,
   plainSchema,
   promptFor,
   proposeChange,
@@ -587,5 +588,30 @@ describe("a create, read or write a role loses", () => {
     });
     expect(model.prompts).toHaveLength(1);
     expect(result.kind).toBe("change");
+  });
+});
+
+describe("a dictated request (T4186)", () => {
+  const sentFor = async (dictated?: boolean) => {
+    const model = scripted([{ kind: "answer", text: "Use Review and publish." }]);
+    await proposeChange({
+      request: "How do I publish this app?",
+      files: { spec },
+      context: buildContext(index, "How do I publish this app?"),
+      providers: [model],
+      ...(dictated === undefined ? {} : { dictated }),
+    });
+    return model.prompts.join("\n");
+  };
+
+  test("says it was dictated, so words that sound alike are read by meaning", async () => {
+    const prompt = await sentFor(true);
+    expect(prompt).toContain(DICTATED);
+    expect(DICTATED).toContain("add and ad");
+  });
+
+  test("a typed request carries no such line", async () => {
+    expect(await sentFor()).not.toContain("dictated");
+    expect(await sentFor(false)).not.toContain("dictated");
   });
 });

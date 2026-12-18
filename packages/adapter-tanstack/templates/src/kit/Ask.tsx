@@ -13,7 +13,14 @@ import { AppLink } from "./AppLink";
 import { STARTERS, type Turn } from "./ask";
 import type { Answer } from "./assistant.server";
 import { Turn as Bubble, ChatHeader, ChatLauncher, ChatLog, ChatNotice, ChatPanel } from "./Chat";
-import { appended, type Dictating, dictation as newDictation, recognitionOf } from "./dictation";
+import {
+  afterEdit,
+  appended,
+  type Dictating,
+  type Heard,
+  dictation as newDictation,
+  recognitionOf,
+} from "./dictation";
 import { Shown } from "./Inspector";
 import { browserOf } from "./speech-words";
 import { w } from "./words";
@@ -127,7 +134,8 @@ function AskPanel({
 }: {
   /** Who is asking (a person's id, or "visitor"): whose conversation the tab keeps. */
   who: string;
-  ask: (question: string, turns: Turn[]) => Promise<Answer>;
+  /** `dictated`: the question holds words the browser wrote down from speech (T4186). */
+  ask: (question: string, turns: Turn[], dictated?: boolean) => Promise<Answer>;
   /** With may: change: makes a proposed change once the person confirms it. */
   confirm?: (proposal: string) => Promise<unknown>;
   texts?: AskTexts;
@@ -180,6 +188,13 @@ function AskPanel({
   // browser are told one by one.
   const [told, setTold] = useState(false);
   const dictate = useRef<ReturnType<typeof newDictation>>(undefined);
+  // Which stretches of the box were dictated, moved along by each edit and gone when the edit
+  // replaced them; a question with none is sent as it always was. The words are not kept.
+  const heard = useRef<Heard[]>([]);
+  // The selection when an edit began, and the box as it was, for telling a replacement from an insertion.
+  const selected = useRef<Heard>(undefined);
+  const boxNow = useRef("");
+  boxNow.current = question;
   useEffect(() => {
     setCanDictate(dictation && recognitionOf(window) !== undefined);
   }, [dictation]);
@@ -206,7 +221,12 @@ function AskPanel({
       Rec,
       lang: document.documentElement.lang || navigator.language || "en",
       final: (words) => {
-        if (asking.current === startedFor) setQuestion((typed) => appended(typed, words));
+        if (asking.current !== startedFor) return;
+        const next = appended(boxNow.current, words);
+        const moved = afterEdit(heard.current, boxNow.current, next);
+        heard.current = words ? [...moved, [next.length - words.length, next.length]] : moved;
+        boxNow.current = next;
+        setQuestion(next);
       },
       interim: setHearing,
       state: setDictating,
@@ -219,15 +239,21 @@ function AskPanel({
     if (!told) return setTelling(true);
     begin();
   };
-  const send = async (q: string) => {
+  // `fromBox`: the question is the box's own text, sent from the form, not a suggestion clicked.
+  const send = async (q: string, fromBox = false) => {
     if (!q || busy) return;
     // Words that arrive after the question is sent belong to no question.
     dictate.current?.stop();
     setBusy(true);
     const asker = who;
     try {
-      const answer = await ask(q, asked.map(turnOf));
+      const answer = await ask(
+        q,
+        asked.map(turnOf),
+        (fromBox && heard.current.length > 0) || undefined,
+      );
       keep(asker, { question: q, answer });
+      heard.current = [];
       setQuestion("");
     } catch (error) {
       const failed = error instanceof Error ? error.message : String(error);
@@ -238,7 +264,7 @@ function AskPanel({
   };
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    void send(question.trim());
+    void send(question.trim(), true);
   };
   // The page makes its `ask` anew at each render: the effect reads the latest, never restarts for it.
   const latestAsk = useRef(ask);
@@ -378,7 +404,22 @@ function AskPanel({
                   aria-label={w.question}
                   placeholder={texts.placeholder ?? w.askPlaceholder}
                   value={question}
-                  onChange={(e) => setQuestion(e.target.value)}
+                  onChange={(e) => {
+                    heard.current = afterEdit(
+                      heard.current,
+                      question,
+                      e.target.value,
+                      selected.current,
+                    );
+                    selected.current = undefined;
+                    setQuestion(e.target.value);
+                  }}
+                  onSelect={(e) => {
+                    selected.current = [
+                      e.currentTarget.selectionStart ?? 0,
+                      e.currentTarget.selectionEnd ?? 0,
+                    ];
+                  }}
                   className="flex-1"
                 />
                 {canDictate && (
