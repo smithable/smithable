@@ -74,7 +74,7 @@ export function LookPanel({
     error?: string;
     kept?: boolean;
     /** Customize: the lab opens on this theme with this panel's changes still undoable. */
-    customize?: { theme?: string; session: LookSession };
+    customize?: { theme?: string; settings?: LookDraft; session: LookSession };
   }) => void;
 }) {
   const lookProject = project.lookProject ?? "";
@@ -242,12 +242,10 @@ export function LookPanel({
       [key]: value === authored(project.files.ux, key) ? undefined : value,
     });
   // Keeps what is tried on: one operation, or one batch, so one Undo step. Each Apply has its own
-  // key in the session, so a second one does not undo the first. With `settingsOnly` the theme stays
-  // tried on (Customize hands it to the lab).
-  const applyDraft = async (settingsOnly = false): Promise<boolean> => {
+  // key in the session, so a second one does not undo the first.
+  const applyDraft = async (): Promise<boolean> => {
     if (applying.current) return false;
-    const { preset: themeKept, ...rest } = draftNow.current;
-    const taken = settingsOnly ? rest : draftNow.current;
+    const taken = draftNow.current;
     const steps = draftSteps(taken);
     if (!steps.length) return true;
     applying.current = true;
@@ -271,12 +269,8 @@ export function LookPanel({
         // Only what was kept comes off: a color changed while the write ran is still tried on.
         update(draftAfterApply(draftNow.current, taken));
         // The preview may take the new stylesheet without a new page: the tried CSS comes off,
-        // or it would hide every later change. A theme still tried on goes back on.
+        // or it would hide every later change; what is still tried on is shown again by the effect.
         letGoTriedTheme(true);
-        if (settingsOnly && themeKept) {
-          const loaded = await adapter;
-          if (!closed.current) tryThemeInPreview(triedThemeCss(loaded, spec, project, themeKept));
-        }
         return true;
       }
     } finally {
@@ -295,16 +289,22 @@ export function LookPanel({
   const close = async (keep: boolean, customize = false) => {
     if (closed.current || applying.current) return;
     // X and Escape apply what is only tried on; a refused one keeps the panel open, still tried.
-    // Customize writes the font, density and color tried on first (the lab's Cancel undoes them).
+    // Customize writes nothing: the theme and the settings tried on go to the lab as a draft.
     if (keep && !customize && tried && !(await applyDraft())) return;
-    if (customize && !(await applyDraft(true))) return;
     closed.current = true;
     setClosing(true);
     if (customize) {
       // Nothing is finished here: the lab's Cancel undoes this session's changes, its Close keeps them.
-      const theme = draftNow.current.preset;
+      const { preset: theme, ...settings } = draftNow.current;
       await onRefresh();
-      onClose({ customize: { ...(theme ? { theme } : {}), session }, kept: session.changed });
+      onClose({
+        customize: {
+          ...(theme ? { theme } : {}),
+          ...(draftIsEmpty(settings) ? {} : { settings }),
+          session,
+        },
+        kept: session.changed,
+      });
       return;
     }
     let refusal: string | undefined;

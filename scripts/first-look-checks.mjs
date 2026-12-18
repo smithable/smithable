@@ -443,7 +443,7 @@ export async function checkFirstLook(browser, base, shot) {
     await sheet.waitFor();
     const box = await sheet.boundingBox();
     assert.ok(box && box.y > 250 && box.height < 550, "phone Look is not a lower sheet");
-    // Customize starts the lab from the tried theme; Cancel there undoes Look's changes too.
+    // Customize starts the lab from the tried theme and settings, written by nothing until Save; Cancel there undoes Look's changes too.
     const beforeCustomize = await project();
     await panel.getByLabel("Density", { exact: true }).selectOption("comfortable");
     await tried.waitFor({ state: "attached" });
@@ -462,12 +462,17 @@ export async function checkFirstLook(browser, base, shot) {
     await panel.getByRole("button", { name: "Customize", exact: true }).click();
     const lab = page.getByRole("dialog", { name: "Look", exact: true });
     await lab.getByRole("tab", { name: "Customize", exact: true, selected: true }).waitFor();
-    // Customize wrote the density tried on as Look's change, which the lab's Cancel undoes.
-    assert.match(
+    // Customize writes nothing: the density tried on waits in the lab as "not saved yet".
+    await lab.getByText(/^Not saved yet: .*density/).waitFor();
+    assert.equal(
       (await project()).files.ux,
-      /density: comfortable/,
-      "Customize dropped the density",
+      beforeCustomize.files.ux,
+      "Customize wrote the density tried on",
     );
+    // Save keeps it once, as one of Look's changes.
+    await lab.getByRole("button", { name: "Save them", exact: true }).click();
+    await lab.getByText(/^Not saved yet/).waitFor({ state: "detached" });
+    assert.match((await project()).files.ux, /density: comfortable/, "Save dropped the density");
     assert.equal(await page.getByRole("dialog", { name: /^Smith presents / }).count(), 0);
     await lab.getByRole("button", { name: "Cancel", exact: true }).click();
     await lab.waitFor({ state: "detached" });

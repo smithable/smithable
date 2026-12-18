@@ -1,3 +1,4 @@
+import { humanize } from "@smithable/core";
 import { LookEditor, type LookEditorHost } from "@smithable/look-editor";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Project, type Result, StudioRequestError } from "./api";
@@ -6,7 +7,7 @@ import { ThemeSettings } from "./builder/Look";
 import { PendingEdits, usePendingEdits } from "./builder/pending-edit";
 import { UxSource } from "./builder/UxSource";
 import type { Spec } from "./engine";
-import type { LookSession } from "./first-look";
+import { draftSteps, draftWords, type LookDraft, type LookSession } from "./first-look";
 import { lookPage, type PreviewAt, previewSettled, waitForPreview } from "./look-page";
 import { keptPage } from "./shared";
 import { Tabs } from "./ui";
@@ -18,6 +19,7 @@ export default function LookEditorDialog({
   spec,
   run,
   liveBusy,
+  onRefresh,
   initialTarget,
   path: openedAt,
   preview,
@@ -29,6 +31,8 @@ export default function LookEditorDialog({
   spec: Spec;
   run: Run;
   liveBusy: boolean;
+  /** Takes the project as it is now, after Look's settings are saved here. */
+  onRefresh: () => Promise<void>;
   initialTarget?: string | null;
   path: string;
   /** Where the preview is: the editor's own frames load once it is up and signed in. */
@@ -37,7 +41,7 @@ export default function LookEditorDialog({
    * Opened by Look's Customize (T1195): a draft of the theme tried on there, when one was, and
    * Look's changes still undoable, so Cancel here undoes them and the lab's own Apply together.
    */
-  fromLook?: { theme?: string; session: LookSession };
+  fromLook?: { theme?: string; settings?: LookDraft; session: LookSession };
   onClose: (result?: { error?: string; undone?: boolean }) => void;
 }) {
   const [project, setProject] = useState(initialProject);
@@ -106,7 +110,7 @@ export default function LookEditorDialog({
   const close = () => {
     if (busy.current || liveBusy || livePending.current) return;
     if (
-      (dirty.current || edits.pending()) &&
+      (dirty.current || edits.pending() || unsaved) &&
       !window.confirm("Discard these unsaved look edits and close?")
     )
       return;
@@ -126,6 +130,44 @@ export default function LookEditorDialog({
     }
     dialog.current?.close();
     onClose({ ...(error ? { error } : {}), undone: true });
+  };
+  // The font, density and color tried on in Look are not written: they wait here, shown, until
+  // Save keeps them as one change (one Undo step) beside Look's, or Cancel and Close let them go.
+  const [unsaved, setUnsaved] = useState<LookDraft | undefined>(fromLook?.settings);
+  const [saveError, setSaveError] = useState<string>();
+  const savingSettings = useRef(false);
+  const saveSettings = async () => {
+    if (!fromLook || !unsaved || savingSettings.current || busy.current) return;
+    const steps = draftSteps(unsaved);
+    const [only] = steps;
+    if (!only) return;
+    savingSettings.current = true;
+    busy.current = true;
+    setBusy(true);
+    setSaveError(undefined);
+    try {
+      await fromLook.session.set(`look-settings-${++labApplies.current}`, "saved", (revision) =>
+        steps.length === 1
+          ? api.lookChange(only.op, only.args, revision, project.lookProject ?? "")
+          : api.lookChange(
+              "batch",
+              { operations: steps, label: "Apply the look" },
+              revision,
+              project.lookProject ?? "",
+              undefined,
+              true,
+            ),
+      );
+      setUnsaved(undefined);
+      await onRefresh();
+      setSettingsInstance((value) => value + 1);
+    } catch (reason) {
+      setSaveError((reason as Error).message);
+    } finally {
+      savingSettings.current = false;
+      busy.current = false;
+      setBusy(false);
+    }
   };
   const startDraft = (theme?: string) => {
     if (busy.current || liveBusy || livePending.current) return;
@@ -332,6 +374,29 @@ export default function LookEditorDialog({
           }}
         />
       </fieldset>
+      {unsaved && (
+        <div
+          role="status"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-subtle px-3 py-2 text-sm"
+        >
+          <span>
+            Not saved yet: {draftWords(unsaved, humanize)} tried in Look. Cancel lets them go.
+          </span>
+          <button
+            type="button"
+            disabled={isBusy || liveBusy || liveRunning}
+            onClick={() => void saveSettings()}
+            className="rounded border border-line px-3 py-1 text-sm disabled:opacity-50"
+          >
+            Save them
+          </button>
+        </div>
+      )}
+      {saveError && (
+        <p role="alert" className="shrink-0 border-b border-line px-3 py-2 text-sm text-danger">
+          {saveError}
+        </p>
+      )}
       <PendingEdits.Provider value={edits.report}>
         <div hidden={tab !== "settings"} className="min-h-0 flex-1 overflow-auto">
           <fieldset disabled={isBusy || liveBusy || liveRunning}>
