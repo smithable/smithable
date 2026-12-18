@@ -370,7 +370,11 @@ function AskPanel({
                 </fieldset>
               )}
               {canDictate && (dictating === "refused" || dictating === "failed") && (
-                <p data-part="dictation-problem" role="status" className="text-xs text-foreground">
+                <p
+                  data-part="dictation-problem"
+                  role="status"
+                  className="text-xs text-muted-foreground"
+                >
                   {dictating === "refused" ? w.dictateRefused : w.dictateFailed}
                 </p>
               )}

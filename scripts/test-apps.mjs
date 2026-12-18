@@ -7062,6 +7062,8 @@ async function askPanelFlow(dir, base) {
       // being heard, and a refusal each leave the composer and the stop button reachable (T4065).
       const shots = process.env.DICTATION_SHOTS;
       const shot = async (name) => {
+        // The notice and the lines fade in with the app's motion: the picture waits for them.
+        await page.waitForTimeout(500);
         if (shots) {
           mkdirSync(shots, { recursive: true });
           await page.screenshot({ path: join(shots, `${name}.png`) });
