@@ -129,6 +129,11 @@ function freePort(): Promise<number> {
  * `store` is the project's package store, so the copy's packages come from it and nothing is
  * downloaded again into a new one under the empty home.
  */
+/** The environment of the old version's frozen install: nothing is chosen, so no publication time is asked for. */
+export function frozenInstallEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { ...env, pnpm_config_minimum_release_age_ignore_missing_time: "true" };
+}
+
 export function oldEnvironment(
   from: NodeJS.ProcessEnv,
   own: {
@@ -276,7 +281,9 @@ export async function openOldVersion(
       "pnpm",
       ["install", "--frozen-lockfile", "--prefer-offline"],
       folder,
-      env,
+      // Frozen: the lock's versions, so no publication time is asked for (T4151); the other steps
+      // (seeding, the preview's server) keep the plain environment.
+      frozenInstallEnvironment(env),
       children,
       signal,
     );

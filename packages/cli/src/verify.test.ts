@@ -1,8 +1,16 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { delimiter, join } from "node:path";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import { checkOf, setCheck, unverified } from "@smithable/core";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { run } from "./cli.js";
 import { git } from "./git.js";
 import { tempDir } from "./test-dir.js";
@@ -234,6 +242,47 @@ test.each(["missing dependencies", "linked dependencies", "type errors"] as cons
     }
   },
 );
+
+test("verify's dependency setup: a frozen install is asked for no publication time, a lock-less one keeps the rule (T4151)", () => {
+  const RELAX = "pnpm_config_minimum_release_age_ignore_missing_time";
+  for (const locked of [true, false]) {
+    const dir = project();
+    const bin = tempDir("smithable-verify-bin-");
+    const log = join(bin, "installs.log");
+    writeFileSync(
+      join(bin, "pnpm"),
+      `#!${process.execPath}\nconst fs = require('node:fs');\nif (process.argv[2] === 'install') {\n  fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify([process.argv.slice(3), Object.keys(process.env)]) + '\\n');\n  fs.mkdirSync('node_modules/.bin', { recursive: true });\n  fs.writeFileSync('node_modules/.bin/tsc', '#!/bin/sh\\nexit 0\\n', { mode: 0o755 });\n}\n`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH}`);
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "verify-fixture",
+        packageManager: STACK_PROFILE.packageManager,
+        scripts: { typecheck: "tsc" },
+        devDependencies: { demo: "1.0.0" },
+      }),
+    );
+    if (locked) writeFileSync(join(dir, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    writeFileSync(join(dir, ".gitignore"), "data\nnode_modules\n");
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-q", "-m", "smithable: a type check and its dependencies"]);
+    try {
+      verify(dir, captureIo(), { depth: "tests", json: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const installs = readFileSync(log, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as [string[], string[]]);
+    expect(installs.map(([args]) => args)).toEqual([
+      [locked ? "--frozen-lockfile" : "--no-lockfile"],
+    ]);
+    expect(installs[0]?.[1].includes(RELAX)).toBe(locked);
+  }
+});
 
 test("--record reuses a kept result's passed type check and tests", () => {
   const dir = project();

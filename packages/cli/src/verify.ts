@@ -30,7 +30,7 @@ import {
 import { findTests } from "@smithable/index";
 import { countValues, databasePath } from "./database.js";
 import { ensureRepository, git, uncommittedRefusal } from "./git.js";
-import { exec, execQuiet, type Io, tool } from "./io.js";
+import { exec, execQuiet, execQuietWith, type Io, tool } from "./io.js";
 import { projectRevision } from "./project-revision.js";
 import { projectIndex } from "./rules.js";
 import { childOptions, treeText } from "./secrets.js";
@@ -359,7 +359,14 @@ export function typecheckCheck(
       const lockMode = existsSync(join(dir, "pnpm-lock.yaml"))
         ? "--frozen-lockfile"
         : "--no-lockfile";
-      const code = installing(dir, () => execQuiet("pnpm", ["install", lockMode], dir));
+      // A frozen install chooses no version: no publication time is asked for (T4151).
+      const code = installing(dir, () =>
+        lockMode === "--frozen-lockfile"
+          ? execQuietWith("pnpm", ["install", lockMode], dir, {
+              pnpm_config_minimum_release_age_ignore_missing_time: "true",
+            })
+          : execQuiet("pnpm", ["install", lockMode], dir),
+      );
       if (code !== 0) {
         setCheck(v, "dependencies", "failed", `The app's dependency setup failed (exit ${code}).`, {
           reason: "dependency setup failed",

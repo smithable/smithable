@@ -10,6 +10,7 @@ import { templateKitRevision } from "./maintenance.js";
 import { runOperation } from "./op.js";
 import { releasePolicyOnly } from "./runtime-preflight.js";
 import { captureIo } from "./test-io.js";
+import { undoLatest } from "./undo.js";
 import { VERSION } from "./version.js";
 
 // T4139: the runtime update of an app made before the release-age policy (T4044) gains the policy in
@@ -205,17 +206,22 @@ test("hosted: a changed package.json resolves again, with or without the policy"
   expect(installEnvs().flat()).not.toContain(RELAX);
 });
 
-test("a local frozen install with no modules (network allowed) and every other child get no relaxation", async () => {
-  const { dir, installs, envs } = app();
+test("a local frozen install with no modules (network allowed) gets the relaxation too, and no other child does", async () => {
+  const { dir, installs, envs, installEnvs } = app();
   rmSync(join(dir, "node_modules"), { recursive: true, force: true });
   state.workspace = BEFORE + POLICY;
   await update(dir);
   expect(installs().map((args) => args.includes("--frozen-lockfile"))).toEqual([true]);
   expect(installs()[0]).not.toContain("--offline");
-  expect(envs().flat()).not.toContain(RELAX);
+  expect(installEnvs().flat()).toContain(RELAX);
+  expect(
+    envs()
+      .flat()
+      .filter((name) => name === RELAX),
+  ).toHaveLength(1); // the install's only
 });
 
-test("hosted: only the frozen offline install gets the relaxation, never route, type check or test", async () => {
+test("hosted: only the frozen install gets the relaxation, never route, type check or test", async () => {
   hosted();
   sharedSet();
   const { dir, calls, envs } = app();
@@ -228,6 +234,23 @@ test("hosted: only the frozen offline install gets the relaxation, never route, 
     ["typecheck", false],
     ["test", false],
   ]);
+});
+
+test("undoing a runtime update reinstalls frozen with the same relaxation, and nothing else gets it", async () => {
+  hosted();
+  sharedSet();
+  const { dir, installs, installEnvs } = app();
+  state.workspace = BEFORE + POLICY;
+  state.other = { "package.json": '{"name":"fixture","version":"2.0.0"}\n' };
+  await update(dir);
+  const io = captureIo();
+  expect(await undoLatest(dir, io), io.stderr).toBe(0); // the edit
+  expect(await undoLatest(dir, io), io.stderr).toBe(0); // the runtime update before it
+  // The update resolved (a changed package.json): no relaxation. The undo goes back to the lock's
+  // versions, which resolves nothing: frozen, offline, and no publication time asked for.
+  expect(installs().map((args) => args.includes("--frozen-lockfile"))).toEqual([false, true]);
+  expect(installs().every((args) => args.includes("--offline"))).toBe(true);
+  expect(installEnvs().map((names) => names.includes(RELAX))).toEqual([false, true]);
 });
 
 test("a runtime update that stops on our side is a failure to report, with its error kept", async () => {

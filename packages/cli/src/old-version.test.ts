@@ -4,6 +4,7 @@ import { afterEach, expect, test } from "vitest";
 import { git } from "./git.js";
 import {
   closeOldVersion,
+  frozenInstallEnvironment,
   oldEnvironment,
   oldVersionsOffered,
   openVersion,
@@ -158,4 +159,19 @@ test("the copy's packages come from the project's store", () => {
     { home: "/h", dataDir: "/d", url: "http://127.0.0.1:1", doorSecret: "s", store: "/store" },
   );
   expect(env.pnpm_config_store_dir).toBe("/store");
+});
+
+test("the old version's frozen install is asked for no publication time; the environment of the other steps is not changed (T4151)", () => {
+  const env = oldEnvironment(
+    { PATH: "/bin" },
+    { home: "/h", dataDir: "/d", url: "http://x", doorSecret: "s" },
+  );
+  expect(env.pnpm_config_minimum_release_age_ignore_missing_time).toBeUndefined();
+  const install = frozenInstallEnvironment(env);
+  expect(install.pnpm_config_minimum_release_age_ignore_missing_time).toBe("true");
+  expect({ ...install, pnpm_config_minimum_release_age_ignore_missing_time: undefined }).toEqual({
+    ...env,
+    pnpm_config_minimum_release_age_ignore_missing_time: undefined,
+  });
+  expect(env).not.toBe(install);
 });
