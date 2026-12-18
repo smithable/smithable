@@ -15,7 +15,7 @@ export const STRUCTURE = new Set(
     "filters font for form formula from gap hours into key left limit lines list look max menu merge " +
     "model models move names note number numbers of on ours outgoing page pages parts path per " +
     "picture preset price primary quantity query read reads recipient records refundBy reply replyFields resource " +
-    "returns role route run secondButton section sections series show side split starts steps " +
+    "returns role route run secondButton section sections series settings show side split starts steps " +
     "style subtitle summary tile timezone title to totals triggers week with within writes"
   ).split(" "),
 );

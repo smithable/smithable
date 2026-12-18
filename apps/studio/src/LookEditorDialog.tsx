@@ -1,4 +1,4 @@
-import { humanize } from "@smithable/core";
+import { humanize, stageThemeSelection } from "@smithable/core";
 import { LookEditor, type LookEditorHost } from "@smithable/look-editor";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Project, type Result, StudioRequestError } from "./api";
@@ -7,7 +7,13 @@ import { ThemeSettings } from "./builder/Look";
 import { PendingEdits, usePendingEdits } from "./builder/pending-edit";
 import { UxSource } from "./builder/UxSource";
 import type { Spec } from "./engine";
-import { draftSteps, draftWords, type LookDraft, type LookSession } from "./first-look";
+import {
+  draftSettings,
+  draftSteps,
+  draftWords,
+  type LookDraft,
+  type LookSession,
+} from "./first-look";
 import { lookPage, type PreviewAt, previewSettled, waitForPreview } from "./look-page";
 import { keptPage } from "./shared";
 import { Tabs } from "./ui";
@@ -134,6 +140,8 @@ export default function LookEditorDialog({
   // The font, density and color tried on in Look are not written: they wait here, shown, until
   // Save keeps them as one change (one Undo step) beside Look's, or Cancel and Close let them go.
   const [unsaved, setUnsaved] = useState<LookDraft | undefined>(fromLook?.settings);
+  const unsavedNow = useRef(unsaved);
+  unsavedNow.current = unsaved;
   const [saveError, setSaveError] = useState<string>();
   const savingSettings = useRef(false);
   const saveSettings = async () => {
@@ -253,6 +261,15 @@ export default function LookEditorDialog({
           );
           if (!response.ok) return response;
           const value = await response.json();
+          // The font, density and color tried on in Look are in the preview, as written ones would be.
+          const tried = unsavedNow.current;
+          if (tried && value.look) {
+            const { settings, resets } = draftSettings(tried);
+            value.look = {
+              ...value.look,
+              uxText: stageThemeSelection(value.look, { ...settings, resets }).uxText,
+            };
+          }
           // The context's projectId is the preview's identity, for the frames; lookProject is
           // the project's, which must still be the one this dialog opened.
           return value.lookProject === project.lookProject
@@ -276,9 +293,21 @@ export default function LookEditorDialog({
           });
         if (route === "/api/apply" || route === "/api/save") {
           // The editor's precondition and request id travel beside the operation's arguments.
-          const { expectedRevision, requestId, ...args } = JSON.parse(
+          const { expectedRevision, requestId, ...sent } = JSON.parse(
             String(init?.body ?? "{}"),
           ) as Record<string, unknown>;
+          // The settings tried in Look are kept by the lab's own Apply: one change, one Undo.
+          const tried = route === "/api/apply" ? unsavedNow.current : undefined;
+          const args: Record<string, unknown> = tried
+            ? (() => {
+                const { settings, resets } = draftSettings(tried);
+                return {
+                  ...sent,
+                  ...(Object.keys(settings).length ? { settings } : {}),
+                  resets: [...((sent.resets as unknown[] | undefined) ?? []), ...resets],
+                };
+              })()
+            : sent;
           // From Look, the precondition is the revision Look's session left, so Cancel can undo it.
           const applyNow = (revision?: string) =>
             api.applyLook("applyTheme", args, project.lookProject ?? "", {
@@ -300,6 +329,10 @@ export default function LookEditorDialog({
               { ok: false, output: result.output, error: result.output },
               { status: 409 },
             );
+          if (tried) {
+            unsavedNow.current = undefined;
+            setUnsaved(undefined);
+          }
           const fresh = await context();
           const value = await fresh.json();
           const generation =
@@ -380,16 +413,21 @@ export default function LookEditorDialog({
           className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-subtle px-3 py-2 text-sm"
         >
           <span>
-            Not saved yet: {draftWords(unsaved, humanize)} tried in Look. Cancel lets them go.
+            Not saved yet: {draftWords(unsaved, humanize)} tried in Look.{" "}
+            {fromLook?.theme
+              ? "Apply keeps them with the theme."
+              : "Save keeps them; Cancel lets them go."}
           </span>
-          <button
-            type="button"
-            disabled={isBusy || liveBusy || liveRunning}
-            onClick={() => void saveSettings()}
-            className="rounded border border-line px-3 py-1 text-sm disabled:opacity-50"
-          >
-            Save them
-          </button>
+          {!fromLook?.theme && (
+            <button
+              type="button"
+              disabled={isBusy || liveBusy || liveRunning}
+              onClick={() => void saveSettings()}
+              className="rounded border border-line px-3 py-1 text-sm disabled:opacity-50"
+            >
+              Save them
+            </button>
+          )}
         </div>
       )}
       {saveError && (

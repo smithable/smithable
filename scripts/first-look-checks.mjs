@@ -445,6 +445,7 @@ export async function checkFirstLook(browser, base, shot) {
     assert.ok(box && box.y > 250 && box.height < 550, "phone Look is not a lower sheet");
     // Customize starts the lab from the tried theme and settings, written by nothing until Save; Cancel there undoes Look's changes too.
     const beforeCustomize = await project();
+    const labOps = operations(page);
     await panel.getByLabel("Density", { exact: true }).selectOption("comfortable");
     await tried.waitFor({ state: "attached" });
     assert.equal(
@@ -462,17 +463,25 @@ export async function checkFirstLook(browser, base, shot) {
     await panel.getByRole("button", { name: "Customize", exact: true }).click();
     const lab = page.getByRole("dialog", { name: "Look", exact: true });
     await lab.getByRole("tab", { name: "Customize", exact: true, selected: true }).waitFor();
-    // Customize writes nothing: the density tried on waits in the lab as "not saved yet".
+    // Customize writes nothing: the density tried on waits in the lab as "not saved yet", with the
+    // theme, and the lab's one Apply keeps both as one operation.
     await lab.getByText(/^Not saved yet: .*density/).waitFor();
     assert.equal(
       (await project()).files.ux,
       beforeCustomize.files.ux,
       "Customize wrote the density tried on",
     );
-    // Save keeps it once, as one of Look's changes.
-    await lab.getByRole("button", { name: "Save them", exact: true }).click();
+    assert.equal(
+      (await project()).revision,
+      beforeCustomize.revision,
+      "Customize moved the revision",
+    );
+    assert.deepEqual(labOps, [], "Customize sent an operation");
+    assert.equal(await lab.getByRole("button", { name: "Save them", exact: true }).count(), 0);
+    await lab.getByRole("button", { name: "Apply look", exact: true }).click();
     await lab.getByText(/^Not saved yet/).waitFor({ state: "detached" });
-    assert.match((await project()).files.ux, /density: comfortable/, "Save dropped the density");
+    assert.deepEqual(labOps, ["applyTheme"], "the lab's Apply was not one operation");
+    assert.match((await project()).files.ux, /density: comfortable/, "Apply dropped the density");
     assert.equal(await page.getByRole("dialog", { name: /^Smith presents / }).count(), 0);
     await lab.getByRole("button", { name: "Cancel", exact: true }).click();
     await lab.waitFor({ state: "detached" });

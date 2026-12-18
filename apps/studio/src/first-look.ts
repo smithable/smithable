@@ -61,6 +61,16 @@ export function draftSteps(draft: LookDraft): { op: string; args: Record<string,
   ];
 }
 
+/** The settings of a draft as applyTheme takes them: values to set, and keys put back to the theme's own. */
+export function draftSettings(draft: LookDraft) {
+  return {
+    settings: Object.fromEntries(
+      SETTINGS.flatMap((key) => (draft[key] ? [[key, draft[key]]] : [])),
+    ),
+    resets: SETTINGS.filter((key) => draft[key] === "").map((key) => ({ key })),
+  };
+}
+
 /**
  * The CSS of a look tried on in the preview (T1164, T4161): the app's look as it is, with the
  * draft's changes (a theme alone, for the first visit's picker). Nothing is written; the adapter
