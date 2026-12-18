@@ -379,6 +379,19 @@ export const w = {
   chatGoodbye: "Hej då så länge.",
   chatNext: "Bra. Vad vill du veta härnäst?",
   tryAsking: "Fråga till exempel:",
+  dictate: "Diktera",
+  dictateStop: "Sluta diktera",
+  dictateStart: "Börja diktera",
+  dictateNotNow: "Inte nu",
+  dictateNote:
+    "Det som hörs skrivs i rutan så att du kan läsa och ändra det. Din fråga ställs först när du skickar den.",
+  dictateWhere: (maker: string | undefined) =>
+    maker
+      ? `Din röst skickas till ${maker} för att skrivas ut och sparas enligt ${maker}s villkor.`
+      : "Din röst skickas till webbläsarens tillverkare för att skrivas ut och sparas enligt dess villkor.",
+  dictateHearing: (words: string) => `Hör: ${words}`,
+  dictateRefused: "Mikrofonen tilläts inte. Du kan skriva din fråga.",
+  dictateFailed: "Diktering kunde inte starta. Du kan skriva din fråga.",
   howManyAre: (plural: string) => `Hur många ${plural} finns det?`,
   perField: (plural: string, field: string) => `${plural} per ${field}`,
   showAll: (plural: string) => `Visa alla ${plural}`,

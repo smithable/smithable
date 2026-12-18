@@ -657,6 +657,14 @@ test("the whole app's look goes through its operations", () => {
     "setAssistantVoice",
     { voice: "formal" },
   ]);
+  expect(operationFor(u, ["assistant", "dictation"], true)).toEqual([
+    "setAssistantDictation",
+    { value: "on" },
+  ]);
+  expect(operationFor(u, ["assistant", "dictation"], false)).toEqual([
+    "setAssistantDictation",
+    { value: "off" },
+  ]);
   expect(operationFor(u, ["theme", "preset"], "minimal")).toEqual([
     "setTheme",
     { preset: "minimal" },

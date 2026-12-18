@@ -10,6 +10,7 @@ import {
   appendFileSync,
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -35,6 +36,7 @@ import {
   validateUx,
   walk,
 } from "../packages/core/dist/index.js";
+import { checkAskDictation } from "./ask-dictation-harness.mjs";
 import { killTree } from "./dev-app.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { heroUnreadable } from "./hero-contrast.mjs";
@@ -6796,6 +6798,17 @@ async function askPanelFlow(dir, base) {
   await page.addInitScript(() => {
     const speech = { utterances: [], current: null, pauses: 0, resumes: 0, cancels: 0 };
     window.__answerSpeech = speech;
+    // A recognizer that listens to nothing: the walk says what it heard (T4065).
+    window.__dictation = { made: [], started: 0 };
+    window.SpeechRecognition = class {
+      constructor() {
+        window.__dictation.made.push(this);
+      }
+      start() {
+        window.__dictation.started++;
+      }
+      abort() {}
+    };
     window.SpeechSynthesisUtterance = class {
       constructor(text) {
         this.text = text;
@@ -6982,6 +6995,117 @@ async function askPanelFlow(dir, base) {
       } finally {
         await fresh.close();
       }
+    }
+    // Dictation (T4065): the owner switched it on in this app. Nothing listens until a press, the
+    // first press says where the voice goes, what is heard lands in the box beside what was typed,
+    // and a stopped listener is ignored.
+    {
+      const mic = askSheet.locator('[data-part="dictate"]');
+      const note = askSheet.locator('[data-part="dictation-note"]');
+      const started = () => page.evaluate(() => window.__dictation.started);
+      // Being told is the open panel's own memory: nothing about it, or about the person, is kept
+      // in the browser (a reload tells again; so does another person).
+      const told = async () =>
+        (await page.evaluate(() =>
+          [...Object.keys(localStorage), ...Object.keys(sessionStorage)].some((key) =>
+            /dictation|told/i.test(key),
+          ),
+        ))
+          ? "kept"
+          : null;
+      await mic.waitFor();
+      if ((await started()) !== 0) throw new Error("opening Ask started dictation");
+      await mic.click();
+      await note.waitFor();
+      if ((await started()) !== 0 || (await told()) !== null)
+        throw new Error("the first press listened before Start was pressed");
+      const sentence = (await note.innerText()).replace(/\s+/g, " ");
+      if (!/sent to .* to be written out/.test(sentence))
+        throw new Error(`the first press does not say where the voice goes: ${sentence}`);
+      await note.getByRole("button", { name: "Not now" }).click();
+      await note.waitFor({ state: "detached" });
+      if ((await started()) !== 0 || (await told()) !== null)
+        throw new Error("Not now started dictation or counted as told");
+      await mic.click();
+      await note.getByRole("button", { name: "Start dictating" }).click();
+      await note.waitFor({ state: "detached" });
+      if ((await started()) !== 1) throw new Error("Start did not listen once");
+      if ((await mic.getAttribute("aria-pressed")) !== "true")
+        throw new Error("the microphone does not show it is listening");
+      await questionBox.fill("show");
+      const hear = (words, isFinal, which = 0) =>
+        page.evaluate(
+          ([words, isFinal, which]) =>
+            window.__dictation.made[which].onresult?.({
+              resultIndex: 0,
+              results: [{ isFinal, 0: { transcript: words } }],
+            }),
+          [words, isFinal, which],
+        );
+      await hear("my ta", false);
+      if ((await questionBox.inputValue()) !== "show")
+        throw new Error("words still being worked on were put in the box");
+      await hear("my tasks", true);
+      if ((await questionBox.inputValue()) !== "show my tasks")
+        throw new Error(
+          `dictation did not add to what was typed: ${await questionBox.inputValue()}`,
+        );
+      // Never sent by itself: no turn in the log.
+      if (await askSheet.locator('[data-chat="turn"]').count())
+        throw new Error("dictation sent the question");
+      await mic.click();
+      if ((await mic.getAttribute("aria-pressed")) !== "false")
+        throw new Error("a second press did not stop it");
+      if (await page.evaluate(() => window.__dictation.made[0].onresult !== null))
+        throw new Error("a stopped listener can still place words");
+      // Told once, the next press listens at once.
+      await mic.click();
+      if ((await started()) !== 2 || (await note.count()))
+        throw new Error("the second use asked again or did not listen");
+      await mic.click();
+      // A short window (a phone with its keyboard up): the notice, the listening state with what is
+      // being heard, and a refusal each leave the composer and the stop button reachable (T4065).
+      const shots = process.env.DICTATION_SHOTS;
+      const shot = async (name) => {
+        // The notice and the lines fade in with the app's motion: the picture waits for them.
+        await page.waitForTimeout(500);
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          await page.screenshot({ path: join(shots, `${name}.png`) });
+        }
+      };
+      // A reload is a new panel, told again from the start.
+      await page.setViewportSize({ width: 390, height: 560 });
+      await page.reload();
+      await hydrated(page);
+      await page.locator('[data-kit="ask-launch"]').click();
+      await askSheet.waitFor();
+      await mic.click();
+      await note.waitFor();
+      await wholeInWindow(note, "Ask's dictation notice (390 x 560)");
+      await wholeInWindow(mic, "Ask's microphone with the notice up (390 x 560)");
+      // The composer is whole inside the panel too, not cut by its edge: the question box and the
+      // panel's foot.
+      {
+        const boxAt = await questionBox.boundingBox();
+        const panelAt = await askSheet.boundingBox();
+        if (!boxAt || !panelAt || boxAt.y + boxAt.height > panelAt.y + panelAt.height - 4)
+          throw new Error("the question box is cut by the panel's edge while the notice is up");
+      }
+      await shot("1-before-permission");
+      await note.getByRole("button", { name: "Start dictating" }).click();
+      await hear("show my ta", false, 0);
+      await askSheet.locator('[data-part="dictation-hearing"]').waitFor();
+      await wholeInWindow(mic, "Ask's stop button while listening (390 x 560)");
+      await wholeInWindow(questionBox, "Ask's question box while listening (390 x 560)");
+      await shot("2-listening");
+      await page.evaluate(() => window.__dictation.made[0].onerror?.({ error: "not-allowed" }));
+      await askSheet.locator('[data-part="dictation-problem"]').waitFor();
+      await wholeInWindow(questionBox, "Ask's question box after a refusal (390 x 560)");
+      await shot("3-after-refusal");
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await questionBox.fill("");
+      if ((await told()) !== null) throw new Error("dictation left a mark in the browser");
     }
     // The notice's "?" overlay, whole on top of Ask at both widths: Escape and a click beside it
     // close it, not Ask, and the focus goes back to "?".
@@ -11031,6 +11155,18 @@ for (const [index, example] of examples.entries()) {
       const status = spawnSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" });
       if (status.stdout.trim()) throw new Error(`uncommitted after new:\n${status.stdout}`);
     });
+    if (example === "api")
+      step(
+        "the starter ships with Ask's dictation off; the owner's operation switches it on (T4065)",
+        () => {
+          const ux = () => readFileSync(join(dir, "smithable.ux.yml"), "utf8");
+          if (/dictation/.test(ux())) throw new Error("the starter ships with dictation");
+          const result = smithable(dir, "op", "setAssistantDictation", "on");
+          if (result.code !== 0) throw new Error(result.out);
+          if (!/dictation: true/.test(ux()))
+            throw new Error("the operation did not write dictation");
+        },
+      );
     if (example === "crm") {
       step("the starter comes with its custom action implemented", () => {
         const code = readFileSync(join(dir, "src/custom/actions/schedule-follow-ups.ts"), "utf8");
@@ -12489,6 +12625,7 @@ test("the session cookie's name and attributes", async () => {
       if (example === "api") await apiFlow(base);
       if (example === "api") await apiTrashFlow(base);
       if (example === "api") await askPanelFlow(dir, base);
+      if (example === "api") await checkAskDictation(dir);
       if (example === "invoicing") {
         await invoiceMailFlow(dir, base);
         await sentLinkFlow(dir, base);

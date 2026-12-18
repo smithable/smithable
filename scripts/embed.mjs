@@ -49,6 +49,13 @@ writeModule(
     .map((file) => [relative(templates, file), readFileSync(file, "utf8")])
     // The one CSV reader, core's, in every app as well (docs: A 238).
     .concat([["src/kit/csv-read.ts", readFileSync(join(repo, "packages/core/src/csv.ts"), "utf8")]])
+    // Which browser a company is named for, one rule for Studio's Smith and an app's Ask (T4064, T4065).
+    .concat([
+      [
+        "src/kit/speech-words.ts",
+        readFileSync(join(repo, "apps/studio/src/speech/words.ts"), "utf8"),
+      ],
+    ])
     // The chat's presentation is Studio's, the same in every app (T2775).
     .concat(
       ["Chat.tsx", "chat.css"].map((file) => [

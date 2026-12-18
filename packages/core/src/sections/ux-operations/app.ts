@@ -133,6 +133,30 @@ export const setPictureStyle: Operation<{ style: string; recolour?: boolean }> =
   },
 };
 
+/** Whether Ask offers press-to-dictate (docs/design/ask-defaults.md §2, T4065): off, the default, is written as nothing. */
+export const setAssistantDictation: Operation<{ value: "on" | "off" }> = {
+  name: "setAssistantDictation",
+  sets: ["smithable.ux.yml:assistant.dictation"],
+  summary:
+    "Switch on or off press-to-dictate in Ask, the assistant in the app: a microphone in its panel for the people who may ask. Off unless switched on. A browser may send what is said to its maker; Ask says so before the first use.",
+  schema: {
+    type: "object",
+    required: ["value"],
+    additionalProperties: false,
+    properties: {
+      value: { type: "string", enum: ["on", "off"], description: "on or off." },
+    },
+  },
+  positional: ["value"],
+  describe: ({ value }) =>
+    value === "on" ? "Ask takes dictation (a microphone in its panel)" : "Ask takes no dictation",
+  destructive: () => false,
+  apply(editors, { value }) {
+    editors.ux.put(["assistant", "dictation"], value === "on" ? true : undefined, { prune: 0 });
+    return [];
+  },
+};
+
 /** Ask's manner (docs/design/ask-defaults.md §2): plain, the default, is written as nothing. */
 export const setAssistantVoice: Operation<{ voice: Voice }> = {
   name: "setAssistantVoice",

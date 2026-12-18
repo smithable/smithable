@@ -56,10 +56,53 @@ as every kit text is read, through the words of the app's language when the cont
 - `setAssistantTexts [--name …] [--greeting …] [--placeholder …] [--about …]` (content; a bare
   flag clears one).
 - `setAssistantVoice plain | friendly | formal` (ux).
+- `setAssistantDictation on | off` (ux, T4065, H554 A): `assistant.dictation` in `smithable.ux.yml`, off unless `true`. It is the way the person gives the question (presentation), so it is the ux file's; it grants no data and no right, so the auth file's `assistant` (who, may) is untouched.
 - In Builder the Who can tab's Ask block (A 95) holds all of it in one place, since it is one
   feature to the person: off / for roles / signed-in / anyone; read or change; the name, the
   greeting, the placeholder, the sentence; the voice as three choices; the cost line. It writes
   the three operations.
+
+### Dictation (T4065)
+
+A microphone in Ask's panel, off unless the app's owner switches it on (`assistant.dictation`,
+`setAssistantDictation`; Johan, H554 A). It is the way a question is given, not what may be asked, so
+the ux file holds it and the auth file's `assistant` (who, may) is unchanged.
+
+| Growth question (ARCHITECTURE §2.4) | Reason |
+| --- | --- |
+| Common across applications? | Any app with Ask is used on a phone, where speaking is quicker than typing; Smith in Studio already takes speech. |
+| Deterministic? | One boolean; absent means off. The generated panel is the same for every app that says on. |
+| Reduces ambiguity or AI use? | It adds no AI: the browser writes the words out, Ask answers as before. |
+| Technology-neutral? | The ux file says "dictation", never a browser, a service or a company; the panel says who receives the voice from the browser it finds. |
+| Better than free text plus custom code? | The consent wording, the stop rules and the late-result rule are easy to get wrong; they come once, in the kit. |
+
+What the panel does, and never does:
+
+- Nothing listens until a person presses the microphone. Opening, restoring or changing a setting
+  starts nothing.
+- The first press says where the voice goes (to the browser's maker, named only for a browser known
+  for certain, else "your browser's maker") and listens only after Start; Not now neither listens nor
+  counts as told.
+- Words the browser is sure of are added after what was typed, in the editable box. They are never
+  sent by themselves, and words still being worked on are shown, not placed.
+- It stops when the panel closes, when another person is there, when the owner's switch goes off, on
+  send, and on a second press. A result that arrives after any of these is dropped.
+- No audio is kept by the app. If the browser has no speech recognition, or the microphone is refused
+  or fails, the microphone says so and the person types.
+- Only the question's text waits for Send. The audio is a different thing: on Start the browser may
+  send it to its maker to be written out, and the first-use notice says so.
+- Each person is told for themselves, and nothing about it is kept: being told is the open panel's
+  own memory (a reload tells again, and so does switching the owner's setting off and on). Another
+  person's panel is a new one, with no draft, no words being heard, no notice and no listener of the
+  last person's, and anonymous people sharing a browser are told one by one.
+
+Local-only. A generated app has no runtime signal that says "local only": the AI policy
+(`local-only`, `eu-only`, `best-available`) is a build and hosting setting, and the app's Ask
+model facts (`aiFacts`) say what the model is, not where speech goes. Dictation therefore does not
+guess one from the model's provider, and does not claim the voice stays on the device. The notice
+says what is true of every browser that offers it: the browser's maker may receive the audio. If a
+runtime local-only signal reaches the app later, dictation must read it and not run where it
+applies, never falling back to the remote recognizer.
 
 ## 4. What stays the host's
 

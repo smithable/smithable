@@ -409,12 +409,17 @@ export const UX_SCHEMA: JsonSchema = {
     assistant: {
       type: "object",
       description:
-        "Ask, the assistant in the app: its manner, as a theme is a manner (its texts are smithable.content.yml's).",
+        "Ask, the assistant in the app: its manner, as a theme is a manner, and whether it takes dictation (its texts are smithable.content.yml's).",
       additionalProperties: false,
       properties: {
         voice: {
           enum: ["plain", "friendly", "formal"],
           description: "plain (the default: short, no pleasantries), friendly or formal.",
+        },
+        dictation: {
+          type: "boolean",
+          description:
+            "Whether Ask offers press-to-dictate, a microphone in its panel. Off unless true. A browser may send what is said to its maker; Ask says so before the first use.",
         },
       },
     },

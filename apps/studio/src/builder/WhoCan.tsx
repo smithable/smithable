@@ -132,6 +132,7 @@ export function WhoCan({
         run={run}
         texts={spec.content?.assistant}
         voice={spec.ux?.assistant.voice}
+        dictation={spec.ux?.assistant.dictation}
       />
       <Button
         variant="ghost"
@@ -964,12 +965,14 @@ function Assistant({
   run,
   texts = {},
   voice = "plain",
+  dictation = false,
 }: {
   auth: AuthIR;
   run: Run;
   /** Its texts (smithable.content.yml) and its voice (smithable.ux.yml). */
   texts?: AssistantTexts;
   voice?: Voice;
+  dictation?: boolean;
 }) {
   const now = auth.assistant;
   const who = !now ? "off" : Array.isArray(now.for) ? "roles" : now.for;
@@ -1068,6 +1071,24 @@ function Assistant({
               className="w-56"
             />
           </div>
+          <div className="flex items-center justify-between gap-3">
+            <span>Dictation (microphone)</span>
+            <Select
+              aria-label="Ask's dictation"
+              value={dictation ? "on" : "off"}
+              onChange={(e) => void run("setAssistantDictation", { value: e.target.value })}
+              options={[
+                ["off", "Off"],
+                ["on", "On: people may speak their question"],
+              ]}
+              className="w-56"
+            />
+          </div>
+          <p className="text-xs text-muted">
+            Dictation is off until you switch it on. It adds a microphone for the people who may
+            ask; their browser may send what they say to its maker, which Ask tells them before
+            their first use. It changes nothing about who may ask.
+          </p>
         </>
       )}
       <p className="text-xs text-muted">

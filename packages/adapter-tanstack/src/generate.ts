@@ -1009,7 +1009,12 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       {
         // "Ask" for the people who use the app (docs/design/assistant.md §6).
-        files: ["src/kit/Ask.tsx", "src/kit/Chat.tsx"],
+        files: [
+          "src/kit/Ask.tsx",
+          "src/kit/Chat.tsx",
+          "src/kit/dictation.ts",
+          "src/kit/speech-words.ts",
+        ],
         used: ({ auth }) => Boolean(auth.assistant),
       },
       {

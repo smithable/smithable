@@ -455,7 +455,7 @@ test("Ask in the summary: who, its name from the content file, and its voice", (
     ir,
   ).content;
   const said = (voice?: "plain" | "friendly" | "formal") =>
-    summarize(ir, auth, content, [], voice ? { assistant: { voice } } : undefined)
+    summarize(ir, auth, content, [], voice ? { assistant: { voice, dictation: false } } : undefined)
       .find((s) => s.concept === "auth")
       ?.sentences.join(" ");
   expect(said()).toContain(
@@ -488,7 +488,7 @@ test("a list shown as a conversation is said on its page", () => {
   if (!ir) throw new Error("the spec is invalid");
   const pages = (lists?: Record<string, "thread" | "table">) =>
     summarize(ir, undefined, emptyContent(), [], {
-      assistant: { voice: "plain" },
+      assistant: { voice: "plain", dictation: false },
       pages: { cases: { lists } },
     })
       .find((s) => s.concept === "pages")
