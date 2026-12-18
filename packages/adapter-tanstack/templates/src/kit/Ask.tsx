@@ -18,7 +18,7 @@ import {
   type Dictating,
   dictation as newDictation,
   recognitionOf,
-  spokenIn,
+  stillSpoken,
 } from "./dictation";
 import { Shown } from "./Inspector";
 import { browserOf } from "./speech-words";
@@ -187,9 +187,9 @@ function AskPanel({
   // browser are told one by one.
   const [told, setTold] = useState(false);
   const dictate = useRef<ReturnType<typeof newDictation>>(undefined);
-  // The pieces dictated into the box: a question that still holds one is sent as dictated; one typed,
-  // replaced or set by a click is sent as it always was.
-  const heard = useRef<string[]>([]);
+  // Whether the box came from speech, and stays so through edits that keep most of it; a question
+  // replaced, or set by a click, is sent as it always was. The words themselves are not kept.
+  const spoken = useRef(false);
   useEffect(() => {
     setCanDictate(dictation && recognitionOf(window) !== undefined);
   }, [dictation]);
@@ -217,7 +217,7 @@ function AskPanel({
       lang: document.documentElement.lang || navigator.language || "en",
       final: (words) => {
         if (asking.current !== startedFor) return;
-        heard.current.push(words);
+        spoken.current = true;
         setQuestion((typed) => appended(typed, words));
       },
       interim: setHearing,
@@ -238,9 +238,13 @@ function AskPanel({
     setBusy(true);
     const asker = who;
     try {
-      const answer = await ask(q, asked.map(turnOf), spokenIn(q, heard.current) || undefined);
+      const answer = await ask(
+        q,
+        asked.map(turnOf),
+        (spoken.current && q === question.trim()) || undefined,
+      );
       keep(asker, { question: q, answer });
-      heard.current = [];
+      spoken.current = false;
       setQuestion("");
     } catch (error) {
       const failed = error instanceof Error ? error.message : String(error);
@@ -392,7 +396,7 @@ function AskPanel({
                   placeholder={texts.placeholder ?? w.askPlaceholder}
                   value={question}
                   onChange={(e) => {
-                    if (!e.target.value) heard.current = [];
+                    spoken.current = spoken.current && stillSpoken(question, e.target.value);
                     setQuestion(e.target.value);
                   }}
                   className="flex-1"

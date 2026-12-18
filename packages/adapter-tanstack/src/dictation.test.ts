@@ -151,16 +151,15 @@ test("the browser's recognizer is found, or there is none", () => {
   expect(recognitionOf({})).toBeUndefined();
 });
 
-test("a question is dictated only while it holds a piece that was heard (T4186)", async () => {
-  const { spokenIn } = (await import(path)) as {
-    spokenIn: (question: string, heard: string[]) => boolean;
+test("a box stays spoken through edits that keep most of it, and not through a replacement (T4186)", async () => {
+  const { stillSpoken } = (await import(path)) as {
+    stillSpoken: (before: string, after: string) => boolean;
   };
-  const heard = ["how do a user add a new add"];
-  expect(spokenIn("how do a user add a new add", heard)).toBe(true);
-  expect(spokenIn("Please: how do a user  add a new add?", heard)).toBe(true);
-  // Typed over, replaced in one edit, or a suggestion clicked: sent as typed.
-  expect(spokenIn("what is due this week", heard)).toBe(false);
-  expect(spokenIn("", heard)).toBe(false);
-  expect(spokenIn("anything", [])).toBe(false);
-  expect(spokenIn("anything", ["  "])).toBe(false);
+  const said = "how do a user add a new add";
+  expect(stillSpoken(said, "how does a user add a new add")).toBe(true);
+  expect(stillSpoken(said, `Please: ${said}?`)).toBe(true);
+  // Typed over in one edit, or emptied: nothing of it is kept, though "show" contains "how".
+  expect(stillSpoken("how", "Show orders")).toBe(false);
+  expect(stillSpoken(said, "what is due this week")).toBe(false);
+  expect(stillSpoken(said, "")).toBe(false);
 });

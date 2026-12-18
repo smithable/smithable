@@ -1297,7 +1297,13 @@ export function App() {
       arrivingBuild.current = undefined;
       const text =
         sharedDraft.current?.key === draftFrom ? sharedDraft.current.text : readAskDraft(draftFrom);
-      sharedDraft.current = { key: draftKey, text };
+      sharedDraft.current = {
+        key: draftKey,
+        text,
+        ...(sharedDraft.current?.key === draftFrom && sharedDraft.current.spoken
+          ? { spoken: true }
+          : {}),
+      };
       keepAskDraft(draftKey, text);
       keepAskDraft(draftFrom, "");
       return;
