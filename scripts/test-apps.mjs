@@ -3872,6 +3872,12 @@ async function filtersFlow(base) {
     await sortBy.selectOption({ label: "Credit limit, low to high" });
     await page.waitForURL(/sort=creditLimit(&|$)/);
     await tipIs(false, "after a choice with the pointer on it");
+    // The picker closing lets the pointer in again with no leave before it: still no new hover.
+    await sortBy.evaluate((e) =>
+      e.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })),
+    );
+    await page.waitForTimeout(300);
+    await tipIs(false, "after the pointer came in again right after a choice");
     await away();
     await over();
     await tipIs(true, "on the next hover");
