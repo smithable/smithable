@@ -1,6 +1,7 @@
 // src/theme.css: the theme's tokens (docs/design/look.md §3) as CSS variables the app kit's
 // styles use, with the brand color's changes on top and the ux file's density and motion.
 import {
+  brandWashStrength,
   contrast,
   gamutMap,
   hexOf,
@@ -422,6 +423,7 @@ export function themeCss(ux: UxIR, themes: readonly ThemeIR[] = []): string {
 ${block(look.tokens.light, "  ")}
 ${block(askColors(look.tokens.light, false), "  ")}
   --primary-text: ${primaryText(look.tokens.light)};
+  --wash-strength: ${brandWashStrength(look.tokens.light, "light")};
   --picture-filter: ${pictureFilter(theme, look.tokens.light.primary)};
   --radius: ${theme.radius};
   --font-body: ${fontStack(font)};
@@ -457,6 +459,7 @@ ${HOVER.light}
 ${block(look.tokens.dark, "  ")}
 ${block(askColors(look.tokens.dark, true), "  ")}
   --primary-text: ${primaryText(look.tokens.dark)};
+  --wash-strength: ${brandWashStrength(look.tokens.dark, "dark")};
   --picture-filter: ${pictureFilter(theme, look.tokens.dark.primary)};
 ${HOVER.dark}
 }`,

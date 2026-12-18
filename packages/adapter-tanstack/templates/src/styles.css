@@ -136,6 +136,145 @@
     --landing-width: 72rem;
   }
 
+  /* A cover or photo hero's wash (Landing.tsx HERO_WASH): the color (--wash-color) at --wash-from
+     under the text, easing off to --wash-to past it along a smooth curve, with no flat stretch
+     and no bend where it starts to clear: a kink in the fade shows as a line across the picture.
+     It runs from the start side (to the end of the text's measure, --wash-x0) on a desktop and
+     from the foot up on a phone. */
+  [data-wash="dark"] {
+    --wash-color: black;
+    --wash-from: 0.72;
+    --wash-to: 0;
+  }
+  /* The brand's: the primary moved 60% away from the text's color (the page's text color in dark
+     mode, on the primary tinted into the background), as strong as the theme's text needs on a
+     white or a black picture (--wash-strength, core's brandWashStrength, in the theme's css); where relative colors are not understood, the primary itself, solid. */
+  [data-wash="brand"] {
+    --wash-color: var(--primary);
+    --wash-from: 1;
+    --wash-to: 0;
+  }
+  @media (width >= 64rem) {
+    [data-wash="dark"] {
+      --wash-to: 0.04;
+    }
+    [data-wash="brand"] {
+      --wash-to: 0.05;
+    }
+  }
+  @supports (color: oklch(from red l c h)) {
+    [data-wash="brand"] {
+      --wash-from: var(--wash-strength, 0.88);
+      --wash-color: color-mix(
+        in oklab,
+        var(--primary) 40%,
+        oklch(from var(--primary-foreground) calc(1 - l) 0 0)
+      );
+    }
+    [data-appearance="dark"] [data-wash="brand"] {
+      --wash-color: color-mix(
+        in oklab,
+        color-mix(in oklab, var(--background) 65%, var(--primary)) 40%,
+        oklch(from var(--foreground) calc(1 - l) 0 0)
+      );
+    }
+  }
+  [data-wash] {
+    background-image: linear-gradient(
+      var(--wash-dir),
+      color-mix(in oklab, var(--wash-color) calc(var(--wash-from) * 100%), transparent) 0%,
+      color-mix(
+          in oklab,
+          var(--wash-color) calc((var(--wash-to) + (var(--wash-from) - var(--wash-to)) * 1) * 100%),
+          transparent
+        )
+        calc(var(--wash-x0) + (100% - var(--wash-x0)) * 0),
+      color-mix(
+          in oklab,
+          var(--wash-color)
+            calc((var(--wash-to) + (var(--wash-from) - var(--wash-to)) * 0.9949) * 100%),
+          transparent
+        )
+        calc(var(--wash-x0) + (100% - var(--wash-x0)) * 0.0833),
+      color-mix(
+          in oklab,
+          var(--wash-color)
+            calc((var(--wash-to) + (var(--wash-from) - var(--wash-to)) * 0.9645) * 100%),
+          transparent
+        )
+        calc(var(--wash-x0) + (100% - var(--wash-x0)) * 0.1667),
+      color-mix(
+          in oklab,
+          var(--wash-color)
+            calc((var(--wash-to) + (var(--wash-from) - var(--wash-to)) * 0.8965) * 100%),
+          transparent
+        )
+        calc(var(--wash-x0) + (100% - var(--wash-x0)) * 0.25),
+      color-mix(
+          in oklab,
+          var(--wash-color)
+            calc((var(--wash-to) + (var(--wash-from) - var(--wash-to)) * 0.7901) * 100%),
+          transparent
+        )
+        calc(var(--wash-x0) + (100% - var(--wash-x0)) * 0.3333),
+      color-mix(
+          in oklab,
+          var(--wash-color)
+            calc((var(--wash-to) + (var(--wash-from) - var(--wash-to)) * 0.6534) * 100%),
+          transparent
+        )
+        calc(var(--wash-x0) + (100% - var(--wash-x0)) * 0.4167),
+      color-mix(
+          in oklab,
+          var(--wash-color)
+            calc((var(--wash-to) + (var(--wash-from) - var(--wash-to)) * 0.5) * 100%),
+          transparent
+        )
+        calc(var(--wash-x0) + (100% - var(--wash-x0)) * 0.5),
+      color-mix(
+          in oklab,
+          var(--wash-color)
+            calc((var(--wash-to) + (var(--wash-from) - var(--wash-to)) * 0.3466) * 100%),
+          transparent
+        )
+        calc(var(--wash-x0) + (100% - var(--wash-x0)) * 0.5833),
+      color-mix(
+          in oklab,
+          var(--wash-color)
+            calc((var(--wash-to) + (var(--wash-from) - var(--wash-to)) * 0.2099) * 100%),
+          transparent
+        )
+        calc(var(--wash-x0) + (100% - var(--wash-x0)) * 0.6667),
+      color-mix(
+          in oklab,
+          var(--wash-color)
+            calc((var(--wash-to) + (var(--wash-from) - var(--wash-to)) * 0.1035) * 100%),
+          transparent
+        )
+        calc(var(--wash-x0) + (100% - var(--wash-x0)) * 0.75),
+      color-mix(
+          in oklab,
+          var(--wash-color)
+            calc((var(--wash-to) + (var(--wash-from) - var(--wash-to)) * 0.0355) * 100%),
+          transparent
+        )
+        calc(var(--wash-x0) + (100% - var(--wash-x0)) * 0.8333),
+      color-mix(
+          in oklab,
+          var(--wash-color)
+            calc((var(--wash-to) + (var(--wash-from) - var(--wash-to)) * 0.0051) * 100%),
+          transparent
+        )
+        calc(var(--wash-x0) + (100% - var(--wash-x0)) * 0.9167),
+      color-mix(
+          in oklab,
+          var(--wash-color) calc((var(--wash-to) + (var(--wash-from) - var(--wash-to)) * 0) * 100%),
+          transparent
+        )
+        calc(var(--wash-x0) + (100% - var(--wash-x0)) * 1)
+    );
+  }
+
   /* A hero's height (its look's height): the window's under the header (the whole window when the
      header stands over it), or only its content's. */
   [data-hero][data-height="full"] {
