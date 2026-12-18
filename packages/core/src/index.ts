@@ -86,6 +86,7 @@ export {
   hexToRgb,
   type Oklab,
   oklabToRgb,
+  over,
   rgbToHex,
   rgbToOklab,
   rgbToOklch,
@@ -397,7 +398,10 @@ export * from "./style-scope.js";
 export { fillText, placeholdersOf } from "./template.js";
 export type { Mode, ThemeIR, TokenName, Tokens } from "./theme.js";
 export {
+  BRAND_WASH_KEEP,
   bandLowContrast,
+  brandWashColor,
+  brandWashStrength,
   builtInThemes,
   checkContrast,
   deriveTokens,
@@ -413,6 +417,7 @@ export {
   themeNames,
   themeThumbnail,
   tokensOf,
+  towards,
   washColors,
   washLowContrast,
   withBackground,

@@ -755,6 +755,40 @@ export function washLowContrast(
   return got < 4.5 ? [{ text: mode === "light" ? "primary-foreground" : "foreground", got }] : [];
 }
 
+/** The share of the primary the brand wash keeps; the rest is the color opposite the text's (the kit's styles.css, [data-wash="brand"], says the same). */
+export const BRAND_WASH_KEEP = 0.4;
+
+/**
+ * A cover or photo hero's brand wash (the kit's styles.css [data-wash="brand"]; T4206): the primary
+ * (in dark mode 35% of it over the page's background) moved away from the text's color, the
+ * primary's own in light mode and the page's in dark mode, by the share it does not keep, so that
+ * the text reads on it whatever picture lies under it.
+ */
+export function brandWashColor(
+  tokens: Tokens,
+  mode: "light" | "dark",
+): { wash: string; text: string } {
+  const { field, text } = washColors(tokens, mode);
+  const opposite = gamutMap([1 - rgbToOklch(hexToRgb(text))[0], 0, 0]);
+  return { wash: towards(opposite, field, BRAND_WASH_KEEP), text };
+}
+
+/**
+ * How strong the brand wash (brandWashColor) must be under the text for the text to read at 4.5:1,
+ * with a little to spare, over the worst picture: a white one and a black one. The weakest such
+ * strength in steps of 0.02, never under a half (a wash that shows) and one at most.
+ */
+export function brandWashStrength(tokens: Tokens, mode: "light" | "dark"): number {
+  const { wash, text } = brandWashColor(tokens, mode);
+  const reads = (strength: number) =>
+    ["#ffffff", "#000000"].every(
+      (picture) => contrast(text, over(wash, picture, strength)) >= 4.55,
+    );
+  for (let strength = 0.5; strength < 1; strength += 0.02)
+    if (reads(strength)) return Math.round(strength * 100) / 100;
+  return 1;
+}
+
 /**
  * Text on a glass card that would not read (under 4.5:1): the card's tint at the look's least
  * opacity over the worst surface behind it. On no band or a muted one, the page, the muted surface

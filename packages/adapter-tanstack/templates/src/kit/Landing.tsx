@@ -1074,18 +1074,15 @@ type Banded = {
  * picture, white or black, and past it the picture clears. Up to the lg width, where the text may
  * take the whole width, it stands on the text's own box and clears above it, from --text-top, the
  * text's distance from the wash's top; from there on it runs from the start side to the end of the
- * text's measure (--text-end) and then clears slowly at first, so that no crease shows on a pale
- * picture (--wash-mid: the part of that stretch left when half is cleared; the solid primary needs
- * a slower start than the black). At least 65% black, or the primary itself (in dark mode the
- * background tinted with it).
+ * text's measure (--text-end) and then clears along a smooth curve (styles.css, [data-wash]: its
+ * color, --wash-from under the text and --wash-to at the far end), so that no crease shows on a
+ * pale picture. Its strength under the text is what the text's color needs over a white or a black
+ * picture (4.5:1): the dark wash is 72% black; the brand's is the primary moved away from the
+ * text's color, as strong as the theme's text needs (--wash-strength in its css, core's
+ * brandWashStrength).
  */
-const HERO_WASH = {
-  across:
-    "absolute inset-x-0 bottom-0 -z-10 bg-linear-to-t via-[calc(100%_-_var(--text-top))] lg:top-0 [--text-end:max(45rem,calc(50%_-_var(--landing-width)/2_+_45rem))] [--wash-to:right] rtl:[--wash-to:left] lg:bg-[linear-gradient(to_var(--wash-to),var(--tw-gradient-from),var(--tw-gradient-via)_var(--text-end),calc(100%_-_(100%_-_var(--text-end))*var(--wash-mid)),var(--tw-gradient-to))]",
-  dark: "[--wash-mid:0.4] from-black/90 via-black/65 to-transparent lg:from-black/85 lg:to-black/5",
-  brand:
-    "[--wash-mid:0.3] from-primary via-primary to-transparent lg:to-primary/10 [--cover-wash:color-mix(in_oklch,var(--primary)_35%,var(--background))] dark:from-(--cover-wash) dark:via-(--cover-wash) dark:lg:to-(--cover-wash)/10",
-};
+const HERO_WASH =
+  "absolute inset-x-0 bottom-0 -z-10 lg:top-0 [--wash-x0:calc(100%_-_var(--text-top))] lg:[--wash-x0:var(--text-end)] [--text-end:max(45rem,calc(50%_-_var(--landing-width)/2_+_45rem))] [--wash-dir:to_top] lg:[--wash-dir:to_right] lg:rtl:[--wash-dir:to_left]";
 /**
  * Up to lg the brand's wash hides the picture behind the text, so the text leaves it room above:
  * the wash's side of that room (--text-top) and the text's, the same distance. The picture is
@@ -1610,11 +1607,11 @@ function HeroView({
             {/* Below lg it runs on past the text, to the foot of a hero taller than it. */}
             <div
               aria-hidden
+              data-wash={wash}
               className={cn(
                 "max-lg:-bottom-[100svh]",
                 wash === "brand" ? BRAND_ROOM.wash : "top-0 [--text-top:6rem] sm:[--text-top:8rem]",
-                HERO_WASH.across,
-                HERO_WASH[wash],
+                HERO_WASH,
               )}
             />
             <div
@@ -1781,12 +1778,12 @@ function HeroView({
         <div className="w-full max-lg:relative">
           <div
             aria-hidden
+            data-wash={wash}
             className={cn(
               wash === "brand"
                 ? BRAND_ROOM.wash
                 : "-top-14 [--text-top:6rem] sm:[--text-top:9.5rem]",
-              HERO_WASH.across,
-              HERO_WASH[wash],
+              HERO_WASH,
             )}
           />
           <div
