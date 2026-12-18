@@ -272,6 +272,7 @@ describe("which repository a package's registry entry names (T4013)", () => {
       "github:owner/repo",
       "owner/repo#main",
       "github:owner/repo#semver:^1",
+      "owner/repo#semver:>=1 <2",
     ]) {
       const { read, urls } = await asked({ [PKG]: repository });
       expect(urls, repository).toEqual(["owner/repo"]);
@@ -343,6 +344,9 @@ describe("which repository a package's registry entry names (T4013)", () => {
       backslash: "https://github.com\\owner/repo",
       tabbedDots: "https://github.com/owner/repo/.\t./other",
       newline: "https://github.com/owner/repo\n/other",
+      leadingTab: "\towner/repo",
+      trailingNewline: "https://github.com/owner/repo\n",
+      fragmentControl: "owner/repo#semver:>=1\t<2",
       doubledSlash: "https:///github.com:443/owner/repo",
       upperUser: "GIT@github.com:owner/repo.git",
       upperSshUser: "ssh://GIT@github.com/owner/repo",
