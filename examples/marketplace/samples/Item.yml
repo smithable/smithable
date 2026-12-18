@@ -3,7 +3,7 @@
 # public/images/CREDITS.md. The first picture of each record is its cover.
 - title: Wooden sideboard
   photos:
-    - { file: market-sideboard-1.webp, alt: "A teak sideboard with two doors and four drawers against a white wall", generated: true }
+    - { file: market-sideboard-1.webp, alt: "A worn teak sideboard in a living room with a plant, a lamp and photographs on top", generated: true }
   description: Wooden sideboard with two doors and four central drawers.
   price: 180
   category: furniture
@@ -89,11 +89,11 @@
   category: sports
   condition: good
   place: Eckerö
-- title: Three old books
+- title: "A Boatman's Year"
   photos:
-    - { file: market-books-1.webp, alt: "Three old cloth-bound books in a stack on a worn coffee table", generated: true }
-  description: "Three cloth-bound books from the 1890s: The Skerry Almanac, A Boatman's Year and Tales from the Eastern Shore. Faded and worn at the corners, the pages clean."
-  price: 30
+    - { file: market-books-1.webp, alt: "An old green cloth-bound book titled A Boatman's Year on a worn coffee table", generated: true }
+  description: "A Boatman's Year, a cloth-bound book from the 1890s, a boatman's notes through the seasons. Faded and worn at the corners, the pages clean."
+  price: 15
   category: other
   condition: worn
   place: Hammarland
