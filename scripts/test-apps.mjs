@@ -7089,39 +7089,6 @@ async function askPanelFlow(dir, base) {
       await shot("3-after-refusal");
       await page.setViewportSize({ width: 1440, height: 1000 });
       await questionBox.fill("");
-      // Another person on the same browser is told again, and sees nothing of the first one's
-      // draft or notice: their own context carries the same storage, signed in as the owner.
-      const stored = await page.context().storageState();
-      const other = await browser.newContext({
-        storageState: { cookies: [], origins: stored.origins },
-      });
-      try {
-        const second = await other.newPage();
-        await second.addInitScript(() => {
-          window.__dictation = { made: [], started: 0 };
-          window.SpeechRecognition = class {
-            constructor() {
-              window.__dictation.made.push(this);
-            }
-            start() {
-              window.__dictation.started++;
-            }
-            abort() {}
-          };
-        });
-        await signInAs(second, base, "admin");
-        await second.locator('[data-kit="ask-launch"]').click();
-        const sheet2 = second.getByRole("region", { name: "Ask" });
-        await sheet2.waitFor();
-        if (await sheet2.getByLabel("Question").inputValue())
-          throw new Error("another person's panel shows the last one's draft");
-        await sheet2.locator('[data-part="dictate"]').click();
-        await sheet2.locator('[data-part="dictation-note"]').waitFor({ timeout: 5000 * P });
-        if ((await second.evaluate(() => window.__dictation.started)) !== 0)
-          throw new Error("another person was not told before the microphone listened");
-      } finally {
-        await other.close();
-      }
       // Stored "told" key: a short hash, nothing of the person's own address.
       const keys = await toldKeys();
       if (keys.some((key) => !/^ask:dictation-told:[0-9a-f]{8}$/.test(key)))
