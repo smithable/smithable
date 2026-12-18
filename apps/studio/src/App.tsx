@@ -51,7 +51,13 @@ import { type CodeJump, CodeModeContext, SHOW_CODE } from "./code-jump";
 import { type Spec, useSpec } from "./engine";
 import { FeedbackDialog } from "./Feedback";
 import { FirstLook } from "./FirstLook";
-import { FirstLookReload, keepLook, type LookChange, type LookSession } from "./first-look";
+import {
+  FirstLookReload,
+  keepLook,
+  type LookChange,
+  type LookDraft,
+  type LookSession,
+} from "./first-look";
 import {
   checkFollowed,
   keepFollowed,
@@ -240,7 +246,7 @@ export function App() {
     path: string;
     target?: string;
     /** Opened by Look's Customize: a draft of this theme, Look's changes still undoable. */
-    fromLook?: { theme?: string; session: LookSession };
+    fromLook?: { theme?: string; settings?: LookDraft; session: LookSession };
   }>();
   const [pickingLook, setPickingLook] = useState<{
     project: Project;
@@ -2669,6 +2675,7 @@ export function App() {
                 spec={spec}
                 run={run}
                 liveBusy={busy}
+                onRefresh={refreshLook}
                 initialTarget={editingLook.target}
                 path={editingLook.path}
                 preview={previewIs}

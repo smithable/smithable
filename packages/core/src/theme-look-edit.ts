@@ -77,7 +77,8 @@ export function stageThemeSelection(
     auth?: AuthIR;
     sectionImages?: Record<string, string[]>;
   },
-  selection: { preset: string; page?: string; resets?: LookReset[] },
+  /** The settings tried on (Look tries a font or a density as it does a preset), then the resets. */
+  { resets, ...settings }: ThemeSettingsEdit & { resets?: LookReset[] },
 ) {
   const read = (text: string) => {
     const result = validateUx(
@@ -92,11 +93,9 @@ export function stageThemeSelection(
   };
   read(project.uxText);
   const editor = new YamlEditor(project.uxText);
-  for (const reset of selection.resets ?? []) resetThemeSetting(editor, reset, project.ir);
-  writeThemeSettings(
-    editor,
-    { preset: selection.preset, ...(selection.page ? { page: selection.page } : {}) },
-    project.ir,
-  );
+  for (const reset of resets ?? []) resetThemeSetting(editor, reset, project.ir);
+  const { page, ...set } = settings;
+  if (Object.values(set).some((value) => value !== undefined))
+    writeThemeSettings(editor, { ...set, ...(page ? { page } : {}) }, project.ir);
   return { uxText: editor.text, ux: read(editor.text) };
 }

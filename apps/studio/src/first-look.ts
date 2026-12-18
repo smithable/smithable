@@ -3,16 +3,87 @@ import type { Project } from "./api";
 import type { Spec } from "./engine";
 
 /**
- * The CSS of a theme tried on in the preview (T1164): the app's look as it is, with only the
- * preset changed. Nothing is written; the adapter is passed in, since Studio loads it lazily.
+ * What Look has tried on in the preview and not yet kept (T4161): a theme, and the font, density
+ * and brand color; "" puts a setting back to the theme's own. Nothing in it is written until Apply.
+ */
+export interface LookDraft {
+  preset?: string;
+  font?: string;
+  density?: string;
+  primary?: string;
+}
+
+const SETTINGS = ["font", "density", "primary"] as const;
+
+export const draftIsEmpty = (draft: LookDraft): boolean =>
+  Object.values(draft).every((value) => value === undefined);
+
+/** The draft in a few words, for the line that says only the preview shows it. */
+export function draftWords(draft: LookDraft, humanize: (name: string) => string): string {
+  const parts = [
+    ...(draft.preset !== undefined ? [humanize(draft.preset)] : []),
+    ...(draft.font !== undefined
+      ? [draft.font ? `the font ${draft.font}` : "the theme's font"]
+      : []),
+    ...(draft.density !== undefined
+      ? [draft.density ? `${draft.density} density` : "the theme's density"]
+      : []),
+    ...(draft.primary !== undefined
+      ? [draft.primary ? "the brand color" : "the theme's color"]
+      : []),
+  ];
+  return parts.length > 1
+    ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`
+    : (parts[0] ?? "");
+}
+
+/** What is still only tried on after an Apply that kept `applied`: a change made meanwhile stays. */
+export function draftAfterApply(now: LookDraft, applied: LookDraft): LookDraft {
+  return Object.fromEntries(
+    Object.entries(now).filter(([key, value]) => applied[key as keyof LookDraft] !== value),
+  ) as LookDraft;
+}
+
+/**
+ * The operations that keep a draft, for one Undo step when there are several: a setting put back
+ * to the theme's own is a reset, and the rest is one setTheme.
+ */
+export function draftSteps(draft: LookDraft): { op: string; args: Record<string, unknown> }[] {
+  const set = Object.fromEntries(
+    (["preset", ...SETTINGS] as const).flatMap((key) => (draft[key] ? [[key, draft[key]]] : [])),
+  );
+  return [
+    ...SETTINGS.filter((key) => draft[key] === "").map((key) => ({
+      op: "resetThemeOverride",
+      args: { key },
+    })),
+    ...(Object.keys(set).length ? [{ op: "setTheme", args: set }] : []),
+  ];
+}
+
+/** The settings of a draft as applyTheme takes them: values to set, and keys put back to the theme's own. */
+export function draftSettings(draft: LookDraft) {
+  return {
+    settings: Object.fromEntries(
+      SETTINGS.flatMap((key) => (draft[key] ? [[key, draft[key]]] : [])),
+    ),
+    resets: SETTINGS.filter((key) => draft[key] === "").map((key) => ({ key })),
+  };
+}
+
+/**
+ * The CSS of a look tried on in the preview (T1164, T4161): the app's look as it is, with the
+ * draft's changes (a theme alone, for the first visit's picker). Nothing is written; the adapter
+ * is passed in, since Studio loads it lazily.
  */
 export function triedThemeCss(
   adapter: typeof import("@smithable/adapter-tanstack"),
   spec: Spec,
   project: Project,
-  theme: string,
+  tried: string | LookDraft,
 ): string {
   if (!spec.ir) throw new Error("The app's spec could not be read.");
+  const draft = typeof tried === "string" ? { preset: tried } : tried;
   const { ux } = stageThemeSelection(
     {
       ir: spec.ir,
@@ -21,7 +92,11 @@ export function triedThemeCss(
       themes: project.ownThemes,
       ...(spec.auth ? { auth: spec.auth } : {}),
     },
-    { preset: theme },
+    {
+      ...(draft.preset ? { preset: draft.preset } : {}),
+      ...Object.fromEntries(SETTINGS.flatMap((key) => (draft[key] ? [[key, draft[key]]] : []))),
+      resets: SETTINGS.filter((key) => draft[key] === "").map((key) => ({ key })),
+    },
   );
   return adapter.themeCss(ux, project.ownThemes);
 }

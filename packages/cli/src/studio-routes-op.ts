@@ -23,6 +23,8 @@ const TRY_ONS = [
   "setSectionLook",
   "setSectionPicture",
   "setSectionFilm",
+  // The look editor's Apply, when it was opened from Look's Customize (T1195, T4161).
+  "applyTheme",
 ];
 
 /**
