@@ -758,7 +758,6 @@ const optionsOf = (filter: FilterUi): NonNullable<FilterUi["options"]> => [
  */
 function Range({ filter, value, timeZone, grouped, onChange }: FieldProps & { grouped: boolean }) {
   const id = useId();
-  const first = useRef<HTMLInputElement>(null);
   // What is chosen here and not sent yet: a period, or the two fields as they are.
   const [draft, setDraft] = useState<string>();
   // A change from elsewhere (a reset, the address) replaces what was typed, or the typed range
@@ -792,7 +791,6 @@ function Range({ filter, value, timeZone, grouped, onChange }: FieldProps & { gr
         <Label htmlFor={`${id}-${side}`}>{label}</Label>
         <div className="relative">
           <Input
-            ref={side === "from" ? first : undefined}
             id={`${id}-${side}`}
             type={type}
             step={date ? undefined : "any"}
