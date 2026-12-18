@@ -6,7 +6,7 @@ import type { AuthIR } from "../auth.js";
 import { brandColors } from "../brand.js";
 import type { ParseContext } from "../context.js";
 import type { SpecIR } from "../ir.js";
-import { fieldEnvelope, fieldTurns, glassOpacity } from "../look-plugins.js";
+import { fieldEnvelope, fieldTurns, fieldWashed, glassOpacity } from "../look-plugins.js";
 import type { Band } from "../section-looks.js";
 import {
   bandLowContrast,
@@ -16,6 +16,7 @@ import {
   type ThemeIR,
   themeNamed,
   tokensOf,
+  washLowContrast,
   withBackground,
 } from "../theme.js";
 import type { UxIR } from "../ux.js";
@@ -98,7 +99,12 @@ export function checkFields(
       f.tone === "dark" && !inSite ? (envelope.darkOutsideSite ?? envelope.dark) : envelope[f.tone];
     for (const mode of ["light", "dark"] as const) {
       const tokens = pageTokens(ux, f.page, mode, themes);
-      if (!tokens || !fieldLowContrast(tokens, f.tone, share, fieldTurns(f.look)).length) continue;
+      if (!tokens) continue;
+      // A washed field's text is the primary's own on it, not the page's on its surface.
+      const low = fieldWashed(f.look)
+        ? washLowContrast(tokens, mode, share)
+        : fieldLowContrast(tokens, f.tone, share, fieldTurns(f.look));
+      if (!low.length) continue;
       ctx.error(
         f.node,
         "field-contrast",
@@ -108,6 +114,29 @@ export function checkFields(
       break;
     }
   }
+}
+
+/**
+ * Whether a field look on a plain hero reads in a page's theme in both modes: the check's own
+ * answer (checkFields), for a form that offers only what the check would not refuse.
+ */
+export function fieldReads(
+  ux: UxIR,
+  page: string,
+  look: string,
+  themes?: readonly ThemeIR[],
+): boolean {
+  const envelope = fieldEnvelope(look);
+  if (!envelope) return true;
+  for (const mode of ["light", "dark"] as const) {
+    const tokens = pageTokens(ux, page, mode, themes);
+    if (!tokens) continue;
+    const low = fieldWashed(look)
+      ? washLowContrast(tokens, mode, envelope.light)
+      : fieldLowContrast(tokens, "light", envelope.light, fieldTurns(look));
+    if (low.length) return false;
+  }
+  return true;
 }
 
 /** A band a section's look gives, where it is written. */

@@ -43,6 +43,14 @@ export interface LookPlugin {
   turns?: readonly number[];
   /** A field that never moves: the page's foot stays flat for it (the fade belongs to a moving field). */
   fixed?: boolean;
+  /**
+   * A field that fills its section with the primary (a tint of it over the page's surface in dark
+   * mode) and sets its text in the primary's own text colour, as a cover hero's brand wash does:
+   * the envelope is the most its shapes mix towards that text colour where the text stands, and
+   * core checks the text on that (washLowContrast). Its looks are named `shapes-…`: the kit says
+   * the same, by the name, where it draws the section.
+   */
+  washed?: boolean;
 }
 
 /** The registry. A look's name is unique across every plugin, and `none` is no look's name. */
@@ -78,6 +86,25 @@ export const LOOK_PLUGINS: readonly LookPlugin[] = [
     fixed: true,
     looks: { "soft-pools": { envelope: { light: 0.15, dark: 0.15 } } },
     still: "the same: the pools do not move",
+  },
+  {
+    // Large, calm shapes in tints of the primary across a plain hero's whole width, behind its
+    // headline (T4144): CSS only, drawn from the theme's own tokens, so a colour change follows.
+    // The field is the primary, softer in dark mode, with the text in its own colour on it. The
+    // shapes begin where the text column ends, on a wide screen to its right and on a phone below
+    // everything, and mix towards the text colour: no text stands on one. The envelope is the
+    // sliver of headroom at the column's edge, a tint at most 2% of the way to the text colour.
+    name: "hero-shapes",
+    slot: "field",
+    onlyOn: "hero",
+    fixed: true,
+    washed: true,
+    looks: {
+      "shapes-horizon": { envelope: { light: 0.02, dark: 0.02 } },
+      "shapes-slopes": { envelope: { light: 0.02, dark: 0.02 } },
+      "shapes-fan": { envelope: { light: 0.02, dark: 0.02 } },
+    },
+    still: "the same: the shapes do not move",
   },
   {
     // A card of tinted glass: what is behind shows through, blurred, under a hairline edge and a
@@ -129,6 +156,11 @@ export function fieldTurns(name: string): readonly number[] {
   return lookNamed(name)?.plugin.turns ?? [];
 }
 
+/** Whether a field look fills its section with the primary and sets the text on that (washed). */
+export function fieldWashed(name: string): boolean {
+  return lookNamed(name)?.plugin.washed === true;
+}
+
 /** A field look's envelope, by its name (none for a look of another slot). */
 export function fieldEnvelope(name: string): LookEnvelope | undefined {
   const envelope = lookNamed(name)?.envelope;
@@ -140,6 +172,11 @@ export function glassOpacity(name: string): number | undefined {
   const envelope = lookNamed(name)?.envelope;
   return envelope && "opacity" in envelope ? envelope.opacity : undefined;
 }
+
+/** The washed field looks (the hero's shapes), by name, in the registry's order. */
+export const SHAPE_LOOKS: readonly string[] = LOOK_PLUGINS.filter((p) => p.washed).flatMap((p) =>
+  Object.keys(p.looks),
+);
 
 /** A section's field: none, or a field look by name. */
 export const FIELD_LOOKS = ["none", ...slotLooks("field")] as const;

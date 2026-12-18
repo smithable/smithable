@@ -1559,7 +1559,7 @@ export function App() {
   if (!project) return <p className="p-6 text-sm text-quiet">Opening the project…</p>;
   const button = selectedButton(selectedPart, spec);
   const navigation = selectedNavigation(selectedPart, spec);
-  const section = selectedSection(selectedPart, spec);
+  const section = selectedSection(selectedPart, spec, project.ownThemes);
   const selectionAnchor = selectedPart?.anchor;
   const previewFrame = () =>
     previewBox?.querySelector<HTMLIFrameElement>('iframe[title="App preview"]');

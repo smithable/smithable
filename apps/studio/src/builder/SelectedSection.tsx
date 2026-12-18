@@ -1,10 +1,13 @@
 import {
   type DashboardItem,
   drawsCards,
+  fieldReads,
   humanize,
   SECTION_LOOKS,
+  SHAPE_LOOKS,
   sectionTakesPicture,
   stagePage,
+  type ThemeIR,
 } from "@smithable/core";
 import { type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
@@ -12,6 +15,7 @@ import type { Spec } from "../engine";
 import { LookSession } from "../first-look";
 import type { Selection } from "../preview";
 import { Button, useMedia } from "../ui";
+import { heroLayoutOps } from "./hero-layout";
 import { PhotoLibrary } from "./PhotoLibrary";
 import { MOST_AT_ONCE } from "./photo-library";
 import { type FilmChoice, SectionFilm } from "./SectionFilm";
@@ -28,6 +32,10 @@ const HERO_LAYOUTS: Record<string, string> = {
   inset: "Picture as a card",
   stage: "Beside a list",
   tiles: "Picture with tiles",
+  // The shapes behind a text-only hero's headline (a field look on a plain hero, T4144).
+  "shapes-horizon": "Shapes: Horizon",
+  "shapes-slopes": "Shapes: Slopes",
+  "shapes-fan": "Shapes: Fan",
 };
 /** The looks a section's form offers, in this order: the ones that change its arrangement. */
 const KEYS: Record<string, string> = {
@@ -68,7 +76,12 @@ export function chartViews(chart: DashboardItem): string[] {
 }
 
 /** A landing section picked in the preview ("section:<page>.<section>"), with the looks it takes. */
-export function selectedSection(selection: Selection | undefined, spec: Spec) {
+export function selectedSection(
+  selection: Selection | undefined,
+  spec: Spec,
+  /** The project's own themes, for the shapes a theme's colours would not read on. */
+  themes?: readonly ThemeIR[],
+) {
   const picked = /^section:([^.]+)\.(.+)$/.exec(selection?.concept ?? "");
   if (!picked || !spec.ir) return;
   const [, page = "", name = ""] = picked;
@@ -114,7 +127,20 @@ export function selectedSection(selection: Selection | undefined, spec: Spec) {
       ![contact?.address, contact?.phone, contact?.email, contact?.hours].some(Boolean)
     )
       return layout === "contactBand" ? [{ key, values: ["standard"], current: layout }] : [];
-    const values = all.filter((value) => applies(key, String(value)));
+    let values = all.filter((value) => applies(key, String(value)));
+    // A text-only hero's shapes (a plain layout and a field), after it, those the page's theme
+    // reads on in both modes, and the one it has.
+    const shapeNow =
+      section.kind === "hero" && layout === "plain" && look.field !== undefined
+        ? String(look.field)
+        : undefined;
+    if (section.kind === "hero" && key === "layout") {
+      const shapes = SHAPE_LOOKS.filter(
+        (name) => name === shapeNow || (spec.ux && fieldReads(spec.ux, page, name, themes)),
+      );
+      const at = values.indexOf("plain") + 1;
+      values = [...values.slice(0, at), ...shapes, ...values.slice(at)];
+    }
     // A collage stacks its pictures under the text.
     if (section.kind === "mediaText" && key === "image" && layout === "collage") return [];
     // Cards only where the section draws them as it is laid out (a stage hero, records as cards).
@@ -131,7 +157,10 @@ export function selectedSection(selection: Selection | undefined, spec: Spec) {
           current: String(look[key] ?? "default"),
         },
       ];
-    const current = look[key] ?? (key === "band" ? "none" : values[0]);
+    const current =
+      key === "layout" && shapeNow && SHAPE_LOOKS.includes(shapeNow)
+        ? shapeNow
+        : (look[key] ?? (key === "band" ? "none" : values[0]));
     return [{ key, values: values.map(String), current: String(current) }];
   });
   const content = spec.content?.pages[page]?.sections?.[sectionName];
@@ -308,6 +337,11 @@ export function SelectedSection({
   const choose = (key: string, value: string) => {
     if (running.current || !mounted.current) return;
     setPending({ key, value });
+    // A hero's shape is a plain layout and a field: one change, so one Cancel or undo takes both.
+    const heroOps =
+      section.kind === "hero" && key === "layout"
+        ? heroLayoutOps(section.page, section.section, value, choiceNow(key))
+        : [];
     return attempt(key, value, (revision) =>
       key === "view"
         ? // A chart's view is what the section does (smithable.yml), tried on and undone alike.
@@ -317,14 +351,26 @@ export function SelectedSection({
             revision,
             lookProject,
           )
-        : api.lookChange(
-            "setSectionLook",
-            { page: section.page, section: section.section, key, value },
-            revision,
-            lookProject,
-          ),
+        : heroOps.length > 1
+          ? api.lookChange(
+              "batch",
+              {
+                operations: heroOps,
+                label: `Show ${named(section.kind, key, value)} in ${section.label}`,
+              },
+              revision,
+              lookProject,
+            )
+          : api.lookChange(
+              "setSectionLook",
+              heroOps[0]?.args ?? { page: section.page, section: section.section, key, value },
+              revision,
+              lookProject,
+            ),
     );
   };
+  /** What the section shows for a choice now, as the form last read it. */
+  const choiceNow = (key: string) => now.current.choices.find((c) => c.key === key)?.current ?? "";
   // A picture replaced, removed or described is tried on like a layout: Cancel puts it back, and
   // an uploaded file leaves with the change that brought it. The click on the picture shown is the
   // confirmation a stored file's place asks for (media-storage.md §2): the photo library keeps it.

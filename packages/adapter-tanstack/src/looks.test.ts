@@ -209,3 +209,83 @@ test("only the phone hero softens the left aurora wash", () => {
   expect(css).toContain("var(--aurora-left, var(--field-share))");
   expect(css).toMatch(/@media \(max-width: 40rem\)\s*\{\s*\[data-hero\][^{]+\{\s*--aurora-left:/);
 });
+
+test("hero-shapes alone bring their stylesheet and the hero's layer of three shapes, and leave the foot flat", () => {
+  const home = (lines: string) =>
+    `smithableUx: 0.1\ntheme: { preset: modern }\npages:\n  home:\n${lines}`;
+  const shapes = generate(
+    home("    sections: { hero: { layout: plain, field: shapes-horizon } }\n"),
+  );
+  const paths = shapes.map((f) => f.path);
+  expect(paths).toContain(LOOK_FILES["hero-shapes"]);
+  expect(shapes.find((f) => f.path === "src/looks.css")?.content).toContain(
+    '@import "./kit/looks/hero-shapes.css";\n',
+  );
+  for (const other of [
+    LOOK_FILES.aurora,
+    LOOK_FILES.rays,
+    LOOK_FILES["soft-pools"],
+    LOOK_FILES.glass,
+  ])
+    expect(paths).not.toContain(other);
+  // The shapes do not move: no fade of the landing's foot.
+  expect(paths).not.toContain(FOOT_FILE);
+  expect(
+    shapes.filter((f) => f.content.includes('field="shapes-horizon"')).map((f) => f.path),
+  ).toEqual(["src/routes/index.tsx"]);
+  // An app without them gets no byte of the file.
+  const none = generate(home("    sections: { hero: { layout: plain, field: aurora } }\n"));
+  expect(none.map((f) => f.path)).not.toContain(LOOK_FILES["hero-shapes"]);
+  expect(none.find((f) => f.path === "src/looks.css")?.content).not.toContain("hero-shapes");
+});
+
+test("hero-shapes' stylesheet draws three looks from the theme's own tokens, past the text column, still", () => {
+  const css = TEMPLATES["src/kit/looks/hero-shapes.css"] ?? "";
+  for (const look of ["horizon", "slopes", "fan"])
+    expect(css).toContain(`[data-field-layer="shapes-${look}"] i`);
+  // The field and the text are the theme's: the primary and its text, softer in dark mode.
+  expect(css).toContain("--wash-field: var(--primary);");
+  expect(css).toContain("--wash-text: var(--primary-foreground);");
+  expect(css).toContain(
+    '[data-appearance="dark"] [data-field-tone="wash"] {\n    --wash-field: color-mix(in oklab, var(--primary) 35%, var(--background));\n    --wash-text: var(--foreground);',
+  );
+  // Each shape mixes from the field towards the text colour; no colour is written out.
+  expect(
+    css.match(
+      /color-mix\(in oklab, var\(--wash-text\) var\(--tint-[123]\), var\(--wash-field\)\)/g,
+    ),
+  ).toHaveLength(3);
+  expect(css.split("#000").join("")).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|oklch\(\d|hsl\(/i);
+  // On a wide screen they begin where the 48rem text column ends and fade in; below lg they have a strip.
+  expect(css).toContain(
+    "--text-end: calc(max(0px, 50% - var(--landing-width) / 2) + 1.25rem + 48rem);",
+  );
+  expect(css).toMatch(
+    /mask-image:\s*linear-gradient\(\s*to right,\s*transparent var\(--text-end\),\s*#000 calc\(var\(--text-end\) \+ 24%\)/,
+  );
+  expect(css).toContain("height: var(--room);");
+  expect(css).toMatch(
+    /\[data-field-tone="wash"\] \[data-part="hero-text"\],\s*\[data-field-tone="wash"\] nav \{\s*max-width: 48rem;/,
+  );
+  // They do not move, and no picture, script or link is in it.
+  expect(css).not.toMatch(/@keyframes|animation:|url\(|<script/);
+  expect(css).toContain("--field-travel: none;");
+  // The Landing kit says the same by the look's name, and draws the layer's three shapes.
+  const landing = TEMPLATES["src/kit/Landing.tsx"] ?? "";
+  expect(landing).toContain('field.startsWith("shapes-")');
+  expect(landing).toContain('data-field-tone={onField ? (washed ? "wash" : "light") : undefined}');
+  expect(landing).toMatch(/<span>\s*<i \/>\s*<i \/>\s*<i \/>\s*<\/span>/);
+  // The headline is the large one of a hero with no picture, also where a kept picture is hidden.
+  expect(landing).toContain("(!image || washed) && !logoMark");
+});
+
+test("a bar over a hero on the shapes stands on the brand's wash, over any other field on the field", () => {
+  const home = (field: string) =>
+    `smithableUx: 0.1\ntheme: { preset: modern }\npages:\n  home:\n    header: { over: hero }\n    sections: { hero: { layout: plain, field: ${field} } }\n`;
+  const over = (field: string) =>
+    generate(home(field))
+      .find((f) => f.path === "src/routes/index.tsx")
+      ?.content.match(/over:\s*"(\w+)"|over=\{?"(\w+)"/);
+  expect(over("shapes-fan")?.slice(1).find(Boolean)).toBe("brand");
+  expect(over("aurora")?.slice(1).find(Boolean)).toBe("field");
+});

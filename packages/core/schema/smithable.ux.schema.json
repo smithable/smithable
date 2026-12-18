@@ -450,7 +450,10 @@
               "aurora",
               "rays-soft",
               "rays-bold",
-              "soft-pools"
+              "soft-pools",
+              "shapes-horizon",
+              "shapes-slopes",
+              "shapes-fan"
             ],
             "description": "A landing page's field, for each of its sections that takes one (a plain hero, a mediaText on an inverse band, a call to action under no band): a field look by name, or none. A section's own field wins."
           },
@@ -541,9 +544,12 @@
                         "aurora",
                         "rays-soft",
                         "rays-bold",
-                        "soft-pools"
+                        "soft-pools",
+                        "shapes-horizon",
+                        "shapes-slopes",
+                        "shapes-fan"
                       ],
-                      "description": "One of none, aurora, rays-soft, rays-bold, soft-pools; the first is the default."
+                      "description": "One of none, aurora, rays-soft, rays-bold, soft-pools, shapes-horizon, shapes-slopes, shapes-fan; the first is the default."
                     }
                   }
                 },
@@ -651,9 +657,12 @@
                         "aurora",
                         "rays-soft",
                         "rays-bold",
-                        "soft-pools"
+                        "soft-pools",
+                        "shapes-horizon",
+                        "shapes-slopes",
+                        "shapes-fan"
                       ],
-                      "description": "One of none, aurora, rays-soft, rays-bold, soft-pools; the first is the default."
+                      "description": "One of none, aurora, rays-soft, rays-bold, soft-pools, shapes-horizon, shapes-slopes, shapes-fan; the first is the default."
                     },
                     "cards": {
                       "enum": [
@@ -961,9 +970,12 @@
                         "aurora",
                         "rays-soft",
                         "rays-bold",
-                        "soft-pools"
+                        "soft-pools",
+                        "shapes-horizon",
+                        "shapes-slopes",
+                        "shapes-fan"
                       ],
-                      "description": "One of none, aurora, rays-soft, rays-bold, soft-pools; the first is the default."
+                      "description": "One of none, aurora, rays-soft, rays-bold, soft-pools, shapes-horizon, shapes-slopes, shapes-fan; the first is the default."
                     }
                   }
                 },
@@ -1162,7 +1174,10 @@
         "aurora",
         "rays-soft",
         "rays-bold",
-        "soft-pools"
+        "soft-pools",
+        "shapes-horizon",
+        "shapes-slopes",
+        "shapes-fan"
       ],
       "description": "The field behind every landing page's sections that take one, unless a page or a section says its own; none stops it."
     },
