@@ -53,7 +53,7 @@ writeModule(
     .concat([
       [
         "src/kit/speech-words.ts",
-        readFileSync(join(repo, "apps/studio/src/speech/words.ts"), "utf8"),
+        readFileSync(join(repo, "apps/studio/src/speech/browser.ts"), "utf8"),
       ],
     ])
     // The chat's presentation is Studio's, the same in every app (T2775).
