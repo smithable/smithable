@@ -23,6 +23,7 @@ const SUPPORT = [
   "patience",
   "ports",
   "studio-test-processes",
+  "walk-guard",
   "walk-record",
 ].map((name) => `scripts/${name}.mjs`);
 const WAY_OUT = "Walk-not-run";

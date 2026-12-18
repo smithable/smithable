@@ -13,13 +13,7 @@ import { AppLink } from "./AppLink";
 import { STARTERS, type Turn } from "./ask";
 import type { Answer } from "./assistant.server";
 import { Turn as Bubble, ChatHeader, ChatLauncher, ChatLog, ChatNotice, ChatPanel } from "./Chat";
-import {
-  appended,
-  type Dictating,
-  dictation as newDictation,
-  recognitionOf,
-  viewerKey,
-} from "./dictation";
+import { appended, type Dictating, dictation as newDictation, recognitionOf } from "./dictation";
 import { Shown } from "./Inspector";
 import { browserOf } from "./speech-words";
 import { w } from "./words";
@@ -49,20 +43,6 @@ interface Kept {
   asked: Asked[];
 }
 
-/** Whether this person was told where dictation sends the voice, by their own press on Start. */
-const TOLD = "ask:dictation-told:";
-const told = (who: string) => {
-  try {
-    return localStorage.getItem(TOLD + viewerKey(who)) === "1";
-  } catch {
-    return false;
-  }
-};
-const tell = (who: string) => {
-  try {
-    localStorage.setItem(TOLD + viewerKey(who), "1");
-  } catch {}
-};
 /** Who the voice goes to, said only for a browser known for certain (Chrome, Edge, Safari). */
 const makerOf = (): string | undefined => {
   const nav = navigator as Navigator & {
@@ -195,6 +175,10 @@ function AskPanel({
   const [dictating, setDictating] = useState<Dictating>("idle");
   const [hearing, setHearing] = useState("");
   const [telling, setTelling] = useState(false);
+  // Told where the voice goes: by this panel's own Start, for this person only. Nothing is kept in
+  // the browser, so a reload or another person is told again, and anonymous people sharing a
+  // browser are told one by one.
+  const [told, setTold] = useState(false);
   const dictate = useRef<ReturnType<typeof newDictation>>(undefined);
   useEffect(() => {
     setCanDictate(dictation && recognitionOf(window) !== undefined);
@@ -206,6 +190,8 @@ function AskPanel({
       dictate.current?.stop();
       setTelling(false);
     }
+    // With the owner's switch off, being told is forgotten: it is asked again when it is back on.
+    if (!dictation) setTold(false);
   }, [open, dictation]);
   useEffect(() => {
     dictate.current?.stop();
@@ -230,7 +216,7 @@ function AskPanel({
   const press = () => {
     if (dictate.current?.listening) return dictate.current.stop();
     // The first time, where the voice goes is said before anything listens.
-    if (!told(who)) return setTelling(true);
+    if (!told) return setTelling(true);
     begin();
   };
   const send = async (q: string) => {
@@ -351,7 +337,7 @@ function AskPanel({
                       type="button"
                       size="sm"
                       onClick={() => {
-                        tell(who);
+                        setTold(true);
                         setTelling(false);
                         begin();
                       }}

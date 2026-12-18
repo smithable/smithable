@@ -36,6 +36,7 @@ import {
   validateUx,
   walk,
 } from "../packages/core/dist/index.js";
+import { checkAskDictation } from "./ask-dictation-harness.mjs";
 import { killTree } from "./dev-app.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { heroUnreadable } from "./hero-contrast.mjs";
@@ -7002,12 +7003,16 @@ async function askPanelFlow(dir, base) {
       const mic = askSheet.locator('[data-part="dictate"]');
       const note = askSheet.locator('[data-part="dictation-note"]');
       const started = () => page.evaluate(() => window.__dictation.started);
-      // What the browser keeps of being told sits under a hash of the person, never their id.
-      const toldKeys = () =>
-        page.evaluate(() =>
-          Object.keys(localStorage).filter((key) => key.startsWith("ask:dictation-told")),
-        );
-      const told = async () => ((await toldKeys()).length ? "told" : null);
+      // Being told is the open panel's own memory: nothing about it, or about the person, is kept
+      // in the browser (a reload tells again; so does another person).
+      const told = async () =>
+        (await page.evaluate(() =>
+          [...Object.keys(localStorage), ...Object.keys(sessionStorage)].some((key) =>
+            /dictation|told/i.test(key),
+          ),
+        ))
+          ? "kept"
+          : null;
       await mic.waitFor();
       if ((await started()) !== 0) throw new Error("opening Ask started dictation");
       await mic.click();
@@ -7069,11 +7074,12 @@ async function askPanelFlow(dir, base) {
           await page.screenshot({ path: join(shots, `${name}.png`) });
         }
       };
-      await page.evaluate(() => {
-        for (const key of Object.keys(localStorage))
-          if (key.startsWith("ask:dictation-told")) localStorage.removeItem(key);
-      });
+      // A reload is a new panel, told again from the start.
       await page.setViewportSize({ width: 390, height: 560 });
+      await page.reload();
+      await hydrated(page);
+      await page.locator('[data-kit="ask-launch"]').click();
+      await askSheet.waitFor();
       await mic.click();
       await note.waitFor();
       await wholeInWindow(note, "Ask's dictation notice (390 x 560)");
@@ -7088,21 +7094,18 @@ async function askPanelFlow(dir, base) {
       }
       await shot("1-before-permission");
       await note.getByRole("button", { name: "Start dictating" }).click();
-      await hear("show my ta", false, 2);
+      await hear("show my ta", false, 0);
       await askSheet.locator('[data-part="dictation-hearing"]').waitFor();
       await wholeInWindow(mic, "Ask's stop button while listening (390 x 560)");
       await wholeInWindow(questionBox, "Ask's question box while listening (390 x 560)");
       await shot("2-listening");
-      await page.evaluate(() => window.__dictation.made[2].onerror?.({ error: "not-allowed" }));
+      await page.evaluate(() => window.__dictation.made[0].onerror?.({ error: "not-allowed" }));
       await askSheet.locator('[data-part="dictation-problem"]').waitFor();
       await wholeInWindow(questionBox, "Ask's question box after a refusal (390 x 560)");
       await shot("3-after-refusal");
       await page.setViewportSize({ width: 1440, height: 1000 });
       await questionBox.fill("");
-      // Stored "told" key: a short hash, nothing of the person's own address.
-      const keys = await toldKeys();
-      if (keys.some((key) => !/^ask:dictation-told:[0-9a-f]{8}$/.test(key)))
-        throw new Error(`a stored key holds more than a hash: ${keys}`);
+      if ((await told()) !== null) throw new Error("dictation left a mark in the browser");
     }
     // The notice's "?" overlay, whole on top of Ask at both widths: Escape and a click beside it
     // close it, not Ask, and the focus goes back to "?".
@@ -12622,6 +12625,7 @@ test("the session cookie's name and attributes", async () => {
       if (example === "api") await apiFlow(base);
       if (example === "api") await apiTrashFlow(base);
       if (example === "api") await askPanelFlow(dir, base);
+      if (example === "api") await checkAskDictation(dir);
       if (example === "invoicing") {
         await invoiceMailFlow(dir, base);
         await sentLinkFlow(dir, base);

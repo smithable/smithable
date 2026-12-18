@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 // The kit file is the app's own; it is loaded as the app would have it, not compiled here.
 const path: string = "../templates/src/kit/dictation.ts";
-const { appended, dictation, recognitionOf, viewerKey } = (await import(path)) as {
+const { appended, dictation, recognitionOf } = (await import(path)) as {
   appended: (typed: string, words: string) => string;
   dictation: (options: {
     Rec: new () => FakeRec;
@@ -12,7 +12,6 @@ const { appended, dictation, recognitionOf, viewerKey } = (await import(path)) a
     state: (state: string) => void;
   }) => { start: () => void; stop: () => void; listening: boolean };
   recognitionOf: (win: object) => unknown;
-  viewerKey: (who: string) => string;
 };
 
 class FakeRec {
@@ -150,15 +149,4 @@ test("the browser's recognizer is found, or there is none", () => {
   expect(recognitionOf({ SpeechRecognition: A, webkitSpeechRecognition: B })).toBe(A);
   expect(recognitionOf({ webkitSpeechRecognition: B })).toBe(B);
   expect(recognitionOf({})).toBeUndefined();
-});
-
-test("what a browser keeps about a person is under a short hash, never the person's own id", () => {
-  const a = viewerKey("user_8c1f0e2a-77aa-4b90-9d21-a3c1ee0b4d10");
-  const b = viewerKey("user_5d0b-77aa-4b90");
-  expect(a).toMatch(/^[0-9a-f]{8}$/);
-  expect(a).not.toContain("user_");
-  // Another person has another key, and the same person always the same one.
-  expect(a).not.toBe(b);
-  expect(viewerKey("user_8c1f0e2a-77aa-4b90-9d21-a3c1ee0b4d10")).toBe(a);
-  expect(viewerKey("visitor")).toMatch(/^[0-9a-f]{8}$/);
 });

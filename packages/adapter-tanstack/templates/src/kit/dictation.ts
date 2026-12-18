@@ -120,16 +120,6 @@ export function dictation(options: {
   };
 }
 
-/**
- * What a browser keeps about a person, under a name that is not the person's: a short hash of who
- * they are, so a stored key never holds an address or an id, and another person finds nothing.
- */
-export function viewerKey(who: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < who.length; i++) hash = Math.imul(hash ^ who.charCodeAt(i), 0x01000193) >>> 0;
-  return hash.toString(16).padStart(8, "0");
-}
-
 /** The words placed after what was typed, with one space between, never over it. */
 export function appended(typed: string, words: string): string {
   if (!words) return typed;
