@@ -150,6 +150,11 @@ export function Filters({
   // lets the pointer in again at once, which is no new hover: a second goes by first.
   const [chosen, setChosen] = useState(false);
   const chosenAt = useRef(0);
+  // A select taken away while it has the focus never blurs: the next one would start without its tip.
+  const hasSorts = sorts.length > 0;
+  useEffect(() => {
+    if (!hasSorts) setChosen(false);
+  }, [hasSorts]);
   // The labels in the language now (languages.md §4).
   const filters = given.map((f) => ({
     ...f,
