@@ -6796,6 +6796,17 @@ async function askPanelFlow(dir, base) {
   await page.addInitScript(() => {
     const speech = { utterances: [], current: null, pauses: 0, resumes: 0, cancels: 0 };
     window.__answerSpeech = speech;
+    // A recognizer that listens to nothing: the walk says what it heard (T4065).
+    window.__dictation = { made: [], started: 0 };
+    window.SpeechRecognition = class {
+      constructor() {
+        window.__dictation.made.push(this);
+      }
+      start() {
+        window.__dictation.started++;
+      }
+      abort() {}
+    };
     window.SpeechSynthesisUtterance = class {
       constructor(text) {
         this.text = text;
@@ -6982,6 +6993,66 @@ async function askPanelFlow(dir, base) {
       } finally {
         await fresh.close();
       }
+    }
+    // Dictation (T4065): the owner switched it on in this app. Nothing listens until a press, the
+    // first press says where the voice goes, what is heard lands in the box beside what was typed,
+    // and a stopped listener is ignored.
+    {
+      const mic = askSheet.locator('[data-part="dictate"]');
+      const note = askSheet.locator('[data-part="dictation-note"]');
+      const started = () => page.evaluate(() => window.__dictation.started);
+      const told = () => page.evaluate(() => localStorage.getItem("ask:dictation-told"));
+      await mic.waitFor();
+      if ((await started()) !== 0) throw new Error("opening Ask started dictation");
+      await mic.click();
+      await note.waitFor();
+      if ((await started()) !== 0 || (await told()) !== null)
+        throw new Error("the first press listened before Start was pressed");
+      const sentence = (await note.innerText()).replace(/\s+/g, " ");
+      if (!/sent to .* to be written out/.test(sentence))
+        throw new Error(`the first press does not say where the voice goes: ${sentence}`);
+      await note.getByRole("button", { name: "Not now" }).click();
+      await note.waitFor({ state: "detached" });
+      if ((await started()) !== 0 || (await told()) !== null)
+        throw new Error("Not now started dictation or counted as told");
+      await mic.click();
+      await note.getByRole("button", { name: "Start dictating" }).click();
+      await note.waitFor({ state: "detached" });
+      if ((await started()) !== 1) throw new Error("Start did not listen once");
+      if ((await mic.getAttribute("aria-pressed")) !== "true")
+        throw new Error("the microphone does not show it is listening");
+      await questionBox.fill("show");
+      const hear = (words, isFinal, which = 0) =>
+        page.evaluate(
+          ([words, isFinal, which]) =>
+            window.__dictation.made[which].onresult?.({
+              resultIndex: 0,
+              results: [{ isFinal, 0: { transcript: words } }],
+            }),
+          [words, isFinal, which],
+        );
+      await hear("my ta", false);
+      if ((await questionBox.inputValue()) !== "show")
+        throw new Error("words still being worked on were put in the box");
+      await hear("my tasks", true);
+      if ((await questionBox.inputValue()) !== "show my tasks")
+        throw new Error(
+          `dictation did not add to what was typed: ${await questionBox.inputValue()}`,
+        );
+      // Never sent by itself: no turn in the log.
+      if (await askSheet.locator('[data-chat="turn"]').count())
+        throw new Error("dictation sent the question");
+      await mic.click();
+      if ((await mic.getAttribute("aria-pressed")) !== "false")
+        throw new Error("a second press did not stop it");
+      if (await page.evaluate(() => window.__dictation.made[0].onresult !== null))
+        throw new Error("a stopped listener can still place words");
+      // Told once, the next press listens at once.
+      await mic.click();
+      if ((await started()) !== 2 || (await note.count()))
+        throw new Error("the second use asked again or did not listen");
+      await mic.click();
+      await questionBox.fill("");
     }
     // The notice's "?" overlay, whole on top of Ask at both widths: Escape and a click beside it
     // close it, not Ask, and the focus goes back to "?".
