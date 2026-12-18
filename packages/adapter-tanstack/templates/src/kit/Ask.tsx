@@ -5,7 +5,7 @@
 // browser tab, kept by person, so a reload keeps it and signing out forgets it. It is the shared
 // chat (./Chat.tsx, T2775, T3977): a round button with a hint beside it until it first opens, and
 // a panel above the button that leaves the page behind it in use (T3978).
-import { useEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
@@ -13,7 +13,13 @@ import { AppLink } from "./AppLink";
 import { STARTERS, type Turn } from "./ask";
 import type { Answer } from "./assistant.server";
 import { Turn as Bubble, ChatHeader, ChatLauncher, ChatLog, ChatNotice, ChatPanel } from "./Chat";
-import { appended, type Dictating, dictation as newDictation, recognitionOf } from "./dictation";
+import {
+  appended,
+  type Dictating,
+  dictation as newDictation,
+  recognitionOf,
+  viewerKey,
+} from "./dictation";
 import { Shown } from "./Inspector";
 import { browserOf } from "./speech-words";
 import { w } from "./words";
@@ -43,18 +49,18 @@ interface Kept {
   asked: Asked[];
 }
 
-/** Whether this browser was told where dictation sends the voice, by the person's own press on Start. */
-const TOLD = "ask:dictation-told";
-const told = () => {
+/** Whether this person was told where dictation sends the voice, by their own press on Start. */
+const TOLD = "ask:dictation-told:";
+const told = (who: string) => {
   try {
-    return localStorage.getItem(TOLD) === "1";
+    return localStorage.getItem(TOLD + viewerKey(who)) === "1";
   } catch {
     return false;
   }
 };
-const tell = () => {
+const tell = (who: string) => {
   try {
-    localStorage.setItem(TOLD, "1");
+    localStorage.setItem(TOLD + viewerKey(who), "1");
   } catch {}
 };
 /** Who the voice goes to, said only for a browser known for certain (Chrome, Edge, Safari). */
@@ -125,7 +131,12 @@ export function forgetAsked() {
   } catch {}
 }
 
-export function Ask({
+/** Another person is a new panel: no draft, hearing, notice or listener of the last one. */
+export function Ask(props: ComponentProps<typeof AskPanel>) {
+  return <AskPanel key={props.who} {...props} />;
+}
+
+function AskPanel({
   who,
   ask,
   confirm,
@@ -219,7 +230,7 @@ export function Ask({
   const press = () => {
     if (dictate.current?.listening) return dictate.current.stop();
     // The first time, where the voice goes is said before anything listens.
-    if (!told()) return setTelling(true);
+    if (!told(who)) return setTelling(true);
     begin();
   };
   const send = async (q: string) => {
@@ -340,7 +351,7 @@ export function Ask({
                       type="button"
                       size="sm"
                       onClick={() => {
-                        tell();
+                        tell(who);
                         setTelling(false);
                         begin();
                       }}

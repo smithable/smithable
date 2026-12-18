@@ -89,6 +89,19 @@ What the panel does, and never does:
   send, and on a second press. A result that arrives after any of these is dropped.
 - No audio is kept by the app. If the browser has no speech recognition, or the microphone is refused
   or fails, the microphone says so and the person types.
+- Only the question's text waits for Send. The audio is a different thing: on Start the browser may
+  send it to its maker to be written out, and the first-use notice says so.
+- Each person is told for themselves: the browser keeps "told" under a short hash of who they are
+  (never an address or an id), and another person's panel is a new one, with no draft, no words
+  being heard, no notice and no listener of the last person's.
+
+Local-only. A generated app has no runtime signal that says "local only": the AI policy
+(`local-only`, `eu-only`, `best-available`) is a build and hosting setting, and the app's Ask
+model facts (`aiFacts`) say what the model is, not where speech goes. Dictation therefore does not
+guess one from the model's provider, and does not claim the voice stays on the device. The notice
+says what is true of every browser that offers it: the browser's maker may receive the audio. If a
+runtime local-only signal reaches the app later, dictation must read it and not run where it
+applies, never falling back to the remote recognizer.
 
 ## 4. What stays the host's
 

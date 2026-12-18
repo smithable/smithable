@@ -5,5 +5,3 @@ tones:
     done: success
 theme:
   preset: modern
-assistant:
-  dictation: true

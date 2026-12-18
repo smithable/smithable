@@ -394,7 +394,7 @@ export const w = {
   dictateStart: "Start dictating",
   dictateNotNow: "Not now",
   dictateNote:
-    "What you say is written into the box for you to read and change. Nothing is sent until you send your question.",
+    "What is heard is written into the box for you to read and change. Your question is asked only when you send it.",
   dictateWhere: (maker: string | undefined) =>
     maker
       ? `Your voice is sent to ${maker} to be written out, and kept under ${maker}'s terms.`

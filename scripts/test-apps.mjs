@@ -10,6 +10,7 @@ import {
   appendFileSync,
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -7001,7 +7002,12 @@ async function askPanelFlow(dir, base) {
       const mic = askSheet.locator('[data-part="dictate"]');
       const note = askSheet.locator('[data-part="dictation-note"]');
       const started = () => page.evaluate(() => window.__dictation.started);
-      const told = () => page.evaluate(() => localStorage.getItem("ask:dictation-told"));
+      // What the browser keeps of being told sits under a hash of the person, never their id.
+      const toldKeys = () =>
+        page.evaluate(() =>
+          Object.keys(localStorage).filter((key) => key.startsWith("ask:dictation-told")),
+        );
+      const told = async () => ((await toldKeys()).length ? "told" : null);
       await mic.waitFor();
       if ((await started()) !== 0) throw new Error("opening Ask started dictation");
       await mic.click();
@@ -7052,7 +7058,74 @@ async function askPanelFlow(dir, base) {
       if ((await started()) !== 2 || (await note.count()))
         throw new Error("the second use asked again or did not listen");
       await mic.click();
+      // A short window (a phone with its keyboard up): the notice, the listening state with what is
+      // being heard, and a refusal each leave the composer and the stop button reachable (T4065).
+      const shots = process.env.DICTATION_SHOTS;
+      const shot = async (name) => {
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          await page.screenshot({ path: join(shots, `${name}.png`) });
+        }
+      };
+      await page.evaluate(() => {
+        for (const key of Object.keys(localStorage))
+          if (key.startsWith("ask:dictation-told")) localStorage.removeItem(key);
+      });
+      await page.setViewportSize({ width: 390, height: 560 });
+      await mic.click();
+      await note.waitFor();
+      await wholeInWindow(note, "Ask's dictation notice (390 x 560)");
+      await wholeInWindow(mic, "Ask's microphone with the notice up (390 x 560)");
+      await shot("1-before-permission");
+      await note.getByRole("button", { name: "Start dictating" }).click();
+      await hear("show my ta", false, 2);
+      await askSheet.locator('[data-part="dictation-hearing"]').waitFor();
+      await wholeInWindow(mic, "Ask's stop button while listening (390 x 560)");
+      await wholeInWindow(questionBox, "Ask's question box while listening (390 x 560)");
+      await shot("2-listening");
+      await page.evaluate(() => window.__dictation.made[2].onerror?.({ error: "not-allowed" }));
+      await askSheet.locator('[data-part="dictation-problem"]').waitFor();
+      await wholeInWindow(questionBox, "Ask's question box after a refusal (390 x 560)");
+      await shot("3-after-refusal");
+      await page.setViewportSize({ width: 1440, height: 1000 });
       await questionBox.fill("");
+      // Another person on the same browser is told again, and sees nothing of the first one's
+      // draft or notice: their own context carries the same storage, signed in as the owner.
+      const stored = await page.context().storageState();
+      const other = await browser.newContext({
+        storageState: { cookies: [], origins: stored.origins },
+      });
+      try {
+        const second = await other.newPage();
+        await second.addInitScript(() => {
+          window.__dictation = { made: [], started: 0 };
+          window.SpeechRecognition = class {
+            constructor() {
+              window.__dictation.made.push(this);
+            }
+            start() {
+              window.__dictation.started++;
+            }
+            abort() {}
+          };
+        });
+        await signInAs(second, base, "admin");
+        await second.locator('[data-kit="ask-launch"]').click();
+        const sheet2 = second.getByRole("region", { name: "Ask" });
+        await sheet2.waitFor();
+        if (await sheet2.getByLabel("Question").inputValue())
+          throw new Error("another person's panel shows the last one's draft");
+        await sheet2.locator('[data-part="dictate"]').click();
+        await sheet2.locator('[data-part="dictation-note"]').waitFor({ timeout: 5000 * P });
+        if ((await second.evaluate(() => window.__dictation.started)) !== 0)
+          throw new Error("another person was not told before the microphone listened");
+      } finally {
+        await other.close();
+      }
+      // Stored "told" key: a short hash, nothing of the person's own address.
+      const keys = await toldKeys();
+      if (keys.some((key) => !/^ask:dictation-told:[0-9a-f]{8}$/.test(key)))
+        throw new Error(`a stored key holds more than a hash: ${keys}`);
     }
     // The notice's "?" overlay, whole on top of Ask at both widths: Escape and a click beside it
     // close it, not Ask, and the focus goes back to "?".
@@ -11102,6 +11175,18 @@ for (const [index, example] of examples.entries()) {
       const status = spawnSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" });
       if (status.stdout.trim()) throw new Error(`uncommitted after new:\n${status.stdout}`);
     });
+    if (example === "api")
+      step(
+        "the starter ships with Ask's dictation off; the owner's operation switches it on (T4065)",
+        () => {
+          const ux = () => readFileSync(join(dir, "smithable.ux.yml"), "utf8");
+          if (/dictation/.test(ux())) throw new Error("the starter ships with dictation");
+          const result = smithable(dir, "op", "setAssistantDictation", "on");
+          if (result.code !== 0) throw new Error(result.out);
+          if (!/dictation: true/.test(ux()))
+            throw new Error("the operation did not write dictation");
+        },
+      );
     if (example === "crm") {
       step("the starter comes with its custom action implemented", () => {
         const code = readFileSync(join(dir, "src/custom/actions/schedule-follow-ups.ts"), "utf8");

@@ -384,7 +384,7 @@ export const w = {
   dictateStart: "Börja diktera",
   dictateNotNow: "Inte nu",
   dictateNote:
-    "Det du säger skrivs i rutan så att du kan läsa och ändra det. Inget skickas förrän du skickar din fråga.",
+    "Det som hörs skrivs i rutan så att du kan läsa och ändra det. Din fråga ställs först när du skickar den.",
   dictateWhere: (maker: string | undefined) =>
     maker
       ? `Din röst skickas till ${maker} för att skrivas ut och sparas enligt ${maker}s villkor.`
