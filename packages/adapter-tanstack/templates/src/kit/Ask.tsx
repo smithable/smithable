@@ -135,7 +135,7 @@ function AskPanel({
   ai?: { provider?: string; region?: string; eu?: true } | null;
   /** The app's privacy page, linked from the notice's "Which AI?" overlay. */
   privacy?: string;
-  /** The owner switched press-to-dictate on (smithable.ux.yml assistant.dictation, T4065); off unless true. */
+  /** The owner switched press-to-dictate on (the ux file's assistant.dictation, T4065); off unless true. */
   dictation?: boolean;
 }) {
   const name = texts.name ?? w.ask;

@@ -7230,6 +7230,31 @@ async function askPanelFlow(dir, base) {
         throw new Error(
           `the Ask hint lies over ${reached.covered.join(", ")} of the Save row (${size.width} px): ${JSON.stringify(reached)}`,
         );
+      // A control that is not in the Save row, lying where the hint stands (the footer's
+      // appearance button on a long page): the hint folds away and the corner's own box, which
+      // keeps the hint's place, takes no click from it either (T4177).
+      if (reached.shown) {
+        const hit = await page.evaluate(async () => {
+          const at = document.querySelector('[data-chat="hint"]').getBoundingClientRect();
+          const probe = document.createElement("button");
+          probe.id = "t-under-hint";
+          probe.type = "button";
+          probe.style.cssText = `position:fixed;z-index:29;left:${at.left + at.width / 2 - 16}px;top:${at.top + at.height / 2 - 16}px;width:32px;height:32px`;
+          document.body.appendChild(probe);
+          await new Promise((done) => setTimeout(done, 500));
+          const r = probe.getBoundingClientRect();
+          const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          probe.remove();
+          const corner = document.querySelector('[data-chat="corner"]');
+          return top === probe
+            ? null
+            : `${top?.tagName}:${top?.getAttribute("data-chat")} (corner ${[...corner.attributes].map((a) => a.name).join(" ")}; hint ${JSON.stringify(at)}; probe ${JSON.stringify(r)})`;
+        });
+        if (hit)
+          throw new Error(
+            `a control under the Ask hint gets no click (${size.width} px): ${hit} is on top`,
+          );
+      }
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(listed);
