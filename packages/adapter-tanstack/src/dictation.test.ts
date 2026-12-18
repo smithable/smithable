@@ -151,15 +151,15 @@ test("the browser's recognizer is found, or there is none", () => {
   expect(recognitionOf({})).toBeUndefined();
 });
 
-test("a box stays spoken through edits that keep most of it, and not through a replacement (T4186)", async () => {
+test("a box stays dictated only when words are added to its end or start (T4186)", async () => {
   const { stillSpoken } = (await import(path)) as {
     stillSpoken: (before: string, after: string) => boolean;
   };
-  const said = "how do a user add a new add";
-  expect(stillSpoken(said, "how does a user add a new add")).toBe(true);
-  expect(stillSpoken(said, `Please: ${said}?`)).toBe(true);
-  // Typed over in one edit, or emptied: nothing of it is kept, though "show" contains "how".
-  expect(stillSpoken("how", "Show orders")).toBe(false);
-  expect(stillSpoken(said, "what is due this week")).toBe(false);
-  expect(stillSpoken(said, "")).toBe(false);
+  expect(stillSpoken("show orders", "show orders today please")).toBe(true);
+  expect(stillSpoken("show orders", "please show orders")).toBe(true);
+  // The heard words deleted after typing, a paste over them, a correction: typed.
+  expect(stillSpoken("show orders today please", "today please")).toBe(false);
+  expect(stillSpoken("show orders", "show invoices")).toBe(false);
+  expect(stillSpoken("how do a user add", "how does a user add")).toBe(false);
+  expect(stillSpoken("show orders", "")).toBe(false);
 });

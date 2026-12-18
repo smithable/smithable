@@ -344,14 +344,12 @@ export function Ask({
     window.addEventListener(ASK_SMITH, take);
     return () => window.removeEventListener(ASK_SMITH, take);
   }, [helpRequest, making]);
-  const propose = async (text: string, revision = draftRevision.current) => {
+  // `fromBox`: sent from the composer's own box, the only place a request can be dictated.
+  const propose = async (text: string, revision = draftRevision.current, fromBox = false) => {
     startedAsking.current = true;
-    // Said to the model so it reads words that sound alike by what makes sense: only for a request
-    // that still holds a piece that was heard, not one typed over, replaced or set by a click.
-    const heard =
-      spoken.current &&
-      requestNow.current.trim() !== "" &&
-      text.includes(requestNow.current.trim());
+    // Said to the model so it reads words that sound alike by what makes sense: only for the box's
+    // own text while it came from speech, never for a click, a ready prompt or a typed-over box.
+    const heard = fromBox && spoken.current;
     // A change of the look with nothing named to change it to: its controls, with a line, by rule
     // before any model (Johan, 2026-12-05: never "This changes nothing").
     const about = onLook && !making ? lookRequest(text) : undefined;
@@ -750,7 +748,7 @@ export function Ask({
         () => clearRequest(revision),
         (error: Error) => setOutput(error.message),
       );
-    } else void propose(followUp(request.trim(), last.current));
+    } else void propose(followUp(request.trim(), last.current), draftRevision.current, true);
   };
   // Esc stops Smith speaking when the focus is in his panel, and does nothing else then (§2.1).
   const panel = useRef<HTMLDivElement>(null);

@@ -231,18 +231,15 @@ function AskPanel({
     if (!told) return setTelling(true);
     begin();
   };
-  const send = async (q: string) => {
+  // `fromBox`: the question is the box's own text, sent from the form, not a suggestion clicked.
+  const send = async (q: string, fromBox = false) => {
     if (!q || busy) return;
     // Words that arrive after the question is sent belong to no question.
     dictate.current?.stop();
     setBusy(true);
     const asker = who;
     try {
-      const answer = await ask(
-        q,
-        asked.map(turnOf),
-        (spoken.current && q === question.trim()) || undefined,
-      );
+      const answer = await ask(q, asked.map(turnOf), (fromBox && spoken.current) || undefined);
       keep(asker, { question: q, answer });
       spoken.current = false;
       setQuestion("");
@@ -255,7 +252,7 @@ function AskPanel({
   };
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    void send(question.trim());
+    void send(question.trim(), true);
   };
   // The page makes its `ask` anew at each render: the effect reads the latest, never restarts for it.
   const latestAsk = useRef(ask);
