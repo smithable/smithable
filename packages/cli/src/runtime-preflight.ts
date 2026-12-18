@@ -176,10 +176,11 @@ export async function runtimePreflight(
           "--virtual-store-dir=node_modules/.pnpm",
           ...(offline ? ["--offline"] : []),
         ],
-        // A frozen offline install resolves nothing: the lock's versions are installed as they are, and pnpm
-        // would still ask the package mirror for each one's publication time, which a prepared set
-        // need not hold (T4139). Any install that resolves keeps the whole release-age rule.
-        frozen && offline ? { pnpm_config_minimum_release_age_ignore_missing_time: "true" } : {},
+        // A frozen install resolves nothing: the lock's versions are installed as they are, and pnpm
+        // would still ask for each one's publication time, which a prepared set's mirror need not
+        // hold, and a registry may leave out (T4139, T4151). Any install that resolves keeps the whole
+        // release-age rule.
+        frozen ? { pnpm_config_minimum_release_age_ignore_missing_time: "true" } : {},
       );
       finishInstall();
     }
