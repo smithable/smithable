@@ -180,14 +180,15 @@ function githubOf(url: unknown): string | undefined {
   const text = url.trim();
   // Read as written, never through a URL parser, which would also tidy away what should refuse
   // (tabs, a doubled slash, encoded dots, a default port). A climbing or encoded path, a backslash
-  // or a control character is not in a repository's address.
-  const control = [...text].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+  // or a control character is not in a repository's address: the string as given is checked, so
+  // a tab or newline at either end is refused too, not trimmed away.
+  const control = [...url].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
   if (control || /[\\%]|(^|\/)\.\.?(?=[/#?]|$)/.test(text.replace(/^[a-z+]+:\/\//i, "")))
     return undefined;
   const pick = (m: RegExpExecArray | null) =>
     m && (m[1] === undefined || m[1] === "git") ? m : null;
   const found =
-    /^(?:github:)?([^/:@#?\s]+)\/([^/:@#?\s]+)(?:#\S*)?$/.exec(text)?.slice(1) ??
+    /^(?:github:)?([^/:@#?\s]+)\/([^/:@#?\s]+)(?:#.*)?$/.exec(text)?.slice(1) ??
     pick(
       /^(?:git\+)?(?:https?|git|ssh):\/\/(?:([^/@:\s]+)@)?(?:www\.)?github\.com\/([^/#?\s]+)\/([^/#?\s]+)(?:[/#?]\S*)?$/i.exec(
         text,
