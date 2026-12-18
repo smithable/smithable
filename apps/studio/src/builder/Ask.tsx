@@ -15,6 +15,7 @@ import { ChatLog } from "../chat/Chat";
 import type { GuideChip, GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
 import { usageReceipt } from "../receipt";
+import { spokenIn } from "../speech/heard";
 import { SpeechControls } from "../speech/SpeechControls";
 import { type Speech, speechOff } from "../speech/useSpeech";
 import type { StudioQuestion } from "../studio-questions";
@@ -89,6 +90,10 @@ export interface SpeechInput {
   final: (text: string) => void;
   end: (heard: boolean) => void;
 }
+
+// The pieces heard into the box and not yet sent, kept here so a draft that moves to another Smith
+// on the page (window, panel) is still known as spoken (T4186).
+const heardWords: string[] = [];
 
 export function Ask({
   ai,
@@ -223,12 +228,9 @@ export function Ask({
     return readAskDraft(draftFrom ?? draftKey);
   });
   const draftRevision = useRef(0);
-  // Whether the box holds words that were heard, not typed (T4186): said to the model, so it reads
-  // words that sound alike by what makes sense. An emptied box is a new request.
-  const dictated = useRef(false);
   const setRequest = (text: string) => {
     draftRevision.current++;
-    if (!text) dictated.current = false;
+    if (!text) heardWords.length = 0;
     setRequestState(text);
     if (!draftKey || helpRequest !== undefined) return;
     if (sharedDraft) sharedDraft.current = { key: draftKey, text };
@@ -341,7 +343,9 @@ export function Ask({
   }, [helpRequest, making]);
   const propose = async (text: string, revision = draftRevision.current) => {
     startedAsking.current = true;
-    const heard = dictated.current;
+    // Said to the model so it reads words that sound alike by what makes sense: only for a request
+    // that still holds a piece that was heard, not one typed over, replaced or set by a click.
+    const heard = spokenIn(text, heardWords);
     // A change of the look with nothing named to change it to: its controls, with a line, by rule
     // before any model (Johan, 2026-12-05: never "This changes nothing").
     const about = onLook && !making ? lookRequest(text) : undefined;
@@ -490,7 +494,7 @@ export function Ask({
       const next = requestNow.current.trim() ? `${requestNow.current.trim()} ${text}` : text;
       requestNow.current = next;
       setRequest(next);
-      dictated.current = true;
+      heardWords.push(text);
     },
     end: (heard) => {
       if (!heard || speechPaused || guidingNow.current || speechNow.current.call !== "active")

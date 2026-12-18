@@ -13,7 +13,13 @@ import { AppLink } from "./AppLink";
 import { STARTERS, type Turn } from "./ask";
 import type { Answer } from "./assistant.server";
 import { Turn as Bubble, ChatHeader, ChatLauncher, ChatLog, ChatNotice, ChatPanel } from "./Chat";
-import { appended, type Dictating, dictation as newDictation, recognitionOf } from "./dictation";
+import {
+  appended,
+  type Dictating,
+  dictation as newDictation,
+  recognitionOf,
+  spokenIn,
+} from "./dictation";
 import { Shown } from "./Inspector";
 import { browserOf } from "./speech-words";
 import { w } from "./words";
@@ -181,8 +187,9 @@ function AskPanel({
   // browser are told one by one.
   const [told, setTold] = useState(false);
   const dictate = useRef<ReturnType<typeof newDictation>>(undefined);
-  // Whether the question in the box holds dictated words: typed alone, it is sent as it always was.
-  const dictated = useRef(false);
+  // The pieces dictated into the box: a question that still holds one is sent as dictated; one typed,
+  // replaced or set by a click is sent as it always was.
+  const heard = useRef<string[]>([]);
   useEffect(() => {
     setCanDictate(dictation && recognitionOf(window) !== undefined);
   }, [dictation]);
@@ -210,7 +217,7 @@ function AskPanel({
       lang: document.documentElement.lang || navigator.language || "en",
       final: (words) => {
         if (asking.current !== startedFor) return;
-        dictated.current = true;
+        heard.current.push(words);
         setQuestion((typed) => appended(typed, words));
       },
       interim: setHearing,
@@ -231,9 +238,9 @@ function AskPanel({
     setBusy(true);
     const asker = who;
     try {
-      const answer = await ask(q, asked.map(turnOf), dictated.current || undefined);
+      const answer = await ask(q, asked.map(turnOf), spokenIn(q, heard.current) || undefined);
       keep(asker, { question: q, answer });
-      dictated.current = false;
+      heard.current = [];
       setQuestion("");
     } catch (error) {
       const failed = error instanceof Error ? error.message : String(error);
@@ -385,7 +392,7 @@ function AskPanel({
                   placeholder={texts.placeholder ?? w.askPlaceholder}
                   value={question}
                   onChange={(e) => {
-                    if (!e.target.value) dictated.current = false;
+                    if (!e.target.value) heard.current = [];
                     setQuestion(e.target.value);
                   }}
                   className="flex-1"

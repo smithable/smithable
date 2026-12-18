@@ -150,3 +150,17 @@ test("the browser's recognizer is found, or there is none", () => {
   expect(recognitionOf({ webkitSpeechRecognition: B })).toBe(B);
   expect(recognitionOf({})).toBeUndefined();
 });
+
+test("a question is dictated only while it holds a piece that was heard (T4186)", async () => {
+  const { spokenIn } = (await import(path)) as {
+    spokenIn: (question: string, heard: string[]) => boolean;
+  };
+  const heard = ["how do a user add a new add"];
+  expect(spokenIn("how do a user add a new add", heard)).toBe(true);
+  expect(spokenIn("Please: how do a user  add a new add?", heard)).toBe(true);
+  // Typed over, replaced in one edit, or a suggestion clicked: sent as typed.
+  expect(spokenIn("what is due this week", heard)).toBe(false);
+  expect(spokenIn("", heard)).toBe(false);
+  expect(spokenIn("anything", [])).toBe(false);
+  expect(spokenIn("anything", ["  "])).toBe(false);
+});

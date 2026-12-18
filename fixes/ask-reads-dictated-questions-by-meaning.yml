@@ -4,5 +4,5 @@ severity: fix
 exposure: none
 introduced: unknown
 affects:
-  kit: [src/kit/Ask.tsx, src/kit/assistant.server.ts]
+  kit: [src/kit/Ask.tsx, src/kit/assistant.server.ts, src/kit/dictation.ts]
 migration: none
