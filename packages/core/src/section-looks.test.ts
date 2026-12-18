@@ -558,6 +558,9 @@ test("the field looks come from the registry, each name once, none no look's", (
     "rays-soft",
     "rays-bold",
     "soft-pools",
+    "shapes-horizon",
+    "shapes-slopes",
+    "shapes-fan",
   ]);
   for (const name of (SECTION_LOOKS.hero?.field ?? []).slice(1) as string[]) {
     const envelope = fieldEnvelope(name as string);

@@ -378,6 +378,31 @@ export async function checkStudioSelection(browser, base, shot) {
     await frame.locator("[data-hero]").first().waitFor();
     await selectOn();
     await pickAfterChange(hero, sectionForm, { position: { x: 4, y: 4 } });
+    // The shapes behind a text-only hero's headline (T4144): a plain layout and a field in one
+    // change (one batch), shown chosen with the picture still the hero's; Cancel takes both back.
+    {
+      const shapes = '[data-hero][data-layout="plain"] [data-field-layer="shapes-horizon"]';
+      const { answer: batch } = await answerTo(page, `${base}/api/op`, "batch");
+      const [response] = await Promise.all([
+        batch,
+        sectionForm.getByRole("button", { name: "Shapes: Horizon", exact: true }).click(),
+      ]);
+      assert.equal((await response.json()).ok, true);
+      await frame.locator(shapes).waitFor();
+      assert.equal(await frame.locator(shapes).locator("i").count(), 3);
+      await sectionForm
+        .getByRole("button", { name: "Shapes: Horizon", exact: true })
+        .and(sectionForm.locator('[aria-pressed="true"]'))
+        .waitFor();
+      // The other shapes and Text only are beside it, one change each.
+      for (const name of ["Shapes: Slopes", "Shapes: Fan", "Text only"])
+        await sectionForm.getByRole("button", { name, exact: true }).waitFor();
+      await cancelForm();
+      await frame.locator(shapes).waitFor({ state: "hidden" });
+      await frame.locator("[data-hero]").first().waitFor();
+      await selectOn();
+      await pickAfterChange(hero, sectionForm, { position: { x: 4, y: 4 } });
+    }
     await choose("Full width photo");
     await frame.locator('[data-hero][data-layout="photo"]').waitFor();
     await sectionForm

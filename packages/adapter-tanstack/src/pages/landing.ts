@@ -7,6 +7,7 @@ import {
   camel,
   cardLine,
   type DashboardItem,
+  fieldWashed,
   filmFiles,
   humanize,
   isPictures,
@@ -887,9 +888,12 @@ ${loaded ? "  const data = Route.useLoaderData();\n" : ""}${needsViewer(parts) ?
             heroLook?.overlay ??
               (heroLook?.layout === "cover"
                 ? "brand"
-                : // A plain hero on its field: the bar on the field.
+                : // A plain hero on its field: the bar on the field; on a washed one (the primary
+                  // as the field, hero-shapes) the bar on the brand's wash, as over a cover.
                   heroLook?.field && heroLook.field !== "none"
-                  ? "field"
+                  ? fieldWashed(heroLook.field)
+                    ? "brand"
+                    : "field"
                   : "dark"),
           ]
         : [key, value],

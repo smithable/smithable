@@ -862,7 +862,10 @@
                     "aurora",
                     "rays-soft",
                     "rays-bold",
-                    "soft-pools"
+                    "soft-pools",
+                    "shapes-horizon",
+                    "shapes-slopes",
+                    "shapes-fan"
                   ]
                 }
               }
@@ -944,7 +947,10 @@
                     "aurora",
                     "rays-soft",
                     "rays-bold",
-                    "soft-pools"
+                    "soft-pools",
+                    "shapes-horizon",
+                    "shapes-slopes",
+                    "shapes-fan"
                   ]
                 },
                 "cards": {
@@ -1212,7 +1218,10 @@
                     "aurora",
                     "rays-soft",
                     "rays-bold",
-                    "soft-pools"
+                    "soft-pools",
+                    "shapes-horizon",
+                    "shapes-slopes",
+                    "shapes-fan"
                   ]
                 }
               }

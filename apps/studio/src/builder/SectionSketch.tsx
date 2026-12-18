@@ -105,6 +105,33 @@ const HERO: Record<string, React.ReactNode> = {
       <Lines x={6} y={16} w={26} color="var(--color-panel)" />
     </>
   ),
+  // The shapes behind a text-only hero: the field in the accent, the shapes in lighter tints of it.
+  "shapes-horizon": (
+    <>
+      <rect width={W} height={H} fill={accent} />
+      <ellipse cx={46} cy={44} rx={26} ry={16} fill="var(--color-panel)" opacity={0.3} />
+      <ellipse cx={22} cy={46} rx={34} ry={12} fill="var(--color-panel)" opacity={0.5} />
+      <ellipse cx={58} cy={46} rx={20} ry={10} fill="var(--color-panel)" opacity={0.7} />
+      <Lines x={6} y={9} w={26} n={2} color="var(--color-panel)" />
+    </>
+  ),
+  "shapes-slopes": (
+    <>
+      <rect width={W} height={H} fill={accent} />
+      <path d="M40 40 L52 0 L64 0 L64 40Z" fill="var(--color-panel)" opacity={0.3} />
+      <path d="M54 40 L64 8 L64 40Z" fill="var(--color-panel)" opacity={0.55} />
+      <Lines x={6} y={9} w={26} n={2} color="var(--color-panel)" />
+    </>
+  ),
+  "shapes-fan": (
+    <>
+      <rect width={W} height={H} fill={accent} />
+      <path d="M30 40 L50 0 L64 0 L64 40Z" fill="var(--color-panel)" opacity={0.3} />
+      <path d="M30 40 L64 6 L64 40Z" fill="var(--color-panel)" opacity={0.5} />
+      <path d="M30 40 L64 26 L64 40Z" fill="var(--color-panel)" opacity={0.7} />
+      <Lines x={6} y={9} w={22} n={2} color="var(--color-panel)" />
+    </>
+  ),
   inset: (
     <>
       <Lines x={5} y={12} w={24} />

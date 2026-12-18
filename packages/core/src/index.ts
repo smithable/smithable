@@ -234,6 +234,7 @@ export {
   fieldEnvelope,
   fieldOnlyOn,
   fieldTurns,
+  fieldWashed,
   glassOpacity,
   HEADER_MATERIALS,
   LOOK_PLUGINS,
@@ -242,6 +243,7 @@ export {
   type LookPlugin,
   type LookSlot,
   lookNamed,
+  SHAPE_LOOKS,
   type SurfaceEnvelope,
   slotLooks,
 } from "./look-plugins.js";
@@ -411,6 +413,8 @@ export {
   themeNames,
   themeThumbnail,
   tokensOf,
+  washColors,
+  washLowContrast,
   withBackground,
 } from "./theme.js";
 export { themeCharacters } from "./theme-characters.js";
@@ -449,6 +453,7 @@ export {
   controlUnfit,
   emptyUx,
   FONTS,
+  fieldReads,
   HEADER_LOOKS,
   hasSite,
   ICONS,

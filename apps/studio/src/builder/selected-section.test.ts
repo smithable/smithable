@@ -1,7 +1,8 @@
-import { applyOperation, validateSpec } from "@smithable/core";
+import { applyOperation, applyOperations, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
 import type { Spec } from "../engine";
 import type { Selection } from "../preview";
+import { heroLayoutOps } from "./hero-layout";
 import { beside, selectedSection } from "./SelectedSection";
 
 const screen = { width: 1440, height: 900, top: 64 };
@@ -145,4 +146,116 @@ pages:
       const result = applyOperation({ spec: text }, "setChart", { page: "log", chart: name, view });
       expect(result.ok, `${name} as ${view}`).toBe(true);
     }
+});
+
+// The shapes behind a text-only hero's headline (T4144): beside the layouts, one change each.
+test("a hero offers the shapes after Text only, chosen when its plain layout has one, never one its theme cannot read", async () => {
+  const { builtInThemes, tokensOf } = await import("@smithable/core");
+  const hero = (looks: object) =>
+    selectedSection(picked("section:home.hero"), {
+      ir: { navigation: [], pages: [{ id: "home", sections: [{ name: "hero", kind: "hero" }] }] },
+      ux: { theme: { preset: "modern" }, pages: { home: { looks: { hero: looks } } } },
+    } as unknown as Spec)?.choices.find((c) => c.key === "layout");
+  const none = hero({});
+  expect(none?.values.slice(0, 6)).toEqual([
+    "split",
+    "centered",
+    "plain",
+    "shapes-horizon",
+    "shapes-slopes",
+    "shapes-fan",
+  ]);
+  expect(none?.current).toBe("split");
+  // Plain with no field is Text only; plain with a shape has the shape chosen; a field that is not
+  // a shape leaves Text only chosen.
+  expect(hero({ layout: "plain" })?.current).toBe("plain");
+  expect(hero({ layout: "plain", field: "shapes-slopes" })?.current).toBe("shapes-slopes");
+  expect(hero({ layout: "plain", field: "aurora" })?.current).toBe("plain");
+  // A field the layout does not take (an inherited one, a layout of a picture) shows no shape chosen.
+  expect(hero({ layout: "cover", field: "shapes-fan" })?.current).toBe("cover");
+  // A theme whose text would not read on the wash is not offered the shapes, but the one it has stays.
+  const base = builtInThemes().find((t) => t.name === "modern") ?? builtInThemes()[0]!;
+  const pale = {
+    ...base,
+    name: "pale",
+    light: { ...tokensOf(base, "light", {}), primary: "#7a9a86", "primary-foreground": "#ffffff" },
+  };
+  const themed = (looks: object) =>
+    selectedSection(
+      picked("section:home.hero"),
+      {
+        ir: { navigation: [], pages: [{ id: "home", sections: [{ name: "hero", kind: "hero" }] }] },
+        ux: { theme: { preset: "pale" }, pages: { home: { looks: { hero: looks } } } },
+      } as unknown as Spec,
+      [pale],
+    )?.choices.find((c) => c.key === "layout");
+  expect(themed({})?.values).not.toContain("shapes-fan");
+  expect(themed({})?.values).toContain("plain");
+  expect(themed({ layout: "plain", field: "shapes-fan" })?.values).toContain("shapes-fan");
+  expect(themed({ layout: "plain", field: "shapes-fan" })?.values).not.toContain("shapes-slopes");
+});
+
+test("a shape is a plain layout and a field in one change, Text only after one only the field's removal, a picture layout one", () => {
+  expect(heroLayoutOps("home", "hero", "shapes-fan", "split")).toEqual([
+    {
+      op: "setSectionLook",
+      args: { page: "home", section: "hero", key: "layout", value: "plain" },
+    },
+    {
+      op: "setSectionLook",
+      args: { page: "home", section: "hero", key: "field", value: "shapes-fan" },
+    },
+  ]);
+  // From a shape to another: the same two, so one undo returns to the first.
+  expect(heroLayoutOps("home", "hero", "shapes-slopes", "shapes-fan")).toHaveLength(2);
+  expect(heroLayoutOps("home", "hero", "plain", "shapes-fan")).toEqual([
+    { op: "setSectionLook", args: { page: "home", section: "hero", key: "field", value: "none" } },
+  ]);
+  expect(heroLayoutOps("home", "hero", "plain", "split")).toEqual([
+    {
+      op: "setSectionLook",
+      args: { page: "home", section: "hero", key: "layout", value: "plain" },
+    },
+  ]);
+  expect(heroLayoutOps("home", "hero", "cover", "shapes-fan")).toEqual([
+    {
+      op: "setSectionLook",
+      args: { page: "home", section: "hero", key: "layout", value: "cover" },
+    },
+  ]);
+});
+
+test("each choice the form makes of a shape is accepted by core, keeps the hero's picture, and a picture layout brings it back", () => {
+  const text =
+    "smithable: 0.1\napp: { name: Site }\npages:\n  home:\n    route: /\n    landing:\n      hero:\n      footer:\n";
+  const base = { spec: text };
+  const pictured = applyOperation(base, "setSectionPicture", {
+    page: "home",
+    section: "hero",
+    src: "images/harbour.webp",
+    alt: "The harbour",
+  });
+  if (!pictured.ok) throw new Error(pictured.message);
+  let files = pictured.files;
+  let shown = "split";
+  const choose = (value: string) => {
+    const done = applyOperations(files, heroLayoutOps("home", "hero", value, shown));
+    if (!done.ok) throw new Error(done.message);
+    files = done.files;
+    shown = value;
+  };
+  for (const value of ["shapes-horizon", "shapes-slopes", "shapes-fan"]) {
+    choose(value);
+    expect(files.ux).toContain(`field: ${value}`);
+    expect(files.ux).toContain("layout: plain");
+    expect(files.content).toBe(pictured.files.content);
+  }
+  choose("plain");
+  expect(files.ux ?? "").not.toContain("shapes-");
+  expect(files.ux).toContain("layout: plain");
+  choose("shapes-fan");
+  choose("cover");
+  expect(files.ux ?? "").not.toContain("shapes-");
+  expect(files.ux).toContain("layout: cover");
+  expect(files.content).toBe(pictured.files.content);
 });

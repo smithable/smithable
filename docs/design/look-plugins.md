@@ -174,6 +174,36 @@ default for its sections, a section's own choice wins, and `none` switches an in
 off (§5 has the grammar). Smith tries, in order: a theme choice, a named look, a range under Advanced, and last a
 style rule.
 
+### 3.5 Shapes behind a hero's headline
+
+The owner's ask: "can we make image less heroes like "Make time slow down" ... for the user to try
+this out would be nice I think as an option to using picture, or when we have no good pictures for
+example", and, of the numbered drafts, "I like 02, 04, 12 the most, but all except perhaps 06 are
+good, and we could include all in a picker I think. I didn't like the dark colors." The softer dark
+colours were then answered "yes, looks fine", with "not sure if we follow theme colors anyway".
+
+The first three, `shapes-horizon` (02), `shapes-slopes` (04) and `shapes-fan` (12), are one
+plugin, `hero-shapes`, a `field` look on a plain hero, so they come with what a field has: the
+operation, its check at generation, the page's default and the plugin's own stylesheet only in an
+app that uses one. They differ from the other fields in three ways, named in the registry (`washed`):
+
+- **The field is the primary**, across the hero's whole width, and the text on it is the primary's
+  own text colour, as a cover hero's brand wash is; in dark mode 35% of the primary over the page's
+  background and the page's own text. The shapes mix from that towards the text colour, so every
+  colour comes from the theme and follows a change of it.
+- **No text stands on a shape.** On a wide screen they begin where the 48rem text column ends (the
+  headline's width) and fade in over a quarter of the window; below `lg` they fill a strip at the
+  hero's foot, under the text, the facts, the shortcuts and the arrow. The pair that is checked is
+  therefore the theme's own, with 2% of a tint of headroom at the column's edge: a theme whose pair
+  does not read refuses them, as it does any field.
+- **The picture is kept.** Choosing a shape sets the layout to `plain` and the field, in one
+  change; the hero's picture stays in the content, and a picture layout takes the field away and
+  shows it again. The Studio form offers them beside the layouts. Nothing chooses a shape by itself:
+  an app that says none has the plain headline, and no shape is the fallback for a missing picture.
+
+Not here: the other nine drafts (a look is a name in the registry and its CSS, so they can follow),
+cut-out objects with matching shapes, and the choice of what a new app gets.
+
 ## 4. Fonts
 
 - **A font per role.** Today body, heading and labels. Added: `brand` (the app's name where the

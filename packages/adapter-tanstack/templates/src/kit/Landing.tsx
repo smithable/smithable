@@ -1380,6 +1380,9 @@ function HeroView({
 }) {
   const layout = given;
   const onField = !!field && field !== "none";
+  // A field that fills the hero with the primary and sets the text on it (hero-shapes.css); the
+  // registry's names for them (look-plugins.ts) all start so. Only a plain hero has a field.
+  const washed = onField && !!field?.startsWith("shapes-");
   // Over a picture across the width: the brand's wash (the cover's own) or a dark scrim (the
   // photo's own); each layout keeps its size and takes the wash it is given (look-gap §4).
   const wash = overlay ?? (layout === "cover" ? "brand" : "dark");
@@ -1390,7 +1393,10 @@ function HeroView({
     <a
       href={`#${after}`}
       aria-label={w.moreBelow}
-      className="mx-auto flex size-11 items-center justify-center rounded-full text-muted-foreground hover:text-foreground lg:col-span-2"
+      className={cn(
+        "mx-auto flex size-11 items-center justify-center rounded-full text-muted-foreground hover:text-foreground lg:col-span-2",
+        washed && "mx-0",
+      )}
     >
       <ChevronDown aria-hidden className="size-6" />
     </a>
@@ -1444,7 +1450,7 @@ function HeroView({
     />
   );
   // On a field or the brand's wash the small text needs all of its colour to read.
-  const onBrand = (shown === "cover" || shown === "photo") && wash === "brand";
+  const onBrand = ((shown === "cover" || shown === "photo") && wash === "brand") || washed;
   const quiet = !onField && !onBrand;
   // The second button: an outline one, in the hero's own text color on a picture or a wash.
   const second = secondLink && (
@@ -1481,7 +1487,7 @@ function HeroView({
       <h1
         className={cn(
           "max-w-3xl font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)]",
-          !image && !logoMark
+          (!image || washed) && !logoMark
             ? "wrap-anywhere text-[calc(2.75rem*var(--heading-scale))] sm:text-[calc(4.5rem*var(--heading-scale))] lg:text-[calc(5.5rem*var(--heading-scale))]"
             : "text-[calc(2.25rem*var(--heading-scale))] sm:text-[calc(3rem*var(--heading-scale))] lg:text-[calc(3.75rem*var(--heading-scale))]",
           // After the sizes: cn drops a line height that a font size follows.
@@ -1542,13 +1548,26 @@ function HeroView({
         data-hero=""
         data-height={height}
         data-layout="plain"
-        data-field-tone={onField ? "light" : undefined}
+        data-field-tone={onField ? (washed ? "wash" : "light") : undefined}
         className={cn(
           "mx-auto max-w-(--landing-width) px-5 py-20 sm:py-28",
           more && "pb-6 sm:pb-6",
+          // The shapes' strip below lg, under everything the hero holds (hero-shapes.css).
+          washed && "max-lg:pb-(--room)!",
+          washed && WASH_TEXT.brand,
         )}
       >
-        {onField && <div aria-hidden data-field-layer={field} />}
+        {onField && (
+          <div aria-hidden data-field-layer={field}>
+            {washed && (
+              <span>
+                <i />
+                <i />
+                <i />
+              </span>
+            )}
+          </div>
+        )}
         {text}
         {shortcutList && <div className="mt-16 [&_nav]:mt-0 [&_nav]:px-0">{shortcutList}</div>}
         {cue && <div className="mt-8 sm:mt-12">{cue}</div>}

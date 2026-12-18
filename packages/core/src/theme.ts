@@ -723,6 +723,39 @@ export function fieldLowContrast(
 }
 
 /**
+ * The colours of a washed field (look-plugins.ts): its surface and the text on it. Light mode, the
+ * primary and its own text colour (a cover hero's brand wash); dark mode, 35% of the primary over
+ * the page's background (the primary is a light one there) and the page's own text. The kit's
+ * hero-shapes.css says the same.
+ */
+export function washColors(
+  tokens: Tokens,
+  mode: "light" | "dark",
+): { field: string; text: string } {
+  return mode === "light"
+    ? { field: hexOf(tokens.primary), text: hexOf(tokens["primary-foreground"]) }
+    : {
+        field: towards(hexOf(tokens.background), hexOf(tokens.primary), 0.35),
+        text: hexOf(tokens.foreground),
+      };
+}
+
+/**
+ * A washed field's text that would not read (under 4.5:1) where its shapes come closest to it: the
+ * field mixed towards the text colour by the look's envelope share, the most any shape tint is
+ * under the text's last edge (the shapes begin past it, and are masked to that share below it).
+ */
+export function washLowContrast(
+  tokens: Tokens,
+  mode: "light" | "dark",
+  share: number,
+): { text: TokenName; got: number }[] {
+  const { field, text } = washColors(tokens, mode);
+  const got = Math.min(contrast(text, field), contrast(text, towards(field, text, share)));
+  return got < 4.5 ? [{ text: mode === "light" ? "primary-foreground" : "foreground", got }] : [];
+}
+
+/**
  * Text on a glass card that would not read (under 4.5:1): the card's tint at the look's least
  * opacity over the worst surface behind it. On no band or a muted one, the page, the muted surface
  * and, in a theme of strong bands, a step further; on an inverse or primary band, its surface, with
