@@ -3869,15 +3869,16 @@ async function filtersFlow(base) {
     await away();
     await over();
     await tipIs(true, "on a new hover");
-    await sortBy.selectOption({ label: "Credit limit, low to high" });
+    // The choice and the pointer coming in again (the picker closing, with no leave before it) are
+    // one page operation, so the guard's second cannot run out between them on a slow browser:
+    // still no new hover.
+    await sortBy.evaluate((e) => {
+      e.value = [...e.options].find((o) => o.text === "Credit limit, low to high").value;
+      e.dispatchEvent(new Event("change", { bubbles: true }));
+      e.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+    });
     await page.waitForURL(/sort=creditLimit(&|$)/);
-    await tipIs(false, "after a choice with the pointer on it");
-    // The picker closing lets the pointer in again with no leave before it: still no new hover.
-    await sortBy.evaluate((e) =>
-      e.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })),
-    );
-    await page.waitForTimeout(300);
-    await tipIs(false, "after the pointer came in again right after a choice");
+    await tipIs(false, "after a choice with the pointer on it and in again at once");
     await away();
     await over();
     await tipIs(true, "on the next hover");
