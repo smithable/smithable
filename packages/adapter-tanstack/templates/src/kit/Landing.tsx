@@ -95,10 +95,19 @@ const listKeys = {
   },
 };
 
-/** A list that would run off the screen's right edge is moved in, as it opens. */
+/**
+ * A list opens below the bar, not over its foot, with a little room (T4207): it starts at the
+ * bar's bottom edge and 0.5rem under it, whatever height the bar has (a long name wraps), where
+ * the stylesheet's own offset (CSS only, before the script runs) is the bar's usual height.
+ * One that would run off the screen's right edge is moved in, as it opens.
+ */
 function keepInside(e: React.ToggleEvent<HTMLDetailsElement>) {
   const list = e.currentTarget.lastElementChild as HTMLElement;
   list.style.marginLeft = "";
+  const bar = e.currentTarget.closest("nav")?.parentElement;
+  list.style.top = "";
+  if (e.currentTarget.open && bar)
+    list.style.top = `${bar.getBoundingClientRect().bottom - e.currentTarget.getBoundingClientRect().top + 8}px`;
   const out = list.getBoundingClientRect().right + 8 - document.documentElement.clientWidth;
   if (e.currentTarget.open && out > 0) list.style.marginLeft = `${-out}px`;
 }
@@ -185,13 +194,14 @@ function SiteMenu({
     </ul>
   );
   const panel =
-    "absolute top-full z-30 max-h-[70vh] w-max min-w-48 max-w-80 overflow-y-auto rounded-lg border bg-card p-2 text-card-foreground whitespace-normal shadow-md";
+    "absolute top-[calc(100%+1.375rem)] z-30 max-h-[70vh] w-max min-w-48 max-w-80 overflow-y-auto rounded-lg border bg-card p-2 text-card-foreground whitespace-normal shadow-md";
   const listButton = cn(
     "flex h-11 cursor-pointer list-none items-center gap-1 underline-offset-4 [&::-webkit-details-marker]:hidden",
     // Wider than its word by the room the focus ring needs, and the ring inside: before the
-    // script runs, what stands out of the row is cut off.
+    // script runs, what stands out of the row is cut off. Open, the button has no frame (the
+    // underline and the turned arrow say it is open); the keyboard's place is then a thicker underline.
     grouped
-      ? "relative -mx-2 px-2 -outline-offset-2 after:pointer-events-none after:absolute after:inset-x-2 after:bottom-1 after:h-0.5 group-open:after:bg-current"
+      ? "relative -mx-2 px-2 -outline-offset-2 group-open:outline-hidden after:pointer-events-none after:absolute after:inset-x-2 after:bottom-1 after:h-0.5 group-open:after:bg-current group-open:focus-visible:after:h-1"
       : "hover:underline",
     grouped && !onHero && "group-open:text-primary-text",
   );
@@ -259,6 +269,7 @@ function SiteMenu({
         name="site-menu"
         data-part="menu-more"
         className={cn("group relative", shown === count && "invisible absolute", current)}
+        onToggle={keepInside}
         {...listKeys}
       >
         <summary className={listButton}>
@@ -834,7 +845,7 @@ function LandingLayoutView({
               ref={fillScreen}
               aria-label={w.site}
               className={cn(
-                "absolute inset-x-0 top-full overflow-y-auto overscroll-contain rounded-b-xl border border-t-0 bg-card text-card-foreground shadow-md",
+                "absolute inset-x-3 top-[calc(100%+0.5rem)] overflow-y-auto overscroll-contain rounded-xl border bg-card text-card-foreground shadow-lg",
                 !tight && "md:hidden",
               )}
               onKeyDown={closeByEscape}
