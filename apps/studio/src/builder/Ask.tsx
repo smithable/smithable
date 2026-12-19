@@ -16,6 +16,13 @@ import type { GuideChip, GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
 import { usageReceipt } from "../receipt";
 import { afterEdit, type Heard } from "../speech/heard";
+import {
+  afterTypedEdit,
+  heardFinal,
+  heardInterim,
+  type Interim,
+  noInterim,
+} from "../speech/interim";
 import { SpeechControls } from "../speech/SpeechControls";
 import { type Speech, speechOff } from "../speech/useSpeech";
 import type { StudioQuestion } from "../studio-questions";
@@ -87,6 +94,8 @@ export type AudioActivity = Pick<
 >;
 
 export interface SpeechInput {
+  /** Words heard and not final yet: they show at the end of the box until the final words (or none) replace them. */
+  interim: (text: string) => void;
   final: (text: string) => void;
   end: (heard: boolean) => void;
 }
@@ -224,6 +233,10 @@ export function Ask({
     return readAskDraft(draftFrom ?? draftKey);
   });
   const draftRevision = useRef(0);
+  // The words heard so far and not final yet, shown at the end of the box (T4350), followed through typed edits.
+  const interimNow = useRef<Interim>(noInterim());
+  // Where the caret was, to put back when the words heard moved it to the end.
+  const caret = useRef<Heard>(undefined);
   // Which stretches of the box were dictated (T4186), kept with the draft so they follow it to another
   // Smith on the page; the words are not kept. Moved along by each typed edit and heard words (below);
   // any other way the box gets its words (a click, a ready prompt, a replacement) leaves none.
@@ -234,6 +247,7 @@ export function Ask({
   const selected = useRef<Heard>(undefined);
   const setRequest = (text: string, stretches: Heard[] = []) => {
     draftRevision.current++;
+    if (!text) interimNow.current = noInterim();
     heard.current = stretches;
     setRequestState(text);
     if (!draftKey || helpRequest !== undefined) return;
@@ -493,11 +507,32 @@ export function Ask({
   speechNow.current = speech;
   const input = useRef<SpeechInput>(undefined);
   input.current = {
+    interim: (words) => {
+      const current = requestNow.current;
+      const { request: next, state } = heardInterim(
+        current,
+        interimNow.current,
+        speechPaused || guidingNow.current ? "" : words,
+      );
+      interimNow.current = state;
+      if (next === current) return;
+      const at = box.current;
+      if (at && document.activeElement === at && at.selectionStart < current.length)
+        caret.current = [at.selectionStart, at.selectionEnd];
+      draftRevision.current++;
+      requestNow.current = next;
+      setRequestState(next);
+    },
     final: (text) => {
       if (!text || speechPaused || guidingNow.current) return;
       clearTimeout(sendLater.current);
-      const [before, trimmed] = [requestNow.current, requestNow.current.trim()];
-      const next = trimmed ? `${trimmed} ${text}` : text;
+      const {
+        typed,
+        request: next,
+        state,
+      } = heardFinal(requestNow.current, interimNow.current, text);
+      interimNow.current = state;
+      const [before, trimmed] = [typed, typed.trim()];
       const moved = afterEdit(afterEdit(heard.current, before, trimmed), trimmed, next);
       requestNow.current = next;
       setRequest(next, [...moved, [next.length - text.length, next.length]]);
@@ -515,6 +550,7 @@ export function Ask({
   useLayoutEffect(() => {
     if (!speechInput) return;
     const reader: SpeechInput = {
+      interim: (text) => input.current?.interim(text),
       final: (text) => input.current?.final(text),
       end: (heard) => input.current?.end(heard),
     };
@@ -672,6 +708,13 @@ export function Ask({
                         ? "pointing"
                         : "waiting";
   const box = useRef<HTMLTextAreaElement>(null);
+  // Words heard move the caret to the end of the box; where it was is put back (T4350).
+  useLayoutEffect(() => {
+    const at = box.current;
+    const was = caret.current;
+    caret.current = undefined;
+    if (was && at && document.activeElement === at) at.setSelectionRange(was[0], was[1]);
+  });
   const answerQuestion = (answer: string) => {
     if (busy || proposal?.kind !== "question" || !last.current) return;
     clearTimeout(sendLater.current);
@@ -1158,6 +1201,12 @@ export function Ask({
                 onChange={(e) => {
                   // Any touch of the box keeps a spoken message from going by itself.
                   clearTimeout(sendLater.current);
+                  interimNow.current = afterTypedEdit(
+                    interimNow.current,
+                    request,
+                    e.target.value,
+                    selected.current,
+                  );
                   setRequest(
                     e.target.value,
                     afterEdit(heard.current, request, e.target.value, selected.current),

@@ -1270,6 +1270,7 @@ export function App() {
     (heard) => speechInput.current?.end(heard),
     speechPaused,
     welcome.visible,
+    (heard) => speechInput.current?.interim(heard),
   );
   const identity = project?.lookProject ?? projectKey;
   const previousProject = useRef<{
