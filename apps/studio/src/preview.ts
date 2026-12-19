@@ -167,8 +167,11 @@ export function holdPreviewPage(route: string | null) {
 export const heldPreviewPage = () => heldPage;
 
 /** Bring a section of the page into view, without selecting it (the page waits a little for it). */
-export function scrollPreviewToSection(section: string) {
-  previewWindow?.postMessage({ type: "smithable:scroll-to-section", section }, previewTarget());
+export function scrollPreviewToSection(section: string, route: string) {
+  previewWindow?.postMessage(
+    { type: "smithable:scroll-to-section", section, route },
+    previewTarget(),
+  );
 }
 
 export function clearPreviewSelection() {

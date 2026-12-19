@@ -73,6 +73,8 @@ function page(
   };
   const scrolled: number[] = [];
   const scrolledBy: number[] = [];
+  /** The sections the page shows (their data-section names). */
+  const sections: string[] = [];
   const reloads: number[] = [];
   const window = {
     parent,
@@ -109,6 +111,10 @@ function page(
       return element;
     },
     getElementById: (id: string) => head.find((e) => e.id === id) ?? null,
+    querySelector: (selector: string) =>
+      sections.some((name) => selector.includes(`"${name}"`))
+        ? { getBoundingClientRect: () => ({ top: 300 }) }
+        : null,
     getSelection: () => ({ selectAllChildren() {} }),
     addEventListener: (type: string, listener: (event: unknown) => void) =>
       type === "click" && clicks.push(listener),
@@ -219,6 +225,7 @@ function page(
     clicked,
     scrolled,
     scrolledBy,
+    sections,
     posted,
     reloads,
     tick: () => {
@@ -1136,6 +1143,32 @@ test("a held page stays: a link and the app's own navigation are refused and sai
   send({ type: "smithable:hold-page", route: null });
   navigate("/orders");
   expect(here()).toBe("/orders");
+});
+
+test("a section is scrolled to on the page it was asked for, once, and a later navigation ends the wait (T4296)", () => {
+  const global = globalThis as { CSS?: { escape: (s: string) => string } };
+  global.CSS ??= { escape: (s) => s };
+  const shown = page("/offer");
+  shown.send({ type: "smithable:select-mode", on: false, followContext: 1 });
+  shown.sections.push("pricing");
+  // The right page: the section comes into view, 72 px under the top.
+  shown.send({ type: "smithable:scroll-to-section", section: "pricing", route: "/offer" });
+  expect(shown.scrolledBy).toEqual([228]);
+  // Asked for another page: nothing moves.
+  shown.send({ type: "smithable:scroll-to-section", section: "pricing", route: "/other" });
+  expect(shown.scrolledBy).toEqual([228]);
+  // A section not there yet is waited for, but not after the page navigated away.
+  shown.send({ type: "smithable:scroll-to-section", section: "faq", route: "/offer" });
+  shown.navigate("/orders");
+  shown.sections.push("faq");
+  shown.later();
+  expect(shown.scrolledBy).toEqual([228]);
+  // Untrusted origins are not heard.
+  shown.send(
+    { type: "smithable:scroll-to-section", section: "pricing", route: "/orders" },
+    "https://evil.example",
+  );
+  expect(shown.scrolledBy).toEqual([228]);
 });
 
 test("preview navigation echoes only trusted editor context, without turning repeated reports into navigation", () => {

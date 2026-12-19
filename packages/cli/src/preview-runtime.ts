@@ -231,12 +231,18 @@ if (typeof window !== "undefined" && window.parent !== window) {
   };
   // A section of the page brought into view for Look's list (T4296), without selecting it: it is
   // waited for a little, since the page may still be loading.
+  let scrolling = 0;
   window.addEventListener("message", (event) => {
     if (designOnly() || event.source !== window.parent || event.data?.type !== "smithable:scroll-to-section") return;
     if (!trusted(event.origin) || typeof event.data.section !== "string") return;
+    if (typeof event.data.route !== "string") return;
     const name = event.data.section;
+    const route = event.data.route;
     const until = Date.now() + 10000;
+    // Only the latest request, and only on the page it was asked for: another navigation ends it.
+    const mine = ++scrolling;
     const look = () => {
+      if (mine !== scrolling || location.pathname !== route) return;
       const element = document.querySelector('[data-kit=section][data-section="' + CSS.escape(name) + '"]');
       if (!element) return Date.now() < until && setTimeout(look, 150);
       window.scrollBy({ top: element.getBoundingClientRect().top - 72, behavior: "instant" });
@@ -700,6 +706,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
     const path = location.pathname + location.search;
     if (reportedPath !== path) {
       navigationId++;
+      scrolling++;
       if (reportedPath !== null && selected) loseSelection();
     }
     reportedPath = path;

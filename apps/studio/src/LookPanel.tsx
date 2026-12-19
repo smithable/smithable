@@ -43,10 +43,10 @@ import {
   type LookTarget,
   reconcile,
   sameTarget,
+  settleVisit,
   startVisit,
   VISIT_MS,
   type Visit,
-  visitConfirmed,
   visitFailed,
 } from "./look-target";
 import {
@@ -173,6 +173,8 @@ export function LookPanel({
   // A refusal of a switch, a visit, Customize or a preview navigation: said above the buttons, in
   // sight on a phone's sheet too (T4296).
   const [notice, setNotice] = useState<string>();
+  // A visit to a page of the list: the target changes only once the preview shows the page.
+  const [visiting, setVisiting] = useState<Visit>();
   // What this draft is for: the whole app, or the landing page the preview is on (T4296).
   const landings = {
     pages: (spec.ir?.pages ?? [])
@@ -283,7 +285,7 @@ export function LookPanel({
     if (draftIsEmpty(clean)) {
       letGoTriedTheme(true);
       setNotice(undefined);
-    }
+    } else setVisiting(undefined);
   };
   // One target at a time: what each intent may do while the draft holds unapplied changes is
   // look-target.ts's (T4296). A refusal says why and changes nothing.
@@ -297,30 +299,37 @@ export function LookPanel({
     return result;
   };
   // A visit changes the target only once the preview shows the page: until then (or when it never
-  // does, a page that needs a sign-in) the draft stays aimed at the page it was.
-  const [visiting, setVisiting] = useState<Visit>();
+  // does, a page that needs a sign-in) the draft stays aimed at the page it was. An edit, a switch
+  // or Customize ends a visit; a Retry goes through the same guard as the first visit; and the
+  // arrival is judged again against the draft as it is then.
   const visitPending = visiting !== undefined && visiting.failed === undefined;
   const switchTo = (to: LookTarget) => {
     const result = allowed({ type: "switch", to });
-    if (result) setTarget(result.state.target);
+    if (!result) return;
+    setVisiting(undefined);
+    setTarget(result.state.target);
+  };
+  const settle = (from: Visit | undefined, path: string) => {
+    const settled = settleVisit({ target, draft: draftNow.current }, from, path, landings);
+    if (!settled) return false;
+    setVisiting(undefined);
+    if (settled.done) {
+      setTarget(settled.target);
+      if (settled.section && from) scrollPreviewToSection(settled.section, from.route);
+    } else setNotice(settled.reason);
+    return true;
   };
   const visit = (route: string, section?: string) => {
     const result = allowed({ type: "visit", route, ...(section ? { section } : {}) });
-    if (!result || !result.go) return;
+    if (!result || !result.go) return setVisiting(undefined);
     const next = startVisit(route, section, result.state.target);
-    if (visitConfirmed(next, previewPath)) return arrived(next);
+    if (settle(next, previewPath)) return;
     setVisiting(next);
     onVisit(route);
   };
-  const arrived = (done: Visit) => {
-    setVisiting(undefined);
-    setTarget(done.to);
-    if (done.section) scrollPreviewToSection(done.section);
-  };
   // biome-ignore lint/correctness/useExhaustiveDependencies: a visit is settled by where the preview is, or by time
   useEffect(() => {
-    if (visitConfirmed(visiting, previewPath)) return arrived(visiting);
-    if (!visitPending) return;
+    if (settle(visiting, previewPath) || !visitPending) return;
     const timer = setTimeout(() => setVisiting((now) => now && visitFailed(now)), VISIT_MS);
     return () => clearTimeout(timer);
   }, [previewPath, visiting]);
@@ -344,7 +353,7 @@ export function LookPanel({
   useEffect(() => {
     if (target.kind !== "page" || tried || visiting) return;
     if (!sameTarget(target, here.ok ? here.target : APP)) setTarget(here.ok ? here.target : APP);
-  }, [previewPath, tried]);
+  }, [previewPath, tried, visiting]);
   const pagesKey = landings.pages.map((page) => `${page.id}=${page.route}`).join(" ");
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when the app's landing pages change
   useEffect(() => {
@@ -412,6 +421,7 @@ export function LookPanel({
   const close = async (keep: boolean, customize = false) => {
     if (closed.current || applying.current) return;
     if (customize && !allowed({ type: "customize" })) return;
+    setVisiting(undefined);
     // X and Escape apply what is only tried on; a refused one keeps the panel open, still tried.
     // Customize writes nothing: the theme and the settings tried on go to the lab as a draft.
     if (keep && !customize && tried && !(await applyDraft())) return;
@@ -553,10 +563,7 @@ export function LookPanel({
               <button
                 type="button"
                 className="underline"
-                onClick={() => {
-                  setVisiting({ ...visiting, failed: undefined });
-                  onVisit(visiting.route);
-                }}
+                onClick={() => visit(visiting.route, visiting.section)}
               >
                 Retry
               </button>{" "}

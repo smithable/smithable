@@ -12,6 +12,7 @@ import {
   opening,
   reconcile,
   sameTarget,
+  settleVisit,
   startVisit,
   visitConfirmed,
   visitFailed,
@@ -152,5 +153,53 @@ describe("a visit to a page of the list", () => {
   it("a page target whose id now names another route is reconciled away", () => {
     const moved = reconcile(dirtyPage, { pages: [{ id: "home", route: "/start" }] });
     expect(moved.state.target).toEqual(APP);
+  });
+});
+
+describe("settling a visit when the preview arrives", () => {
+  const visit = startVisit("/offer", "pricing", page("/offer"));
+
+  it("changes the target to the page, with its section, when the draft is clean", () => {
+    expect(settleVisit(opening(APP), visit, "/offer", landings)).toEqual({
+      done: true,
+      target: page("/offer"),
+      section: "pricing",
+    });
+  });
+
+  it("waits while the preview is elsewhere, and for a visit that failed or was dropped", () => {
+    expect(settleVisit(opening(APP), visit, "/", landings)).toBeUndefined();
+    expect(settleVisit(opening(APP), visitFailed(visit), "/offer", landings)).toBeUndefined();
+    expect(settleVisit(opening(APP), undefined, "/offer", landings)).toBeUndefined();
+  });
+
+  it("timeout, then an edit, then Retry: refused, and a late arrival changes nothing", () => {
+    const failed = visitFailed(visit);
+    const edited = edit(opening(page("/")), { font: "Lora" });
+    // Retry asks again, with the draft as it is: refused.
+    const retry = decide(edited, { type: "visit", route: failed.route }, landings);
+    expect(retry.allow).toBe(false);
+    // The failed visit is over: arriving at the page later settles nothing.
+    expect(settleVisit(edited, failed, "/offer", landings)).toBeUndefined();
+  });
+
+  it("an edit made while the visit was under way stops it at arrival: the draft stays on its page", () => {
+    const edited = edit(opening(page("/")), { density: "compact" });
+    const settled = settleVisit(edited, visit, "/offer", landings);
+    expect(settled).toMatchObject({ done: false });
+    expect(edited.target).toEqual(page("/"));
+  });
+
+  it("takes the target from the landing pages as they are at arrival, not as they were at the click", () => {
+    const moved = { pages: [{ id: "offer", route: "/offer" }] };
+    expect(settleVisit(opening(APP), visit, "/offer", moved)).toMatchObject({
+      done: true,
+      target: { kind: "page", id: "offer", route: "/offer" },
+    });
+    // The page stopped being a landing page: the visit still opens it, the target stays.
+    expect(settleVisit(opening(APP), visit, "/offer", { pages: [] })).toMatchObject({
+      done: true,
+      target: APP,
+    });
   });
 });

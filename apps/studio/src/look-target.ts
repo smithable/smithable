@@ -131,6 +131,37 @@ export const startVisit = (route: string, section: string | undefined, to: LookT
 export const visitConfirmed = (visit: Visit | undefined, path: string): visit is Visit =>
   visit !== undefined && visit.failed === undefined && routeOf(path) === visit.route;
 
+/** What the preview's arrival at a visit's page comes to. */
+export type Settled =
+  | { done: true; target: LookTarget; section?: string }
+  | { done: false; reason: string };
+
+/**
+ * The preview has reached the page of a visit under way: it is judged again, against the draft and
+ * the landing pages as they are now (an edit made meanwhile, a page that went), before the target
+ * changes. Nothing is settled while the preview is elsewhere, or for a visit that failed or was
+ * dropped.
+ */
+export function settleVisit(
+  state: LookState,
+  visit: Visit | undefined,
+  path: string,
+  landings: Landings,
+): Settled | undefined {
+  if (!visitConfirmed(visit, path)) return undefined;
+  const again = decide(
+    state,
+    { type: "visit", route: visit.route, ...(visit.section ? { section: visit.section } : {}) },
+    landings,
+  );
+  if (!again.allow) return { done: false, reason: again.reason };
+  return {
+    done: true,
+    target: again.state.target,
+    ...(visit.section ? { section: visit.section } : {}),
+  };
+}
+
 /** A visit that did not open: the page may need a sign-in the preview does not have. */
 export const visitFailed = (visit: Visit): Visit => ({
   ...visit,
