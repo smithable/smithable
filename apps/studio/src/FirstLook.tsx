@@ -6,7 +6,7 @@ import { BADGE_WORDS, KIND_WORDS } from "./badge-words";
 import { SMITHS } from "./builder/chat-style";
 import { SmithFace } from "./builder/SmithFace";
 import type { Spec } from "./engine";
-import { areaSuggestions, type LookChange, triedThemeCss } from "./first-look";
+import { areaSuggestions, type LookChange, themeChosen, triedThemeCss } from "./first-look";
 import { letGoTriedTheme, tryThemeInPreview } from "./preview";
 import { ThemeCards } from "./ThemeCards";
 import { Button, cx } from "./ui";
@@ -21,6 +21,7 @@ export function FirstLook({
   spec,
   preset: opening,
   aiBadge,
+  seed,
   onRefresh,
   onKeep,
   onClose,
@@ -28,6 +29,8 @@ export function FirstLook({
   project: Project;
   spec: Spec;
   preset: string;
+  /** The order of the area's suggested looks, from Studio's caller (lookSeed); without it, the usual first. */
+  seed?: number;
   /** smithable.ux.yml's aiBadge: unsaid is by each picture's kind. */
   aiBadge: boolean | undefined;
   onRefresh: () => Promise<void>;
@@ -47,6 +50,7 @@ export function FirstLook({
   const suggested = areaSuggestions(
     spec.ux?.theme,
     project.themes.map((t) => t.name),
+    seed,
   );
   // The adapter writes a theme's CSS; it is loaded beside the picker, as the look editor loads it.
   const [adapter] = useState(() => import("@smithable/adapter-tanstack"));
@@ -154,7 +158,7 @@ export function FirstLook({
         }
         return result;
       });
-    if (selected !== preset || selectedFont)
+    if (themeChosen(selected, preset, selectedFont))
       steps.push((revision) => api.chooseTheme(selected, revision, lookProject, selectedFont));
     // The page on screen keeps the tried theme until the new one replaces it; a page that loads
     // meanwhile is the new one, with the real theme, and must not get the tried one again.

@@ -1,0 +1,67 @@
+import { areaChoices, emptyUx, type UxIR } from "@smithable/core";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, test, vi } from "vitest";
+import type { Project } from "./api";
+import type { Spec } from "./engine";
+import { FirstLook } from "./FirstLook";
+import { lookSeed, themeChosen } from "./first-look";
+
+vi.mock("./api", () => ({ api: { pictureStyles: () => new Promise(() => {}) } }));
+vi.mock("@smithable/adapter-tanstack", () => ({}));
+
+const names = ["nordic", "craft", "navy", "editorial"];
+const project = {
+  name: "app",
+  files: {},
+  themes: names.map((name) => ({ name, source: "built-in", font: "Inter", thumbnail: "" })),
+  ownThemes: [],
+} as unknown as Project;
+// An app smithable new made with --area trades: its first look's preset and face, and the area.
+const made = (preset: string): Spec => {
+  const ux: UxIR = emptyUx();
+  ux.theme = { ...ux.theme, preset, font: "Instrument Sans", area: "trades" };
+  return { ux };
+};
+const none = () => {};
+const picker = (spec: Spec, seed?: number) =>
+  renderToStaticMarkup(
+    <FirstLook
+      project={project}
+      spec={spec}
+      preset={spec.ux?.theme.preset ?? "modern"}
+      aiBadge={undefined}
+      {...(seed !== undefined ? { seed } : {})}
+      onRefresh={async () => {}}
+      onKeep={async () => true}
+      onClose={none}
+    />,
+  );
+// The suggested looks in the order shown, each with whether it is pressed.
+const suggested = (html: string) =>
+  [...html.matchAll(/aria-pressed="(true|false)" aria-label="Try (\w+) with/g)].map(
+    ([, pressed, name]) => `${name}${pressed === "true" ? " (in use)" : ""}`,
+  );
+
+test("the picker's order follows the caller's seed, the same as smithable new's for it", () => {
+  const [usual, distinctive] = areaChoices("trades");
+  expect(picker(made(usual.preset))).toContain("Suggested for trades");
+  expect(suggested(picker(made(usual.preset)))).toEqual(["Nordic (in use)", "Craft"]);
+  // new --area trades --seed 1 made the distinctive look; the caller's seed 1 lists it first.
+  expect(areaChoices("trades", 1)[0]).toEqual(distinctive);
+  expect(suggested(picker(made(distinctive.preset), 1))).toEqual(["Craft (in use)", "Nordic"]);
+});
+
+test("reopened without a seed, an app on its distinctive look: usual first, its own still in use, Keep writes nothing", () => {
+  expect(suggested(picker(made("craft")))).toEqual(["Nordic", "Craft (in use)"]);
+  expect(themeChosen("craft", "craft", undefined)).toBe(false);
+  expect(themeChosen("nordic", "craft", undefined)).toBe(true);
+  expect(themeChosen("craft", "craft", "Inter")).toBe(true);
+});
+
+test("no area, no suggestions; the seed is read from the address only as a whole number", () => {
+  expect(picker({ ux: emptyUx() })).not.toContain("Suggested for");
+  expect(lookSeed("?lookSeed=1")).toBe(1);
+  expect(lookSeed("?lookSeed=0&x=2")).toBe(0);
+  for (const bad of ["", "?lookSeed=", "?lookSeed=-1", "?lookSeed=1.5", "?lookSeed=a"])
+    expect(lookSeed(bad), bad).toBeUndefined();
+});

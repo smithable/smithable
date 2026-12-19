@@ -57,6 +57,7 @@ import {
   type LookChange,
   type LookDraft,
   type LookSession,
+  lookSeed,
 } from "./first-look";
 import {
   checkFollowed,
@@ -218,6 +219,8 @@ export function App() {
     },
     [acknowledge],
   );
+  // The order of the first-look picker's suggested looks, when Studio's caller gives one.
+  const [firstLookSeed] = useState(() => lookSeed(window.location.search));
   // A held fix opened from the service's link, ?fix=<id> (A 245): read once, then gone from the address.
   const [fixLine, setFixLine] = useState<string>();
   useEffect(() => {
@@ -2640,6 +2643,7 @@ export function App() {
               spec={spec}
               preset={spec.ux?.theme.preset ?? pickingLook.preset}
               aiBadge={spec.ux?.aiBadge}
+              {...(firstLookSeed !== undefined ? { seed: firstLookSeed } : {})}
               onRefresh={refreshLook}
               onKeep={keepFirstLook}
               onClose={({ error, kept }) => {
