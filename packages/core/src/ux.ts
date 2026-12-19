@@ -20,6 +20,7 @@ import type { Band } from "./section-looks.js";
 import "./sections/name-parts.js";
 import { didYouMean } from "./suggest.js";
 import { FONTS, type ThemeIR } from "./theme.js";
+import type { ThemeArea } from "./ux/theme.js";
 import "./theme-picked.js";
 import {
   ACTIVES,
@@ -50,7 +51,7 @@ export {
 } from "./ux/fields.js";
 export { ICONS, type Icon, pageIcon } from "./ux/icons.js";
 export { stagePage } from "./ux/sections.js";
-export { THEME_PRESETS, type ThemePreset } from "./ux/theme.js";
+export { THEME_AREAS, THEME_PRESETS, type ThemeArea, type ThemePreset } from "./ux/theme.js";
 
 import { checkSiteMenu } from "./site-menu.js";
 // The parts load after the modules above, which load in the order they always have: core's
@@ -97,6 +98,8 @@ export interface UxIR {
     density: "comfortable" | "standard" | "compact";
     /** How much the app moves; a visitor's reduced-motion setting always wins. */
     motion: "none" | "subtle" | "lively";
+    /** What kind of app it is: the looks suggested first (areaChoices). */
+    area?: ThemeArea;
   };
   pages: Record<string, PageUx>;
   /**
@@ -568,7 +571,7 @@ export function validateUx(
   };
 
   for (const { key, value } of known) {
-    if (key === "theme") readTheme(ctx, value, `"theme"`, themes, ux.theme);
+    if (key === "theme") readTheme(ctx, value, `"theme"`, themes, ux.theme, true);
     if (key === "aiBadge") {
       const said = readBoolean(ctx, value, '"aiBadge"');
       if (said !== undefined) ux.aiBadge = said;

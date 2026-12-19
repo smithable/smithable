@@ -231,6 +231,7 @@ test("both draft formats share gallery guidance, the neutral starter and an expl
   for (const system of systems) {
     expect(system).toContain("Keep the starter's theme");
     expect(system).toContain("stillwater: Warm paper");
+    expect(system).toContain("setTheme area (booking, trades,");
   }
   const changed = await draft({ starter }, [
     ...operations,

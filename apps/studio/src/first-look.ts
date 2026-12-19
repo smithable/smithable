@@ -1,4 +1,4 @@
-import { sectionImages, stageThemeSelection } from "@smithable/core";
+import { areaChoices, sectionImages, stageThemeSelection, type UxIR } from "@smithable/core";
 import type { Project } from "./api";
 import type { Spec } from "./engine";
 
@@ -14,6 +14,35 @@ export interface LookDraft {
 }
 
 const SETTINGS = ["font", "density", "primary"] as const;
+
+/**
+ * The seed Studio's caller gives the picker in its address (?lookSeed=N, a whole number), as
+ * `smithable new --seed` takes one: never stored, never made up. Without it, none.
+ */
+export function lookSeed(search: string): number | undefined {
+  const given = new URLSearchParams(search).get("lookSeed");
+  return given !== null && /^\d{1,9}$/.test(given) ? Number(given) : undefined;
+}
+
+/** Whether Keep writes a theme: another preset, or a suggested look's face, was chosen. */
+export const themeChosen = (selected: string, saved: string, font?: string): boolean =>
+  selected !== saved || font !== undefined;
+
+/**
+ * The looks the picker suggests first for the app's area (theme.area), in areaChoices' order:
+ * the order `smithable new --area` takes its first from, so the same area and seed give the same
+ * first look. Only those of the themes offered; a body face the app sets itself is kept.
+ */
+export function areaSuggestions(
+  theme: UxIR["theme"] | undefined,
+  offered: readonly string[],
+  seed?: number,
+): LookDraft[] {
+  if (!theme?.area) return [];
+  return areaChoices(theme.area, seed)
+    .filter((choice) => offered.includes(choice.preset))
+    .map(({ preset, font }) => ({ preset, ...(font && !theme.font ? { font } : {}) }));
+}
 
 export const draftIsEmpty = (draft: LookDraft): boolean =>
   Object.values(draft).every((value) => value === undefined);

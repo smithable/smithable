@@ -608,10 +608,11 @@ export const api = {
     return quiet ? result : changing(result);
   },
   // The first-look picker coordinates its own preview wait.
-  chooseTheme: (preset: string, revision: string, lookProject: string) =>
+  /** A theme, and with a suggested look its body face: one setTheme, one step to undo. */
+  chooseTheme: (preset: string, revision: string, lookProject: string, font?: string) =>
     call<Result>("/api/op", {
       name: "setTheme",
-      args: { preset },
+      args: { preset, ...(font ? { font } : {}) },
       expectedRevision: revision,
       lookProject,
     }),

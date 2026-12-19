@@ -24,6 +24,27 @@ const codes = (text: string) =>
   validateUx({ path: "smithable.ux.yml", text }, ir).diagnostics.map((d) => d.code);
 
 describe("smithable.ux.yml", () => {
+  test("the app's area: one of a closed list, the app's only, and no look of its own", () => {
+    const read = (text: string) => validateUx({ path: "smithable.ux.yml", text }, ir);
+    const plain = read("smithableUx: 0.1\ntheme: { preset: nordic }\n").ux?.theme;
+    const area = read("smithableUx: 0.1\ntheme: { preset: nordic, area: trades }\n").ux?.theme;
+    expect(area?.area).toBe("trades");
+    expect({ ...area, area: undefined }).toEqual({ ...plain, area: undefined });
+    expect(plain?.area).toBeUndefined();
+    expect(codes("smithableUx: 0.1\ntheme: { area: plumbing }\n")).toEqual(["invalid-value"]);
+  });
+
+  test("setTheme sets the area and none removes it", () => {
+    const set = applyOperation({ spec: crm, ux: "smithableUx: 0.1\n" }, "setTheme", {
+      area: "food",
+    });
+    if (!set.ok) throw new Error(set.message);
+    expect(set.files.ux).toContain("area: food");
+    const cleared = applyOperation({ spec: crm, ux: set.files.ux }, "setTheme", { area: "none" });
+    if (!cleared.ok) throw new Error(cleared.message);
+    expect(cleared.files.ux).not.toContain("area");
+  });
+
   test("the AI badge: unsaid (by each picture's kind), on, or off", () => {
     const read = (text: string) => validateUx({ path: "smithable.ux.yml", text }, ir);
     expect(read("smithableUx: 0.1\n").ux?.aiBadge).toBeUndefined();

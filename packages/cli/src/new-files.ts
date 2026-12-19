@@ -1,10 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { type Assumption, closeShared, type DraftedSamples, sampledModels } from "@smithable/ai";
 import {
+  applyOperations,
+  areaChoices,
   fitSamples,
   reservedDomain,
   type SpecIR,
   sampleFileText,
+  THEME_AREAS,
+  type ThemeArea,
   validateSpec,
   YamlEditor,
 } from "@smithable/core";
@@ -119,6 +123,46 @@ export function withTimeZone(
   if (!ir?.pages.length) return files;
   spec.add(["app"], "timezone", machine);
   return { ...files, "smithable.yml": spec.text };
+}
+
+/**
+ * A new app's look for the kind of app it is, when one is asked for: the area given (written to
+ * theme.area), or the starter's own area when only a seed is given, and the first of its looks in
+ * areaChoices' order, the same order Studio's picker shows. A body face the files already set is
+ * kept. A look the starter's pages cannot take (a header over a plain hero needs a theme with a
+ * field) leaves the starter's own, and says so. Neither given, the files stay as they are.
+ */
+export function withArea(
+  files: Record<string, string>,
+  area?: ThemeArea,
+  seed?: number,
+  say: (line: string) => void = () => {},
+): Record<string, string> {
+  const own = new YamlEditor(files["smithable.ux.yml"] ?? "smithableUx: 0.1\n");
+  const starters = own.get(["theme", "area"]);
+  const kind =
+    area ??
+    (seed !== undefined && (THEME_AREAS as readonly unknown[]).includes(starters)
+      ? (starters as ThemeArea)
+      : undefined);
+  if (!kind) return files;
+  const [first] = areaChoices(kind, seed);
+  const font = own.has(["theme", "brand", "font"]) || !first.font ? {} : { font: first.font };
+  const project = {
+    spec: files["smithable.yml"] ?? "",
+    ux: own.text,
+    auth: files["smithable.auth.yml"],
+    content: files["smithable.content.yml"],
+  };
+  let done = applyOperations(project, [
+    { op: "setTheme", args: { preset: first.preset, area: kind, ...font } },
+  ]);
+  if (!done.ok) {
+    say(`The ${first.preset} look does not fit this starter's pages; it keeps its own.\n`);
+    done = applyOperations(project, [{ op: "setTheme", args: { area: kind } }]);
+  }
+  if (!done.ok) throw new Error(done.message);
+  return done.files.ux ? { ...files, "smithable.ux.yml": done.files.ux } : files;
 }
 
 export function named(files: Record<string, string>, name: string): Record<string, string> {
