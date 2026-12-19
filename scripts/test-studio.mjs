@@ -3627,6 +3627,55 @@ try {
   );
 
   await step(
+    "Look's Current page has a draft of its own: tried in the preview, held there, kept as one change on that page (T4296)",
+    async () => {
+      await openPreview("/home");
+      await page.getByRole("button", { name: "Look", exact: true }).click();
+      const panel = page.locator(".look-panel");
+      await panel.waitFor();
+      await panel.getByRole("button", { name: "Current page", exact: true }).click();
+      await panel.getByText("To change one section, turn on Select and click it.").waitFor();
+      // The page's own choice from the earlier step is listed, and the font is not yet its own.
+      await panel
+        .getByRole("navigation", { name: "Pages and sections with a look of their own" })
+        .getByText("theme.preset: playful")
+        .waitFor();
+      const uxBefore = readFileSync(join(dir, "smithable.ux.yml"), "utf8");
+      const font = panel.getByLabel(/^Font/);
+      const choice = await font.locator("option").nth(1).getAttribute("value");
+      if (!choice) throw new Error("Look lists no font to try");
+      await font.selectOption(choice);
+      await panel.getByText(/^Only the preview shows/).waitFor();
+      if (readFileSync(join(dir, "smithable.ux.yml"), "utf8") !== uxBefore)
+        throw new Error("a font tried on the page wrote something");
+      // Tried on, the page's draft holds its target: no switching to the whole app.
+      await panel.getByRole("button", { name: "Whole app", exact: true }).click();
+      await panel
+        .getByText("You have changes that are not applied. Apply or cancel them first.")
+        .waitFor();
+      if (
+        !(
+          (await panel
+            .getByRole("button", { name: "Current page", exact: true })
+            .getAttribute("aria-pressed")) === "true"
+        )
+      )
+        throw new Error("a refused switch still moved the target");
+      // Apply keeps it for that page alone.
+      await panel.getByRole("button", { name: "Apply", exact: true }).click();
+      const kept = () => {
+        const ux = readFileSync(join(dir, "smithable.ux.yml"), "utf8");
+        const at = ux.indexOf("\npages:");
+        return at >= 0 && ux.slice(at).includes(choice) && !ux.slice(0, at).includes(choice);
+      };
+      for (let i = 0; i < 60 * P && !kept(); i++) await new Promise((r) => setTimeout(r, 1000));
+      if (!kept()) throw new Error("Apply did not keep the font on the home page alone");
+      await page.getByRole("button", { name: "Close Look", exact: true }).click();
+      await panel.waitFor({ state: "detached" });
+    },
+  );
+
+  await step(
     "Sign out on a public page (the landing page) ends Previewing as, though the preview stays on the page (T1705, T1714)",
     async () => {
       await op("addSampleUser", { name: "Maja", role: "sales" });
