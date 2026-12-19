@@ -229,6 +229,20 @@ if (typeof window !== "undefined" && window.parent !== window) {
       if (!selected) post({ type: "selection-cleared" });
     }, 10000);
   };
+  // A section of the page brought into view for Look's list (T4296), without selecting it: it is
+  // waited for a little, since the page may still be loading.
+  window.addEventListener("message", (event) => {
+    if (designOnly() || event.source !== window.parent || event.data?.type !== "smithable:scroll-to-section") return;
+    if (!trusted(event.origin) || typeof event.data.section !== "string") return;
+    const name = event.data.section;
+    const until = Date.now() + 10000;
+    const look = () => {
+      const element = document.querySelector('[data-kit=section][data-section="' + CSS.escape(name) + '"]');
+      if (!element) return Date.now() < until && setTimeout(look, 150);
+      window.scrollBy({ top: element.getBoundingClientRect().top - 72, behavior: "instant" });
+    };
+    look();
+  });
   window.addEventListener("message", (event) => {
     if (designOnly() || event.source !== window.parent || !trusted(event.origin)) return;
     if (event.data?.type === "smithable:clear-selection") clearSelection();

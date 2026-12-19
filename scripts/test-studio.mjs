@@ -3670,6 +3670,17 @@ try {
       };
       for (let i = 0; i < 60 * P && !kept(); i++) await new Promise((r) => setTimeout(r, 1000));
       if (!kept()) throw new Error("Apply did not keep the font on the home page alone");
+      // Clean again: back to the whole app, then Home from the list. The target changes only once
+      // the preview shows that page.
+      await panel.getByRole("button", { name: "Whole app", exact: true }).click();
+      await panel.getByText("Applies to every page.").waitFor();
+      await panel
+        .getByRole("navigation", { name: "Pages and sections with a look of their own" })
+        .getByRole("button", { name: "Home", exact: true })
+        .click();
+      await panel.getByText("This page · /home", { exact: true }).waitFor({ timeout: 60000 * P });
+      // The font is now marked as the page's own.
+      await panel.getByText("set for this page").first().waitFor();
       await page.getByRole("button", { name: "Close Look", exact: true }).click();
       await panel.waitFor({ state: "detached" });
     },

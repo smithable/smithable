@@ -43,8 +43,19 @@ import {
   type LookTarget,
   reconcile,
   sameTarget,
+  startVisit,
+  VISIT_MS,
+  type Visit,
+  visitConfirmed,
+  visitFailed,
 } from "./look-target";
-import { holdPreviewPage, isPreviewMessage, letGoTriedTheme, tryThemeInPreview } from "./preview";
+import {
+  holdPreviewPage,
+  isPreviewMessage,
+  letGoTriedTheme,
+  scrollPreviewToSection,
+  tryThemeInPreview,
+} from "./preview";
 import { ThemeCards } from "./ThemeCards";
 import { Button, cx, Select } from "./ui";
 
@@ -171,6 +182,8 @@ export function LookPanel({
   const appPreset = spec.ux?.theme.preset ?? "";
   const customs = customPages(project.files.ux ?? "");
   const pageCustoms = customs.find((page) => page.id === pageId)?.customs ?? [];
+  const pageIsOwn = (key: string) =>
+    pageId && isCustom(pageCustoms, key) ? "set for this page" : undefined;
   const preset = pageId
     ? String(
         parseDocument(project.files.ux ?? "").getIn([...themeAt(pageId), "preset"]) ?? appPreset,
@@ -277,16 +290,34 @@ export function LookPanel({
     setError(undefined);
     return result;
   };
+  // A visit changes the target only once the preview shows the page: until then (or when it never
+  // does, a page that needs a sign-in) the draft stays aimed at the page it was.
+  const [visiting, setVisiting] = useState<Visit>();
+  const visitPending = visiting !== undefined && visiting.failed === undefined;
   const switchTo = (to: LookTarget) => {
     const result = allowed({ type: "switch", to });
     if (result) setTarget(result.state.target);
   };
   const visit = (route: string, section?: string) => {
     const result = allowed({ type: "visit", route, ...(section ? { section } : {}) });
-    if (!result) return;
-    setTarget(result.state.target);
-    if (result.go) onVisit(result.go.route);
+    if (!result || !result.go) return;
+    const next = startVisit(route, section, result.state.target);
+    if (visitConfirmed(next, previewPath)) return arrived(next);
+    setVisiting(next);
+    onVisit(route);
   };
+  const arrived = (done: Visit) => {
+    setVisiting(undefined);
+    setTarget(done.to);
+    if (done.section) scrollPreviewToSection(done.section);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a visit is settled by where the preview is, or by time
+  useEffect(() => {
+    if (visitConfirmed(visiting, previewPath)) return arrived(visiting);
+    if (!visitPending) return;
+    const timer = setTimeout(() => setVisiting((now) => now && visitFailed(now)), VISIT_MS);
+    return () => clearTimeout(timer);
+  }, [previewPath, visiting]);
   const here = currentPage(previewPath, landings);
   // The preview is kept on a page while a look for it is only tried on; it says when it stayed.
   useEffect(() => {
@@ -305,7 +336,7 @@ export function LookPanel({
   // have a look of its own sends Look back to the whole app and says so.
   // biome-ignore lint/correctness/useExhaustiveDependencies: follows the preview and the app's pages only
   useEffect(() => {
-    if (target.kind !== "page" || tried) return;
+    if (target.kind !== "page" || tried || visiting) return;
     if (!sameTarget(target, here.ok ? here.target : APP)) setTarget(here.ok ? here.target : APP);
   }, [previewPath, tried]);
   const pagesKey = landings.pages.map((page) => `${page.id}=${page.route}`).join(" ");
@@ -415,7 +446,7 @@ export function LookPanel({
     chosenKind ??
     (slots && slotsStyle(slots) ? "photograph" : startingKind(styles, pictures?.current));
   const ofKind = kindChoices(styles).find((c) => c.kind === kind)?.styles ?? [];
-  const busy = closing || session.refused;
+  const busy = closing || session.refused || visitPending;
   const refreshPictures = () =>
     api.pictureStyles(lookProject).then(
       (result) => setPictures({ ...result }),
@@ -510,6 +541,24 @@ export function LookPanel({
               );
             })}
           </fieldset>
+          {visiting?.failed && (
+            <p role="alert" className="text-sm text-danger">
+              {visiting.failed}{" "}
+              <button
+                type="button"
+                className="underline"
+                onClick={() => {
+                  setVisiting({ ...visiting, failed: undefined });
+                  onVisit(visiting.route);
+                }}
+              >
+                Retry
+              </button>{" "}
+              <button type="button" className="underline" onClick={() => setVisiting(undefined)}>
+                Dismiss
+              </button>
+            </p>
+          )}
           <p id={`${id}-target-note`} className="text-sm text-muted">
             {target.kind === "page"
               ? "To change one section, turn on Select and click it."
@@ -565,6 +614,9 @@ export function LookPanel({
         <fieldset disabled={busy} className="space-y-2">
           <legend className="mb-2 text-sm font-semibold">
             Theme <span className="font-normal text-muted">· {humanize(preset)}</span>
+            {pageIsOwn("theme.preset") && (
+              <span className="text-xs font-normal text-muted"> · {pageIsOwn("theme.preset")}</span>
+            )}
           </legend>
           <ThemeList count={themes.length}>
             <ThemeCards
@@ -693,14 +745,7 @@ export function LookPanel({
               />
             </Row>
           )}
-          <Row
-            label={
-              pageId && isCustom(pageCustoms, "theme.brand.font")
-                ? "Font · set for this page"
-                : "Font"
-            }
-            htmlFor={`${id}-font`}
-          >
+          <Row label="Font" note={pageIsOwn("theme.brand.font")} htmlFor={`${id}-font`}>
             <Select
               id={`${id}-font`}
               value={draft.font ?? authored(ux, "font", pageId)}
@@ -708,7 +753,7 @@ export function LookPanel({
               onChange={(event) => chooseSetting("font", event.target.value)}
             />
           </Row>
-          <Row label="Density" htmlFor={`${id}-density`}>
+          <Row label="Density" note={pageIsOwn("theme.density")} htmlFor={`${id}-density`}>
             <Select
               id={`${id}-density`}
               value={draft.density ?? authored(ux, "density", pageId)}
@@ -722,6 +767,7 @@ export function LookPanel({
             />
           </Row>
           <BrandColor
+            note={pageIsOwn("theme.brand.primary")}
             id={`${id}-primary`}
             value={draft.primary ?? authored(ux, "primary", pageId)}
             onChange={(color) => chooseSetting("primary", color)}
@@ -834,16 +880,22 @@ function ThemeList({ count, children }: { count: number; children: React.ReactNo
 
 function Row({
   label,
+  note,
   htmlFor,
   children,
 }: {
   label: string;
+  /** Says a choice is the page's own (T4296). */
+  note?: string | undefined;
   htmlFor: string;
   children: React.ReactNode;
 }) {
   return (
     <div className="flex items-center justify-between gap-3 text-sm">
-      <label htmlFor={htmlFor}>{label}</label>
+      <span>
+        <label htmlFor={htmlFor}>{label}</label>
+        {note && <span className="text-xs text-muted"> · {note}</span>}
+      </span>
       {children}
     </div>
   );
@@ -852,10 +904,12 @@ function Row({
 /** The brand color: the draft takes every step of a drag at once; the preview rebuilds when it settles. */
 function BrandColor({
   id,
+  note,
   value,
   onChange,
 }: {
   id: string;
+  note?: string | undefined;
   value: string;
   onChange: (color: string) => void;
 }) {
@@ -863,7 +917,10 @@ function BrandColor({
   useEffect(() => setShown(value || "#2563eb"), [value]);
   return (
     <div className="flex items-center justify-between gap-3 text-sm">
-      <label htmlFor={id}>Brand color</label>
+      <span>
+        <label htmlFor={id}>Brand color</label>
+        {note && <span className="text-xs text-muted"> · {note}</span>}
+      </span>
       <span className="flex items-center gap-2">
         {value !== OWN && (
           <button

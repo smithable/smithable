@@ -11,6 +11,10 @@ import {
   type LookState,
   opening,
   reconcile,
+  sameTarget,
+  startVisit,
+  visitConfirmed,
+  visitFailed,
 } from "./look-target";
 
 const landings = {
@@ -112,5 +116,41 @@ describe("Look's target", () => {
     expect(gone.state).toEqual(opening(APP));
     expect(gone.note).toMatch(/no longer a landing page/);
     expect(reconcile(dirtyApp, { pages: [] }).state).toBe(dirtyApp);
+  });
+});
+
+describe("a visit to a page of the list", () => {
+  it("changes nothing until the preview shows that page, and says so only then", () => {
+    const visit = startVisit("/offer", "pricing", page("/offer"));
+    expect(visitConfirmed(visit, "/")).toBe(false);
+    // The sign-in page on the way is not the page.
+    expect(visitConfirmed(visit, "/sign-in?redirect=/offer")).toBe(false);
+    expect(visitConfirmed(visit, "/offer?x=1#top")).toBe(true);
+  });
+
+  it("a visit that timed out is over: a late arrival confirms nothing, and a retry starts again", () => {
+    const failed = visitFailed(startVisit("/offer", undefined, page("/offer")));
+    expect(failed.failed).toMatch(/sign in/);
+    expect(visitConfirmed(failed, "/offer")).toBe(false);
+    expect(visitConfirmed(undefined, "/offer")).toBe(false);
+    const retry = { ...failed, failed: undefined };
+    expect(visitConfirmed(retry, "/offer")).toBe(true);
+  });
+
+  it("a visit to a page that cannot have its own look keeps the target", () => {
+    const result = decide(opening(page("/")), { type: "visit", route: "/orders" }, landings);
+    expect(result).toMatchObject({ allow: true, go: { route: "/orders" } });
+    expect(result.allow && result.state.target).toEqual(page("/"));
+  });
+
+  it("two page targets are the same only with the same id and route", () => {
+    expect(sameTarget(page("/"), page("/"))).toBe(true);
+    expect(sameTarget({ kind: "page", id: "other", route: "/" }, page("/"))).toBe(false);
+    expect(sameTarget(APP, page("/"))).toBe(false);
+  });
+
+  it("a page target whose id now names another route is reconciled away", () => {
+    const moved = reconcile(dirtyPage, { pages: [{ id: "home", route: "/start" }] });
+    expect(moved.state.target).toEqual(APP);
   });
 });

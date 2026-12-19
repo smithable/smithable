@@ -9,7 +9,7 @@ export type LookTarget = { kind: "app" } | { kind: "page"; id: string; route: st
 export const APP: LookTarget = { kind: "app" };
 
 export const targetKey = (target: LookTarget) =>
-  target.kind === "app" ? "app" : `page:${target.route}`;
+  target.kind === "app" ? "app" : `page:${target.id}:${target.route}`;
 
 export const sameTarget = (a: LookTarget, b: LookTarget) => targetKey(a) === targetKey(b);
 
@@ -30,6 +30,10 @@ export const isDirty = (state: LookState) => !draftIsEmpty(state.draft);
 export interface Landings {
   pages: readonly { id: string; route: string }[];
 }
+
+/** Whether a page target still names a landing page: the same id at the same route. */
+const landsOn = (landings: Landings, target: Extract<LookTarget, { kind: "page" }>) =>
+  landings.pages.some((p) => p.id === target.id && p.route === target.route);
 
 const landingAt = (landings: Landings, route: string) =>
   landings.pages.find((p) => p.route === route);
@@ -76,7 +80,7 @@ export function decide(state: LookState, intent: Intent, landings: Landings): De
     case "switch": {
       if (sameTarget(state.target, intent.to)) return { allow: true, state };
       if (dirty) return { allow: false, reason: DIRTY };
-      if (intent.to.kind === "page" && !landingAt(landings, intent.to.route))
+      if (intent.to.kind === "page" && !landsOn(landings, intent.to))
         return { allow: false, reason: "That page cannot have a look of its own." };
       return { allow: true, state: { target: intent.to, draft: {} } };
     }
@@ -103,6 +107,35 @@ export function decide(state: LookState, intent: Intent, landings: Landings): De
     }
   }
 }
+
+/** A visit to a page of the list: the target changes only once the preview is there. */
+export interface Visit {
+  route: string;
+  section?: string;
+  /** The target the visit makes, once confirmed. */
+  to: LookTarget;
+  /** Why it did not open (it stays on the target it had). */
+  failed?: string;
+}
+
+/** The longest a visit waits for the preview to show the page, a sign-in on the way included. */
+export const VISIT_MS = 12_000;
+
+export const startVisit = (route: string, section: string | undefined, to: LookTarget): Visit => ({
+  route,
+  ...(section ? { section } : {}),
+  to,
+});
+
+/** Whether the preview's page is the one a visit under way is for. A failed visit is over: a late arrival confirms nothing. */
+export const visitConfirmed = (visit: Visit | undefined, path: string): visit is Visit =>
+  visit !== undefined && visit.failed === undefined && routeOf(path) === visit.route;
+
+/** A visit that did not open: the page may need a sign-in the preview does not have. */
+export const visitFailed = (visit: Visit): Visit => ({
+  ...visit,
+  failed: `The preview did not open ${visit.route}. It may need you to sign in there. Look still edits what it did; sign in in the preview and press Retry.`,
+});
 
 /**
  * Whether a reply (a write, an answer, a preview message) still belongs to the open target: one
@@ -132,7 +165,7 @@ export function reconcile(
   state: LookState,
   landings: Landings,
 ): { state: LookState; note?: string } {
-  if (state.target.kind === "app" || landingAt(landings, state.target.route)) return { state };
+  if (state.target.kind === "app" || landsOn(landings, state.target)) return { state };
   return {
     state: { target: APP, draft: {} },
     note: `${state.target.route} is no longer a landing page, so Look is back on the whole app.`,
