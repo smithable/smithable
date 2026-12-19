@@ -1163,6 +1163,17 @@ const frame = (band: Band, padding: string, cardLook?: string) => ({
  * moves to the middle with it (--heading-inline).
  */
 const ALIGN = "[text-align:var(--heading-align,start)]";
+
+/**
+ * A display title's line height, as the theme's headings.leading says (--heading-leading). A
+ * capital with a mark over it (Å, É) reaches into the line above at a tight one, so a title that
+ * has one keeps the regular 1.25.
+ */
+function leading(title: string | undefined) {
+  return /\p{Lu}\p{Mn}/u.test(title?.normalize("NFD") ?? "")
+    ? "leading-tight"
+    : "leading-[var(--heading-leading,1.25)]";
+}
 const INLINE = "[margin-inline:var(--heading-inline,0)]";
 
 /** The short line over a section's title, in the primary color. */
@@ -1215,7 +1226,8 @@ function SectionView({
         <h2
           id={`${id}-title`}
           className={cn(
-            "text-[calc(1.5rem*var(--heading-scale))] leading-[var(--heading-leading,1.25)] font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] sm:text-[calc(2rem*var(--heading-scale))]",
+            "text-[calc(1.5rem*var(--heading-scale))] font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] sm:text-[calc(2rem*var(--heading-scale))]",
+            leading(title),
             ALIGN,
           )}
           {...mark(texts, "title")}
@@ -1267,7 +1279,8 @@ function TextSectionView({
         <h2
           id={`${id}-title`}
           className={cn(
-            "text-[calc(1.5rem*var(--heading-scale))] leading-[var(--heading-leading,1.25)] font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)]",
+            "text-[calc(1.5rem*var(--heading-scale))] font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)]",
+            leading(title),
             ALIGN,
           )}
           {...mark(texts, "title")}
@@ -1499,7 +1512,7 @@ function HeroView({
             ? "wrap-anywhere text-[calc(2.75rem*var(--heading-scale))] sm:text-[calc(4.5rem*var(--heading-scale))] lg:text-[calc(5.5rem*var(--heading-scale))]"
             : "text-[calc(2.25rem*var(--heading-scale))] sm:text-[calc(3rem*var(--heading-scale))] lg:text-[calc(3.75rem*var(--heading-scale))]",
           // After the sizes: cn drops a line height that a font size follows.
-          "leading-[var(--heading-leading,1.25)]",
+          leading(title),
         )}
         {...(logoMark ? {} : mark(texts, "title"))}
       >
@@ -2666,7 +2679,10 @@ function CallToActionView({
         }
       >
         <h2
-          className="text-[calc(1.5rem*var(--heading-scale))] leading-[var(--heading-leading,1.25)] font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] sm:text-[calc(2rem*var(--heading-scale))]"
+          className={cn(
+            "text-[calc(1.5rem*var(--heading-scale))] font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] sm:text-[calc(2rem*var(--heading-scale))]",
+            leading(title),
+          )}
           {...mark(texts, "title")}
         >
           {title}
@@ -3068,7 +3084,8 @@ function MediaTextView({
             <h2
               id={`${id}-title`}
               className={cn(
-                "text-[calc(1.5rem*var(--heading-scale))] leading-[var(--heading-leading,1.25)] font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)]",
+                "text-[calc(1.5rem*var(--heading-scale))] font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)]",
+                leading(title),
                 ALIGN,
               )}
               {...mark(texts, "title")}

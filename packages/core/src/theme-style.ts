@@ -95,8 +95,8 @@ export interface ThemeStyle {
     align: "start" | "center";
     /**
      * The line height of the landing page's display titles (the hero's and each section's), apart
-     * from body text: regular as before, or tight for a display face set close (still clear of
-     * an accent under a descender).
+     * from body text: regular as before, or tight for a display face set close (a title with an
+     * accented capital keeps regular, in the kit).
      */
     leading: "regular" | "tight";
   };

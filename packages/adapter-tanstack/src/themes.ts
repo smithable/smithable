@@ -221,7 +221,8 @@ const wordmarkScale = (style: ThemeIR["style"], bodyFont: string) =>
 
 /**
  * The display titles' line height: regular is Tailwind's leading-tight, what they had before;
- * tight stops where an accented capital (É) would touch a descender (g) on the line above.
+ * tight is clear of a descender above in every hosted face, except over a capital with a mark
+ * (Å, É), so the kit keeps regular for a title that has one (Landing.tsx, leading).
  */
 const LEADING: Record<ThemeIR["style"]["headings"]["leading"], string> = {
   regular: "1.25",
