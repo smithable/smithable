@@ -394,8 +394,8 @@ export function Guide({
   const frame = {
     top: Math.max(box.top - 4, 0),
     left: Math.max(box.left - 4, 0),
-    right: Math.min(box.right + 4, window.innerWidth),
-    bottom: Math.min(box.bottom + 4, window.innerHeight),
+    right: Math.min(box.right + 4, document.documentElement.clientWidth),
+    bottom: Math.min(box.bottom + 4, document.documentElement.clientHeight),
   };
   const ring = (
     <div
