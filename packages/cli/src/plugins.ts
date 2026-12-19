@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, sep } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { resolvePlugin, type SpecPlugin, YamlEditor } from "@smithable/core";
 import { loadsNoProjectCode } from "./secrets.js";
 
@@ -45,7 +45,8 @@ export function loadPlugins(dir: string, extra: string[] = []): SpecPlugin[] {
   if (loadsNoProjectCode()) throw new Error(NO_PLUGINS_HERE);
   const root = realpathSync(dir);
   return names.flatMap((name) => {
-    const path = pluginPath(dir, name);
+    // Absolute: a relative path ("smithable/plugins/…", from dir ".") is read by require as a package name (T4197).
+    const path = resolve(pluginPath(dir, name));
     if (!existsSync(path)) throw new Error(`Plugin "${name}" is declared but ${path} is missing.`);
     if (lstatSync(path).isSymbolicLink() || !realpathSync(path).startsWith(`${root}${sep}`)) {
       throw new Error(`Plugin "${name}" must be a regular file inside the project.`);

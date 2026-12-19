@@ -63,12 +63,19 @@ export function op(
     return name === undefined ? 0 : 2;
   }
   // A word "@path" stands for that file's text (a theme file for addTheme).
-  const words = values.map((w) =>
-    w.startsWith("@") && existsSync(w.slice(1)) ? readFileSync(w.slice(1), "utf8") : w,
-  );
+  const fileWords = new Set<number>();
+  const words = values.map((w, i) => {
+    if (!(w.startsWith("@") && existsSync(w.slice(1)))) return w;
+    fileWords.add(i);
+    return readFileSync(w.slice(1), "utf8");
+  });
   let args: ReturnType<typeof parseOperationArgs>;
   try {
-    args = parseOperationArgs(operation, words);
+    // editSpec's help says null takes the part away: the typed word null does, a file that says null is text (T4197).
+    args = parseOperationArgs(operation, words, {
+      fileWords,
+      nullKeys: operation.name === "editSpec" ? ["value"] : [],
+    });
   } catch (error) {
     // A word no argument takes, said with what to write instead.
     if (!(error instanceof OperationError)) throw error;

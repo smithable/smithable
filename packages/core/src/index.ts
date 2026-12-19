@@ -20,6 +20,7 @@ export {
   OPERATIONS,
   operationsFor,
   operationsSetting,
+  type ParseWordsOptions,
   parseOperationArgs,
   setsKey,
   translationPath,
