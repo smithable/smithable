@@ -2,9 +2,9 @@
   "identity": {
     "format": 1,
     "runtime": "b37fe0df3944363db5383817519d4ed5e7d8678376a0f8f920710f8608c81284",
-    "engineBuild": "e43c41dd270d6007bedd21713053880a136243142d612b5b05e9d743fc560bd2",
+    "engineBuild": "6a826f945741a0128ed6061330b2188542e97ec66ad82c93c53f1b49420a02ee",
     "engine": "0.0.0",
-    "kit": "ba2e4010d4ffd734729609f97e568879fd78b47e72dba4cef3e40d7f8682bdc8",
+    "kit": "7179322c8faed1bc4b267ce279e99c9f46fa808ec98c5e8ff17cf3e9f0dbf63c",
     "fonts": "a3fdcba7df616186cdff1cd0031f8e06240b4bb603008a933e81be05b99d825d"
   },
   "starters": [
@@ -173,6 +173,27 @@
           "path": "/frames/booking/my-bookings-new.html"
         },
         {
+          "id": "my-bookings:record",
+          "page": "my-bookings",
+          "label": "My bookings · Record",
+          "kind": "record",
+          "path": "/frames/booking/my-bookings-record.html"
+        },
+        {
+          "id": "bookings:page",
+          "page": "bookings",
+          "label": "Bookings",
+          "kind": "page",
+          "path": "/frames/booking/bookings-page.html"
+        },
+        {
+          "id": "bookings:new",
+          "page": "bookings",
+          "label": "Bookings · New",
+          "kind": "new",
+          "path": "/frames/booking/bookings-new.html"
+        },
+        {
           "id": "admin:page",
           "page": "admin",
           "label": "Admin",
@@ -224,11 +245,11 @@
       ],
       "identity": {
         "format": 1,
-        "runtime": "3a066d7f46668a6d7e0c9e60adf76092920fd02b31b99f5cc75fb3eeaae7f153",
-        "engineBuild": "0b710ab03eb6e8d67bef28ebfe1af6d954e96c133d908590115b6909129ac8ac",
+        "runtime": "b37fe0df3944363db5383817519d4ed5e7d8678376a0f8f920710f8608c81284",
+        "engineBuild": "6a826f945741a0128ed6061330b2188542e97ec66ad82c93c53f1b49420a02ee",
         "engine": "0.0.0",
-        "kit": "7ccd3b60e54821c8f336bcd0b2b7c91c489fe8ada51507234d18e28bd39dc324",
-        "fonts": "5b1c01842fc3a989de92833760116e6e04034199eaf98eef0fd737e3924dfdc9"
+        "kit": "7179322c8faed1bc4b267ce279e99c9f46fa808ec98c5e8ff17cf3e9f0dbf63c",
+        "fonts": "a3fdcba7df616186cdff1cd0031f8e06240b4bb603008a933e81be05b99d825d"
       }
     },
     {
