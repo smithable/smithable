@@ -108,9 +108,10 @@
   border-color: color-mix(in oklch, var(--foreground) 28%, transparent);
 }
 
-/* The handoff band keeps its soft edges, over a shorter stretch, so less of the section is the
-   grey in between (the held dark and the padding follow the same variable). */
+/* The handoff band has clean edges: a plain band of the held dark, with no grey stretch in between.
+   The field, the text and the spacing are the kit's (the padding follows the same variable). */
 [data-kit="landing"] [data-section="handoffView"][data-band="inverse"]:is([data-band]) {
+  --chapter-fade: linear-gradient(var(--band-surface), var(--band-surface));
   --chapter-edge: 7rem;
   @media (max-width: 40rem) {
     --chapter-edge: 4rem;
