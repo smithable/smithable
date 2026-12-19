@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { parseExpression, parse as parseProgram } from "@babel/parser";
 import { generateApp, kitSources, starterSources } from "@smithable/adapter-tanstack";
 import { cardFiles } from "./card.js";
@@ -399,6 +400,52 @@ export function programHasPersonalText(
   }
   code.push(source.slice(at));
   return changed(code.join(""), "code");
+}
+
+/**
+ * The final check's proof, run as soon as a website's app is drafted (T3679): before the paid steps
+ * that follow (example records, pictures, copy repair), which a draft it would stop anyway need not
+ * pay for. It compiles the drafted spec and auth alone in a scratch folder and checks the result as
+ * the build does. What a later step writes or rewrites (content, presentation, example records, the
+ * app's name and administrators, which the proof makes neutral itself) is not there: only what the
+ * compiler takes from the draft's own names of models, fields, choices, pages, roles and actions,
+ * which nothing after the draft changes, can stop it. The final check still runs in the build.
+ * Says why in words that hold nothing of the source; undefined when the draft may go on.
+ */
+export function draftedIdentityProblem(
+  files: Record<string, string>,
+  context: WebsiteContext,
+): string | undefined {
+  if (context.contentMode === "full") return undefined;
+  const dir = mkdtempSync(join(tmpdir(), "smithable-website-draft-"));
+  try {
+    for (const file of ["smithable.yml", "smithable.auth.yml"])
+      if (files[file] !== undefined) writeFileSync(join(dir, file), files[file]);
+    mkdirSync(join(dir, "public"));
+    const { ir, auth } = loadSpec(dir, { out: () => {}, err: () => {} });
+    // A draft that does not load is the other checks' to say.
+    if (!ir || !auth) return undefined;
+    for (const file of generateApp(ir, {
+      smithableVersion: VERSION,
+      kitRevision: templateKitRevision,
+      auth,
+      cardFiles: cardFiles(dir, {}),
+    })) {
+      mkdirSync(dirname(join(dir, file.path)), { recursive: true });
+      writeFileSync(join(dir, file.path), file.content);
+    }
+    try {
+      replaceWebsitePersonalArtifacts(dir, context, true);
+    } catch (error) {
+      // Anything else the proof says (a limit, no neutral identity) is the final check's to say.
+      if (!(error instanceof Error) || !error.message.includes("source contact details"))
+        return undefined;
+      return "The drafted app names a kind of record, a field, a choice, a page, a role or an action after a person or a contact detail of the site, which no later step changes: it stopped before example records, pictures and copy were made.";
+    }
+    return undefined;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /** Generated source can repeat content through templates: check the final written artifacts too. */
