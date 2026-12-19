@@ -41,7 +41,7 @@ if [ -L node_modules ] || [ ! -x node_modules/.bin/biome ]; then
   exit 1
 fi
 # pnpm does not refresh the installation before a run: verify installs nothing (a copied installation would be broken by it).
-export PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=${PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN:-false}
+export PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false
 before=$(scripts/mark-verified.sh --tree) || exit 1
 # The gates' own check (scripts/gate.sh --idle) also counts a unit run; this script asks about gates alone.
 export GATE_IDLE_GATES_ONLY=1

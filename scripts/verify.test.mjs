@@ -85,6 +85,7 @@ function run(
       `#!/bin/sh
 echo "$*" >> calls
 echo "$1 $(nice) \${BIOME_THREADS:-all}" >> priority
+echo "\${PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN:-unset}" >> deps
 if [ "$1" = exec ] && [ "$2" = biome ]; then
   shift 5
   printf '%s\\0' "$@" >> biome-args
@@ -98,7 +99,7 @@ fi
     );
     write("packages/cli/src/from.test.ts", 'await create(dir, quiet, "barbers", {});\n');
     write("packages/cli/src/other.test.ts", "// nothing from a starter\n");
-    write(".gitignore", "calls\npriority\nbiome-args\ngate-home\nloadavg\n");
+    write(".gitignore", "calls\npriority\ndeps\nbiome-args\ngate-home\nloadavg\n");
     // biome: the real Biome answers `pnpm exec biome` and `pnpm lint`, over files of the test's own (T2821).
     if (biome) {
       write("biome.json", '{"vcs":{"enabled":true,"clientKind":"git","useIgnoreFile":true}}');
@@ -138,11 +139,13 @@ fi
       encoding: "utf8",
     });
     const priority = join(dir, "priority");
+    const deps = join(dir, "deps");
     const calls = join(dir, "calls");
     return {
       status: r.status,
       out: r.stdout,
       err: r.stderr,
+      deps: existsSync(deps) ? readFileSync(deps, "utf8").trim().split("\n") : [],
       priority: existsSync(priority) ? readFileSync(priority, "utf8").trim().split("\n") : [],
       biomeBatches: existsSync(join(dir, "biome-args"))
         ? readFileSync(join(dir, "biome-args"), "utf8")
@@ -518,4 +521,14 @@ test("verify.sh asks first for CI's Node major and a worktree's own node_modules
   assert.equal(run("packages/cli/src/a.ts", { node: `v${major}.1.2` }).status, 0);
   // a repository with no .node-version (an older checkout) is not refused for it
   assert.equal(run("packages/cli/src/a.ts", { node: "" }).status, 0);
+});
+
+test("verify.sh never lets pnpm install: its own setting overrides an inherited one (T4195)", () => {
+  for (const inherited of ["install", "prompt", "warn", "error", "false"]) {
+    const r = run("packages/cli/src/a.ts", {
+      envx: { PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: inherited },
+    });
+    assert.equal(r.status, 0, r.err);
+    assert.ok(r.deps.length > 0 && r.deps.every((d) => d === "false"), `${inherited}: ${r.deps}`);
+  }
 });
