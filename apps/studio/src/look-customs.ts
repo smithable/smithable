@@ -34,6 +34,16 @@ const customsOf = (entry: Record<string, unknown>, skip: string[] = []): Custom[
   return found;
 };
 
+/** A page's choices of Look: its theme, field, cards and header (not its frame or columns). */
+const PAGE_LOOK = ["theme", "field", "cards", "header"];
+
+/** What a list shows of choices: the names, not every value (the values are in a title). */
+export const customNames = (customs: Custom[]) => [
+  ...new Set(customs.map((custom) => custom.key.split(".")[0] ?? custom.key)),
+];
+export const customWords = (customs: Custom[]) =>
+  customs.map((custom) => `${custom.key}: ${custom.value}`).join("\n");
+
 /** The pages (in the file's order) and their sections that carry a choice of their own. */
 export function customPages(uxText: string): CustomPage[] {
   const pages = parseDocument(uxText ?? "").getIn(["pages"], false);
@@ -45,9 +55,15 @@ export function customPages(uxText: string): CustomPage[] {
     const page = entry as Record<string, unknown>;
     const sections = Object.entries((page.sections ?? {}) as Record<string, unknown>)
       .filter(([, section]) => section !== null && typeof section === "object")
-      .map(([name, section]) => ({ name, customs: customsOf(section as Record<string, unknown>) }))
+      .map(([name, section]) => ({
+        name,
+        // A list's columns are layout, not Look.
+        customs: customsOf(section as Record<string, unknown>, ["columns"]),
+      }))
       .filter((section) => section.customs.length > 0);
-    const customs = customsOf(page, ["sections"]);
+    const customs = customsOf(page, ["sections"]).filter((custom) =>
+      PAGE_LOOK.includes(custom.key.split(".")[0] ?? ""),
+    );
     if (customs.length > 0 || sections.length > 0) result.push({ id, customs, sections });
   }
   return result;

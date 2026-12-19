@@ -12,6 +12,9 @@ pages:
       faq: {}
   pricing:
     cards: glass
+  sample:
+    frame: site
+    columns: 2
   about: {}
   empty:
 `;

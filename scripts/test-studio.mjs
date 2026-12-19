@@ -3638,7 +3638,7 @@ try {
       // The page's own choice from the earlier step is listed, and the font is not yet its own.
       await panel
         .getByRole("navigation", { name: "Pages and sections with a look of their own" })
-        .getByText("theme.preset: playful")
+        .getByText(/^theme/)
         .waitFor();
       const uxBefore = readFileSync(join(dir, "smithable.ux.yml"), "utf8");
       const font = panel.getByLabel(/^Font/);

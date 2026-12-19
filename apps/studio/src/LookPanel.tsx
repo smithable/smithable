@@ -34,7 +34,7 @@ import {
   triedThemeCss,
 } from "./first-look";
 import { LicensedLook } from "./LicensedLook";
-import { customPages, isCustom } from "./look-customs";
+import { customNames, customPages, customWords, isCustom } from "./look-customs";
 import {
   APP,
   currentPage,
@@ -170,6 +170,9 @@ export function LookPanel({
   // A brand color still waiting out its pause when Look closes is dropped, not applied.
   const closed = useRef(false);
   const [error, setError] = useState<string>();
+  // A refusal of a switch, a visit, Customize or a preview navigation: said above the buttons, in
+  // sight on a phone's sheet too (T4296).
+  const [notice, setNotice] = useState<string>();
   // What this draft is for: the whole app, or the landing page the preview is on (T4296).
   const landings = {
     pages: (spec.ir?.pages ?? [])
@@ -277,17 +280,20 @@ export function LookPanel({
     ) as LookDraft;
     draftNow.current = clean;
     setDraft(clean);
-    if (draftIsEmpty(clean)) letGoTriedTheme(true);
+    if (draftIsEmpty(clean)) {
+      letGoTriedTheme(true);
+      setNotice(undefined);
+    }
   };
   // One target at a time: what each intent may do while the draft holds unapplied changes is
   // look-target.ts's (T4296). A refusal says why and changes nothing.
   const allowed = (intent: Intent) => {
     const result = decide({ target, draft: draftNow.current }, intent, landings);
     if (!result.allow) {
-      setError(result.reason);
+      setNotice(result.reason);
       return undefined;
     }
-    setError(undefined);
+    setNotice(undefined);
     return result;
   };
   // A visit changes the target only once the preview shows the page: until then (or when it never
@@ -327,7 +333,7 @@ export function LookPanel({
   useEffect(() => {
     const heard = (event: MessageEvent) => {
       if (isPreviewMessage(event) && event.data.type === "navigation-held")
-        setError("Apply or cancel the changes to this page before you leave it.");
+        setNotice("Apply or cancel the changes to this page before you leave it.");
     };
     window.addEventListener("message", heard);
     return () => window.removeEventListener("message", heard);
@@ -346,7 +352,7 @@ export function LookPanel({
     if (next.state.target === target) return;
     update({});
     setTarget(next.state.target);
-    if (next.note) setError(next.note);
+    if (next.note) setNotice(next.note);
   }, [pagesKey]);
   const choose = (theme: string) =>
     update({
@@ -528,7 +534,7 @@ export function LookPanel({
                     if (on) return;
                     if (kind === "app") switchTo(APP);
                     else if (here.ok) switchTo(here.target);
-                    else setError(here.reason);
+                    else setNotice(here.reason);
                   }}
                   className={cx(
                     "flex-1 rounded px-2 py-1 text-sm",
@@ -583,8 +589,8 @@ export function LookPanel({
                     >
                       {humanize(page.id)}
                     </button>{" "}
-                    <span className="text-muted">
-                      {page.customs.map((c) => `${c.key}: ${c.value}`).join(", ")}
+                    <span className="text-muted" title={customWords(page.customs)}>
+                      {customNames(page.customs).join(", ")}
                     </span>
                     {page.sections.length > 0 && (
                       <ul className="ms-4 space-y-0.5">
@@ -598,8 +604,8 @@ export function LookPanel({
                             >
                               {humanize(section.name)}
                             </button>{" "}
-                            <span className="text-muted">
-                              {section.customs.map((c) => `${c.key}: ${c.value}`).join(", ")}
+                            <span className="text-muted" title={customWords(section.customs)}>
+                              {customNames(section.customs).join(", ")}
                             </span>
                           </li>
                         ))}
@@ -819,6 +825,11 @@ export function LookPanel({
           </p>
         )}
       </div>
+      {notice && (
+        <p role="alert" className="shrink-0 border-t border-line px-4 py-2 text-sm text-danger">
+          {notice}
+        </p>
+      )}
       <div className="flex shrink-0 items-center justify-between gap-3 border-t border-line p-4">
         <Button variant="ghost" disabled={closing} onClick={() => void close(false)}>
           Cancel
