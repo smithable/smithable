@@ -82,6 +82,28 @@
             "lively"
           ],
           "description": "How much moves: none, subtle (the default: a field's rays sway, nothing enters on scroll) or lively (which adds the entrances on scroll)."
+        },
+        "area": {
+          "enum": [
+            "booking",
+            "trades",
+            "food",
+            "health",
+            "services",
+            "finance",
+            "shop",
+            "education",
+            "events",
+            "community",
+            "internal",
+            "developer",
+            "property",
+            "travel",
+            "publishing",
+            "nonprofit",
+            "product"
+          ],
+          "description": "What kind of app it is, for the two looks Studio suggests first; it changes no look by itself."
         }
       }
     },

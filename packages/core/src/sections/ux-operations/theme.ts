@@ -5,7 +5,7 @@ import { LOOK_KEYS, type LookKey, type LookReset, sameLookTheme } from "../../lo
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { parseTheme } from "../../theme.js";
 import { resetThemeSetting, writeThemeSettings } from "../../theme-look-edit.js";
-import { FONTS, THEME_PRESETS } from "../../ux.js";
+import { FONTS, THEME_AREAS, THEME_PRESETS } from "../../ux.js";
 
 export const setTheme: Operation<{
   preset?: string;
@@ -14,6 +14,7 @@ export const setTheme: Operation<{
   font?: string;
   density?: string;
   motion?: string;
+  area?: string;
   page?: string;
 }> = {
   name: "setTheme",
@@ -24,6 +25,7 @@ export const setTheme: Operation<{
     "smithable.ux.yml:theme.brand.primary",
     "smithable.ux.yml:theme.brand.background",
     "smithable.ux.yml:theme.brand.font",
+    "smithable.ux.yml:theme.area",
     "smithable.ux.yml:pages.*.theme.preset",
     "smithable.ux.yml:pages.*.theme.motion",
     "smithable.ux.yml:pages.*.theme.density",
@@ -58,6 +60,12 @@ export const setTheme: Operation<{
         description:
           "How much the app moves. subtle: a field's rays sway and nothing enters on scroll (use it for moving light with still cards); lively adds the entrances. A visitor's reduced-motion setting always wins.",
       },
+      area: {
+        type: "string",
+        enum: [...THEME_AREAS, "none"],
+        description:
+          "What kind of app it is, for the two looks Studio suggests first; it changes no look by itself. The app's only.",
+      },
       page: refTo(
         { ref: "page", label: "Landing page" },
         { description: "A landing page given its own theme; without it, the app's theme." },
@@ -69,7 +77,11 @@ export const setTheme: Operation<{
   describe: ({ page, ...args }) => {
     const { preset, ...rest } = args as Record<string, unknown>;
     const where = page ? ` on the ${page} page` : "";
-    const WORDS: Record<string, string> = { primary: "primary color", background: "background" };
+    const WORDS: Record<string, string> = {
+      primary: "primary color",
+      background: "background",
+      area: "looks suggested for",
+    };
     const others = Object.entries(rest).map(([k, v]) =>
       k === "motion" && v === "none"
         ? "no motion"

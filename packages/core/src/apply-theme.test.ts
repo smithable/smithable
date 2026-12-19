@@ -153,3 +153,8 @@ test("a setting the app does not know is refused and writes nothing", () => {
   });
   expect(result.ok).toBe(false);
 });
+
+test("the area is the app's: a landing page's own theme has none", () => {
+  const page = applyOperation({ spec }, "setTheme", { area: "food", page: "home" });
+  expect(page.ok ? "" : page.message).toMatch(/area is the app's/);
+});

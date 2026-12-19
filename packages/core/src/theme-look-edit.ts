@@ -15,6 +15,7 @@ export interface ThemeSettingsEdit {
   font?: string;
   density?: string;
   motion?: string;
+  area?: string;
 }
 export function writeThemeSettings(
   ux: YamlEditor,
@@ -23,7 +24,7 @@ export function writeThemeSettings(
 ): void {
   if (Object.keys(args).length === 0)
     throw new OperationError(
-      "Say what to set: preset, primary, background, font, density or motion.",
+      "Say what to set: preset, primary, background, font, density, motion or area.",
     );
   // A landing page's own theme lives under the page, with the same keys as the app's.
   if (page !== undefined && ir.pages.find((p) => p.id === page)?.pattern.kind !== "landing")
@@ -46,6 +47,13 @@ export function writeThemeSettings(
       prune: 0,
     });
   if (args.motion !== undefined) ux.put([...at, "motion"], args.motion, { prune: 0 });
+  if (args.area !== undefined) {
+    if (page !== undefined)
+      throw new OperationError(
+        "The area is the app's: a landing page's theme has none of its own.",
+      );
+    ux.put(["theme", "area"], args.area === "none" ? undefined : args.area, { prune: 0 });
+  }
   for (const key of ["primary", "background", "font"] as const) {
     const value = args[key];
     if (value !== undefined)

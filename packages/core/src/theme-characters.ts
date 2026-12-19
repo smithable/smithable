@@ -1,8 +1,9 @@
 // The short choice a draft sees (first-look §9). Describe the result, never a business
 // category. Hard exclusions come from the same fit check as the theme lab.
+import type { FONTS } from "./theme.js";
 import { themeNamed } from "./theme.js";
 import { themeFit } from "./theme-fit.js";
-import { THEME_PRESETS, type ThemePreset } from "./ux/theme.js";
+import { THEME_AREAS, THEME_PRESETS, type ThemeArea, type ThemePreset } from "./ux/theme.js";
 
 const characters: Record<ThemePreset, string> = {
   arcade: "Game posters. Avoid quiet reading",
@@ -81,6 +82,82 @@ const characters: Record<ThemePreset, string> = {
   helpdesk: "Clear task queues. Avoid editorial spreads",
 };
 
+/**
+ * A look suggested for a kind of app: one of the presets above, and the body face over it where
+ * the preset's own is not the one (the owner's theme.brand.font). Its headings stay the preset's.
+ */
+export interface AreaChoice {
+  preset: ThemePreset;
+  font?: (typeof FONTS)[number];
+}
+
+/**
+ * Each area's two looks, the usual one first, then a distinctive one (look-plugins.md §10). The
+ * faces are the body's; a face that reads poorly on a phone is not suggested where there is
+ * another.
+ */
+const areas: Record<ThemeArea, readonly [AreaChoice, AreaChoice]> = {
+  booking: [{ preset: "nordic" }, { preset: "coastal", font: "DM Sans" }],
+  trades: [
+    { preset: "nordic", font: "Instrument Sans" },
+    { preset: "craft", font: "Instrument Sans" },
+  ],
+  food: [
+    { preset: "restaurant", font: "DM Sans" },
+    { preset: "spore", font: "DM Sans" },
+  ],
+  health: [{ preset: "coastal" }, { preset: "pastel" }],
+  services: [
+    { preset: "navy", font: "Instrument Sans" },
+    { preset: "editorial", font: "Instrument Sans" },
+  ],
+  finance: [
+    { preset: "navy", font: "Inter" },
+    { preset: "woodland", font: "Instrument Sans" },
+  ],
+  shop: [{ preset: "woodland", font: "Inter" }, { preset: "contrast" }],
+  education: [
+    { preset: "navy", font: "Instrument Sans" },
+    { preset: "coastal", font: "Instrument Sans" },
+  ],
+  events: [{ preset: "contrast" }, { preset: "midnight" }],
+  community: [{ preset: "coastal" }, { preset: "woodland", font: "Nunito Sans" }],
+  internal: [{ preset: "nordic" }, { preset: "navy", font: "Inter" }],
+  developer: [
+    { preset: "navy", font: "Inter" },
+    { preset: "midnight", font: "Hanken Grotesk" },
+  ],
+  property: [
+    { preset: "nordic", font: "DM Sans" },
+    { preset: "woodland", font: "DM Sans" },
+  ],
+  travel: [{ preset: "coastal" }, { preset: "cafe" }],
+  publishing: [
+    { preset: "editorial", font: "Instrument Sans" },
+    { preset: "contrast", font: "Source Serif 4" },
+  ],
+  nonprofit: [
+    { preset: "woodland", font: "Instrument Sans" },
+    { preset: "contrast", font: "Instrument Sans" },
+  ],
+  product: [
+    { preset: "nordic", font: "Instrument Sans" },
+    { preset: "editorial", font: "Instrument Sans" },
+  ],
+};
+
+/**
+ * An area's two looks in the order to offer them: the usual first, or as a seed turns them. The
+ * one order for a new app from a starter and for Studio's picker, so the same area and seed give
+ * the same first look in both.
+ */
+export function areaChoices(area: ThemeArea, seed?: number): readonly [AreaChoice, AreaChoice] {
+  const [usual, distinctive] = areas[area];
+  return seed !== undefined && Math.abs(Math.trunc(seed)) % 2 === 1
+    ? [distinctive, usual]
+    : [usual, distinctive];
+}
+
 /** In gallery order. Build on demand so importing core does not parse every theme. */
 export function themeCharacters() {
   return THEME_PRESETS.map((preset) => {
@@ -89,6 +166,8 @@ export function themeCharacters() {
     const avoid = themeFit(theme)
       .filter((f) => f.verdict === "avoid")
       .map((f) => f.rule);
-    return { preset, character: characters[preset], avoid };
+    // The kinds of app it is suggested for (the same data, read the other way).
+    const suggested = THEME_AREAS.filter((area) => areas[area].some((c) => c.preset === preset));
+    return { preset, character: characters[preset], avoid, areas: suggested };
   });
 }

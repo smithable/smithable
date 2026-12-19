@@ -8,6 +8,7 @@ import {
   ICONS,
   RECORD_GRID_COLUMNS,
   SECTION_LOOKS,
+  THEME_AREAS,
   THEME_PRESETS,
   TONES,
   UX_VERSION,
@@ -111,6 +112,11 @@ export const UX_SCHEMA: JsonSchema = {
           enum: ["none", "subtle", "lively"],
           description:
             "How much moves: none, subtle (the default: a field's rays sway, nothing enters on scroll) or lively (which adds the entrances on scroll).",
+        },
+        area: {
+          enum: [...THEME_AREAS],
+          description:
+            "What kind of app it is, for the two looks Studio suggests first; it changes no look by itself.",
         },
       },
     },
