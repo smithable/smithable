@@ -77,16 +77,15 @@ export function op(
   }
   // editSpec's help says null takes the part away; the command line has only words, so the word null is that null
   // (Studio sends a real one) (T4197).
-  // Only the bare word on the command line, never the text of an @file that says null; the parser keeps the
-  // last --value, so that is the one looked at.
-  const last = values.lastIndexOf("--value");
-  if (
-    operation.name === "editSpec" &&
-    args.value === "null" &&
-    last >= 0 &&
-    values[last + 1] === "null"
-  )
-    args = { ...args, value: null };
+  // Only the bare word on the command line, never the text of an @file that says null: the same parser reads the
+  // words as typed, where a file is still "@path", and the value it takes there decides.
+  if (operation.name === "editSpec" && args.value === "null") {
+    let typed: ReturnType<typeof parseOperationArgs> | undefined;
+    try {
+      typed = parseOperationArgs(operation, values);
+    } catch {}
+    if (typed?.value === "null") args = { ...args, value: null };
+  }
   // A file to import named on the command line is the person's own choice, wherever it is: its
   // text goes in. A path that comes any other way (Studio, MCP, a model) must be in the project.
   if (
