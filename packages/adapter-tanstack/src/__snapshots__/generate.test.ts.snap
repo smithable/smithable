@@ -13927,6 +13927,8 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   --card-border: 1px;
@@ -14595,7 +14597,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/team/index.tsx": "c1b1e9fc generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f3931179 kit",
-  "src/theme.css": "6c3e0094 generated",
+  "src/theme.css": "5c5fc6bd generated",
   "tests/smoke.spec.ts": "846c722d generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -22161,6 +22163,8 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   --card-border: 1px;
@@ -22725,7 +22729,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "005d68a3 kit",
+  "src/kit/Landing.tsx": "8e487538 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "e893d4a0 kit",
@@ -22828,7 +22832,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/time-off/new.tsx": "007c55c8 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f3931179 kit",
-  "src/theme.css": "6c3e0094 generated",
+  "src/theme.css": "5c5fc6bd generated",
   "tests/smoke.spec.ts": "5e89f745 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -38008,6 +38012,8 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   --card-border: 1px;
@@ -38694,7 +38700,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
-  "src/kit/Landing.tsx": "005d68a3 kit",
+  "src/kit/Landing.tsx": "8e487538 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
@@ -38845,7 +38851,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/sitemap[.]xml.ts": "018df36b generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f3931179 kit",
-  "src/theme.css": "6c3e0094 generated",
+  "src/theme.css": "5c5fc6bd generated",
   "tests/smoke.spec.ts": "c0b731fd generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -46837,6 +46843,8 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   --card-border: 1px;
@@ -47388,7 +47396,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "005d68a3 kit",
+  "src/kit/Landing.tsx": "8e487538 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/ModelForm.tsx": "e893d4a0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
@@ -47484,7 +47492,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/team/index.tsx": "66862ce0 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f3931179 kit",
-  "src/theme.css": "6c3e0094 generated",
+  "src/theme.css": "5c5fc6bd generated",
   "tests/smoke.spec.ts": "98150a9b generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -52644,6 +52652,8 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   --card-border: 1px;
@@ -53143,7 +53153,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "005d68a3 kit",
+  "src/kit/Landing.tsx": "8e487538 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/ModelForm.tsx": "e893d4a0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
@@ -53235,7 +53245,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/team/index.tsx": "19a15a14 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f3931179 kit",
-  "src/theme.css": "6c3e0094 generated",
+  "src/theme.css": "5c5fc6bd generated",
   "tests/smoke.spec.ts": "1dff9eea generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -62820,6 +62830,8 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   --card-border: 1px;
@@ -63379,7 +63391,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
-  "src/kit/Landing.tsx": "005d68a3 kit",
+  "src/kit/Landing.tsx": "8e487538 kit",
   "src/kit/MergeDialog.tsx": "9794e745 kit",
   "src/kit/ModelForm.tsx": "e893d4a0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
@@ -63485,7 +63497,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/team/trash.tsx": "bbce40d6 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f3931179 kit",
-  "src/theme.css": "6c3e0094 generated",
+  "src/theme.css": "5c5fc6bd generated",
   "tests/smoke.spec.ts": "8e5d220f generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -73496,6 +73508,8 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   --card-border: 1px;
@@ -74087,7 +74101,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
-  "src/kit/Landing.tsx": "005d68a3 kit",
+  "src/kit/Landing.tsx": "8e487538 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "e893d4a0 kit",
@@ -74201,7 +74215,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/welcome/index.tsx": "ad2a6a87 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f3931179 kit",
-  "src/theme.css": "6c3e0094 generated",
+  "src/theme.css": "5c5fc6bd generated",
   "tests/smoke.spec.ts": "a4ddbbfb generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -85584,6 +85598,8 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   --card-border: 1px;
@@ -86198,7 +86214,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "005d68a3 kit",
+  "src/kit/Landing.tsx": "8e487538 kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "e893d4a0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
@@ -86312,7 +86328,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/where/index.tsx": "7e80c6dc generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f3931179 kit",
-  "src/theme.css": "6c3e0094 generated",
+  "src/theme.css": "5c5fc6bd generated",
   "tests/smoke.spec.ts": "56fa5a9f generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -91342,6 +91358,8 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   --card-border: 1px;
@@ -91851,7 +91869,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
-  "src/kit/Landing.tsx": "005d68a3 kit",
+  "src/kit/Landing.tsx": "8e487538 kit",
   "src/kit/ModelForm.tsx": "e893d4a0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -91956,7 +91974,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/welcome/index.tsx": "427e81bc generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f3931179 kit",
-  "src/theme.css": "6c3e0094 generated",
+  "src/theme.css": "5c5fc6bd generated",
   "tests/smoke.spec.ts": "a5fd9026 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -98525,6 +98543,8 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   --card-border: 1px;
@@ -99050,7 +99070,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "005d68a3 kit",
+  "src/kit/Landing.tsx": "8e487538 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/ModelForm.tsx": "e893d4a0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
@@ -99142,7 +99162,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/team/index.tsx": "a6bc2c30 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f3931179 kit",
-  "src/theme.css": "6c3e0094 generated",
+  "src/theme.css": "5c5fc6bd generated",
   "tests/smoke.spec.ts": "542bac0a generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -99963,6 +99983,8 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   --card-border: 1px;
@@ -100280,7 +100302,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "005d68a3 kit",
+  "src/kit/Landing.tsx": "8e487538 kit",
   "src/kit/ModelForm.tsx": "e893d4a0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -100343,7 +100365,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/routes/sitemap[.]xml.ts": "50b9a783 generated",
   "src/start.ts": "eeabe564 kit",
   "src/styles.css": "f3931179 kit",
-  "src/theme.css": "6c3e0094 generated",
+  "src/theme.css": "5c5fc6bd generated",
   "tests/smoke.spec.ts": "2b88b7a9 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -104077,6 +104099,8 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   --card-border: 1px;
@@ -104534,7 +104558,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
-  "src/kit/Landing.tsx": "005d68a3 kit",
+  "src/kit/Landing.tsx": "8e487538 kit",
   "src/kit/ModelForm.tsx": "e893d4a0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -104623,7 +104647,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/sitemap[.]xml.ts": "8c1882fb generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f3931179 kit",
-  "src/theme.css": "6c3e0094 generated",
+  "src/theme.css": "5c5fc6bd generated",
   "tests/smoke.spec.ts": "117de35c generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -111635,6 +111659,8 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   --card-border: 1px;
@@ -112166,7 +112192,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
-  "src/kit/Landing.tsx": "005d68a3 kit",
+  "src/kit/Landing.tsx": "8e487538 kit",
   "src/kit/ModelForm.tsx": "e893d4a0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -112253,7 +112279,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/venue/index.tsx": "5574d5f6 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f3931179 kit",
-  "src/theme.css": "6c3e0094 generated",
+  "src/theme.css": "5c5fc6bd generated",
   "tests/smoke.spec.ts": "bbdbe4ab generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -126516,6 +126542,8 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   --card-border: 1px;
@@ -127120,7 +127148,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Keys.tsx": "ef953ff5 kit",
-  "src/kit/Landing.tsx": "005d68a3 kit",
+  "src/kit/Landing.tsx": "8e487538 kit",
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
   "src/kit/ModelForm.tsx": "e893d4a0 kit",
@@ -127241,7 +127269,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/updates/new.tsx": "ac78941b generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f3931179 kit",
-  "src/theme.css": "6c3e0094 generated",
+  "src/theme.css": "5c5fc6bd generated",
   "tests/smoke.spec.ts": "95f9fe70 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -135132,6 +135160,8 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   --card-border: 1px;
@@ -135753,7 +135783,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/team/index.tsx": "b9305ec9 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f3931179 kit",
-  "src/theme.css": "6c3e0094 generated",
+  "src/theme.css": "5c5fc6bd generated",
   "tests/smoke.spec.ts": "dea679ed generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -173697,6 +173727,8 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
   --heading-scale: 1;
   --heading-case: none;
   --heading-align: start;
+  --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   --card-border: 1px;
@@ -174759,7 +174791,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Keys.tsx": "ef953ff5 kit",
-  "src/kit/Landing.tsx": "005d68a3 kit",
+  "src/kit/Landing.tsx": "8e487538 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/Markdown.tsx": "24e2fcd2 kit",
@@ -174994,7 +175026,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/workshop-data/sessions/new.tsx": "a2c81174 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "f3931179 kit",
-  "src/theme.css": "6c3e0094 generated",
+  "src/theme.css": "5c5fc6bd generated",
   "tests/smoke.spec.ts": "a5300f26 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
