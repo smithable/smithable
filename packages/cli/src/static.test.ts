@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -65,6 +65,31 @@ test("a picture is saved beside the page, with or without a tag after its name",
       "http://app.test/images/logo.webp?v=44414b46",
     );
     expect(asked).toContain("http://app.test/images/logo.webp?v=44414b46");
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test("the saved sheet has no space at the end of a line", async () => {
+  const out = mkdtempSync(join(tmpdir(), "static-sheet-"));
+  const fake = {
+    goto: async () => null,
+    url: () => "http://app.test/",
+    locator: () => ({ waitFor: async () => {} }),
+    evaluate: async () => ({
+      html: "<html><head></head><body></body></html>",
+      css: "@keyframes chat-panel-in { \n  from { opacity: 0; }\n}\n.a { color: red; }\t",
+      title: "Home",
+    }),
+    request: { get: async () => ({ body: async () => Buffer.from(""), headers: () => ({}) }) },
+  } as unknown as StaticPage;
+  try {
+    await savePages(fake, "http://app.test", out, [{ label: "Home", path: "/", file: "home" }], {
+      imports: false,
+    });
+    const name = readdirSync(join(out, "frames")).find((f) => f.endsWith(".css")) ?? "";
+    const sheet = readFileSync(join(out, "frames", name), "utf8");
+    expect(sheet).toBe("@keyframes chat-panel-in {\n  from { opacity: 0; }\n}\n.a { color: red; }");
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
