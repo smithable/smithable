@@ -388,7 +388,13 @@ test("only CI's gate skips lint and the units, and only when told", () => {
   assert.doesNotMatch(plan(changed, { SESSION: "ci" }), /skipped/);
 });
 
-test("a format error in a changed file stops a heavy run before it queues (T1780)", () => {
+// It needs this worktree's own Biome (T4195): without node_modules it is skipped, with the way to get them.
+const biomeHere = existsSync(fileURLToPath(new URL("../node_modules/.bin/biome", import.meta.url)));
+test("a format error in a changed file stops a heavy run before it queues (T1780)", {
+  skip: biomeHere
+    ? false
+    : "no node_modules here: run pnpm install --frozen-lockfile (or scripts/prepare-worktree-deps.sh)",
+}, () => {
   const dir = mkdtempSync(join(tmpdir(), "smithable-gate-lint-"));
   try {
     const env = Object.fromEntries(
@@ -539,6 +545,9 @@ test("verify.sh keeps its note while the unit run goes and removes it after (T24
   stub("gate.sh", '#!/bin/sh\necho "$GATE_IDLE_GATES_ONLY" > "$GATE_HOME/asked"\nexit 0\n');
   writeFileSync(join(scripts, "slow-tests.txt"), "");
   writeFileSync(join(scripts, "embed.mjs"), "");
+  // what verify.sh asks for first (T4195): this worktree's own Biome
+  mkdirSync(join(repo, "node_modules/.bin"), { recursive: true });
+  writeFileSync(join(repo, "node_modules/.bin/biome"), "", { mode: 0o755 });
   const bin = join(repo, "bin");
   mkdirSync(bin);
   // Every pnpm call records which notes are there while it runs.

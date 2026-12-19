@@ -5,7 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { fullRunRunning, heavyRunning, startsFewFiles, walkRunning } from "./walk-guard.mjs";
+import {
+  fullRunRunning,
+  heavyRunning,
+  siteMissing,
+  startsFewFiles,
+  walkRunning,
+} from "./walk-guard.mjs";
 
 // The machine's own load must not hold the gates these tests run up (T2817).
 process.env.GATE_LOAD_WAIT = "0";
@@ -243,4 +249,21 @@ test("a gate whose order differs from an older worktree's does not leave the loc
   });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^ran$/m);
+});
+
+test("a walk without the built site is refused with one line naming pnpm site (T4195)", () => {
+  const repo = mkdtempSync(join(tmpdir(), "smithable-site-"));
+  try {
+    assert.match(
+      siteMissing(repo),
+      /site\/theme-lab\/index\.html and site\/vad is not built here[\s\S]*run pnpm site first/,
+    );
+    mkdirSync(join(repo, "site/theme-lab"), { recursive: true });
+    writeFileSync(join(repo, "site/theme-lab/index.html"), "x");
+    assert.match(siteMissing(repo), /^site\/vad is not built here/);
+    mkdirSync(join(repo, "site/vad"));
+    assert.equal(siteMissing(repo), undefined);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
 });

@@ -25,6 +25,23 @@
 # vitest is called directly: through "pnpm test --" it reads every option after the -- as nothing.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
+# T4195: what the run needs is looked at first, and a miss is one line that names the fix. The Node major is the one
+# CI uses (.node-version): a test failed on Node 24 that passes on 26 (T4085). node_modules is this worktree's own:
+# Biome is in it, and it is no link to another checkout's, which pnpm tries to install into (T4127, T4130). The two
+# ways to have one without a long wait are named in the refusal; pnpm is told not to refresh a copied installation.
+want=
+[ ! -f .node-version ] || want=$(tr -d 'v \n' < .node-version | cut -d. -f1)
+have=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null)
+if [ -n "$want" ] && [ "$have" != "$want" ]; then
+  echo "verify: this shell runs Node ${have:-none}, CI and .node-version say $want: put Node $want first on PATH (\"fnm use\" in this worktree, or \"fnm exec --using=$want scripts/verify.sh\"), then run verify again." >&2
+  exit 1
+fi
+if [ -L node_modules ] || [ ! -x node_modules/.bin/biome ]; then
+  echo "verify: this worktree has no node_modules of its own (missing, or a link to another checkout's). Either run \"pnpm install --frozen-lockfile\" here once, or copy a prepared checkout's with scripts/prepare-worktree-deps.sh <that checkout> (docs/development.md, Setup); then run verify again." >&2
+  exit 1
+fi
+# pnpm does not refresh the installation before a run: verify installs nothing (a copied installation would be broken by it).
+export PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false
 before=$(scripts/mark-verified.sh --tree) || exit 1
 # The gates' own check (scripts/gate.sh --idle) also counts a unit run; this script asks about gates alone.
 export GATE_IDLE_GATES_ONLY=1

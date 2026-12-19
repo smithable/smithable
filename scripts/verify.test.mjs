@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -32,6 +40,8 @@ function run(
     biomeStatus = 0,
     envx = {},
     extra = [],
+    node = String(process.versions.node.split(".")[0]),
+    modules = "own",
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "smithable-verify-"));
@@ -59,6 +69,13 @@ function run(
       readFileSync(fileURLToPath(new URL("./load-wait.sh", import.meta.url)), "utf8"),
     );
     write("scripts/embed.mjs", "");
+    // What verify.sh asks for first (T4195): CI's Node major, and this worktree's own node_modules with Biome in it.
+    if (node) write(".node-version", `${node}\n`);
+    if (modules === "own") write("node_modules/.bin/biome", "", 0o755);
+    if (modules === "link") {
+      write("elsewhere/.bin/biome", "", 0o755);
+      symlinkSync(join(dir, "elsewhere"), join(dir, "node_modules"));
+    }
     write("scripts/slow-tests.txt", "packages/cli/src/slow.test.ts  a slow one\n");
     // The gate's own folder, so that what runs on this machine does not reach the test.
     write("gate-home/.gate-lock", "");
@@ -68,6 +85,7 @@ function run(
       `#!/bin/sh
 echo "$*" >> calls
 echo "$1 $(nice) \${BIOME_THREADS:-all}" >> priority
+echo "\${PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN:-unset}" >> deps
 if [ "$1" = exec ] && [ "$2" = biome ]; then
   shift 5
   printf '%s\\0' "$@" >> biome-args
@@ -81,7 +99,7 @@ fi
     );
     write("packages/cli/src/from.test.ts", 'await create(dir, quiet, "barbers", {});\n');
     write("packages/cli/src/other.test.ts", "// nothing from a starter\n");
-    write(".gitignore", "calls\npriority\nbiome-args\ngate-home\nloadavg\n");
+    write(".gitignore", "calls\npriority\ndeps\nbiome-args\ngate-home\nloadavg\n");
     // biome: the real Biome answers `pnpm exec biome` and `pnpm lint`, over files of the test's own (T2821).
     if (biome) {
       write("biome.json", '{"vcs":{"enabled":true,"clientKind":"git","useIgnoreFile":true}}');
@@ -121,11 +139,13 @@ fi
       encoding: "utf8",
     });
     const priority = join(dir, "priority");
+    const deps = join(dir, "deps");
     const calls = join(dir, "calls");
     return {
       status: r.status,
       out: r.stdout,
       err: r.stderr,
+      deps: existsSync(deps) ? readFileSync(deps, "utf8").trim().split("\n") : [],
       priority: existsSync(priority) ? readFileSync(priority, "utf8").trim().split("\n") : [],
       biomeBatches: existsSync(join(dir, "biome-args"))
         ? readFileSync(join(dir, "biome-args"), "utf8")
@@ -470,5 +490,45 @@ test("a full run waits for the load to fall below the cores, no longer than VERI
     assert.doesNotMatch(lint.out, /waiting for it to fall/, "--lint does not wait");
   } finally {
     rmSync(loadavg, { force: true });
+  }
+});
+
+test("verify.sh asks first for CI's Node major and a worktree's own node_modules, and names the fix (T4195)", () => {
+  const major = Number(process.versions.node.split(".")[0]);
+  const other = run("packages/cli/src/a.ts", { node: String(major + 1) });
+  assert.equal(other.status, 1);
+  assert.match(
+    other.err,
+    new RegExp(
+      `runs Node ${major}, CI and .node-version say ${major + 1}: put Node ${major + 1} first on PATH`,
+    ),
+  );
+  assert.deepEqual(other.calls, [], "nothing ran");
+  const none = run("packages/cli/src/a.ts", { modules: "none" });
+  assert.equal(none.status, 1);
+  assert.match(
+    none.err,
+    /no node_modules of its own[\s\S]*"pnpm install --frozen-lockfile"[\s\S]*scripts\/prepare-worktree-deps\.sh/,
+  );
+  assert.deepEqual(none.calls, [], "nothing ran, and no install was tried");
+  const link = run("packages/cli/src/a.ts", { modules: "link" });
+  assert.equal(link.status, 1);
+  assert.match(link.err, /link to another checkout's/);
+  assert.deepEqual(link.calls, []);
+  const same = run("packages/cli/src/a.ts");
+  assert.equal(same.status, 0, same.err);
+  // a version file with a v and a full version still names its major
+  assert.equal(run("packages/cli/src/a.ts", { node: `v${major}.1.2` }).status, 0);
+  // a repository with no .node-version (an older checkout) is not refused for it
+  assert.equal(run("packages/cli/src/a.ts", { node: "" }).status, 0);
+});
+
+test("verify.sh never lets pnpm install: its own setting overrides an inherited one (T4195)", () => {
+  for (const inherited of ["install", "prompt", "warn", "error", "false"]) {
+    const r = run("packages/cli/src/a.ts", {
+      envx: { PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: inherited },
+    });
+    assert.equal(r.status, 0, r.err);
+    assert.ok(r.deps.length > 0 && r.deps.every((d) => d === "false"), `${inherited}: ${r.deps}`);
   }
 });
