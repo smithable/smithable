@@ -419,33 +419,46 @@ export function draftedIdentityProblem(
   if (context.contentMode === "full") return undefined;
   const dir = mkdtempSync(join(tmpdir(), "smithable-website-draft-"));
   try {
-    for (const file of ["smithable.yml", "smithable.auth.yml"])
-      if (files[file] !== undefined) writeFileSync(join(dir, file), files[file]);
-    mkdirSync(join(dir, "public"));
-    const { ir, auth } = loadSpec(dir, { out: () => {}, err: () => {} });
-    // A draft that does not load is the other checks' to say.
-    if (!ir || !auth) return undefined;
-    for (const file of generateApp(ir, {
-      smithableVersion: VERSION,
-      kitRevision: templateKitRevision,
-      auth,
-      cardFiles: cardFiles(dir, {}),
-    })) {
-      mkdirSync(dirname(join(dir, file.path)), { recursive: true });
-      writeFileSync(join(dir, file.path), file.content);
-    }
-    try {
-      replaceWebsitePersonalArtifacts(dir, context, true);
-    } catch (error) {
-      // Anything else the proof says (a limit, no neutral identity) is the final check's to say.
-      if (!(error instanceof Error) || !error.message.includes("source contact details"))
-        return undefined;
-      return "The drafted app names a kind of record, a field, a choice, a page, a role or an action after a person or a contact detail of the site, which no later step changes: it stopped before example records, pictures and copy were made.";
-    }
+    return identityProblemIn(dir, files, context);
+  } catch {
+    // Writing the scratch app failed: the build's last check reads the app instead, and no path
+    // (which may be made of the draft's names) is said here.
     return undefined;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** The scratch app of draftedIdentityProblem, written in `dir` and checked there. */
+function identityProblemIn(
+  dir: string,
+  files: Record<string, string>,
+  context: WebsiteContext,
+): string | undefined {
+  for (const file of ["smithable.yml", "smithable.auth.yml"])
+    if (files[file] !== undefined) writeFileSync(join(dir, file), files[file]);
+  mkdirSync(join(dir, "public"));
+  const { ir, auth } = loadSpec(dir, { out: () => {}, err: () => {} });
+  // A draft that does not load is the other checks' to say.
+  if (!ir || !auth) return undefined;
+  for (const file of generateApp(ir, {
+    smithableVersion: VERSION,
+    kitRevision: templateKitRevision,
+    auth,
+    cardFiles: cardFiles(dir, {}),
+  })) {
+    mkdirSync(dirname(join(dir, file.path)), { recursive: true });
+    writeFileSync(join(dir, file.path), file.content);
+  }
+  try {
+    replaceWebsitePersonalArtifacts(dir, context, true);
+  } catch (error) {
+    // Anything else the proof says (a limit, no neutral identity) is the final check's to say.
+    if (!(error instanceof Error) || !error.message.includes("source contact details"))
+      return undefined;
+    return "The drafted app names a kind of record, a field, a choice, a page, a role or an action after a person or a contact detail of the site, which no later step changes: it stopped before example records, pictures and copy were made.";
+  }
+  return undefined;
 }
 
 /** Generated source can repeat content through templates: check the final written artifacts too. */

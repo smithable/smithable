@@ -1652,6 +1652,42 @@ pages:
   expect(said).toMatch(/^The drafted app names a kind of record/);
   // Nothing of the source is in what is said.
   expect(said).not.toMatch(/Torvald|Lindgren|Jane|example\.test/i);
+  // What the steps after the draft add (a label for the record in the content, example records)
+  // hides none of it: the build's last check stops the whole app too.
+  const whole = tempDir("website-draft-whole-");
+  mkdirSync(join(whole, "public"));
+  const later = {
+    ...drafted("Torvald"),
+    "smithable.content.yml":
+      "smithableContent: 0.1\nmodels: { Torvald: { label: Booking, pluralLabel: Bookings } }\n",
+    "samples/Torvald.json": JSON.stringify([{ name: "Frame order" }]),
+  };
+  for (const [file, text] of Object.entries(later)) {
+    mkdirSync(dirname(join(whole, file)), { recursive: true });
+    writeFileSync(join(whole, file), text);
+  }
+  const { loadSpec } = await import("./validate.js");
+  const { generateApp } = await import("@smithable/adapter-tanstack");
+  const loaded = loadSpec(whole, io);
+  if (!loaded.ir || !loaded.auth || !loaded.content) throw new Error("fixture spec invalid");
+  for (const file of generateApp(loaded.ir, {
+    smithableVersion: VERSION,
+    kitRevision: templateKitRevision,
+    auth: loaded.auth,
+    cardFiles: cardFiles(whole, loaded.content),
+    content: loaded.content,
+    ...(loaded.samples ? { samples: loaded.samples } : {}),
+  })) {
+    mkdirSync(dirname(join(whole, file.path)), { recursive: true });
+    writeFileSync(join(whole, file.path), file.content);
+  }
+  expect(readFileSync(join(whole, "src/generated/dev-door.server.ts"), "utf8")).toContain(
+    "Booking",
+  );
+  const { replaceWebsitePersonalArtifacts } = await import("./website-generation.js");
+  expect(() => replaceWebsitePersonalArtifacts(whole, context, true)).toThrow(
+    "source contact details",
+  );
   // The same app under an ordinary name goes on; so does the person's name in its visible text,
   // which the draft's own pass replaced, its typed name, and its administrator's address, which a
   // later step sets.

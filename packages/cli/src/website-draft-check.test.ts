@@ -138,8 +138,8 @@ test("a draft named after the site's person stops before anything more is paid f
   expect(named.code).toBe(1);
   expect(named.said).toContain("The drafted app names a kind of record");
   // Only the draft was asked for, and nothing of the source is said or kept.
-  expect(named.calls.every((call) => call === "draft")).toBe(true);
-  expect(named.calls.length).toBeLessThan(plain.calls.length);
+  expect(named.calls).toEqual(["draft"]);
+  expect(plain.calls.length).toBeGreaterThan(1);
   expect(named.said).not.toMatch(/Torvald|Lindgren|3581812345/);
   expect(existsSync(join(named.dir, "smithable.yml"))).toBe(false);
 });
