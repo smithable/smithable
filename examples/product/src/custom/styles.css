@@ -84,9 +84,11 @@
   }
 }
 
-/* Room between the closing call to action and the footer line. */
+/* Room between the closing call to action and the footer line. The heading enters with a small
+   rise (the kit's is 6rem), so it never moves over the button below it while the card comes in. */
 [data-kit="landing"] [data-section="callToAction"] {
   margin-block-end: clamp(3rem, 6vw, 5rem);
+  --enter-rise: 0.75rem;
 }
 
 /* The footer: a short fade at its top from the section above, then one flat colour. */
