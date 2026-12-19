@@ -74,6 +74,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --heading-case: none;
   --heading-align: start;
   --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 12px -4px color-mix(in oklab, var(--primary) 16%, transparent), 0 16px 40px -12px color-mix(in oklab, var(--primary) 22%, transparent), inset 0 1px 0 color-mix(in oklab, white 24%, transparent);
   --card-border: 1px;
@@ -259,6 +260,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --heading-case: none;
   --heading-align: start;
   --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
@@ -442,6 +444,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --heading-case: uppercase;
   --heading-align: start;
   --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;
@@ -622,6 +625,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --heading-case: none;
   --heading-align: start;
   --heading-leading: 1.25;
+  --heading-leading-marks: 1.25;
   --heading-inline: 0;
   --card-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
   --card-border: 1px;

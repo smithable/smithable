@@ -282,6 +282,24 @@ test("a theme sets its display titles' line height apart from body text (T3530)"
     return /:root \{[^}]*--heading-leading: ([^;]+);/.exec(css)?.[1];
   };
   expect([leading("regular"), leading("tight")]).toEqual(["1.25", "1.1"]);
+  // A title with small marked letters: tight as well, unless the headings are in capitals (å is Å).
+  const marks = (headings: Partial<ThemeIR["style"]["headings"]>) => {
+    const theme: ThemeIR = {
+      ...modern,
+      name: "modern-marks",
+      style: {
+        ...modern.style,
+        headings: { ...modern.style.headings, tracking: "wide", ...headings },
+      },
+    };
+    const css = themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, preset: theme.name } }, [
+      theme,
+    ]);
+    return /:root \{[^}]*--heading-leading-marks: ([^;]+);/.exec(css)?.[1];
+  };
+  expect(marks({ leading: "tight" })).toBe("1.1");
+  expect(marks({ leading: "tight", case: "upper" })).toBe("1.25");
+  expect(marks({ leading: "regular" })).toBe("1.25");
 });
 
 test("the public header's name is larger in a narrow or low face, never in a wide one, and never wider than the widest (T3839)", () => {

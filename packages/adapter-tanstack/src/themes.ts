@@ -257,6 +257,9 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
     "heading-align": style.headings.align === "center" ? "center" : "start",
     // The landing page's display titles, apart from body text (headings.leading).
     "heading-leading": LEADING[style.headings.leading],
+    // A title whose marked letters are small (å, é): in capitals they are Å and É, over a Q or Ç.
+    "heading-leading-marks":
+      style.headings.case === "upper" ? LEADING.regular : LEADING[style.headings.leading],
     "heading-inline": style.headings.align === "center" ? "auto" : "0",
     // A card: a border (bordered), the theme's shadow alone (raised), neither (flat), or glass:
     // the card's colour at GLASS over what is behind, blurred, under a hairline edge, with a

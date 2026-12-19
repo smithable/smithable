@@ -1166,12 +1166,15 @@ const ALIGN = "[text-align:var(--heading-align,start)]";
 
 /**
  * A display title's line height, as the theme's headings.leading says (--heading-leading). A
- * capital with a mark over it (Å, É) reaches into the line above at a tight one, so a title that
- * has one keeps the regular 1.25.
+ * capital with a mark (Å, É) reaches into the line above at a tight one, so a title that has one
+ * keeps the regular 1.25; one with a small marked letter (å) takes --heading-leading-marks, which
+ * is regular when the theme sets its headings in capitals, where å shows as Å.
  */
 function leading(title: string | undefined) {
-  return /\p{Lu}\p{Mn}/u.test(title?.normalize("NFD") ?? "")
-    ? "leading-tight"
+  const letters = title?.normalize("NFD") ?? "";
+  if (/\p{Lu}\p{Mn}/u.test(letters)) return "leading-tight";
+  return /\p{Mn}/u.test(letters)
+    ? "leading-[var(--heading-leading-marks,1.25)]"
     : "leading-[var(--heading-leading,1.25)]";
 }
 const INLINE = "[margin-inline:var(--heading-inline,0)]";
