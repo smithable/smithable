@@ -1,4 +1,4 @@
-import { cpSync, readFileSync } from "node:fs";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, vi } from "vitest";
@@ -43,4 +43,18 @@ test("op editSpec --path … --value null takes the part away", async () => {
     io.stderr,
   ).toBe(0);
   expect(spec()).not.toContain("lately");
+});
+
+test("a file that says null is still text, not removal", async () => {
+  const dir = tempDir("smithable-edit-null-file-");
+  cpSync(fileURLToPath(new URL("../../../examples/crm", import.meta.url)), dir, {
+    recursive: true,
+  });
+  const file = join(dir, "null.txt");
+  writeFileSync(file, "null");
+  const io = captureIo();
+  await op(dir, io, "editSpec", ["--path", "[app, description]", "--value", `@${file}`], {
+    yes: true,
+  });
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toMatch(/description: "?null"?/);
 });

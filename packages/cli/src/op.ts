@@ -77,7 +77,13 @@ export function op(
   }
   // editSpec's help says null takes the part away; the command line has only words, so the word null is that null
   // (Studio sends a real one) (T4197).
-  if (operation.name === "editSpec" && args.value === "null") args = { ...args, value: null };
+  // Only the bare word on the command line, never the text of an @file that says null.
+  if (
+    operation.name === "editSpec" &&
+    args.value === "null" &&
+    values.some((w, i) => w === "--value=null" || (w === "--value" && values[i + 1] === "null"))
+  )
+    args = { ...args, value: null };
   // A file to import named on the command line is the person's own choice, wherever it is: its
   // text goes in. A path that comes any other way (Studio, MCP, a model) must be in the project.
   if (
