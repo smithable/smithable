@@ -66,6 +66,7 @@ headings:
   tracking: tight | normal | wide
   scale: small | regular | large # the size steps from body to page title
   case: none | upper             # section titles and labels in capitals (with wide tracking)
+  leading: regular | snug | tight   # the landing page's display titles' line height, apart from body text
 surfaces:
   cards: flat | bordered | raised   # a card: the background alone, a border, or a shadow
   sections: open | boxed            # a page's sections: rules between them, or each in a box

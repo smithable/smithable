@@ -61,6 +61,8 @@ test("a theme's style is one variable per field; the presets read as before by t
   // Section headings at the start unless a theme centers them (headings.align).
   expect(root(modern, "heading-align")).toBe("start");
   expect(root(modern, "heading-inline")).toBe("0");
+  // The display titles' line height: 1.25, Tailwind's leading-tight they had before (T3530).
+  expect(root(modern, "heading-leading")).toBe("1.25");
   expect(root(css("playful"), "card-border")).toBe("0");
   expect(root(css("playful"), "button-radius")).toBe("9999px");
   expect(root(css("corporate"), "table-numbers")).toBe("tabular-nums");
@@ -263,6 +265,23 @@ test("a face fitted tight keeps wide tracking on its headings, and its own spaci
   const root = (name: string) => new RegExp(`:root \\{[^}]*--${name}: ([^;]+);`).exec(css)?.[1];
   expect(root("heading-tracking")).toBe("0.05em");
   expect(root("wordmark-tracking")).toBe("normal");
+});
+
+test("a theme sets its display titles' line height apart from body text (T3530)", () => {
+  const modern = themeNamed("modern");
+  if (!modern) throw new Error("modern is a platform theme");
+  const leading = (value: ThemeIR["style"]["headings"]["leading"]) => {
+    const theme: ThemeIR = {
+      ...modern,
+      name: `modern-${value}`,
+      style: { ...modern.style, headings: { ...modern.style.headings, leading: value } },
+    };
+    const css = themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, preset: theme.name } }, [
+      theme,
+    ]);
+    return /:root \{[^}]*--heading-leading: ([^;]+);/.exec(css)?.[1];
+  };
+  expect([leading("regular"), leading("snug"), leading("tight")]).toEqual(["1.25", "1.15", "1.05"]);
 });
 
 test("the public header's name is larger in a narrow or low face, never in a wide one, and never wider than the widest (T3839)", () => {

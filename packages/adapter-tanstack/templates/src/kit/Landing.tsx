@@ -1215,7 +1215,7 @@ function SectionView({
         <h2
           id={`${id}-title`}
           className={cn(
-            "text-[calc(1.5rem*var(--heading-scale))] leading-tight font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] sm:text-[calc(2rem*var(--heading-scale))]",
+            "text-[calc(1.5rem*var(--heading-scale))] leading-[var(--heading-leading,1.25)] font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] sm:text-[calc(2rem*var(--heading-scale))]",
             ALIGN,
           )}
           {...mark(texts, "title")}
@@ -1267,7 +1267,7 @@ function TextSectionView({
         <h2
           id={`${id}-title`}
           className={cn(
-            "text-[calc(1.5rem*var(--heading-scale))] leading-tight font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)]",
+            "text-[calc(1.5rem*var(--heading-scale))] leading-[var(--heading-leading,1.25)] font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)]",
             ALIGN,
           )}
           {...mark(texts, "title")}
@@ -1499,7 +1499,7 @@ function HeroView({
             ? "wrap-anywhere text-[calc(2.75rem*var(--heading-scale))] sm:text-[calc(4.5rem*var(--heading-scale))] lg:text-[calc(5.5rem*var(--heading-scale))]"
             : "text-[calc(2.25rem*var(--heading-scale))] sm:text-[calc(3rem*var(--heading-scale))] lg:text-[calc(3.75rem*var(--heading-scale))]",
           // After the sizes: cn drops a line height that a font size follows.
-          "leading-tight",
+          "leading-[var(--heading-leading,1.25)]",
         )}
         {...(logoMark ? {} : mark(texts, "title"))}
       >
@@ -2666,7 +2666,7 @@ function CallToActionView({
         }
       >
         <h2
-          className="text-[calc(1.5rem*var(--heading-scale))] leading-tight font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] sm:text-[calc(2rem*var(--heading-scale))]"
+          className="text-[calc(1.5rem*var(--heading-scale))] leading-[var(--heading-leading,1.25)] font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)] sm:text-[calc(2rem*var(--heading-scale))]"
           {...mark(texts, "title")}
         >
           {title}
@@ -3068,7 +3068,7 @@ function MediaTextView({
             <h2
               id={`${id}-title`}
               className={cn(
-                "text-[calc(1.5rem*var(--heading-scale))] leading-tight font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)]",
+                "text-[calc(1.5rem*var(--heading-scale))] leading-[var(--heading-leading,1.25)] font-(--heading-weight) tracking-(--heading-tracking) [text-transform:var(--heading-case,none)]",
                 ALIGN,
               )}
               {...mark(texts, "title")}

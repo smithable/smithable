@@ -28,7 +28,14 @@ tables: { numbers: tabular, rows: zebra }
   expect(theme?.font).toBe("Source Sans 3");
   expect(theme?.style).toEqual({
     headingFont: "Fraunces",
-    headings: { weight: 600, tracking: "normal", scale: "large", case: "none", align: "center" },
+    headings: {
+      weight: 600,
+      tracking: "normal",
+      scale: "large",
+      case: "none",
+      align: "center",
+      leading: "regular",
+    },
     labels: { case: "none", tracking: "normal" },
     surfaces: { cards: "flat", sections: "open", dividers: "light", bands: "soft" },
     buttons: { shape: "pill", weight: "bold" },
@@ -56,6 +63,11 @@ test("fonts from the list only, values from their sets, and no tight capitals", 
   );
   expect(codes("surfaces: { cards: foggy }\n")).toContain("invalid-value");
   expect(codes("headings: { align: right }\n")).toContain("invalid-value");
+  // The display titles' line height, apart from body text (T3530): regular unless a theme says.
+  expect(read("headings: { leading: tight }\n").theme?.style.headings.leading).toBe("tight");
+  expect(read("headings: { scale: huge }\n").theme?.style.headings.leading).toBe("regular");
+  expect(codes("headings: { leading: 1.04 }\n")).toContain("expected-text");
+  expect(codes("headings: { leading: loose }\n")).toContain("invalid-value");
   expect(read("fonts: { body: Outfit }\n").theme?.font).toBe("Outfit");
   // A banded theme: every second landing section on the muted band; open is the default.
   expect(read("surfaces: { sections: banded }\n").theme?.style.surfaces.sections).toBe("banded");
