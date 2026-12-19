@@ -1,0 +1,46 @@
+import { cpSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, test, vi } from "vitest";
+import { op, runOperation } from "./op.js";
+import { tempDir } from "./test-dir.js";
+import { captureIo } from "./test-io.js";
+
+vi.mock("./generate.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./generate.js")>();
+  return {
+    ...actual,
+    generate: (
+      dir: string,
+      io: Parameters<typeof actual.generate>[1],
+      flags: Parameters<typeof actual.generate>[2],
+    ) => actual.generate(dir, io, { ...flags, tools: false }),
+  };
+});
+
+// editSpec's help: "--value null takes the part away" (T4197). The command line has only words.
+test("op editSpec --path … --value null takes the part away", async () => {
+  const dir = tempDir("smithable-edit-null-");
+  cpSync(fileURLToPath(new URL("../../../examples/crm", import.meta.url)), dir, {
+    recursive: true,
+  });
+  const spec = () => readFileSync(join(dir, "smithable.yml"), "utf8");
+  const added = captureIo();
+  expect(
+    await runOperation(
+      dir,
+      added,
+      "addQuery",
+      { query: "lately", returns: "Order" },
+      { yes: true },
+    ),
+    added.stderr,
+  ).toBe(0);
+  expect(spec()).toContain("lately");
+  const io = captureIo();
+  expect(
+    await op(dir, io, "editSpec", ["--path", "[queries]", "--value", "null"], { yes: true }),
+    io.stderr,
+  ).toBe(0);
+  expect(spec()).not.toContain("lately");
+});

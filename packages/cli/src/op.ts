@@ -75,6 +75,9 @@ export function op(
     io.err(`${error.message}\n`);
     return 2;
   }
+  // editSpec's help says null takes the part away; the command line has only words, so the word null is that null
+  // (Studio sends a real one) (T4197).
+  if (operation.name === "editSpec" && args.value === "null") args = { ...args, value: null };
   // A file to import named on the command line is the person's own choice, wherever it is: its
   // text goes in. A path that comes any other way (Studio, MCP, a model) must be in the project.
   if (
