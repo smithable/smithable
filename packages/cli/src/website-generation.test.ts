@@ -1670,6 +1670,7 @@ pages:
   const { generateApp } = await import("@smithable/adapter-tanstack");
   const loaded = loadSpec(whole, io);
   if (!loaded.ir || !loaded.auth || !loaded.content) throw new Error("fixture spec invalid");
+  const written: string[] = [];
   for (const file of generateApp(loaded.ir, {
     smithableVersion: VERSION,
     kitRevision: templateKitRevision,
@@ -1680,10 +1681,10 @@ pages:
   })) {
     mkdirSync(dirname(join(whole, file.path)), { recursive: true });
     writeFileSync(join(whole, file.path), file.content);
+    written.push(file.content);
   }
-  expect(readFileSync(join(whole, "src/generated/dev-door.server.ts"), "utf8")).toContain(
-    "Booking",
-  );
+  // The label is in the app, and the model's own name is still in its code.
+  expect(written.some((text) => text.includes("Bookings"))).toBe(true);
   const { replaceWebsitePersonalArtifacts } = await import("./website-generation.js");
   expect(() => replaceWebsitePersonalArtifacts(whole, context, true)).toThrow(
     "source contact details",
