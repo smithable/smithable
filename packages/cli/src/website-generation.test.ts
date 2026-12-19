@@ -1618,3 +1618,96 @@ test("an explicit offering takes precedence over incidental navigation", async (
   const { tradeSubject } = await import("./website-pictures.js");
   expect(tradeSubject(context)).toBe("Bicycle repair");
 });
+
+test("a drafted app's own names are checked before the paid steps; text, content and the app's name are left to later (T3679)", async () => {
+  const { draftedIdentityProblem, replaceWebsitePersonalFiles } = await import(
+    "./website-generation.js"
+  );
+  const context = await prepareWebsiteContext(
+    input(
+      '<meta property="og:site_name" content="Jane Doe"><script type="application/ld+json">[{"@type":"Person","name":"Torvald Lindgren"}]</script>',
+    ),
+    false,
+    [],
+    () => {},
+  );
+  const drafted = (model: string, more: { description?: string; content?: string } = {}) =>
+    replaceWebsitePersonalFiles(
+      {
+        "smithable.yml": `smithable: 0.1
+app: { name: Jane Doe, description: ${more.description ?? "A shop."} }
+models:
+  ${model}:
+    fields: { name: string!, note: string }
+pages:
+  services: { crud: ${model} }
+`,
+        "smithable.auth.yml":
+          "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\nadmins: [a@example.test]\n",
+        ...(more.content ? { "smithable.content.yml": more.content } : {}),
+      },
+      context,
+    );
+  const said = draftedIdentityProblem(drafted("Torvald"), context);
+  expect(said).toMatch(/^The drafted app names a kind of record/);
+  // Nothing of the source is in what is said.
+  expect(said).not.toMatch(/Torvald|Lindgren|Jane|example\.test/i);
+  // What the steps after the draft add (a label for the record in the content, example records)
+  // hides none of it: the build's last check stops the whole app too.
+  const whole = tempDir("website-draft-whole-");
+  mkdirSync(join(whole, "public"));
+  const later = {
+    ...drafted("Torvald"),
+    "smithable.content.yml":
+      "smithableContent: 0.1\nmodels: { Torvald: { label: Booking, pluralLabel: Bookings } }\n",
+    "samples/Torvald.json": JSON.stringify([{ name: "Frame order" }]),
+  };
+  for (const [file, text] of Object.entries(later)) {
+    mkdirSync(dirname(join(whole, file)), { recursive: true });
+    writeFileSync(join(whole, file), text);
+  }
+  const { loadSpec } = await import("./validate.js");
+  const { generateApp } = await import("@smithable/adapter-tanstack");
+  const loaded = loadSpec(whole, io);
+  if (!loaded.ir || !loaded.auth || !loaded.content) throw new Error("fixture spec invalid");
+  const written: string[] = [];
+  for (const file of generateApp(loaded.ir, {
+    smithableVersion: VERSION,
+    kitRevision: templateKitRevision,
+    auth: loaded.auth,
+    cardFiles: cardFiles(whole, loaded.content),
+    content: loaded.content,
+    ...(loaded.samples ? { samples: loaded.samples } : {}),
+  })) {
+    mkdirSync(dirname(join(whole, file.path)), { recursive: true });
+    writeFileSync(join(whole, file.path), file.content);
+    written.push(file.content);
+  }
+  // The label is in the app, and the model's own name is still in its code.
+  expect(written.some((text) => text.includes("Bookings"))).toBe(true);
+  const { replaceWebsitePersonalArtifacts } = await import("./website-generation.js");
+  expect(() => replaceWebsitePersonalArtifacts(whole, context, true)).toThrow(
+    "source contact details",
+  );
+  // The same app under an ordinary name goes on; so does the person's name in its visible text,
+  // which the draft's own pass replaced, its typed name, and its administrator's address, which a
+  // later step sets.
+  expect(draftedIdentityProblem(drafted("Service"), context)).toBeUndefined();
+  expect(
+    draftedIdentityProblem(drafted("Service", { description: "Ask Torvald for help." }), context),
+  ).toBeUndefined();
+  // Content is rewritten after (copy repair, pictures): the build's last check reads it.
+  expect(
+    draftedIdentityProblem(
+      drafted("Service", { content: "smithableContent: 0.1\napp: { tagline: Torvald }\n" }),
+      context,
+    ),
+  ).toBeUndefined();
+  // A draft that does not load, and a full import, are the other checks' to say.
+  expect(draftedIdentityProblem({ "smithable.yml": "smithable: 0.1\nmodels: [" }, context)).toBe(
+    undefined,
+  );
+  expect(
+    draftedIdentityProblem(drafted("Torvald"), { ...context, contentMode: "full" }),
+  ).toBeUndefined();
+});

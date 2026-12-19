@@ -113,6 +113,7 @@ import { loadSpec } from "./validate.js";
 import { assetReview, type WebsiteAsset, writeAssetManifest } from "./website-assets.js";
 import { repairWebsiteCopy } from "./website-copy.js";
 import {
+  draftedIdentityProblem,
   prepareWebsiteContext,
   replaceWebsitePersonalFiles,
   type WebsiteContext,
@@ -846,6 +847,12 @@ export async function create(
         `Left out, since it could not be made valid:\n${draft.dropped.map((d) => `  ${d}\n`).join("")}`,
       );
     if (rejectInvalidWebsite(files)) return 1;
+    // What the build's last check would stop for in the draft's own names, before paying for more.
+    const stopped = website && draftedIdentityProblem(files, website);
+    if (stopped) {
+      io.err(`${stopped} No app was created.\n`);
+      return 1;
+    }
   }
   if (description) {
     const ir = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).ir;
