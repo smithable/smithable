@@ -315,7 +315,7 @@ test("the brand face sets the app's name, its variable, rule and download writte
     '[data-part="wordmark"] {\n  font-family: var(--font-brand, var(--font-heading, inherit));',
   );
   expect(named).toContain(
-    '[data-part="footer-name"] {\n  font-family: var(--font-footer-brand, inherit);',
+    '[data-part="footer-name"] {\n  font-family: var(--font-footer-brand, inherit);\n  font-synthesis-weight: var(--brand-font-synthesis, auto);\n  min-width: 0;\n  overflow-wrap: anywhere;\n}',
   );
   expect(named).toContain("@fontsource/bungee");
   expect(unsaid).not.toContain("font-brand");

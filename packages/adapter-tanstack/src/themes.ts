@@ -338,6 +338,8 @@ const BRAND_RULE = `
 [data-part="footer-name"] {
   font-family: var(--font-footer-brand, inherit);
   font-synthesis-weight: var(--brand-font-synthesis, auto);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* In the sidebar and the menu drawer the name steps its size down until its widest word fits, so it
