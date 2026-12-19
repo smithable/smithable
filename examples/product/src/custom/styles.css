@@ -47,9 +47,16 @@
 }
 
 /* The three steps read as progress, not as a flicker: a step ahead waits, the step at the middle of
-   the window is lit, and a step already passed keeps a quiet mark. The lit window is narrower than
-   the distance between two steps, so two are never lit together. Without scroll-linked motion
-   (phones, reduced motion, an older browser) the steps stay as they are drawn. */
+   the window is lit, and a step already passed keeps a quiet mark. While one step fades out and the
+   next fades in the two overlap for a moment, but only one is ever fully lit. Without scroll-linked
+   motion (phones, reduced motion, an older browser) the steps stay as they are drawn. Each step's
+   text rises a little as it enters: here by a small step, and cut at the list's edge, so a row's
+   text never shows outside its own row (the kit's rise is 6rem). */
+.release-plan {
+  overflow: clip;
+  --enter-rise: 0.75rem;
+}
+
 @media (min-width: 64rem) and (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: view()) {
     @keyframes release-step {
