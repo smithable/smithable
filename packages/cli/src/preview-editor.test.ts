@@ -149,7 +149,15 @@ function page(
     readyState: "loading",
   };
   const noop = () => 0;
-  const location = { pathname: at, search, reload: () => reloads.push(1) };
+  const location = {
+    pathname: at,
+    search,
+    origin: "http://localhost:5731",
+    get href() {
+      return this.origin + this.pathname + this.search;
+    },
+    reload: () => reloads.push(1),
+  };
   const history = {
     pushState(_state: unknown, _title: string, href: string) {
       const url = new URL(href, "http://localhost:5731");
@@ -1098,6 +1106,36 @@ test("the preview's config is written once for a run: its look identity is the r
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("a held page stays: a link and the app's own navigation are refused and said, within the page is free (T4296)", () => {
+  const { send, navigate, posted, click } = page("/offer");
+  const held = () => posted.filter((message) => message.type === "navigation-held");
+  const here = () => posted.filter((message) => message.type === "navigated").at(-1)?.path;
+  send({ type: "smithable:select-mode", on: false, followContext: 1 });
+  // Nothing is held: the app navigates freely.
+  navigate("/orders");
+  expect(here()).toBe("/orders");
+  navigate("/offer");
+  send({ type: "smithable:hold-page", route: "/offer" });
+  // An untrusted origin neither holds nor lets go.
+  send({ type: "smithable:hold-page", route: null }, "https://evil.example");
+  navigate("/orders");
+  expect(here()).toBe("/offer");
+  expect(held().at(-1)).toMatchObject({ path: "/orders" });
+  // A link to another page: the click is stopped before the app sees it.
+  click({ closest: () => ({ href: "http://localhost:5731/pricing?x=1" }) });
+  expect(held().at(-1)).toMatchObject({ path: "/pricing?x=1" });
+  // The same page with a query, and a link out of the app, are not leaving it.
+  const count = held().length;
+  navigate("/offer?tab=2");
+  expect(here()).toBe("/offer?tab=2");
+  click({ closest: () => ({ href: "https://example.org/x" }) });
+  expect(held()).toHaveLength(count);
+  // Let go: the app navigates again.
+  send({ type: "smithable:hold-page", route: null });
+  navigate("/orders");
+  expect(here()).toBe("/orders");
 });
 
 test("preview navigation echoes only trusted editor context, without turning repeated reports into navigation", () => {

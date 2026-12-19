@@ -4,7 +4,7 @@ import { draftAfterApply, draftIsEmpty, type LookDraft } from "./first-look";
 // What may happen while the draft holds unapplied changes, and which replies still belong to it,
 // is decided here, apart from React, so the clean and dirty transitions can be tested.
 
-export type LookTarget = { kind: "app" } | { kind: "page"; route: string };
+export type LookTarget = { kind: "app" } | { kind: "page"; id: string; route: string };
 
 export const APP: LookTarget = { kind: "app" };
 
@@ -28,15 +28,19 @@ export const isDirty = (state: LookState) => !draftIsEmpty(state.draft);
 
 /** The pages that can carry a look of their own: landing pages (spec: a landing page's `theme`). */
 export interface Landings {
-  routes: readonly string[];
+  pages: readonly { id: string; route: string }[];
 }
+
+const landingAt = (landings: Landings, route: string) =>
+  landings.pages.find((p) => p.route === route);
 
 export type PageChoice = { ok: true; target: LookTarget } | { ok: false; reason: string };
 
 /** Whether the page the preview is on can be the target, and the reason when it cannot. */
-export function currentPage(path: string, { routes }: Landings): PageChoice {
+export function currentPage(path: string, { pages }: Landings): PageChoice {
   const route = routeOf(path);
-  if (routes.includes(route)) return { ok: true, target: { kind: "page", route } };
+  const page = landingAt({ pages }, route);
+  if (page) return { ok: true, target: { kind: "page", id: page.id, route } };
   return {
     ok: false,
     reason:
@@ -72,7 +76,7 @@ export function decide(state: LookState, intent: Intent, landings: Landings): De
     case "switch": {
       if (sameTarget(state.target, intent.to)) return { allow: true, state };
       if (dirty) return { allow: false, reason: DIRTY };
-      if (intent.to.kind === "page" && !landings.routes.includes(intent.to.route))
+      if (intent.to.kind === "page" && !landingAt(landings, intent.to.route))
         return { allow: false, reason: "That page cannot have a look of its own." };
       return { allow: true, state: { target: intent.to, draft: {} } };
     }
@@ -80,8 +84,9 @@ export function decide(state: LookState, intent: Intent, landings: Landings): De
       if (dirty) return { allow: false, reason: DIRTY };
       const go = { route: intent.route, ...(intent.section ? { section: intent.section } : {}) };
       // Looking at a customized page means looking at that page's own look.
-      const target: LookTarget = landings.routes.includes(intent.route)
-        ? { kind: "page", route: intent.route }
+      const landing = landingAt(landings, intent.route);
+      const target: LookTarget = landing
+        ? { kind: "page", id: landing.id, route: landing.route }
         : state.target;
       return { allow: true, state: { target, draft: {} }, go };
     }
@@ -127,7 +132,7 @@ export function reconcile(
   state: LookState,
   landings: Landings,
 ): { state: LookState; note?: string } {
-  if (state.target.kind === "app" || landings.routes.includes(state.target.route)) return { state };
+  if (state.target.kind === "app" || landingAt(landings, state.target.route)) return { state };
   return {
     state: { target: APP, draft: {} },
     note: `${state.target.route} is no longer a landing page, so Look is back on the whole app.`,

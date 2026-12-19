@@ -695,15 +695,57 @@ if (typeof window !== "undefined" && window.parent !== window) {
     if (pageNow !== "/sign-in") loadedThere = false;
     if (from !== "/sign-in" && pageNow === "/sign-in") signInAgain();
   };
+  // Studio holds the preview on one page while a look for that page is only tried on (T4296): a
+  // link, the app's own navigation and Back each stay where they are and say so.
+  let heldRoute = null;
+  const leaves = (url) => {
+    if (heldRoute === null || url === undefined || url === null) return false;
+    try {
+      const to = new URL(String(url), location.href);
+      return to.origin === location.origin && to.pathname !== heldRoute;
+    } catch {
+      return false;
+    }
+  };
+  const refused = (url) => {
+    const to = new URL(String(url), location.href);
+    post({ type: "navigation-held", path: to.pathname + to.search });
+  };
+  window.addEventListener("message", (event) => {
+    if (designOnly() || event.source !== window.parent || event.data?.type !== "smithable:hold-page") return;
+    if (!trusted(event.origin)) return;
+    heldRoute = typeof event.data.route === "string" ? event.data.route : null;
+  });
+  document.addEventListener("click", (event) => {
+    const link = event.target?.closest?.("a[href]");
+    if (!link || !leaves(link.href)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    refused(link.href);
+  }, true);
+  if (window.navigation) window.navigation.addEventListener("navigate", (event) => {
+    if (!event.cancelable || !leaves(event.destination.url)) return;
+    event.preventDefault();
+    refused(event.destination.url);
+  });
   for (const name of ["pushState", "replaceState"]) {
     const original = history[name];
     history[name] = function (...args) {
+      if (leaves(args[2])) return refused(args[2]);
       const result = original.apply(this, args);
       report();
       return result;
     };
   }
-  window.addEventListener("popstate", report);
+  window.addEventListener("popstate", () => {
+    // Back or Forward that could not be cancelled: put the held page back.
+    if (leaves(location.href)) {
+      const gone = location.href;
+      history.pushState(null, "", heldRoute);
+      refused(gone);
+    }
+    report();
+  });
   // The owner sees the preview signed in as an administrator: whenever it shows the sign-in page,
   // once its buttons work, the development "Sign in as admin" is pressed, also after a session
   // was lost (the server started again, a checkpoint's database put back). Only after the owner

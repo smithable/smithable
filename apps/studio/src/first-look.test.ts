@@ -193,6 +193,10 @@ describe("a look tried on in Look's preview (T4161)", () => {
   });
   test("keeping it: a reset for each setting put back, and one setTheme for the rest", () => {
     expect(draftSteps({})).toEqual([]);
+    expect(draftSteps({ font: "Lora", density: "" }, "home")).toEqual([
+      { op: "resetThemeOverride", args: { key: "density", page: "home" } },
+      { op: "setTheme", args: { font: "Lora", page: "home" } },
+    ]);
     expect(draftSteps({ density: "compact" })).toEqual([
       { op: "setTheme", args: { density: "compact" } },
     ]);

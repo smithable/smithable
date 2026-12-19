@@ -13,8 +13,16 @@ import {
   reconcile,
 } from "./look-target";
 
-const landings = { routes: ["/", "/offer"] };
-const page = (route: string) => ({ kind: "page", route }) as const;
+const landings = {
+  pages: [
+    { id: "home", route: "/" },
+    { id: "offer", route: "/offer" },
+  ],
+};
+const page = (route: string) => {
+  const found = landings.pages.find((p) => p.route === route);
+  return { kind: "page", id: found?.id ?? "none", route } as const;
+};
 const dirtyPage: LookState = edit(opening(page("/")), { font: "Lora" });
 const dirtyApp: LookState = edit(opening(APP), { preset: "warm" });
 
@@ -100,9 +108,9 @@ describe("Look's target", () => {
 
   it("goes back to the whole app when the page is no longer a landing page", () => {
     expect(reconcile(dirtyPage, landings).state).toBe(dirtyPage);
-    const gone = reconcile(dirtyPage, { routes: ["/offer"] });
+    const gone = reconcile(dirtyPage, { pages: [{ id: "offer", route: "/offer" }] });
     expect(gone.state).toEqual(opening(APP));
     expect(gone.note).toMatch(/no longer a landing page/);
-    expect(reconcile(dirtyApp, { routes: [] }).state).toBe(dirtyApp);
+    expect(reconcile(dirtyApp, { pages: [] }).state).toBe(dirtyApp);
   });
 });
