@@ -417,15 +417,20 @@ export function draftedIdentityProblem(
   context: WebsiteContext,
 ): string | undefined {
   if (context.contentMode === "full") return undefined;
-  const dir = mkdtempSync(join(tmpdir(), "smithable-website-draft-"));
+  let dir: string | undefined;
   try {
+    dir = mkdtempSync(join(tmpdir(), "smithable-website-draft-"));
     return identityProblemIn(dir, files, context);
   } catch {
-    // Writing the scratch app failed: the build's last check reads the app instead, and no path
-    // (which may be made of the draft's names) is said here.
+    // Making or writing the scratch app failed: the build's last check reads the app instead, and
+    // no path (which may be made of the draft's names) is said here.
     return undefined;
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 2 });
+    } catch {
+      // A folder left behind is the temporary directory's to clear; its path is not said either.
+    }
   }
 }
 
