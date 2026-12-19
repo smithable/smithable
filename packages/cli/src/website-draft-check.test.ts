@@ -2,7 +2,7 @@
 // (T3679). The model is a fixture at the one place every call goes through, and each of its answers is counted:
 // the site's reading, the privacy boundary, the drafting and its checks run as they do for anyone.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { create } from "./new.js";
 import { extractSiteFacts } from "./site-facts.js";
@@ -42,11 +42,29 @@ vi.mock("./ask.js", async (original) => ({
     },
   ],
 }));
-// The scratch app is written without packages; its build checks what is written, as always.
+// The scratch app is the compiler's own output, written without its tools or packages, so the build's last
+// check reads what it reads for anyone.
 vi.mock("./generate.js", async (original) => ({
   ...(await original<object>()),
   generate: async (dir: string) => {
-    writeFileSync(join(dir, "package.json"), '{"name":"fixture"}');
+    const { loadSpec } = await import("./validate.js");
+    const { generateApp } = await import("@smithable/adapter-tanstack");
+    const { cardFiles } = await import("./card.js");
+    const { templateKitRevision } = await import("./maintenance.js");
+    const { VERSION } = await import("./version.js");
+    const { ir, auth, content, ux } = loadSpec(dir, { out: () => {}, err: () => {} });
+    if (!ir || !auth) return 1;
+    for (const file of generateApp(ir, {
+      smithableVersion: VERSION,
+      kitRevision: templateKitRevision,
+      auth,
+      cardFiles: cardFiles(dir, content ?? {}),
+      ...(content ? { content } : {}),
+      ...(ux ? { ux } : {}),
+    })) {
+      mkdirSync(dirname(join(dir, file.path)), { recursive: true });
+      writeFileSync(join(dir, file.path), file.content);
+    }
     return 0;
   },
 }));
