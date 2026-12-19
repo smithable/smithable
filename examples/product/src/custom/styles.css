@@ -46,19 +46,74 @@
   }
 }
 
+/* The three steps read as progress, not as a flicker: a step ahead waits, the step at the middle of
+   the window is lit, and a step already passed keeps a quiet mark. While one step fades out and the
+   next fades in the two overlap for a moment, but only one is ever fully lit. Without scroll-linked
+   motion (phones, reduced motion, an older browser) the steps stay as they are drawn. Each step's
+   text rises a little as it enters: here by a small step, and cut at the list's edge, so a row's
+   text never shows outside its own row (the kit's rise is 6rem). */
+.release-plan {
+  overflow: clip;
+  --enter-rise: 0.75rem;
+}
+
 @media (min-width: 64rem) and (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: view()) {
-    @keyframes release-focus {
-      40%,
-      60% {
+    @keyframes release-step {
+      0%,
+      28% {
+        border-inline-start-color: transparent;
+        background-color: transparent;
+      }
+      44%,
+      56% {
         border-inline-start-color: var(--primary);
         background-color: color-mix(in oklch, var(--primary) 8%, var(--card));
       }
+      72%,
+      100% {
+        border-inline-start-color: color-mix(in oklch, var(--primary) 40%, transparent);
+        background-color: transparent;
+      }
     }
     .release-plan > li > div {
-      animation: release-focus auto linear both;
+      animation: release-step auto linear both;
       animation-timeline: view();
-      animation-range: cover 38% cover 62%;
+      animation-range: cover 28% cover 72%;
     }
+  }
+}
+
+/* Room between the closing call to action and the footer line. The heading enters with a small
+   rise (the kit's is 6rem), so it never moves over the button below it while the card comes in. */
+[data-kit="landing"] [data-section="callToAction"] {
+  margin-block-end: clamp(3rem, 6vw, 5rem);
+  --enter-rise: 0.75rem;
+}
+
+/* The footer: a short fade at its top from the section above, then one flat colour. */
+/* The kit's footer fade is imported after this file with the same weight; the element name wins. */
+[data-kit="landing"] footer[data-part="footer"]:not(.bg-muted) {
+  background-color: var(--muted);
+  background-image: linear-gradient(to bottom, var(--background), var(--muted) 4.5rem);
+}
+
+/* The handoff section: its heading is as large as the sheet beside it, not a caption to it. */
+[data-section="handoffView"] h2 {
+  font-size: calc(clamp(1.75rem, 1.25rem + 1.5vw, 2.5rem) * var(--heading-scale));
+}
+
+/* Dark only: the closing card and the footer stand apart from the page by more than a tint. */
+[data-appearance="dark"] [data-kit="landing"] [data-section="callToAction"][data-field-tone] {
+  border-color: color-mix(in oklch, var(--foreground) 28%, transparent);
+}
+
+/* The handoff band has clean edges: a plain band of the held dark, with no grey stretch in between.
+   The field, the text and the spacing are the kit's (the padding follows the same variable). */
+[data-kit="landing"] [data-section="handoffView"][data-band="inverse"]:is([data-band]) {
+  --chapter-fade: linear-gradient(var(--band-surface), var(--band-surface));
+  --chapter-edge: 7rem;
+  @media (max-width: 40rem) {
+    --chapter-edge: 4rem;
   }
 }
