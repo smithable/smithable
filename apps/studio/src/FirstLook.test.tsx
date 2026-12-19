@@ -53,6 +53,9 @@ test("the picker's order follows the caller's seed, the same as smithable new's 
 
 test("reopened without a seed, an app on its distinctive look: usual first, its own still in use, Keep writes nothing", () => {
   expect(suggested(picker(made("craft")))).toEqual(["Nordic", "Craft (in use)"]);
+  // The face the app set itself is the one each suggestion names, not the preset's own (Inter).
+  expect(picker(made("craft"))).toContain('aria-label="Try Craft with Instrument Sans"');
+  expect(picker(made("craft"))).not.toContain("with Inter");
   expect(themeChosen("craft", "craft", undefined)).toBe(false);
   expect(themeChosen("nordic", "craft", undefined)).toBe(true);
   expect(themeChosen("craft", "craft", "Inter")).toBe(true);
