@@ -43,6 +43,8 @@ export type PreviewMessage =
   | { type: "undo" }
   /** A sideways swipe over the page where nothing scrolls sideways (a phone, A 174): 1 the next window. */
   | { type: "swipe"; direction: 1 | -1 }
+  /** The preview stayed on the held page (a link, the app's own navigation or Back); `path` is where it was going. */
+  | { type: "navigation-held"; path: string }
   /** The page loaded without its stylesheet (the theme's variables are missing). */
   | { type: "unstyled" }
   /** What a proposed style rule's selector matches on the page shown (T3060); null: unreadable. */
@@ -139,6 +141,9 @@ export function showBadgesInPreview(on: boolean) {
 if (typeof window !== "undefined")
   window.addEventListener("message", (e) => {
     if (e.source !== previewWindow || !isPreviewMessage(e) || e.data.type !== "ready") return;
+    // A reloaded frame has lost the hold: put it back before anything else.
+    if (heldPage !== null)
+      previewWindow?.postMessage({ type: "smithable:hold-page", route: heldPage }, previewTarget());
     if (triedTheme !== undefined)
       previewWindow?.postMessage({ type: "smithable:theme-css", css: triedTheme }, previewTarget());
     if (shownStyle)
@@ -150,6 +155,23 @@ if (typeof window !== "undefined")
 /** A section picked before the page loaded again is marked again in the new page. */
 export function reselectInPreview(concept: string) {
   previewWindow?.postMessage({ type: "smithable:reselect", concept }, previewTarget());
+}
+
+/** Keep the preview on this page (a path) until it is let go (null): it refuses to leave and says so. */
+let heldPage: string | null = null;
+export function holdPreviewPage(route: string | null) {
+  heldPage = route;
+  previewWindow?.postMessage({ type: "smithable:hold-page", route }, previewTarget());
+}
+/** The page the preview is held on, if any: Studio's own address bar keeps to it too. */
+export const heldPreviewPage = () => heldPage;
+
+/** Bring a section of the page into view, without selecting it (the page waits a little for it). */
+export function scrollPreviewToSection(section: string, route: string) {
+  previewWindow?.postMessage(
+    { type: "smithable:scroll-to-section", section, route },
+    previewTarget(),
+  );
 }
 
 export function clearPreviewSelection() {

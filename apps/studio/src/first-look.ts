@@ -77,16 +77,22 @@ export function draftAfterApply(now: LookDraft, applied: LookDraft): LookDraft {
  * The operations that keep a draft, for one Undo step when there are several: a setting put back
  * to the theme's own is a reset, and the rest is one setTheme.
  */
-export function draftSteps(draft: LookDraft): { op: string; args: Record<string, unknown> }[] {
+export function draftSteps(
+  draft: LookDraft,
+  /** The landing page the draft is for (T4296); none is the whole app. */
+  page?: string,
+): { op: string; args: Record<string, unknown> }[] {
   const set = Object.fromEntries(
     (["preset", ...SETTINGS] as const).flatMap((key) => (draft[key] ? [[key, draft[key]]] : [])),
   );
   return [
     ...SETTINGS.filter((key) => draft[key] === "").map((key) => ({
       op: "resetThemeOverride",
-      args: { key },
+      args: { key, ...(page ? { page } : {}) },
     })),
-    ...(Object.keys(set).length ? [{ op: "setTheme", args: set }] : []),
+    ...(Object.keys(set).length
+      ? [{ op: "setTheme", args: { ...set, ...(page ? { page } : {}) } }]
+      : []),
   ];
 }
 
@@ -110,6 +116,8 @@ export function triedThemeCss(
   spec: Spec,
   project: Project,
   tried: string | LookDraft,
+  /** The landing page the draft is for (T4296); none is the whole app. */
+  page?: string,
 ): string {
   if (!spec.ir) throw new Error("The app's spec could not be read.");
   const draft = typeof tried === "string" ? { preset: tried } : tried;
@@ -122,9 +130,13 @@ export function triedThemeCss(
       ...(spec.auth ? { auth: spec.auth } : {}),
     },
     {
+      ...(page ? { page } : {}),
       ...(draft.preset ? { preset: draft.preset } : {}),
       ...Object.fromEntries(SETTINGS.flatMap((key) => (draft[key] ? [[key, draft[key]]] : []))),
-      resets: SETTINGS.filter((key) => draft[key] === "").map((key) => ({ key })),
+      resets: SETTINGS.filter((key) => draft[key] === "").map((key) => ({
+        key,
+        ...(page ? { page } : {}),
+      })),
     },
   );
   return adapter.themeCss(ux, project.ownThemes);
