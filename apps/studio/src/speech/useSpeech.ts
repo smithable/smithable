@@ -104,8 +104,6 @@ export interface Speech {
   callProblem?: CallProblem;
   canStartCall: boolean;
   listening: boolean;
-  /** Words heard so far and not final yet, shown greyed. */
-  interim: string;
   /** Where the voice goes, for the line at turn-on and in the voice menu. */
   where: string;
   /** The line was shown once: the mic's first press shows it before asking the browser. */
@@ -142,7 +140,6 @@ export const speechOff: Speech = {
   checkingHearing: false,
   hearingNote: undefined,
   listening: false,
-  interim: "",
   where: "",
   told: false,
   toggleMic: noop,
@@ -166,6 +163,8 @@ export function useSpeech(
   inputBlocked = false,
   /** Welcome can explicitly open a call while recognition remains paused. */
   allowCallWhilePaused = false,
+  /** Words heard so far and not final yet (T4350): what is being said, replaced as it changes, empty when it ends. */
+  onInterim?: (heard: string) => void,
 ): Speech {
   const inputBlockedNow = useRef(inputBlocked);
   inputBlockedNow.current = inputBlocked;
@@ -246,12 +245,13 @@ export function useSpeech(
 
   // Listening: one tab at a time; starting here stops it elsewhere.
   const [listening, setListening] = useState(false);
-  const [interim, setInterim] = useState("");
   const rec = useRef<Recognition | undefined>(undefined);
   const final = useRef(onFinal);
   final.current = onFinal;
   const ended = useRef(onEnd);
   ended.current = onEnd;
+  const interimNow = useRef(onInterim);
+  interimNow.current = onInterim;
   const channel = useRef<BroadcastChannel | undefined>(undefined);
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
@@ -320,7 +320,7 @@ export function useSpeech(
             final.current(text.trim());
           } else heard += text;
         }
-        setInterim(heard);
+        interimNow.current?.(heard);
       };
       r.onerror = (e) => {
         if (rec.current !== r) return;
@@ -348,7 +348,7 @@ export function useSpeech(
         manualListening.current = false;
         rec.current = undefined;
         setListening(false);
-        setInterim("");
+        interimNow.current?.("");
         ended.current(heardAny && !inputBlockedNow.current);
         if (clash.current) {
           clash.current = false;
@@ -397,7 +397,7 @@ export function useSpeech(
     rec.current = undefined;
     manualListening.current = false;
     setListening(false);
-    setInterim("");
+    interimNow.current?.("");
     active?.abort();
     stopSpeaking();
     setCallSound(undefined);
@@ -625,7 +625,6 @@ export function useSpeech(
     ...(callProblem ? { callProblem } : {}),
     canStartCall,
     listening,
-    interim,
     where: whereLine("browser", browser, onDeviceOnly),
     told: Boolean(settings.told),
     ...(notice ? { notice } : {}),
