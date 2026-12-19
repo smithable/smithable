@@ -76,3 +76,25 @@ test("the last --value decides: a bare null overridden by a file that says null 
   );
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toMatch(/description: "?null"?/);
 });
+
+test("the value the parser takes decides, in both orders of a repeated --value", async () => {
+  const run = async (words: (file: string) => string[]) => {
+    const dir = tempDir("smithable-edit-null-order-");
+    cpSync(fileURLToPath(new URL("../../../examples/crm", import.meta.url)), dir, {
+      recursive: true,
+    });
+    const file = join(dir, "null.txt");
+    writeFileSync(file, "null");
+    const io = captureIo();
+    await op(dir, io, "editSpec", ["--path", "[app, description]", ...words(file)], { yes: true });
+    return readFileSync(join(dir, "smithable.yml"), "utf8");
+  };
+  // typed null wins when it is last: the part goes
+  expect(await run((f) => ["--value", `@${f}`, "--value", "null"])).not.toContain(
+    "Lightweight CRM",
+  );
+  // a file that says null wins when it is last: the text null
+  expect(await run((f) => ["--value", "null", "--value", `@${f}`])).toMatch(
+    /description: "?null"?/,
+  );
+});

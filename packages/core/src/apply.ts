@@ -436,7 +436,18 @@ export function applyOperation(
 }
 
 /** Turns CLI positional arguments into an operation's arguments, following `positional`. */
-export function parseOperationArgs(op: AnyOperation, words: string[]): OperationArgs {
+/**
+ * Where a word came from and what a bare one means, for a caller that reads words from the command line:
+ * `fileWords` are the indexes of words that stood for a file's text, `nullKeys` the options a typed
+ * `null` word takes away (null), as a file whose text is null never does.
+ */
+export type ParseWordsOptions = { fileWords?: ReadonlySet<number>; nullKeys?: readonly string[] };
+
+export function parseOperationArgs(
+  op: AnyOperation,
+  words: string[],
+  options: ParseWordsOptions = {},
+): OperationArgs {
   const properties = (op.schema.properties ?? {}) as Record<string, JsonSchema>;
   const args: OperationArgs = {};
   // "--name value" gives an argument by name: a list as "a,b", an object as "a=x,b=y"; a boolean
@@ -468,6 +479,10 @@ export function parseOperationArgs(op: AnyOperation, words: string[]): Operation
       continue;
     }
     const value = words[++i] as string;
+    if (value === "null" && options.nullKeys?.includes(key) && !options.fileWords?.has(i)) {
+      args[key] = null;
+      continue;
+    }
     lastList = type === "array" ? key : undefined;
     const takesObject = type === "object" || (Array.isArray(type) && type.includes("object"));
     const itemType = (properties[key]?.items as { type?: unknown } | undefined)?.type;

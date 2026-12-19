@@ -63,28 +63,24 @@ export function op(
     return name === undefined ? 0 : 2;
   }
   // A word "@path" stands for that file's text (a theme file for addTheme).
-  const words = values.map((w) =>
-    w.startsWith("@") && existsSync(w.slice(1)) ? readFileSync(w.slice(1), "utf8") : w,
-  );
+  const fileWords = new Set<number>();
+  const words = values.map((w, i) => {
+    if (!(w.startsWith("@") && existsSync(w.slice(1)))) return w;
+    fileWords.add(i);
+    return readFileSync(w.slice(1), "utf8");
+  });
   let args: ReturnType<typeof parseOperationArgs>;
   try {
-    args = parseOperationArgs(operation, words);
+    // editSpec's help says null takes the part away: the typed word null does, a file that says null is text (T4197).
+    args = parseOperationArgs(operation, words, {
+      fileWords,
+      nullKeys: operation.name === "editSpec" ? ["value"] : [],
+    });
   } catch (error) {
     // A word no argument takes, said with what to write instead.
     if (!(error instanceof OperationError)) throw error;
     io.err(`${error.message}\n`);
     return 2;
-  }
-  // editSpec's help says null takes the part away; the command line has only words, so the word null is that null
-  // (Studio sends a real one) (T4197).
-  // Only the bare word on the command line, never the text of an @file that says null: the same parser reads the
-  // words as typed, where a file is still "@path", and the value it takes there decides.
-  if (operation.name === "editSpec" && args.value === "null") {
-    let typed: ReturnType<typeof parseOperationArgs> | undefined;
-    try {
-      typed = parseOperationArgs(operation, values);
-    } catch {}
-    if (typed?.value === "null") args = { ...args, value: null };
   }
   // A file to import named on the command line is the person's own choice, wherever it is: its
   // text goes in. A path that comes any other way (Studio, MCP, a model) must be in the project.
