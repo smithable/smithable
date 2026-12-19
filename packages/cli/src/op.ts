@@ -77,11 +77,14 @@ export function op(
   }
   // editSpec's help says null takes the part away; the command line has only words, so the word null is that null
   // (Studio sends a real one) (T4197).
-  // Only the bare word on the command line, never the text of an @file that says null.
+  // Only the bare word on the command line, never the text of an @file that says null; the parser keeps the
+  // last --value, so that is the one looked at.
+  const last = values.findLastIndex((w) => w === "--value" || w.startsWith("--value="));
   if (
     operation.name === "editSpec" &&
     args.value === "null" &&
-    values.some((w, i) => w === "--value=null" || (w === "--value" && values[i + 1] === "null"))
+    last >= 0 &&
+    (values[last] === "--value=null" || (values[last] === "--value" && values[last + 1] === "null"))
   )
     args = { ...args, value: null };
   // A file to import named on the command line is the person's own choice, wherever it is: its

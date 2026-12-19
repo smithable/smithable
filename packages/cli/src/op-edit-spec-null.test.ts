@@ -58,3 +58,21 @@ test("a file that says null is still text, not removal", async () => {
   });
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toMatch(/description: "?null"?/);
 });
+
+test("the last --value decides: a bare null overridden by a file that says null is text", async () => {
+  const dir = tempDir("smithable-edit-null-last-");
+  cpSync(fileURLToPath(new URL("../../../examples/crm", import.meta.url)), dir, {
+    recursive: true,
+  });
+  const file = join(dir, "null.txt");
+  writeFileSync(file, "null");
+  const io = captureIo();
+  await op(
+    dir,
+    io,
+    "editSpec",
+    ["--path", "[app, description]", "--value", "null", "--value", `@${file}`],
+    { yes: true },
+  );
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toMatch(/description: "?null"?/);
+});
