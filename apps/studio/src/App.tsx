@@ -2659,6 +2659,8 @@ export function App() {
               project={project}
               spec={spec}
               place={narrow ? "sheet" : lookRight ? "right" : "left"}
+              previewPath={previewIs.path ?? keptPage()}
+              onVisit={(path) => setGo((previous) => ({ path, key: (previous?.key ?? 0) + 1 }))}
               onRefresh={refreshLook}
               onClose={({ error, customize, kept }) => {
                 setLookOpen(false);
