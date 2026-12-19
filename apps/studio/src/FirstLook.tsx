@@ -225,8 +225,13 @@ export function FirstLook({
                   {suggested.map((look) => {
                     const name = look.preset ?? "";
                     const pressed = selected === name && selectedFont === look.font;
+                    // The face the preview shows: the look's, else the one the app sets itself, else
+                    // the preset's own.
                     const face =
-                      look.font ?? project.themes.find((t) => t.name === name)?.font ?? "";
+                      look.font ??
+                      spec.ux?.theme.font ??
+                      project.themes.find((t) => t.name === name)?.font ??
+                      "";
                     return (
                       <li key={`${name} ${look.font ?? ""}`}>
                         <button
