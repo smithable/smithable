@@ -16,7 +16,13 @@ import type { GuideChip, GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
 import { usageReceipt } from "../receipt";
 import { afterEdit, type Heard } from "../speech/heard";
-import { withFinal, withInterim } from "../speech/interim";
+import {
+  afterTypedEdit,
+  heardFinal,
+  heardInterim,
+  type Interim,
+  noInterim,
+} from "../speech/interim";
 import { SpeechControls } from "../speech/SpeechControls";
 import { type Speech, speechOff } from "../speech/useSpeech";
 import type { StudioQuestion } from "../studio-questions";
@@ -227,8 +233,8 @@ export function Ask({
     return readAskDraft(draftFrom ?? draftKey);
   });
   const draftRevision = useRef(0);
-  // What the words heard so far added to the end of the box (T4350), to take out when they change or end.
-  const interimShown = useRef("");
+  // The words heard so far and not final yet, shown at the end of the box (T4350), followed through typed edits.
+  const interimNow = useRef<Interim>(noInterim());
   // Where the caret was, to put back when the words heard moved it to the end.
   const caret = useRef<Heard>(undefined);
   // Which stretches of the box were dictated (T4186), kept with the draft so they follow it to another
@@ -241,7 +247,7 @@ export function Ask({
   const selected = useRef<Heard>(undefined);
   const setRequest = (text: string, stretches: Heard[] = []) => {
     draftRevision.current++;
-    if (!text) interimShown.current = "";
+    if (!text) interimNow.current = noInterim();
     heard.current = stretches;
     setRequestState(text);
     if (!draftKey || helpRequest !== undefined) return;
@@ -503,12 +509,12 @@ export function Ask({
   input.current = {
     interim: (words) => {
       const current = requestNow.current;
-      const { request: next, shown } = withInterim(
+      const { request: next, state } = heardInterim(
         current,
-        interimShown.current,
+        interimNow.current,
         speechPaused || guidingNow.current ? "" : words,
       );
-      interimShown.current = shown;
+      interimNow.current = state;
       if (next === current) return;
       const at = box.current;
       if (at && document.activeElement === at && at.selectionStart < current.length)
@@ -520,8 +526,12 @@ export function Ask({
     final: (text) => {
       if (!text || speechPaused || guidingNow.current) return;
       clearTimeout(sendLater.current);
-      const { typed, request: next } = withFinal(requestNow.current, interimShown.current, text);
-      interimShown.current = "";
+      const {
+        typed,
+        request: next,
+        state,
+      } = heardFinal(requestNow.current, interimNow.current, text);
+      interimNow.current = state;
       const [before, trimmed] = [typed, typed.trim()];
       const moved = afterEdit(afterEdit(heard.current, before, trimmed), trimmed, next);
       requestNow.current = next;
@@ -1191,6 +1201,12 @@ export function Ask({
                 onChange={(e) => {
                   // Any touch of the box keeps a spoken message from going by itself.
                   clearTimeout(sendLater.current);
+                  interimNow.current = afterTypedEdit(
+                    interimNow.current,
+                    request,
+                    e.target.value,
+                    selected.current,
+                  );
                   setRequest(
                     e.target.value,
                     afterEdit(heard.current, request, e.target.value, selected.current),
