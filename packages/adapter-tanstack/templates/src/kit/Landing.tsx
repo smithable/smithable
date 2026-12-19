@@ -943,7 +943,9 @@ function LandingLayoutView({
               )}
             >
               <div className="space-y-2">
-                <p className="text-base font-semibold">{appName}</p>
+                <p data-part="footer-name" className="text-base font-semibold">
+                  {appName}
+                </p>
                 {contact?.address && <p className="text-muted-foreground">{contact.address}</p>}
                 {contact?.phone && (
                   <p>
@@ -1026,7 +1028,12 @@ function LandingLayoutView({
           </div>
         ) : (
           <div className="mx-auto flex max-w-(--landing-width) flex-col gap-4 px-5 py-8 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-            <p {...mark(footer?.texts, "text")}>{footer?.text ?? appName}</p>
+            <p
+              data-part={footer?.text === undefined ? "footer-name" : undefined}
+              {...mark(footer?.texts, "text")}
+            >
+              {footer?.text ?? appName}
+            </p>
             {footerLinks && <nav aria-label={w.footer}>{footerLinks}</nav>}
             <LegalLinks links={site?.legal} />
             {account}

@@ -231,6 +231,7 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
     "font-heading": fontStack(heading),
     // Column labels, eyebrows, tags and small figures (labels: they follow the headings unsaid).
     "font-labels": fontStack(style.labelsFont ?? bodyFont),
+    ...(style.labelsFont ? { "label-font-synthesis": "none" } : {}),
     "label-case": style.labels.case === "upper" ? "uppercase" : "none",
     "label-tracking": style.labels.tracking === "wide" ? "0.05em" : "normal",
     "heading-weight": String(style.headings.weight),
@@ -287,6 +288,8 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
     ...(style.brandFont
       ? {
           "font-brand": fontStack(style.brandFont),
+          "font-footer-brand": "var(--font-brand)",
+          "brand-font-synthesis": "none",
           // Its mean widths (FONT_ADVANCE), small letters as capitals under headings in capitals.
           "font-brand-upper": String(FONT_ADVANCE[style.brandFont as keyof typeof FONT_ADVANCE][0]),
           "font-brand-lower": String(
@@ -300,7 +303,9 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
         }
       : {}),
     // A card's title and figures in their own face (fonts.cards); unsaid, they keep the headings'.
-    ...(style.cardsFont ? { "font-cards": fontStack(style.cardsFont) } : {}),
+    ...(style.cardsFont
+      ? { "font-cards": fontStack(style.cardsFont), "card-font-synthesis": "none" }
+      : {}),
   };
 }
 
@@ -309,6 +314,7 @@ const CARDS_RULE = `
 /* A card's title and its figures in the theme's cards face (fonts.cards); elsewhere the headings'. */
 [data-slot="card"] :is(h2, h3, .tabular-nums) {
   font-family: var(--font-cards, var(--font-heading, inherit));
+  font-synthesis-weight: var(--card-font-synthesis, auto);
 }
 `;
 /** One of the name's widest words (src/kit/app-name.ts) set to the container's width in the brand face. */
@@ -326,6 +332,12 @@ const BRAND_RULE = `
 /* The app's name in the theme's brand face (fonts.brand); elsewhere it keeps the headings'. */
 [data-part="wordmark"] {
   font-family: var(--font-brand, var(--font-heading, inherit));
+  font-synthesis-weight: var(--brand-font-synthesis, auto);
+}
+
+[data-part="footer-name"] {
+  font-family: var(--font-footer-brand, inherit);
+  font-synthesis-weight: var(--brand-font-synthesis, auto);
 }
 
 /* In the sidebar and the menu drawer the name steps its size down until its widest word fits, so it
@@ -400,6 +412,7 @@ export function themeCss(ux: UxIR, themes: readonly ThemeIR[] = []): string {
   const named = {
     brand: looks.some((st) => st.brandFont),
     cards: looks.some((st) => st.cardsFont),
+    labels: looks.some((st) => st.labelsFont),
     larger: looks.some((st) => st.larger),
   };
   /** One theme's variables under a selector: :root for the app, a page's own under its hook. */
@@ -449,8 +462,14 @@ ${block(askColors(look.tokens.light, false), "  ")}
   --field-motion: ${from.theme.motion === "none" ? "none" : from.theme.motion === "lively" ? "kit-wander" : "kit-drift"};
   --field-sway: ${from.theme.motion === "none" ? "none" : "kit-sway"};
 ${block(style, "  ")}${
-  named.brand && !theme.style.brandFont ? "\n  --font-brand: var(--font-heading);" : ""
-}${named.cards && !theme.style.cardsFont ? "\n  --font-cards: var(--font-heading);" : ""}${
+  named.brand && !theme.style.brandFont
+    ? "\n  --font-brand: var(--font-heading);\n  --font-footer-brand: initial;\n  --brand-font-synthesis: auto;"
+    : ""
+}${
+  named.cards && !theme.style.cardsFont
+    ? "\n  --font-cards: var(--font-heading);\n  --card-font-synthesis: auto;"
+    : ""
+}${named.labels && !theme.style.labelsFont ? "\n  --label-font-synthesis: auto;" : ""}${
   named.larger && wordmarkScale(theme.style, font) === 1 ? "\n  --wordmark-scale: 1;" : ""
 }
 ${HOVER.light}
