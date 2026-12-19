@@ -67,7 +67,7 @@ test("fonts from the list only, values from their sets, and no tight capitals", 
   expect(read("headings: { leading: tight }\n").theme?.style.headings.leading).toBe("tight");
   expect(read("headings: { scale: huge }\n").theme?.style.headings.leading).toBe("regular");
   expect(codes("headings: { leading: 1.04 }\n")).toContain("expected-text");
-  expect(codes("headings: { leading: loose }\n")).toContain("invalid-value");
+  expect(codes("headings: { leading: snug }\n")).toContain("invalid-value");
   expect(read("fonts: { body: Outfit }\n").theme?.font).toBe("Outfit");
   // A banded theme: every second landing section on the muted band; open is the default.
   expect(read("surfaces: { sections: banded }\n").theme?.style.surfaces.sections).toBe("banded");

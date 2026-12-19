@@ -219,11 +219,13 @@ export function nameScale(font: string, upper: boolean): number {
 const wordmarkScale = (style: ThemeIR["style"], bodyFont: string) =>
   nameScale(style.brandFont ?? style.headingFont ?? bodyFont, style.headings.case === "upper");
 
-/** The display titles' line height: regular is Tailwind's leading-tight, what they had before. */
+/**
+ * The display titles' line height: regular is Tailwind's leading-tight, what they had before;
+ * tight stops where an accented capital (É) would touch a descender (g) on the line above.
+ */
 const LEADING: Record<ThemeIR["style"]["headings"]["leading"], string> = {
   regular: "1.25",
-  snug: "1.15",
-  tight: "1.05",
+  tight: "1.1",
 };
 
 function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string> {

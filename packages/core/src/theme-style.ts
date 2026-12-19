@@ -95,9 +95,10 @@ export interface ThemeStyle {
     align: "start" | "center";
     /**
      * The line height of the landing page's display titles (the hero's and each section's), apart
-     * from body text: regular as before, snug, or tight for a display face set close.
+     * from body text: regular as before, or tight for a display face set close (still clear of
+     * an accent under a descender).
      */
-    leading: "regular" | "snug" | "tight";
+    leading: "regular" | "tight";
   };
   /**
    * Column labels, eyebrows, tags and small figures. Left out, they follow the headings: their
@@ -155,7 +156,7 @@ export const STYLE_VALUES = {
     scale: ["small", "regular", "large", "huge"],
     case: ["none", "upper"],
     align: ["start", "center"],
-    leading: ["regular", "snug", "tight"],
+    leading: ["regular", "tight"],
   },
   labels: { case: ["none", "upper"], tracking: ["normal", "wide"] },
   surfaces: {

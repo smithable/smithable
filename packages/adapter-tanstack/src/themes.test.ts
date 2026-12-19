@@ -281,7 +281,7 @@ test("a theme sets its display titles' line height apart from body text (T3530)"
     ]);
     return /:root \{[^}]*--heading-leading: ([^;]+);/.exec(css)?.[1];
   };
-  expect([leading("regular"), leading("snug"), leading("tight")]).toEqual(["1.25", "1.15", "1.05"]);
+  expect([leading("regular"), leading("tight")]).toEqual(["1.25", "1.1"]);
 });
 
 test("the public header's name is larger in a narrow or low face, never in a wide one, and never wider than the widest (T3839)", () => {
