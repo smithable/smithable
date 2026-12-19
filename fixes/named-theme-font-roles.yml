@@ -1,0 +1,9 @@
+id: named-theme-font-roles
+title: An app's footer uses its chosen brand face, and named brand, card and label faces use real weights.
+severity: fix
+exposure: none
+introduced: 55feaebd456a99908060c06ce99127acbdd96224
+affects:
+  # Feature selectors name presets, so they cannot match font roles in custom theme files.
+  kit: [src/styles.css]
+migration: none
