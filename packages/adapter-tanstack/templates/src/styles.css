@@ -451,10 +451,11 @@
   }
 }
 
-/* Column labels, eyebrows, tags and small figures: the theme's labels face, case and tracking
-   (labels in the theme file; unsaid, they follow the headings). */
+/* Column labels, eyebrows, tags and small figures: the theme's labels face, case and tracking.
+   The face falls back to the body font and the case follows the headings unless set. */
 @utility label-text {
   font-family: var(--font-labels, inherit);
+  font-synthesis-weight: var(--label-font-synthesis, auto);
   text-transform: var(--label-case, none);
   letter-spacing: var(--label-tracking, normal);
 }

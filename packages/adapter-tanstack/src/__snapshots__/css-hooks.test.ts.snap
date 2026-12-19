@@ -144,6 +144,8 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="sign-out"",
     "data-part="home-link"",
     "data-part="footer"",
+    "data-part="footer-name"",
+    "data-part={footer?.text === undefined ? "footer-name" : undefined}",
     "data-kit="section"",
     "data-section=texts?.split(".").at(-1)",
     "data-part="eyebrow"",

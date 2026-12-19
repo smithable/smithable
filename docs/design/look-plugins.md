@@ -207,8 +207,10 @@ cut-out objects with matching shapes, and the choice of what a new app gets.
 ## 4. Fonts
 
 - **A font per role.** Today body, heading and labels. Added: `brand` (the app's name where the
-  header and footer show it as text) and `cards` (a card's title and figures). Each falls back:
-  `brand` and `cards` to heading, heading and labels to body, so no theme of today changes. At
+  header and footer show it as text) and `cards` (a card's title and figures). Header brand and
+  cards fall back to headings, and heading and labels to body. The footer keeps its body face
+  until the theme names a brand face. Named brand, card and label faces use available weights
+  without browser-synthesized bold. At
   most four faces in one theme, since each is a download for the visitor; a fifth is refused
   with that reason.
 - **More fonts.** From 22 to about 60, picked so that every class a designed site uses has three
