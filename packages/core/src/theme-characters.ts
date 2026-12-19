@@ -92,9 +92,8 @@ export interface AreaChoice {
 }
 
 /**
- * Each area's two looks, the usual one first, then a distinctive one (look-plugins.md §10). The
- * faces are the body's; a face that reads poorly on a phone is not suggested where there is
- * another.
+ * Each area's two looks, the usual one first, then a distinctive one. The faces are the body's;
+ * a face that reads poorly on a phone is not suggested where there is another.
  */
 const areas: Record<ThemeArea, readonly [AreaChoice, AreaChoice]> = {
   booking: [{ preset: "nordic" }, { preset: "coastal", font: "DM Sans" }],

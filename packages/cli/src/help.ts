@@ -77,6 +77,7 @@ export const COMMANDS: Command[] = [
       "--name \"Pulse API Status\" names the app, over the starter's or the draft's own name",
       "--admin you@your-domain makes that address the app's administrator (default: the Git user's),",
       "--timezone Europe/Mariehamn sets its time zone (default: the starter's, else this machine's),",
+      "--area trades says what kind of app it is and takes its first look (--seed 1 its other),",
       "--from-draft builds a folder smithable content drafted.",
     ],
     options: [
@@ -96,6 +97,8 @@ export const COMMANDS: Command[] = [
       "admin",
       "name",
       "timezone",
+      "area",
+      "seed",
     ],
   },
   {

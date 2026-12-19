@@ -7,6 +7,7 @@ import {
   formatDiagnostic,
   type Language,
   sectionImages,
+  THEME_AREAS,
   themeCharacters,
   validateAuth,
   validateContent,
@@ -26,7 +27,8 @@ export function themeGuidance() {
       `${preset}: ${character}.${avoid.length ? ` Avoid ${avoid.join(", ")}.` : ""}`,
   );
   return `Keep the starter's theme unless the description calls for another. Choose by the requested look. Built-in presets:
-${lines.join("\n")}`;
+${lines.join("\n")}
+When the description says what kind of app it is, set it with setTheme area (${THEME_AREAS.join(", ")}); it changes no look, it orders the looks the owner is offered. Leave it unset when unsure.`;
 }
 
 export type SpecFiles = Record<string, string>;

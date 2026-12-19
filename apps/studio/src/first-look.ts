@@ -1,4 +1,4 @@
-import { sectionImages, stageThemeSelection } from "@smithable/core";
+import { areaChoices, sectionImages, stageThemeSelection, type UxIR } from "@smithable/core";
 import type { Project } from "./api";
 import type { Spec } from "./engine";
 
@@ -14,6 +14,22 @@ export interface LookDraft {
 }
 
 const SETTINGS = ["font", "density", "primary"] as const;
+
+/**
+ * The looks the picker suggests first for the app's area (theme.area), in areaChoices' order:
+ * the order `smithable new --area` takes its first from, so the same area and seed give the same
+ * first look. Only those of the themes offered; a body face the app sets itself is kept.
+ */
+export function areaSuggestions(
+  theme: UxIR["theme"] | undefined,
+  offered: readonly string[],
+  seed?: number,
+): LookDraft[] {
+  if (!theme?.area) return [];
+  return areaChoices(theme.area, seed)
+    .filter((choice) => offered.includes(choice.preset))
+    .map(({ preset, font }) => ({ preset, ...(font && !theme.font ? { font } : {}) }));
+}
 
 export const draftIsEmpty = (draft: LookDraft): boolean =>
   Object.values(draft).every((value) => value === undefined);

@@ -1,5 +1,7 @@
+import { areaChoices, type UxIR } from "@smithable/core";
 import { describe, expect, test, vi } from "vitest";
 import {
+  areaSuggestions,
   draftAfterApply,
   draftIsEmpty,
   draftSteps,
@@ -225,5 +227,35 @@ describe("a look tried on in Look's preview (T4161)", () => {
     expect(draftWords({ preset: "a", font: "", primary: "#fff" }, name)).toBe(
       "A, the theme's font and the brand color",
     );
+  });
+});
+
+describe("the looks suggested for the app's area", () => {
+  const theme = (more: Partial<UxIR["theme"]> = {}): UxIR["theme"] => ({
+    preset: "modern",
+    density: "comfortable",
+    motion: "subtle",
+    ...more,
+  });
+  const offered = ["nordic", "craft", "navy", "editorial"];
+  test("none without an area; with one, areaChoices' order, the same first look as smithable new", () => {
+    expect(areaSuggestions(theme(), offered)).toEqual([]);
+    expect(areaSuggestions(theme({ area: "trades" }), offered)).toEqual([
+      { preset: "nordic", font: "Instrument Sans" },
+      { preset: "craft", font: "Instrument Sans" },
+    ]);
+    for (const seed of [undefined, 0, 1, 6])
+      expect(areaSuggestions(theme({ area: "trades" }), offered, seed)[0]).toEqual(
+        areaChoices("trades", seed)[0],
+      );
+  });
+  test("a body face the app sets itself is kept, and a theme not offered is left out", () => {
+    expect(areaSuggestions(theme({ area: "trades", font: "Inter" }), offered)).toEqual([
+      { preset: "nordic" },
+      { preset: "craft" },
+    ]);
+    expect(areaSuggestions(theme({ area: "trades" }), ["craft"])).toEqual([
+      { preset: "craft", font: "Instrument Sans" },
+    ]);
   });
 });
