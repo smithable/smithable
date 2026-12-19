@@ -179,3 +179,11 @@ export function walkGuard() {
   console.error(`walk-guard: ${why}`);
   process.exit(78);
 }
+
+/** What the walk serves from `site/` (the theme lab's public mode, the voice files) when `pnpm site` has not built it, or undefined (T4195). */
+export function siteMissing(repo) {
+  const wanted = ["theme-lab/index.html", "vad"];
+  const absent = wanted.filter((f) => !existsSync(join(repo, "site", f)));
+  if (absent.length)
+    return `site/${absent.join(" and site/")} is not built here (a fresh worktree has no site/): run pnpm site first, then pnpm test:studio.`;
+}

@@ -68,6 +68,7 @@ import { checkStudioValidation } from "./studio-validation-checks.mjs";
 import { checkMakingVoiceWelcome } from "./studio-voice-welcome-checks.mjs";
 import { checkPublicLook } from "./test-public-look.mjs";
 import { checkThemeLab } from "./theme-lab-checks.mjs";
+import { siteMissing } from "./walk-guard.mjs";
 import { walkRecord } from "./walk-record.mjs";
 import { focusOn, wholeInWindow } from "./whole-in-window.mjs";
 
@@ -101,6 +102,13 @@ const repo = new URL("..", import.meta.url).pathname;
     console.error(
       "apps/studio/src (or its index.html) is newer than apps/studio/dist: run pnpm build first.",
     );
+    process.exit(1);
+  }
+}
+{
+  const why = siteMissing(repo);
+  if (why) {
+    console.error(why);
     process.exit(1);
   }
 }
