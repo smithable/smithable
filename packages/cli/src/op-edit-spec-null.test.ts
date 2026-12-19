@@ -39,7 +39,7 @@ test("op editSpec --path … --value null takes the part away", async () => {
   expect(spec()).toContain("lately");
   const io = captureIo();
   expect(
-    await op(dir, io, "editSpec", ["--path", "[queries]", "--value", "null"], { yes: true }),
+    await op(dir, io, "editSpec", ["--path", "queries", "--value", "null"], { yes: true }),
     io.stderr,
   ).toBe(0);
   expect(spec()).not.toContain("lately");
@@ -53,7 +53,7 @@ test("a file that says null is still text, not removal", async () => {
   const file = join(dir, "null.txt");
   writeFileSync(file, "null");
   const io = captureIo();
-  await op(dir, io, "editSpec", ["--path", "[app, description]", "--value", `@${file}`], {
+  await op(dir, io, "editSpec", ["--path", "app,description", "--value", `@${file}`], {
     yes: true,
   });
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toMatch(/description: "?null"?/);
@@ -71,7 +71,7 @@ test("the last --value decides: a bare null overridden by a file that says null 
     dir,
     io,
     "editSpec",
-    ["--path", "[app, description]", "--value", "null", "--value", `@${file}`],
+    ["--path", "app,description", "--value", "null", "--value", `@${file}`],
     { yes: true },
   );
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toMatch(/description: "?null"?/);
@@ -86,7 +86,7 @@ test("the value the parser takes decides, in both orders of a repeated --value",
     const file = join(dir, "null.txt");
     writeFileSync(file, "null");
     const io = captureIo();
-    await op(dir, io, "editSpec", ["--path", "[app, description]", ...words(file)], { yes: true });
+    await op(dir, io, "editSpec", ["--path", "app,description", ...words(file)], { yes: true });
     return readFileSync(join(dir, "smithable.yml"), "utf8");
   };
   // typed null wins when it is last: the part goes
