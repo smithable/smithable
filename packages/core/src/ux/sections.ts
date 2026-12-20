@@ -42,7 +42,8 @@ export function stagePage(ir: SpecIR, named?: string): PageIR | undefined {
 export function headerPair(
   look: HeaderLook,
 ): { key: "position" | "compact"; text: string } | undefined {
-  return look.look === "translucent" && look.position === "scrolling"
+  return (look.look === "translucent" || look.look === "translucent-own") &&
+    look.position === "scrolling"
     ? {
         key: "position",
         text: "position: scrolling, which leaves nothing under it to show through",

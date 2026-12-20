@@ -1131,9 +1131,14 @@
                 "enum": [
                   "none",
                   "translucent",
+                  "own-design",
+                  "seamless-line",
+                  "translucent-own",
+                  "flat-tint",
+                  "flat-contrast",
                   "floating-glass"
                 ],
-                "description": "One of none, translucent, floating-glass; the first is the default."
+                "description": "One of none, translucent, own-design, seamless-line, translucent-own, flat-tint, flat-contrast, floating-glass; the first is the default."
               }
             }
           },
@@ -1220,6 +1225,11 @@
           "enum": [
             "none",
             "translucent",
+            "own-design",
+            "seamless-line",
+            "translucent-own",
+            "flat-tint",
+            "flat-contrast",
             "floating-glass"
           ],
           "description": "The look of every landing page's header, unless a page says its own (none, its own surface)."

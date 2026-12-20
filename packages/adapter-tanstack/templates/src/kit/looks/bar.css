@@ -51,9 +51,84 @@
   background-color: var(--card);
   backdrop-filter: none;
 }
+/* The opaque and decorated bars (T4211), from the theme's own tokens; over the hero and the compact
+   card keep their own behaviour, as for glass. None of them moves; the washes are static. */
+[data-part="header"][data-look="own-design"]:not([data-over], [data-compact]),
+[data-part="header"][data-look="translucent-own"]:not([data-over], [data-compact]) {
+  --bar-wash:
+    radial-gradient(
+      ellipse 42% 210% at 0% 0%,
+      color-mix(in oklab, var(--primary) 20%, transparent),
+      transparent 80%
+    ),
+    radial-gradient(
+      ellipse 47% 200% at 85% 130%,
+      color-mix(in oklab, var(--accent) 20%, transparent),
+      transparent 82%
+    );
+  background-color: var(--card);
+  background-image: var(--bar-wash);
+  color: var(--card-foreground);
+}
+/* Over what scrolls under it, 95% of the card (the least core checks its text at, with the washes
+   at a sixth), blurred. */
+[data-part="header"][data-look="translucent-own"]:not([data-over], [data-compact]) {
+  --bar-wash:
+    radial-gradient(
+      ellipse 42% 210% at 0% 0%,
+      color-mix(in oklab, var(--primary) 16%, transparent),
+      transparent 80%
+    ),
+    radial-gradient(
+      ellipse 47% 200% at 85% 130%,
+      color-mix(in oklab, var(--accent) 16%, transparent),
+      transparent 82%
+    );
+  background-color: color-mix(in oklab, var(--card) 95%, transparent);
+  border-color: color-mix(in oklab, var(--foreground) 10%, transparent);
+  backdrop-filter: blur(16px);
+}
+/* The page's own surface at the top, a line under it and the card once the page has scrolled, so
+   that nothing shows through the bar's text. */
+[data-part="header"][data-look="seamless-line"]:not([data-over], [data-compact]) {
+  background-color: var(--background);
+  border-color: color-mix(in oklab, currentcolor 34%, transparent);
+  color: var(--foreground);
+}
+@supports (animation-timeline: scroll()) {
+  [data-part="header"][data-look="seamless-line"]:not([data-over], [data-compact]) {
+    animation: bar-seamless-line linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 4rem;
+  }
+  @keyframes bar-seamless-line {
+    to {
+      background-color: var(--card);
+      color: var(--card-foreground);
+    }
+  }
+}
+[data-part="header"][data-look="flat-tint"]:not([data-over], [data-compact]) {
+  background-color: var(--muted);
+  color: var(--foreground);
+}
+[data-part="header"][data-look="flat-contrast"]:not([data-over], [data-compact]) {
+  --ring: var(--background);
+  background-color: var(--foreground);
+  border-color: color-mix(in oklab, var(--background) 24%, transparent);
+  color: var(--background);
+}
+/* An open phone menu is the card with its own text, under every bar, the inverse one included. */
+[data-part="header"][data-look="flat-contrast"]:has(> #site-menu),
+[data-part="header"][data-look="seamless-line"]:has(> #site-menu) {
+  animation: none;
+  color: var(--card-foreground);
+}
+
 /* Asked for less transparency, the bar is its own colour. */
 @media (prefers-reduced-transparency: reduce) {
   [data-part="header"][data-look="translucent"]:not([data-over], [data-compact]),
+  [data-part="header"][data-look="translucent-own"]:not([data-over], [data-compact]),
   [data-part="header"][data-look="floating-glass"]:not([data-over]) > div:not([aria-hidden]) {
     background-color: var(--card);
     backdrop-filter: none;

@@ -11,8 +11,9 @@ export const HEADER_LOOKS: Record<string, readonly string[]> = {
   over: ["none", "hero"],
   // Scroll: past the first screen's top the bar draws in to a smaller card, in the same space.
   compact: ["none", "scroll"],
-  // Its material (look-plugins.ts): its own surface (none), or a bar of glass the page shows
-  // through, across the top (translucent) or inset from the edges, rounded (floating-glass).
+  // Its material (look-plugins.ts): its own surface (none), a bar of glass the page shows
+  // through, across the top (translucent, translucent-own) or inset from the edges, rounded
+  // (floating-glass), or an opaque one (own-design, seamless-line, flat-tint, flat-contrast).
   look: HEADER_MATERIALS,
 };
 
@@ -358,7 +359,7 @@ export function uxChoiceProblem(
   const key = HEADER_PAIR_KEYS[id];
   if (!key || !context.header) return undefined;
   const h = { ...context.header, [key]: value };
-  if (h.look === "translucent" && h.position === "scrolling")
+  if ((h.look === "translucent" || h.look === "translucent-own") && h.position === "scrolling")
     return "A translucent header shows the page scrolling under it: keep it sticky.";
   if (h.look === "floating-glass" && h.compact === "scroll")
     return "A floating header is a card already: it does not draw in on scroll.";

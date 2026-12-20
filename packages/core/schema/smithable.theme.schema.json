@@ -679,6 +679,11 @@
                       "enum": [
                         "none",
                         "translucent",
+                        "own-design",
+                        "seamless-line",
+                        "translucent-own",
+                        "flat-tint",
+                        "flat-contrast",
                         "floating-glass"
                       ]
                     }
