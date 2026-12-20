@@ -32,6 +32,7 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
       undoConfirmation,
       expectedChange,
       expectedRevision,
+      keepNewerLook,
       lookProject: expectedProject,
     } = await body();
     if (expectedChange !== undefined || expectedRevision !== undefined) {
@@ -51,8 +52,17 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
       let lost: UndoPreview | undefined;
       const timing = timeChange("undo");
       const result = await undoing(timing, () =>
-        capture((io) =>
-          undo(
+        capture((io) => {
+          if (keepNewerLook === true)
+            return undoChange(dir, io, expectedChange, {
+              lookRevision: {
+                expected: expectedRevision,
+                onResult: (value) => {
+                  revision = value;
+                },
+              },
+            });
+          return undo(
             dir,
             io,
             {
@@ -70,10 +80,15 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
                 lost = value;
               },
             },
-          ),
-        ),
+          );
+        }),
       );
-      if (result.ok) undoResult(restored(packages, timing));
+      if (result.ok)
+        undoResult(
+          keepNewerLook === true
+            ? changed({ description: result.output }, timing)
+            : restored(packages, timing),
+        );
       if (!result.ok && lost)
         return json({
           ok: false,

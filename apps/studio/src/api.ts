@@ -646,12 +646,13 @@ export const api = {
         },
       ),
     ),
-  undoThemeChoice: (change: string, revision: string, lookProject: string) =>
+  undoThemeChoice: (change: string, revision: string, lookProject: string, keepNewerLook?: true) =>
     changing(
       call<Result>("/api/undo", {
         expectedChange: change,
         expectedRevision: revision,
         lookProject,
+        keepNewerLook,
       }),
     ),
   customize: (page: string) => changing(call<Result>("/api/customize", { page })),

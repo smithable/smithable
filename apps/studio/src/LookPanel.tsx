@@ -70,6 +70,57 @@ const themeAt = (page?: string) => (page ? ["pages", page, "theme"] : ["theme"])
 type Setting = keyof typeof SETTINGS;
 const OWN = "";
 
+type LookRemoval = { page: string; section?: string; revision: string; trigger: HTMLButtonElement };
+
+function ConfirmLookRemoval({
+  label,
+  onCancel,
+  onRemove,
+}: {
+  label: string;
+  onCancel: () => void;
+  onRemove: () => void;
+}) {
+  const id = useId();
+  const modal = useRef<HTMLDialogElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    modal.current?.showModal();
+    cancel.current?.focus();
+  }, []);
+  return (
+    <dialog
+      ref={modal}
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-detail`}
+      className="fixed inset-0 m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-sm overflow-auto rounded-lg border border-line bg-panel p-4 text-fg shadow-xl backdrop:bg-black/40"
+      onCancel={(event) => {
+        event.preventDefault();
+        onCancel();
+      }}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      <h2 id={`${id}-title`} className="text-lg font-semibold">
+        Remove the saved look for {label}?
+      </h2>
+      <p id={`${id}-detail`} className="mt-2 text-sm text-muted">
+        This takes effect immediately. Other drafts stay pending. You can undo it from Changes.
+      </p>
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        <button
+          type="button"
+          ref={cancel}
+          className="rounded-md px-3 py-2 text-sm hover:bg-subtle"
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+        <Button onClick={onRemove}>Remove saved look</Button>
+      </div>
+    </dialog>
+  );
+}
+
 /**
  * Look (T1145): the whole app's most used look settings beside the running preview. The theme, the
  * font, the density and the brand color are only tried on in the preview, as the first visit's
@@ -130,7 +181,8 @@ export function LookPanel({
           },
           revision: project.revision ?? "",
         },
-        (change, revision) => api.undoThemeChoice(change, revision, lookProject),
+        (change, revision, keepNewerLook) =>
+          api.undoThemeChoice(change, revision, lookProject, keepNewerLook),
       ),
   );
   const [pictures, setPictures] = useState<PictureStyles>();
@@ -166,6 +218,8 @@ export function LookPanel({
     };
   }, [subjects]);
   const [pending, setPending] = useState(0);
+  const [removal, setRemoval] = useState<LookRemoval>();
+  const removing = useRef(false);
   const [closing, setClosing] = useState(false);
   // A brand color still waiting out its pause when Look closes is dropped, not applied.
   const closed = useRef(false);
@@ -221,12 +275,13 @@ export function LookPanel({
     apply: (
       revision: string,
     ) => Promise<{ ok: boolean; output: string; change?: string; revision?: string }>,
+    page?: string,
   ) => {
-    if (closed.current) return false;
+    if (closed.current || removing.current) return false;
     setPending((n) => n + 1);
     setError(undefined);
     try {
-      await session.set(key, value, apply);
+      await session.set(key, value, apply, page);
       return true;
     } catch (reason) {
       setError((reason as Error).message);
@@ -373,10 +428,69 @@ export function LookPanel({
       ...draftNow.current,
       [key]: value === authored(project.files.ux, key, pageId) ? undefined : value,
     });
+  const conflictsWithDraft = (page: string, section?: string) =>
+    section === undefined && page === pageId && !draftIsEmpty(draftNow.current);
+  const askRemoval = (page: string, section: string | undefined, trigger: HTMLButtonElement) => {
+    if (conflictsWithDraft(page, section)) {
+      setNotice("Apply or cancel the changes to this page before removing its saved look.");
+      return;
+    }
+    if (!project.revision) {
+      setError("The saved look could not be checked. Reopen Look to retry.");
+      return;
+    }
+    setNotice(undefined);
+    setRemoval({ page, section, revision: project.revision, trigger });
+  };
+  const dismissRemoval = (request: LookRemoval) => {
+    setRemoval(undefined);
+    requestAnimationFrame(() =>
+      (request.trigger.isConnected ? request.trigger : heading.current)?.focus(),
+    );
+  };
+  const remove = async (request: LookRemoval) => {
+    if (removing.current || applying.current || closed.current) return;
+    setRemoval(undefined);
+    if (conflictsWithDraft(request.page, request.section)) {
+      setNotice("Apply or cancel the changes to this page before removing its saved look.");
+      request.trigger.focus();
+      return;
+    }
+    removing.current = true;
+    setPending((count) => count + 1);
+    setError(undefined);
+    try {
+      const { page, section, revision } = request;
+      await session.remove(
+        revision,
+        (expected) =>
+          api.lookChange(
+            "removeLookOverride",
+            { page, ...(section !== undefined ? { section } : {}) },
+            expected,
+            lookProject,
+          ),
+        section === undefined ? page : undefined,
+      );
+      setNotice("Saved look removed.");
+    } catch (reason) {
+      setError((reason as Error).message);
+    } finally {
+      try {
+        await onRefresh();
+      } catch (reason) {
+        setError((message) => message ?? (reason as Error).message);
+      } finally {
+        removing.current = false;
+        setPending((count) => count - 1);
+        heading.current?.focus();
+      }
+    }
+  };
   // Keeps what is tried on: one operation, or one batch, so one Undo step. Each Apply has its own
   // key in the session, so a second one does not undo the first.
   const applyDraft = async (): Promise<boolean> => {
-    if (applying.current) return false;
+    if (applying.current || removing.current) return false;
     const taken = draftNow.current;
     const steps = draftSteps(taken, pageId);
     if (!steps.length) return true;
@@ -385,17 +499,21 @@ export function LookPanel({
     letGoTriedTheme(false);
     try {
       const [only] = steps;
-      const ok = await change(`apply-${++applies.current}`, JSON.stringify(taken), (revision) =>
-        steps.length === 1 && only
-          ? api.lookChange(only.op, only.args, revision, lookProject)
-          : api.lookChange(
-              "batch",
-              { operations: steps, label: "Apply the look" },
-              revision,
-              lookProject,
-              undefined,
-              true,
-            ),
+      const ok = await change(
+        `apply-${++applies.current}`,
+        JSON.stringify(taken),
+        (revision) =>
+          steps.length === 1 && only
+            ? api.lookChange(only.op, only.args, revision, lookProject)
+            : api.lookChange(
+                "batch",
+                { operations: steps, label: "Apply the look" },
+                revision,
+                lookProject,
+                undefined,
+                true,
+              ),
+        pageId,
       );
       if (ok) {
         // Only what was kept comes off: a color changed while the write ran is still tried on.
@@ -419,7 +537,7 @@ export function LookPanel({
     return false;
   };
   const close = async (keep: boolean, customize = false) => {
-    if (closed.current || applying.current) return;
+    if (closed.current || applying.current || removing.current) return;
     if (customize && !allowed({ type: "customize" })) return;
     setVisiting(undefined);
     // X and Escape apply what is only tried on; a refused one keeps the panel open, still tried.
@@ -443,7 +561,7 @@ export function LookPanel({
     }
     let refusal: string | undefined;
     try {
-      await session.finish(keep);
+      await session.finish(keep, undefined, project.revision);
     } catch (reason) {
       refusal = `Cancel could not restore the opening look: ${(reason as Error).message} Review the changes in Changes.`;
     }
@@ -462,7 +580,23 @@ export function LookPanel({
     chosenKind ??
     (slots && slotsStyle(slots) ? "photograph" : startingKind(styles, pictures?.current));
   const ofKind = kindChoices(styles).find((c) => c.kind === kind)?.styles ?? [];
-  const busy = closing || session.refused || visitPending;
+  const busy = closing || session.refused || visitPending || removing.current;
+  const removeButton = (page: string, section?: string) => {
+    const label =
+      section === undefined ? humanize(page) : `${humanize(section)} on ${humanize(page)}`;
+    return (
+      <button
+        type="button"
+        aria-label={`Remove saved look for ${label}`}
+        title={`Remove saved look for ${label}`}
+        disabled={busy || pending > 0}
+        className="inline-grid size-9 shrink-0 place-items-center rounded-md text-lg text-muted hover:bg-subtle hover:text-fg focus-visible:outline"
+        onClick={(event) => askRemoval(page, section, event.currentTarget)}
+      >
+        <span aria-hidden="true">×</span>
+      </button>
+    );
+  };
   const refreshPictures = () =>
     api.pictureStyles(lookProject).then(
       (result) => setPictures({ ...result }),
@@ -505,7 +639,7 @@ export function LookPanel({
           type="button"
           aria-label="Close Look"
           title="Close Look"
-          disabled={closing}
+          disabled={closing || removing.current}
           className="grid size-8 place-items-center rounded-md text-muted hover:bg-subtle hover:text-fg"
           onClick={() => void close(true)}
         >
@@ -599,6 +733,7 @@ export function LookPanel({
                     <span className="text-muted" title={customWords(page.customs)}>
                       {customNames(page.customs).join(", ")}
                     </span>
+                    {page.customs.length > 0 && route !== undefined && removeButton(page.id)}
                     {page.sections.length > 0 && (
                       <ul className="ms-4 space-y-0.5">
                         {page.sections.map((section) => (
@@ -614,6 +749,7 @@ export function LookPanel({
                             <span className="text-muted" title={customWords(section.customs)}>
                               {customNames(section.customs).join(", ")}
                             </span>
+                            {route !== undefined && removeButton(page.id, section.name)}
                           </li>
                         ))}
                       </ul>
@@ -623,6 +759,17 @@ export function LookPanel({
               })}
             </ul>
           </nav>
+        )}
+        {removal && (
+          <ConfirmLookRemoval
+            label={
+              removal.section === undefined
+                ? humanize(removal.page)
+                : `${humanize(removal.section)} on ${humanize(removal.page)}`
+            }
+            onCancel={() => dismissRemoval(removal)}
+            onRemove={() => void remove(removal)}
+          />
         )}
         <fieldset disabled={busy} className="space-y-2">
           <legend className="mb-2 text-sm font-semibold">
@@ -833,7 +980,7 @@ export function LookPanel({
         )}
       </div>
       {notice && (
-        <p role="alert" className="shrink-0 border-t border-line px-4 py-2 text-sm text-danger">
+        <p role="status" className="shrink-0 border-t border-line px-4 py-2 text-sm text-fg">
           {notice}
         </p>
       )}

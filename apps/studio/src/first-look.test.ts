@@ -183,6 +183,43 @@ describe("the Look panel's own changes", () => {
     await expect(p.session.finish(false)).rejects.toThrow("Another change");
     expect(p.session.changed).toBe(true);
   });
+
+  test("a confirmed removal rebases a later Apply and Cancel leaves the removal in history", async () => {
+    const undo = vi.fn(async () => ({ ok: true, output: "Undone", revision: "after-undo" }));
+    const session = new LookSession({ values: {}, revision: "opening" }, undo);
+    await session.set(
+      "apply-1",
+      "compact",
+      async () => ({ ok: true, output: "", change: "page-change", revision: "page-revision" }),
+      "home",
+    );
+    const removed = vi.fn(async () => ({
+      ok: true,
+      output: "",
+      change: "removal",
+      revision: "removed",
+    }));
+    await session.remove("page-revision", removed, "home");
+    const keepDraft = vi.fn(async () => ({
+      ok: true,
+      output: "",
+      change: "global-change",
+      revision: "global-revision",
+    }));
+    await session.set("apply-2", "Lora", keepDraft);
+    expect(keepDraft).toHaveBeenCalledWith("removed");
+    await session.finish(false, undefined, "latest-observed");
+    expect(undo.mock.calls).toEqual([["global-change", "latest-observed", true]]);
+  });
+
+  test("a refused removal leaves the rollback target and revision where they were", async () => {
+    const p = panel();
+    await p.set("font", "Inter");
+    const remove = vi.fn(async () => ({ ok: false, output: "Postponed" }));
+    await expect(p.session.remove("change1", remove, "home")).rejects.toThrow("Postponed");
+    await p.session.finish(false);
+    expect(p.calls).toEqual(["font:Inter", "undo:change1"]);
+  });
 });
 
 describe("a look tried on in Look's preview (T4161)", () => {

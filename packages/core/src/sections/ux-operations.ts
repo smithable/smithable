@@ -37,6 +37,7 @@ import {
   setResults,
 } from "./ux-operations/form.js";
 import {
+  removeLookOverride,
   setAppLook,
   setFrame,
   setLandingWidth,
@@ -68,6 +69,7 @@ export const uxOperations: AnyOperation[] = [
   applyTheme,
   setTheme,
   resetThemeOverride,
+  removeLookOverride,
   setAppLook,
   setSectionLook,
   setFrame,

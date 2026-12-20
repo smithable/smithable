@@ -158,15 +158,25 @@ export interface LookChange {
  */
 export class LookSession {
   private turn: Promise<unknown> = Promise.resolve();
-  private changes: { key: string; change: string; before: string | undefined }[] = [];
+  private changes: {
+    key: string;
+    change: string;
+    before: string | undefined;
+    page?: string;
+  }[] = [];
   private revision: string;
   private readonly values: Record<string, string | undefined>;
   private refusal?: string;
   private closing = false;
+  private removed = false;
 
   constructor(
     opening: { values: Record<string, string | undefined>; revision: string },
-    private readonly undo: (change: string, revision: string) => Promise<LookChange>,
+    private readonly undo: (
+      change: string,
+      revision: string,
+      keepNewerLook?: true,
+    ) => Promise<LookChange>,
   ) {
     this.revision = opening.revision;
     this.values = { ...opening.values };
@@ -181,7 +191,9 @@ export class LookSession {
   private async undoLatest(): Promise<void> {
     const latest = this.changes.at(-1);
     if (!latest) return;
-    const result = await this.undo(latest.change, this.revision);
+    const result = this.removed
+      ? await this.undo(latest.change, this.revision, true)
+      : await this.undo(latest.change, this.revision);
     if (!result.ok || !result.revision) throw new Error(result.output);
     this.changes.pop();
     this.revision = result.revision;
@@ -203,7 +215,12 @@ export class LookSession {
     return this.changes.length > 0;
   }
 
-  set(key: string, value: string, apply: (revision: string) => Promise<LookChange>): Promise<void> {
+  set(
+    key: string,
+    value: string,
+    apply: (revision: string) => Promise<LookChange>,
+    page?: string,
+  ): Promise<void> {
     if (this.closing) return Promise.resolve();
     return this.enqueue(async () => {
       if (this.refusal) throw new Error(this.refusal);
@@ -224,14 +241,45 @@ export class LookSession {
         this.refusal = result.output;
         throw new Error(result.output);
       }
-      this.changes.push({ key, change: result.change, before: this.values[key] });
+      this.changes.push({ key, change: result.change, before: this.values[key], page });
       this.revision = result.revision;
       this.values[key] = value;
     });
   }
 
-  finish(keep: boolean, apply?: (revision: string) => Promise<LookChange>): Promise<void> {
+  /** A confirmed removal survives Cancel, including any earlier Apply to the removed page. */
+  remove(
+    revision: string,
+    apply: (revision: string) => Promise<LookChange>,
+    page?: string,
+  ): Promise<void> {
+    return this.enqueue(async () => {
+      if (this.closing || this.refusal) throw new Error(this.refusal ?? "Look is closing.");
+      let result: LookChange;
+      try {
+        result = await apply(revision);
+      } catch (error) {
+        this.refusal = error instanceof Error ? error.message : String(error);
+        throw error;
+      }
+      if (!result.ok) throw new Error(result.output);
+      if (!result.change || !result.revision) {
+        this.refusal = result.output || "The removal could not be confirmed.";
+        throw new Error(this.refusal);
+      }
+      this.revision = result.revision;
+      this.removed = true;
+      if (page !== undefined) this.changes = this.changes.filter((change) => change.page !== page);
+    });
+  }
+
+  finish(
+    keep: boolean,
+    apply?: (revision: string) => Promise<LookChange>,
+    observedRevision?: string,
+  ): Promise<void> {
     this.closing = true;
+    const revisionAtRequest = this.revision;
     return this.enqueue(async () => {
       try {
         if (keep) {
@@ -243,6 +291,8 @@ export class LookSession {
         }
         // A refused/uncertain mutation is never guessed at or undone by a generic Undo.
         if (this.refusal) throw new Error(this.refusal);
+        if (this.removed && observedRevision && this.revision === revisionAtRequest)
+          this.revision = observedRevision;
         while (this.changes.length) await this.undoLatest();
       } catch (error) {
         this.closing = false;

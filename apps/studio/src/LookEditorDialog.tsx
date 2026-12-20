@@ -130,7 +130,7 @@ export default function LookEditorDialog({
     setBusy(true);
     let error: string | undefined;
     try {
-      await fromLook.session.finish(false);
+      await fromLook.session.finish(false, undefined, liveProject.revision);
     } catch (reason) {
       error = `Cancel could not restore the opening look: ${(reason as Error).message} Review the changes in Changes.`;
     }
