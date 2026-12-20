@@ -160,6 +160,8 @@ export function App() {
   const hint = useStudioHint();
   const { reveal } = hint;
   const [lookWasKept, setLookWasKept] = useState(false);
+  // How many times the look editor kept what Look had tried on: Look's draft is spent then.
+  const [labKept, setLabKept] = useState(0);
   const {
     releaseView,
     setReleaseView,
@@ -247,9 +249,8 @@ export function App() {
   const [editingLook, setEditingLook] = useState<{
     project: Project;
     path: string;
-    target?: string;
     /** Opened by Look's Customize: a draft of this theme, Look's changes still undoable. */
-    fromLook?: { theme?: string; settings?: LookDraft; session: LookSession };
+    fromLook: { theme?: string; settings?: LookDraft; page?: string; session: LookSession };
   }>();
   const [pickingLook, setPickingLook] = useState<{
     project: Project;
@@ -2659,14 +2660,13 @@ export function App() {
               previewPath={previewIs.path ?? keptPage()}
               onVisit={(path) => setGo((previous) => ({ path, key: (previous?.key ?? 0) + 1 }))}
               onRefresh={refreshLook}
-              onClose={({ error, customize, kept }) => {
+              away={Boolean(editingLook)}
+              spent={labKept}
+              onCustomize={(fromLook) => setEditingLook({ project, path: keptPage(), fromLook })}
+              onClose={({ error, kept }) => {
                 setLookOpen(false);
-                if (kept) {
-                  if (customize) setLookWasKept(true);
-                  else reveal("look-kept");
-                }
+                if (kept) reveal("look-kept");
                 if (error) setMessage({ ok: false, text: error });
-                if (customize) setEditingLook({ project, path: keptPage(), fromLook: customize });
               }}
             />
           </OnLatest>
@@ -2678,15 +2678,23 @@ export function App() {
                 project={editingLook.project}
                 liveProject={project}
                 spec={spec}
-                run={run}
                 liveBusy={busy}
                 onRefresh={refreshLook}
-                initialTarget={editingLook.target}
+                initialTarget={editingLook.fromLook.page ?? null}
                 path={editingLook.path}
                 preview={previewIs}
-                {...(editingLook.fromLook ? { fromLook: editingLook.fromLook } : {})}
-                onClose={(result) => {
+                fromLook={editingLook.fromLook}
+                // Back to Look as it was, its draft too; one the lab itself kept is spent.
+                onBack={({ applied }) => {
                   setEditingLook(undefined);
+                  if (applied) setLabKept((count) => count + 1);
+                }}
+                // Close and Cancel end Look with the lab; Close keeps what Look had written.
+                onClose={(result) => {
+                  const { session } = editingLook.fromLook;
+                  setEditingLook(undefined);
+                  setLookOpen(false);
+                  if (!result?.undone && session.changed) setLookWasKept(true);
                   if (result?.undone) void refreshLook();
                   if (result?.error) setMessage({ ok: false, text: result.error });
                 }}

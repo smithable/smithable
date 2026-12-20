@@ -2,10 +2,6 @@ import { humanize, stageThemeSelection } from "@smithable/core";
 import { LookEditor, type LookEditorHost } from "@smithable/look-editor";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Project, type Result, StudioRequestError } from "./api";
-import type { Run } from "./builder/ChangeForms";
-import { ThemeSettings } from "./builder/Look";
-import { PendingEdits, usePendingEdits } from "./builder/pending-edit";
-import { UxSource } from "./builder/UxSource";
 import type { Spec } from "./engine";
 import {
   draftSettings,
@@ -16,26 +12,24 @@ import {
 } from "./first-look";
 import { lookPage, type PreviewAt, previewSettled, waitForPreview } from "./look-page";
 import { keptPage } from "./shared";
-import { Tabs } from "./ui";
 import "@smithable/look-editor/styles.css";
 
 export default function LookEditorDialog({
   project: initialProject,
   liveProject,
   spec,
-  run,
   liveBusy,
   onRefresh,
   initialTarget,
   path: openedAt,
   preview,
   fromLook,
+  onBack,
   onClose,
 }: {
   project: Project;
   liveProject: Project;
   spec: Spec;
-  run: Run;
   liveBusy: boolean;
   /** Takes the project as it is now, after Look's settings are saved here. */
   onRefresh: () => Promise<void>;
@@ -47,16 +41,19 @@ export default function LookEditorDialog({
    * Opened by Look's Customize (T1195): a draft of the theme tried on there, when one was, and
    * Look's changes still undoable, so Cancel here undoes them and the lab's own Apply together.
    */
-  fromLook?: { theme?: string; settings?: LookDraft; session: LookSession };
+  fromLook: {
+    theme?: string;
+    settings?: LookDraft;
+    /** The landing page Look was on, when it was not the whole app: the settings are its own. */
+    page?: string;
+    session: LookSession;
+  };
+  /** Back to Look with its draft: it asks Look to drop the draft the lab itself kept (`applied`). */
+  onBack: (result: { applied: boolean }) => void;
   onClose: (result?: { error?: string; undone?: boolean }) => void;
 }) {
   const [project, setProject] = useState(initialProject);
   const [instance, setInstance] = useState(0);
-  const [settingsInstance, setSettingsInstance] = useState(0);
-  const [tab, setTab] = useState<"settings" | "customize">(
-    fromLook?.theme ? "customize" : "settings",
-  );
-  const [target, setTarget] = useState<string | null>(initialTarget ?? null);
   // The page the preview ends up on, taken once: as this opened it may still have been starting,
   // and it may have moved on while the latest project was loaded.
   const [settledAt, setSettledAt] = useState(
@@ -76,36 +73,21 @@ export default function LookEditorDialog({
     page ? spec.ir?.pages.find((p) => p.id === page)?.route : undefined;
   const [draft, setDraft] = useState<
     { theme?: string; target: string | null; path?: string } | undefined
-  >(() =>
-    fromLook?.theme
-      ? {
-          theme: fromLook.theme,
-          target: initialTarget ?? null,
-          path: draftPath(initialTarget ?? null),
-        }
-      : undefined,
-  );
-  const draftTarget = useRef<string | null>(fromLook?.theme ? (initialTarget ?? null) : null);
+  >(() => ({
+    ...(fromLook.theme ? { theme: fromLook.theme } : {}),
+    target: initialTarget ?? null,
+    path: draftPath(initialTarget ?? null),
+  }));
+  const draftTarget = useRef<string | null>(initialTarget ?? null);
   const labApplies = useRef(0);
-  const edits = usePendingEdits();
+  // Whether the lab itself kept something (its Apply, or Save them): Look's draft is then spent.
+  const kept = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const dirty = useRef(false);
   const busy = useRef(false);
   const [isBusy, setBusy] = useState(false);
   const liveBusyRef = useRef(liveBusy);
   liveBusyRef.current = liveBusy;
-  const livePending = useRef(0);
-  const [liveRunning, setLiveRunning] = useState(false);
-  const runLive: Run = async (...args) => {
-    livePending.current++;
-    setLiveRunning(true);
-    try {
-      return await run(...args);
-    } finally {
-      livePending.current--;
-      setLiveRunning(livePending.current > 0);
-    }
-  };
   useEffect(() => {
     const previous = document.activeElement;
     dialog.current?.showModal();
@@ -114,18 +96,29 @@ export default function LookEditorDialog({
     };
   }, []);
   const close = () => {
-    if (busy.current || liveBusy || livePending.current) return;
+    if (busy.current || liveBusy) return;
     if (
-      (dirty.current || edits.pending() || unsaved) &&
+      (dirty.current || unsaved) &&
       !window.confirm("Discard these unsaved look edits and close?")
     )
       return;
     dialog.current?.close();
     onClose();
   };
+  // Back to Look: its draft stays as it was, and so do its changes; what is unsaved here is let go.
+  const back = () => {
+    if (busy.current || liveBusy) return;
+    if (
+      (dirty.current || (unsaved && !fromLook.theme)) &&
+      !window.confirm("Discard these unsaved look edits and go back to Look?")
+    )
+      return;
+    dialog.current?.close();
+    onBack({ applied: kept.current });
+  };
   const cancel = async () => {
     // Cancel says what it does: the draft and Look's changes go, without asking again.
-    if (!fromLook || busy.current || liveBusy || livePending.current) return;
+    if (busy.current || liveBusy) return;
     busy.current = true;
     setBusy(true);
     let error: string | undefined;
@@ -145,8 +138,8 @@ export default function LookEditorDialog({
   const [saveError, setSaveError] = useState<string>();
   const savingSettings = useRef(false);
   const saveSettings = async () => {
-    if (!fromLook || !unsaved || savingSettings.current || busy.current) return;
-    const steps = draftSteps(unsaved);
+    if (!unsaved || savingSettings.current || busy.current) return;
+    const steps = draftSteps(unsaved, fromLook.page);
     const [only] = steps;
     if (!only) return;
     savingSettings.current = true;
@@ -167,8 +160,8 @@ export default function LookEditorDialog({
             ),
       );
       setUnsaved(undefined);
+      kept.current = true;
       await onRefresh();
-      setSettingsInstance((value) => value + 1);
     } catch (reason) {
       setSaveError((reason as Error).message);
     } finally {
@@ -176,24 +169,6 @@ export default function LookEditorDialog({
       busy.current = false;
       setBusy(false);
     }
-  };
-  const startDraft = (theme?: string) => {
-    if (busy.current || liveBusy || livePending.current) return;
-    if (
-      draft &&
-      dirty.current &&
-      !window.confirm("Discard this unsaved look draft and start another?")
-    )
-      return;
-    setProject(liveProject);
-    draftTarget.current = target;
-    setDraft({
-      ...(theme ? { theme } : {}),
-      target,
-      path: draftPath(target),
-    });
-    setInstance((value) => value + 1);
-    setTab("customize");
   };
   const host = useMemo<LookEditorHost>(
     () => ({
@@ -206,9 +181,9 @@ export default function LookEditorDialog({
         setBusy(value);
       },
       async onReopenProject() {
-        if (busy.current || liveBusyRef.current || livePending.current) return false;
+        if (busy.current || liveBusyRef.current) return false;
         if (
-          (dirty.current || edits.pending()) &&
+          dirty.current &&
           !window.confirm("Discard these unsaved look edits and reopen the current project?")
         )
           return false;
@@ -244,7 +219,6 @@ export default function LookEditorDialog({
           draftTarget.current = scope;
           dirty.current = false;
           setInstance((value) => value + 1);
-          setSettingsInstance((value) => value + 1);
           return true;
         } finally {
           busy.current = false;
@@ -265,9 +239,14 @@ export default function LookEditorDialog({
           const tried = unsavedNow.current;
           if (tried && value.look) {
             const { settings, resets } = draftSettings(tried);
+            const page = fromLook.page;
             value.look = {
               ...value.look,
-              uxText: stageThemeSelection(value.look, { ...settings, resets }).uxText,
+              uxText: stageThemeSelection(value.look, {
+                ...(page ? { page } : {}),
+                ...settings,
+                resets: resets.map((reset) => ({ ...reset, ...(page ? { page } : {}) })),
+              }).uxText,
             };
           }
           // The context's projectId is the preview's identity, for the frames; lookProject is
@@ -297,14 +276,24 @@ export default function LookEditorDialog({
             String(init?.body ?? "{}"),
           ) as Record<string, unknown>;
           // The settings tried in Look are kept by the lab's own Apply: one change, one Undo.
-          const tried = route === "/api/apply" ? unsavedNow.current : undefined;
+          // Only in the scope Look was in: another page, or the whole app, is not what was tried.
+          const tried =
+            route === "/api/apply" && (sent.page ?? undefined) === fromLook.page
+              ? unsavedNow.current
+              : undefined;
           const args: Record<string, unknown> = tried
             ? (() => {
                 const { settings, resets } = draftSettings(tried);
                 return {
                   ...sent,
                   ...(Object.keys(settings).length ? { settings } : {}),
-                  resets: [...((sent.resets as unknown[] | undefined) ?? []), ...resets],
+                  resets: [
+                    ...((sent.resets as unknown[] | undefined) ?? []),
+                    ...resets.map((reset) => ({
+                      ...reset,
+                      ...(fromLook.page ? { page: fromLook.page } : {}),
+                    })),
+                  ],
                 };
               })()
             : sent;
@@ -320,15 +309,14 @@ export default function LookEditorDialog({
             });
           const result =
             route === "/api/apply"
-              ? fromLook
-                ? await asLookChange(fromLook.session, `lab-${++labApplies.current}`, applyNow)
-                : await applyNow(undefined)
+              ? await asLookChange(fromLook.session, `lab-${++labApplies.current}`, applyNow)
               : await api.applyLook("addTheme", args, project.lookProject ?? "");
           if (!result.ok)
             return Response.json(
               { ok: false, output: result.output, error: result.output },
               { status: 409 },
             );
+          if (route === "/api/apply") kept.current = true;
           if (tried) {
             unsavedNow.current = undefined;
             setUnsaved(undefined);
@@ -353,7 +341,7 @@ export default function LookEditorDialog({
         );
       },
     }),
-    [path, draft?.path, project.lookProject, edits.pending, fromLook],
+    [path, draft?.path, project.lookProject, fromLook],
   );
   return (
     <dialog
@@ -367,22 +355,28 @@ export default function LookEditorDialog({
     >
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line bg-panel p-2">
         <span className="min-w-0 text-sm font-medium wrap-break-word">
-          Look · {tab === "settings" ? liveProject.name : project.name}
+          Look · {project.name} · Customize
         </span>
         <span className="flex shrink-0 items-center gap-2">
-          {fromLook && (
-            <button
-              type="button"
-              disabled={isBusy || liveBusy || liveRunning}
-              onClick={() => void cancel()}
-              className="rounded px-3 py-1 text-sm disabled:opacity-50"
-            >
-              Cancel
-            </button>
-          )}
           <button
             type="button"
-            disabled={isBusy || liveBusy || liveRunning}
+            disabled={isBusy || liveBusy}
+            onClick={back}
+            className="rounded px-3 py-1 text-sm disabled:opacity-50"
+          >
+            Back to Look
+          </button>
+          <button
+            type="button"
+            disabled={isBusy || liveBusy}
+            onClick={() => void cancel()}
+            className="rounded px-3 py-1 text-sm disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={isBusy || liveBusy}
             onClick={close}
             className="rounded border border-line px-3 py-1 text-sm disabled:opacity-50"
           >
@@ -390,23 +384,6 @@ export default function LookEditorDialog({
           </button>
         </span>
       </div>
-      <fieldset
-        disabled={isBusy || liveBusy || liveRunning}
-        className="shrink-0 border-b border-line px-3 py-2"
-      >
-        <Tabs
-          tabs={[
-            ["settings", "Theme and settings"],
-            ["customize", "Customize"],
-          ]}
-          value={tab}
-          onChange={(next) => {
-            if (isBusy || liveBusy || livePending.current) return;
-            if (next === "customize" && !draft) startDraft();
-            else setTab(next);
-          }}
-        />
-      </fieldset>
       {unsaved && (
         <div
           role="status"
@@ -421,7 +398,7 @@ export default function LookEditorDialog({
           {!fromLook?.theme && (
             <button
               type="button"
-              disabled={isBusy || liveBusy || liveRunning}
+              disabled={isBusy || liveBusy}
               onClick={() => void saveSettings()}
               className="rounded border border-line px-3 py-1 text-sm disabled:opacity-50"
             >
@@ -435,43 +412,25 @@ export default function LookEditorDialog({
           {saveError}
         </p>
       )}
-      <PendingEdits.Provider value={edits.report}>
-        <div hidden={tab !== "settings"} className="min-h-0 flex-1 overflow-auto">
-          <fieldset disabled={isBusy || liveBusy || liveRunning}>
-            <UxSource text={liveProject.files.ux} ux={spec.ux}>
-              <ThemeSettings
-                key={settingsInstance}
-                spec={spec}
-                run={runLive}
-                themes={liveProject.themes}
-                ownThemes={liveProject.ownThemes}
-                target={target}
-                onTarget={setTarget}
-                onCustomize={startDraft}
-              />
-            </UxSource>
-          </fieldset>
-        </div>
-        <div hidden={tab !== "customize"} className="min-h-0 flex-1">
-          {draft && settledAt === undefined && (
-            <p role="status" className="p-3 text-sm text-quiet">
-              Waiting for the preview to start…
-            </p>
-          )}
-          {draft && settledAt !== undefined && (
-            <LookEditor
-              key={instance}
-              host={host}
-              initialTheme={draft.theme}
-              initialTarget={draft.target}
-              showGallery={false}
-              onTargetChange={(page) => {
-                draftTarget.current = page;
-              }}
-            />
-          )}
-        </div>
-      </PendingEdits.Provider>
+      <div className="min-h-0 flex-1">
+        {draft && settledAt === undefined && (
+          <p role="status" className="p-3 text-sm text-quiet">
+            Waiting for the preview to start…
+          </p>
+        )}
+        {draft && settledAt !== undefined && (
+          <LookEditor
+            key={instance}
+            host={host}
+            initialTheme={draft.theme}
+            initialTarget={draft.target}
+            showGallery={false}
+            onTargetChange={(page) => {
+              draftTarget.current = page;
+            }}
+          />
+        )}
+      </div>
     </dialog>
   );
 }

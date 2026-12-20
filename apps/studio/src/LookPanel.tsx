@@ -153,6 +153,9 @@ export function LookPanel({
   previewPath,
   onVisit,
   onRefresh,
+  onCustomize,
+  away = false,
+  spent = 0,
   onClose,
 }: {
   project: Project;
@@ -163,12 +166,18 @@ export function LookPanel({
   /** Show this page in the preview (a clean visit from the list of customized pages). */
   onVisit: (path: string) => void;
   onRefresh: () => Promise<void>;
-  onClose: (options: {
-    error?: string;
-    kept?: boolean;
-    /** Customize: the lab opens on this theme with this panel's changes still undoable. */
-    customize?: { theme?: string; settings?: LookDraft; session: LookSession };
+  /** Customize: the lab opens on this theme, this panel's changes still undoable, and Look waits. */
+  onCustomize: (lab: {
+    theme?: string;
+    settings?: LookDraft;
+    page?: string;
+    session: LookSession;
   }) => void;
+  /** The lab is open on top: Look stays, hidden, with its draft. */
+  away?: boolean;
+  /** Counts the times the lab kept what Look had tried: that draft is spent. */
+  spent?: number;
+  onClose: (options: { error?: string; kept?: boolean }) => void;
 }) {
   const lookProject = project.lookProject ?? "";
   const authored = (text: string | undefined, setting: Setting, page?: string) => {
@@ -232,6 +241,11 @@ export function LookPanel({
     };
   }, [subjects]);
   const [pending, setPending] = useState(0);
+  // The lab kept what was tried on here (its Apply, or Save them): nothing is tried on any more.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the lab says so
+  useEffect(() => {
+    if (spent > 0) update({});
+  }, [spent]);
   const [removal, setRemoval] = useState<LookRemoval>();
   const removing = useRef(false);
   const [closing, setClosing] = useState(false);
@@ -567,22 +581,21 @@ export function LookPanel({
     // X and Escape apply what is only tried on; a refused one keeps the panel open, still tried.
     // Customize writes nothing: the theme and the settings tried on go to the lab as a draft.
     if (keep && !customize && tried && !(await applyDraft())) return;
-    closed.current = true;
-    setClosing(true);
     if (customize) {
-      // Nothing is finished here: the lab's Cancel undoes this session's changes, its Close keeps them.
+      // Nothing is finished here: the lab's Cancel undoes this session's changes, its Close keeps
+      // them, and Back returns to this panel as it is.
       const { preset: theme, ...settings } = draftNow.current;
       await onRefresh();
-      onClose({
-        customize: {
-          ...(theme ? { theme } : {}),
-          ...(draftIsEmpty(settings) ? {} : { settings }),
-          session,
-        },
-        kept: session.changed,
+      onCustomize({
+        ...(theme ? { theme } : {}),
+        ...(draftIsEmpty(settings) ? {} : { settings }),
+        ...(pageId ? { page: pageId } : {}),
+        session,
       });
       return;
     }
+    closed.current = true;
+    setClosing(true);
     let refusal: string | undefined;
     try {
       await session.finish(keep, undefined, project.revision);
@@ -655,7 +668,7 @@ export function LookPanel({
       aria-busy={pending > 0 || closing}
       data-look-panel={place}
       className={cx("look-panel", `look-panel-${place}`)}
-      style={place === "sheet" ? undefined : { top }}
+      style={{ ...(place === "sheet" ? {} : { top }), ...(away ? { display: "none" } : {}) }}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
