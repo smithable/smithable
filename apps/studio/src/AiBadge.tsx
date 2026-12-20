@@ -55,15 +55,12 @@ export function BadgeOverlay({ onClose }: { onClose: () => void }) {
       ref={dialog}
       aria-label={BADGE_WORDS.overlayTitle}
       className="m-auto w-[min(32rem,92vw)] rounded-lg bg-panel p-0 text-sm text-fg shadow-xl backdrop:bg-black/30"
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
+      onClose={onClose}
     >
       <DialogHeader
         title={BADGE_WORDS.overlayTitle}
         closeLabel={`${BADGE_WORDS.close} ${BADGE_WORDS.overlayTitle}`}
-        onClose={onClose}
+        onClose={() => dialog.current?.close()}
       />
       <ol className="list-decimal space-y-2 p-5 pl-10">
         {BADGE_WORDS.overlay.map((line, i) => (
@@ -81,7 +78,7 @@ export function BadgeOverlay({ onClose }: { onClose: () => void }) {
         ))}
       </ol>
       <div className="flex justify-end px-5 pb-5">
-        <Button onClick={onClose}>{BADGE_WORDS.close}</Button>
+        <Button onClick={() => dialog.current?.close()}>{BADGE_WORDS.close}</Button>
       </div>
     </dialog>
   );

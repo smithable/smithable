@@ -36,7 +36,7 @@ export function TroubleshootDialog({
         title="What went wrong"
         titleClassName="text-sm font-semibold"
         closeLabel="Close troubleshooting"
-        onClose={onClose}
+        onClose={() => dialog.current?.close()}
       />
       <div className="space-y-3 p-4">
         <p className="whitespace-pre-wrap text-sm">{error}</p>
@@ -65,7 +65,7 @@ export function TroubleshootDialog({
           <Button variant="ghost" onClick={() => location.reload()}>
             Reload Studio
           </Button>
-          <Button onClick={onClose}>Close</Button>
+          <Button onClick={() => dialog.current?.close()}>Close</Button>
         </div>
       </div>
     </dialog>
