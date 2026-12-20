@@ -9038,31 +9038,39 @@ async function aiMarkCheck(dir, base) {
   // An order page's choices (OrderPage.tsx): each sample picture an AI made is marked there too.
   // The choices are the records of the page's own model, so only that model's sample pictures
   // show there: an app whose other records have pictures has none to mark on this page.
-  const ordered = ir.pages
-    .flatMap((page) => (page.pattern.kind === "order" ? [page.pattern.from] : []))
-    .filter((model, at, all) => all.indexOf(model) === at)
-    .map((model) => join(dir, "samples", `${model}.yml`))
-    .filter((path) => existsSync(path))
-    .map((path) => readFileSync(path, "utf8"))
-    .join("\n");
+  // Each model's sample file is read once, however many order pages take their choices from it;
+  // every page is then held to its own model's samples.
+  const sampleOf = new Map();
+  for (const page of ir.pages) {
+    const model = page.pattern.kind === "order" ? page.pattern.from : undefined;
+    const path = model && join(dir, "samples", `${model}.yml`);
+    if (model && !sampleOf.has(model))
+      sampleOf.set(model, existsSync(path) ? readFileSync(path, "utf8") : "");
+  }
+  const ordered = [...sampleOf.values()].join("\n");
+  const orderPages = ir.pages.filter((page) => page.pattern.kind === "order");
   if (orderRoutes.length && ordered.includes("generated: true"))
     try {
       await asyncStep("an order page's choices with pictures an AI made are marked", async () => {
-        const html = (
-          await Promise.all(orderRoutes.map(async (r) => (await fetch(`${base}${r}`)).text()))
-        ).join("");
-        const choices = html.split('data-part="choice"').slice(1);
-        const pictured = choices.filter((c) => c.split("</li>")[0].includes('src="/files/'));
-        const unmarked = pictured.filter(
-          (c) => !c.split("</li>")[0].includes('data-part="ai-mark"'),
-        );
-        if (!pictured.length) throw new Error("no choice with a picture on the order page");
-        // A sample picture of the maker's own (no generated: true) is rightly left unmarked.
-        const own = (ordered.match(/\bfile: [^,}]+,[^}]*\}/g) ?? []).filter(
-          (p) => !p.includes("generated: true"),
-        ).length;
-        if (unmarked.length > own)
-          throw new Error(`${unmarked.length} of ${pictured.length} choices unmarked`);
+        let shown = 0;
+        for (const page of orderPages) {
+          const html = await (await fetch(`${base}${page.route}`)).text();
+          const choices = html.split('data-part="choice"').slice(1);
+          const pictured = choices.filter((c) => c.split("</li>")[0].includes('src="/files/'));
+          const unmarked = pictured.filter(
+            (c) => !c.split("</li>")[0].includes('data-part="ai-mark"'),
+          );
+          shown += pictured.length;
+          // A sample picture of the maker's own (no generated: true) is rightly left unmarked.
+          const own = (
+            sampleOf.get(page.pattern.from).match(/\bfile: [^,}]+,[^}]*\}/g) ?? []
+          ).filter((p) => !p.includes("generated: true")).length;
+          if (unmarked.length > own)
+            throw new Error(
+              `${page.route}: ${unmarked.length} of ${pictured.length} choices unmarked`,
+            );
+        }
+        if (!shown) throw new Error("no choice with a picture on the order page");
       });
     } catch {
       // Reported by the step.
