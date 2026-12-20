@@ -56,7 +56,7 @@ import {
   keepLook,
   type LookChange,
   type LookDraft,
-  type LookSession,
+  LookSession,
   lookSeed,
 } from "./first-look";
 import {
@@ -249,6 +249,8 @@ export function App() {
   const [editingLook, setEditingLook] = useState<{
     project: Project;
     path: string;
+    /** Opened with no Look panel behind it (an app without a look file): no way back. */
+    standalone?: boolean;
     /** Opened by Look's Customize: a draft of this theme, Look's changes still undoable. */
     fromLook: { theme?: string; settings?: LookDraft; page?: string; session: LookSession };
   }>();
@@ -1168,8 +1170,20 @@ export function App() {
     pauseGuide();
     showWindow("preview");
     if (spec.ux) setLookOpen(true);
-    else
-      setMessage({ ok: false, text: "The app's description has a mistake; ask Smith to fix it." });
+    // An app without a look file of its own has no Look panel: the look editor opens on its own.
+    else if (project)
+      setEditingLook({
+        project,
+        path: keptPage(),
+        standalone: true,
+        fromLook: {
+          session: new LookSession(
+            { values: {}, revision: project.revision ?? "" },
+            (change, revision, keepNewerLook) =>
+              api.undoThemeChoice(change, revision, project.lookProject ?? "", keepNewerLook),
+          ),
+        },
+      });
   };
   const endGuide = (completed = true) => {
     if (completed) {
@@ -2685,10 +2699,14 @@ export function App() {
                 preview={previewIs}
                 fromLook={editingLook.fromLook}
                 // Back to Look as it was, its draft too; one the lab itself kept is spent.
-                onBack={({ applied }) => {
-                  setEditingLook(undefined);
-                  if (applied) setLabKept((count) => count + 1);
-                }}
+                {...(editingLook.standalone
+                  ? {}
+                  : {
+                      onBack: ({ applied }: { applied: boolean }) => {
+                        setEditingLook(undefined);
+                        if (applied) setLabKept((count) => count + 1);
+                      },
+                    })}
                 // Close and Cancel end Look with the lab; Close keeps what Look had written.
                 onClose={(result) => {
                   const { session } = editingLook.fromLook;

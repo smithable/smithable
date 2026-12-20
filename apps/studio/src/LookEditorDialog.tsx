@@ -51,7 +51,7 @@ export default function LookEditorDialog({
     session: LookSession;
   };
   /** Back to Look with its draft: it asks Look to drop the draft the lab itself kept (`applied`). */
-  onBack: (result: { applied: boolean }) => void;
+  onBack?: (result: { applied: boolean }) => void;
   onClose: (result?: { error?: string; undone?: boolean }) => void;
 }) {
   const [project, setProject] = useState(initialProject);
@@ -112,7 +112,7 @@ export default function LookEditorDialog({
     if (dirty.current && !window.confirm("Discard these unsaved look edits and go back to Look?"))
       return;
     dialog.current?.close();
-    onBack({ applied: kept.current });
+    onBack?.({ applied: kept.current });
   };
   const cancel = async () => {
     // Cancel says what it does: the draft and Look's changes go, without asking again.
@@ -367,14 +367,16 @@ export default function LookEditorDialog({
           Look · {project.name} · Customize
         </span>
         <span className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={isBusy || liveBusy}
-            onClick={back}
-            className="rounded px-3 py-1 text-sm disabled:opacity-50"
-          >
-            Back to Look
-          </button>
+          {onBack && (
+            <button
+              type="button"
+              disabled={isBusy || liveBusy}
+              onClick={back}
+              className="rounded px-3 py-1 text-sm disabled:opacity-50"
+            >
+              Back to Look
+            </button>
+          )}
           <button
             type="button"
             disabled={isBusy || liveBusy}
