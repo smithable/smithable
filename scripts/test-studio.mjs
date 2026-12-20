@@ -3769,7 +3769,7 @@ try {
   );
 
   await step(
-    "Look's Header style: keyboard focus, written at once, the preview draws it, Undo and Redo, Theme's own takes it away, and a refused choice keeps the last (T4211)",
+    "Look's Header style: keyboard focus, written at once, the preview draws it, Undo and Redo, and Theme's own takes it away (T4211)",
     async () => {
       const ux = () => readFileSync(join(dir, "smithable.ux.yml"), "utf8");
       const waitUx = async (re, wanted = true) => {
