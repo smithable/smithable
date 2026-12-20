@@ -9,6 +9,8 @@ import {
   draftWords,
   type LookDraft,
   type LookSession,
+  labKey,
+  spendsLookDraft,
 } from "./first-look";
 import { lookPage, type PreviewAt, previewSettled, waitForPreview } from "./look-page";
 import { keptPage } from "./shared";
@@ -79,7 +81,6 @@ export default function LookEditorDialog({
     path: draftPath(initialTarget ?? null),
   }));
   const draftTarget = useRef<string | null>(initialTarget ?? null);
-  const labApplies = useRef(0);
   // Whether the lab itself kept something (its Apply, or Save them): Look's draft is then spent.
   const kept = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -144,17 +145,21 @@ export default function LookEditorDialog({
     setBusy(true);
     setSaveError(undefined);
     try {
-      await fromLook.session.set(`look-settings-${++labApplies.current}`, "saved", (revision) =>
-        steps.length === 1
-          ? api.lookChange(only.op, only.args, revision, project.lookProject ?? "")
-          : api.lookChange(
-              "batch",
-              { operations: steps, label: "Apply the look" },
-              revision,
-              project.lookProject ?? "",
-              undefined,
-              true,
-            ),
+      await fromLook.session.set(
+        labKey("look-settings"),
+        "saved",
+        (revision) =>
+          steps.length === 1
+            ? api.lookChange(only.op, only.args, revision, project.lookProject ?? "")
+            : api.lookChange(
+                "batch",
+                { operations: steps, label: "Apply the look" },
+                revision,
+                project.lookProject ?? "",
+                undefined,
+                true,
+              ),
+        fromLook.page,
       );
       setUnsaved(undefined);
       kept.current = true;
@@ -306,14 +311,21 @@ export default function LookEditorDialog({
             });
           const result =
             route === "/api/apply"
-              ? await asLookChange(fromLook.session, `lab-${++labApplies.current}`, applyNow)
+              ? await asLookChange(
+                  fromLook.session,
+                  labKey("lab"),
+                  applyNow,
+                  typeof sent.page === "string" ? sent.page : undefined,
+                )
               : await api.applyLook("addTheme", args, project.lookProject ?? "");
           if (!result.ok)
             return Response.json(
               { ok: false, output: result.output, error: result.output },
               { status: 409 },
             );
-          if (route === "/api/apply") kept.current = true;
+          // Only an Apply in the scope Look was in keeps what Look had tried on.
+          if (route === "/api/apply" && spendsLookDraft(sent.page, fromLook.page))
+            kept.current = true;
           if (tried) {
             unsavedNow.current = undefined;
             setUnsaved(undefined);
@@ -437,13 +449,19 @@ async function asLookChange(
   session: LookSession,
   key: string,
   apply: (revision: string) => Promise<Result>,
+  page?: string,
 ): Promise<Result> {
   let result: Result | undefined;
   try {
-    await session.set(key, "applied", async (revision) => {
-      result = await apply(revision);
-      return result;
-    });
+    await session.set(
+      key,
+      "applied",
+      async (revision) => {
+        result = await apply(revision);
+        return result;
+      },
+      page,
+    );
   } catch (reason) {
     if (!result) return { ok: false, output: (reason as Error).message };
     // Applied, but Look's session could not record it: say so rather than report a clean Apply.
