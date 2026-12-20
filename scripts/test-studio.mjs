@@ -3850,7 +3850,10 @@ try {
       const before = ux();
       const panel = await open();
       // The explanation: reachable by keyboard, Escape closes it and focus is back on its button.
-      const info = panel.getByRole("button", { name: "How the menu choices work", exact: true });
+      // The app's and the open page's menu each have one; the app's is the first.
+      const info = panel
+        .getByRole("button", { name: "How the menu choices work", exact: true })
+        .first();
       await info.focus();
       await page.keyboard.press("Enter");
       const dialog = page.getByRole("dialog", { name: "How the menu choices work" });
