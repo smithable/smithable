@@ -397,7 +397,7 @@ export async function checkFirstLook(browser, base, shot) {
     await look.click();
     await applyCard(current);
     const chosen = await project();
-    await panel.getByRole("button", { name: "Close Look", exact: true }).click();
+    await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
     await panel.waitFor({ state: "detached" });
     assert.equal((await project()).files.ux, chosen.files.ux, "Close did not keep the change");
     // A theme only tried on is applied by Close, one setTheme (one Undo away), and comes off.
@@ -405,7 +405,8 @@ export async function checkFirstLook(browser, base, shot) {
     await panel.getByRole("button", { name: alternativeName, exact: true }).click();
     await tried.waitFor({ state: "attached" });
     const closing = operations(page);
-    await panel.getByRole("button", { name: "Close Look", exact: true }).click();
+    await panel.getByText("Closing keeps changes.", { exact: true }).waitFor();
+    await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
     await panel.waitFor({ state: "detached" });
     await tried.waitFor({ state: "detached" });
     assert.deepEqual(closing, ["setTheme"], "Close made other changes than one setTheme");

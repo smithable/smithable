@@ -275,7 +275,7 @@ export async function checkPicturePicker(port = 5840) {
     const manualResult = await (await manual).json();
     assert.ok(manualResult.ok, manualResult.output);
     await page.waitForFunction(() => document.querySelector('.look-panel[aria-busy="false"]'));
-    await opened.picker.getByRole("button", { name: "Close Look", exact: true }).click();
+    await opened.picker.getByRole("button", { name: "Apply and close Look", exact: true }).click();
     await opened.picker.waitFor({ state: "detached" });
     for (const [i, file] of paths.entries())
       assert.equal(hash(readFileSync(join(images, file))), expected("v2", "lifelike", i).sha256);

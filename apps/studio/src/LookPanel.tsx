@@ -57,7 +57,7 @@ import {
   tryThemeInPreview,
 } from "./preview";
 import { ThemeCards } from "./ThemeCards";
-import { Button, cx, Select } from "./ui";
+import { Button, cx, Select, WindowCloseButton } from "./ui";
 
 /** The settings Look shows, each a key of smithable.ux.yml's theme (look.md §1). */
 const SETTINGS = {
@@ -218,6 +218,11 @@ export function LookPanel({
     };
   }, [subjects]);
   const [pending, setPending] = useState(0);
+  const pendingNow = useRef(0);
+  const countPending = (delta: number) => {
+    pendingNow.current += delta;
+    setPending(pendingNow.current);
+  };
   const [removal, setRemoval] = useState<LookRemoval>();
   const removing = useRef(false);
   const [closing, setClosing] = useState(false);
@@ -278,7 +283,7 @@ export function LookPanel({
     page?: string,
   ) => {
     if (closed.current || removing.current) return false;
-    setPending((n) => n + 1);
+    countPending(1);
     setError(undefined);
     try {
       await session.set(key, value, apply, page);
@@ -287,8 +292,13 @@ export function LookPanel({
       setError((reason as Error).message);
       return false;
     } finally {
-      await onRefresh();
-      setPending((n) => n - 1);
+      try {
+        await onRefresh();
+      } catch (reason) {
+        setError((message) => message ?? (reason as Error).message);
+      } finally {
+        countPending(-1);
+      }
     }
   };
   // The tried theme's CSS is written again whenever the app's other settings change, so the
@@ -457,7 +467,7 @@ export function LookPanel({
       return;
     }
     removing.current = true;
-    setPending((count) => count + 1);
+    countPending(1);
     setError(undefined);
     try {
       const { page, section, revision } = request;
@@ -482,7 +492,7 @@ export function LookPanel({
         setError((message) => message ?? (reason as Error).message);
       } finally {
         removing.current = false;
-        setPending((count) => count - 1);
+        countPending(-1);
         heading.current?.focus();
       }
     }
@@ -537,7 +547,7 @@ export function LookPanel({
     return false;
   };
   const close = async (keep: boolean, customize = false) => {
-    if (closed.current || applying.current || removing.current) return;
+    if (closed.current || applying.current || removing.current || pendingNow.current) return;
     if (customize && !allowed({ type: "customize" })) return;
     setVisiting(undefined);
     // X and Escape apply what is only tried on; a refused one keeps the panel open, still tried.
@@ -633,10 +643,10 @@ export function LookPanel({
       className={cx("look-panel", `look-panel-${place}`)}
       style={place === "sheet" ? undefined : { top }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          void close(true);
-        }
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void close(true);
       }}
     >
       <div className="flex shrink-0 items-start justify-between gap-2 px-4 pt-4">
@@ -653,25 +663,11 @@ export function LookPanel({
             {target.kind === "app" ? "Whole app" : `This page · ${target.route}`}
           </p>
         </div>
-        <button
-          type="button"
-          aria-label="Close Look"
-          title="Close Look"
-          disabled={closing || removing.current}
-          className="grid size-8 place-items-center rounded-md text-muted hover:bg-subtle hover:text-fg"
-          onClick={() => void close(true)}
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            className="size-5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-          >
-            <path d="M6 6l12 12M18 6 6 18" />
-          </svg>
-        </button>
+        <WindowCloseButton
+          label="Apply and close Look"
+          disabled={closing || pending > 0}
+          onClose={() => void close(true)}
+        />
       </div>
       <div className="min-h-0 flex-1 space-y-4 overflow-auto px-4 py-3">
         <div className="space-y-1">
@@ -980,20 +976,23 @@ export function LookPanel({
           {notice}
         </p>
       )}
-      <div className="flex shrink-0 items-center justify-between gap-3 border-t border-line p-4">
-        <Button variant="ghost" disabled={closing} onClick={() => void close(false)}>
+      <p className="shrink-0 border-t border-line px-4 pt-3 text-xs text-muted">
+        Closing keeps changes.
+      </p>
+      <div className="flex shrink-0 items-center justify-between gap-3 px-4 pb-4 pt-2">
+        <Button variant="ghost" disabled={closing || pending > 0} onClick={() => void close(false)}>
           Cancel
         </Button>
         <span className="flex items-center gap-2">
           <Button
             variant={tried ? "ghost" : "primary"}
-            disabled={closing}
+            disabled={closing || pending > 0}
             onClick={() => void close(true, true)}
           >
             Customize
           </Button>
           {tried && (
-            <Button disabled={busy} onClick={() => void applyDraft()}>
+            <Button disabled={busy || pending > 0} onClick={() => void applyDraft()}>
               Apply
             </Button>
           )}

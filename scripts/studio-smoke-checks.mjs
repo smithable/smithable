@@ -20,7 +20,7 @@ async function checkBuilder(page, phone) {
   const hint = (name) => page.getByRole("button", { name, exact: true });
   const look = page.getByRole("complementary", { name: "Look", exact: true });
   await (await toolbarAction(page, "Look")).click();
-  await look.getByRole("button", { name: "Close Look", exact: true }).click();
+  await look.getByRole("button", { name: "Apply and close Look", exact: true }).click();
   await look.waitFor({ state: "detached" });
 
   const showPreview = async () => {

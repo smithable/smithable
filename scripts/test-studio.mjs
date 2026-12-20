@@ -3521,7 +3521,7 @@ try {
       await menuSwitch.click();
       await menuInBar.first().waitFor({ state: "attached" });
       if (barHides().length) throw new Error(`still hidden: ${barHides().join()}`);
-      await siteLook.getByRole("button", { name: "Close Look", exact: true }).click();
+      await siteLook.getByRole("button", { name: "Apply and close Look", exact: true }).click();
       await siteLook.waitFor({ state: "hidden" });
       const item = topBar.locator('[data-sm-concept="text:pages.customers.title"]:visible');
       const drawer = topBar.getByRole("button", { name: "Open menu", exact: true });
@@ -3691,7 +3691,7 @@ try {
       await panel.getByText("This page · /home", { exact: true }).waitFor({ timeout: 60000 * P });
       // The font is now marked as the page's own.
       await panel.getByText("set for this page").first().waitFor();
-      await page.getByRole("button", { name: "Close Look", exact: true }).click();
+      await page.getByRole("button", { name: "Apply and close Look", exact: true }).click();
       await panel.waitFor({ state: "detached" });
     },
   );
