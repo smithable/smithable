@@ -1,5 +1,6 @@
 import {
   FIELD_LOOKS,
+  HEADER_MATERIALS,
   UX_CAPABILITIES,
   type UxCapabilityId,
   uxChoiceProblem,
@@ -24,6 +25,25 @@ const BACKGROUNDS: [string, string][] = [
   ["shapes-slopes", "Slopes"],
   ["shapes-fan", "Fan"],
 ];
+
+/** The public header's style (T4211): a header look by plain name, in the order Look offers them. */
+export const HEADER_STYLES: [string, string][] = [
+  ["translucent", "Glass"],
+  ["own-design", "Own design"],
+  ["seamless-line", "Seamless + line"],
+  ["translucent-own", "Translucent own"],
+  ["flat-tint", "Flat tint"],
+  ["flat-contrast", "Flat contrast"],
+  ["none", "Plain"],
+  ["floating-glass", "Floating glass"],
+];
+
+/** Why a header style was not changed: the engine's words, and that the last choice stays. */
+export function headerStyleRefusal(message: string, uncertain = false): string {
+  return uncertain
+    ? `The header style could not be confirmed. (${message}) Close Look and open it again to read the app again.`
+    : `Header style not changed; the last choice stays. (${message})`;
+}
 
 /** The pages with a background of their own, and those whose sections have one: they keep it. */
 export function ownBackgrounds(text: string | undefined): { pages: string[]; sections: string[] } {
@@ -72,6 +92,7 @@ export function authoredAt(text: string | undefined, path: readonly string[]): s
 export const appSettingValues = (text: string | undefined): Record<string, string> => ({
   background: authoredAt(text, ["theme", "brand", "background"]),
   field: authoredAt(text, ["field"]),
+  headerLook: authoredAt(text, ["header", "look"]),
   motion: authoredAt(text, ["theme", "motion"]),
   ...Object.fromEntries(
     SHELL.map((shell) => [`menu.${shell}`, authoredAt(text, UX_CAPABILITIES[shell].rawPath)]),
@@ -164,6 +185,60 @@ export function AppLook({
           }}
         />
       </Row>
+    </>
+  );
+}
+
+/**
+ * The public header's style, one choice beside which parts it shows (a style is neither
+ * visibility nor background): written at once, so Cancel takes it back. Theme's own leaves the
+ * app saying nothing, and a page's own choice in Layout still wins.
+ */
+export function HeaderStyle({
+  text,
+  write,
+  id,
+  refusal,
+}: {
+  text: string | undefined;
+  write: Write;
+  id: string;
+  refusal?: { message: string; uncertain: boolean };
+}) {
+  const said = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (refusal) said.current?.scrollIntoView({ block: "nearest" });
+  }, [refusal]);
+  return (
+    <>
+      <Row label="Header style" htmlFor={`${id}-header-style`}>
+        <Select
+          id={`${id}-header-style`}
+          value={authoredAt(text, ["header", "look"])}
+          options={[
+            [OWN, "Theme's own"],
+            ...HEADER_STYLES.filter(([value]) =>
+              (HEADER_MATERIALS as readonly string[]).includes(value),
+            ),
+          ]}
+          onChange={(event) => {
+            const value = event.target.value;
+            void write("headerLook", value, "setAppLook", {
+              slot: "header",
+              look: value === OWN ? "default" : value,
+            });
+          }}
+        />
+      </Row>
+      <p className="-mt-1 text-sm text-muted" data-header-style-help>
+        Applies to landing pages; a page's own choice in Layout wins. Over a hero the bar stays
+        clear until the page scrolls. Glass styles keep the header sticky.
+      </p>
+      {refusal && (
+        <p ref={said} role="alert" className="-mt-1 text-sm text-danger" data-header-style-refusal>
+          {headerStyleRefusal(refusal.message, refusal.uncertain)}
+        </p>
+      )}
     </>
   );
 }
