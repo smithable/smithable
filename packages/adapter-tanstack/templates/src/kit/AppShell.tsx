@@ -1,6 +1,6 @@
 // Smithable app kit: the application frame with navigation menus and the signed-in user; the
 // menu stays in view while the page scrolls (a sidebar on wide screens, a bar at the top on a phone).
-import { Link, type LinkProps } from "@tanstack/react-router";
+import { Link, type LinkProps, useRouterState } from "@tanstack/react-router";
 import { LogOut, type LucideIcon, Menu, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
@@ -23,7 +23,33 @@ export interface MenuUi {
   items: { to: LinkProps["to"]; label: string; page?: string; icon?: LucideIcon; access: Rule }[];
 }
 
+/** One menu choice (the ux file's menu): auto is the context's own, a choice that wins over the app's. */
+export interface MenuRule {
+  placement?: "auto" | "top" | "side" | "none";
+  tone?: "match" | "plain" | "soft" | "contrast";
+}
+
+/**
+ * What the open page's menu is: its own choice, else the app's, key by key, the page found by its
+ * route (a page's record routes, /items/new, belong to it; the longest route wins).
+ */
+function menuOf(
+  rules: { app?: MenuRule; pages?: Record<string, MenuRule> } | undefined,
+  pathname: string,
+): MenuRule {
+  const routes = Object.keys(rules?.pages ?? {}).filter(
+    (r) => pathname === r || (r !== "/" && pathname.startsWith(`${r}/`)),
+  );
+  const page = rules?.pages?.[routes.sort((a, b) => b.length - a.length)[0] ?? ""];
+  return {
+    placement: page?.placement ?? rules?.app?.placement,
+    tone: page?.tone ?? rules?.app?.tone,
+  };
+}
+
 interface ShellProps {
+  /** The menu's placement and background, the app's and each page's (T4299); unsaid, navigation and chrome decide. */
+  menuRules?: { app?: MenuRule; pages?: Record<string, MenuRule> };
   appName: string;
   /** The app's mark, drawn before its name (the name says what it is, so its alt is empty). */
   logo?: string;
@@ -73,10 +99,27 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
   // Sign in, the page they are on, so there is none.
   const anyPage = shell.menus.some((m) => m.items.some((i) => allows(i.access, shell.viewer)));
   const menu = Boolean(shell.viewer) || anyPage;
-  const top = shell.navigation === "topbar" || shell.navigation === "topbar-centered";
-  const centered = shell.navigation === "topbar-centered";
+  const pathname = useRouterState({ select: (s) => (s.resolvedLocation ?? s.location).pathname });
+  const rule = menuOf(shell.menuRules, pathname);
+  // Top and side change where the links sit; auto and unsaid are the app's navigation. None draws
+  // no links: the bar or sidebar keeps the name and the person's own part.
+  const navigation =
+    rule.placement === "top"
+      ? shell.navigation === "topbar-centered"
+        ? "topbar-centered"
+        : "topbar"
+      : rule.placement === "side"
+        ? "sidebar"
+        : shell.navigation;
+  const bare = rule.placement === "none" ? { ...shell, menus: [] } : shell;
+  const top = navigation === "topbar" || navigation === "topbar-centered";
+  const centered = navigation === "topbar-centered";
   return (
-    <div data-kit="app-shell" className={top ? "min-h-dvh" : "min-h-dvh lg:flex"}>
+    <div
+      data-kit="app-shell"
+      data-menu-tone={rule.tone && rule.tone !== "match" ? rule.tone : undefined}
+      className={top ? "min-h-dvh" : "min-h-dvh lg:flex"}
+    >
       {/* Desktop: a sidebar, unless the menu sits in the bar across the top. */}
       {!top && (
         <aside
@@ -89,7 +132,7 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
           >
             <AppName {...shell} wrap />
           </p>
-          <Navigation {...shell} />
+          <Navigation {...bare} />
         </aside>
       )}
       {/* Phones and tablets: a header whose menu opens the same navigation as a drawer, over the
@@ -99,7 +142,7 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
       <header
         {...navigationMarker()}
         data-part="header"
-        data-navigation={top ? shell.navigation : "sidebar"}
+        data-navigation={top ? navigation : "sidebar"}
         className={`sticky top-0 z-30 flex h-18 items-center gap-2 border-b bg-sidebar px-2 text-sidebar-foreground ${top ? `lg:gap-6 lg:px-6 ${centered ? "lg:grid lg:grid-cols-[1fr_auto_1fr]" : ""}` : "lg:hidden"}`}
       >
         {menu && (
@@ -116,12 +159,12 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
         {top ? (
           // One landmark around the name and the links, however they are laid out.
           <nav aria-label={w.mainMenu} data-kit="nav-top" className="contents">
-            {centered && <TopLinks {...shell} half="start" />}
+            {centered && <TopLinks {...bare} half="start" />}
             <p className="min-w-0 truncate text-lg font-bold" title={shell.appName}>
               <AppName {...shell} />
             </p>
             <TopLinks
-              {...shell}
+              {...bare}
               half={centered ? "end" : undefined}
               onMenu={menu ? () => drawer.current?.showModal() : undefined}
             />
@@ -151,7 +194,7 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
             <X aria-hidden className="size-6" />
           </button>
         </div>
-        <Navigation {...shell} onNavigate={() => drawer.current?.close()} />
+        <Navigation {...bare} onNavigate={() => drawer.current?.close()} />
       </dialog>
       <main className="min-w-0 flex-1 px-5 py-6 lg:px-9 lg:py-8">{children}</main>
     </div>

@@ -6,6 +6,7 @@
 import { kebab, type PageIR, type PatternOf, pageModel } from "@smithable/core";
 import { hasSignIn } from "../auth.js";
 import { looks } from "../data.js";
+import { siteValue } from "../menu-rules.js";
 import {
   addressOwned,
   attr,
@@ -161,7 +162,7 @@ function ArticlesPage() {
   return ${
     framed
       ? `(
-    <LandingLayout appName={app.name}${ctx.t.logo} site={site}>
+    <LandingLayout appName={app.name}${ctx.t.logo} site={${siteValue(ctx.ux, page.id)}}>
       <div className="mx-auto max-w-6xl px-5 py-12">
         ${header}
         {list}
@@ -275,7 +276,7 @@ function ArticlePage() {
   return ${
     framed
       ? `(
-    <LandingLayout appName={app.name}${ctx.t.logo} site={site}>
+    <LandingLayout appName={app.name}${ctx.t.logo} site={${siteValue(ctx.ux, page.id)}}>
       <div className="px-5 py-12">{view}</div>
     </LandingLayout>
   );`

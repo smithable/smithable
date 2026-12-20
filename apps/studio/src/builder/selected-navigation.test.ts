@@ -70,3 +70,27 @@ test("the public top bar's panel starts from what the file hides, and from the a
   } as unknown as Spec;
   expect(selectedNavigation(bar, hiding)).toMatchObject({ header: { menu: false }, signIn: true });
 });
+
+test("the selected menu carries what the file says of the menu's placement and background, the app's and the page's (T4299)", () => {
+  const said = {
+    ...spec,
+    ux: {
+      ...spec.ux,
+      menu: { placement: "top", tone: "soft" },
+      header: { menu: false },
+      pages: { customers: { menu: { placement: "auto" } } },
+    },
+  } as unknown as Spec;
+  expect(selectedNavigation(menu("/customers"), said)).toMatchObject({
+    kind: "workspace",
+    menu: { placement: "top", tone: "soft" },
+    pageMenu: { placement: "auto", tone: "" },
+    headerMenuHidden: true,
+  });
+  // Unsaid is empty, inherited: not Automatic.
+  expect(selectedNavigation(menu("/customers"), spec)).toMatchObject({
+    menu: { placement: "", tone: "" },
+    pageMenu: { placement: "", tone: "" },
+    headerMenuHidden: false,
+  });
+});

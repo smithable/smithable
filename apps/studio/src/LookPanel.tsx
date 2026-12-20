@@ -18,6 +18,7 @@ import {
 } from "./AiBadge";
 import { api, type PictureStyles, type Project } from "./api";
 import { BADGE_WORDS, KIND_WORDS } from "./badge-words";
+import { openMenuPage as openMenuPageOf } from "./builder/menu-page";
 import {
   backSteps,
   covers,
@@ -41,7 +42,14 @@ import {
   triedThemeCss,
 } from "./first-look";
 import { LicensedLook } from "./LicensedLook";
-import { AppLook, appSettingValues, HeaderStyle, ImportTheme, MenuLook } from "./LookAppSettings";
+import {
+  AppLook,
+  appSettingValues,
+  HeaderStyle,
+  ImportTheme,
+  MenuLook,
+  PageMenuLook,
+} from "./LookAppSettings";
 import { type Custom, customNames, customPages, customWords, isCustom } from "./look-customs";
 import { BrandColor, OWN, Row } from "./look-rows";
 import {
@@ -448,6 +456,9 @@ export function LookPanel({
     return () => clearTimeout(timer);
   }, [previewPath, visiting]);
   const here = currentPage(previewPath, landings);
+  // The page the preview shows when it is not a landing page: its menu is chosen here too, whole app
+  // or not, without a look of its own for the page (T4299).
+  const openMenuPage = openMenuPageOf(spec, previewPath);
   // The preview is kept on a page while a look for it is only tried on; it says when it stayed.
   useEffect(() => {
     holdPreviewPage(target.kind === "page" && tried ? target.route : null);
@@ -1054,7 +1065,38 @@ export function LookPanel({
         )}
         {wholeApp && (
           <fieldset disabled={busy}>
-            <MenuLook text={project.files.ux} write={write} />
+            <MenuLook
+              text={project.files.ux}
+              write={write}
+              themePlacement={
+                parseDocument(project.files.ux ?? "").getIn(["menu", "placement"]) === undefined
+                  ? spec.ux?.menu?.placement
+                  : undefined
+              }
+            />
+          </fieldset>
+        )}
+        {pageId && (
+          <fieldset disabled={busy}>
+            <PageMenuLook
+              text={project.files.ux}
+              write={write}
+              page={pageId}
+              appPlacement={spec.ux?.menu?.placement ?? ""}
+            />
+          </fieldset>
+        )}
+        {wholeApp && openMenuPage && (
+          <fieldset disabled={busy}>
+            <PageMenuLook
+              key={openMenuPage.id}
+              text={project.files.ux}
+              write={write}
+              page={openMenuPage.id}
+              appPlacement={spec.ux?.menu?.placement ?? ""}
+              siteFrame={openMenuPage.siteFrame}
+              label={`the open page (${humanize(openMenuPage.id)})`}
+            />
           </fieldset>
         )}
         {pictures?.error && <p className="text-sm text-muted">{pictures.error}</p>}

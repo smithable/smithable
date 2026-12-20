@@ -296,6 +296,8 @@ Teams are not in v0.1, but the design leaves room for them. Records will later g
 
 This file describes how the app looks and feels, without changing what it does. It is technology-neutral: it contains no CSS or Tailwind classes. It refers to concepts by their manifest IDs.
 
+The menu's placement and background are two closed keys, `menu: { placement: auto|top|side|none, tone: match|plain|soft|contrast }`, for the app (and a theme's defaults) and for a page, inherited page, app, theme (T4299, passing the five questions of §2.4: every app has a menu, the words are closed and resolved by one precedence, they replace per-app CSS, they name no technology, and a theme can default them). `navigation` and `chrome` decide while they are unsaid; frames, links, permissions and the account entry stay their own keys. The generated shell reads them by route; an app that says neither is generated as before.
+
 ```yaml
 smithableUx: 0.1
 theme:

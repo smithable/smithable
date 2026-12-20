@@ -24,6 +24,9 @@ export const TRY_ONS = [
   "setMenuLayout",
   "setChrome",
   "setMenuActive",
+  // The menu's placement and background (T4299).
+  "setMenuPlacement",
+  "setMenuTone",
   "addTheme",
   // The app's background (T4163).
   "setAppLook",

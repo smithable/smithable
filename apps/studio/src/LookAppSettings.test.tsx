@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
+import { menuNote } from "./builder/MenuChoices";
 import {
   AppLook,
   appSettingValues,
@@ -10,7 +11,9 @@ import {
   headerStyleRefusal,
   keepsOwn,
   MenuLook,
+  menuWrite,
   ownBackgrounds,
+  PageMenuLook,
 } from "./LookAppSettings";
 
 const text = `smithableUx: 0.1
@@ -31,6 +34,8 @@ test("what the ux file says for each app-wide setting, and nothing for the rest"
     background: "#101820",
     field: "",
     headerLook: "",
+    menuPlacement: "",
+    menuTone: "",
     motion: "lively",
     "menu.navigation": "topbar",
     "menu.chrome": "",
@@ -54,7 +59,28 @@ test("the menu offers its layout, surface and active item, each with the theme's
   for (const label of ["Menu layout", "Menu surface", "Active menu item"])
     expect(markup).toContain(label);
   expect(markup).toMatch(/<option value="topbar" selected/);
-  expect(markup.match(/<option value=""/g)).toHaveLength(3);
+  // Three settings with the theme's own, and the placement and background with what they inherit.
+  expect(markup.match(/<option value=""/g)).toHaveLength(5);
+});
+
+test("Menu placement and background say what is inherited, offer Automatic as a choice and explain the effect (T4299)", () => {
+  const said = `${text}menu: { placement: none, tone: soft }\nheader: { menu: false }\n`;
+  const markup = renderToStaticMarkup(<MenuLook text={said} write={never} />);
+  expect(markup).toContain("Menu placement");
+  expect(markup).toContain("Menu background");
+  expect(markup).toContain("Inherited from the theme");
+  for (const word of ["Automatic", "Top", "Side", "None", "As header", "Plain", "Soft", "Contrast"])
+    expect(markup).toContain(`>${word}</option>`);
+  expect(markup).toMatch(/<option value="none" selected/);
+  expect(markup).toMatch(/<option value="soft" selected/);
+  // The cause of the hidden links is named, both keys, and the way to the explanation is a button.
+  expect(markup).toContain("either hides them");
+  expect(markup).toContain('aria-label="How the menu choices work"');
+  expect(appSettingValues(said)).toMatchObject({ menuPlacement: "none", menuTone: "soft" });
+  // Unsaid: inherited, and nothing selected but the theme's.
+  const own = renderToStaticMarkup(<MenuLook text={text} write={never} />);
+  expect(own).not.toContain("either hides them");
+  expect(own).toContain("Each page uses the menu its kind has");
 });
 
 const names = (markup: string) => {
@@ -218,4 +244,81 @@ test("a refused header style is said beside the control and keeps the last choic
   expect(renderToStaticMarkup(<HeaderStyle text={undefined} write={never} id="x" />)).not.toContain(
     "data-header-style-refusal",
   );
+});
+
+test("the menu note names the effective cause in every placement, and the page's control restores a hidden menu (T4299)", () => {
+  const base = { inheritedPlacement: "auto", siteFrame: false };
+  // Both keys hide: either hides, and the bar's switch is named when the placement allows links.
+  expect(menuNote({ ...base, placement: "none", headerMenuHidden: true })).toContain(
+    "either hides",
+  );
+  expect(menuNote({ ...base, placement: "none", headerMenuHidden: false })).not.toContain("either");
+  for (const placement of ["top", "auto", ""])
+    expect(menuNote({ ...base, placement, headerMenuHidden: true })).toContain("switch is off");
+  expect(menuNote({ ...base, placement: "top", headerMenuHidden: false })).not.toContain("off");
+  // An inherited placement says what it inherits: the theme's or the app's none.
+  expect(
+    menuNote({ ...base, placement: "", inheritedPlacement: "none", headerMenuHidden: false }),
+  ).toContain("hidden here");
+  // The open page's own control offers Automatic and Top, not Side on a public page, and Inherited.
+  const page = renderToStaticMarkup(
+    <PageMenuLook
+      text={
+        "smithableUx: 0.1\nmenu: { placement: none }\npages:\n  home:\n    menu: { placement: auto }\n"
+      }
+      write={never}
+      page="home"
+      appPlacement="none"
+    />,
+  );
+  expect(page).toContain("Menu on this page");
+  expect(page).toMatch(/<option value="auto" selected/);
+  expect(page).not.toContain('<option value="side"');
+  expect(page).toContain("Inherited from the whole app");
+  expect(page).not.toContain("Menu background");
+});
+
+test("the open page's menu control reaches a workspace page: tone and Side, and Inherited writes the restoring operation (T4299)", () => {
+  const text =
+    "smithableUx: 0.1\nmenu: { placement: top }\npages:\n  customers:\n    menu: { placement: none, tone: soft }\n";
+  const markup = renderToStaticMarkup(
+    <PageMenuLook
+      text={text}
+      write={never}
+      page="customers"
+      appPlacement="top"
+      siteFrame={false}
+      label="the open page (Customers)"
+    />,
+  );
+  expect(markup).toContain("Menu on the open page (Customers)");
+  expect(markup).toContain('aria-label="Menu placement for the open page (Customers)"');
+  expect(markup).toContain('aria-label="Menu background for the open page (Customers)"');
+  expect(markup).toContain('<option value="side"');
+  expect(markup).toMatch(/<option value="none" selected/);
+  expect(markup).toMatch(/<option value="soft" selected/);
+  // Restoring: Inherited removes the page's own key, for placement and tone, on that page.
+  expect(menuWrite("customers", "placement", "")).toEqual([
+    "menuPlacement:customers",
+    "",
+    "setMenuPlacement",
+    { page: "customers", placement: "inherit" },
+  ]);
+  expect(menuWrite("customers", "tone", "plain")[3]).toEqual({ page: "customers", tone: "plain" });
+  expect(menuWrite(undefined, "tone", "")[3]).toEqual({ tone: "inherit" });
+  // An inherited Side still warns when the public bar's own switch is off.
+  expect(
+    menuNote({
+      placement: "",
+      inheritedPlacement: "side",
+      headerMenuHidden: true,
+      siteFrame: false,
+    }),
+  ).toContain("switch is off");
+  // A site-frame page offers no Side and no tone.
+  const site = renderToStaticMarkup(
+    <PageMenuLook text={text} write={never} page="customers" appPlacement="" siteFrame />,
+  );
+  expect(site).not.toContain('<option value="side"');
+  expect(site).not.toContain("Menu background");
 });
