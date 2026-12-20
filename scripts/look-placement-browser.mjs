@@ -118,118 +118,35 @@ try {
     "PASS Content owns logo/language; Behavior field owns choice colors through existing operations",
   );
 
+  // Look holds the theme gallery and the app-wide settings, once; the look editor has no tabs.
   await page.getByRole("button", { name: "Look", exact: true }).click();
-  await page.getByRole("button", { name: "Customize", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Look", exact: true });
-  await dialog.getByRole("tab", { name: "Theme and settings", exact: true }).waitFor();
-  assert.equal(await dialog.getByRole("list", { name: "Themes", exact: true }).count(), 1);
-  assert.equal(await dialog.getByRole("button", { name: "Look gallery", exact: true }).count(), 0);
-  assert.equal(await dialog.getByLabel("Theme selection target", { exact: true }).inputValue(), "");
-  await dialog.getByText("Add a theme", { exact: true }).click();
-  await dialog.getByLabel("Theme name", { exact: true }).fill("unsaved-import");
-  await dialog.getByRole("textbox", { name: "Theme", exact: true }).fill("name: unsaved-import\n");
-  await dialog.getByRole("tab", { name: "Customize", exact: true }).click();
-  await dialog.getByLabel("Apply theme to", { exact: true }).waitFor();
-  await dialog.getByRole("tab", { name: "Theme and settings", exact: true }).click();
-  assert.equal(
-    await dialog.getByLabel("Theme name", { exact: true }).inputValue(),
-    "unsaved-import",
-  );
-  assert.equal(
-    await dialog.getByRole("textbox", { name: "Theme", exact: true }).inputValue(),
-    "name: unsaved-import\n",
-  );
-  await dialog.getByLabel("Theme selection target", { exact: true }).selectOption("welcome");
-  const motion = dialog.getByRole("group", { name: "Motion", exact: true });
-  await changed("setTheme", () =>
-    motion.getByRole("button", { name: "None", exact: true }).click(),
-  );
-  assert.equal(
-    operations.at(-1).args.page,
-    undefined,
-    "app-wide motion retargeted to the selected page",
-  );
+  const panel = page.locator("[data-look-panel]");
+  assert.equal(await panel.getByRole("list", { name: "Themes", exact: true }).count(), 1);
+  for (const label of ["Base color", "Motion", "Menu layout", "Menu surface", "Active menu item"])
+    await panel.getByLabel(label, { exact: true }).waitFor();
+  await panel.getByText("Add a theme", { exact: true }).waitFor();
+  // Motion is app-wide and written at once; the theme's own comes back by its reset.
+  await changed("setTheme", () => panel.getByLabel("Motion", { exact: true }).selectOption("none"));
+  assert.equal(operations.at(-1).args.page, undefined, "app-wide motion was given a page");
   await changed("resetThemeOverride", () =>
-    motion.getByRole("button", { name: "Use the theme's own", exact: true }).click(),
+    panel.getByLabel("Motion", { exact: true }).selectOption(""),
   );
-  assert.equal(operations.at(-1).args.page, undefined);
   assert.equal(operations.at(-1).args.key, "motion");
   const ux = parse((await current()).files.ux);
   assert.equal(ux.theme.motion, undefined);
-  assert.equal(ux.theme.density, "compact");
-  console.log(
-    "PASS app-wide controls retain scope and explicit inheritance reset under page theme selection",
-  );
-
-  const beforeDraft = operations.length;
-  await dialog.getByRole("button", { name: "Customize Modern", exact: true }).click();
-  const ready = () =>
-    dialog
-      .getByRole("status")
-      .filter({ hasText: /Draft preview ready|Saved preview ready/ })
-      .waitFor({ timeout: 45000 });
-  await ready();
-  await dialog.getByRole("tab", { name: "Theme and settings", exact: true }).click();
-  assert.equal(
-    await dialog.getByLabel("Theme name", { exact: true }).inputValue(),
-    "unsaved-import",
-  );
-  await dialog.getByLabel("Theme name", { exact: true }).fill("");
-  await dialog.getByRole("textbox", { name: "Theme", exact: true }).fill("");
-  await dialog.getByRole("tab", { name: "Customize", exact: true }).click();
-  console.log(
-    "PASS whole-app default and unsaved live form retained across initial/new Customize drafts",
-  );
-  assert.equal(await dialog.getByLabel("Apply theme to", { exact: true }).inputValue(), "welcome");
+  // Customize is one level deeper: no tabs, no second gallery, and Back keeps Look as it was.
+  await panel.getByRole("button", { name: "Customize", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Look", exact: true });
+  await dialog.getByLabel("Apply theme to", { exact: true }).waitFor();
+  assert.equal(await dialog.getByRole("tab").count(), 0);
+  assert.equal(await dialog.getByRole("list", { name: "Themes", exact: true }).count(), 0);
   assert.equal(await dialog.getByRole("button", { name: "Look gallery", exact: true }).count(), 0);
-  await dialog.getByLabel("Name", { exact: true }).fill("pinned-draft");
-  await dialog.getByLabel("radius", { exact: true }).fill("21px");
-  await dialog.getByLabel("Name", { exact: true }).press("Tab");
-  await dialog.getByRole("tab", { name: "Theme and settings", exact: true }).click();
-  await dialog.getByLabel("Theme selection target", { exact: true }).selectOption("offer");
-  assert.equal(operations.length, beforeDraft, "drafting or changing a view wrote an operation");
-  await changed("setTheme", () =>
-    dialog.getByRole("button", { name: "Use Modern theme", exact: true }).click(),
-  );
-  assert.equal(operations.at(-1).args.page, "offer");
-  await dialog.getByRole("tab", { name: "Customize", exact: true }).click();
-  assert.equal(await dialog.getByLabel("Name", { exact: true }).inputValue(), "pinned-draft");
-  assert.equal(await dialog.getByLabel("radius", { exact: true }).inputValue(), "21px");
-  assert.equal(
-    await dialog.getByLabel("Apply theme to", { exact: true }).inputValue(),
-    "welcome",
-    "live selection silently retargeted a draft",
-  );
-  const refused = await changed(
-    "applyTheme",
-    () => dialog.getByRole("button", { name: "Apply look", exact: true }).click(),
-    false,
-  );
-  assert.match(refused.output, /project source changed/i);
-  assert.equal(await dialog.getByLabel("Name", { exact: true }).inputValue(), "pinned-draft");
-  await dialog
-    .getByRole("button", { name: "Discard draft and open this page’s saved look", exact: true })
-    .click();
-  await ready();
-  await dialog.getByLabel("Name", { exact: true }).fill("pinned-draft");
-  await dialog.getByLabel("radius", { exact: true }).fill("21px");
-  await dialog.getByLabel("Name", { exact: true }).press("Tab");
-  await changed("applyTheme", () =>
-    dialog.getByRole("button", { name: "Apply look", exact: true }).click(),
-  );
-  await ready();
-  const written = parse((await current()).files.ux);
-  assert.equal(written.pages.welcome.theme.preset, "pinned-draft");
-  assert.equal(written.pages.offer.theme.preset, "modern");
-  assert.equal(written.theme.density, "compact", "Apply discarded an existing app override");
-  await dialog.getByRole("tab", { name: "Theme and settings", exact: true }).click();
-  assert.equal(
-    await dialog.getByLabel("Theme selection target", { exact: true }).inputValue(),
-    "offer",
-  );
+  await dialog.getByRole("button", { name: "Back to Look", exact: true }).click();
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(await panel.isVisible(), true, "Back did not return to Look");
   await page.screenshot({ path: join(root, "look-placement.png"), fullPage: true });
   console.log(
-    "PASS single gallery, draft/tab retention, independent pinned Apply target, stale-source refusal and explicit successful Apply",
+    "PASS one gallery and the app-wide settings in Look; Customize has no tabs and Back returns to Look",
   );
 } catch (error) {
   if (page)

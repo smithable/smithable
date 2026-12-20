@@ -462,7 +462,7 @@ export async function checkFirstLook(browser, base, shot) {
     await panel.getByRole("button", { name: "Apply", exact: true }).waitFor();
     await panel.getByRole("button", { name: "Customize", exact: true }).click();
     const lab = page.getByRole("dialog", { name: "Look", exact: true });
-    await lab.getByRole("tab", { name: "Customize", exact: true, selected: true }).waitFor();
+    await lab.getByRole("button", { name: "Back to Look", exact: true }).waitFor();
     // Customize writes nothing: the density tried on waits in the lab as "not saved yet", with the
     // theme, and the lab's one Apply keeps both as one operation.
     await lab.getByText(/^Not saved yet: .*density/).waitFor();

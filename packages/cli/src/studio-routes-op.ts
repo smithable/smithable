@@ -14,7 +14,7 @@ import { inkWashVersionRefusal, opRefusal, projectRefusal } from "./studio-op-ch
 import { pictureHashes, pinnedPictureVersion } from "./studio-picture-styles.js";
 
 /** Look writes whose exact change and source revision are returned to their editor. */
-const TRY_ONS = [
+export const TRY_ONS = [
   "setTheme",
   "resetThemeOverride",
   "setPictureStyle",

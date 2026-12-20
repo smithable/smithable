@@ -105,13 +105,10 @@ export default function LookEditorDialog({
     dialog.current?.close();
     onClose();
   };
-  // Back to Look: its draft stays as it was, and so do its changes; what is unsaved here is let go.
+  // Back to Look: its draft stays as it was, and so do its changes; only an edit made in this editor is let go.
   const back = () => {
     if (busy.current || liveBusy) return;
-    if (
-      (dirty.current || (unsaved && !fromLook.theme)) &&
-      !window.confirm("Discard these unsaved look edits and go back to Look?")
-    )
+    if (dirty.current && !window.confirm("Discard these unsaved look edits and go back to Look?"))
       return;
     dialog.current?.close();
     onBack({ applied: kept.current });
