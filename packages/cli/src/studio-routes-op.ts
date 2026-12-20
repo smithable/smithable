@@ -13,7 +13,7 @@ import type { Exchange, StudioContext } from "./studio-context.js";
 import { inkWashVersionRefusal, opRefusal, projectRefusal } from "./studio-op-checks.js";
 import { pictureHashes, pinnedPictureVersion } from "./studio-picture-styles.js";
 
-/** The changes a Look panel or a section form tries on, which Cancel undoes by their id. */
+/** Look writes whose exact change and source revision are returned to their editor. */
 const TRY_ONS = [
   "setTheme",
   "resetThemeOverride",
@@ -25,6 +25,7 @@ const TRY_ONS = [
   "setSectionFilm",
   // The look editor's Apply, when it was opened from Look's Customize (T1195, T4161).
   "applyTheme",
+  "removeLookOverride",
 ];
 
 /**

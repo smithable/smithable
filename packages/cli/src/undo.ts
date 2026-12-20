@@ -40,6 +40,7 @@ import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./p
 import { projectRevision } from "./project-revision.js";
 import { reopenScratchForCleanup, scratchDir, sealScratch, treeText } from "./secrets.js";
 import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
+import { undoLookFields } from "./undo-look-fields.js";
 import { installing } from "./vite-cache.js";
 
 /** A change in the history that can still be undone, newest first. */
@@ -72,6 +73,8 @@ interface UndoFlags {
   onPreview?: (preview: UndoPreview) => void;
   onRestored?: () => void;
   outcome?: Outcome;
+  /** Look Cancel after a standalone removal reverses owned fields without rewinding history. */
+  lookRevision?: { expected: string; onResult: (revision: string) => void };
 }
 
 /** The changes that are a person's own and not undone, newest first. */
@@ -207,9 +210,15 @@ export async function undoChange(
   change: string,
   flags: UndoFlags = {},
 ): Promise<number> {
-  return withOperationMutation(dir, io, (root, run) =>
-    undoChangeLocked(root, io, change, flags, run),
-  );
+  return withOperationMutation(dir, io, async (root, run) => {
+    if (flags.lookRevision && projectRevision(root) !== flags.lookRevision.expected) {
+      io.err("Another change came between. Look left its changes in history.\n");
+      return 1;
+    }
+    const status = await undoChangeLocked(root, io, change, flags, run);
+    if (status === 0 && !flags.check) flags.lookRevision?.onResult(projectRevision(root));
+    return status;
+  });
 }
 
 async function undoChangeLocked(
@@ -241,7 +250,8 @@ async function undoChangeLocked(
     return 1;
   }
   const forward = forwardOnly(dir, target);
-  if (target.sha === changes[0]?.sha && !forward) return undoLocked(dir, io, flags, target.sha);
+  if (target.sha === changes[0]?.sha && !forward && !flags.lookRevision)
+    return undoLocked(dir, io, flags, target.sha);
   if (target.runtime) {
     io.err("Undo the later app changes first, then undo the runtime update.\n");
     return 1;
@@ -254,7 +264,11 @@ async function undoChangeLocked(
   // the change left as the base, what it started from as the other side, the file now as ours.
   // Only the spec files: the change's generated files and migration stay, the pipeline makes new
   // ones, and a revert of the whole commit would clash on them with every later change.
-  const reverted = revertedFiles(dir, target.sha);
+  const reverted = revertedFiles(
+    dir,
+    target.sha,
+    !!flags.lookRevision || target.op === "removeLookOverride",
+  );
   if ("conflict" in reverted) {
     io.err(
       `Cannot undo "${target.subject}": a later change edited the same part (${reverted.conflict}). Undo that one first.\n`,
@@ -310,6 +324,7 @@ async function undoChangeLocked(
 export function revertedFiles(
   dir: string,
   sha: string,
+  lookFields = false,
 ): { files: FilesPlan["files"] } | { conflict: string } {
   const files: FilesPlan["files"] = {};
   const touched = git(dir, ["diff-tree", "--no-commit-id", "-r", "--name-only", "--root", sha])
@@ -323,6 +338,18 @@ export function revertedFiles(
     const ours = existsSync(at) ? treeText(at) : null;
     if (ours === base) {
       files[path] = other;
+      continue;
+    }
+    if (
+      lookFields &&
+      path === "smithable.ux.yml" &&
+      ours !== null &&
+      base !== null &&
+      other !== null
+    ) {
+      const merged = undoLookFields(ours, base, other);
+      if (merged === undefined) return { conflict: path };
+      files[path] = merged;
       continue;
     }
     if (base === null || other === null || ours === null) return { conflict: path };
