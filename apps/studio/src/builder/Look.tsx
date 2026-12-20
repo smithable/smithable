@@ -228,6 +228,7 @@ export function AppLanguage({ spec, run }: { spec: Spec; run: Run }) {
 export function PageLayout({
   spec,
   run,
+  themes,
   page,
   onPage,
   onBehavior,
@@ -235,6 +236,7 @@ export function PageLayout({
 }: {
   spec: Spec;
   run: Run;
+  themes: Project["themes"];
   page: string;
   onPage: (page: string) => void;
   onBehavior: (page: string) => void;
@@ -268,6 +270,9 @@ export function PageLayout({
         </button>
       </div>
       {!activePage && <p className="text-sm text-muted">No pages yet. Add a page in Behavior.</p>}
+      <Group title="Style rules">
+        <StyleRules ir={ir} />
+      </Group>
       <Group title="Pages">
         <label
           htmlFor="look-page-selector"
@@ -367,6 +372,9 @@ export function PageLayout({
                   </>
                 )}
                 {page.pattern.kind === "landing" && (
+                  <LandingTheme page={page.id} themes={themes} run={run} />
+                )}
+                {page.pattern.kind === "landing" && (
                   <LandingLook
                     page={page.id}
                     sections={page.pattern.sections}
@@ -378,6 +386,56 @@ export function PageLayout({
             );
           })}
       </Group>
+    </div>
+  );
+}
+
+/** A landing page's own theme, or the app's (look.md §1): chosen here, inherited when none is. */
+function LandingTheme({
+  page,
+  themes,
+  run,
+}: {
+  page: string;
+  themes: Project["themes"];
+  run: Run;
+}) {
+  const source = useUxSource(["pages", page, "theme", "preset"], "app");
+  const scope = useId();
+  return (
+    <div className="space-y-1">
+      <label htmlFor={`${scope}-theme`} className="flex items-center justify-between gap-3 text-sm">
+        Theme of this page
+        <Select
+          id={`${scope}-theme`}
+          aria-label={`Theme of ${humanize(page)}`}
+          value={source.present ? String(source.value) : ""}
+          options={[
+            ["", "The app's theme"],
+            ...themes.map((theme) => [theme.name, humanize(theme.name)] as [string, string]),
+          ]}
+          onChange={(e) =>
+            void (e.target.value
+              ? run("setTheme", { preset: e.target.value, page })
+              : run("resetThemeOverride", { key: "preset", page }))
+          }
+          className="w-44"
+        />
+      </label>
+      <p data-override-origin className="text-xs text-muted">
+        {source.present
+          ? "Theme selection: overridden here."
+          : "Theme selection: inherited from the app."}
+      </p>
+      {source.present && (
+        <button
+          type="button"
+          className="rounded border border-line px-3 py-1 text-sm"
+          onClick={() => void run("resetThemeOverride", { key: "preset", page })}
+        >
+          Use the app's theme
+        </button>
+      )}
     </div>
   );
 }

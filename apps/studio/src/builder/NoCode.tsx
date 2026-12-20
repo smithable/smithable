@@ -126,7 +126,7 @@ export function NoCode({
   onPlace: (place: Place["nocode"]) => void;
   target?: OpenPart;
   onTargetOpened?: () => void;
-  onLook: (page?: string) => void;
+  onLook: () => void;
   followingBlocked?: boolean;
   /** Whether the editors open the preview's page as it changes: the link button beside the
    * preview's address (shared.tsx), kept by App.tsx. */
@@ -332,11 +332,15 @@ export function NoCode({
       if (part.path[0] === "tones" && typeof part.path[1] === "string") {
         const [model, field] = part.path[1].split(".");
         if (model && field) jumpTo({ sub: "behavior", path: ["models", model, "fields", field] });
-      } else if (part.path[0] === "pages" && part.path[2] !== "theme") {
-        jumpTo({ sub: "layout", path: part.path });
+      } else if (part.path[0] === "pages") {
+        // A landing page's own theme is set in its Layout, beside the rest of its look.
+        jumpTo({
+          sub: "layout",
+          path: part.path[2] === "theme" ? part.path.slice(0, 2) : part.path,
+        });
       } else {
         cancelFollow();
-        onLook(part.path[0] === "pages" ? String(part.path[1]) : undefined);
+        onLook();
       }
       return;
     }
@@ -535,6 +539,7 @@ export function NoCode({
                 <PageLayout
                   spec={spec}
                   run={run}
+                  themes={project.themes}
                   page={contextPage}
                   onBehavior={(page) => jumpTo({ sub: "behavior", path: ["pages", page] })}
                   onContent={(page) => jumpTo({ sub: "content", path: ["pages", page] })}

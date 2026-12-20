@@ -1162,6 +1162,14 @@ export function App() {
     setGuideLine(undefined);
     setLit(undefined);
   };
+  // Every way into Look: the panel, or, with no readable look file, what is wrong (T4298).
+  const openLook = () => {
+    pauseGuide();
+    showWindow("preview");
+    if (spec.ux) setLookOpen(true);
+    else
+      setMessage({ ok: false, text: "The app's description has a mistake; ask Smith to fix it." });
+  };
   const endGuide = (completed = true) => {
     if (completed) {
       finishOnboarding("guide", projectKey);
@@ -1678,12 +1686,7 @@ export function App() {
           openPreviewWindow();
           setStyleShown({ style, request });
         }}
-        onLook={() => {
-          pauseGuide();
-          showWindow("preview");
-          if (spec.ux) setLookOpen(true);
-          else setEditingLook({ project, path: keptPage() });
-        }}
+        onLook={() => openLook()}
         trace={project.trace}
         onShowChanges={showChanges}
         onFeedback={setFeedback}
@@ -1849,10 +1852,7 @@ export function App() {
       onClick={() => {
         if (lookOpen) return setLookOpen(false);
         hint.dismiss("look-kept");
-        pauseGuide();
-        showWindow("preview");
-        if (spec.ux) setLookOpen(true);
-        else setEditingLook({ project, path: keptPage() });
+        openLook();
       }}
     >
       <path d="M12 3a9 9 0 1 0 0 18c.9 0 1.5-.7 1.5-1.5 0-.4-.1-.7-.4-1-.2-.3-.4-.6-.4-1 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.4-4-8-9-8Z" />
@@ -2477,13 +2477,7 @@ export function App() {
                               onPlace={nocodePlace}
                               target={partToOpen}
                               onTargetOpened={() => setPartToOpen(undefined)}
-                              onLook={(target) =>
-                                setEditingLook({
-                                  project,
-                                  path: keptPage(),
-                                  ...(target ? { target } : {}),
-                                })
-                              }
+                              onLook={openLook}
                               followingBlocked={
                                 busy || guideStarted || Boolean(editingLook) || show.going
                               }
@@ -2503,9 +2497,7 @@ export function App() {
                                 jumpTo={codeJump}
                                 onJumped={forgetJump}
                                 refresh={refresh}
-                                onLook={() => {
-                                  setEditingLook({ project, path: keptPage() });
-                                }}
+                                onLook={openLook}
                               />
                             </Suspense>
                           ) : w === "smith" ? (
