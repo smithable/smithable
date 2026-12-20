@@ -37,12 +37,26 @@
 # time in verdict-since beside the records, written when verdicts began) and every medium, high or
 # reject has the author's own `weighed` line naming it and why it is not applied (read-record.sh --weighed). A later
 # clean read does not clear one.
-# Usage: scripts/merge-green.sh <pr-number> [--repo owner/name]
+# Usage: scripts/merge-green.sh <pr-number> [--repo owner/name] [--deferred-review DR<number>]
 set -euo pipefail
-pr="${1:?usage: merge-green.sh <pr-number> [--repo owner/name]}"
+usage() { echo "usage: merge-green.sh <pr-number> [--repo owner/name] [--deferred-review DR<number>]" >&2; exit 2; }
+pr="${1:-}"
+[[ $pr =~ ^[1-9][0-9]*$ ]] || usage
 shift
 repo=()
-[ "${1:-}" = "--repo" ] && repo=(--repo "$2")
+deferred=
+while (($#)); do
+  case $1 in
+    --repo) [[ ${#repo[@]} -eq 0 && ${2:-} =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]] || usage; repo=(--repo "$2") ;;
+    --deferred-review) [[ -z $deferred && ${2:-} =~ ^DR[1-9][0-9]*$ ]] || usage; deferred=$2 ;;
+    *) usage ;;
+  esac
+  shift 2
+done
+if [[ -n $deferred ]]; then
+  echo "Not merging #$pr: deferred review requires an enforced base commit. Obtain the required independent review." >&2
+  exit 1
+fi
 state=$(gh pr view "$pr" "${repo[@]}" --json state,isDraft,mergeable -q '"\(.state) \(.isDraft) \(.mergeable)"')
 case "$state" in
   "OPEN false "*) ;;

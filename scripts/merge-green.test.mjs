@@ -533,6 +533,24 @@ test("a pull request with no recorded read of its head is refused, and nothing i
   assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--auto/);
 });
 
+test("a deferred review cannot arm or fall through to an ordinary merge", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  for (const flags of [
+    ["--repo", "o/r", "--deferred-review", "DR1"],
+    ["--deferred-review", "DR1", "--repo", "o/r"],
+  ]) {
+    const run = spawnSync("bash", ["scripts/merge-green.sh", "587", ...flags], {
+      encoding: "utf8",
+      timeout: HANG,
+      env: fakeEnv(dir),
+    });
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stderr, /deferred review requires an enforced base commit/);
+    assert.equal(existsSync(join(dir, "calls")), false);
+    assert.equal(existsSync(join(dir, "lock")), false);
+  }
+});
+
 test("a head merge-green did not see read is refused: the update of the branch brings a new head that needs its own read (T2231)", () => {
   const { dir } = mergeGreen({ NOT_RUN: "1", NO_READ: "1" });
   withRead(dir, "old");
