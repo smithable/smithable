@@ -251,37 +251,55 @@ export function HeaderStyle({
  * The open page's own menu placement (a landing page, T4299): Automatic or another choice wins over
  * the whole app's, Inherited takes the page's own away, which is how a hidden menu comes back.
  */
+/** What one menu choice of a page writes: its session key, the word, the operation and its arguments. */
+export function menuWrite(
+  page: string | undefined,
+  key: "placement" | "tone",
+  value: string,
+): [string, string, string, Record<string, unknown>] {
+  return [
+    `${key === "placement" ? "menuPlacement" : "menuTone"}${page ? `:${page}` : ""}`,
+    value,
+    key === "placement" ? "setMenuPlacement" : "setMenuTone",
+    { ...(page ? { page } : {}), [key]: value === OWN ? "inherit" : value },
+  ];
+}
+
 export function PageMenuLook({
   text,
   write,
   page,
   appPlacement,
+  siteFrame = true,
+  label = "this page",
 }: {
   text: string | undefined;
   write: Write;
   page: string;
+  /** The page is drawn in the public site's frame: Side is not offered, and the bar's tone is its header style. */
+  siteFrame?: boolean;
+  /** How the page is named in the labels. */
+  label?: string;
   /** What the app says (its own choice, else the theme's): what an inherited page does. */
   appPlacement: string;
 }) {
   const id = useId();
   return (
     <fieldset className="space-y-2">
-      <legend className="mb-2 text-sm font-semibold">Menu on this page</legend>
+      <legend className="mb-2 text-sm font-semibold">Menu on {label}</legend>
       <MenuChoices
         idPrefix={id}
-        scope="this page"
-        value={{ placement: authoredAt(text, ["pages", page, "menu", "placement"]), tone: "" }}
+        scope={label}
+        value={{
+          placement: authoredAt(text, ["pages", page, "menu", "placement"]),
+          tone: authoredAt(text, ["pages", page, "menu", "tone"]),
+        }}
         inheritedFrom="the whole app"
         inheritedPlacement={appPlacement || "auto"}
-        siteFrame
-        showTone={false}
+        siteFrame={siteFrame}
+        showTone={!siteFrame}
         headerMenuHidden={authoredAt(text, ["header", "menu"]) === "false"}
-        onChange={(_, value) =>
-          void write(`menuPlacement:${page}`, value, "setMenuPlacement", {
-            page,
-            placement: value === OWN ? "inherit" : value,
-          })
-        }
+        onChange={(key, value) => void write(...menuWrite(page, key, value))}
       />
     </fieldset>
   );

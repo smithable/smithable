@@ -11,6 +11,7 @@ import {
   headerStyleRefusal,
   keepsOwn,
   MenuLook,
+  menuWrite,
   ownBackgrounds,
   PageMenuLook,
 } from "./LookAppSettings";
@@ -275,4 +276,49 @@ test("the menu note names the effective cause in every placement, and the page's
   expect(page).not.toContain('<option value="side"');
   expect(page).toContain("Inherited from the whole app");
   expect(page).not.toContain("Menu background");
+});
+
+test("the open page's menu control reaches a workspace page: tone and Side, and Inherited writes the restoring operation (T4299)", () => {
+  const text =
+    "smithableUx: 0.1\nmenu: { placement: top }\npages:\n  customers:\n    menu: { placement: none, tone: soft }\n";
+  const markup = renderToStaticMarkup(
+    <PageMenuLook
+      text={text}
+      write={never}
+      page="customers"
+      appPlacement="top"
+      siteFrame={false}
+      label="the open page (Customers)"
+    />,
+  );
+  expect(markup).toContain("Menu on the open page (Customers)");
+  expect(markup).toContain('aria-label="Menu placement for the open page (Customers)"');
+  expect(markup).toContain('aria-label="Menu background for the open page (Customers)"');
+  expect(markup).toContain('<option value="side"');
+  expect(markup).toMatch(/<option value="none" selected/);
+  expect(markup).toMatch(/<option value="soft" selected/);
+  // Restoring: Inherited removes the page's own key, for placement and tone, on that page.
+  expect(menuWrite("customers", "placement", "")).toEqual([
+    "menuPlacement:customers",
+    "",
+    "setMenuPlacement",
+    { page: "customers", placement: "inherit" },
+  ]);
+  expect(menuWrite("customers", "tone", "plain")[3]).toEqual({ page: "customers", tone: "plain" });
+  expect(menuWrite(undefined, "tone", "")[3]).toEqual({ tone: "inherit" });
+  // An inherited Side still warns when the public bar's own switch is off.
+  expect(
+    menuNote({
+      placement: "",
+      inheritedPlacement: "side",
+      headerMenuHidden: true,
+      siteFrame: false,
+    }),
+  ).toContain("switch is off");
+  // A site-frame page offers no Side and no tone.
+  const site = renderToStaticMarkup(
+    <PageMenuLook text={text} write={never} page="customers" appPlacement="" siteFrame />,
+  );
+  expect(site).not.toContain('<option value="side"');
+  expect(site).not.toContain("Menu background");
 });

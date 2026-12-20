@@ -3888,6 +3888,17 @@ try {
       await waitUx(/^menu:[\s\S]*placement: none/m);
       await pick.selectOption("");
       await waitUx(/placement:/, false);
+      // The open workspace page's own choice, reached in Look without Select: None, then Inherited
+      // takes it away again (how a hidden menu comes back).
+      const own = again.getByLabel("Menu placement for the open page (Customers)", { exact: true });
+      await own.selectOption("none");
+      await waitUx(/^pages:[\s\S]*customers:[\s\S]*menu:[\s\S]*placement: none/m);
+      await again
+        .getByLabel("Menu background for the open page (Customers)", { exact: true })
+        .selectOption("plain");
+      await waitUx(/tone: plain/);
+      await own.selectOption("");
+      await waitUx(/placement: none/, false);
       await again.getByRole("button", { name: "Close Look", exact: true }).click();
     },
   );

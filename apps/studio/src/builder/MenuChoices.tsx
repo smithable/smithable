@@ -39,14 +39,14 @@ export function menuNote(args: {
     return args.headerMenuHidden
       ? "Menu links are hidden here, and the public top bar's page menu is switched off too: either hides them, so both must allow them to show again. The bar keeps the name and the account."
       : "Menu links are hidden here; the bar or side panel keeps the name and the account. People can still open pages by address.";
-  if (effective === "side")
-    return args.siteFrame
-      ? "Public pages keep their top bar: Side applies to the workspace pages."
-      : "The menu sits in a side panel on a wide screen.";
   const base =
-    effective === "top"
-      ? "The menu sits in a bar across the top."
-      : "Each page uses the menu its kind has: a top bar on public pages, the app's menu on workspace pages.";
+    effective === "side"
+      ? args.siteFrame
+        ? "Public pages keep their top bar: Side applies to the workspace pages."
+        : "The menu sits in a side panel on a wide screen."
+      : effective === "top"
+        ? "The menu sits in a bar across the top."
+        : "Each page uses the menu its kind has: a top bar on public pages, the app's menu on workspace pages.";
   return args.headerMenuHidden ? base + barOff : base;
 }
 

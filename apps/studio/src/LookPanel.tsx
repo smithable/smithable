@@ -29,6 +29,7 @@ import {
   slotsStyle,
   swapSteps,
 } from "./builder/picture-suggestions";
+import { pageForPreviewPath } from "./builder/preview-follow";
 import { SiteHeader } from "./builder/SiteHeader";
 import type { Spec } from "./engine";
 import {
@@ -455,6 +456,18 @@ export function LookPanel({
     return () => clearTimeout(timer);
   }, [previewPath, visiting]);
   const here = currentPage(previewPath, landings);
+  // The page the preview shows when it is not a landing page: its menu is chosen here too, whole app
+  // or not, without a look of its own for the page (T4299).
+  const openMenuPage = (() => {
+    const found = spec.ir?.pages.find(
+      (candidate) =>
+        candidate.id ===
+        (spec.ir ? pageForPreviewPath(spec.ir, previewPath, spec.content?.languages) : undefined),
+    );
+    return found && !["landing", "onboarding", "articles"].includes(found.pattern.kind)
+      ? found
+      : undefined;
+  })();
   // The preview is kept on a page while a look for it is only tried on; it says when it stayed.
   useEffect(() => {
     holdPreviewPage(target.kind === "page" && tried ? target.route : null);
@@ -1079,6 +1092,19 @@ export function LookPanel({
               write={write}
               page={pageId}
               appPlacement={spec.ux?.menu?.placement ?? ""}
+            />
+          </fieldset>
+        )}
+        {wholeApp && openMenuPage && (
+          <fieldset disabled={busy}>
+            <PageMenuLook
+              key={openMenuPage.id}
+              text={project.files.ux}
+              write={write}
+              page={openMenuPage.id}
+              appPlacement={spec.ux?.menu?.placement ?? ""}
+              siteFrame={spec.ux?.pages[openMenuPage.id]?.frame === "site"}
+              label={`the open page (${humanize(openMenuPage.id)})`}
             />
           </fieldset>
         )}
