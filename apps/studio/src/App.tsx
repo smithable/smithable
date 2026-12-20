@@ -56,7 +56,7 @@ import {
   keepLook,
   type LookChange,
   type LookDraft,
-  type LookSession,
+  LookSession,
   lookSeed,
 } from "./first-look";
 import {
@@ -160,6 +160,8 @@ export function App() {
   const hint = useStudioHint();
   const { reveal } = hint;
   const [lookWasKept, setLookWasKept] = useState(false);
+  // How many times the look editor kept what Look had tried on: Look's draft is spent then.
+  const [labKept, setLabKept] = useState(0);
   const {
     releaseView,
     setReleaseView,
@@ -247,9 +249,10 @@ export function App() {
   const [editingLook, setEditingLook] = useState<{
     project: Project;
     path: string;
-    target?: string;
+    /** Opened with no Look panel behind it (an app without a look file): no way back. */
+    standalone?: boolean;
     /** Opened by Look's Customize: a draft of this theme, Look's changes still undoable. */
-    fromLook?: { theme?: string; settings?: LookDraft; session: LookSession };
+    fromLook: { theme?: string; settings?: LookDraft; page?: string; session: LookSession };
   }>();
   const [pickingLook, setPickingLook] = useState<{
     project: Project;
@@ -1162,6 +1165,26 @@ export function App() {
     setGuideLine(undefined);
     setLit(undefined);
   };
+  // Every way into Look: the panel, or, with no readable look file, what is wrong (T4298).
+  const openLook = () => {
+    pauseGuide();
+    showWindow("preview");
+    if (spec.ux) setLookOpen(true);
+    // An app without a look file of its own has no Look panel: the look editor opens on its own.
+    else if (project)
+      setEditingLook({
+        project,
+        path: keptPage(),
+        standalone: true,
+        fromLook: {
+          session: new LookSession(
+            { values: {}, revision: project.revision ?? "" },
+            (change, revision, keepNewerLook) =>
+              api.undoThemeChoice(change, revision, project.lookProject ?? "", keepNewerLook),
+          ),
+        },
+      });
+  };
   const endGuide = (completed = true) => {
     if (completed) {
       finishOnboarding("guide", projectKey);
@@ -1678,12 +1701,7 @@ export function App() {
           openPreviewWindow();
           setStyleShown({ style, request });
         }}
-        onLook={() => {
-          pauseGuide();
-          showWindow("preview");
-          if (spec.ux) setLookOpen(true);
-          else setEditingLook({ project, path: keptPage() });
-        }}
+        onLook={() => openLook()}
         trace={project.trace}
         onShowChanges={showChanges}
         onFeedback={setFeedback}
@@ -1849,10 +1867,7 @@ export function App() {
       onClick={() => {
         if (lookOpen) return setLookOpen(false);
         hint.dismiss("look-kept");
-        pauseGuide();
-        showWindow("preview");
-        if (spec.ux) setLookOpen(true);
-        else setEditingLook({ project, path: keptPage() });
+        openLook();
       }}
     >
       <path d="M12 3a9 9 0 1 0 0 18c.9 0 1.5-.7 1.5-1.5 0-.4-.1-.7-.4-1-.2-.3-.4-.6-.4-1 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.4-4-8-9-8Z" />
@@ -2477,13 +2492,7 @@ export function App() {
                               onPlace={nocodePlace}
                               target={partToOpen}
                               onTargetOpened={() => setPartToOpen(undefined)}
-                              onLook={(target) =>
-                                setEditingLook({
-                                  project,
-                                  path: keptPage(),
-                                  ...(target ? { target } : {}),
-                                })
-                              }
+                              onLook={openLook}
                               followingBlocked={
                                 busy || guideStarted || Boolean(editingLook) || show.going
                               }
@@ -2503,9 +2512,7 @@ export function App() {
                                 jumpTo={codeJump}
                                 onJumped={forgetJump}
                                 refresh={refresh}
-                                onLook={() => {
-                                  setEditingLook({ project, path: keptPage() });
-                                }}
+                                onLook={openLook}
                               />
                             </Suspense>
                           ) : w === "smith" ? (
@@ -2667,14 +2674,13 @@ export function App() {
               previewPath={previewIs.path ?? keptPage()}
               onVisit={(path) => setGo((previous) => ({ path, key: (previous?.key ?? 0) + 1 }))}
               onRefresh={refreshLook}
-              onClose={({ error, customize, kept }) => {
+              away={Boolean(editingLook)}
+              spent={labKept}
+              onCustomize={(fromLook) => setEditingLook({ project, path: keptPage(), fromLook })}
+              onClose={({ error, kept }) => {
                 setLookOpen(false);
-                if (kept) {
-                  if (customize) setLookWasKept(true);
-                  else reveal("look-kept");
-                }
+                if (kept) reveal("look-kept");
                 if (error) setMessage({ ok: false, text: error });
-                if (customize) setEditingLook({ project, path: keptPage(), fromLook: customize });
               }}
             />
           </OnLatest>
@@ -2686,15 +2692,27 @@ export function App() {
                 project={editingLook.project}
                 liveProject={project}
                 spec={spec}
-                run={run}
                 liveBusy={busy}
                 onRefresh={refreshLook}
-                initialTarget={editingLook.target}
+                initialTarget={editingLook.fromLook.page ?? null}
                 path={editingLook.path}
                 preview={previewIs}
-                {...(editingLook.fromLook ? { fromLook: editingLook.fromLook } : {})}
+                fromLook={editingLook.fromLook}
+                // Back to Look as it was, its draft too; one the lab itself kept is spent.
+                {...(editingLook.standalone
+                  ? {}
+                  : {
+                      onBack: ({ applied }: { applied: boolean }) => {
+                        setEditingLook(undefined);
+                        if (applied) setLabKept((count) => count + 1);
+                      },
+                    })}
+                // Close and Cancel end Look with the lab; Close keeps what Look had written.
                 onClose={(result) => {
+                  const { session } = editingLook.fromLook;
                   setEditingLook(undefined);
+                  setLookOpen(false);
+                  if (!result?.undone && session.changed) setLookWasKept(true);
                   if (result?.undone) void refreshLook();
                   if (result?.error) setMessage({ ok: false, text: result.error });
                 }}

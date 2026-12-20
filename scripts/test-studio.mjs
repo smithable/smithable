@@ -2134,20 +2134,15 @@ try {
     "look and feel: a theme, density and motion are chosen without touching code",
     async () => {
       await page.getByRole("button", { name: "Look", exact: true }).click();
-      await page.getByRole("button", { name: "Customize", exact: true }).click();
-      const theme = page.getByRole("region", {
-        name: "App-wide font, density and motion",
-        exact: true,
-      });
-      await theme.getByRole("button", { name: "Compact" }).click();
-      await theme
-        .getByRole("button", { name: "Compact", pressed: true })
+      const panel = page.locator("[data-look-panel]");
+      // Density is tried on in the preview and kept with the theme by Apply; motion is written at once.
+      await panel.getByLabel("Density", { exact: true }).selectOption("compact");
+      await panel.getByLabel("Motion", { exact: true }).selectOption("lively");
+      await last
+        .getByText("Set the look: lively motion")
+        .first()
         .waitFor({ timeout: 60000 * P });
-      await theme.getByRole("button", { name: "Lively" }).click();
-      await theme
-        .getByRole("button", { name: "Lively", pressed: true })
-        .waitFor({ timeout: 60000 * P });
-      const themes = page.getByRole("list", { name: "Themes" });
+      const themes = panel.getByRole("list", { name: "Themes" });
       // The project's own theme has its card, named with its file.
       await themes
         .getByRole("button", { name: "Use Forest theme", exact: true })
@@ -2170,6 +2165,7 @@ try {
         }, 50);
       });
       await themes.getByRole("button", { name: "Use Playful theme", exact: true }).click();
+      await panel.getByRole("button", { name: "Apply", exact: true }).click();
       await last
         .getByText("Use the Playful theme")
         .first()
@@ -2185,7 +2181,7 @@ try {
       if (watch.gaps)
         throw new Error(`the preview was empty in ${watch.gaps} checks during the restart`);
       if (!watch.updating) throw new Error("the preview never said Updating…");
-      await page.getByRole("button", { name: "Close look editor", exact: true }).click();
+      await panel.getByRole("button", { name: "Close Look", exact: true }).click();
     },
   );
   // Every app has every theme's font, so a theme never needs an install (a hosted workspace
@@ -2287,8 +2283,7 @@ try {
     "a theme pasted in the Look tab is checked, added as a file and used; undo removes it",
     async () => {
       await page.getByRole("button", { name: "Look", exact: true }).click();
-      await page.getByRole("button", { name: "Customize", exact: true }).click();
-      const look = page.getByRole("dialog", { name: "Look", exact: true });
+      const look = page.locator("[data-look-panel]");
       await look.getByText("Add a theme").click();
       await look
         .getByRole("textbox", { name: "Theme", exact: true })
@@ -2316,7 +2311,7 @@ try {
         .getByRole("list", { name: "Themes" })
         .getByRole("button", { name: "Use Moss theme", exact: true, pressed: true })
         .waitFor({ timeout: 60000 * P });
-      await look.getByRole("button", { name: "Close look editor", exact: true }).click();
+      await look.getByRole("button", { name: "Close Look", exact: true }).click();
       await page.getByRole("button", { name: "Undo", exact: true }).click();
       await status.getByText(/Undid: Add theme moss/).waitFor({ timeout: 60000 * P });
       if (existsSync(join(dir, "themes/moss.yml"))) throw new Error("undo left themes/moss.yml");
@@ -2770,11 +2765,9 @@ try {
       }, saved);
       // The ux file says where its choices have controls, with a way there.
       await page.getByRole("button", { name: "Open Look" }).click();
-      const lookDialog = page.getByRole("dialog", { name: "Look", exact: true });
-      await lookDialog
-        .getByRole("tab", { name: "Theme and settings", selected: true })
-        .waitFor({ timeout: 10000 * P });
-      await lookDialog.getByRole("button", { name: "Close look editor", exact: true }).click();
+      const lookPanel = page.locator("[data-look-panel]");
+      await lookPanel.waitFor({ timeout: 10000 * P });
+      await lookPanel.getByRole("button", { name: "Close Look", exact: true }).click();
       await firstWindow("code");
       await page.getByLabel("File", { exact: true }).selectOption("smithable.yml");
       await firstWindow("nocode");
@@ -3136,14 +3129,14 @@ try {
       .getByText("Add a logo")
       .waitFor({ timeout: 60000 * P });
     await page.getByRole("button", { name: "Look", exact: true }).click();
-    await page.getByRole("button", { name: "Customize", exact: true }).click();
-    await look("App-wide font, density and motion")
-      .getByRole("button", { name: "Comfortable" })
-      .click();
-    await look("App-wide font, density and motion")
-      .getByRole("button", { name: "Comfortable", pressed: true })
+    const densityPanel = page.locator("[data-look-panel]");
+    await densityPanel.getByLabel("Density", { exact: true }).selectOption("comfortable");
+    await densityPanel.getByRole("button", { name: "Apply", exact: true }).click();
+    await last
+      .getByText(/comfortable density/)
+      .first()
       .waitFor({ timeout: 60000 * P });
-    await page.getByRole("button", { name: "Close look editor", exact: true }).click();
+    await densityPanel.getByRole("button", { name: "Close Look", exact: true }).click();
     await sub("Behavior");
     await page.evaluate(() =>
       window.dispatchEvent(
@@ -3193,10 +3186,8 @@ try {
     // Native selected-page controls have visible labels and keyboard focus. They use the same
     // project history as chat: one Undo restores the original authored source.
     await page.getByRole("button", { name: "Look", exact: true }).click();
-    await page.getByRole("button", { name: "Customize", exact: true }).click();
-    const menu = page
-      .getByRole("dialog", { name: "Look", exact: true })
-      .getByLabel("Menu layout", { exact: true });
+    const menuPanel = page.locator("[data-look-panel]");
+    const menu = menuPanel.getByLabel("Menu layout", { exact: true });
     await menu.focus();
     if (!(await menu.evaluate((e) => document.activeElement === e)))
       throw new Error("Menu layout cannot receive keyboard focus");
@@ -3204,7 +3195,7 @@ try {
     await menu.selectOption("topbar");
     await waitUx(/navigation: topbar/);
     await page.getByText("Updating…").waitFor({ state: "hidden", timeout: 120000 * P });
-    await page.getByRole("button", { name: "Close look editor", exact: true }).click();
+    await menuPanel.getByRole("button", { name: "Close Look", exact: true }).click();
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await status.getByText(/Undid:.*menu/i).waitFor({ timeout: 60000 * P });
     if (ux() !== shellBefore) throw new Error("Undo did not restore the shell's source");
@@ -3335,26 +3326,36 @@ try {
       await preview
         .getByRole("heading", { name: "Acme CRM", level: 1 })
         .waitFor({ timeout: 60000 * P });
-      // Its own theme, from the Look tab (look.md §1.5).
-      await page.getByRole("button", { name: "Look", exact: true }).click();
-      await page.getByRole("button", { name: "Customize", exact: true }).click();
-      const lookDialog = page.getByRole("dialog", { name: "Look", exact: true });
-      await lookDialog.getByLabel("Theme selection target", { exact: true }).selectOption("home");
-      await lookDialog.getByRole("button", { name: "Use Playful theme", exact: true }).click();
+      // Its own theme, from its Layout (look.md §1.5, T4298), and back to the app's.
+      await sub("Layout");
+      await page.getByLabel("Page to style").selectOption("home");
+      await page.getByLabel("Theme of Home", { exact: true }).selectOption("playful");
       await last
         .getByText(/theme on the home page/i)
         .first()
         .waitFor({ timeout: 60000 * P });
-      // The app-wide background stays in Look while the landing preset is selected.
-      await page.getByLabel("Background", { exact: true }).fill("#f5efe6");
-      await page.getByLabel("Background", { exact: true }).blur();
+      await page.getByText("Theme selection: overridden here.").waitFor({ timeout: 60000 * P });
+      await page.getByRole("button", { name: "Use the app's theme", exact: true }).click();
+      await page
+        .getByText("Theme selection: inherited from the app.")
+        .waitFor({ timeout: 60000 * P });
+      await page.getByLabel("Theme of Home", { exact: true }).selectOption("playful");
+      await page.getByText("Theme selection: overridden here.").waitFor({ timeout: 60000 * P });
+      // The app-wide base color stays in Look.
+      await page.getByRole("button", { name: "Look", exact: true }).click();
+      const baseColor = page.locator("[data-look-panel]").getByLabel("Base color", { exact: true });
+      await baseColor.fill("#f5efe6");
+      await baseColor.blur();
       await last
         .getByText(/background #f5efe6/i)
         .first()
         .waitFor({ timeout: 60000 * P });
       if (!readFileSync(join(dir, "smithable.ux.yml"), "utf8").includes('background: "#f5efe6"'))
         throw new Error("the ux file has no background");
-      await lookDialog.getByRole("button", { name: "Close look editor", exact: true }).click();
+      await page
+        .locator("[data-look-panel]")
+        .getByRole("button", { name: "Close Look", exact: true })
+        .click();
       await sub("Layout");
       await page.getByLabel("Page to style").selectOption("home");
       // Moving Contact up puts it above Hero. The preview reloads at once, which can discard the
@@ -3683,6 +3684,65 @@ try {
       await panel.getByText("set for this page").first().waitFor();
       await page.getByRole("button", { name: "Close Look", exact: true }).click();
       await panel.waitFor({ state: "detached" });
+    },
+  );
+
+  await step(
+    "Customize is one level deeper from Look: Back keeps the draft; Cancel takes back a menu change and an added theme (T4298)",
+    async () => {
+      await openPreview("/customers");
+      await page.getByRole("button", { name: "Look", exact: true }).click();
+      const panel = page.locator("[data-look-panel]");
+      await panel.waitFor();
+      const ux = () => readFileSync(join(dir, "smithable.ux.yml"), "utf8");
+      // A density tried on, then the editor, then Back: Look is as it was, still tried on.
+      const density = panel.getByLabel("Density", { exact: true });
+      await density.selectOption("compact");
+      await panel.getByText(/^Only the preview shows/).waitFor();
+      await panel.getByRole("button", { name: "Customize", exact: true }).click();
+      const lab = page.getByRole("dialog", { name: "Look", exact: true });
+      await lab
+        .getByRole("button", { name: "Back to Look", exact: true })
+        .waitFor({ timeout: 60000 * P });
+      if (await lab.getByRole("tab").count()) throw new Error("the look editor still has tabs");
+      await lab.getByRole("button", { name: "Back to Look", exact: true }).click();
+      await lab.waitFor({ state: "detached" });
+      await panel.getByText(/^Only the preview shows/).waitFor();
+      if ((await density.inputValue()) !== "compact") throw new Error("Back lost the density");
+      // A menu layout and an added theme are written at once, inside Look's session.
+      await panel.getByLabel("Menu layout", { exact: true }).selectOption("topbar");
+      for (let i = 0; i < 60 * P && !/navigation: topbar/.test(ux()); i++)
+        await new Promise((r) => setTimeout(r, 1000));
+      if (!/navigation: topbar/.test(ux())) throw new Error("the menu layout was not written");
+      await panel.getByText("Add a theme").click();
+      const forest = readFileSync(join(dir, "themes/forest.yml"), "utf8");
+      await panel
+        .getByRole("textbox", { name: "Theme", exact: true })
+        .fill(forest.replace("name: forest", "name: pine"));
+      await panel
+        .getByRole("button", { name: "Add and use for the whole app", exact: true })
+        .click();
+      await last
+        .getByText("Add theme pine and use it")
+        .first()
+        .waitFor({ timeout: 60000 * P });
+      if (!existsSync(join(dir, "themes/pine.yml"))) throw new Error("no themes/pine.yml");
+      // Cancel takes back everything Look did, the draft too.
+      await panel.getByRole("button", { name: "Cancel", exact: true }).click();
+      await panel.waitFor({ state: "detached", timeout: 120000 * P });
+      if (/navigation: topbar/.test(ux())) throw new Error("Cancel left the menu layout");
+      if (existsSync(join(dir, "themes/pine.yml"))) throw new Error("Cancel left themes/pine.yml");
+      if (/density: compact/.test(ux())) throw new Error("Cancel wrote the density tried on");
+      // A link to a landing page's theme opens that page's Layout, where its theme is set.
+      await sub("Behavior");
+      await page.evaluate(() =>
+        window.dispatchEvent(
+          new CustomEvent("smithable:open-part", {
+            detail: { file: "smithable.ux.yml", path: ["pages", "home", "theme"] },
+          }),
+        ),
+      );
+      await page.getByLabel("Theme of Home", { exact: true }).waitFor({ timeout: 30000 * P });
     },
   );
 

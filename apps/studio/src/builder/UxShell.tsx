@@ -2,17 +2,6 @@ import type { PageIR, UxIR } from "@smithable/core";
 import type { Run } from "./ChangeForms";
 import { UxChoice } from "./UxChoice";
 
-export function AppShell({ ux, run }: { ux: UxIR; run: Run }) {
-  return (
-    <fieldset className="space-y-2">
-      <legend className="mb-2 text-sm font-medium">App-wide shell</legend>
-      <UxChoice id="navigation" data={ux} run={run} />
-      <UxChoice id="chrome" data={ux} run={run} />
-      <UxChoice id="menuActive" data={ux} run={run} />
-    </fieldset>
-  );
-}
-
 export function PageShell({ ux, page, run }: { ux: UxIR; page?: PageIR; run: Run }) {
   const hero =
     page?.pattern.kind === "landing"

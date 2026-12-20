@@ -142,6 +142,21 @@ export function triedThemeCss(
   return adapter.themeCss(ux, project.ownThemes);
 }
 
+let labKeys = 0;
+/**
+ * A key for a change the look editor makes in Look's session. The session outlives the editor (Back
+ * and Customize again), and it skips a write whose key already holds the value, so a key is never
+ * used twice, whichever visit made it (T4298).
+ */
+export const labKey = (kind: string): string => `${kind}-${++labKeys}`;
+
+/**
+ * Whether an Apply of the look editor, to `applied` (a landing page's id, or none for the whole
+ * app), keeps what Look had tried on, which was for `looked`: only the same scope spends it.
+ */
+export const spendsLookDraft = (applied: unknown, looked: string | undefined): boolean =>
+  (typeof applied === "string" ? applied : undefined) === looked;
+
 /** A picker owns one change at a time. Its exact revision travels with every write. */
 export interface LookChange {
   ok: boolean;
