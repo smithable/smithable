@@ -686,9 +686,7 @@ try {
       if (await dialog.getByRole("checkbox", { name: "My app's description" }).isChecked())
         throw new Error("a part was ticked before the person ticked it");
       await dialog.getByText("anyone can read").waitFor();
-      // The × at the top right and Escape close it as Cancel does (H581).
-      await dialog.getByRole("button", { name: "Close feedback", exact: true }).waitFor();
-      await page.keyboard.press("Escape");
+      await dialog.getByRole("button", { name: "Cancel" }).click();
       await dialog.waitFor({ state: "detached" });
       const box = page.getByLabel("Describe a change, or ask a question");
       await box.fill("feedback: the list is slow");
@@ -699,7 +697,7 @@ try {
         "the list is slow"
       )
         throw new Error("Smith did not start the feedback with the words said");
-      await dialog.getByRole("button", { name: "Close feedback", exact: true }).click();
+      await dialog.getByRole("button", { name: "Cancel" }).click();
       await dialog.waitFor({ state: "detached" });
     },
   );

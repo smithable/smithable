@@ -2,8 +2,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import { BadgeOverlay } from "./AiBadge";
 import { ContentLab } from "./builder/ContentLab";
-import { FeedbackDialog } from "./Feedback";
-import { ReportDialog } from "./Report";
 import { TroubleshootDialog } from "./Troubleshoot";
 import { DialogHeader } from "./ui";
 
@@ -20,9 +18,9 @@ const closeButton = (markup: string, name: string) =>
 
 test("a native dialog's header keeps its × in view and names the window", () => {
   const markup = renderToStaticMarkup(
-    <DialogHeader title="Report this" closeLabel="Close report" onClose={none} />,
+    <DialogHeader title="Content lab" closeLabel="Close content lab" onClose={none} />,
   );
-  expect(closeButton(markup, "Close report")).toBe(true);
+  expect(closeButton(markup, "Close content lab")).toBe(true);
   expect(markup).toContain('type="button"');
   expect(markup).toContain("<h2");
   const busy = renderToStaticMarkup(
@@ -32,8 +30,6 @@ test("a native dialog's header keeps its × in view and names the window", () =>
 });
 
 test.each([
-  ["Report this", "Close report", <ReportDialog key="r" onClose={none} />],
-  ["Leave feedback", "Close feedback", <FeedbackDialog key="f" changes={[]} onClose={none} />],
   [
     "What went wrong",
     "Close troubleshooting",

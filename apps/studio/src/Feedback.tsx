@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { useCodeModeOn } from "./code-jump";
-import { Button, DialogHeader } from "./ui";
+import { Button } from "./ui";
 
 // The preview's headings without Code mode: what each part of the description is, not its file
 // (T2072); what is sent is the same either way.
@@ -103,16 +103,10 @@ export function FeedbackDialog({
       ref={dialog}
       aria-label="Leave feedback"
       onClose={onClose}
-      onCancel={(event) => busy && event.preventDefault()}
       className="m-auto w-[min(40rem,92vw)] rounded-lg bg-panel p-0 text-fg shadow-xl backdrop:bg-black/40"
     >
-      <DialogHeader
-        title="Leave feedback"
-        closeLabel="Close feedback"
-        disabled={busy}
-        onClose={() => dialog.current?.close()}
-      />
       <div className="space-y-3 p-4">
+        <h2 className="text-base font-semibold">Leave feedback</h2>
         <textarea
           aria-label="Your feedback"
           value={comment}
@@ -160,7 +154,7 @@ export function FeedbackDialog({
             <Button onClick={() => dialog.current?.close()}>Close</Button>
           ) : (
             <>
-              <Button variant="ghost" disabled={busy} onClick={() => dialog.current?.close()}>
+              <Button variant="ghost" onClick={() => dialog.current?.close()}>
                 Cancel
               </Button>
               {info && !info.hosted && (
