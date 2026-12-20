@@ -25,6 +25,8 @@ export const TRY_ONS = [
   "setChrome",
   "setMenuActive",
   "addTheme",
+  // The app's background (T4163).
+  "setAppLook",
   "setSectionLook",
   "setSectionPicture",
   "setSectionFilm",

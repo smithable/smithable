@@ -1,4 +1,9 @@
-import { UX_CAPABILITIES, type UxCapabilityId, uxChoiceProblem } from "@smithable/core";
+import {
+  FIELD_LOOKS,
+  UX_CAPABILITIES,
+  type UxCapabilityId,
+  uxChoiceProblem,
+} from "@smithable/core";
 import { useId } from "react";
 import { parseDocument } from "yaml";
 import { AddTheme } from "./builder/LookTheme";
@@ -8,6 +13,35 @@ import { Select } from "./ui";
 /** The Look settings of the whole app that are written at once, so Cancel undoes them with the rest. */
 export const SHELL: UxCapabilityId[] = ["navigation", "chrome", "menuActive"];
 const MOTIONS = ["none", "subtle", "lively"];
+/** The app's background: the field looks of the landing pages' sections (T4163), by plain name. */
+const BACKGROUNDS: [string, string][] = [
+  ["none", "Plain"],
+  ["soft-pools", "Soft pools"],
+  ["aurora", "Aurora"],
+  ["rays-soft", "Soft rays"],
+  ["rays-bold", "Bold rays"],
+  ["shapes-horizon", "Horizon"],
+  ["shapes-slopes", "Slopes"],
+  ["shapes-fan", "Fan"],
+];
+
+/** The pages whose own background (or one of their sections') comes before the app's. */
+export function ownBackgrounds(text: string | undefined): string[] {
+  const pages = parseDocument(text ?? "").getIn(["pages"]);
+  const found: string[] = [];
+  if (!pages || typeof pages !== "object" || !("items" in pages)) return found;
+  for (const pair of pages.items as { key: { value: unknown }; value: unknown }[]) {
+    const page = (pair.value as { toJSON?: () => unknown } | null)?.toJSON?.() as
+      | { field?: unknown; sections?: Record<string, { field?: unknown } | null> }
+      | undefined;
+    if (
+      page?.field !== undefined ||
+      Object.values(page?.sections ?? {}).some((s) => s?.field !== undefined)
+    )
+      found.push(String(pair.key.value));
+  }
+  return found;
+}
 
 /** What smithable.ux.yml says at a path; "" when it says nothing (the theme's own). */
 export function authoredAt(text: string | undefined, path: readonly string[]): string {
@@ -18,6 +52,7 @@ export function authoredAt(text: string | undefined, path: readonly string[]): s
 /** The values an app-wide write starts from, for the session that can undo it. */
 export const appSettingValues = (text: string | undefined): Record<string, string> => ({
   background: authoredAt(text, ["theme", "brand", "background"]),
+  field: authoredAt(text, ["field"]),
   motion: authoredAt(text, ["theme", "motion"]),
   ...Object.fromEntries(
     SHELL.map((shell) => [`menu.${shell}`, authoredAt(text, UX_CAPABILITIES[shell].rawPath)]),
@@ -56,6 +91,28 @@ export function AppLook({
             : write("background", color, "setTheme", { background: color }))
         }
       />
+      <Row label="Background" htmlFor={`${id}-field`}>
+        <Select
+          id={`${id}-field`}
+          value={authoredAt(text, ["field"])}
+          options={[
+            [OWN, "Theme's own"],
+            ...BACKGROUNDS.filter(([value]) => (FIELD_LOOKS as readonly string[]).includes(value)),
+          ]}
+          onChange={(event) => {
+            const value = event.target.value;
+            void write("field", value, "setAppLook", {
+              slot: "field",
+              look: value === OWN ? "default" : value,
+            });
+          }}
+        />
+      </Row>
+      <p className="-mt-1 text-sm text-muted" data-background-help>
+        Applies to landing pages. Soft pools, Horizon, Slopes and Fan appear only on a plain hero.
+        {ownBackgrounds(text).length > 0 &&
+          ` ${ownBackgrounds(text).join(", ")} ${ownBackgrounds(text).length === 1 ? "has" : "have"} a background of ${ownBackgrounds(text).length === 1 ? "its" : "their"} own, so this does not show there: change it in Layout.`}
+      </p>
       <Row label="Motion" htmlFor={`${id}-motion`}>
         <Select
           id={`${id}-motion`}

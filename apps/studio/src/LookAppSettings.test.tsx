@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { AppLook, appSettingValues, authoredAt, MenuLook } from "./LookAppSettings";
+import { AppLook, appSettingValues, authoredAt, MenuLook, ownBackgrounds } from "./LookAppSettings";
 
 const text = `smithableUx: 0.1
 theme:
@@ -18,6 +18,7 @@ test("what the ux file says for each app-wide setting, and nothing for the rest"
   expect(authoredAt(undefined, ["theme", "motion"])).toBe("");
   expect(appSettingValues(text)).toEqual({
     background: "#101820",
+    field: "",
     motion: "lively",
     "menu.navigation": "topbar",
     "menu.chrome": "",
@@ -42,4 +43,61 @@ test("the menu offers its layout, surface and active item, each with the theme's
     expect(markup).toContain(label);
   expect(markup).toMatch(/<option value="topbar" selected/);
   expect(markup.match(/<option value=""/g)).toHaveLength(3);
+});
+
+const names = (markup: string) => {
+  const from = markup.indexOf('id="x-field"');
+  const select = markup.slice(from, markup.indexOf("</select>", from));
+  return [...select.matchAll(/<option value="[^"]*"[^>]*>([^<]*)</g)].map((m) => m[1]);
+};
+
+test("Background sits between Base color and Motion, in the order Look names them (T4163)", () => {
+  const markup = renderToStaticMarkup(<AppLook text={text} write={never} id="x" />);
+  expect(markup.indexOf("Base color")).toBeLessThan(markup.indexOf("Background"));
+  expect(markup.indexOf("Background")).toBeLessThan(markup.indexOf("Motion"));
+  expect(names(markup)).toEqual([
+    "Theme&#x27;s own",
+    "Plain",
+    "Soft pools",
+    "Aurora",
+    "Soft rays",
+    "Bold rays",
+    "Horizon",
+    "Slopes",
+    "Fan",
+  ]);
+  expect(markup).toContain(
+    "Applies to landing pages. Soft pools, Horizon, Slopes and Fan appear only on a plain hero.",
+  );
+});
+
+test("an explicit none is told from the app saying nothing, and each is read as stored", () => {
+  const plain = renderToStaticMarkup(<AppLook text={"field: none\n"} write={never} id="x" />);
+  expect(plain).toMatch(/<option value="none" selected/);
+  const pools = renderToStaticMarkup(<AppLook text={"field: soft-pools\n"} write={never} id="x" />);
+  expect(pools).toMatch(/<option value="soft-pools" selected/);
+  const own = renderToStaticMarkup(<AppLook text={"navigation: topbar\n"} write={never} id="x" />);
+  const field = own.slice(own.indexOf('id="x-field"'));
+  expect(field.slice(0, field.indexOf("</select>"))).toMatch(/<option value="" selected/);
+  expect(appSettingValues("field: none\n").field).toBe("none");
+  expect(appSettingValues("").field).toBe("");
+});
+
+test("a page's own background, or a section's, is named so the change is not looked for there", () => {
+  const ux = [
+    "pages:",
+    "  home:",
+    "    field: none",
+    "  about:",
+    "    sections: { hero: { field: aurora } }",
+    "  items:",
+    "    cards: glass-clear",
+    "",
+  ].join("\n");
+  expect(ownBackgrounds(ux)).toEqual(["home", "about"]);
+  expect(ownBackgrounds(undefined)).toEqual([]);
+  const markup = renderToStaticMarkup(<AppLook text={ux} write={never} id="x" />);
+  expect(markup).toContain(
+    "home, about have a background of their own, so this does not show there: change it in Layout.",
+  );
 });
