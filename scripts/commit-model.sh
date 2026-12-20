@@ -9,4 +9,6 @@ others=$(awk '$1 ~ /^[A-Za-z]+$/ { print tolower($1) }' "${SMITHABLE_READS:-$HOM
   grep -vxE "claude|codex|gpt|$claude" | paste -sd'|' -) # a family or a tool is no model
 values=$(cat)
 ! grep -qiE '^claude[ 0-9.]*(<|$)' <<<"$values" || exit 1
-grep -iE -m1 "^((claude +)?($claude)${others:+|$others}) +[0-9]+(\.[0-9]+)?( |<|$)" <<<"$values"
+# "Terra 6.1" and the way the provider spells it, "GPT-6.1 Terra" (T4416); "GPT 6.1" alone names no model.
+gpt=${others:+|gpt[- ]+[0-9]+(\.[0-9]+)? +($others)}
+grep -iE -m1 "^(((claude +)?($claude)${others:+|$others}) +[0-9]+(\.[0-9]+)?${gpt})( |<|$)" <<<"$values"
