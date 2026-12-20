@@ -10,7 +10,7 @@ import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { generate } from "../packages/cli/dist/generate.js";
 import { bookingHomeScore, bookingScore, bookingTrials, heroLayout } from "./booking-options.mjs";
-import { chooseSession, dialogShows, heroIssues, runCase } from "./booking-search-rules.mjs";
+import { chooseSession, dialogShows, heroIssues, opens, runCase } from "./booking-search-rules.mjs";
 import { open, pictureContext, repo, run, serveDev } from "./dev-app.mjs";
 import { heroUnreadable } from "./hero-contrast.mjs";
 import { checkPorts, claimPort } from "./ports.mjs";
@@ -196,7 +196,7 @@ async function capture(browser, base, out, width, colorScheme, expectedHero, pic
     await session.click();
     // The same class in every view, still open for booking; it is never booked, only looked at.
     const opened = await page
-      .waitForURL((url) => url.searchParams.get("open") === chosen.id, { timeout: 5000 })
+      .waitForURL((url) => opens(url.href, chosen.id), { timeout: 5000 })
       .then(
         () => true,
         () => false,
@@ -214,6 +214,8 @@ async function capture(browser, base, out, width, colorScheme, expectedHero, pic
     await reserve.getByRole("link", SIGN_IN).click();
     await page.locator("[data-dev-role=member]").click();
     await reserve.getByRole("button", { name: "Book a mat" }).waitFor();
+    // Signing in must leave the same class open: another date of it has the same name and time.
+    assert(opens(page.url(), chosen.id), `Signing in left ${page.url()}, not class ${chosen.id}`);
     assert(
       dialogShows(await page.locator("dialog[open]").innerText(), chosen),
       `The dialog does not show ${chosen.title}`,

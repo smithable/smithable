@@ -31,6 +31,12 @@ export function dialogShows(dialogText, session) {
   return Boolean(session.title && time) && shown.includes(session.title) && shown.includes(time);
 }
 
+/**
+ * Whether an address has the chosen class open, by its id: the same weekly class on another date has the same name and
+ * time, so the dialog's text cannot tell them apart (T3817).
+ */
+export const opens = (url, id) => new URL(url).searchParams.get("open") === String(id);
+
 const WITH_PICTURE = new Set(["cover", "photo"]);
 
 /**

@@ -4,6 +4,7 @@ import {
   chooseSession,
   dialogShows,
   heroIssues,
+  opens,
   PREFERRED,
   rank,
   runCase,
@@ -66,6 +67,14 @@ test("the dialog must show the chosen class and its time, not another with the s
   expect(dialogShows("Hatha\nThursday 17:30", power)).toBe(false);
   expect(dialogShows("Power flow\nThursday 19:00", power)).toBe(false);
   expect(dialogShows("Power flow 17:30", { title: "", text: "17:30" })).toBe(false);
+});
+
+test("the same weekly class on another date has the same text but is not the chosen one", () => {
+  const dialog = "Power flow\nThursday 17:30 – 18:30";
+  expect(dialogShows(dialog, power)).toBe(true);
+  expect(opens("http://127.0.0.1:9162/schedule?week=2026-12-14&open=17", 17)).toBe(true);
+  expect(opens("http://127.0.0.1:9162/schedule?week=2026-12-21&open=41", 17)).toBe(false);
+  expect(opens("http://127.0.0.1:9162/schedule?week=2026-12-14", 17)).toBe(false);
 });
 
 test("a cover or photo hero that is asked for and missing is an issue", () => {
