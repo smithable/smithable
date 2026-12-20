@@ -1,6 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { AppLook, appSettingValues, authoredAt, MenuLook, ownBackgrounds } from "./LookAppSettings";
+import {
+  AppLook,
+  appSettingValues,
+  authoredAt,
+  keepsOwn,
+  MenuLook,
+  ownBackgrounds,
+} from "./LookAppSettings";
 
 const text = `smithableUx: 0.1
 theme:
@@ -83,7 +90,7 @@ test("an explicit none is told from the app saying nothing, and each is read as 
   expect(appSettingValues("").field).toBe("");
 });
 
-test("a page's own background, or a section's, is named so the change is not looked for there", () => {
+test("pages and sections with a background of their own are told apart, and keep it", () => {
   const ux = [
     "pages:",
     "  home:",
@@ -92,12 +99,28 @@ test("a page's own background, or a section's, is named so the change is not loo
     "    sections: { hero: { field: aurora } }",
     "  items:",
     "    cards: glass-clear",
+    "  mixed:",
+    "    field: aurora",
+    "    sections: { hero: { field: none } }",
     "",
   ].join("\n");
-  expect(ownBackgrounds(ux)).toEqual(["home", "about"]);
-  expect(ownBackgrounds(undefined)).toEqual([]);
-  const markup = renderToStaticMarkup(<AppLook text={ux} write={never} id="x" />);
-  expect(markup).toContain(
-    "home, about have a background of their own, so this does not show there: change it in Layout.",
+  expect(ownBackgrounds(ux)).toEqual({ pages: ["home", "mixed"], sections: ["about", "mixed"] });
+  expect(ownBackgrounds(undefined)).toEqual({ pages: [], sections: [] });
+  expect(keepsOwn(ownBackgrounds(ux))).toBe(
+    "Pages with a background of their own keep it: home, mixed. Sections with a background of their own keep it, on: about, mixed.",
   );
+  const markup = renderToStaticMarkup(<AppLook text={ux} write={never} id="x" />);
+  expect(markup).toContain("Pages with a background of their own keep it: home, mixed.");
+  expect(markup).not.toContain("Layout");
+});
+
+test("a section-only override does not claim the page hides the change", () => {
+  const ux = "pages:\n  home:\n    sections: { hero: { field: none } }\n";
+  const markup = renderToStaticMarkup(<AppLook text={ux} write={never} id="x" />);
+  expect(markup).toContain("Sections with a background of their own keep it, on: home.");
+  expect(markup).not.toContain("Pages with a background");
+});
+
+test("nothing is added when no page or section has its own", () => {
+  expect(keepsOwn(ownBackgrounds("field: aurora\n"))).toBe("");
 });

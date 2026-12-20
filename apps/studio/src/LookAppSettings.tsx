@@ -25,22 +25,31 @@ const BACKGROUNDS: [string, string][] = [
   ["shapes-fan", "Fan"],
 ];
 
-/** The pages whose own background (or one of their sections') comes before the app's. */
-export function ownBackgrounds(text: string | undefined): string[] {
+/** The pages with a background of their own, and those whose sections have one: they keep it. */
+export function ownBackgrounds(text: string | undefined): { pages: string[]; sections: string[] } {
+  const found = { pages: [] as string[], sections: [] as string[] };
   const pages = parseDocument(text ?? "").getIn(["pages"]);
-  const found: string[] = [];
-  if (!pages || typeof pages !== "object" || !("items" in pages)) return found;
-  for (const pair of pages.items as { key: { value: unknown }; value: unknown }[]) {
-    const page = (pair.value as { toJSON?: () => unknown } | null)?.toJSON?.() as
-      | { field?: unknown; sections?: Record<string, { field?: unknown } | null> }
-      | undefined;
-    if (
-      page?.field !== undefined ||
-      Object.values(page?.sections ?? {}).some((s) => s?.field !== undefined)
-    )
-      found.push(String(pair.key.value));
+  if (!pages || typeof pages !== "object" || !("toJSON" in pages)) return found;
+  const all = (pages as { toJSON: () => unknown }).toJSON() as Record<
+    string,
+    { field?: unknown; sections?: Record<string, { field?: unknown } | null> } | null
+  >;
+  for (const [id, page] of Object.entries(all)) {
+    if (page?.field !== undefined) found.pages.push(id);
+    if (Object.values(page?.sections ?? {}).some((section) => section?.field !== undefined))
+      found.sections.push(id);
   }
   return found;
+}
+
+/** What the Background helper says of the pages and sections that keep their own. */
+export function keepsOwn({ pages, sections }: ReturnType<typeof ownBackgrounds>): string {
+  const said = [
+    pages.length > 0 && `Pages with a background of their own keep it: ${pages.join(", ")}.`,
+    sections.length > 0 &&
+      `Sections with a background of their own keep it, on: ${sections.join(", ")}.`,
+  ].filter(Boolean);
+  return said.join(" ");
 }
 
 /** What smithable.ux.yml says at a path; "" when it says nothing (the theme's own). */
@@ -77,6 +86,7 @@ export function AppLook({
   write: Write;
   id: string;
 }) {
+  const kept = keepsOwn(ownBackgrounds(text));
   return (
     <>
       <BrandColor
@@ -110,8 +120,7 @@ export function AppLook({
       </Row>
       <p className="-mt-1 text-sm text-muted" data-background-help>
         Applies to landing pages. Soft pools, Horizon, Slopes and Fan appear only on a plain hero.
-        {ownBackgrounds(text).length > 0 &&
-          ` ${ownBackgrounds(text).join(", ")} ${ownBackgrounds(text).length === 1 ? "has" : "have"} a background of ${ownBackgrounds(text).length === 1 ? "its" : "their"} own, so this does not show there: change it in Layout.`}
+        {kept && ` ${kept}`}
       </p>
       <Row label="Motion" htmlFor={`${id}-motion`}>
         <Select
