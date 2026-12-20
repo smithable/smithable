@@ -7,6 +7,7 @@ export default defineConfig({
       "apps/*/src/**/*.test.ts",
       "apps/*/src/**/*.test.tsx",
       "scripts/option-sheet.test.mjs",
+      "scripts/booking-search.test.mjs",
     ],
     // One timeout for the suite: under load (a gate, main's full run) a test that takes a
     // fraction of a second alone can pass 5 s, and per-file raises only chased the next file

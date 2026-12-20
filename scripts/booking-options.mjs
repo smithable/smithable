@@ -125,6 +125,23 @@ export function bookingScore(views) {
   );
 }
 
+/** The score of the front page alone, from its four views: schedule and member make up 8 of the 12, so a hero change shows here (T3817). */
+export function bookingHomeScore(views) {
+  const home = views.filter((v) => v.key.startsWith("home-"));
+  assert.equal(home.length, 4, "Incomplete booking run");
+  if (home.some((v) => v.issues.length || !(v.bottom > 0 && v.bottom <= v.height))) return null;
+  return Number(
+    ((100 * home.reduce((sum, v) => sum + 1 - v.bottom / v.height, 0)) / home.length).toFixed(2),
+  );
+}
+
+/** The hero layout a trial's own UX file asks for, read from the file and never from the trial's name. */
+export function heroLayout(files) {
+  const { page, sections } = bookingOptions(files);
+  const hero = sections.find((s) => s.kind === "hero");
+  return new YamlEditor(files.ux).get(["pages", page, "sections", hero.name, "layout"]);
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const library = process.argv[2]
     ? JSON.parse(readFileSync(join(process.argv[2], "index.json"), "utf8"))
