@@ -759,6 +759,10 @@
     --enter-span: 300px;
     --enter-finish-range: max(0px, calc(100% - var(--enter-span))) 100%;
   }
+  /* The CTA's text enters above its button, which is already in place. */
+  [data-kit="landing"] [data-part="call-to-action"] {
+    --enter-rise: 0.75rem;
+  }
   [data-kit="landing"]
     [data-kit="section"]:not([data-hero])
     :is(h2, h3, p, figure, li, blockquote, dl, [data-kit="card"]):not(

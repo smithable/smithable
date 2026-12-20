@@ -10,6 +10,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
+- Call-to-action headings stay above their buttons during lively landing-page entrances (fix `cta-entry-heading-overlap`).
 - A theme's brand face also applies when the footer shows the app name on its own. Named brand, card and label faces use the weights the font supplies (fix `named-theme-font-roles`).
 - Ask in generated apps can take dictation: a microphone beside the question box, off unless the app's owner switches it on (`assistant: { dictation: true }` in `smithable.ux.yml`, or the Who can tab's "Ask's dictation"; `setAssistantDictation`). Nothing listens until a person presses it; the first press says where the voice goes (the browser's maker) and listens only after Start; what is heard is added to the editable question and never sent by itself; it stops on close, on a change of person, on send and when the switch goes off. The spec's `assistant` gains `dictation`: absent means off, so no existing app changes. Fix file: `ask-takes-dictation-when-switched-on`.
 - Ask in generated apps opens with an empty box and two to four questions to try above it (a count of the first kinds, a number split by a field: the rules read them, so trying one costs nothing), made from what the person may read; they go once something is asked, and an owner's own placeholder text still shows. Ask's server answers the single question `?` with them, without a model call and without counting a question.
