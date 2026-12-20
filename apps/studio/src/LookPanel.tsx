@@ -1,4 +1,11 @@
-import { FONTS, hasSite, humanize, type PictureKind, SITE_HEADER_PARTS } from "@smithable/core";
+import {
+  FONTS,
+  hasSite,
+  humanize,
+  type PictureKind,
+  SITE_HEADER_PARTS,
+  themeNamed,
+} from "@smithable/core";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { parseDocument } from "yaml";
 import {
@@ -34,7 +41,9 @@ import {
   triedThemeCss,
 } from "./first-look";
 import { LicensedLook } from "./LicensedLook";
+import { AppLook, appSettingValues, ImportTheme, MenuLook } from "./LookAppSettings";
 import { type Custom, customNames, customPages, customWords, isCustom } from "./look-customs";
+import { BrandColor, OWN, Row } from "./look-rows";
 import {
   APP,
   currentPage,
@@ -65,10 +74,14 @@ const SETTINGS = {
   density: ["density"],
   primary: ["brand", "primary"],
 } as const;
+/** The light and dark modes a theme has, in words (look.md §3). */
+const modesOf = (preset: string, own: Project["ownThemes"]) => {
+  const modes = themeNamed(preset, own)?.modes;
+  return modes === "both" ? "Light and Dark" : modes === "dark" ? "Dark" : "Light";
+};
 /** Where a theme lives in the ux file: the app's, or a landing page's own. */
 const themeAt = (page?: string) => (page ? ["pages", page, "theme"] : ["theme"]);
 type Setting = keyof typeof SETTINGS;
-const OWN = "";
 
 type LookRemoval = { page: string; section?: string; revision: string; trigger: HTMLButtonElement };
 
@@ -171,6 +184,7 @@ export function LookPanel({
             font: authored(project.files.ux, "font"),
             density: authored(project.files.ux, "density"),
             primary: authored(project.files.ux, "primary"),
+            ...appSettingValues(project.files.ux),
             aiBadge: badgeValue(spec.ux?.aiBadge),
             ...Object.fromEntries(
               SITE_HEADER_PARTS.map((part) => [
@@ -290,6 +304,16 @@ export function LookPanel({
       await onRefresh();
       setPending((n) => n - 1);
     }
+  };
+  // The app-wide settings written at once (base color, motion, menu): one change each, in Look's
+  // session, so Cancel takes them back with the rest.
+  const write = (key: string, value: string, operation: string, args: Record<string, unknown>) =>
+    change(key, value, (revision) => api.lookChange(operation, args, revision, lookProject));
+  const added = useRef(0);
+  const add = async (args: Record<string, unknown>) => {
+    const done = await write(`theme.${++added.current}`, String(args.name), "addTheme", args);
+    if (done && args.use) session.know("preset", String(args.name));
+    return done;
   };
   // The tried theme's CSS is written again whenever the app's other settings change, so the
   // preview shows the theme with the font, density and color as they are now.
@@ -782,6 +806,34 @@ export function LookPanel({
               onChoose={choose}
             />
           </ThemeList>
+          {wholeApp && <ImportTheme add={add} />}
+          <p className="text-xs text-muted">
+            Available modes: {modesOf(preset, project.ownThemes)}.
+          </p>
+          {target.kind === "page" && pageIsOwn("theme.preset") && (
+            <button
+              type="button"
+              disabled={tried}
+              title={tried ? "Apply or cancel the changes to this page first" : undefined}
+              className="rounded border border-line px-3 py-1 text-sm disabled:opacity-50"
+              onClick={() =>
+                void change(
+                  `preset.${pageId}`,
+                  OWN,
+                  (revision) =>
+                    api.lookChange(
+                      "resetThemeOverride",
+                      { key: "preset", page: pageId },
+                      revision,
+                      lookProject,
+                    ),
+                  pageId,
+                )
+              }
+            >
+              Use the app's theme
+            </button>
+          )}
           <p aria-live="polite" className="text-sm text-muted">
             {tried && `Only the preview shows ${draftWords(draft, humanize)}. Apply keeps it.`}
           </p>
@@ -928,6 +980,7 @@ export function LookPanel({
             value={draft.primary ?? authored(ux, "primary", pageId)}
             onChange={(color) => chooseSetting("primary", color)}
           />
+          {wholeApp && <AppLook text={project.files.ux} write={write} id={id} />}
           {wholeApp && (
             <BadgeSwitch
               id={`${id}-ai-badge`}
@@ -960,6 +1013,11 @@ export function LookPanel({
                 );
               }}
             />
+          </fieldset>
+        )}
+        {wholeApp && (
+          <fieldset disabled={busy}>
+            <MenuLook text={project.files.ux} write={write} />
           </fieldset>
         )}
         {pictures?.error && <p className="text-sm text-muted">{pictures.error}</p>}
@@ -1035,76 +1093,6 @@ function ThemeList({ count, children }: { count: number; children: React.ReactNo
           </span>
         </div>
       )}
-    </div>
-  );
-}
-
-function Row({
-  label,
-  note,
-  htmlFor,
-  children,
-}: {
-  label: string;
-  /** Says a choice is the page's own (T4296). */
-  note?: string | undefined;
-  htmlFor: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3 text-sm">
-      <span>
-        <label htmlFor={htmlFor}>{label}</label>
-        {note && <span className="text-xs text-muted"> · {note}</span>}
-      </span>
-      {children}
-    </div>
-  );
-}
-
-/** The brand color: the draft takes every step of a drag at once; the preview rebuilds when it settles. */
-function BrandColor({
-  id,
-  note,
-  value,
-  onChange,
-}: {
-  id: string;
-  note?: string | undefined;
-  value: string;
-  onChange: (color: string) => void;
-}) {
-  const [shown, setShown] = useState(value || "#2563eb");
-  useEffect(() => setShown(value || "#2563eb"), [value]);
-  return (
-    <div className="flex items-center justify-between gap-3 text-sm">
-      <span>
-        <label htmlFor={id}>Brand color</label>
-        {note && <span className="text-xs text-muted"> · {note}</span>}
-      </span>
-      <span className="flex items-center gap-2">
-        {value !== OWN && (
-          <button
-            type="button"
-            className="rounded px-1 text-xs text-accent hover:bg-subtle"
-            onClick={() => onChange(OWN)}
-          >
-            Theme's own
-          </button>
-        )}
-        <span className="font-mono text-xs text-muted">{shown.toUpperCase()}</span>
-        <input
-          id={id}
-          type="color"
-          value={shown}
-          className="size-8 cursor-pointer appearance-none rounded-full border border-line bg-transparent p-0 [&::-moz-color-swatch]:rounded-full [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-0"
-          onChange={(event) => {
-            const color = event.target.value;
-            setShown(color);
-            onChange(color);
-          }}
-        />
-      </span>
     </div>
   );
 }
