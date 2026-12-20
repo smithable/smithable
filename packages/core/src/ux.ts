@@ -65,7 +65,14 @@ export { THEME_AREAS, THEME_PRESETS, type ThemeArea, type ThemePreset } from "./
 import { checkSiteMenu } from "./site-menu.js";
 // The parts load after the modules above, which load in the order they always have: core's
 // modules import one another, and a part loaded first would reach them in another order.
-import { type BandAt, checkBands, checkFields, checkGlass, type FieldAt } from "./ux/contrast.js";
+import {
+  type BandAt,
+  checkBands,
+  checkFields,
+  checkGlass,
+  checkMenuTones,
+  type FieldAt,
+} from "./ux/contrast.js";
 import {
   CONTROLS,
   type Control,
@@ -1536,6 +1543,16 @@ export function validateUx(
   }
   checkBands(ctx, ux, bands, themes);
   checkFields(ctx, ux, fieldLooks, themes, ir, auth, images);
+  // A menu tone where it is written: the page's own, else the app's.
+  checkMenuTones(
+    ctx,
+    ux,
+    themes,
+    (page) =>
+      (page ? (doc.getIn(["pages", page, "menu", "tone"], true) as ParsedNode) : null) ??
+      (doc.getIn(["menu", "tone"], true) as ParsedNode) ??
+      null,
+  );
   // Glass where it is written: a section's own, else its page's (inherited, the page's line).
   checkGlass(ctx, ux, themes, (page, section) =>
     section === undefined

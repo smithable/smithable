@@ -19,6 +19,7 @@ import {
   barLowContrast,
   cardsLowContrast,
   fieldLowContrast,
+  menuToneLowContrast,
   type ThemeIR,
   themeNamed,
   tokensOf,
@@ -172,6 +173,39 @@ export function checkBands(
           `On the ${b.band} band of ${b.section} (page "${b.page}"), in ${mode} mode, ${low.every((l) => l.text === "primary") ? "its eyebrows and links" : "the text"} may be hard to read.`,
           `Choose another band (setSectionLook ${b.page} ${b.section} band muted|inverse|primary|none), or a theme whose colours read on that surface.`,
         );
+    }
+  }
+}
+
+/**
+ * A menu tone its text would not read on, for the app's and each page's (T4299): refused where it
+ * is written, in the mode that fails, naming the tone and the pair's ratio.
+ */
+export function checkMenuTones(
+  ctx: ParseContext,
+  ux: UxIR,
+  themes: readonly ThemeIR[] | undefined,
+  nodeOf: (page?: string) => ParsedNode | null,
+): void {
+  const places: { page?: string; tone: string }[] = [
+    ...(ux.menu?.tone ? [{ tone: ux.menu.tone }] : []),
+    ...Object.entries(ux.pages).flatMap(([page, p]) =>
+      p.menu?.tone ? [{ page, tone: p.menu.tone }] : [],
+    ),
+  ];
+  for (const place of places) {
+    for (const mode of ["light", "dark"] as const) {
+      const tokens = pageTokens(ux, place.page ?? "", mode, themes);
+      if (!tokens) break;
+      const got = menuToneLowContrast(tokens, place.tone, mode);
+      if (got === undefined) continue;
+      ctx.error(
+        nodeOf(place.page),
+        "menu-contrast",
+        `The menu's text would be hard to read on the ${place.tone} background ${place.page ? `of page "${place.page}" ` : "of the app "}in ${mode} mode (${(Math.floor(got * 10) / 10).toFixed(1)}:1; it needs 4.5:1).`,
+        `Choose another menu background, or a theme or brand colour that reads on it.`,
+      );
+      break;
     }
   }
 }

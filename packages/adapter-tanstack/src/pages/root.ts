@@ -14,6 +14,7 @@ import {
 } from "@smithable/core";
 import { analyticsConstants } from "../analytics.js";
 import { hasSignIn } from "../auth.js";
+import { menuRulesProp, siteMenuNone } from "../menu-rules.js";
 import { liveModels, pushEntries, smsEntries } from "../outgoing.js";
 import {
   adminPage,
@@ -119,6 +120,12 @@ export function rootRoute(
     ux.navigation && ux.navigation !== "sidebar"
       ? ` navigation=${JSON.stringify(ux.navigation)}`
       : "";
+  // The menu's placement and background, the app's and each workspace page's (menu in the ux file).
+  const menuRules = menuRulesProp(ir, ux);
+  // A page of the public site draws no menu links under a placement of none.
+  const siteProp = siteMenuNone(ux)
+    ? 'site={{ ...site, hidden: [...(site.hidden ?? []), "menu"] }}'
+    : "site={site}";
   // How the menu marks the open page (ux menuActive); unsaid, the menu's own.
   const active = ux.menuActive ? ` active=${JSON.stringify(ux.menuActive)}` : "";
   // The appearance resolved before the first paint: the visitor's, or the theme's one mode.
@@ -463,7 +470,7 @@ ${analytics ? "  useEffect(() => startAnalytics(analytics), []);\n" : ""}${
               }${
                 sitePages.length
                   ? `sitePageRoutes.some((r) => pathname === r || ${under}) ? (
-          <LandingLayout appName={app.name}${t.logo} link={${siteLink}} site={site} viewer={viewer}${signIn ? " onSignOut={viewer ? signOut : undefined}" : ""}>
+          <LandingLayout appName={app.name}${t.logo} link={${siteLink}} ${siteProp} viewer={viewer}${signIn ? " onSignOut={viewer ? signOut : undefined}" : ""}>
             <div className="mx-auto max-w-6xl px-5 py-10">{children}</div>
           </LandingLayout>
         ) : `
@@ -471,17 +478,17 @@ ${analytics ? "  useEffect(() => startAnalytics(analytics), []);\n" : ""}${
               }${
                 visitorPages.length
                   ? `!viewer && visitorRoutes.some((r) => pathname === r || ${catalog ? `(r === "/" ? /^\\/(new|\\d+)$/.test(pathname) : ${under})` : under}) ? (
-          <LandingLayout appName={app.name}${t.logo} link={{ to: "/sign-in", label: w.signIn }} site={site}>
+          <LandingLayout appName={app.name}${t.logo} link={{ to: "/sign-in", label: w.signIn }} ${siteProp}>
             <div className="mx-auto max-w-6xl px-5 py-10">{children}</div>
           </LandingLayout>
         ) : `
                   : ""
               }(
-          <AppShell appName={app.name}${t.logo}${home}${layout}${active} menus={menus} viewer={viewer}${signIn ? " onSignOut={signOut} onRename={rename} onTime={saveTime}" : ""}${settings}${reviews.length ? " counts={counts}" : ""}>
+          <AppShell appName={app.name}${t.logo}${home}${layout}${active}${menuRules} menus={menus} viewer={viewer}${signIn ? " onSignOut={signOut} onRename={rename} onTime={saveTime}" : ""}${settings}${reviews.length ? " counts={counts}" : ""}>
             ${looking}{children}
           </AppShell>
         )}`
-            : `<AppShell appName={app.name}${t.logo}${home}${layout}${active} menus={menus} viewer={viewer}${signIn ? " onSignOut={signOut} onRename={rename} onTime={saveTime}" : ""}${settings}${reviews.length ? " counts={counts}" : ""}>
+            : `<AppShell appName={app.name}${t.logo}${home}${layout}${active}${menuRules} menus={menus} viewer={viewer}${signIn ? " onSignOut={signOut} onRename={rename} onTime={saveTime}" : ""}${settings}${reviews.length ? " counts={counts}" : ""}>
           ${looking}{children}
         </AppShell>`
         }

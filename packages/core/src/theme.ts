@@ -876,6 +876,29 @@ export function barLowContrast(
   });
 }
 
+/**
+ * The workspace menu's text on its tone's surface (T4299), in a mode, under 4.5:1: plain is the
+ * page, soft the page with 8% of the primary, contrast the text colour as the surface (in dark
+ * mode a step below the page). The same formulas as the kit's CSS (themes.ts).
+ */
+export function menuToneLowContrast(tokens: Tokens, tone: string, mode: Mode): number | undefined {
+  // match draws nothing of its own: it is the menu as the theme has it.
+  if (tone === "match") return undefined;
+  const ink = hexOf(tokens.foreground);
+  const page = hexOf(tokens.background);
+  const surface =
+    tone === "soft"
+      ? hexOf(towards(page, tokens.primary, 0.08))
+      : tone === "contrast"
+        ? mode === "light"
+          ? ink
+          : hexOf(towards(page, "#000000", 0.4))
+        : page;
+  const text = tone === "contrast" && mode === "light" ? page : ink;
+  const got = contrast(text, surface);
+  return got < 4.5 ? got : undefined;
+}
+
 /** A band's text that would not read on its surface (under 4.5:1), as lowContrast says it. */
 export function bandLowContrast(
   tokens: Tokens,

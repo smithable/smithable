@@ -3,7 +3,7 @@
 import { expect, test } from "vitest";
 import { applyOperation } from "./apply.js";
 import { validateSpec } from "./spec.js";
-import { builtInThemes, type ThemeIR } from "./theme.js";
+import { builtInThemes, menuToneLowContrast, type ThemeIR, tokensOf } from "./theme.js";
 import { validateUx } from "./ux.js";
 import { MENU_PLACEMENTS, MENU_TONES, uxChoiceProblem } from "./ux-capabilities.js";
 
@@ -119,4 +119,33 @@ test("a theme's menu default is the app's until the app or a page says its own",
 test("the closed words are the ones the schema and the controls list", () => {
   expect(MENU_PLACEMENTS).toEqual(["auto", "top", "side", "none"]);
   expect(MENU_TONES).toEqual(["match", "plain", "soft", "contrast"]);
+});
+
+test("every built-in theme's menu text reads on every tone in both modes; a theme that does not is refused (T4299)", () => {
+  const refused: string[] = [];
+  for (const theme of builtInThemes())
+    for (const mode of ["light", "dark"] as const)
+      for (const tone of MENU_TONES)
+        if (menuToneLowContrast(tokensOf(theme, mode, {}), tone, mode) !== undefined)
+          refused.push(`${theme.name} ${mode} ${tone}`);
+  expect(refused).toEqual([]);
+  const base = builtInThemes()[0];
+  if (!base) throw new Error("no theme");
+  // A page and text that nearly meet: plain cannot read, so it is refused where it is written.
+  const dull: ThemeIR = {
+    ...base,
+    name: "dull",
+    source: "project",
+    light: { ...base.light, background: "#808080", foreground: "#8a8a8a" },
+  };
+  const r = read("theme: { preset: dull }\nmenu: { tone: plain }\n", [dull]);
+  expect(errors(r).map((d) => d.code)).toEqual(["menu-contrast"]);
+  expect(errors(r)[0]?.message).toContain("plain background of the app");
+  // Said for one page, it is that page's line.
+  const page = read("theme: { preset: dull }\npages:\n  items:\n    menu: { tone: plain }\n", [
+    dull,
+  ]);
+  expect(errors(page)[0]?.message).toContain('of page "items"');
+  // match draws nothing of its own, and an unsaid tone is never checked.
+  expect(errors(read("theme: { preset: dull }\nmenu: { tone: match }\n", [dull]))).toEqual([]);
 });
