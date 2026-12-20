@@ -9,7 +9,7 @@ import type { Spec } from "./engine";
 import { areaSuggestions, type LookChange, themeChosen, triedThemeCss } from "./first-look";
 import { letGoTriedTheme, tryThemeInPreview } from "./preview";
 import { ThemeCards } from "./ThemeCards";
-import { Button, cx } from "./ui";
+import { Button, cx, WindowCloseButton } from "./ui";
 
 /**
  * The first visit's picker: a theme card is only tried on in the preview, its CSS put into the
@@ -82,6 +82,7 @@ export function FirstLook({
   const kinds = kindChoices(styles);
   const ofKind = kinds.find((c) => c.kind === kind)?.styles ?? [];
   const [closing, setClosing] = useState(false);
+  const keeping = useRef(false);
   const [error, setError] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -126,11 +127,12 @@ export function FirstLook({
   // A style already put in by a Keep whose theme step was then refused is not put in again.
   const picturesKept = useRef<string>(undefined);
   const finish = async (keep: boolean, style = selectedStyle) => {
-    if (closing) return;
+    if (keeping.current) return;
     if (!keep) {
       onClose({});
       return;
     }
+    keeping.current = true;
     setClosing(true);
     const lookProject = project.lookProject ?? "";
     const changingPictures = Boolean(
@@ -171,6 +173,7 @@ export function FirstLook({
       if (failing.step === "pictures") setPictureError(message);
       else setError(message);
       if (triedCss.current !== undefined) tryThemeInPreview(triedCss.current);
+      keeping.current = false;
       setClosing(false);
       await onRefresh();
       return;
@@ -186,10 +189,15 @@ export function FirstLook({
       aria-busy={closing}
       className="first-look"
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          void finish(false);
-        }
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          (event.target instanceof Element && event.target.closest("dialog[open]"))
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        void finish(false);
       }}
     >
       <div className="shrink-0 border-b border-line p-4">
@@ -203,6 +211,13 @@ export function FirstLook({
           >
             Choose a look
           </h2>
+          <div className="ml-auto">
+            <WindowCloseButton
+              label="Close first look"
+              disabled={closing}
+              onClose={() => void finish(false)}
+            />
+          </div>
         </div>
         <p className={cx(SMITHS, "mt-2 max-w-full")}>Hi, I’m Smith. Let’s give your app a look.</p>
       </div>

@@ -79,9 +79,10 @@ export async function pastOverlay(page) {
  * While the picker is open only the preview and the picker show; closing brings back the rest.
  * A theme card is only tried on in the preview (T1164): no operation, and Cancel takes it off.
  */
-async function checkPickerAlone(browser, base, shot) {
+async function checkPickerAlone(browser, base, shot, phone = false) {
   // Docked Smith, and No code as a third window.
-  const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  const viewport = phone ? { width: 390, height: 700 } : { width: 1366, height: 900 };
+  const context = await browser.newContext({ viewport });
   await stubPictureCatalogue(context);
   await asNewApp(context);
   await context.addInitScript(() =>
@@ -113,10 +114,12 @@ async function checkPickerAlone(browser, base, shot) {
     await other.click();
     assert.equal(await other.getAttribute("aria-pressed"), "true", "the card shows chosen at once");
     await tried.waitFor({ state: "attached" });
-    await page.keyboard.press("Escape");
+    if (phone) await picker.getByRole("button", { name: "Close first look", exact: true }).click();
+    else await page.keyboard.press("Escape");
     await picker.waitFor({ state: "detached" });
     await tried.waitFor({ state: "detached" });
     assert.deepEqual(sent, [], "a tried or cancelled theme wrote something");
+    if (phone) return;
     await page.locator("[data-window='manual']").waitFor();
     assert.deepEqual((await windows()).sort(), ["manual", "smith"], "windows after the picker");
     // A change of the look with nothing named opens Look with Smith's line, by rule and with no
@@ -155,6 +158,7 @@ async function checkPickerAlone(browser, base, shot) {
 /** `shot`: where a failure's picture goes (CI keeps the Studio check's failure.png). */
 export async function checkFirstLook(browser, base, shot) {
   await checkPickerAlone(browser, base, shot);
+  await checkPickerAlone(browser, base, shot, true);
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await skipVoiceWelcome(context);
   const page = await context.newPage();
