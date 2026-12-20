@@ -686,7 +686,9 @@ try {
       if (await dialog.getByRole("checkbox", { name: "My app's description" }).isChecked())
         throw new Error("a part was ticked before the person ticked it");
       await dialog.getByText("anyone can read").waitFor();
-      await dialog.getByRole("button", { name: "Cancel" }).click();
+      // The × at the top right and Escape close it as Cancel does (H581).
+      await dialog.getByRole("button", { name: "Close feedback", exact: true }).waitFor();
+      await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
       const box = page.getByLabel("Describe a change, or ask a question");
       await box.fill("feedback: the list is slow");
@@ -697,7 +699,7 @@ try {
         "the list is slow"
       )
         throw new Error("Smith did not start the feedback with the words said");
-      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await dialog.getByRole("button", { name: "Close feedback", exact: true }).click();
       await dialog.waitFor({ state: "detached" });
     },
   );
@@ -4140,6 +4142,7 @@ try {
       await dialog.getByRole("region", { name: "Logs" }).waitFor();
       for (const name of ["Report", "Undo last change", "Reload Studio"])
         await dialog.getByRole("button", { name, exact: true }).waitFor();
+      await dialog.getByRole("button", { name: "Close troubleshooting", exact: true }).waitFor();
       await dialog.getByRole("button", { name: "Close", exact: true }).click();
       await alert.getByRole("button", { name: "Dismiss" }).click();
       if (readFileSync(join(dir, "smithable.context.yml"), "utf8").includes("no-such-package"))

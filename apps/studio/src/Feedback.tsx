@@ -103,11 +103,13 @@ export function FeedbackDialog({
       ref={dialog}
       aria-label="Leave feedback"
       onClose={onClose}
+      onCancel={(event) => busy && event.preventDefault()}
       className="m-auto w-[min(40rem,92vw)] rounded-lg bg-panel p-0 text-fg shadow-xl backdrop:bg-black/40"
     >
       <DialogHeader
         title="Leave feedback"
         closeLabel="Close feedback"
+        disabled={busy}
         onClose={() => dialog.current?.close()}
       />
       <div className="space-y-3 p-4">
@@ -158,7 +160,7 @@ export function FeedbackDialog({
             <Button onClick={() => dialog.current?.close()}>Close</Button>
           ) : (
             <>
-              <Button variant="ghost" onClick={() => dialog.current?.close()}>
+              <Button variant="ghost" disabled={busy} onClick={() => dialog.current?.close()}>
                 Cancel
               </Button>
               {info && !info.hosted && (

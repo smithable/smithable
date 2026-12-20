@@ -9,6 +9,7 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [text, setText] = useState<string>();
   const [done, setDone] = useState<string>();
+  const [sending, setSending] = useState(false);
   useEffect(() => {
     dialog.current?.showModal();
     api
@@ -22,7 +23,8 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
       onClose();
       return;
     }
-    const result = await api.sendReport(true);
+    setSending(true);
+    const result = await api.sendReport(true).finally(() => setSending(false));
     if (result.url) window.open(result.url, "_blank", "noopener");
     setDone(
       !result.ok
@@ -37,11 +39,13 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
       ref={dialog}
       aria-label="Report this"
       onClose={onClose}
+      onCancel={(event) => sending && event.preventDefault()}
       className="m-auto w-[min(48rem,92vw)] rounded-lg bg-panel p-0 text-fg shadow-xl backdrop:bg-black/40"
     >
       <DialogHeader
         title="Report this"
         closeLabel="Close report"
+        disabled={sending}
         onClose={() => dialog.current?.close()}
       />
       <div className="space-y-3 p-4">
@@ -68,7 +72,7 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
               <Button variant="ghost" onClick={() => void send("never")}>
                 Never ask
               </Button>
-              <Button variant="ghost" onClick={() => dialog.current?.close()}>
+              <Button variant="ghost" disabled={sending} onClick={() => dialog.current?.close()}>
                 Cancel
               </Button>
               <Button disabled={!text} onClick={() => void send()}>
