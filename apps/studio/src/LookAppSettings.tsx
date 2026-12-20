@@ -4,7 +4,7 @@ import {
   type UxCapabilityId,
   uxChoiceProblem,
 } from "@smithable/core";
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { parseDocument } from "yaml";
 import { AddTheme } from "./builder/LookTheme";
 import { BrandColor, OWN, Row } from "./look-rows";
@@ -98,6 +98,11 @@ export function AppLook({
   refusal?: string;
 }) {
   const kept = keepsOwn(ownBackgrounds(text));
+  // A refusal appears where the choice was made: brought into view, on a phone's short sheet too.
+  const said = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (refusal) said.current?.scrollIntoView({ block: "nearest" });
+  }, [refusal]);
   return (
     <>
       <BrandColor
@@ -134,7 +139,7 @@ export function AppLook({
         {kept && ` ${kept}`}
       </p>
       {refusal && (
-        <p role="alert" className="-mt-1 text-sm text-danger" data-background-refusal>
+        <p ref={said} role="alert" className="-mt-1 text-sm text-danger" data-background-refusal>
           {backgroundRefusal(refusal)}
         </p>
       )}
