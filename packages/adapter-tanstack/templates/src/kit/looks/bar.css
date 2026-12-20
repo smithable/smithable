@@ -113,10 +113,22 @@
   color: var(--foreground);
 }
 [data-part="header"][data-look="flat-contrast"]:not([data-over], [data-compact]) {
-  --ring: var(--background);
+  --bar-surface: var(--foreground);
+  --bar-ink: var(--background);
   background-color: var(--foreground);
   border-color: color-mix(in oklab, var(--background) 24%, transparent);
   color: var(--background);
+}
+/* Inside the inverse bar the tokens swap, so its buttons, borders and focus rings read as they
+   do on any bar: the surface is the foreground, the text the background. */
+[data-part="header"][data-look="flat-contrast"]:not([data-over], [data-compact], :has(> #site-menu))
+> div:not([aria-hidden]) {
+  --background: var(--bar-surface);
+  --card: var(--bar-surface);
+  --foreground: var(--bar-ink);
+  --card-foreground: var(--bar-ink);
+  --ring: var(--bar-ink);
+  --border: color-mix(in oklab, var(--bar-ink) 30%, transparent);
 }
 /* An open phone menu is the card with its own text, under every bar, the inverse one included. */
 [data-part="header"][data-look="flat-contrast"]:has(> #site-menu),
