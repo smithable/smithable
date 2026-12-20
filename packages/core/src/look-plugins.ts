@@ -24,6 +24,16 @@ export interface LookEnvelope {
  */
 export interface SurfaceEnvelope {
   opacity: number;
+  /**
+   * The most of the primary and then of the accent a bar's decoration mixes into its surface
+   * (own design): core reads the text on the surface with both at that share.
+   */
+  wash?: number;
+  /**
+   * The (surface, text) token pairs a bar's text is read on, when not the card's own: a flat tint
+   * is the muted surface, flat contrast the foreground's with the background's text.
+   */
+  pairs?: readonly (readonly [string, string])[];
 }
 
 export interface LookPlugin {
@@ -118,12 +128,30 @@ export const LOOK_PLUGINS: readonly LookPlugin[] = [
     still: "the same: glass does not move",
   },
   {
-    // The header's bar of glass: across the top with the page showing through it (translucent),
-    // or a rounded bar inset from the edges (floating-glass). Anything can scroll under it.
+    // The header's bar: glass across the top with the page showing through it (translucent), the
+    // theme's card with two static washes of its primary and accent (own-design, and over glass
+    // translucent-own), the page's own surface with a line, the card on scroll (seamless-line),
+    // a muted or an inverse flat surface (flat-tint, flat-contrast), or a rounded bar of glass
+    // inset from the edges (floating-glass). Anything can scroll under the glass ones.
     name: "bar",
     slot: "header",
     looks: {
       translucent: { envelope: { opacity: 0.85 } },
+      "own-design": { envelope: { opacity: 1, wash: 0.2 } },
+      "seamless-line": {
+        envelope: {
+          opacity: 1,
+          pairs: [
+            ["background", "foreground"],
+            ["card", "foreground"],
+            ["card", "card-foreground"],
+          ],
+        },
+      },
+      // At 85% and a fifth, squeeze and notebook in dark mode do not read (T4211): 95%, a sixth.
+      "translucent-own": { envelope: { opacity: 0.95, wash: 0.16 } },
+      "flat-tint": { envelope: { opacity: 1, pairs: [["muted", "foreground"]] } },
+      "flat-contrast": { envelope: { opacity: 1, pairs: [["foreground", "background"]] } },
       "floating-glass": { envelope: { opacity: 0.85 } },
     },
     still: "the same: the bar does not move",
@@ -171,6 +199,14 @@ export function fieldEnvelope(name: string): LookEnvelope | undefined {
 export function glassOpacity(name: string): number | undefined {
   const envelope = lookNamed(name)?.envelope;
   return envelope && "opacity" in envelope ? envelope.opacity : undefined;
+}
+
+/** A header look's envelope, by its name (none for a look of another slot). */
+export function barEnvelope(name: string): SurfaceEnvelope | undefined {
+  const found = lookNamed(name);
+  return found?.plugin.slot === "header" && "opacity" in found.envelope
+    ? found.envelope
+    : undefined;
 }
 
 /** The washed field looks (the hero's shapes), by name, in the registry's order. */

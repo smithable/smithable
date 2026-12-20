@@ -3728,6 +3728,12 @@ try {
       for (let i = 0; i < 60 * P && !/^field: none/m.test(ux()); i++)
         await new Promise((r) => setTimeout(r, 1000));
       if (!/^field: none/m.test(ux())) throw new Error("Plain was not written as none");
+      // The public header's style too: a native select, written at once, undone with the rest.
+      const headerStyle = panel.getByLabel("Header style", { exact: true });
+      await headerStyle.selectOption("flat-contrast");
+      for (let i = 0; i < 60 * P && !/^header:[\s\S]*look: flat-contrast/m.test(ux()); i++)
+        await new Promise((r) => setTimeout(r, 1000));
+      if (!/look: flat-contrast/.test(ux())) throw new Error("the header style was not written");
       await panel.getByText("Add a theme").click();
       const forest = readFileSync(join(dir, "themes/forest.yml"), "utf8");
       await panel
@@ -3746,6 +3752,7 @@ try {
       await panel.waitFor({ state: "detached", timeout: 120000 * P });
       if (/navigation: topbar/.test(ux())) throw new Error("Cancel left the menu layout");
       if (/^field: /m.test(ux())) throw new Error("Cancel left the background");
+      if (/look: flat-contrast/.test(ux())) throw new Error("Cancel left the header style");
       if (existsSync(join(dir, "themes/pine.yml"))) throw new Error("Cancel left themes/pine.yml");
       if (/density: compact/.test(ux())) throw new Error("Cancel wrote the density tried on");
       // A link to a landing page's theme opens that page's Layout, where its theme is set.
@@ -3758,6 +3765,68 @@ try {
         ),
       );
       await page.getByLabel("Theme of Home", { exact: true }).waitFor({ timeout: 30000 * P });
+    },
+  );
+
+  await step(
+    "Look's Header style: keyboard focus, written at once, the preview draws it, Undo and Redo, and Theme's own takes it away (T4211)",
+    async () => {
+      const ux = () => readFileSync(join(dir, "smithable.ux.yml"), "utf8");
+      const waitUx = async (re, wanted = true) => {
+        for (let i = 0; i < 60 * P && re.test(ux()) !== wanted; i++)
+          await new Promise((r) => setTimeout(r, 1000));
+        if (re.test(ux()) !== wanted)
+          throw new Error(`smithable.ux.yml ${wanted ? "lacks" : "still has"} ${re}:\n${ux()}`);
+      };
+      const open = async () => {
+        await page.getByRole("button", { name: "Look", exact: true }).click();
+        const panel = page.locator("[data-look-panel]");
+        await panel.waitFor();
+        return panel;
+      };
+      await openPreview("/customers");
+      const before = ux();
+      let panel = await open();
+      let style = panel.getByLabel("Header style", { exact: true });
+      await style.focus();
+      if (!(await style.evaluate((e) => document.activeElement === e)))
+        throw new Error("Header style cannot receive keyboard focus");
+      // Theme's own first, then the styles by their plain names, Plain and Floating glass last.
+      const labels = await style.locator("option").allTextContents();
+      if (
+        labels.join("|") !==
+        "Theme's own|Glass|Own design|Seamless + line|Translucent own|Flat tint|Flat contrast|Plain|Floating glass"
+      )
+        throw new Error(`Header style offers: ${labels.join("|")}`);
+      await style.selectOption("flat-tint");
+      await waitUx(/^header:[\s\S]*look: flat-tint/m);
+      await page.getByText("Updating…").waitFor({ state: "hidden", timeout: 120000 * P });
+      await panel.getByRole("button", { name: "Close Look", exact: true }).click();
+      // The public page's header is drawn in that style.
+      await openPreview("/home");
+      await preview
+        .locator('[data-part="header"][data-look="flat-tint"]')
+        .waitFor({ timeout: 60000 * P });
+      // Reopened, Look shows what the file says.
+      await openPreview("/customers");
+      panel = await open();
+      style = panel.getByLabel("Header style", { exact: true });
+      if ((await style.inputValue()) !== "flat-tint") throw new Error("Look lost the header style");
+      await panel.getByRole("button", { name: "Close Look", exact: true }).click();
+      // One Undo takes it back, Redo writes it again.
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+      await waitUx(/look: flat-tint/, false);
+      if (ux() !== before) throw new Error("Undo did not restore the source");
+      await page.getByRole("button", { name: "Redo", exact: true }).click();
+      await waitUx(/^header:[\s\S]*look: flat-tint/m);
+      // Plain is an explicit choice, told from the theme's own, which takes the choice away.
+      panel = await open();
+      style = panel.getByLabel("Header style", { exact: true });
+      await style.selectOption("none");
+      await waitUx(/^header:[\s\S]*look: none/m);
+      await style.selectOption("");
+      await waitUx(/look: (none|flat-tint)/, false);
+      await panel.getByRole("button", { name: "Close Look", exact: true }).click();
     },
   );
 

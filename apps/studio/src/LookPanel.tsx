@@ -41,7 +41,7 @@ import {
   triedThemeCss,
 } from "./first-look";
 import { LicensedLook } from "./LicensedLook";
-import { AppLook, appSettingValues, ImportTheme, MenuLook } from "./LookAppSettings";
+import { AppLook, appSettingValues, HeaderStyle, ImportTheme, MenuLook } from "./LookAppSettings";
 import { type Custom, customNames, customPages, customWords, isCustom } from "./look-customs";
 import { BrandColor, OWN, Row } from "./look-rows";
 import {
@@ -329,6 +329,7 @@ export function LookPanel({
     message: string;
     uncertain: boolean;
   }>();
+  const [headerRefused, setHeaderRefused] = useState<{ message: string; uncertain: boolean }>();
   const write = (key: string, value: string, operation: string, args: Record<string, unknown>) =>
     change(
       key,
@@ -338,7 +339,10 @@ export function LookPanel({
       key === "field"
         ? (message) =>
             setBackgroundRefused(message ? { message, uncertain: session.refused } : undefined)
-        : undefined,
+        : key === "headerLook"
+          ? (message) =>
+              setHeaderRefused(message ? { message, uncertain: session.refused } : undefined)
+          : undefined,
     );
   const added = useRef(0);
   const add = async (args: Record<string, unknown>) => {
@@ -1045,6 +1049,7 @@ export function LookPanel({
                 );
               }}
             />
+            <HeaderStyle text={project.files.ux} write={write} id={id} refusal={headerRefused} />
           </fieldset>
         )}
         {wholeApp && (

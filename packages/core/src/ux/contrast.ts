@@ -6,7 +6,13 @@ import type { AuthIR } from "../auth.js";
 import { brandColors } from "../brand.js";
 import type { ParseContext } from "../context.js";
 import type { SpecIR } from "../ir.js";
-import { fieldEnvelope, fieldTurns, fieldWashed, glassOpacity } from "../look-plugins.js";
+import {
+  barEnvelope,
+  fieldEnvelope,
+  fieldTurns,
+  fieldWashed,
+  glassOpacity,
+} from "../look-plugins.js";
 import type { Band } from "../section-looks.js";
 import {
   bandLowContrast,
@@ -192,14 +198,15 @@ export function checkGlass(
       ),
     ];
     for (const place of places) {
-      const opacity = glassOpacity(place.look);
+      const bar = place.section === undefined ? barEnvelope(place.look) : undefined;
+      const opacity = place.section === undefined ? bar?.opacity : glassOpacity(place.look);
       if (opacity === undefined) continue;
       for (const mode of ["light", "dark"] as const) {
         const tokens = pageTokens(ux, page, mode, themes);
         if (!tokens) break;
         const low =
           place.section === undefined
-            ? barLowContrast(tokens, opacity)
+            ? barLowContrast(tokens, bar ?? opacity)
             : cardsLowContrast(
                 tokens,
                 place.band ?? "none",

@@ -16,7 +16,7 @@ import {
 } from "./color.js";
 import { checkKeys, mapEntries, ParseContext, readString } from "./context.js";
 import type { Diagnostic } from "./diagnostics.js";
-import { glassOpacity } from "./look-plugins.js";
+import { glassOpacity, type SurfaceEnvelope } from "./look-plugins.js";
 import { didYouMean } from "./suggest.js";
 import { readThemeDefaults, type ThemeUxDefaults } from "./theme-default-schema.js";
 import { THEME_LIBRARY } from "./theme-library.js";
@@ -839,20 +839,40 @@ export function cardsLowContrast(
  * white, under 4.5:1: the page's text and a floating bar's card text. On glass the current menu
  * link is drawn in the bar's text colour, underlined (bar.css), since no primary reads over both.
  */
-export function barLowContrast(tokens: Tokens, opacity: number): { text: string; got: number }[] {
-  const texts: [string, string][] = [
-    ["foreground", tokens.foreground],
-    ["card-foreground", tokens["card-foreground"]],
+export function barLowContrast(
+  tokens: Tokens,
+  shape: number | SurfaceEnvelope,
+): { text: string; got: number }[] {
+  const envelope = typeof shape === "number" ? { opacity: shape } : shape;
+  const pairs = envelope.pairs ?? [
+    ["card", "foreground"],
+    ["card", "card-foreground"],
   ];
-  return texts.flatMap(([text, color]) => {
-    const got = Math.min(
-      ...["#000000", "#ffffff"].map((b) =>
-        contrast(hexOf(color), over(hexOf(tokens.card), b, opacity)),
-      ),
-      // The opaque bar under reduced transparency.
-      contrast(hexOf(color), hexOf(tokens.card)),
-    );
-    return got < 4.5 ? [{ text, got }] : [];
+  const named = tokens as Record<string, string>;
+  return pairs.flatMap(([surface, text]) => {
+    const color = hexOf(named[text] ?? "");
+    const base = hexOf(named[surface] ?? "");
+    const grounds = [
+      ...(envelope.opacity >= 1
+        ? []
+        : ["#000000", "#ffffff"].map((b) => over(base, b, envelope.opacity))),
+      // The opaque bar under reduced transparency, or the bar itself when it is opaque.
+      base,
+    ];
+    // A wash of the primary, of the accent, and of both where they meet, at their strongest.
+    const washed = envelope.wash
+      ? grounds.flatMap((g) => {
+          const p = towards(g, tokens.primary, envelope.wash ?? 0);
+          return [
+            g,
+            p,
+            towards(g, tokens.accent, envelope.wash ?? 0),
+            towards(p, tokens.accent, envelope.wash ?? 0),
+          ];
+        })
+      : grounds;
+    const got = Math.min(...washed.map((ground) => contrast(color, ground)));
+    return got < 4.5 ? [{ text: text as string, got }] : [];
   });
 }
 

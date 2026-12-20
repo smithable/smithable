@@ -5,6 +5,9 @@ import {
   appSettingValues,
   authoredAt,
   backgroundRefusal,
+  HEADER_STYLES,
+  HeaderStyle,
+  headerStyleRefusal,
   keepsOwn,
   MenuLook,
   ownBackgrounds,
@@ -27,6 +30,7 @@ test("what the ux file says for each app-wide setting, and nothing for the rest"
   expect(appSettingValues(text)).toEqual({
     background: "#101820",
     field: "",
+    headerLook: "",
     motion: "lively",
     "menu.navigation": "topbar",
     "menu.chrome": "",
@@ -155,5 +159,63 @@ test("a refused background is said beside Background, with the engine's words an
   );
   expect(renderToStaticMarkup(<AppLook text={undefined} write={never} id="x" />)).not.toContain(
     "data-background-refusal",
+  );
+});
+
+test("Header style offers the theme's own and the six styles, then plain and floating glass, each as stored (T4211)", () => {
+  expect(HEADER_STYLES.map(([, label]) => label)).toEqual([
+    "Glass",
+    "Own design",
+    "Seamless + line",
+    "Translucent own",
+    "Flat tint",
+    "Flat contrast",
+    "Plain",
+    "Floating glass",
+  ]);
+  const own = renderToStaticMarkup(<HeaderStyle text={undefined} write={never} id="x" />);
+  const options = own.slice(own.indexOf("<select"), own.indexOf("</select>"));
+  expect([...options.matchAll(/<option value="([^"]*)"/g)].map((m) => m[1])).toEqual([
+    "",
+    "translucent",
+    "own-design",
+    "seamless-line",
+    "translucent-own",
+    "flat-tint",
+    "flat-contrast",
+    "none",
+    "floating-glass",
+  ]);
+  expect(options).toMatch(/<option value="" selected/);
+  // An explicit plain is told from the theme's own, and a style is read as the file stores it.
+  const plain = renderToStaticMarkup(
+    <HeaderStyle text={"header: { look: none }\n"} write={never} id="x" />,
+  );
+  expect(plain).toMatch(/<option value="none" selected/);
+  const flat = renderToStaticMarkup(
+    <HeaderStyle text={"header: { look: flat-tint, bar: false }\n"} write={never} id="x" />,
+  );
+  expect(flat).toMatch(/<option value="flat-tint" selected/);
+  expect(appSettingValues("header: { look: seamless-line }\n").headerLook).toBe("seamless-line");
+  expect(appSettingValues("").headerLook).toBe("");
+});
+
+test("a refused header style is said beside the control and keeps the last choice (T4211)", () => {
+  const markup = renderToStaticMarkup(
+    <HeaderStyle
+      text={"header: { look: flat-tint }\n"}
+      write={never}
+      id="x"
+      refusal={{ message: "setAppLook would make it invalid.", uncertain: false }}
+    />,
+  );
+  expect(markup).toContain("data-header-style-refusal");
+  expect(markup).toContain('role="alert"');
+  expect(markup).toContain("Header style not changed; the last choice stays.");
+  expect(headerStyleRefusal("Offline.", true)).toBe(
+    "The header style could not be confirmed. (Offline.) Close Look and open it again to read the app again.",
+  );
+  expect(renderToStaticMarkup(<HeaderStyle text={undefined} write={never} id="x" />)).not.toContain(
+    "data-header-style-refusal",
   );
 });
