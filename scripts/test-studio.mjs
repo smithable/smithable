@@ -697,7 +697,17 @@ try {
         "the list is slow"
       )
         throw new Error("Smith did not start the feedback with the words said");
-      await dialog.getByRole("button", { name: "Cancel" }).click();
+      const draft = dialog.getByRole("textbox", { name: "Your feedback", exact: true });
+      const close = dialog.getByRole("button", { name: "Close feedback", exact: true });
+      const discard = page.getByRole("dialog", { name: "Discard feedback?", exact: true });
+      await close.click();
+      await discard.waitFor();
+      await page.keyboard.press("Escape");
+      await discard.waitFor({ state: "hidden" });
+      if ((await draft.inputValue()) !== "the list is slow")
+        throw new Error("escaping the discard prompt lost the feedback draft");
+      await page.keyboard.press("Escape");
+      await discard.getByRole("button", { name: "Discard changes", exact: true }).click();
       await dialog.waitFor({ state: "detached" });
     },
   );
@@ -4141,6 +4151,42 @@ try {
       for (const name of ["Report", "Undo last change", "Reload Studio"])
         await dialog.getByRole("button", { name, exact: true }).waitFor();
       await dialog.getByRole("button", { name: "Close troubleshooting", exact: true }).waitFor();
+      const report = page.getByRole("dialog", { name: "Report this", exact: true });
+      const response = Promise.withResolvers();
+      let sends = 0;
+      const mockReport = async (route) => {
+        if (route.request().method() === "GET")
+          return route.fulfill({ json: { text: "Synthetic failure" } });
+        sends++;
+        await response.promise;
+        return route.fulfill({ json: { ok: false, message: "Synthetic send failure" } });
+      };
+      await page.route("**/api/report", mockReport);
+      const opener = dialog.getByRole("button", { name: "Report", exact: true });
+      try {
+        await opener.click();
+        await report.getByRole("button", { name: "Send report", exact: true }).click();
+        await report.getByRole("status").getByText("Finishing the report request…").waitFor();
+        await page.keyboard.press("Escape");
+        if (!(await report.isVisible())) throw new Error("Escape closed a pending report");
+        for (const name of ["Close report", "Cancel", "Never ask", "Send report"]) {
+          if (!(await report.getByRole("button", { name, exact: true }).isDisabled()))
+            throw new Error(`${name} remained available during a report request`);
+        }
+        response.resolve();
+        await report
+          .getByRole("alert")
+          .getByText("Synthetic send failure", { exact: true })
+          .waitFor();
+        if (sends !== 1) throw new Error("the report was sent more than once");
+        await report.getByRole("button", { name: "Close report", exact: true }).click();
+        await report.waitFor({ state: "detached" });
+        if (!(await opener.evaluate((button) => document.activeElement === button)))
+          throw new Error("closing the report did not restore focus to Troubleshoot");
+      } finally {
+        response.resolve();
+        await page.unroute("**/api/report", mockReport);
+      }
       await dialog.getByRole("button", { name: "Close", exact: true }).click();
       await alert.getByRole("button", { name: "Dismiss" }).click();
       if (readFileSync(join(dir, "smithable.context.yml"), "utf8").includes("no-such-package"))

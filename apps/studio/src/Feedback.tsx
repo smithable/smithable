@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { useCodeModeOn } from "./code-jump";
-import { Button } from "./ui";
+import { Button, DialogHeader } from "./ui";
 
 // The preview's headings without Code mode: what each part of the description is, not its file
 // (T2072); what is sent is the same either way.
@@ -31,6 +31,8 @@ export function FeedbackDialog({
 }) {
   const codeMode = useCodeModeOn();
   const dialog = useRef<HTMLDialogElement>(null);
+  const discard = useRef<HTMLDialogElement>(null);
+  const sending = useRef(false);
   const [comment, setComment] = useState(prefill);
   const [info, setInfo] = useState<{
     hosted: boolean;
@@ -40,13 +42,22 @@ export function FeedbackDialog({
   const [add, setAdd] = useState({ changes: false, specFiles: false, failure: false });
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string>();
+  const [error, setError] = useState<string>();
   const [link, setLink] = useState<string>();
   useEffect(() => {
     dialog.current?.showModal();
     api.feedback().then(setInfo, () => setInfo({ hosted: false, specFiles: {} }));
   }, []);
+  const close = () => {
+    if (sending.current) return;
+    if (!done && (comment || Object.values(add).some(Boolean))) discard.current?.showModal();
+    else dialog.current?.close();
+  };
   const send = async (via: "issue" | "mail") => {
+    if (sending.current || !comment.trim() || !info || done) return;
+    sending.current = true;
     setBusy(true);
+    setError(undefined);
     const result = await api
       .sendFeedback(
         comment.trim(),
@@ -59,20 +70,23 @@ export function FeedbackDialog({
         { specFiles: info?.specFiles ?? {}, failure: info?.failure },
       )
       .catch((e: Error) => ({ ok: false, message: e.message, url: undefined, sent: undefined }));
+    sending.current = false;
     setBusy(false);
+    if (!result.ok) {
+      setError(result.message ?? "The feedback could not be sent.");
+      return;
+    }
     // Opened after a wait, a browser may block the new tab: the link stays in the panel too.
     if (result.url) {
       setLink(result.url);
       window.open(result.url, "_blank", "noopener");
     }
     setDone(
-      !result.ok
-        ? (result.message ?? "The feedback could not be sent.")
-        : result.url
-          ? via === "mail"
-            ? "It is ready in your mail program. Thank you."
-            : "It is ready as an issue on GitHub: send it there. Thank you."
-          : (result.message ?? "Sent to the Smithable team. Thank you."),
+      result.url
+        ? via === "mail"
+          ? "It is ready in your mail program. Thank you."
+          : "It is ready as an issue on GitHub: send it there. Thank you."
+        : (result.message ?? "Sent to the Smithable team. Thank you."),
     );
   };
   const part = (
@@ -86,6 +100,7 @@ export function FeedbackDialog({
           <input
             type="checkbox"
             checked={add[key]}
+            disabled={busy || Boolean(done)}
             onChange={(e) => setAdd({ ...add, [key]: e.target.checked })}
           />
           {label}
@@ -103,13 +118,23 @@ export function FeedbackDialog({
       ref={dialog}
       aria-label="Leave feedback"
       onClose={onClose}
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
       className="m-auto w-[min(40rem,92vw)] rounded-lg bg-panel p-0 text-fg shadow-xl backdrop:bg-black/40"
     >
+      <DialogHeader
+        title="Leave feedback"
+        closeLabel="Close feedback"
+        onClose={close}
+        disabled={busy}
+      />
       <div className="space-y-3 p-4">
-        <h2 className="text-base font-semibold">Leave feedback</h2>
         <textarea
           aria-label="Your feedback"
           value={comment}
+          readOnly={busy || Boolean(done)}
           onChange={(e) => setComment(e.target.value)}
           maxLength={5000}
           rows={5}
@@ -139,6 +164,8 @@ export function FeedbackDialog({
             It opens as an issue on GitHub, which anyone can read; or send it by mail instead.
           </p>
         )}
+        {busy && <p role="status">Finishing the feedback request…</p>}
+        {error && <p role="alert">{error}</p>}
         {done && (
           <p role="status" className="text-sm">
             {done}{" "}
@@ -151,10 +178,10 @@ export function FeedbackDialog({
         )}
         <div className="flex flex-wrap justify-end gap-2">
           {done ? (
-            <Button onClick={() => dialog.current?.close()}>Close</Button>
+            <Button onClick={close}>Close</Button>
           ) : (
             <>
-              <Button variant="ghost" onClick={() => dialog.current?.close()}>
+              <Button variant="ghost" disabled={busy} onClick={close}>
                 Cancel
               </Button>
               {info && !info.hosted && (
@@ -176,6 +203,32 @@ export function FeedbackDialog({
           )}
         </div>
       </div>
+      <dialog
+        ref={discard}
+        aria-label="Discard feedback?"
+        onCancel={(event) => event.stopPropagation()}
+        onClose={(event) => event.stopPropagation()}
+        className="m-auto w-[min(24rem,92vw)] rounded-lg bg-panel p-0 text-fg shadow-xl backdrop:bg-black/40"
+      >
+        <DialogHeader
+          title="Discard feedback?"
+          closeLabel="Close discard confirmation"
+          onClose={() => discard.current?.close()}
+        />
+        <div className="flex flex-wrap justify-end gap-2 p-4">
+          <Button variant="ghost" onClick={() => discard.current?.close()}>
+            Keep editing
+          </Button>
+          <Button
+            onClick={() => {
+              discard.current?.close();
+              dialog.current?.close();
+            }}
+          >
+            Discard changes
+          </Button>
+        </div>
+      </dialog>
     </dialog>
   );
 }
