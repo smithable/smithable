@@ -1,8 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { YamlEditor } from "@smithable/core";
 import { expect, test, vi } from "vitest";
+import { databasePath } from "./database.js";
 import { ensureRepository, git } from "./git.js";
 import { runOperation } from "./op.js";
 import { projectRevision } from "./project-revision.js";
@@ -54,18 +56,34 @@ test("removal is one history entry, preserves child overrides and survives reope
   onTestFinished,
 }) => {
   const f = fixture(onTestFinished);
+  mkdirSync(join(f.dir, "data", "db"), { recursive: true });
+  const db = new DatabaseSync(databasePath(f.dir));
+  db.exec("CREATE TABLE sample_notes (id INTEGER PRIMARY KEY, label TEXT)");
+  db.close();
   const opening = f.head();
   expect(await f.run("removeLookOverride", { page: "home" })).toMatchObject({ status: 0 });
   expect(git(f.dir, ["rev-list", "--count", `${opening}..HEAD`]).out).toBe("1");
+  expect(git(f.dir, ["log", "-1", "--format=%B"]).out).toContain("Smithable-Snapshot: none");
   expect(f.read().get(["pages", "home"])).toEqual({
     width: "wide",
     sections: { hero: { layout: "split" } },
   });
+  const writtenLater = new DatabaseSync(databasePath(f.dir));
+  writtenLater.exec("INSERT INTO sample_notes VALUES (1, 'Kept across Undo')");
+  writtenLater.close();
   const undone = captureIo();
   expect(await undoLatest(f.dir, undone), undone.stderr).toBe(0);
   expect(f.read().get(["pages", "home", "theme", "density"])).toBe("compact");
   const redone = captureIo();
   expect(await redo(f.dir, redone), redone.stderr).toBe(0);
+  const kept = new DatabaseSync(databasePath(f.dir), { readOnly: true });
+  try {
+    expect(kept.prepare("SELECT label FROM sample_notes WHERE id=1").get()?.label).toBe(
+      "Kept across Undo",
+    );
+  } finally {
+    kept.close();
+  }
   expect(f.read().has(["pages", "home", "theme"])).toBe(false);
   expect(await f.run("removeLookOverride", { page: "home", section: "hero" })).toMatchObject({
     status: 0,
