@@ -1,6 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { AppLook, appSettingValues, authoredAt, MenuLook } from "./LookAppSettings";
+import {
+  AppLook,
+  appSettingValues,
+  authoredAt,
+  backgroundRefusal,
+  keepsOwn,
+  MenuLook,
+  ownBackgrounds,
+} from "./LookAppSettings";
 
 const text = `smithableUx: 0.1
 theme:
@@ -18,6 +26,7 @@ test("what the ux file says for each app-wide setting, and nothing for the rest"
   expect(authoredAt(undefined, ["theme", "motion"])).toBe("");
   expect(appSettingValues(text)).toEqual({
     background: "#101820",
+    field: "",
     motion: "lively",
     "menu.navigation": "topbar",
     "menu.chrome": "",
@@ -42,4 +51,109 @@ test("the menu offers its layout, surface and active item, each with the theme's
     expect(markup).toContain(label);
   expect(markup).toMatch(/<option value="topbar" selected/);
   expect(markup.match(/<option value=""/g)).toHaveLength(3);
+});
+
+const names = (markup: string) => {
+  const from = markup.indexOf('id="x-field"');
+  const select = markup.slice(from, markup.indexOf("</select>", from));
+  return [...select.matchAll(/<option value="[^"]*"[^>]*>([^<]*)</g)].map((m) => m[1]);
+};
+
+test("Background sits between Base color and Motion, in the order Look names them (T4163)", () => {
+  const markup = renderToStaticMarkup(<AppLook text={text} write={never} id="x" />);
+  expect(markup.indexOf("Base color")).toBeLessThan(markup.indexOf("Background"));
+  expect(markup.indexOf("Background")).toBeLessThan(markup.indexOf("Motion"));
+  expect(names(markup)).toEqual([
+    "Theme&#x27;s own",
+    "Plain",
+    "Soft pools",
+    "Aurora",
+    "Soft rays",
+    "Bold rays",
+    "Horizon",
+    "Slopes",
+    "Fan",
+  ]);
+  expect(markup).toContain(
+    "Applies to landing pages. Soft pools, Horizon, Slopes and Fan appear only on a plain hero.",
+  );
+});
+
+test("an explicit none is told from the app saying nothing, and each is read as stored", () => {
+  const plain = renderToStaticMarkup(<AppLook text={"field: none\n"} write={never} id="x" />);
+  expect(plain).toMatch(/<option value="none" selected/);
+  const pools = renderToStaticMarkup(<AppLook text={"field: soft-pools\n"} write={never} id="x" />);
+  expect(pools).toMatch(/<option value="soft-pools" selected/);
+  const own = renderToStaticMarkup(<AppLook text={"navigation: topbar\n"} write={never} id="x" />);
+  const field = own.slice(own.indexOf('id="x-field"'));
+  expect(field.slice(0, field.indexOf("</select>"))).toMatch(/<option value="" selected/);
+  expect(appSettingValues("field: none\n").field).toBe("none");
+  expect(appSettingValues("").field).toBe("");
+});
+
+test("pages and sections with a background of their own are told apart, and keep it", () => {
+  const ux = [
+    "pages:",
+    "  home:",
+    "    field: none",
+    "  about:",
+    "    sections: { hero: { field: aurora } }",
+    "  items:",
+    "    cards: glass-clear",
+    "  mixed:",
+    "    field: aurora",
+    "    sections: { hero: { field: none } }",
+    "",
+  ].join("\n");
+  expect(ownBackgrounds(ux)).toEqual({ pages: ["home", "mixed"], sections: ["about", "mixed"] });
+  expect(ownBackgrounds(undefined)).toEqual({ pages: [], sections: [] });
+  expect(keepsOwn(ownBackgrounds(ux))).toBe(
+    "Pages with a background of their own keep it: home, mixed. Sections with a background of their own keep it, on: about, mixed.",
+  );
+  const markup = renderToStaticMarkup(<AppLook text={ux} write={never} id="x" />);
+  expect(markup).toContain("Pages with a background of their own keep it: home, mixed.");
+  expect(markup).not.toContain("Layout");
+});
+
+test("a section-only override does not claim the page hides the change", () => {
+  const ux = "pages:\n  home:\n    sections: { hero: { field: none } }\n";
+  const markup = renderToStaticMarkup(<AppLook text={ux} write={never} id="x" />);
+  expect(markup).toContain("Sections with a background of their own keep it, on: home.");
+  expect(markup).not.toContain("Pages with a background");
+});
+
+test("nothing is added when no page or section has its own", () => {
+  expect(keepsOwn(ownBackgrounds("field: aurora\n"))).toBe("");
+});
+
+test("a refused background is said beside Background, with the engine's words and the header's part in it", () => {
+  const engine =
+    'setAppLook would make smithable.ux.yml invalid. smithable.ux.yml:8:21 error "over: hero" needs a cover or photo hero.';
+  const markup = renderToStaticMarkup(
+    <AppLook
+      text={undefined}
+      write={never}
+      id="x"
+      refusal={{ message: engine, uncertain: false }}
+    />,
+  );
+  const at = markup.indexOf("data-background-refusal");
+  expect(at).toBeGreaterThan(markup.indexOf("Background"));
+  expect(at).toBeLessThan(markup.indexOf("Motion"));
+  expect(markup).toContain('role="alert"');
+  expect(markup).toContain("Background not changed; the last choice stays.");
+  expect(markup).toContain(
+    "This app&#x27;s header sits over the hero, which needs a background or a cover photo.",
+  );
+  expect(markup).toContain("setAppLook would make smithable.ux.yml invalid");
+  expect(backgroundRefusal("Another change came between.")).toBe(
+    "Background not changed; the last choice stays. (Another change came between.)",
+  );
+  // When Look cannot say what the file holds, it does not claim the last choice stays.
+  expect(backgroundRefusal("Offline.", true)).toBe(
+    "The background could not be confirmed. (Offline.) Close Look and open it again to read the app again.",
+  );
+  expect(renderToStaticMarkup(<AppLook text={undefined} write={never} id="x" />)).not.toContain(
+    "data-background-refusal",
+  );
 });

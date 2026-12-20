@@ -237,6 +237,43 @@ describe("the Look panel's own changes", () => {
     expect(spendsLookDraft("offer", "home")).toBe(false);
   });
 
+  test("a refused replacement keeps the last choice: it is written again, and Cancel still undoes it", async () => {
+    const undo = vi.fn(async () => ({ ok: true, output: "", revision: "after-undo" }));
+    const session = new LookSession({ values: { field: "" }, revision: "opening" }, undo);
+    const pools = vi.fn(async () => ({ ok: true, output: "", change: "pools", revision: "r1" }));
+    await session.set("field", "soft-pools", pools);
+    const refusedWrite = vi.fn(async () => ({ ok: false, output: "Refused: over hero." }));
+    await expect(session.set("field", "none", refusedWrite)).rejects.toThrow("Refused: over hero.");
+    // The earlier write was undone for the replacement and written again when it was refused.
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(pools).toHaveBeenCalledTimes(2);
+    expect(pools).toHaveBeenLastCalledWith("after-undo");
+    expect(session.refused).toBe(false);
+    expect(session.changed).toBe(true);
+    // The value it holds is the last good one: choosing it again writes nothing, Cancel undoes it.
+    const again = vi.fn(async () => ({ ok: true, output: "", change: "x", revision: "x" }));
+    await session.set("field", "soft-pools", again);
+    expect(again).not.toHaveBeenCalled();
+    await session.finish(false);
+    expect(undo).toHaveBeenCalledTimes(2);
+  });
+
+  test("a refused replacement whose earlier choice cannot be put back stops the session", async () => {
+    const undo = vi.fn(async () => ({ ok: true, output: "", revision: "after-undo" }));
+    const session = new LookSession({ values: { field: "" }, revision: "opening" }, undo);
+    let calls = 0;
+    const pools = vi.fn(async () =>
+      ++calls === 1
+        ? { ok: true, output: "", change: "pools", revision: "r1" }
+        : { ok: false, output: "Gone." },
+    );
+    await session.set("field", "soft-pools", pools);
+    await expect(
+      session.set("field", "none", async () => ({ ok: false, output: "Refused." })),
+    ).rejects.toThrow("Refused. The choice before could not be put back: Gone.");
+    expect(session.refused).toBe(true);
+  });
+
   test("a refused removal leaves the rollback target and revision where they were", async () => {
     const p = panel();
     await p.set("font", "Inter");

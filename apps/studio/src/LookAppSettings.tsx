@@ -1,5 +1,10 @@
-import { UX_CAPABILITIES, type UxCapabilityId, uxChoiceProblem } from "@smithable/core";
-import { useId } from "react";
+import {
+  FIELD_LOOKS,
+  UX_CAPABILITIES,
+  type UxCapabilityId,
+  uxChoiceProblem,
+} from "@smithable/core";
+import { useEffect, useId, useRef } from "react";
 import { parseDocument } from "yaml";
 import { AddTheme } from "./builder/LookTheme";
 import { BrandColor, OWN, Row } from "./look-rows";
@@ -8,6 +13,54 @@ import { Select } from "./ui";
 /** The Look settings of the whole app that are written at once, so Cancel undoes them with the rest. */
 export const SHELL: UxCapabilityId[] = ["navigation", "chrome", "menuActive"];
 const MOTIONS = ["none", "subtle", "lively"];
+/** The app's background: the field looks of the landing pages' sections (T4163), by plain name. */
+const BACKGROUNDS: [string, string][] = [
+  ["none", "Plain"],
+  ["soft-pools", "Soft pools"],
+  ["aurora", "Aurora"],
+  ["rays-soft", "Soft rays"],
+  ["rays-bold", "Bold rays"],
+  ["shapes-horizon", "Horizon"],
+  ["shapes-slopes", "Slopes"],
+  ["shapes-fan", "Fan"],
+];
+
+/** The pages with a background of their own, and those whose sections have one: they keep it. */
+export function ownBackgrounds(text: string | undefined): { pages: string[]; sections: string[] } {
+  const found = { pages: [] as string[], sections: [] as string[] };
+  const pages = parseDocument(text ?? "").getIn(["pages"]);
+  if (!pages || typeof pages !== "object" || !("toJSON" in pages)) return found;
+  const all = (pages as { toJSON: () => unknown }).toJSON() as Record<
+    string,
+    { field?: unknown; sections?: Record<string, { field?: unknown } | null> } | null
+  >;
+  for (const [id, page] of Object.entries(all)) {
+    if (page?.field !== undefined) found.pages.push(id);
+    if (Object.values(page?.sections ?? {}).some((section) => section?.field !== undefined))
+      found.sections.push(id);
+  }
+  return found;
+}
+
+/** Why a background was not changed: the engine's words, with what they mean for the starter's header. */
+export function backgroundRefusal(message: string, uncertain = false): string {
+  if (uncertain)
+    return `The background could not be confirmed. (${message}) Close Look and open it again to read the app again.`;
+  const why = /over: hero/.test(message)
+    ? " This app's header sits over the hero, which needs a background or a cover photo."
+    : "";
+  return `Background not changed; the last choice stays.${why} (${message})`;
+}
+
+/** What the Background helper says of the pages and sections that keep their own. */
+export function keepsOwn({ pages, sections }: ReturnType<typeof ownBackgrounds>): string {
+  const said = [
+    pages.length > 0 && `Pages with a background of their own keep it: ${pages.join(", ")}.`,
+    sections.length > 0 &&
+      `Sections with a background of their own keep it, on: ${sections.join(", ")}.`,
+  ].filter(Boolean);
+  return said.join(" ");
+}
 
 /** What smithable.ux.yml says at a path; "" when it says nothing (the theme's own). */
 export function authoredAt(text: string | undefined, path: readonly string[]): string {
@@ -18,6 +71,7 @@ export function authoredAt(text: string | undefined, path: readonly string[]): s
 /** The values an app-wide write starts from, for the session that can undo it. */
 export const appSettingValues = (text: string | undefined): Record<string, string> => ({
   background: authoredAt(text, ["theme", "brand", "background"]),
+  field: authoredAt(text, ["field"]),
   motion: authoredAt(text, ["theme", "motion"]),
   ...Object.fromEntries(
     SHELL.map((shell) => [`menu.${shell}`, authoredAt(text, UX_CAPABILITIES[shell].rawPath)]),
@@ -37,11 +91,20 @@ export function AppLook({
   text,
   write,
   id,
+  refusal,
 }: {
   text: string | undefined;
   write: Write;
   id: string;
+  /** Why the last background choice was not made, said beside it; uncertain when Look cannot say what the file holds. */
+  refusal?: { message: string; uncertain: boolean };
 }) {
+  const kept = keepsOwn(ownBackgrounds(text));
+  // A refusal appears where the choice was made: brought into view, on a phone's short sheet too.
+  const said = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (refusal) said.current?.scrollIntoView({ block: "nearest" });
+  }, [refusal]);
   return (
     <>
       <BrandColor
@@ -56,6 +119,32 @@ export function AppLook({
             : write("background", color, "setTheme", { background: color }))
         }
       />
+      <Row label="Background" htmlFor={`${id}-field`}>
+        <Select
+          id={`${id}-field`}
+          value={authoredAt(text, ["field"])}
+          options={[
+            [OWN, "Theme's own"],
+            ...BACKGROUNDS.filter(([value]) => (FIELD_LOOKS as readonly string[]).includes(value)),
+          ]}
+          onChange={(event) => {
+            const value = event.target.value;
+            void write("field", value, "setAppLook", {
+              slot: "field",
+              look: value === OWN ? "default" : value,
+            });
+          }}
+        />
+      </Row>
+      <p className="-mt-1 text-sm text-muted" data-background-help>
+        Applies to landing pages. Soft pools, Horizon, Slopes and Fan appear only on a plain hero.
+        {kept && ` ${kept}`}
+      </p>
+      {refusal && (
+        <p ref={said} role="alert" className="-mt-1 text-sm text-danger" data-background-refusal>
+          {backgroundRefusal(refusal.message, refusal.uncertain)}
+        </p>
+      )}
       <Row label="Motion" htmlFor={`${id}-motion`}>
         <Select
           id={`${id}-motion`}

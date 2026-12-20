@@ -178,6 +178,9 @@ export class LookSession {
     change: string;
     before: string | undefined;
     page?: string;
+    /** What it wrote and how, to write it again when its replacement is refused. */
+    value: string;
+    apply: (revision: string) => Promise<LookChange>;
   }[] = [];
   private revision: string;
   private readonly values: Record<string, string | undefined>;
@@ -215,6 +218,27 @@ export class LookSession {
     this.values[latest.key] = latest.before;
   }
 
+  /** A change undone for a replacement that was refused, written again as it was. */
+  private async writeAgain(
+    previous: (typeof this.changes)[number],
+    refused: string,
+  ): Promise<void> {
+    let again: LookChange;
+    try {
+      again = await previous.apply(this.revision);
+    } catch (error) {
+      this.refusal = error instanceof Error ? error.message : String(error);
+      throw new Error(`${refused} The choice before could not be put back: ${this.refusal}`);
+    }
+    if (!again.ok || !again.change || !again.revision) {
+      this.refusal = again.output || refused;
+      throw new Error(`${refused} The choice before could not be put back: ${this.refusal}`);
+    }
+    this.changes.push({ ...previous, change: again.change });
+    this.revision = again.revision;
+    this.values[previous.key] = previous.value;
+  }
+
   /** An opening value read after the session began (the picture style), unless already changed. */
   know(key: string, value: string): void {
     if (!this.changes.some((change) => change.key === key)) this.values[key] = value;
@@ -241,22 +265,34 @@ export class LookSession {
       if (this.refusal) throw new Error(this.refusal);
       if (this.values[key] === value) return;
       let result: LookChange;
+      const replaced = this.changes.at(-1)?.key === key ? this.changes.at(-1) : undefined;
       try {
-        if (this.changes.at(-1)?.key === key) await this.undoLatest();
+        if (replaced) await this.undoLatest();
         if (this.values[key] === value) return;
         result = await apply(this.revision);
       } catch (error) {
         this.refusal = error instanceof Error ? error.message : String(error);
         throw error;
       }
-      // A refused operation changed nothing (an offline picture library): the session goes on.
+      // A refused operation changed nothing (an offline picture library): the session goes on,
+      // with the change it was to replace written again, so a refusal keeps the last choice.
       // One that says it changed something without its change and revision cannot be undone.
-      if (!result.ok) throw new Error(result.output);
+      if (!result.ok) {
+        if (replaced) await this.writeAgain(replaced, result.output);
+        throw new Error(result.output);
+      }
       if (!result.change || !result.revision) {
         this.refusal = result.output;
         throw new Error(result.output);
       }
-      this.changes.push({ key, change: result.change, before: this.values[key], page });
+      this.changes.push({
+        key,
+        change: result.change,
+        before: this.values[key],
+        page,
+        value,
+        apply,
+      });
       this.revision = result.revision;
       this.values[key] = value;
     });

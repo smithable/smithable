@@ -3688,7 +3688,7 @@ try {
   );
 
   await step(
-    "Customize is one level deeper from Look: Back keeps the draft; Cancel takes back a menu change and an added theme (T4298)",
+    "Customize is one level deeper from Look: Back keeps the draft; Cancel takes back a menu change, a background and an added theme (T4298, T4163)",
     async () => {
       await openPreview("/customers");
       await page.getByRole("button", { name: "Look", exact: true }).click();
@@ -3714,6 +3714,20 @@ try {
       for (let i = 0; i < 60 * P && !/navigation: topbar/.test(ux()); i++)
         await new Promise((r) => setTimeout(r, 1000));
       if (!/navigation: topbar/.test(ux())) throw new Error("the menu layout was not written");
+      // The app's background is written at once too, and the theme's own takes it away again.
+      const background = panel.getByLabel("Background", { exact: true });
+      await background.selectOption("rays-soft");
+      for (let i = 0; i < 60 * P && !/^field: rays-soft/m.test(ux()); i++)
+        await new Promise((r) => setTimeout(r, 1000));
+      if (!/^field: rays-soft/m.test(ux())) throw new Error("the background was not written");
+      await background.selectOption("");
+      for (let i = 0; i < 60 * P && /^field: /m.test(ux()); i++)
+        await new Promise((r) => setTimeout(r, 1000));
+      if (/^field: /m.test(ux())) throw new Error("the theme's own background left the field");
+      await background.selectOption("none");
+      for (let i = 0; i < 60 * P && !/^field: none/m.test(ux()); i++)
+        await new Promise((r) => setTimeout(r, 1000));
+      if (!/^field: none/m.test(ux())) throw new Error("Plain was not written as none");
       await panel.getByText("Add a theme").click();
       const forest = readFileSync(join(dir, "themes/forest.yml"), "utf8");
       await panel
@@ -3731,6 +3745,7 @@ try {
       await panel.getByRole("button", { name: "Cancel", exact: true }).click();
       await panel.waitFor({ state: "detached", timeout: 120000 * P });
       if (/navigation: topbar/.test(ux())) throw new Error("Cancel left the menu layout");
+      if (/^field: /m.test(ux())) throw new Error("Cancel left the background");
       if (existsSync(join(dir, "themes/pine.yml"))) throw new Error("Cancel left themes/pine.yml");
       if (/density: compact/.test(ux())) throw new Error("Cancel wrote the density tried on");
       // A link to a landing page's theme opens that page's Layout, where its theme is set.

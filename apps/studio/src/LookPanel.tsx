@@ -304,15 +304,19 @@ export function LookPanel({
       revision: string,
     ) => Promise<{ ok: boolean; output: string; change?: string; revision?: string }>,
     page?: string,
+    // Said beside the control that asked, instead of below the panel (T4163).
+    report?: (message: string | undefined) => void,
   ) => {
     if (closed.current || removing.current) return false;
     setPending((n) => n + 1);
     setError(undefined);
+    report?.(undefined);
     try {
       await session.set(key, value, apply, page);
       return true;
     } catch (reason) {
-      setError((reason as Error).message);
+      if (report) report((reason as Error).message);
+      else setError((reason as Error).message);
       return false;
     } finally {
       await onRefresh();
@@ -321,8 +325,21 @@ export function LookPanel({
   };
   // The app-wide settings written at once (base color, motion, menu): one change each, in Look's
   // session, so Cancel takes them back with the rest.
+  const [backgroundRefused, setBackgroundRefused] = useState<{
+    message: string;
+    uncertain: boolean;
+  }>();
   const write = (key: string, value: string, operation: string, args: Record<string, unknown>) =>
-    change(key, value, (revision) => api.lookChange(operation, args, revision, lookProject));
+    change(
+      key,
+      value,
+      (revision) => api.lookChange(operation, args, revision, lookProject),
+      undefined,
+      key === "field"
+        ? (message) =>
+            setBackgroundRefused(message ? { message, uncertain: session.refused } : undefined)
+        : undefined,
+    );
   const added = useRef(0);
   const add = async (args: Record<string, unknown>) => {
     const done = await write(`theme.${++added.current}`, String(args.name), "addTheme", args);
@@ -993,7 +1010,9 @@ export function LookPanel({
             value={draft.primary ?? authored(ux, "primary", pageId)}
             onChange={(color) => chooseSetting("primary", color)}
           />
-          {wholeApp && <AppLook text={project.files.ux} write={write} id={id} />}
+          {wholeApp && (
+            <AppLook text={project.files.ux} write={write} id={id} refusal={backgroundRefused} />
+          )}
           {wholeApp && (
             <BadgeSwitch
               id={`${id}-ai-badge`}
