@@ -24,6 +24,14 @@ test("without the bar the other two keep their values and wait, and /sign-in is 
   expect(html).toContain("Copy /sign-in");
 });
 
+test("the hint with the bar hidden names no count of choices, with or without sign-in (T4432)", () => {
+  for (const signIn of [true, false]) {
+    const html = render({ bar: false }, signIn);
+    expect(html).toContain("The other choices are kept for when the bar is shown again.");
+    expect(html).not.toMatch(/other (two|one|three)/);
+  }
+});
+
 test("an app without sign-in has no Sign in to hide", () => {
   const html = render({ bar: false }, false);
   expect(boxes(html)).toHaveLength(2);
