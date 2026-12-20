@@ -362,11 +362,11 @@ export default function LookEditorDialog({
         close();
       }}
     >
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line bg-panel p-2">
-        <span className="min-w-0 text-sm font-medium wrap-break-word">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line bg-panel p-2">
+        <span className="min-w-40 flex-1 text-sm font-medium wrap-break-word">
           Look · {project.name} · Customize
         </span>
-        <span className="flex shrink-0 items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             disabled={isBusy || liveBusy}
