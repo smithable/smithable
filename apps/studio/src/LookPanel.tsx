@@ -325,14 +325,20 @@ export function LookPanel({
   };
   // The app-wide settings written at once (base color, motion, menu): one change each, in Look's
   // session, so Cancel takes them back with the rest.
-  const [backgroundRefused, setBackgroundRefused] = useState<string>();
+  const [backgroundRefused, setBackgroundRefused] = useState<{
+    message: string;
+    uncertain: boolean;
+  }>();
   const write = (key: string, value: string, operation: string, args: Record<string, unknown>) =>
     change(
       key,
       value,
       (revision) => api.lookChange(operation, args, revision, lookProject),
       undefined,
-      key === "field" ? setBackgroundRefused : undefined,
+      key === "field"
+        ? (message) =>
+            setBackgroundRefused(message ? { message, uncertain: session.refused } : undefined)
+        : undefined,
     );
   const added = useRef(0);
   const add = async (args: Record<string, unknown>) => {

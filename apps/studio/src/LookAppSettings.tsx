@@ -43,11 +43,13 @@ export function ownBackgrounds(text: string | undefined): { pages: string[]; sec
 }
 
 /** Why a background was not changed: the engine's words, with what they mean for the starter's header. */
-export function backgroundRefusal(message: string): string {
+export function backgroundRefusal(message: string, uncertain = false): string {
+  if (uncertain)
+    return `The background could not be confirmed. (${message}) Close Look and open it again to read the app again.`;
   const why = /over: hero/.test(message)
     ? " This app's header sits over the hero, which needs a background or a cover photo."
     : "";
-  return `Background not changed; it stays as it was.${why} (${message})`;
+  return `Background not changed; the last choice stays.${why} (${message})`;
 }
 
 /** What the Background helper says of the pages and sections that keep their own. */
@@ -94,8 +96,8 @@ export function AppLook({
   text: string | undefined;
   write: Write;
   id: string;
-  /** Why the last background choice was not made, said beside it. */
-  refusal?: string;
+  /** Why the last background choice was not made, said beside it; uncertain when Look cannot say what the file holds. */
+  refusal?: { message: string; uncertain: boolean };
 }) {
   const kept = keepsOwn(ownBackgrounds(text));
   // A refusal appears where the choice was made: brought into view, on a phone's short sheet too.
@@ -140,7 +142,7 @@ export function AppLook({
       </p>
       {refusal && (
         <p ref={said} role="alert" className="-mt-1 text-sm text-danger" data-background-refusal>
-          {backgroundRefusal(refusal)}
+          {backgroundRefusal(refusal.message, refusal.uncertain)}
         </p>
       )}
       <Row label="Motion" htmlFor={`${id}-motion`}>

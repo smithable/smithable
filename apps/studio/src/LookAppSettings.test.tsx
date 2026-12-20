@@ -130,19 +130,28 @@ test("a refused background is said beside Background, with the engine's words an
   const engine =
     'setAppLook would make smithable.ux.yml invalid. smithable.ux.yml:8:21 error "over: hero" needs a cover or photo hero.';
   const markup = renderToStaticMarkup(
-    <AppLook text={undefined} write={never} id="x" refusal={engine} />,
+    <AppLook
+      text={undefined}
+      write={never}
+      id="x"
+      refusal={{ message: engine, uncertain: false }}
+    />,
   );
   const at = markup.indexOf("data-background-refusal");
   expect(at).toBeGreaterThan(markup.indexOf("Background"));
   expect(at).toBeLessThan(markup.indexOf("Motion"));
   expect(markup).toContain('role="alert"');
-  expect(markup).toContain("Background not changed; it stays as it was.");
+  expect(markup).toContain("Background not changed; the last choice stays.");
   expect(markup).toContain(
     "This app&#x27;s header sits over the hero, which needs a background or a cover photo.",
   );
   expect(markup).toContain("setAppLook would make smithable.ux.yml invalid");
   expect(backgroundRefusal("Another change came between.")).toBe(
-    "Background not changed; it stays as it was. (Another change came between.)",
+    "Background not changed; the last choice stays. (Another change came between.)",
+  );
+  // When Look cannot say what the file holds, it does not claim the last choice stays.
+  expect(backgroundRefusal("Offline.", true)).toBe(
+    "The background could not be confirmed. (Offline.) Close Look and open it again to read the app again.",
   );
   expect(renderToStaticMarkup(<AppLook text={undefined} write={never} id="x" />)).not.toContain(
     "data-background-refusal",
