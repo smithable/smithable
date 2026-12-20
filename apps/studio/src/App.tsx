@@ -1591,7 +1591,7 @@ export function App() {
   };
   if (!project) return <p className="p-6 text-sm text-quiet">Opening the project…</p>;
   const button = selectedButton(selectedPart, spec);
-  const navigation = selectedNavigation(selectedPart, spec);
+  const navigation = selectedNavigation(selectedPart, spec, project.files.ux ?? "");
   const section = selectedSection(selectedPart, spec, project.ownThemes);
   const selectionAnchor = selectedPart?.anchor;
   const previewFrame = () =>

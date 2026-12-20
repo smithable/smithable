@@ -41,7 +41,14 @@ import {
   triedThemeCss,
 } from "./first-look";
 import { LicensedLook } from "./LicensedLook";
-import { AppLook, appSettingValues, HeaderStyle, ImportTheme, MenuLook } from "./LookAppSettings";
+import {
+  AppLook,
+  appSettingValues,
+  HeaderStyle,
+  ImportTheme,
+  MenuLook,
+  PageMenuLook,
+} from "./LookAppSettings";
 import { type Custom, customNames, customPages, customWords, isCustom } from "./look-customs";
 import { BrandColor, OWN, Row } from "./look-rows";
 import {
@@ -1054,7 +1061,25 @@ export function LookPanel({
         )}
         {wholeApp && (
           <fieldset disabled={busy}>
-            <MenuLook text={project.files.ux} write={write} />
+            <MenuLook
+              text={project.files.ux}
+              write={write}
+              themePlacement={
+                parseDocument(project.files.ux ?? "").getIn(["menu", "placement"]) === undefined
+                  ? spec.ux?.menu?.placement
+                  : undefined
+              }
+            />
+          </fieldset>
+        )}
+        {pageId && (
+          <fieldset disabled={busy}>
+            <PageMenuLook
+              text={project.files.ux}
+              write={write}
+              page={pageId}
+              appPlacement={spec.ux?.menu?.placement ?? ""}
+            />
           </fieldset>
         )}
         {pictures?.error && <p className="text-sm text-muted">{pictures.error}</p>}

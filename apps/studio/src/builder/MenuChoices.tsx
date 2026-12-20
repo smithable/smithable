@@ -33,6 +33,8 @@ export function menuNote(args: {
   siteFrame: boolean;
 }): string {
   const effective = args.placement || args.inheritedPlacement;
+  const barOff =
+    " The public top bar's own page-menu switch is off too, so the links stay hidden there until it is switched on in the top bar's settings.";
   if (effective === "none")
     return args.headerMenuHidden
       ? "Menu links are hidden here, and the public top bar's page menu is switched off too: either hides them, so both must allow them to show again. The bar keeps the name and the account."
@@ -41,8 +43,11 @@ export function menuNote(args: {
     return args.siteFrame
       ? "Public pages keep their top bar: Side applies to the workspace pages."
       : "The menu sits in a side panel on a wide screen.";
-  if (effective === "top") return "The menu sits in a bar across the top.";
-  return "Each page uses the menu its kind has: a top bar on public pages, the app's menu on workspace pages.";
+  const base =
+    effective === "top"
+      ? "The menu sits in a bar across the top."
+      : "Each page uses the menu its kind has: a top bar on public pages, the app's menu on workspace pages.";
+  return args.headerMenuHidden ? base + barOff : base;
 }
 
 export function MenuChoices({
@@ -163,6 +168,10 @@ export function MenuInfo({ onClose }: { onClose: () => void }) {
       aria-label="How the menu choices work"
       className="m-auto w-[min(34rem,92vw)] rounded-lg bg-panel p-0 text-sm text-fg shadow-xl backdrop:bg-black/30"
       onClose={onClose}
+      // Escape closes this dialog only (the native cancel); the panel around it stays open.
+      onKeyDown={(event) => {
+        if (event.key === "Escape") event.stopPropagation();
+      }}
     >
       <DialogHeader
         title="How the menu choices work"

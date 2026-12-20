@@ -247,7 +247,56 @@ export function HeaderStyle({
 }
 
 /** The app's menu: its layout, its surface and how the active item shows (the Theme and settings tab's App-wide menu). */
-export function MenuLook({ text, write }: { text: string | undefined; write: Write }) {
+/**
+ * The open page's own menu placement (a landing page, T4299): Automatic or another choice wins over
+ * the whole app's, Inherited takes the page's own away, which is how a hidden menu comes back.
+ */
+export function PageMenuLook({
+  text,
+  write,
+  page,
+  appPlacement,
+}: {
+  text: string | undefined;
+  write: Write;
+  page: string;
+  /** What the app says (its own choice, else the theme's): what an inherited page does. */
+  appPlacement: string;
+}) {
+  const id = useId();
+  return (
+    <fieldset className="space-y-2">
+      <legend className="mb-2 text-sm font-semibold">Menu on this page</legend>
+      <MenuChoices
+        idPrefix={id}
+        scope="this page"
+        value={{ placement: authoredAt(text, ["pages", page, "menu", "placement"]), tone: "" }}
+        inheritedFrom="the whole app"
+        inheritedPlacement={appPlacement || "auto"}
+        siteFrame
+        showTone={false}
+        headerMenuHidden={authoredAt(text, ["header", "menu"]) === "false"}
+        onChange={(_, value) =>
+          void write(`menuPlacement:${page}`, value, "setMenuPlacement", {
+            page,
+            placement: value === OWN ? "inherit" : value,
+          })
+        }
+      />
+    </fieldset>
+  );
+}
+
+export function MenuLook({
+  text,
+  write,
+  themePlacement,
+}: {
+  text: string | undefined;
+  write: Write;
+  /** The placement a theme default gives while the file says none: what Inherited does. */
+  themePlacement?: string | undefined;
+}) {
   const id = useId();
   return (
     <fieldset className="space-y-2">
@@ -260,7 +309,7 @@ export function MenuLook({ text, write }: { text: string | undefined; write: Wri
           tone: authoredAt(text, ["menu", "tone"]),
         }}
         inheritedFrom="the theme"
-        inheritedPlacement="auto"
+        inheritedPlacement={themePlacement || "auto"}
         headerMenuHidden={authoredAt(text, ["header", "menu"]) === "false"}
         onChange={(key, value) =>
           void write(

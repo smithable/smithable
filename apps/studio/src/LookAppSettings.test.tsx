@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
+import { menuNote } from "./builder/MenuChoices";
 import {
   AppLook,
   appSettingValues,
@@ -11,6 +12,7 @@ import {
   keepsOwn,
   MenuLook,
   ownBackgrounds,
+  PageMenuLook,
 } from "./LookAppSettings";
 
 const text = `smithableUx: 0.1
@@ -241,4 +243,36 @@ test("a refused header style is said beside the control and keeps the last choic
   expect(renderToStaticMarkup(<HeaderStyle text={undefined} write={never} id="x" />)).not.toContain(
     "data-header-style-refusal",
   );
+});
+
+test("the menu note names the effective cause in every placement, and the page's control restores a hidden menu (T4299)", () => {
+  const base = { inheritedPlacement: "auto", siteFrame: false };
+  // Both keys hide: either hides, and the bar's switch is named when the placement allows links.
+  expect(menuNote({ ...base, placement: "none", headerMenuHidden: true })).toContain(
+    "either hides",
+  );
+  expect(menuNote({ ...base, placement: "none", headerMenuHidden: false })).not.toContain("either");
+  for (const placement of ["top", "auto", ""])
+    expect(menuNote({ ...base, placement, headerMenuHidden: true })).toContain("switch is off");
+  expect(menuNote({ ...base, placement: "top", headerMenuHidden: false })).not.toContain("off");
+  // An inherited placement says what it inherits: the theme's or the app's none.
+  expect(
+    menuNote({ ...base, placement: "", inheritedPlacement: "none", headerMenuHidden: false }),
+  ).toContain("hidden here");
+  // The open page's own control offers Automatic and Top, not Side on a public page, and Inherited.
+  const page = renderToStaticMarkup(
+    <PageMenuLook
+      text={
+        "smithableUx: 0.1\nmenu: { placement: none }\npages:\n  home:\n    menu: { placement: auto }\n"
+      }
+      write={never}
+      page="home"
+      appPlacement="none"
+    />,
+  );
+  expect(page).toContain("Menu on this page");
+  expect(page).toMatch(/<option value="auto" selected/);
+  expect(page).not.toContain('<option value="side"');
+  expect(page).toContain("Inherited from the whole app");
+  expect(page).not.toContain("Menu background");
 });

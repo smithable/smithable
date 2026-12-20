@@ -4,6 +4,7 @@ import {
   type SpecIR,
   validateAuth,
   validateSpec,
+  validateUx,
 } from "@smithable/core";
 import { expect, test } from "vitest";
 import { generateApp } from "./generate.js";
@@ -85,4 +86,95 @@ test("the Edit link weighs the record's own owner: a User field or an address in
   const windowed = owned("User", "    window: true\n");
   expect(windowed(page)).toContain("allows(postAccess.write, viewer, found.owner)");
   expect(windowed("src/generated/post.server.ts")).toContain("owner: row.writerId }");
+});
+
+// The menu's placement reaches each page by its own frame (T4299): a public blog is in the site's
+// frame, a protected one in the workspace shell, and a page that says frame: site is in the site's.
+test("the menu's placement follows each page's actual frame, both override directions, articles and record routes", () => {
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\npublic:\n  pages: [blog]\n  read:\n    - Post: { where: { status: published } }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const made = (uxText: string) => {
+    const read = validateUx({ path: "smithable.ux.yml", text: `smithableUx: 0.1\n${uxText}` }, ir);
+    expect(read.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const files = generateApp(ir, {
+      smithableVersion: "0.0.0",
+      auth,
+      content: emptyContent(),
+      ux: read.ux,
+    });
+    return (path: string) => files.find((f) => f.path === path)?.content ?? "";
+  };
+  const hidden = '{ ...site, hidden: [...(site.hidden ?? []), "menu"] }';
+  // The app's none: the public blog's list and article draw no menu links; the protected one is in
+  // the shell, whose rule carries the app's none (its records and new form belong to it by route).
+  const none = made("menu: { placement: none }\n");
+  expect(none("src/routes/blog/index.tsx")).toContain(`site={${hidden}}`);
+  expect(none("src/routes/blog/$address.tsx")).toContain(`site={${hidden}}`);
+  expect(none("src/routes/news/index.tsx")).not.toContain("LandingLayout");
+  expect(none("src/routes/__root.tsx")).toContain('menuRules={{"app":{"placement":"none"}}}');
+  // Automatic on the blog cancels the app's none for it: its links come back.
+  const own = made("menu: { placement: none }\npages:\n  blog:\n    menu: { placement: auto }\n");
+  expect(own("src/routes/blog/index.tsx")).toContain("site={site}>");
+  expect(own("src/routes/blog/index.tsx")).not.toContain(hidden);
+  // And a page's own none, with the app unsaid, hides only that page's.
+  const page = made("pages:\n  blog:\n    menu: { placement: none }\n");
+  expect(page("src/routes/blog/index.tsx")).toContain(`site={${hidden}}`);
+  // The protected blog is in the shell: its rule is written, the public one's is not (own frame).
+  const mixed = made(
+    "pages:\n  news:\n    menu: { placement: top }\n  blog:\n    menu: { placement: none }\n",
+  );
+  expect(mixed("src/routes/__root.tsx")).toContain(
+    'menuRules={{"pages":{"/news":{"placement":"top"}}}}',
+  );
+});
+
+test("a page in the site's frame, and a public schedule for visitors, are found by route for the app's none and a page's override", () => {
+  const withPages = validateSpec({
+    path: "smithable.yml",
+    text: `${spec}  notes: { crud: Post }\n  people: { crud: Post }\n  visits: { crud: Post }\n`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\npublic:\n  pages: [blog, visits]\n  read:\n    - Post: { where: { status: published } }\n",
+    },
+    withPages,
+  ).auth as AuthIR;
+  const root = (uxText: string) => {
+    const read = validateUx(
+      { path: "smithable.ux.yml", text: `smithableUx: 0.1\n${uxText}` },
+      withPages,
+    );
+    expect(read.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    return (
+      generateApp(withPages, {
+        smithableVersion: "0.0.0",
+        auth,
+        content: emptyContent(),
+        ux: read.ux,
+      }).find((f) => f.path === "src/routes/__root.tsx")?.content ?? ""
+    );
+  };
+  // notes and people say frame: site; the app's none reaches both, people's own auto keeps its links,
+  // and the visitors' page (visits) follows the app's none too. Record routes are under the route.
+  const text = root(
+    "menu: { placement: none }\npages:\n  notes:\n    frame: site\n  people:\n    frame: site\n    menu: { placement: auto }\n",
+  );
+  expect(text).toContain('const menuNoneRoutes = ["/notes", "/visits"];');
+  expect(text).toContain(
+    "menuNoneRoutes.some((r) => pathname === r || pathname.startsWith(`${r}/`))",
+  );
+  // A page's own none with the app unsaid; the others keep their links.
+  expect(
+    root(
+      "pages:\n  notes:\n    frame: site\n    menu: { placement: none }\n  people:\n    frame: site\n",
+    ),
+  ).toContain('const menuNoneRoutes = ["/notes"];');
+  // Nothing is written when no page in a site frame hides its links.
+  expect(root("pages:\n  notes:\n    frame: site\n")).not.toContain("menuNoneRoutes");
 });

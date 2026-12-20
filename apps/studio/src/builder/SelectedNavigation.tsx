@@ -1,5 +1,6 @@
 import { humanize, SITE_HEADER_PARTS } from "@smithable/core";
 import { type CSSProperties, useId, useState } from "react";
+import { parseDocument } from "yaml";
 import type { Spec } from "../engine";
 import type { Selection } from "../preview";
 import { Button, Select } from "../ui";
@@ -13,8 +14,25 @@ const said = (menu: { placement?: string; tone?: string } | undefined): MenuValu
   tone: menu?.tone ?? "",
 });
 
-export function selectedNavigation(selection: Selection | undefined, spec: Spec) {
+/**
+ * The menu as the file says it (what is authored, so Inherited shows as inherited) and what a
+ * theme default gives while the file is silent; without the file's text, the parsed value.
+ */
+function menuAt(spec: Spec, uxText: string | undefined, page?: string) {
+  const parsed = page ? spec.ux?.pages[page]?.menu : spec.ux?.menu;
+  if (uxText === undefined) return { menu: said(parsed), theme: undefined };
+  const doc = parseDocument(uxText);
+  const at = (key: string) => {
+    const value = doc.getIn([...(page ? ["pages", page] : []), "menu", key]);
+    return value === undefined || value === null ? "" : String(value);
+  };
+  const menu = { placement: at("placement"), tone: at("tone") };
+  return { menu, theme: menu.placement ? undefined : parsed?.placement };
+}
+
+export function selectedNavigation(selection: Selection | undefined, spec: Spec, uxText?: string) {
   if (!selection || !spec.ir) return;
+  const app = menuAt(spec, uxText);
   const navigation = spec.ux?.navigation ?? "sidebar";
   if (selection.concept === "navigation:workspace") {
     // The menu belongs to no page: the one shown is found from the preview's address.
@@ -29,9 +47,10 @@ export function selectedNavigation(selection: Selection | undefined, spec: Spec)
       label: "App navigation",
       value: navigation,
       navigation,
-      menu: said(spec.ux?.menu),
+      menu: app.menu,
+      themePlacement: app.theme,
       headerMenuHidden: spec.ux?.header?.menu === false,
-      pageMenu: said(page ? spec.ux?.pages[page.id]?.menu : undefined),
+      pageMenu: page ? menuAt(spec, uxText, page.id).menu : said(undefined),
       // A page with a frame of its own (landing, onboarding) keeps it: no choice for it alone.
       ...(page && !["landing", "onboarding"].includes(page.pattern.kind)
         ? { page: page.id, frame: spec.ux?.pages[page.id]?.frame }
@@ -50,9 +69,10 @@ export function selectedNavigation(selection: Selection | undefined, spec: Spec)
       header: spec.ux?.header ?? {},
       signIn: spec.auth !== undefined && spec.auth.signIn !== "none",
       navigation,
-      menu: said(spec.ux?.menu),
+      menu: app.menu,
+      themePlacement: app.theme,
       headerMenuHidden: spec.ux?.header?.menu === false,
-      pageMenu: said(spec.ux?.pages[page.id]?.menu),
+      pageMenu: menuAt(spec, uxText, page.id).menu,
     } as const;
   }
   if (selection.part !== "menu-item") return;
@@ -177,7 +197,9 @@ export function SelectedNavigation({
         scope={page ? "this page" : "the whole app"}
         value={page ? pageMenu : appMenu}
         inheritedFrom={page ? "the whole app" : "the theme"}
-        inheritedPlacement={page ? appMenu.placement || "auto" : "auto"}
+        inheritedPlacement={
+          page ? appMenu.placement || part.themePlacement || "auto" : part.themePlacement || "auto"
+        }
         siteFrame={landing || (page && (pageFrame?.frame === "site" || frame === "site"))}
         headerMenuHidden={part.headerMenuHidden}
         showTone={!landing}
