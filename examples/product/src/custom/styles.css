@@ -57,6 +57,16 @@
   --enter-rise: 0.75rem;
 }
 
+/* Let the first section read as soon as it comes into view below the Product hero. */
+@media (min-width: 64rem) {
+  [data-kit="landing"] [data-section="walkthrough"] {
+    --enter-rise: 0.75rem;
+    --enter-base: 0px;
+    --enter-step: 12px;
+    --enter-span: 120px;
+  }
+}
+
 @media (min-width: 64rem) and (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: view()) {
     @keyframes release-step {
