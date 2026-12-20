@@ -42,6 +42,14 @@ export function ownBackgrounds(text: string | undefined): { pages: string[]; sec
   return found;
 }
 
+/** Why a background was not changed: the engine's words, with what they mean for the starter's header. */
+export function backgroundRefusal(message: string): string {
+  const why = /over: hero/.test(message)
+    ? " This app's header sits over the hero, which needs a background or a cover photo."
+    : "";
+  return `Background not changed; it stays as it was.${why} (${message})`;
+}
+
 /** What the Background helper says of the pages and sections that keep their own. */
 export function keepsOwn({ pages, sections }: ReturnType<typeof ownBackgrounds>): string {
   const said = [
@@ -81,10 +89,13 @@ export function AppLook({
   text,
   write,
   id,
+  refusal,
 }: {
   text: string | undefined;
   write: Write;
   id: string;
+  /** Why the last background choice was not made, said beside it. */
+  refusal?: string;
 }) {
   const kept = keepsOwn(ownBackgrounds(text));
   return (
@@ -122,6 +133,11 @@ export function AppLook({
         Applies to landing pages. Soft pools, Horizon, Slopes and Fan appear only on a plain hero.
         {kept && ` ${kept}`}
       </p>
+      {refusal && (
+        <p role="alert" className="-mt-1 text-sm text-danger" data-background-refusal>
+          {backgroundRefusal(refusal)}
+        </p>
+      )}
       <Row label="Motion" htmlFor={`${id}-motion`}>
         <Select
           id={`${id}-motion`}

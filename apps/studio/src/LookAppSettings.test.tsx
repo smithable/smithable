@@ -4,6 +4,7 @@ import {
   AppLook,
   appSettingValues,
   authoredAt,
+  backgroundRefusal,
   keepsOwn,
   MenuLook,
   ownBackgrounds,
@@ -123,4 +124,27 @@ test("a section-only override does not claim the page hides the change", () => {
 
 test("nothing is added when no page or section has its own", () => {
   expect(keepsOwn(ownBackgrounds("field: aurora\n"))).toBe("");
+});
+
+test("a refused background is said beside Background, with the engine's words and the header's part in it", () => {
+  const engine =
+    'setAppLook would make smithable.ux.yml invalid. smithable.ux.yml:8:21 error "over: hero" needs a cover or photo hero.';
+  const markup = renderToStaticMarkup(
+    <AppLook text={undefined} write={never} id="x" refusal={engine} />,
+  );
+  const at = markup.indexOf("data-background-refusal");
+  expect(at).toBeGreaterThan(markup.indexOf("Background"));
+  expect(at).toBeLessThan(markup.indexOf("Motion"));
+  expect(markup).toContain('role="alert"');
+  expect(markup).toContain("Background not changed; it stays as it was.");
+  expect(markup).toContain(
+    "This app&#x27;s header sits over the hero, which needs a background or a cover photo.",
+  );
+  expect(markup).toContain("setAppLook would make smithable.ux.yml invalid");
+  expect(backgroundRefusal("Another change came between.")).toBe(
+    "Background not changed; it stays as it was. (Another change came between.)",
+  );
+  expect(renderToStaticMarkup(<AppLook text={undefined} write={never} id="x" />)).not.toContain(
+    "data-background-refusal",
+  );
 });
