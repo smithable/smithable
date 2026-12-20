@@ -27,8 +27,9 @@ export default defineConfig({
   ],
   // A font is always a file of its own. Vite puts a small file into the stylesheet as data, and a
   // theme font's smallest part is that small; the app's Content Security Policy allows fonts from
-  // the app only (src/kit/security.ts), so the browser would refuse it.
-  build: { assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? false : undefined) },
+  // the app only (src/kit/security.ts), so the browser would refuse it. The extension is read in
+  // any case; an explicit `?inline` import in custom code still wins, as it does in Vite.
+  build: { assetsInlineLimit: (file) => (/\.woff2?$/i.test(file) ? false : undefined) },
   // The dev server hands any file of the project to whoever can reach it (`?raw`). The app's
   // data is not for that: the database, the uploads, and the outbox with its sign-in codes.
   // Vite's own list comes first, since naming one replaces it.
