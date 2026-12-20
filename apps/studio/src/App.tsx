@@ -434,6 +434,12 @@ export function App() {
     clearSelection();
     setSelecting(false);
   }, [clearSelection]);
+  const closeSection = useRef<() => boolean>(undefined);
+  const escapeSelection = useCallback(() => {
+    if (closeSection.current) return closeSection.current();
+    clearSelection();
+    return true;
+  }, [clearSelection]);
   const selectedNow = useRef(selectedPart);
   selectedNow.current = selectedPart;
   useEffect(() => {
@@ -445,8 +451,14 @@ export function App() {
         return;
       if (event.key === "Shift") setShiftSelect(true);
       // Escape lets go of the part first, then of Select.
-      if (event.key === "Escape" && selectedPart) clearSelection();
-      else if (event.key === "Escape" && selecting) stopSelecting();
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        document.querySelector("dialog:modal")
+      )
+        return;
+      if (selectedPart) escapeSelection();
+      else if (selecting) stopSelecting();
     };
     const keyup = (event: KeyboardEvent) => {
       if (event.key === "Shift") setShiftSelect(false);
@@ -464,7 +476,7 @@ export function App() {
       window.removeEventListener("blur", blur);
       document.removeEventListener("visibilitychange", hidden);
     };
-  }, [clearSelection, stopSelecting, selectedPart, selecting]);
+  }, [escapeSelection, stopSelecting, selectedPart, selecting]);
   const [place, setPlace] = useState<Place>(() => {
     try {
       const kept = JSON.parse(sessionStorage.getItem("smithable:place") ?? "") as Place;
@@ -820,7 +832,10 @@ export function App() {
       // The page lets go of its part (Escape there, the part gone, another page), or, with
       // nothing selected, Escape there ends Select.
       if (event.data.type === "selection-cleared") {
-        if (selectedNow.current) clearSelection();
+        const part = selectedNow.current;
+        if (part && event.data.escape) {
+          if (!escapeSelection()) reselectInPreview(part.concept);
+        } else if (part) clearSelection();
         else if (event.data.escape) stopSelecting();
       }
       // Shift held in the page selects for as long as it is held: the Select button shows it (T1238).
@@ -849,7 +864,7 @@ export function App() {
     };
     window.addEventListener("message", receiveSelection);
     return () => window.removeEventListener("message", receiveSelection);
-  }, [clearSelection, stopSelecting, reveal, selectingCode]);
+  }, [clearSelection, escapeSelection, stopSelecting, reveal, selectingCode]);
   const projectKey = project ? onboardingProject(project) : "";
   const welcomeOriginProject = project?.localDir ?? "studio";
   const welcomeKey = JSON.stringify([welcomeOriginProject, project?.name]);
@@ -2824,6 +2839,7 @@ export function App() {
               project={project}
               refresh={refreshLook}
               close={clearSelection}
+              closeFromStudio={closeSection}
               atPicture={selectedPart?.part === "picture"}
               ask={() => workIn("smith")}
               position={sectionPosition}

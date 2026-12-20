@@ -414,6 +414,12 @@ export async function checkStudioSelection(browser, base, shot) {
     await sectionForm.getByRole("button", { name: "Describe another change", exact: true }).click();
     await page.locator("[data-guide=change]").first().waitFor();
     // Escape keeps what was tried on, as Apply and the X do.
+    await sectionForm
+      .getByText("Closing keeps changes. Cancel puts the section back as it was.", { exact: true })
+      .waitFor();
+    await sectionForm
+      .getByRole("button", { name: "Keep and close selection", exact: true })
+      .waitFor();
     await sectionForm.focus();
     await page.keyboard.press("Escape");
     await sectionForm.waitFor({ state: "hidden" });
