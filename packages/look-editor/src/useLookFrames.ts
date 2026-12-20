@@ -53,6 +53,14 @@ export function useLookFrames(
   const tours = useRef(new Set<string>());
   const bindings = useRef(new Map<HTMLIFrameElement, Binding>());
   const commit = useRef<Commit | undefined>(undefined);
+  const hello = useCallback(
+    (frame: HTMLIFrameElement, challenge: string | undefined) => {
+      if (!origin || !frame.contentWindow) return;
+      frame.contentWindow.postMessage({ type: "look-hello", version: 1, challenge }, origin);
+      if (challenge) commit.current?.track.milestone(frame, "hello-sent");
+    },
+    [origin],
+  );
   const endCommit = useCallback((error?: Error) => {
     const pending = commit.current;
     if (!pending) return;
@@ -131,14 +139,26 @@ export function useLookFrames(
       setStatus(reset ? "Checking saved preview…" : "Updating preview…");
     };
     const heard = async (event: MessageEvent) => {
-      if (event.origin !== origin) return;
+      if (event.origin !== origin || !event.source) return;
       const frame = [...frames.current].find((f) => f.contentWindow === event.source);
+      if (!frame) return;
       const reply = parseLookReply(event.data);
-      if (!frame || !reply || reply.project !== project) return;
+      if (!reply) {
+        const message = event.data;
+        if (
+          message?.type === "look-ready" &&
+          message.source === "smithable-preview" &&
+          message.version === 1 &&
+          message.project === project
+        )
+          commit.current?.track.milestone(frame, "ready-rejected");
+        return;
+      }
+      if (reply.project !== project) return;
       if (reply.type === "look-awake") {
+        commit.current?.track.milestone(frame, "awake-seen");
         const challenge = challenges.current.get(frame);
-        if (challenge)
-          frame.contentWindow?.postMessage({ type: "look-hello", version: 1, challenge }, origin);
+        if (challenge) hello(frame, challenge);
         return;
       }
       if (reply.type === "look-ready") {
@@ -148,14 +168,16 @@ export function useLookFrames(
             challenges.current.get(frame),
             bindings.current.get(frame)?.ready,
           )
-        )
+        ) {
+          commit.current?.track.milestone(frame, "ready-rejected");
           return;
+        }
         if (frame.dataset.frame) current.current.navigated(frame, reply.page);
         const pending = commit.current;
         // A confirmed frame that loads a new document is waited for again.
-        pending?.track.revoke(frame, frame.dataset.frame ?? "frame", new URL(frame.src).pathname);
+        pending?.track.revoke(frame);
         if (pending?.track.steps.has(frame)) {
-          pending.track.step(frame, reply.detail?.phase ?? reply.status, reply.detail);
+          pending.track.ready(frame, reply);
           if (reply.status !== "ready") {
             if (pending.track.retry(frame)) {
               bindings.current.get(frame)?.controller?.abort();
@@ -284,7 +306,7 @@ export function useLookFrames(
           pending.track.step(frame, "confirming");
           send.current(frame, b, true);
         } else if (pending?.track.steps.has(frame))
-          pending.track.step(frame, `applied at ${b.generation.split(":").pop()?.slice(0, 8)}`);
+          pending.track.step(frame, "waiting-for-generation");
         else {
           setStatus("Draft preview ready");
           const tour = frame.dataset.tour
@@ -309,11 +331,7 @@ export function useLookFrames(
     };
     window.addEventListener("message", heard);
     const renew = setInterval(() => {
-      for (const frame of frames.current)
-        frame.contentWindow?.postMessage(
-          { version: 1, type: "look-hello", challenge: challenges.current.get(frame) },
-          origin,
-        );
+      for (const frame of frames.current) hello(frame, challenges.current.get(frame));
     }, 90000);
     return () => {
       controller.abort();
@@ -332,7 +350,7 @@ export function useLookFrames(
       connectionTimers.current.clear();
       endCommit(new Error("The editor closed before its saved preview was ready."));
     };
-  }, [enabled, project, origin, host, frames, armConnection, clearConnection, endCommit]);
+  }, [enabled, project, origin, host, frames, armConnection, clearConnection, endCommit, hello]);
   useEffect(() => {
     if (!enabled) return;
     current.current.css = css;
@@ -345,11 +363,10 @@ export function useLookFrames(
     bindings.current.get(frame)?.controller?.abort();
     bindings.current.delete(frame);
     armConnection(frame);
-    challenges.current.set(frame, crypto.randomUUID());
-    frame.contentWindow?.postMessage(
-      { version: 1, type: "look-hello", challenge: challenges.current.get(frame) },
-      origin,
-    );
+    commit.current?.track.milestone(frame, "iframe-loaded");
+    const challenge = crypto.randomUUID();
+    challenges.current.set(frame, challenge);
+    hello(frame, challenge);
   };
   const waitCommitted = (generation: string) =>
     new Promise<void>((resolve, reject) => {
@@ -360,10 +377,6 @@ export function useLookFrames(
       // A wait still open is ended first, so no timer of its ends this one.
       endCommit(new Error("A newer save replaced this wait."));
       const track = new LookCommit<HTMLIFrameElement>(generation, Date.now());
-      const label = (frame: HTMLIFrameElement): [string, string] => [
-        frame.dataset.frame ?? "frame",
-        new URL(frame.src).pathname,
-      ];
       const load = (frame: HTMLIFrameElement) => {
         bindings.current.get(frame)?.controller?.abort();
         bindings.current.delete(frame);
@@ -376,7 +389,7 @@ export function useLookFrames(
       const check = () => {
         if (commit.current?.track !== track) return;
         const onScreen = [...frames.current].filter((f) => f.isConnected && f.dataset.frame);
-        const { settled, fresh } = track.follow(onScreen, label);
+        const { settled, fresh } = track.follow(onScreen);
         for (const frame of fresh) load(frame);
         if (settled) endCommit();
       };
@@ -392,7 +405,7 @@ export function useLookFrames(
       };
       setStatus("Waiting for the saved generation…");
       for (const frame of visible) {
-        track.track(frame, ...label(frame));
+        track.track(frame);
         load(frame);
       }
     });
