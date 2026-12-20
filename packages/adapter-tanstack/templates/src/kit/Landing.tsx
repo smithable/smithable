@@ -2664,6 +2664,7 @@ function CallToActionView({
       {field && <div aria-hidden data-field-layer={givenField} />}
       {/* On the primary band the band is its box: the words on it, the button inverse. */}
       <div
+        data-part="call-to-action"
         className={
           band === "primary"
             ? "py-4"
