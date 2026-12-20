@@ -90,12 +90,13 @@ export function MenuChoices({
           <button
             ref={opener}
             type="button"
-            className="min-h-8 min-w-8 rounded border border-line px-2 text-xs"
+            className="grid size-8 shrink-0 place-items-center rounded-full border border-line text-xs font-semibold italic"
             aria-label="How the menu choices work"
             aria-haspopup="dialog"
+            title="How it works"
             onClick={() => setInfo(true)}
           >
-            ⓘ
+            <span aria-hidden="true">i</span>
           </button>
           <Select
             id={placementId}
