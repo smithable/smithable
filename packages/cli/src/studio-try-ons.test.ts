@@ -11,6 +11,8 @@ test("every write Look makes inside its session is a try-on", () => {
     "setMenuLayout",
     "setChrome",
     "setMenuActive",
+    "setMenuPlacement",
+    "setMenuTone",
     "setAppLook",
     "addTheme",
     "removeLookOverride",

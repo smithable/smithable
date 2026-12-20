@@ -8,6 +8,7 @@ import {
 import { useEffect, useId, useRef } from "react";
 import { parseDocument } from "yaml";
 import { AddTheme } from "./builder/LookTheme";
+import { MenuChoices } from "./builder/MenuChoices";
 import { BrandColor, OWN, Row } from "./look-rows";
 import { Select } from "./ui";
 
@@ -93,6 +94,8 @@ export const appSettingValues = (text: string | undefined): Record<string, strin
   background: authoredAt(text, ["theme", "brand", "background"]),
   field: authoredAt(text, ["field"]),
   headerLook: authoredAt(text, ["header", "look"]),
+  menuPlacement: authoredAt(text, ["menu", "placement"]),
+  menuTone: authoredAt(text, ["menu", "tone"]),
   motion: authoredAt(text, ["theme", "motion"]),
   ...Object.fromEntries(
     SHELL.map((shell) => [`menu.${shell}`, authoredAt(text, UX_CAPABILITIES[shell].rawPath)]),
@@ -249,6 +252,25 @@ export function MenuLook({ text, write }: { text: string | undefined; write: Wri
   return (
     <fieldset className="space-y-2">
       <legend className="mb-2 text-sm font-semibold">Menu</legend>
+      <MenuChoices
+        idPrefix={id}
+        scope="the whole app"
+        value={{
+          placement: authoredAt(text, ["menu", "placement"]),
+          tone: authoredAt(text, ["menu", "tone"]),
+        }}
+        inheritedFrom="the theme"
+        inheritedPlacement="auto"
+        headerMenuHidden={authoredAt(text, ["header", "menu"]) === "false"}
+        onChange={(key, value) =>
+          void write(
+            key === "placement" ? "menuPlacement" : "menuTone",
+            value,
+            key === "placement" ? "setMenuPlacement" : "setMenuTone",
+            { [key]: value === OWN ? "inherit" : value },
+          )
+        }
+      />
       {SHELL.map((shell) => {
         const cap = UX_CAPABILITIES[shell];
         return (

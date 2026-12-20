@@ -487,6 +487,8 @@ export {
   weekBy,
 } from "./ux.js";
 export {
+  MENU_PLACEMENTS,
+  MENU_TONES,
   UX_CAPABILITIES,
   type UxCapability,
   type UxCapabilityId,

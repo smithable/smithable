@@ -4,8 +4,14 @@ import type { Spec } from "../engine";
 import type { Selection } from "../preview";
 import { Button, Select } from "../ui";
 import type { Run } from "./ChangeForms";
+import { MenuChoices, type MenuValue } from "./MenuChoices";
 import { pageForPreviewPath } from "./preview-follow";
 import { SiteHeader } from "./SiteHeader";
+
+const said = (menu: { placement?: string; tone?: string } | undefined): MenuValue => ({
+  placement: menu?.placement ?? "",
+  tone: menu?.tone ?? "",
+});
 
 export function selectedNavigation(selection: Selection | undefined, spec: Spec) {
   if (!selection || !spec.ir) return;
@@ -23,6 +29,9 @@ export function selectedNavigation(selection: Selection | undefined, spec: Spec)
       label: "App navigation",
       value: navigation,
       navigation,
+      menu: said(spec.ux?.menu),
+      headerMenuHidden: spec.ux?.header?.menu === false,
+      pageMenu: said(page ? spec.ux?.pages[page.id]?.menu : undefined),
       // A page with a frame of its own (landing, onboarding) keeps it: no choice for it alone.
       ...(page && !["landing", "onboarding"].includes(page.pattern.kind)
         ? { page: page.id, frame: spec.ux?.pages[page.id]?.frame }
@@ -41,6 +50,9 @@ export function selectedNavigation(selection: Selection | undefined, spec: Spec)
       header: spec.ux?.header ?? {},
       signIn: spec.auth !== undefined && spec.auth.signIn !== "none",
       navigation,
+      menu: said(spec.ux?.menu),
+      headerMenuHidden: spec.ux?.header?.menu === false,
+      pageMenu: said(spec.ux?.pages[page.id]?.menu),
     } as const;
   }
   if (selection.part !== "menu-item") return;
@@ -94,6 +106,13 @@ export function SelectedNavigation({
   const [frame, setFrame] = useState<string>(pageFrame?.frame ?? "site");
   const [place, setPlace] = useState<string>(part.kind === "item" ? "" : part.navigation);
   const [header, setHeader] = useState(part.kind === "landing" ? part.header : {});
+  // The menu's placement and background, staged with Apply: the app's and the open page's (T4299).
+  const [appMenu, setAppMenu] = useState<MenuValue>(
+    part.kind === "item" ? said(undefined) : part.menu,
+  );
+  const [pageMenu, setPageMenu] = useState<MenuValue>(
+    part.kind === "item" ? said(undefined) : part.pageMenu,
+  );
   const heading = useId();
   const control = useId();
   const description = useId();
@@ -130,7 +149,43 @@ export function SelectedNavigation({
     if (pageFrame?.frame && scope === "default")
       changes.push(["setFrame", { page: pageFrame.page, frame: "default" }, "this page's menu"]);
   }
+  if (part.kind !== "item") {
+    const menuChanges = (now: MenuValue, was: MenuValue, page?: string) => {
+      for (const [key, op] of [
+        ["placement", "setMenuPlacement"],
+        ["tone", "setMenuTone"],
+      ] as const)
+        if (now[key] !== was[key])
+          changes.push([
+            op,
+            { [key]: now[key] || "inherit", ...(page ? { page } : {}) },
+            page ? "the menu for this page" : "the menu for the whole app",
+          ]);
+    };
+    if (part.kind === "landing") menuChanges(pageMenu, part.pageMenu, part.page);
+    else {
+      if (scope === "app") menuChanges(appMenu, part.menu);
+      if (pageFrame && scope === "page") menuChanges(pageMenu, part.pageMenu, pageFrame.page);
+    }
+  }
   const canSave = changes.length > 0 && !saving;
+  // What each scope's placement inherits: the page's from the app's, the app's from the theme (auto).
+  const menuFor = (page: boolean, landing: boolean) =>
+    part.kind === "item" ? null : (
+      <MenuChoices
+        idPrefix={`${heading}-${page ? "page" : "app"}`}
+        scope={page ? "this page" : "the whole app"}
+        value={page ? pageMenu : appMenu}
+        inheritedFrom={page ? "the whole app" : "the theme"}
+        inheritedPlacement={page ? appMenu.placement || "auto" : "auto"}
+        siteFrame={landing || (page && (pageFrame?.frame === "site" || frame === "site"))}
+        headerMenuHidden={part.headerMenuHidden}
+        showTone={!landing}
+        onChange={(key, value) =>
+          (page ? setPageMenu : setAppMenu)((now) => ({ ...now, [key]: value }))
+        }
+      />
+    );
   const scopes = (
     <fieldset className="space-y-1 text-sm">
       <legend className="mb-1">
@@ -233,9 +288,17 @@ export function SelectedNavigation({
             }
           />
           {scopes}
+          {menuFor(true, true)}
         </>
       ) : part.kind === "workspace" ? (
-        scopes
+        <>
+          {scopes}
+          {scope === "app"
+            ? menuFor(false, false)
+            : scope === "page" && pageFrame
+              ? menuFor(true, false)
+              : null}
+        </>
       ) : (
         <div className="space-y-1 text-sm">
           <label htmlFor={control}>Menu item text</label>

@@ -31,6 +31,8 @@ test("what the ux file says for each app-wide setting, and nothing for the rest"
     background: "#101820",
     field: "",
     headerLook: "",
+    menuPlacement: "",
+    menuTone: "",
     motion: "lively",
     "menu.navigation": "topbar",
     "menu.chrome": "",
@@ -54,7 +56,28 @@ test("the menu offers its layout, surface and active item, each with the theme's
   for (const label of ["Menu layout", "Menu surface", "Active menu item"])
     expect(markup).toContain(label);
   expect(markup).toMatch(/<option value="topbar" selected/);
-  expect(markup.match(/<option value=""/g)).toHaveLength(3);
+  // Three settings with the theme's own, and the placement and background with what they inherit.
+  expect(markup.match(/<option value=""/g)).toHaveLength(5);
+});
+
+test("Menu placement and background say what is inherited, offer Automatic as a choice and explain the effect (T4299)", () => {
+  const said = `${text}menu: { placement: none, tone: soft }\nheader: { menu: false }\n`;
+  const markup = renderToStaticMarkup(<MenuLook text={said} write={never} />);
+  expect(markup).toContain("Menu placement");
+  expect(markup).toContain("Menu background");
+  expect(markup).toContain("Inherited from the theme");
+  for (const word of ["Automatic", "Top", "Side", "None", "As header", "Plain", "Soft", "Contrast"])
+    expect(markup).toContain(`>${word}</option>`);
+  expect(markup).toMatch(/<option value="none" selected/);
+  expect(markup).toMatch(/<option value="soft" selected/);
+  // The cause of the hidden links is named, both keys, and the way to the explanation is a button.
+  expect(markup).toContain("either hides them");
+  expect(markup).toContain('aria-label="How the menu choices work"');
+  expect(appSettingValues(said)).toMatchObject({ menuPlacement: "none", menuTone: "soft" });
+  // Unsaid: inherited, and nothing selected but the theme's.
+  const own = renderToStaticMarkup(<MenuLook text={text} write={never} />);
+  expect(own).not.toContain("either hides them");
+  expect(own).toContain("Each page uses the menu its kind has");
 });
 
 const names = (markup: string) => {

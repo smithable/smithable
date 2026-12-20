@@ -3831,6 +3831,68 @@ try {
   );
 
   await step(
+    "Look's Menu placement and background: written at once, the preview draws them, the explanation opens with the keyboard and Escape gives focus back, Undo and Inherited take them away (T4299)",
+    async () => {
+      const ux = () => readFileSync(join(dir, "smithable.ux.yml"), "utf8");
+      const waitUx = async (re, wanted = true) => {
+        for (let i = 0; i < 60 * P && re.test(ux()) !== wanted; i++)
+          await new Promise((r) => setTimeout(r, 1000));
+        if (re.test(ux()) !== wanted)
+          throw new Error(`smithable.ux.yml ${wanted ? "lacks" : "still has"} ${re}:\n${ux()}`);
+      };
+      const open = async () => {
+        await page.getByRole("button", { name: "Look", exact: true }).click();
+        const panel = page.locator("[data-look-panel]");
+        await panel.waitFor();
+        return panel;
+      };
+      await openPreview("/customers");
+      const before = ux();
+      const panel = await open();
+      // The explanation: reachable by keyboard, Escape closes it and focus is back on its button.
+      const info = panel.getByRole("button", { name: "How the menu choices work", exact: true });
+      await info.focus();
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog", { name: "How the menu choices work" });
+      await dialog.waitFor();
+      if (!(await dialog.getByText("restaurant").first().isVisible()))
+        throw new Error("the explanation lacks its example");
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      if (!(await info.evaluate((e) => document.activeElement === e)))
+        throw new Error("focus did not return to the explanation's button");
+      // Placement Top draws the menu in a bar, and the tone is on the shell.
+      const placement = panel.getByLabel("Menu placement for the whole app", { exact: true });
+      await placement.selectOption("top");
+      await waitUx(/^menu:[\s\S]*placement: top/m);
+      await panel
+        .getByLabel("Menu background for the whole app", { exact: true })
+        .selectOption("soft");
+      await waitUx(/^menu:[\s\S]*tone: soft/m);
+      await page.getByText("Updating…").waitFor({ state: "hidden", timeout: 120000 * P });
+      await panel.getByRole("button", { name: "Close Look", exact: true }).click();
+      await openPreview("/customers");
+      await preview
+        .locator('[data-menu-tone="soft"] [data-part="header"][data-navigation="topbar"]')
+        .waitFor({ timeout: 60000 * P });
+      // Undo twice takes both away, and the source is as before.
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+      await waitUx(/tone: soft/, false);
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+      await waitUx(/placement: top/, false);
+      if (ux() !== before) throw new Error("Undo did not restore the source");
+      // None is its own choice; Inherited takes the key away.
+      const again = await open();
+      const pick = again.getByLabel("Menu placement for the whole app", { exact: true });
+      await pick.selectOption("none");
+      await waitUx(/^menu:[\s\S]*placement: none/m);
+      await pick.selectOption("");
+      await waitUx(/placement:/, false);
+      await again.getByRole("button", { name: "Close Look", exact: true }).click();
+    },
+  );
+
+  await step(
     "Sign out on a public page (the landing page) ends Previewing as, though the preview stays on the page (T1705, T1714)",
     async () => {
       await op("addSampleUser", { name: "Maja", role: "sales" });
