@@ -9040,6 +9040,7 @@ async function aiMarkCheck(dir, base) {
   // show there: an app whose other records have pictures has none to mark on this page.
   const ordered = ir.pages
     .flatMap((page) => (page.pattern.kind === "order" ? [page.pattern.from] : []))
+    .filter((model, at, all) => all.indexOf(model) === at)
     .map((model) => join(dir, "samples", `${model}.yml`))
     .filter((path) => existsSync(path))
     .map((path) => readFileSync(path, "utf8"))
@@ -11257,7 +11258,7 @@ for (const [index, example] of examples.entries()) {
         const found = readdirSync(assets).filter(
           (file) =>
             file.endsWith(".css") &&
-            /url\(["']?data:(?:font|application\/(?:x-)?font)/.test(
+            /url\(\s*["']?\s*data:(?:font|application\/(?:x-)?font|application\/octet-stream)/i.test(
               readFileSync(join(assets, file), "utf8"),
             ),
         );
