@@ -9,14 +9,74 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { generate } from "../packages/cli/dist/generate.js";
-import { bookingScore, bookingTrials } from "./booking-options.mjs";
+import { bookingHomeScore, bookingScore, bookingTrials, heroLayout } from "./booking-options.mjs";
+import { chooseSession, dialogShows, heroIssues, opens, runCase } from "./booking-search-rules.mjs";
 import { open, pictureContext, repo, run, serveDev } from "./dev-app.mjs";
 import { heroUnreadable } from "./hero-contrast.mjs";
 import { checkPorts, claimPort } from "./ports.mjs";
 
 const starter = join(repo, "examples/booking");
 const hash = (data) => createHash("sha256").update(data).digest("hex");
-async function capture(browser, base, out, width, colorScheme) {
+const SESSIONS = "[data-kit=calendar] ol button";
+const RESERVE = "dialog[open] [data-kit=reserve]";
+const SIGN_IN = { name: "Sign in to book" };
+
+/**
+ * The class every view of the run shows (T3817): the first that a visitor can still book, this week's or the
+ * next week's, chosen once from the schedule and kept as where to find it again. The seed moves each class to
+ * this week and the next, so after Thursday 17:30 this week's Power flow has started and cannot be booked.
+ * Nothing is booked: each class is only opened and closed.
+ */
+async function pickSession(page, base) {
+  const list = async (week) => {
+    await open(page, `${base}/schedule`);
+    for (let i = 0; i < week; i++) {
+      await page.getByRole("button", { name: "Next", exact: true }).click();
+      await page.waitForLoadState("networkidle");
+    }
+    return page.locator(SESSIONS).evaluateAll((buttons) =>
+      buttons.map((b, index) => ({
+        index,
+        title: b.querySelector("span.font-medium")?.innerText.trim() ?? "",
+        text: b.innerText,
+      })),
+    );
+  };
+  const canBook = async (session) => {
+    await page.locator(SESSIONS).nth(session.index).click();
+    const reserve = page.locator(RESERVE);
+    const timeout = 4000;
+    const bookable = await Promise.race([
+      reserve
+        .getByRole("link", SIGN_IN)
+        .waitFor({ timeout })
+        .then(
+          () => true,
+          () => false,
+        ),
+      reserve
+        .getByText(/Booking closed at/)
+        .waitFor({ timeout })
+        .then(
+          () => false,
+          () => false,
+        ),
+    ]);
+    if (bookable) session.url = page.url();
+    await page.keyboard.press("Escape");
+    await page.locator("dialog[open]").waitFor({ state: "hidden" });
+    return bookable;
+  };
+  const chosen = await chooseSession(list, canBook);
+  assert(chosen, "No class this week or the next can be booked");
+  const url = new URL(chosen.url);
+  const id = url.searchParams.get("open");
+  assert(id, "The chosen class did not open by its address");
+  url.searchParams.delete("open");
+  return { ...chosen, id, path: `/schedule${url.search}` };
+}
+
+async function capture(browser, base, out, width, colorScheme, expectedHero, picked) {
   const height = width === 390 ? 844 : 900;
   const context = await pictureContext(browser, {
     colorScheme,
@@ -113,27 +173,53 @@ async function capture(browser, base, out, width, colorScheme) {
         animations: "disabled",
       });
       assert.equal(png.readUInt32BE(16), width);
-      // This probe replaces the hero image, so it must run after the real picture.
-      if (
-        screen === "home" &&
-        (await page
+      // This probe replaces the hero image, so it must run after the real picture. A cover or photo hero that
+      // the trial's own UX file asks for and the page lacks is an issue, so that its score is null (T3817).
+      if (screen === "home") {
+        const hero = page.locator("[data-hero]");
+        const pictures = await page
           .locator('[data-hero]:is([data-layout="cover"],[data-layout="photo"]) img.object-cover')
-          .count())
-      )
-        issues.push(...(await heroUnreadable(page)));
+          .count();
+        const layout = (await hero.count()) ? await hero.first().getAttribute("data-layout") : null;
+        issues.push(...heroIssues(expectedHero, { layout, pictures }));
+        if (pictures) issues.push(...(await heroUnreadable(page)));
+      }
       views.push({ key, height, bottom, issues, metrics, sha256: hash(png) });
     }
     await open(page, `${base}/`);
     await measure("home", page.getByRole("link", { name: "See the schedule" }).first());
-    await open(page, `${base}/schedule`);
-    const session = page.getByRole("button", { name: /Power flow.*17:30/ }).first();
+    picked.session ??= await pickSession(page, base);
+    const chosen = picked.session;
+    await open(page, `${base}${chosen.path}`);
+    const session = page.locator(SESSIONS).nth(chosen.index);
     await measure("schedule", session);
     await session.click();
-    const reserve = page.locator("dialog[open] [data-kit=reserve]");
-    await reserve.locator("a").click();
+    // The same class in every view, still open for booking; it is never booked, only looked at.
+    const opened = await page
+      .waitForURL((url) => opens(url.href, chosen.id), { timeout: 5000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    assert(opened, `The chosen class ${chosen.title} did not open (${page.url()})`);
+    const reserve = page.locator(RESERVE);
+    const offered = await reserve
+      .getByRole("link", SIGN_IN)
+      .waitFor({ timeout: 10000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    assert(offered, `The chosen class ${chosen.title} can no longer be booked`);
+    await reserve.getByRole("link", SIGN_IN).click();
     await page.locator("[data-dev-role=member]").click();
     await reserve.getByRole("button", { name: "Book a mat" }).waitFor();
-    assert.match(await page.locator("dialog[open]").innerText(), /Power flow[\s\S]*17:30/);
+    // Signing in must leave the same class open: another date of it has the same name and time.
+    assert(opens(page.url(), chosen.id), `Signing in left ${page.url()}, not class ${chosen.id}`);
+    assert(
+      dialogShows(await page.locator("dialog[open]").innerText(), chosen),
+      `The dialog does not show ${chosen.title}`,
+    );
     await measure("member", reserve.getByRole("button", { name: "Book a mat" }));
     return views;
   } finally {
@@ -182,52 +268,78 @@ async function main() {
     verbatimSymlinks: true,
   });
   const results = [];
+  const picked = {};
   const browser = await chromium.launch();
   try {
     for (const { name, files, digest } of chosen) {
       const out = join(root, name);
-      mkdirSync(out);
-      for (const [key, file] of Object.entries({
-        spec: "smithable.yml",
-        auth: "smithable.auth.yml",
-        ux: "smithable.ux.yml",
-        content: "smithable.content.yml",
-      }))
-        writeFileSync(join(dir, file), files[key]);
-      const first = results.length === 0;
-      assert.equal(
-        await generate(
-          dir,
-          { out: console.log, err: console.error },
-          { tools: first, installed: true, force: false },
-        ),
-        0,
+      const expectedHero = heroLayout(files);
+      await runCase(
+        {
+          // The last case's server must have let go of the port before this case's files are written.
+          claim: (n) => claimPort(port, n),
+          write: () => {
+            mkdirSync(out);
+            for (const [key, file] of Object.entries({
+              spec: "smithable.yml",
+              auth: "smithable.auth.yml",
+              ux: "smithable.ux.yml",
+              content: "smithable.content.yml",
+            }))
+              writeFileSync(join(dir, file), files[key]);
+          },
+          generate: async () => {
+            const first = results.length === 0;
+            assert.equal(
+              await generate(
+                dir,
+                { out: console.log, err: console.error },
+                { tools: first, installed: true, force: false },
+              ),
+              0,
+            );
+            if (first) {
+              const pkg = JSON.parse(readFileSync(join(dir, "package.json")));
+              const versions = Object.entries({ ...pkg.dependencies, ...pkg.devDependencies }).map(
+                ([name, target]) => ({
+                  name,
+                  target,
+                  actual: JSON.parse(readFileSync(join(dir, "node_modules", name, "package.json")))
+                    .version,
+                }),
+              );
+              save("versions.json", versions);
+              run(["node_modules/.bin/tsx", "src/db/seed.ts"], dir);
+            }
+          },
+          serve: () => serveDev(dir, port),
+          capture: async () => {
+            const views = [];
+            for (const width of [1440, 390])
+              for (const mode of ["light", "dark"])
+                views.push(
+                  ...(await capture(
+                    browser,
+                    `http://127.0.0.1:${port}`,
+                    out,
+                    width,
+                    mode,
+                    expectedHero,
+                    picked,
+                  )),
+                );
+            results.push({
+              name,
+              digest,
+              belowActionPercent: bookingScore(views),
+              homeBelowActionPercent: bookingHomeScore(views),
+              views,
+            });
+            save("results.json", results);
+          },
+        },
+        name,
       );
-      if (first) {
-        const pkg = JSON.parse(readFileSync(join(dir, "package.json")));
-        const versions = Object.entries({ ...pkg.dependencies, ...pkg.devDependencies }).map(
-          ([name, target]) => ({
-            name,
-            target,
-            actual: JSON.parse(readFileSync(join(dir, "node_modules", name, "package.json")))
-              .version,
-          }),
-        );
-        save("versions.json", versions);
-        run(["node_modules/.bin/tsx", "src/db/seed.ts"], dir);
-      }
-      await claimPort(port, name);
-      const stop = await serveDev(dir, port);
-      try {
-        const views = [];
-        for (const width of [1440, 390])
-          for (const mode of ["light", "dark"])
-            views.push(...(await capture(browser, `http://127.0.0.1:${port}`, out, width, mode)));
-        results.push({ name, digest, belowActionPercent: bookingScore(views), views });
-        save("results.json", results);
-      } finally {
-        stop();
-      }
     }
   } finally {
     await browser.close();
