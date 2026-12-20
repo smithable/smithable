@@ -4,6 +4,13 @@ import { CARDS_LOOKS, HEADER_MATERIALS } from "./look-plugins.js";
 
 export const NAVIGATIONS = ["sidebar", "topbar", "topbar-centered"] as const;
 export const CHROMES = ["light", "dark"] as const;
+/**
+ * Where the menu's links sit (T4299): the context's own (auto, explicit, above anything inherited),
+ * a bar across the top, a sidebar, or not drawn (the bar or sidebar and the account stay).
+ */
+export const MENU_PLACEMENTS = ["auto", "top", "side", "none"] as const;
+/** The menu's background: as the header, the page's plain surface, a soft tint of it, or inverse. */
+export const MENU_TONES = ["match", "plain", "soft", "contrast"] as const;
 export const ACTIVES = ["filled", "subtle", "underline"] as const;
 export const LANDING_WIDTHS = ["contained", "wide", "full"] as const;
 export const HEADER_LOOKS: Record<string, readonly string[]> = {
@@ -73,6 +80,58 @@ export const UX_CAPABILITIES = {
     rawPath: ["menuActive"],
     structural: true,
     themeDefault: true,
+  },
+  menuPlacement: {
+    label: "Menu placement",
+    operation: "setMenuPlacement",
+    argument: "placement",
+    scope: "app",
+    values: MENU_PLACEMENTS,
+    reset: "inherit",
+    fallback: "auto",
+    path: ["menu", "placement"],
+    rawPath: ["menu", "placement"],
+    structural: true,
+    themeDefault: true,
+  },
+  menuTone: {
+    label: "Menu background",
+    operation: "setMenuTone",
+    argument: "tone",
+    scope: "app",
+    values: MENU_TONES,
+    reset: "inherit",
+    fallback: "match",
+    path: ["menu", "tone"],
+    rawPath: ["menu", "tone"],
+    structural: false,
+    themeDefault: true,
+  },
+  pageMenuPlacement: {
+    label: "Menu placement",
+    operation: "setMenuPlacement",
+    argument: "placement",
+    scope: "page",
+    values: MENU_PLACEMENTS,
+    reset: "inherit",
+    fallback: "auto",
+    path: ["menu", "placement"],
+    rawPath: ["menu", "placement"],
+    structural: true,
+    themeDefault: false,
+  },
+  pageMenuTone: {
+    label: "Menu background",
+    operation: "setMenuTone",
+    argument: "tone",
+    scope: "page",
+    values: MENU_TONES,
+    reset: "inherit",
+    fallback: "match",
+    path: ["menu", "tone"],
+    rawPath: ["menu", "tone"],
+    structural: false,
+    themeDefault: false,
   },
   width: {
     label: "Page width",
@@ -321,6 +380,8 @@ export interface UxChoiceContext {
   hasSummary?: boolean;
   summaryReason?: string;
   headerOverHero?: boolean;
+  /** The page is in the public site's frame (a landing or articles page, or frame: site). */
+  siteFrame?: boolean;
   /** The header's position, compact and material as they are: for the pairs refused. */
   header?: { position?: string; compact?: string; look?: string };
 }
@@ -339,7 +400,7 @@ export function uxChoiceProblem(
   context: UxChoiceContext,
 ): string | undefined {
   const cap: UxCapability = UX_CAPABILITIES[id];
-  if (cap.scope === "page" && context.kind && !cap.kinds?.includes(context.kind))
+  if (cap.scope === "page" && context.kind && cap.kinds && !cap.kinds.includes(context.kind))
     return `This choice is for ${cap.kinds?.join(" or ")} pages.`;
   if (
     ((id === "mark" && value === "picture") || (id === "recordPictures" && value !== "none")) &&
@@ -352,6 +413,8 @@ export function uxChoiceProblem(
     return "This page has no filters.";
   if ((id === "recordHeader" || id === "formAside") && value === "summary" && !context.hasSummary)
     return context.summaryReason ?? "This model has no status, amount or date fields to summarize.";
+  if (id === "pageMenuPlacement" && value === "side" && context.siteFrame)
+    return "The public site has a top bar: Side is for the workspace.";
   if (id === "headerOver" && value === "hero" && !context.headerOverHero)
     return "A header can float over a cover or photo hero.";
   // The pairs the ux check refuses (readHeaderLook), from either side: only the header's own

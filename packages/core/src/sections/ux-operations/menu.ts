@@ -2,6 +2,7 @@
 // it marks the open page and its surface.
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { ACTIVES, CHROMES, ICONS, NAVIGATIONS } from "../../ux.js";
+import { MENU_PLACEMENTS, MENU_TONES } from "../../ux-capabilities.js";
 
 export const setIcon: Operation<{ page: string; icon: string }> = {
   name: "setIcon",
@@ -131,3 +132,67 @@ export const setChrome: Operation<{ chrome: string }> = {
     return [];
   },
 };
+
+/**
+ * The menu's placement or background for the whole app or one page (T4299). Inherit removes the
+ * key, so the page falls back to the app and the app to its theme; auto is a choice of its own.
+ */
+function menuKey<K extends "placement" | "tone">(
+  key: K,
+  words: readonly string[],
+  summary: string,
+): Operation<{ page?: string } & Record<K, string>> {
+  const name = key === "placement" ? "setMenuPlacement" : "setMenuTone";
+  const label = key === "placement" ? "placement" : "background";
+  return {
+    name,
+    sets: [`smithable.ux.yml:menu.${key}`, `smithable.ux.yml:pages.*.menu.${key}`],
+    summary,
+    schema: {
+      type: "object",
+      required: [key],
+      additionalProperties: false,
+      properties: {
+        page: refTo({ ref: "page", label: "Page (none: the whole app)" }),
+        [key]: { type: "string", enum: [...words, "inherit", "default"] },
+      },
+    },
+    positional: [key, "page"],
+    describe: (args) => {
+      const value = (args as Record<string, string>)[key];
+      const where = args.page ? `of ${args.page}` : "of the app";
+      return value === "inherit" || value === "default"
+        ? `Leave the menu ${label} ${where} to what it inherits`
+        : `Give the menu ${label} ${where} the choice "${value}"`;
+    },
+    destructive: () => false,
+    apply(editors, args, ir) {
+      const value = (args as Record<string, string>)[key] as string;
+      const page = args.page;
+      if (page && !ir.pages.some((p) => p.id === page))
+        throw new OperationError(`There is no page named "${page}".`);
+      const reset = value === "inherit" || value === "default";
+      if (!reset && !words.includes(value))
+        throw new OperationError(`The menu ${label} is one of ${words.join(", ")}.`);
+      editors.ux.put(
+        page ? ["pages", page, "menu", key] : ["menu", key],
+        reset ? undefined : value,
+        {
+          prune: 0,
+        },
+      );
+      return [];
+    },
+  };
+}
+
+export const setMenuPlacement = menuKey(
+  "placement",
+  MENU_PLACEMENTS,
+  "Place the menu's links for the whole app or one page: auto (the context's own), top (a bar across the top), side (a sidebar) or none (the links are not drawn; the bar or sidebar and the account stay). inherit leaves it to the app and its theme. Side is refused for a page in the public site's frame.",
+);
+export const setMenuTone = menuKey(
+  "tone",
+  MENU_TONES,
+  "Give the menu a background for the whole app or one page: match (as the header), plain (the page's surface), soft (a tint of it) or contrast (inverse). inherit leaves it to the app and its theme.",
+);
