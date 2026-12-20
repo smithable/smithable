@@ -3,7 +3,7 @@
 // sent by hand (legal-1.0 section 3); "Never ask" is remembered for the person.
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { Button } from "./ui";
+import { Button, DialogHeader } from "./ui";
 
 export function ReportDialog({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -39,8 +39,12 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       className="m-auto w-[min(48rem,92vw)] rounded-lg bg-panel p-0 text-fg shadow-xl backdrop:bg-black/40"
     >
+      <DialogHeader
+        title="Report this"
+        closeLabel="Close report"
+        onClose={() => dialog.current?.close()}
+      />
       <div className="space-y-3 p-4">
-        <h2 className="text-base font-semibold">Report this</h2>
         {/* The error report's notice, as legal-1.0 U6 words it. */}
         <p className="text-sm text-muted">
           Send this report to Smithable to investigate the failure. Review the attached prompt, spec

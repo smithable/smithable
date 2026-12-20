@@ -4,7 +4,7 @@
 // change Studio allowed that broke the app is Smithable's bug, not theirs to fix.
 import { useEffect, useRef } from "react";
 import { useLogs } from "./logs";
-import { Button } from "./ui";
+import { Button, DialogHeader } from "./ui";
 
 export function TroubleshootDialog({
   error,
@@ -32,8 +32,13 @@ export function TroubleshootDialog({
       onClose={onClose}
       className="m-auto w-[min(48rem,92vw)] rounded-lg bg-panel p-0 text-fg shadow-xl backdrop:bg-black/40"
     >
+      <DialogHeader
+        title="What went wrong"
+        titleClassName="text-sm font-semibold"
+        closeLabel="Close troubleshooting"
+        onClose={onClose}
+      />
       <div className="space-y-3 p-4">
-        <h2 className="text-sm font-semibold">What went wrong</h2>
         <p className="whitespace-pre-wrap text-sm">{error}</p>
         <section aria-label="Logs" className="space-y-1">
           <h3 className="text-xs font-semibold text-quiet">The last lines of the app's log</h3>

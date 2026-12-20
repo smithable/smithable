@@ -4140,7 +4140,7 @@ try {
       await dialog.getByRole("region", { name: "Logs" }).waitFor();
       for (const name of ["Report", "Undo last change", "Reload Studio"])
         await dialog.getByRole("button", { name, exact: true }).waitFor();
-      await dialog.getByRole("button", { name: "Close" }).click();
+      await dialog.getByRole("button", { name: "Close", exact: true }).click();
       await alert.getByRole("button", { name: "Dismiss" }).click();
       if (readFileSync(join(dir, "smithable.context.yml"), "utf8").includes("no-such-package"))
         throw new Error("the context file kept the failed change");
