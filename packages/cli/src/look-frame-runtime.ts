@@ -7,6 +7,7 @@ export const LOOK_FRAME_BODY = String.raw`
   const targets = lookConfig.parentOrigins.includes(chosen) ? [chosen] : lookConfig.parentOrigins;
   let challenge="",navigation=0;
   let binding = null, ticket = null, generation = "unavailable", epoch = 0, work = 0;
+  let generationRead;
   let deadline = 0;
   let inputRevision=0;
   let highest = -1, lastCommand = "", applied = null, previous = null, variables = [];
@@ -27,6 +28,7 @@ export const LOOK_FRAME_BODY = String.raw`
   };
   const ready = async () => {
     const mine = ++epoch, turn=++navigation;
+    generationRead?.abort();
     binding = null; ticket = null; ++work;
     const until = Date.now()+20000;
     while (document.body?.dataset.hydrated !== "true" && !lookConfig.static && Date.now()<until)
@@ -40,9 +42,36 @@ export const LOOK_FRAME_BODY = String.raw`
     try {
       if (lookConfig.static) generation=lookConfig.generation || "static";
       else {
-        const answer=await fetch("/__smithable/look/generation",{cache:"no-store",credentials:"same-origin"});
-        if (!answer.ok) throw new Error("generation unavailable");
-        const value=await answer.json();
+        const remaining=until-Date.now();
+        if (remaining<=0) {
+          if (detail.hydrated) detail.phase="generation-timeout";
+          throw new Error("readiness budget exhausted");
+        }
+        const controller=new AbortController();
+        generationRead=controller;
+        const {signal}=controller;
+        const stopped=new Promise((_,reject)=> {
+          signal.onabort=()=>reject(signal.reason);
+        });
+        const timer=setTimeout(()=> {
+          detail.phase="generation-timeout";
+          controller.abort();
+        },remaining);
+        const read=async () => {
+          const answer=await fetch("/__smithable/look/generation",{cache:"no-store",credentials:"same-origin",signal});
+          signal.throwIfAborted();
+          if (!answer.ok) throw new Error("generation unavailable");
+          return answer.json();
+        };
+        let value;
+        try {
+          value=await Promise.race([read(),stopped]);
+        } finally {
+          clearTimeout(timer);
+          signal.onabort=null;
+          if (generationRead===controller) generationRead=undefined;
+        }
+        if (mine !== epoch) return;
         const rendered=getComputedStyle(document.documentElement).getPropertyValue("--sm-look-generation").trim().replace(/^"|"$/g, "");
         detail.css=rendered;detail.endpoint=String(value.generation ?? "");
         if (rendered !== value.generation) detail.phase="stale-css";
@@ -50,8 +79,11 @@ export const LOOK_FRAME_BODY = String.raw`
         generation=rendered;
       }
       if (state === "ready") detail.phase="ready";
-    } catch {state="error";generation="unavailable";}
-    if (mine !== epoch) return;
+    } catch {
+      if (mine !== epoch) return;
+      state="error";generation="unavailable";
+    }
+    if (mine !== epoch || (detail.phase === "generation-timeout" && !challenge)) return;
     for (const target of targets) window.parent.postMessage({source:"smithable-preview",version:1,
       type:"look-ready",challenge,navigation:turn,project:lookConfig.project,document:nonce,page:path(),generation,status:state,detail},target);
   };
@@ -123,6 +155,7 @@ export const LOOK_FRAME_BODY = String.raw`
       if (m.version !== 1 || m.document !== nonce || m.project !== lookConfig.project || typeof m.ticket !== "string" || m.ticket.length>4096 || typeof m.session !== "string" || !Number.isSafeInteger(m.revision) || m.revision<0) return;
       if (binding?.session === m.session && ticket === m.ticket && deadline>performance.now()) {tell("look-bound",m.revision);return;}
       const mine=++epoch, verificationStarted=performance.now();
+      generationRead?.abort();
       try {
         let checked;
         if (lookConfig.static) checked={version:1,session:m.session,project:lookConfig.project,document:nonce,parentOrigin:event.origin,generation,ttl:120000};
