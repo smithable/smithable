@@ -192,6 +192,29 @@ test("a merge-green that hangs before it watches is ended with its whole group (
   assert.ok(!left());
 });
 
+function assertStopped(dir, { run, status, out }) {
+  const observed = {
+    status,
+    disarmed: existsSync(join(dir, "disarmed")),
+    lock: existsSync(join(dir, "lock")),
+  };
+  assert.deepEqual(
+    observed,
+    { status: "130", disarmed: true, lock: false },
+    `${JSON.stringify(observed)}\n${out}${run.stderr}`,
+  );
+}
+
+test("a bad TERM exit reports both cleanup outcomes even when cleanup succeeded", () => {
+  const dir = scratchDir("term-");
+  writeFileSync(join(dir, "disarmed"), "");
+  const result = { status: "2", out: "trap failed\n", run: { stderr: "unexpected EOF" } };
+  assert.throws(
+    () => assertStopped(dir, result),
+    /"status":"2","disarmed":true,"lock":false.*\ntrap failed\nunexpected EOF/,
+  );
+});
+
 // Stopped as a plain `kill PID` stops it, while it watches the checks, or as a task stop does (the
 // whole process group): the auto-merge it armed is disarmed and the lock is gone (cloud #625).
 for (const [how, target] of [
@@ -200,10 +223,7 @@ for (const [how, target] of [
 ]) {
   test(`a stopped merge-green disarms its auto-merge: ${how}`, () => {
     const { dir } = mergeGreen({ NOT_RUN: "1" });
-    const { run, status, out } = inBackground(dir, `kill -TERM ${target}`, { HOLD_WATCH: "1" });
-    assert.equal(status, "130", out + run.stderr);
-    assert.ok(existsSync(join(dir, "disarmed")), out);
-    assert.ok(!existsSync(join(dir, "lock")), out);
+    assertStopped(dir, inBackground(dir, `kill -TERM ${target}`, { HOLD_WATCH: "1" }));
   });
 }
 
