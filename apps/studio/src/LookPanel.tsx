@@ -34,7 +34,7 @@ import {
   triedThemeCss,
 } from "./first-look";
 import { LicensedLook } from "./LicensedLook";
-import { customNames, customPages, customWords, isCustom } from "./look-customs";
+import { type Custom, customNames, customPages, customWords, isCustom } from "./look-customs";
 import {
   APP,
   currentPage,
@@ -597,6 +597,24 @@ export function LookPanel({
       </button>
     );
   };
+  const customizedRow = (page: string, customs: Custom[], route?: string, section?: string) => (
+    <div className="flex items-start gap-1">
+      <div className="min-w-0 flex-1 py-2">
+        <button
+          type="button"
+          disabled={busy || route === undefined}
+          className="text-left underline-offset-2 hover:underline"
+          onClick={() => route !== undefined && visit(route, section)}
+        >
+          {humanize(section ?? page)}
+        </button>{" "}
+        <span className="text-muted" title={customWords(customs)}>
+          {customNames(customs).join(", ")}
+        </span>
+      </div>
+      {customs.length > 0 && route !== undefined && removeButton(page, section)}
+    </div>
+  );
   const refreshPictures = () =>
     api.pictureStyles(lookProject).then(
       (result) => setPictures({ ...result }),
@@ -722,34 +740,12 @@ export function LookPanel({
                 const route = spec.ir?.pages.find((p) => p.id === page.id)?.route;
                 return (
                   <li key={page.id}>
-                    <button
-                      type="button"
-                      disabled={busy || route === undefined}
-                      className="text-left underline-offset-2 hover:underline"
-                      onClick={() => route !== undefined && visit(route)}
-                    >
-                      {humanize(page.id)}
-                    </button>{" "}
-                    <span className="text-muted" title={customWords(page.customs)}>
-                      {customNames(page.customs).join(", ")}
-                    </span>
-                    {page.customs.length > 0 && route !== undefined && removeButton(page.id)}
+                    {customizedRow(page.id, page.customs, route)}
                     {page.sections.length > 0 && (
                       <ul className="ms-4 space-y-0.5">
                         {page.sections.map((section) => (
                           <li key={section.name}>
-                            <button
-                              type="button"
-                              disabled={busy || route === undefined}
-                              className="text-left underline-offset-2 hover:underline"
-                              onClick={() => route !== undefined && visit(route, section.name)}
-                            >
-                              {humanize(section.name)}
-                            </button>{" "}
-                            <span className="text-muted" title={customWords(section.customs)}>
-                              {customNames(section.customs).join(", ")}
-                            </span>
-                            {route !== undefined && removeButton(page.id, section.name)}
+                            {customizedRow(page.id, section.customs, route, section.name)}
                           </li>
                         ))}
                       </ul>
