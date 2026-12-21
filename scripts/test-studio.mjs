@@ -687,6 +687,7 @@ try {
       if (await dialog.getByRole("checkbox", { name: "My app's description" }).isChecked())
         throw new Error("a part was ticked before the person ticked it");
       await dialog.getByText("anyone can read").waitFor();
+      await dialog.getByRole("textbox", { name: "Your feedback", exact: true }).fill("   ");
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await dialog.waitFor({ state: "detached" });
       const box = page.getByLabel("Describe a change, or ask a question");
@@ -701,6 +702,11 @@ try {
       const draft = dialog.getByRole("textbox", { name: "Your feedback", exact: true });
       const close = dialog.getByRole("button", { name: "Close feedback", exact: true });
       const discard = page.getByRole("dialog", { name: "Discard feedback?", exact: true });
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      await box.fill("feedback: the list is slow");
+      await box.press("Enter");
+      await draft.fill("the list is very slow");
       const response = Promise.withResolvers();
       let sends = 0;
       const mockFeedback = async (route) => {
@@ -732,7 +738,7 @@ try {
         await discard.waitFor({ state: "hidden" });
         if (attempt < 2) await page.keyboard.press("Escape");
       }
-      if ((await draft.inputValue()) !== "the list is slow")
+      if ((await draft.inputValue()) !== "the list is very slow")
         throw new Error("escaping the discard prompt lost the feedback draft");
       await page.keyboard.press("Escape");
       await discard.getByRole("button", { name: "Discard changes", exact: true }).click();
@@ -4457,24 +4463,35 @@ try {
       await dialog.getByRole("button", { name: "Close troubleshooting", exact: true }).waitFor();
       const report = page.getByRole("dialog", { name: "Report this", exact: true });
       const response = Promise.withResolvers();
+      const issueUrl = "https://github.com/smithable/smithable/issues/new?title=Synthetic";
       let preview = "failed";
       let sends = 0;
+      let preferences = 0;
       const mockReport = async (route) => {
         if (route.request().method() === "GET") {
           if (preview === "failed") return route.abort();
           if (preview === "missing") return route.fulfill({ json: {} });
-          return route.fulfill({ json: { text: "Synthetic failure" } });
+          return route.fulfill({ json: { text: preview } });
+        }
+        const request = route.request().postDataJSON();
+        if (request?.send === false && request.choice === "never" && request.shown === undefined) {
+          preferences++;
+          return route.fulfill({ json: { ok: true } });
         }
         sends++;
-        const request = route.request().postDataJSON();
-        if (request?.send !== true || request.shown !== "Synthetic failure")
+        if (request?.send !== true || request.shown !== preview)
           throw new Error("the report request did not carry the displayed preview");
         if (sends === 2)
-          return route.fulfill({ json: { ok: true, message: "Synthetic retry received" } });
+          return route.fulfill({
+            status: 409,
+            json: { ok: false, message: "The report changed." },
+          });
+        if (sends === 3) return route.fulfill({ json: { ok: true, url: issueUrl } });
         await response.promise;
         return route.fulfill({ json: { ok: false, message: "Synthetic send failure" } });
       };
       await page.route("**/api/report", mockReport);
+      const originalOpen = await page.evaluateHandle(() => window.open);
       const opener = dialog.getByRole("button", { name: "Report", exact: true });
       try {
         const send = report.getByRole("button", { name: "Send report", exact: true });
@@ -4491,7 +4508,7 @@ try {
         if (!(await send.isDisabled())) throw new Error("Send enabled without a preview");
         await report.getByRole("button", { name: "Close report", exact: true }).click();
         await report.waitFor({ state: "detached" });
-        preview = "ready";
+        preview = "Synthetic failure";
         await opener.click();
         await send.click();
         await report.getByText("Finishing the report request…", { exact: true }).waitFor();
@@ -4510,14 +4527,39 @@ try {
           .waitFor();
         if (sends !== 1) throw new Error("the report was sent more than once");
         await send.click();
-        await report.getByText("Synthetic retry received", { exact: true }).waitFor();
+        const reload = report.getByRole("button", { name: "Reload report", exact: true });
+        await reload.waitFor();
+        if (!(await send.isDisabled())) throw new Error("Send enabled on a stale report");
+        preview = "Updated synthetic failure";
+        await reload.click();
+        await report.getByText(preview, { exact: true }).waitFor();
+        if (sends !== 2) throw new Error("reloading the report attempted a send");
+        await page.evaluate(() => {
+          window.open = () => null;
+        });
+        await send.click();
+        const issue = report.getByRole("link", { name: "Open the issue on GitHub", exact: true });
+        await issue.waitFor();
+        if ((await issue.getAttribute("href")) !== issueUrl)
+          throw new Error("the blocked report popup left no valid issue link");
+        if (sends !== 3) throw new Error("the updated report was sent more than once");
         await report.getByRole("button", { name: "Close report", exact: true }).click();
         await report.waitFor({ state: "detached" });
         if (!(await opener.evaluate((button) => document.activeElement === button)))
           throw new Error("closing the report did not restore focus to Troubleshoot");
+        await opener.click();
+        await report.getByRole("button", { name: "Never ask", exact: true }).click();
+        await report.waitFor({ state: "detached" });
+        if (preferences !== 1 || sends !== 3) throw new Error("Never ask dispatched a report");
+        if (!(await opener.evaluate((button) => document.activeElement === button)))
+          throw new Error("Never ask did not restore focus to Troubleshoot");
       } finally {
         response.resolve();
         await page.unroute("**/api/report", mockReport);
+        await page.evaluate((open) => {
+          window.open = open;
+        }, originalOpen);
+        await originalOpen.dispose();
       }
       await dialog.getByRole("button", { name: "Close", exact: true }).click();
       await alert.getByRole("button", { name: "Dismiss" }).click();

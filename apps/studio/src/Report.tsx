@@ -1,40 +1,57 @@
 // "Report this": the report of a failure, shown in full before it is sent (cli/src/report.ts).
 // Sent to the service when hosted; self-hosted, a prefilled GitHub issue opens. Each report is
 // sent by hand (legal-1.0 section 3); "Never ask" is remembered for the person.
-import { useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, StudioRequestError } from "./api";
 import { Button, DialogHeader } from "./ui";
 
 export function ReportDialog({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const previewBox = useRef<HTMLPreElement>(null);
+  const focusPreview = useRef(false);
   const [preview, setPreview] = useState("");
-  const [loadStatus, setLoadStatus] = useState("Loading the report…");
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string>();
+  const [stale, setStale] = useState(false);
   const [done, setDone] = useState<string>();
+  const [issue, setIssue] = useState<string>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError(undefined);
+    setPreview("");
+    try {
+      const { text } = await api.report();
+      setPreview(text ?? "");
+      setStale(false);
+      setError(undefined);
+    } catch (reason) {
+      setLoadError(reason instanceof Error ? reason.message : "The report could not be loaded.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
   useEffect(() => {
     dialog.current?.showModal();
-    api
-      .report()
-      .then((r) => {
-        setPreview(r.text ?? "");
-        setLoadStatus(r.text ? "" : "Nothing has failed, so there is nothing to report.");
-      })
-      .catch((e: Error) => {
-        setLoadStatus("");
-        setLoadError(e.message);
-      });
-  }, []);
+    void load();
+  }, [load]);
+  useEffect(() => {
+    if (!loading && focusPreview.current && preview) {
+      focusPreview.current = false;
+      previewBox.current?.focus();
+    }
+  }, [loading, preview]);
   const close = () => {
     if (!sending.current) dialog.current?.close();
   };
   const send = async (choice?: "never") => {
-    if (sending.current || (!choice && !preview)) return;
+    if (sending.current || (!choice && (loading || stale || !preview))) return;
     sending.current = true;
     setBusy(true);
     setError(undefined);
+    let preferenceSaved = false;
     try {
       const result = await api.sendReport(
         choice === "never" ? { send: false, choice } : { send: true, shown: preview },
@@ -42,19 +59,35 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
       if (!result.ok) {
         setError(result.message ?? "The report could not be sent.");
       } else if (choice === "never") {
-        dialog.current?.close();
+        preferenceSaved = true;
       } else if (result.url) {
-        window.open(result.url, "_blank", "noopener");
-        setDone("The issue opened on GitHub; attach the app's description there if you can.");
+        const url = new URL(result.url);
+        if (
+          url.origin !== "https://github.com" ||
+          url.pathname !== "/smithable/smithable/issues/new" ||
+          url.username ||
+          url.password
+        ) {
+          throw new Error("Studio could not open the GitHub issue link.");
+        }
+        setIssue(url.href);
+        setDone("The issue is ready on GitHub. Attach the app's description there if you can.");
+        window.open(url.href, "_blank", "noopener");
       } else {
         setDone(result.message ?? "Sent. Thank you.");
       }
     } catch (error) {
-      setError(error instanceof Error ? error.message : "The report could not be sent.");
+      if (!choice && error instanceof StudioRequestError && error.status === 409) {
+        setStale(true);
+        setError("The report changed. Reload it and review the new preview before sending.");
+      } else {
+        setError(error instanceof Error ? error.message : "The report could not be sent.");
+      }
     } finally {
       sending.current = false;
       setBusy(false);
     }
+    if (preferenceSaved) close();
   };
   return (
     <dialog
@@ -86,17 +119,34 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
           retention. Sending is optional.
         </p>
         {preview && (
-          <pre className="max-h-[50vh] overflow-auto rounded border border-line bg-surface p-2 text-xs whitespace-pre-wrap">
+          <pre
+            ref={previewBox}
+            tabIndex={-1}
+            className="max-h-[50vh] overflow-auto rounded border border-line bg-surface p-2 text-xs whitespace-pre-wrap"
+          >
             {preview}
           </pre>
         )}
-        {loadStatus && <p role="status">{loadStatus}</p>}
+        {loading && <p role="status">Loading the report…</p>}
+        {!loading && !loadError && !preview && (
+          <p role="status">Nothing has failed, so there is nothing to report.</p>
+        )}
         {loadError && <p role="alert">{loadError}</p>}
         {busy && <p role="status">Finishing the report request…</p>}
         {error && <p role="alert">{error}</p>}
         {done ? (
           <p role="status" className="text-sm">
-            {done}
+            {done}{" "}
+            {issue && (
+              <a
+                href={issue}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-accent underline"
+              >
+                Open the issue on GitHub
+              </a>
+            )}
           </p>
         ) : null}
         <div className="flex flex-wrap justify-end gap-2">
@@ -110,7 +160,18 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
               <Button variant="ghost" disabled={busy} onClick={close}>
                 Cancel
               </Button>
-              <Button disabled={busy || !preview} onClick={() => void send()}>
+              {stale && (
+                <Button
+                  disabled={loading || busy}
+                  onClick={() => {
+                    focusPreview.current = true;
+                    void load();
+                  }}
+                >
+                  Reload report
+                </Button>
+              )}
+              <Button disabled={busy || loading || stale || !preview} onClick={() => void send()}>
                 Send report
               </Button>
             </>
