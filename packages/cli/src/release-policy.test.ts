@@ -4,6 +4,7 @@ import {
   RELEASE_POLICY,
   STACK_PROFILE,
 } from "@smithable/adapter-tanstack";
+import { YamlEditor } from "@smithable/core";
 import { describe, expect, it } from "vitest";
 import { RELEASE_AGE_MS } from "./advisories.js";
 import { reconcileWorkspace } from "./generate.js";
@@ -25,8 +26,11 @@ const EXCLUDE = EXEMPT.length
   : "";
 /** The file's exclusions are exactly the reviewed exceptions, in block form. */
 const onlyExceptions = (text: string) => {
+  // The parsed list is exactly the pairs, nothing after or before them; the text is the block form.
+  expect(new YamlEditor(text).get(["minimumReleaseAgeExclude"])).toEqual(
+    EXEMPT.length ? EXEMPT : undefined,
+  );
   if (EXCLUDE) expect(text).toContain(EXCLUDE);
-  else expect(text).not.toContain("minimumReleaseAgeExclude");
   expect(text.match(/Exclude/g) ?? []).toHaveLength(EXCLUDE ? 1 : 0);
 };
 
@@ -105,6 +109,10 @@ describe("the release-age policy of a generated app", () => {
             `${BASE}minimumReleaseAgeExclude:\n  - ${first.name}\n`,
             `${BASE}minimumReleaseAgeExclude:\n  - ${first.name}@^${first.version}\n`,
             `${BASE}minimumReleaseAgeExclude: [${first.name}@0.0.1]\n`,
+            // The same pairs written inline become the block form.
+            `${BASE}minimumReleaseAgeExclude: [${EXEMPT.join(", ")}]\n`,
+            // The pairs followed by a bare name, which pnpm reads as every version.
+            `${BASE}${EXCLUDE}  - ${first.name}\n`,
             `${BASE}minimumReleaseAgeExclude:\n  - ${first.name}@${first.version}\n  - a@1.0.0\n`,
           ]
         : []),

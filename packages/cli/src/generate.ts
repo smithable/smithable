@@ -307,8 +307,15 @@ export function reconcileWorkspace(text: string): string {
     if (workspace.get([setting]) !== value) workspace.put([setting], value);
   const exempt = RELEASE_AGE_EXCEPTIONS.map(({ name, version }) => `${name}@${version}`);
   for (const exclusion of RELEASE_EXCLUSIONS) {
+    // Kept only when it already is the exact block: an inline list of the same pairs is rewritten.
+    const block = `\n${exclusion}:\n${exempt.map((pair) => `  - ${pair}\n`).join("")}`;
     const listed = workspace.get([exclusion]);
-    if (exempt.length && JSON.stringify(listed) === JSON.stringify(exempt)) continue;
+    if (
+      exempt.length &&
+      JSON.stringify(listed) === JSON.stringify(exempt) &&
+      `\n${workspace.text}`.includes(block)
+    )
+      continue;
     if (workspace.has([exclusion])) workspace.removeAndPrune([exclusion], 0);
     if (!exempt.length) continue;
     // Block form, as the scaffold has it: one "- name@version" line each.

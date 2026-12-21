@@ -46,18 +46,24 @@ if (problems.length) {
 }
 const exempt = new Set(RELEASE_AGE_EXCEPTIONS.map(({ name, version }) => `${name}@${version}`));
 
-/** A line for each exception among `pairs`: taken young as a reviewed fix, or old enough now. */
+/**
+ * A line for each exception among `pairs`: taken young as a reviewed fix, old enough now, or with no
+ * time read (the check itself fails on that one).
+ */
 async function exempted(pairs) {
   const listed = pairs.filter(([name, version]) => exempt.has(`${name}@${version}`));
-  const young = (await ageFailures(listed, { registry, asOf }))
-    .filter((line) => line.endsWith("(too young)"))
-    .map((line) => line.slice(0, line.indexOf(": ")));
+  const lines = await ageFailures(listed, { registry, asOf });
+  const ids = (keep) => lines.filter(keep).map((line) => line.slice(0, line.indexOf(": ")));
+  const young = ids((line) => line.endsWith("(too young)"));
+  const unread = ids((line) => !line.endsWith("(too young)"));
   return RELEASE_AGE_EXCEPTIONS.filter(({ name, version }) =>
     listed.some(([n, v]) => n === name && v === version),
   ).map(({ name, version, advisories, task }) =>
     young.includes(`${name}@${version}`)
       ? `! ${name}@${version}: under a day old, taken as the reviewed fix for ${advisories.join(", ")} (${task})`
-      : `- ${name}@${version}: a day old now, so its entry in RELEASE_AGE_EXCEPTIONS can go`,
+      : unread.includes(`${name}@${version}`)
+        ? `! ${name}@${version}: listed as an exception (${task}), but its release time could not be read`
+        : `- ${name}@${version}: a day old now, so its entry in RELEASE_AGE_EXCEPTIONS can go`,
   );
 }
 

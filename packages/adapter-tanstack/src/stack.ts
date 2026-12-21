@@ -101,9 +101,10 @@ export const RELEASE_POLICY = {
 export const RELEASE_EXCLUSIONS = ["minimumReleaseAgeExclude"] as const;
 
 /**
- * Releases taken before they are a day old (F714, Johan 2026-12-21): only the exact version that a
- * published advisory names as its fix, of a package the profile pins at that version, after a second
- * model has read the release's diff and the lockfile's (the task holds the reads). The pin and lock
+ * Releases taken before they are a day old (F714): only the exact version that a published advisory
+ * names as its fix, of a package the profile pins at that version, after a second model has read the
+ * release's diff and the lockfile's. The checks below see only the entry's form; that the advisories
+ * name this release and that the reads were done is checked by hand, and the task holds it. The pin and lock
  * checks (scripts/stack-release-age.mjs) and every app's pnpm-workspace.yaml exempt exactly these
  * name@version pairs: no other version of the package and no other package. An entry goes once its
  * release is a day old; the template's minimumReleaseAgeExclude lists the same pairs.
