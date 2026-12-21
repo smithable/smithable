@@ -283,6 +283,7 @@ test("No code follows real preview navigation without losing edits or opening hi
     assert.equal(await context(), "orders", "following moved the column under the Look dialog");
     await look.getByRole("button", { name: "Close look editor", exact: true }).click();
     await look.waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Apply and close Look", exact: true }).click();
     await followed("customers");
     console.log("PASS Look dialog defers following until it closes");
 

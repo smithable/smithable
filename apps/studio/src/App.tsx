@@ -2829,7 +2829,7 @@ export function App() {
                         if (applied) setLabKept((count) => count + 1);
                       },
                     })}
-                // Close and Cancel end Look with the lab; Close keeps what Look had written.
+                // Cancel ends the entire try-on. A standalone lab closes directly.
                 onClose={(result) => {
                   const { session } = editingLook.fromLook;
                   setEditingLook(undefined);

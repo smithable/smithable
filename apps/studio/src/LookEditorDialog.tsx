@@ -14,6 +14,7 @@ import {
 } from "./first-look";
 import { lookPage, type PreviewAt, previewSettled, waitForPreview } from "./look-page";
 import { keptPage } from "./shared";
+import { WindowCloseButton } from "./ui";
 import "@smithable/look-editor/styles.css";
 
 export default function LookEditorDialog({
@@ -89,30 +90,28 @@ export default function LookEditorDialog({
   const [isBusy, setBusy] = useState(false);
   const liveBusyRef = useRef(liveBusy);
   liveBusyRef.current = liveBusy;
+  const nested = onBack !== undefined;
   useEffect(() => {
     const previous = document.activeElement;
     dialog.current?.showModal();
     return () => {
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+      if (!nested && previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
-  }, []);
+  }, [nested]);
   const close = () => {
     if (busy.current || liveBusy) return;
     if (
-      (dirty.current || unsaved) &&
-      !window.confirm("Discard these unsaved look edits and close?")
+      (dirty.current || (!onBack && unsaved)) &&
+      !window.confirm(
+        onBack
+          ? "Discard these unsaved look edits and go back to Look?"
+          : "Discard these unsaved look edits and close?",
+      )
     )
       return;
     dialog.current?.close();
-    onClose();
-  };
-  // Back to Look: its draft stays as it was, and so do its changes; only an edit made in this editor is let go.
-  const back = () => {
-    if (busy.current || liveBusy) return;
-    if (dirty.current && !window.confirm("Discard these unsaved look edits and go back to Look?"))
-      return;
-    dialog.current?.close();
-    onBack?.({ applied: kept.current });
+    if (onBack) onBack({ applied: kept.current });
+    else onClose();
   };
   const cancel = async () => {
     // Cancel says what it does: the draft and Look's changes go, without asking again.
@@ -371,7 +370,7 @@ export default function LookEditorDialog({
             <button
               type="button"
               disabled={isBusy || liveBusy}
-              onClick={back}
+              onClick={close}
               className="rounded px-3 py-1 text-sm disabled:opacity-50"
             >
               Back to Look
@@ -385,14 +384,11 @@ export default function LookEditorDialog({
           >
             Cancel
           </button>
-          <button
-            type="button"
+          <WindowCloseButton
+            label="Close look editor"
             disabled={isBusy || liveBusy}
-            onClick={close}
-            className="rounded border border-line px-3 py-1 text-sm disabled:opacity-50"
-          >
-            Close look editor
-          </button>
+            onClose={close}
+          />
         </span>
       </div>
       {unsaved && (

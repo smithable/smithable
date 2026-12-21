@@ -5,6 +5,12 @@ import { projectRevision } from "../packages/cli/dist/project-revision.js";
 import { P } from "./patience.mjs";
 import { openSettings, toolbarAction } from "./studio-form-checks.mjs";
 
+async function closeLookPanel(page) {
+  const panel = page.locator("[data-look-panel]");
+  await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
+  await panel.waitFor({ state: "detached" });
+}
+
 export async function checkStudioLook(page, dir) {
   const baseline = projectRevision(dir);
   const db = new DatabaseSync(join(dir, "data/db/app.db"), { readOnly: true });
@@ -88,11 +94,19 @@ export async function checkStudioLook(page, dir) {
     assert.equal(rows(), before, "open/edit wrote the database");
     assert.equal(writes, 0, "draft editing called the mutation endpoint");
     page.once("dialog", (question) => question.dismiss());
-    await dialog.getByRole("button", { name: "Close look editor", exact: true }).click();
+    await dialog.press("Escape");
     assert(await dialog.isVisible(), "dismissed discard confirmation lost the draft");
     page.once("dialog", (question) => question.accept());
     await dialog.getByRole("button", { name: "Close look editor", exact: true }).click();
     await dialog.waitFor({ state: "detached" });
+    const customize = page.locator("[data-look-panel]").getByRole("button", {
+      name: "Customize",
+      exact: true,
+    });
+    await customize.evaluate((button) => {
+      if (document.activeElement !== button) throw new Error("Focus did not return to Customize");
+    });
+    await closeLookPanel(page);
     await launch.evaluate((button) => {
       if (document.activeElement !== button) throw new Error("Focus did not return to Look");
     });
@@ -194,6 +208,7 @@ export async function checkStudioLookApply(page, dir) {
   assert.deepEqual(saved, before, "saved generation differs from final draft");
   await dialog.getByRole("button", { name: "Close look editor", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
+  await closeLookPanel(page);
   console.log(
     "  ✓ Studio rapid edits/reconnect retain the latest draft; Apply waits for matching compiled CSS, removes transient style and preserves every rendered value",
   );
@@ -253,6 +268,7 @@ export async function checkStudioViewer(page, dir) {
     );
     await dialog.getByRole("button", { name: "Close look editor", exact: true }).click();
     await dialog.waitFor({ state: "detached" });
+    await closeLookPanel(page);
     console.log(
       "  ✓ explicit native viewer choice respects sales denial on Team, never changes source or domain records, and restores admin only after an explicit choice",
     );
@@ -338,6 +354,7 @@ export async function checkStudioLookTimeout(page, dir) {
     page.once("dialog", (question) => question.accept());
     await dialog.getByRole("button", { name: "Close look editor", exact: true }).click();
     await dialog.waitFor({ state: "detached" });
+    await closeLookPanel(page);
     assert.equal(projectRevision(dir), baseline);
     console.log(
       "  ✓ a Studio frame with no runtime reaches a connection deadline, keeps its draft and recovers only after explicit reconnect",
@@ -439,6 +456,7 @@ export async function checkStudioLookGallery(page, dir) {
     page.once("dialog", (question) => question.accept());
     await dialog.getByRole("button", { name: "Close look editor", exact: true }).click();
     await dialog.waitFor({ state: "detached" });
+    await closeLookPanel(page);
     console.log(
       `  ✓ single gallery keyboard Customize/draft Undo, one current-app frame, explicit unavailable structural draft, no writes; cold ${coldMs} ms, steady token ${steadyMs} ms`,
     );
@@ -491,6 +509,7 @@ export async function checkStudioDefaultsApply(page, dir) {
   assert.notEqual(committed, baseline);
   await dialog.getByRole("button", { name: "Close look editor", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
+  await closeLookPanel(page);
   await openSettings(page);
   await (await toolbarAction(page, "Look")).click();
   await page.getByRole("button", { name: "Customize", exact: true }).click();
@@ -503,6 +522,8 @@ export async function checkStudioDefaultsApply(page, dir) {
   );
   assert.match(await menu.locator('option[value="__inherited"]').innerText(), /Topbar/);
   await settings.getByRole("button", { name: "Close look editor", exact: true }).click();
+  await settings.waitFor({ state: "detached" });
+  await closeLookPanel(page);
   const preview = page.getByRole("button", { name: "Show the app", exact: true });
   if (await preview.isVisible()) await preview.click();
   const history = async (action, expected) => {

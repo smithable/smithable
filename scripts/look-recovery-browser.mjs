@@ -190,6 +190,7 @@ try {
   page.once("dialog", (prompt) => prompt.accept());
   await dialog.getByRole("button", { name: "Close look editor", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Apply and close Look", exact: true }).click();
   await page.route("**/api/look?*", (route) =>
     route.fulfill({ status: 503, json: { error: "The connection is temporarily unavailable." } }),
   );

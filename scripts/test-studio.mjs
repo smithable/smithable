@@ -3759,16 +3759,21 @@ try {
       const density = panel.getByLabel("Density", { exact: true });
       await density.selectOption("compact");
       await panel.getByText(/^Only the preview shows/).waitFor();
-      await panel.getByRole("button", { name: "Customize", exact: true }).click();
+      const customize = panel.getByRole("button", { name: "Customize", exact: true });
       const lab = page.getByRole("dialog", { name: "Look", exact: true });
-      await lab
-        .getByRole("button", { name: "Back to Look", exact: true })
-        .waitFor({ timeout: 60000 * P });
-      if (await lab.getByRole("tab").count()) throw new Error("the look editor still has tabs");
-      await lab.getByRole("button", { name: "Back to Look", exact: true }).click();
-      await lab.waitFor({ state: "detached" });
-      await panel.getByText(/^Only the preview shows/).waitFor();
-      if ((await density.inputValue()) !== "compact") throw new Error("Back lost the density");
+      for (const exit of ["Back to Look", "Close look editor", "Escape"]) {
+        await customize.click();
+        await lab.waitFor({ timeout: 60000 * P });
+        if (await lab.getByRole("tab").count()) throw new Error("the look editor still has tabs");
+        if (exit === "Escape") await lab.press("Escape");
+        else await lab.getByRole("button", { name: exit, exact: true }).click();
+        await lab.waitFor({ state: "detached" });
+        await panel.getByText(/^Only the preview shows/).waitFor();
+        if ((await density.inputValue()) !== "compact")
+          throw new Error(`${exit} lost Look's density draft`);
+        if (!(await customize.evaluate((button) => button === document.activeElement)))
+          throw new Error(`${exit} did not return focus to Customize`);
+      }
       // A menu layout and an added theme are written at once, inside Look's session.
       await panel.getByLabel("Menu layout", { exact: true }).selectOption("topbar");
       for (let i = 0; i < 60 * P && !/navigation: topbar/.test(ux()); i++)

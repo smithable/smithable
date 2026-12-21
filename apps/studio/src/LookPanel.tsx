@@ -290,6 +290,16 @@ export function LookPanel({
       )
     : appPreset;
   const heading = useRef<HTMLHeadingElement>(null);
+  const customizeActions = useRef<HTMLSpanElement>(null);
+  const wasAway = useRef(away);
+  useLayoutEffect(() => {
+    if (wasAway.current && !away)
+      (
+        customizeActions.current?.querySelector<HTMLButtonElement>("button:not(:disabled)") ??
+        heading.current
+      )?.focus({ preventScroll: true });
+    wasAway.current = away;
+  }, [away]);
   // It hangs under Studio's header, whatever rows the header shows.
   const [top, setTop] = useState(0);
   useLayoutEffect(() => {
@@ -301,8 +311,7 @@ export function LookPanel({
     observer.observe(header);
     return () => observer.disconnect();
   }, []);
-  // Focus goes back to what opened Look (its toolbar button) when the panel closes, also when
-  // Customize opens the editor, so the editor gives it back there in turn.
+  // Closing Look returns focus to the control that opened it.
   useEffect(() => {
     const previous = document.activeElement;
     heading.current?.focus();
@@ -624,8 +633,7 @@ export function LookPanel({
     // Customize writes nothing: the theme and the settings tried on go to the lab as a draft.
     if (keep && !customize && tried && !(await applyDraft())) return;
     if (customize) {
-      // Nothing is finished here: the lab's Cancel undoes this session's changes, its Close keeps
-      // them, and Back returns to this panel as it is.
+      // The lab's Cancel undoes this session. Closing the lab or going back returns here.
       const { preset: theme, ...settings } = draftNow.current;
       await onRefresh();
       onCustomize({
@@ -1120,7 +1128,7 @@ export function LookPanel({
         <Button variant="ghost" disabled={closing || pending > 0} onClick={() => void close(false)}>
           Cancel
         </Button>
-        <span className="flex items-center gap-2">
+        <span ref={customizeActions} className="flex items-center gap-2">
           <Button
             variant={tried ? "ghost" : "primary"}
             disabled={closing || pending > 0}
