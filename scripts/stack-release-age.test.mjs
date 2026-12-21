@@ -302,11 +302,9 @@ test("a reviewed exception passes young; a nearby version, another young package
 
   const alone = await run(t, lockOf(exact, "old-pkg@1.0.0"), answer(both));
   assert.equal(alone.status, 0, alone.out);
-  assert.match(
+  assert.ok(
+    alone.out.includes(`! ${exact}: under a day old, taken as the reviewed fix for GHSA-`),
     alone.out,
-    new RegExp(
-      `! ${exact.replace(/[.@/]/g, "\\$&")}: under a day old, taken as the reviewed fix for GHSA-`,
-    ),
   );
 
   const near = await run(
@@ -315,14 +313,9 @@ test("a reviewed exception passes young; a nearby version, another young package
     answer(both),
   );
   assert.equal(near.status, 1, near.out);
-  assert.match(
-    near.out,
-    new RegExp(
-      `✗ ${first.name.replace(/[.@/]/g, "\\$&")}@${next.replace(/\./g, "\\.")}: released `,
-    ),
-  );
+  assert.ok(near.out.includes(`✗ ${first.name}@${next}: released `), near.out);
   assert.match(near.out, /✗ young-pkg@2\.0\.0: released /);
-  assert.doesNotMatch(near.out, new RegExp(`✗ ${exact.replace(/[.@/]/g, "\\$&")}`));
+  assert.ok(!near.out.includes(`✗ ${exact}`), near.out);
 
   const unread = await run(t, lockOf(exact), answer({ [next]: young }));
   assert.equal(unread.status, 1, unread.out);
