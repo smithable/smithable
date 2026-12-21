@@ -1,7 +1,7 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { ensureRepository } from "./git.js";
 import { type Outcome, runOperation } from "./op.js";
 import {
@@ -16,6 +16,8 @@ import {
   specFilesOf,
   traceIdOf,
 } from "./report.js";
+import type { Exchange, StudioContext } from "./studio-context.js";
+import { reportRoutes } from "./studio-routes-report.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 
@@ -126,6 +128,60 @@ test("hosted, the service's own words: its thanks, or why it refused", async () 
     await expect(sendReport(report)).rejects.toThrow("Too many reports today.");
   } finally {
     server.close();
+  }
+});
+
+test("Studio sends only the report snapshot that matches the displayed preview", async () => {
+  const context = { dir, logs: [] } as unknown as StudioContext;
+  const request = async (method: "GET" | "POST", body: Record<string, unknown> = {}) => {
+    const json = vi.fn<Exchange["json"]>(() => true);
+    await reportRoutes(context, {
+      req: { method } as Exchange["req"],
+      res: {} as Exchange["res"],
+      url: new URL("http://localhost/api/report"),
+      json,
+      body: async () => body,
+    });
+    const reply = json.mock.calls[0];
+    if (!reply) throw new Error("The report route did not respond.");
+    return reply as [Record<string, unknown>, number?];
+  };
+  process.env.SMITHABLE_REPORT_URL = "http://localhost/synthetic-report";
+  const dispatch = vi.fn(async () => Response.json({ message: "Received" }));
+  vi.stubGlobal("fetch", dispatch);
+  try {
+    recordFailure(dir, "addPage", { page: "one" }, "First failure.");
+    const [first] = await request("GET");
+    expect(await request("POST", { send: true })).toEqual([
+      expect.objectContaining({ ok: false }),
+      400,
+    ]);
+    recordFailure(dir, "addPage", { page: "two" }, "Second failure.");
+    expect(await request("POST", { send: true, shown: first.text })).toEqual([
+      expect.objectContaining({ ok: false }),
+      409,
+    ]);
+    expect(dispatch).not.toHaveBeenCalled();
+
+    const [second] = await request("GET");
+    expect(await request("POST", { send: true, shown: second.text })).toEqual([
+      { ok: true, sent: true, message: "Received" },
+    ]);
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+      "http://localhost/synthetic-report",
+      expect.objectContaining({ body: JSON.stringify(JSON.parse(second.text as string)) }),
+    );
+
+    unlinkSync(join(dir, "data", ".smithable", "last-failure.json"));
+    expect(await request("POST", { send: true, shown: second.text })).toEqual([
+      expect.objectContaining({ ok: false }),
+      409,
+    ]);
+    expect(await request("POST", { send: false, choice: "never" })).toEqual([{ ok: true }]);
+    expect(reportChoice()).toBe("never");
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
   }
 });
 

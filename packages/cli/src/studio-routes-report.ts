@@ -24,10 +24,14 @@ export async function reportRoutes(ctx: StudioContext, x: Exchange): Promise<boo
     });
   }
   if (req.method === "POST" && url.pathname === "/api/report") {
-    const { send: sending, choice } = await body();
+    const { send: sending, choice, shown } = await body();
     if (choice === "never" || choice === "ask") setReportChoice(choice);
+    if (sending !== true) return json({ ok: true });
+    if (typeof shown !== "string" || !shown)
+      return json({ ok: false, message: "Open the report and review it before sending." }, 400);
     const built = buildReport(dir, logs);
-    if (!sending || !built) return json({ ok: true });
+    if (!built || reportText(built) !== shown)
+      return json({ ok: false, message: "The report changed. Close it and look again." }, 409);
     try {
       return json({ ok: true, ...(await sendReport(built)) });
     } catch (error) {

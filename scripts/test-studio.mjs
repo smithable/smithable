@@ -701,10 +701,37 @@ try {
       const draft = dialog.getByRole("textbox", { name: "Your feedback", exact: true });
       const close = dialog.getByRole("button", { name: "Close feedback", exact: true });
       const discard = page.getByRole("dialog", { name: "Discard feedback?", exact: true });
+      const response = Promise.withResolvers();
+      let sends = 0;
+      const mockFeedback = async (route) => {
+        if (route.request().method() === "GET") return route.fallback();
+        sends++;
+        await response.promise;
+        return route.fulfill({ json: { ok: false, message: "Synthetic feedback send failure" } });
+      };
+      await page.route("**/api/feedback", mockFeedback);
+      try {
+        await dialog.getByRole("button", { name: "Open the issue", exact: true }).click();
+        await dialog.getByText("Finishing the feedback request…", { exact: true }).waitFor();
+        for (let attempt = 0; attempt < 4; attempt++) {
+          await page.keyboard.press("Escape");
+          if (!(await dialog.isVisible()) || (await discard.isVisible()))
+            throw new Error("Escape dismissed a pending feedback request");
+        }
+        response.resolve();
+        await dialog.getByText("Synthetic feedback send failure", { exact: true }).waitFor();
+        if (sends !== 1) throw new Error("Feedback dispatched more than once");
+      } finally {
+        response.resolve();
+        await page.unroute("**/api/feedback", mockFeedback);
+      }
       await close.click();
-      await discard.waitFor();
-      await page.keyboard.press("Escape");
-      await discard.waitFor({ state: "hidden" });
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await discard.waitFor();
+        await page.keyboard.press("Escape");
+        await discard.waitFor({ state: "hidden" });
+        if (attempt < 2) await page.keyboard.press("Escape");
+      }
       if ((await draft.inputValue()) !== "the list is slow")
         throw new Error("escaping the discard prompt lost the feedback draft");
       await page.keyboard.press("Escape");
@@ -2242,7 +2269,7 @@ try {
       if (watch.gaps)
         throw new Error(`the preview was empty in ${watch.gaps} checks during the restart`);
       if (!watch.updating) throw new Error("the preview never said Updating…");
-      await panel.getByRole("button", { name: "Close Look", exact: true }).click();
+      await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
     },
   );
   // Every app has every theme's font, so a theme never needs an install (a hosted workspace
@@ -2372,7 +2399,7 @@ try {
         .getByRole("list", { name: "Themes" })
         .getByRole("button", { name: "Use Moss theme", exact: true, pressed: true })
         .waitFor({ timeout: 60000 * P });
-      await look.getByRole("button", { name: "Close Look", exact: true }).click();
+      await look.getByRole("button", { name: "Apply and close Look", exact: true }).click();
       await page.getByRole("button", { name: "Undo", exact: true }).click();
       await status.getByText(/Undid: Add theme moss/).waitFor({ timeout: 60000 * P });
       if (existsSync(join(dir, "themes/moss.yml"))) throw new Error("undo left themes/moss.yml");
@@ -2828,7 +2855,7 @@ try {
       await page.getByRole("button", { name: "Open Look" }).click();
       const lookPanel = page.locator("[data-look-panel]");
       await lookPanel.waitFor({ timeout: 10000 * P });
-      await lookPanel.getByRole("button", { name: "Close Look", exact: true }).click();
+      await lookPanel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
       await firstWindow("code");
       await page.getByLabel("File", { exact: true }).selectOption("smithable.yml");
       await firstWindow("nocode");
@@ -3197,7 +3224,7 @@ try {
       .getByText(/comfortable density/)
       .first()
       .waitFor({ timeout: 60000 * P });
-    await densityPanel.getByRole("button", { name: "Close Look", exact: true }).click();
+    await densityPanel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
     await sub("Behavior");
     await page.evaluate(() =>
       window.dispatchEvent(
@@ -3256,7 +3283,7 @@ try {
     await menu.selectOption("topbar");
     await waitUx(/navigation: topbar/);
     await page.getByText("Updating…").waitFor({ state: "hidden", timeout: 120000 * P });
-    await menuPanel.getByRole("button", { name: "Close Look", exact: true }).click();
+    await menuPanel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await status.getByText(/Undid:.*menu/i).waitFor({ timeout: 60000 * P });
     if (ux() !== shellBefore) throw new Error("Undo did not restore the shell's source");
@@ -3415,7 +3442,7 @@ try {
         throw new Error("the ux file has no background");
       await page
         .locator("[data-look-panel]")
-        .getByRole("button", { name: "Close Look", exact: true })
+        .getByRole("button", { name: "Apply and close Look", exact: true })
         .click();
       await sub("Layout");
       await page.getByLabel("Page to style").selectOption("home");
@@ -3868,7 +3895,7 @@ try {
       await style.selectOption("flat-tint");
       await waitUx(/^header:[\s\S]*look: flat-tint/m);
       await page.getByText("Updating…").waitFor({ state: "hidden", timeout: 120000 * P });
-      await panel.getByRole("button", { name: "Close Look", exact: true }).click();
+      await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
       // The public page's header is drawn in that style.
       await openPreview("/home");
       await preview
@@ -3879,7 +3906,7 @@ try {
       panel = await open();
       style = panel.getByLabel("Header style", { exact: true });
       if ((await style.inputValue()) !== "flat-tint") throw new Error("Look lost the header style");
-      await panel.getByRole("button", { name: "Close Look", exact: true }).click();
+      await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
       // One Undo takes it back, Redo writes it again.
       await page.getByRole("button", { name: "Undo", exact: true }).click();
       await waitUx(/look: flat-tint/, false);
@@ -3893,7 +3920,7 @@ try {
       await waitUx(/^header:[\s\S]*look: none/m);
       await style.selectOption("");
       await waitUx(/look: (none|flat-tint)/, false);
-      await panel.getByRole("button", { name: "Close Look", exact: true }).click();
+      await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
     },
   );
 
@@ -3940,7 +3967,7 @@ try {
         .selectOption("soft");
       await waitUx(/^menu:[\s\S]*tone: soft/m);
       await page.getByText("Updating…").waitFor({ state: "hidden", timeout: 120000 * P });
-      await panel.getByRole("button", { name: "Close Look", exact: true }).click();
+      await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
       await openPreview("/customers");
       await preview
         .locator('[data-menu-tone="soft"] [data-part="header"][data-navigation="topbar"]')
@@ -3969,7 +3996,7 @@ try {
       await waitUx(/tone: plain/);
       await own.selectOption("");
       await waitUx(/placement: none/, false);
-      await again.getByRole("button", { name: "Close Look", exact: true }).click();
+      await again.getByRole("button", { name: "Apply and close Look", exact: true }).click();
     },
   );
 
@@ -4430,22 +4457,48 @@ try {
       await dialog.getByRole("button", { name: "Close troubleshooting", exact: true }).waitFor();
       const report = page.getByRole("dialog", { name: "Report this", exact: true });
       const response = Promise.withResolvers();
+      let preview = "failed";
       let sends = 0;
       const mockReport = async (route) => {
-        if (route.request().method() === "GET")
+        if (route.request().method() === "GET") {
+          if (preview === "failed") return route.abort();
+          if (preview === "missing") return route.fulfill({ json: {} });
           return route.fulfill({ json: { text: "Synthetic failure" } });
+        }
         sends++;
+        const request = route.request().postDataJSON();
+        if (request?.send !== true || request.shown !== "Synthetic failure")
+          throw new Error("the report request did not carry the displayed preview");
+        if (sends === 2)
+          return route.fulfill({ json: { ok: true, message: "Synthetic retry received" } });
         await response.promise;
         return route.fulfill({ json: { ok: false, message: "Synthetic send failure" } });
       };
       await page.route("**/api/report", mockReport);
       const opener = dialog.getByRole("button", { name: "Report", exact: true });
       try {
+        const send = report.getByRole("button", { name: "Send report", exact: true });
         await opener.click();
-        await report.getByRole("button", { name: "Send report", exact: true }).click();
-        await report.getByRole("status").getByText("Finishing the report request…").waitFor();
-        await page.keyboard.press("Escape");
-        if (!(await report.isVisible())) throw new Error("Escape closed a pending report");
+        await report.getByRole("alert").waitFor();
+        if (!(await send.isDisabled())) throw new Error("Send enabled after preview load failed");
+        await report.getByRole("button", { name: "Close report", exact: true }).click();
+        await report.waitFor({ state: "detached" });
+        preview = "missing";
+        await opener.click();
+        await report
+          .getByText("Nothing has failed, so there is nothing to report.", { exact: true })
+          .waitFor();
+        if (!(await send.isDisabled())) throw new Error("Send enabled without a preview");
+        await report.getByRole("button", { name: "Close report", exact: true }).click();
+        await report.waitFor({ state: "detached" });
+        preview = "ready";
+        await opener.click();
+        await send.click();
+        await report.getByText("Finishing the report request…", { exact: true }).waitFor();
+        for (let attempt = 0; attempt < 3; attempt++) {
+          await page.keyboard.press("Escape");
+          if (!(await report.isVisible())) throw new Error("Escape closed a pending report");
+        }
         for (const name of ["Close report", "Cancel", "Never ask", "Send report"]) {
           if (!(await report.getByRole("button", { name, exact: true }).isDisabled()))
             throw new Error(`${name} remained available during a report request`);
@@ -4456,6 +4509,8 @@ try {
           .getByText("Synthetic send failure", { exact: true })
           .waitFor();
         if (sends !== 1) throw new Error("the report was sent more than once");
+        await send.click();
+        await report.getByText("Synthetic retry received", { exact: true }).waitFor();
         await report.getByRole("button", { name: "Close report", exact: true }).click();
         await report.waitFor({ state: "detached" });
         if (!(await opener.evaluate((button) => document.activeElement === button)))

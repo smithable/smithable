@@ -721,11 +721,8 @@ export const api = {
     }),
   /** The report of the last failure, exactly as it would be sent, and the person's choice. */
   report: () => call<{ text?: string; choice: "never" | "ask" }>("/api/report"),
-  sendReport: (send: boolean, choice?: "never" | "ask") =>
-    call<{ ok: boolean; sent?: true; url?: string; message?: string }>("/api/report", {
-      send,
-      choice,
-    }),
+  sendReport: (request: { send: true; shown: string } | { send: false; choice: "never" | "ask" }) =>
+    call<{ ok: boolean; sent?: true; url?: string; message?: string }>("/api/report", request),
   /** Builder showed Studio's one-time notice: it is not given again (T1599). */
   noticeSeen: (id: string) => call<{ ok: boolean }>("/api/notice/seen", { id }),
   /** The preview did not answer: its last log lines, and whether a report is offered or sent. */

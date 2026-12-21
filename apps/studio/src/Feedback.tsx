@@ -33,6 +33,7 @@ export function FeedbackDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const discard = useRef<HTMLDialogElement>(null);
   const sending = useRef(false);
+  const closing = useRef(false);
   const [comment, setComment] = useState(prefill);
   const [info, setInfo] = useState<{
     hosted: boolean;
@@ -48,9 +49,10 @@ export function FeedbackDialog({
     dialog.current?.showModal();
     api.feedback().then(setInfo, () => setInfo({ hosted: false, specFiles: {} }));
   }, []);
+  const hasDraft = !done && (Boolean(comment) || Object.values(add).some(Boolean));
   const close = () => {
     if (sending.current) return;
-    if (!done && (comment || Object.values(add).some(Boolean))) discard.current?.showModal();
+    if (hasDraft) discard.current?.showModal();
     else dialog.current?.close();
   };
   const send = async (via: "issue" | "mail") => {
@@ -117,7 +119,19 @@ export function FeedbackDialog({
     <dialog
       ref={dialog}
       aria-label="Leave feedback"
-      onClose={onClose}
+      onClose={() => {
+        // A platform dismiss can close without a cancelable event. Restore the editor in place.
+        if (!closing.current && (sending.current || hasDraft)) {
+          dialog.current?.showModal();
+          if (!sending.current) close();
+        } else onClose();
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || discard.current?.open) return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }}
       onCancel={(event) => {
         event.preventDefault();
         close();
@@ -221,6 +235,7 @@ export function FeedbackDialog({
           </Button>
           <Button
             onClick={() => {
+              closing.current = true;
               discard.current?.close();
               dialog.current?.close();
             }}

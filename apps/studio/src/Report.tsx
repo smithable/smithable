@@ -7,7 +7,9 @@ import { Button, DialogHeader } from "./ui";
 
 export function ReportDialog({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [text, setText] = useState<string>();
+  const [preview, setPreview] = useState("");
+  const [loadStatus, setLoadStatus] = useState("Loading the report…");
+  const [loadError, setLoadError] = useState<string>();
   const [done, setDone] = useState<string>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -16,20 +18,27 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
     dialog.current?.showModal();
     api
       .report()
-      .then((r) => setText(r.text ?? "Nothing has failed, so there is nothing to report."))
-      .catch((e: Error) => setText(e.message));
+      .then((r) => {
+        setPreview(r.text ?? "");
+        setLoadStatus(r.text ? "" : "Nothing has failed, so there is nothing to report.");
+      })
+      .catch((e: Error) => {
+        setLoadStatus("");
+        setLoadError(e.message);
+      });
   }, []);
   const close = () => {
     if (!sending.current) dialog.current?.close();
   };
   const send = async (choice?: "never") => {
-    if (sending.current) return;
+    if (sending.current || (!choice && !preview)) return;
     sending.current = true;
     setBusy(true);
     setError(undefined);
     try {
-      const result =
-        choice === "never" ? await api.sendReport(false, choice) : await api.sendReport(true);
+      const result = await api.sendReport(
+        choice === "never" ? { send: false, choice } : { send: true, shown: preview },
+      );
       if (!result.ok) {
         setError(result.message ?? "The report could not be sent.");
       } else if (choice === "never") {
@@ -51,7 +60,16 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
     <dialog
       ref={dialog}
       aria-label="Report this"
-      onClose={onClose}
+      onClose={() => {
+        if (sending.current) dialog.current?.showModal();
+        else onClose();
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }}
       onCancel={(event) => {
         event.preventDefault();
         close();
@@ -67,9 +85,13 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
           of your own. It is retained for 90 days unless an identified dispute requires restricted
           retention. Sending is optional.
         </p>
-        <pre className="max-h-[50vh] overflow-auto rounded border border-line bg-surface p-2 text-xs whitespace-pre-wrap">
-          {text ?? "…"}
-        </pre>
+        {preview && (
+          <pre className="max-h-[50vh] overflow-auto rounded border border-line bg-surface p-2 text-xs whitespace-pre-wrap">
+            {preview}
+          </pre>
+        )}
+        {loadStatus && <p role="status">{loadStatus}</p>}
+        {loadError && <p role="alert">{loadError}</p>}
         {busy && <p role="status">Finishing the report request…</p>}
         {error && <p role="alert">{error}</p>}
         {done ? (
@@ -88,7 +110,7 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
               <Button variant="ghost" disabled={busy} onClick={close}>
                 Cancel
               </Button>
-              <Button disabled={busy || !text} onClick={() => void send()}>
+              <Button disabled={busy || !preview} onClick={() => void send()}>
                 Send report
               </Button>
             </>
