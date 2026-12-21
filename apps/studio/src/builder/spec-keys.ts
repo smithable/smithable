@@ -15,11 +15,20 @@ export const read = (text: string | undefined): unknown => {
 export type Path = (string | number)[];
 
 /** Writes one key: through its own operation when it has one, else editSpec with its path. */
-const writeKey = (run: Run, file: EditableFile, path: Path, value: unknown, whole?: unknown) => {
+const writeKey = (
+  run: Run,
+  file: EditableFile,
+  path: Path,
+  value: unknown,
+  whole?: unknown,
+  onRead?: (read: number) => void,
+) => {
   const own = operationFor(file, path, value, whole);
-  return own
-    ? run(own[0], own[1])
-    : run("editSpec", { file, path, value: value === undefined ? null : value });
+  const [name, args] = own ?? [
+    "editSpec",
+    { file, path, value: value === undefined ? null : value },
+  ];
+  return onRead ? run(name, args, undefined, undefined, undefined, { onRead }) : run(name, args);
 };
 
 export const renamerOf = (run: Run, file: EditableFile) => (path: Path) => {

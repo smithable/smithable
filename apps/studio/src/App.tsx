@@ -29,6 +29,7 @@ import { ContentLab } from "./builder/ContentLab";
 import { NoCode, OPEN_PART, type OpenPart } from "./builder/NoCode";
 import { mailTemplates, OutgoingTemplate } from "./builder/OutgoingTemplate";
 import { PhotoLibrary } from "./builder/PhotoLibrary";
+import { ProjectRead } from "./builder/pending-edit";
 import { pageForPreviewPath, whereShows } from "./builder/preview-follow";
 import { SelectedButton, selectedButton } from "./builder/SelectedButton";
 import {
@@ -147,12 +148,14 @@ import {
   type WindowId,
 } from "./windows";
 
+type ReadProject = Project & { readAfterTextSave?: number };
+
 export function App() {
   const [latest, setProject] = useState<Project>();
   const [whichAiOpen, setWhichAiOpen] = useState(false);
   const lastShown = useRef<Project>(undefined);
   const arrivingBuild = useRef<{ location: string; since: string }>(undefined);
-  const project = projectShown(lastShown.current, latest, whichAiOpen);
+  const project: ReadProject | undefined = projectShown(lastShown.current, latest, whichAiOpen);
   // After the commit: a render React drops must not count as shown.
   useLayoutEffect(() => {
     lastShown.current = project;
@@ -729,6 +732,13 @@ export function App() {
   // beta file as it was, and must not bring back an intro its deletion took away (T2423).
   const betaEvents = useRef(0);
   const lastBeta = useRef<Project["beta"] | null>(null);
+  const lastTextSave = useRef(0);
+  const readProject = useCallback(async () => {
+    // Sample before requesting the project: a late answer to an older read proves nothing.
+    const readAfterTextSave = lastTextSave.current;
+    const next = await api.project();
+    return readAfterTextSave ? { ...next, readAfterTextSave } : next;
+  }, []);
   const sinceAsked = useCallback(
     (asked: number) => (next: Project) =>
       keepNewerBeta(next, betaEvents.current === asked ? undefined : { beta: lastBeta.current }),
@@ -738,7 +748,7 @@ export function App() {
     async (quiet = false) => {
       const asked = betaEvents.current;
       // While the daemon restarts, what is shown stays; the next event brings it up to date.
-      const next = await api.project().catch(() => undefined);
+      const next = await readProject().catch(() => undefined);
       if (!next) return;
       noticed(next);
       setProject((p) => keepWaiting(p, sinceAsked(asked)(next)));
@@ -765,7 +775,7 @@ export function App() {
         setVersion(({ version }) => ({ version: version + 1, quiet }));
       setUpdating(false);
     },
-    [noticed, sinceAsked],
+    [noticed, readProject, sinceAsked],
   );
 
   useEffect(() => {
@@ -806,14 +816,14 @@ export function App() {
       // After a reconnect: the project as it is now, without reloading the preview.
       else if (event === "open") {
         const asked = betaEvents.current;
-        api.project().then(
+        readProject().then(
           (next) => setProject(sinceAsked(asked)(noticed(next))),
           () => {},
         );
       } else if (event === "people") setPeople(data as PeopleState);
       else logStore.push(String(data));
     });
-  }, [refresh, noticed, sinceAsked]);
+  }, [refresh, noticed, readProject, sinceAsked]);
 
   const spec = useSpec(project);
   const selectingCode = slotOf("code") !== undefined && slotOf("nocode") === undefined;
@@ -975,8 +985,9 @@ export function App() {
   // After a change went through: the spec as it is now, before the app has restarted with it
   // ("changed" later reloads the preview), so the left side never shows the old state.
   const guideDemo = useRef(false);
-  const catchUp = async () => {
-    const next = await api.project().catch(() => undefined);
+  const catchUp = async (onRead?: (read: number) => void) => {
+    if (onRead) onRead(++lastTextSave.current);
+    const next = await readProject().catch(() => undefined);
     if (next) {
       noticed(next);
       if (guideDemo.current) {
@@ -1789,7 +1800,7 @@ export function App() {
             false,
             undefined,
             undefined,
-            true,
+            { fromGuide: true },
           ))
         )
           return false;
@@ -2482,22 +2493,23 @@ export function App() {
                       {windows.map((w) => {
                         const made =
                           w === "nocode" ? (
-                            <NoCode
-                              key={w}
-                              project={project}
-                              refresh={refreshLook}
-                              spec={spec}
-                              run={run}
-                              place={place.nocode}
-                              onPlace={nocodePlace}
-                              target={partToOpen}
-                              onTargetOpened={() => setPartToOpen(undefined)}
-                              onLook={openLook}
-                              followingBlocked={
-                                busy || guideStarted || Boolean(editingLook) || show.going
-                              }
-                              following={following}
-                            />
+                            <ProjectRead.Provider key={w} value={project.readAfterTextSave ?? 0}>
+                              <NoCode
+                                project={project}
+                                refresh={refreshLook}
+                                spec={spec}
+                                run={run}
+                                place={place.nocode}
+                                onPlace={nocodePlace}
+                                target={partToOpen}
+                                onTargetOpened={() => setPartToOpen(undefined)}
+                                onLook={openLook}
+                                followingBlocked={
+                                  busy || guideStarted || Boolean(editingLook) || show.going
+                                }
+                                following={following}
+                              />
+                            </ProjectRead.Provider>
                           ) : w === "code" ? (
                             <Suspense
                               key={w}
