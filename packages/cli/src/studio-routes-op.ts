@@ -14,12 +14,22 @@ import { inkWashVersionRefusal, opRefusal, projectRefusal } from "./studio-op-ch
 import { pictureHashes, pinnedPictureVersion } from "./studio-picture-styles.js";
 
 /** Look writes whose exact change and source revision are returned to their editor. */
-const TRY_ONS = [
+export const TRY_ONS = [
   "setTheme",
   "resetThemeOverride",
   "setPictureStyle",
   "setAiBadge",
   "setSiteHeader",
+  // Look's menu and added themes (T4298): written at once, undone by Cancel with the rest.
+  "setMenuLayout",
+  "setChrome",
+  "setMenuActive",
+  // The menu's placement and background (T4299).
+  "setMenuPlacement",
+  "setMenuTone",
+  "addTheme",
+  // The app's background (T4163).
+  "setAppLook",
   "setSectionLook",
   "setSectionPicture",
   "setSectionFilm",

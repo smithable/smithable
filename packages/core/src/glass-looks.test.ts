@@ -3,7 +3,7 @@
 import { expect, test } from "vitest";
 import { applyOperation } from "./apply.js";
 import { contrast, hexOf, over } from "./color.js";
-import { CARDS_LOOKS, glassOpacity, HEADER_MATERIALS } from "./look-plugins.js";
+import { barEnvelope, CARDS_LOOKS, glassOpacity, HEADER_MATERIALS } from "./look-plugins.js";
 import { SECTION_LOOKS } from "./section-looks.js";
 import { validateSpec } from "./spec.js";
 import {
@@ -49,14 +49,25 @@ const errors = (r: ReturnType<typeof read>) => r.diagnostics.filter((d) => d.sev
 
 test("the cards and header looks come from the registry, as least opacities", () => {
   expect(CARDS_LOOKS).toEqual(["none", "glass-frosted", "glass-clear"]);
-  expect(HEADER_MATERIALS).toEqual(["none", "translucent", "floating-glass"]);
+  expect(HEADER_MATERIALS).toEqual([
+    "none",
+    "translucent",
+    "own-design",
+    "seamless-line",
+    "translucent-own",
+    "flat-tint",
+    "flat-contrast",
+    "floating-glass",
+  ]);
   expect(HEADER_LOOKS.look).toEqual(HEADER_MATERIALS);
   // Frosted is the theme's glass, at the opacity its check has always read (theme.ts).
   expect(glassOpacity("glass-frosted")).toBe(0.65);
   expect(glassOpacity("glass-clear")).toBe(0.5);
   for (const name of [...CARDS_LOOKS.slice(1), ...HEADER_MATERIALS.slice(1)]) {
     const opacity = glassOpacity(name) ?? 0;
-    expect(opacity > 0 && opacity < 1, name).toBe(true);
+    // The opaque bars (own design, seamless + line, flat) are 1.
+    const opaque = ["own-design", "seamless-line", "flat-tint", "flat-contrast"].includes(name);
+    expect(opacity > 0 && (opaque ? opacity === 1 : opacity < 1), name).toBe(true);
   }
   // Cards on the kinds that draw them; none on an FAQ or a call to action.
   for (const kind of ["hero", "features", "records", "testimonials", "pricing", "contact"])
@@ -150,7 +161,7 @@ test("every built-in theme reads on every glass look, on the page and its soft a
         )
           refused.push(`${theme.name} ${mode} ${look}`);
       for (const look of HEADER_MATERIALS.slice(1))
-        if (barLowContrast(tokens, glassOpacity(look) ?? 1).length)
+        if (barLowContrast(tokens, barEnvelope(look) ?? 1).length)
           refused.push(`${theme.name} ${mode} ${look}`);
     }
   // None refused: neo-brutalism's dark muted text was lifted to read on its own card (T3179).
@@ -233,4 +244,47 @@ test("the opaque card that stands in for glass under reduced transparency is che
   expect(contrast("#000000", over(hexOf(card), "#808080", 0.5))).toBeGreaterThanOrEqual(4.5);
   expect(contrast("#000000", hexOf(card))).toBeLessThan(4.5);
   expect(cardsLowContrast(tokens, "primary", 0.5).map((r) => r.text)).toEqual(["band text"]);
+});
+
+test("each public header style is read: its own pairs and washes, refused when text would not read", () => {
+  const modern = themeNamed("modern");
+  if (!modern) throw new Error("no modern");
+  for (const look of [
+    "own-design",
+    "seamless-line",
+    "translucent-own",
+    "flat-tint",
+    "flat-contrast",
+  ]) {
+    expect(errors(read(`    header: { look: ${look} }\n`)), look).toEqual([]);
+  }
+  // The inverse bar reads the foreground's surface with the background's text; a theme whose two
+  // meet is refused with the place and the style.
+  const flat: ThemeIR = {
+    ...modern,
+    name: "flat",
+    light: { ...modern.light, background: "#777777", foreground: "#808080" },
+  };
+  const inverse = errors(read("    header: { look: flat-contrast }\n", [flat]));
+  expect(inverse.map((d) => d.code)).toEqual(["glass-contrast"]);
+  // A wash of the primary and the accent is counted: a primary the text does not read on is refused.
+  const loud: ThemeIR = {
+    ...modern,
+    name: "loud",
+    light: {
+      ...modern.light,
+      primary: "#202020",
+      accent: "#202020",
+      card: "#2a2a2a",
+      "card-foreground": "#3a3a3a",
+    },
+  };
+  expect(errors(read("    header: { look: own-design }\n", [loud])).map((d) => d.code)).toEqual([
+    "glass-contrast",
+  ]);
+  // The translucent ones keep a sticky bar; the opaque ones may scroll away.
+  expect(errors(read("    header: { look: translucent-own, position: scrolling }\n"))).toHaveLength(
+    1,
+  );
+  expect(errors(read("    header: { look: flat-tint, position: scrolling }\n"))).toEqual([]);
 });

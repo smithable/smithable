@@ -33,7 +33,6 @@ export async function checkStudioLook(page, dir) {
     await launch.click();
     await page.getByRole("button", { name: "Customize", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Look", exact: true });
-    await dialog.getByRole("tab", { name: "Customize", exact: true }).click();
     await dialog.getByLabel("radius", { exact: true }).waitFor();
     await page.waitForFunction(
       () => !document.querySelector('dialog[aria-label="Look"] header')?.inert,
@@ -117,7 +116,6 @@ export async function checkStudioLookApply(page, dir) {
   await (await toolbarAction(page, "Look")).click();
   await page.getByRole("button", { name: "Customize", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Look", exact: true });
-  await dialog.getByRole("tab", { name: "Customize", exact: true }).click();
   const ready = () =>
     dialog
       .getByRole("status")
@@ -215,7 +213,6 @@ export async function checkStudioViewer(page, dir) {
   await (await toolbarAction(page, "Look")).click();
   await page.getByRole("button", { name: "Customize", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Look", exact: true });
-  await dialog.getByRole("tab", { name: "Customize", exact: true }).click();
   const pages = dialog.getByRole("group", { name: "Page", exact: true });
   const openSignIn = async () => {
     await pages.getByRole("button", { name: "Sign in / viewer", exact: true }).click();
@@ -293,7 +290,6 @@ export async function checkStudioLookTimeout(page, dir) {
     );
     await (await toolbarAction(page, "Look")).click();
     await page.getByRole("button", { name: "Customize", exact: true }).click();
-    await dialog.getByRole("tab", { name: "Customize", exact: true }).click();
     await loading;
     await dialog.getByText("Show the look as a file", { exact: true }).click();
     await dialog.locator("textarea:visible").waitFor();
@@ -380,9 +376,12 @@ export async function checkStudioLookGallery(page, dir) {
   try {
     const cold = Date.now();
     await (await toolbarAction(page, "Look")).click();
+    await page
+      .locator("[data-look-panel]")
+      .getByRole("button", { name: "Use Minimal theme", exact: true })
+      .click();
     await page.getByRole("button", { name: "Customize", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Look", exact: true });
-    await dialog.getByRole("tab", { name: "Customize", exact: true }).click();
     const textarea = dialog.locator("textarea:visible");
     await dialog.getByText("Show the look as a file", { exact: true }).click();
     await page.waitForFunction(
@@ -393,15 +392,12 @@ export async function checkStudioLookGallery(page, dir) {
     const frame = await (await iframe.elementHandle()).contentFrame();
     await frame.waitForSelector("#sm-theme", { state: "attached", timeout: 90000 * P });
     const coldMs = Date.now() - cold;
-    await dialog.getByRole("tab", { name: "Theme and settings", exact: true }).click();
-    assert.equal(await dialog.getByRole("list", { name: "Themes", exact: true }).count(), 1);
+    // One gallery, in Look: the editor has none, and starts on the theme tried on there.
+    assert.equal(await dialog.getByRole("list", { name: "Themes", exact: true }).count(), 0);
     assert.equal(
       await dialog.getByRole("button", { name: "Look gallery", exact: true }).count(),
       0,
     );
-    await dialog.getByRole("button", { name: "Customize Minimal", exact: true }).focus();
-    await page.keyboard.press("Enter");
-    await dialog.getByText("Show the look as a file", { exact: true }).click();
     await page.waitForFunction(() =>
       document
         .querySelector('dialog[aria-label="Look"] main textarea')
@@ -457,7 +453,6 @@ export async function checkStudioDefaultsApply(page, dir) {
   await (await toolbarAction(page, "Look")).click();
   await page.getByRole("button", { name: "Customize", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Look", exact: true });
-  await dialog.getByRole("tab", { name: "Customize", exact: true }).click();
   await dialog
     .getByRole("status")
     .filter({ hasText: "Draft preview ready" })

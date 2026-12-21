@@ -19,10 +19,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { api } from "../api";
+import { api, type Project } from "../api";
 import type { Spec } from "../engine";
 import { LookSession } from "../first-look";
-import type { Selection } from "../preview";
+import { backgroundPreview, type Selection } from "../preview";
+import { onlyTextSince, sectionBackground } from "../preview-background";
 import { Button, useMedia, WindowCloseButton } from "../ui";
 import { heroLayoutOps } from "./hero-layout";
 import { PhotoLibrary } from "./PhotoLibrary";
@@ -233,8 +234,12 @@ export const SECTION_FORM_WIDTH = 416;
  */
 export function SelectedSection({
   section,
+  spec,
   project,
   refresh,
+  refreshPreview,
+  latest,
+  sectionTurn,
   close,
   closeFromStudio,
   atPicture,
@@ -244,10 +249,14 @@ export function SelectedSection({
   reveal,
 }: {
   section: NonNullable<ReturnType<typeof selectedSection>>;
+  spec: Spec;
   /** The project as the form opened on it: Cancel undoes from its revision on. */
-  project: { revision?: string; lookProject?: string };
+  project: Project;
   /** Reads the project again after a change, so the form and the preview show it. */
-  refresh: () => Promise<void>;
+  refresh: () => Promise<Project | undefined>;
+  refreshPreview: () => Promise<void>;
+  latest: () => Project | undefined;
+  sectionTurn: (work: () => Promise<void>) => Promise<void>;
   close: () => void;
   /** Escape outside the form uses the same close guard. */
   closeFromStudio: RefObject<(() => boolean) | undefined>;
@@ -300,17 +309,29 @@ export function SelectedSection({
   const [changed, setChanged] = useState(false);
   const [error, setError] = useState<string>();
   const running = useRef(false);
+  const queued = useRef(0);
+  const checkpoint = useRef(project);
   // Another section picked while an answer is awaited replaces this form (its key): what comes
   // after the answer then leaves the new selection alone.
   const mounted = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   // A failed read leaves the form as it was, usable; the preview catches up on the next change.
-  const reread = () => refresh().catch(() => undefined);
+  const reread = async () => {
+    const read = await refresh().catch(() => undefined);
+    if (read) checkpoint.current = read;
+  };
+  const followText = () => {
+    const read = latest();
+    if (read && onlyTextSince(checkpoint.current, read)) {
+      session.followText(checkpoint.current.revision, read.revision);
+      checkpoint.current = read;
+    }
+  };
   const heading = useId();
   const panel = useRef<HTMLDivElement>(null);
   const narrow = useMedia("(max-width: 1023px)");
@@ -346,16 +367,22 @@ export function SelectedSection({
     observer.observe(form);
     return () => observer.disconnect();
   }, [narrow, measured]);
+  const background = (key: string, value?: string) =>
+    key === "band" || key === "layout"
+      ? sectionBackground(spec, { page: section.page, section: section.section, key }, value)
+      : undefined;
   const choose = (key: string, value: string) => {
-    if (running.current || !mounted.current) return;
+    if (!mounted.current) return;
+    const patch = background(key, value);
+    if (running.current && !(queued.current && pending?.key === key && patch)) return;
     setPending({ key, value });
-    // A hero's shape is a plain layout and a field: one change, so one Cancel or undo takes both.
-    const heroOps =
-      section.kind === "hero" && key === "layout"
-        ? heroLayoutOps(section.page, section.section, value, choiceNow(key))
-        : [];
-    return attempt(key, value, (revision) =>
-      key === "view"
+    const apply = (revision: string) => {
+      // One operation for a shape and its plain layout, so Cancel and undo take both.
+      const heroOps =
+        section.kind === "hero" && key === "layout"
+          ? heroLayoutOps(section.page, section.section, value, session.value(key) ?? "")
+          : [];
+      return key === "view"
         ? // A chart's view is what the section does (smithable.yml), tried on and undone alike.
           api.lookChange(
             "setChart",
@@ -378,11 +405,39 @@ export function SelectedSection({
               heroOps[0]?.args ?? { page: section.page, section: section.section, key, value },
               revision,
               lookProject,
-            ),
-    );
+            );
+    };
+    if (!patch) return attempt(key, value, apply);
+    const settle = backgroundPreview.tryOn(patch, background(key)?.background ?? {});
+    queued.current++;
+    running.current = true;
+    setBusy(true);
+    setError(undefined);
+    return sectionTurn(async () => {
+      let saved = false;
+      try {
+        followText();
+        await session.set(key, value, apply);
+        saved = true;
+      } catch (reason) {
+        if (mounted.current && queued.current === 1)
+          setError((reason as Error)?.message || "The change could not be made. Try again.");
+      } finally {
+        settle(saved);
+        await reread();
+        if (--queued.current === 0) {
+          running.current = false;
+          if (mounted.current) {
+            setBusy(false);
+            setPending(undefined);
+            setChanged(session.changed);
+          }
+          // A lost reply or a failed restoration can leave the disk ahead of the session.
+          if (session.refused) void refreshPreview();
+        }
+      }
+    });
   };
-  /** What the section shows for a choice now, as the form last read it. */
-  const choiceNow = (key: string) => now.current.choices.find((c) => c.key === key)?.current ?? "";
   // A picture replaced, removed or described is tried on like a layout: Cancel puts it back, and
   // an uploaded file leaves with the change that brought it. The click on the picture shown is the
   // confirmation a stored file's place asks for (media-storage.md §2): the photo library keeps it.
@@ -470,14 +525,18 @@ export function SelectedSection({
     setBusy(true);
     setError(undefined);
     try {
-      await session.set(key, value, apply);
+      await sectionTurn(async () => {
+        followText();
+        await session.set(key, value, apply);
+        await reread();
+      });
     } catch (reason) {
       // Never empty: an empty reason would read as done.
       failed = (reason as Error)?.message || "The change could not be made. Try again.";
       if (show) setError(failed);
+      await reread();
     } finally {
       setChanged(session.changed);
-      await reread();
       running.current = false;
       if (mounted.current) {
         setBusy(false);
@@ -491,7 +550,11 @@ export function SelectedSection({
     running.current = true;
     setBusy(true);
     try {
-      await session.finish(false);
+      await sectionTurn(async () => {
+        followText();
+        await session.finish(false);
+        await reread();
+      });
     } catch (reason) {
       // Some were undone before one could not be: the preview shows what is left.
       await reread();
@@ -504,7 +567,6 @@ export function SelectedSection({
       );
       return;
     }
-    await reread();
     running.current = false;
     if (mounted.current) close();
   };
@@ -572,13 +634,15 @@ export function SelectedSection({
                     type="button"
                     aria-pressed={value === shown}
                     aria-busy={pending?.key === key && pending.value === value}
-                    disabled={busy}
+                    disabled={
+                      busy && !(queued.current && pending?.key === key && background(key, value))
+                    }
                     className="rounded-md border border-line p-1 text-left text-xs leading-tight hover:bg-subtle disabled:opacity-60 aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:font-medium aria-pressed:ring-2 aria-pressed:ring-accent/40"
-                    onClick={() => value !== current && void choose(key, value)}
+                    onClick={() => value !== shown && void choose(key, value)}
                   >
                     <SectionSketch kind={section.kind} choice={key} value={value} />
                     <span className="mt-1 block">{named(section.kind, key, value)}</span>
-                    {pending?.key === key && pending.value === value && (
+                    {!queued.current && pending?.key === key && pending.value === value && (
                       <span role="status" className="mt-0.5 block text-quiet">
                         Changing…
                       </span>

@@ -450,6 +450,31 @@
               }
             }
           },
+          "menu": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The menu of this page: where its links sit and its background. Unsaid, it follows the app, then the theme.",
+            "properties": {
+              "placement": {
+                "enum": [
+                  "auto",
+                  "top",
+                  "side",
+                  "none"
+                ],
+                "description": "auto (the context's own, whatever the app or theme says), top (a bar across the top), side (a sidebar) or none (the links are not drawn; the bar or sidebar and the account stay). Side is refused for a page in the public site's frame."
+              },
+              "tone": {
+                "enum": [
+                  "match",
+                  "plain",
+                  "soft",
+                  "contrast"
+                ],
+                "description": "match (as the header), plain (the page's surface), soft (a tint of it) or contrast (inverse)."
+              }
+            }
+          },
           "frame": {
             "enum": [
               "site",
@@ -1131,9 +1156,14 @@
                 "enum": [
                   "none",
                   "translucent",
+                  "own-design",
+                  "seamless-line",
+                  "translucent-own",
+                  "flat-tint",
+                  "flat-contrast",
                   "floating-glass"
                 ],
-                "description": "One of none, translucent, floating-glass; the first is the default."
+                "description": "One of none, translucent, own-design, seamless-line, translucent-own, flat-tint, flat-contrast, floating-glass; the first is the default."
               }
             }
           },
@@ -1220,6 +1250,11 @@
           "enum": [
             "none",
             "translucent",
+            "own-design",
+            "seamless-line",
+            "translucent-own",
+            "flat-tint",
+            "flat-contrast",
             "floating-glass"
           ],
           "description": "The look of every landing page's header, unless a page says its own (none, its own surface)."
@@ -1253,6 +1288,31 @@
         "underline"
       ],
       "description": "How the menu marks the open page: filled (the primary behind it), subtle (a tint behind it) or underline; unsaid, filled in the sidebar and underlined in a bar."
+    },
+    "menu": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The menu of the whole app: where its links sit and its background. Unsaid, it follows the app, then the theme.",
+      "properties": {
+        "placement": {
+          "enum": [
+            "auto",
+            "top",
+            "side",
+            "none"
+          ],
+          "description": "auto (the context's own, whatever the app or theme says), top (a bar across the top), side (a sidebar) or none (the links are not drawn; the bar or sidebar and the account stay). Side is refused for a page in the public site's frame."
+        },
+        "tone": {
+          "enum": [
+            "match",
+            "plain",
+            "soft",
+            "contrast"
+          ],
+          "description": "match (as the header), plain (the page's surface), soft (a tint of it) or contrast (inverse)."
+        }
+      }
     },
     "chrome": {
       "enum": [

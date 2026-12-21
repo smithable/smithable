@@ -191,6 +191,42 @@ test("the app's header look is nearer than a theme's default one, which shows as
   expect(plain.ux?.pages.home?.header?.look).toBe("translucent");
 });
 
+test("a theme's header style is the default; the app's explicit choice, plain included, survives a theme change (T4211)", () => {
+  if (!ir) throw new Error("no ir");
+  const base = builtInThemes()[0];
+  if (!base) throw new Error("no theme");
+  const themed = (name: string, look?: string): ThemeIR => ({
+    ...base,
+    name,
+    source: "project",
+    ...(look ? { defaults: { kinds: { landing: { header: { look } } } } } : {}),
+  });
+  const themes = [themed("quiet", "flat-tint"), themed("loud", "own-design"), themed("bare")];
+  const lookOf = (text: string) =>
+    validateUx({ path: "smithable.ux.yml", text: `smithableUx: 0.1\n${text}` }, ir, themes).ux
+      ?.pages.home?.header?.look;
+  // Saying nothing follows the theme, and a theme change moves it.
+  expect(lookOf("theme: { preset: quiet }\n")).toBe("flat-tint");
+  expect(lookOf("theme: { preset: loud }\n")).toBe("own-design");
+  // A theme that declares none leaves the header as it was drawn before.
+  expect(lookOf("theme: { preset: bare }\n")).toBeUndefined();
+  // An explicit choice stays through a theme change; plain is a choice, not the theme's own.
+  expect(lookOf("theme: { preset: quiet }\nheader: { look: seamless-line }\n")).toBe(
+    "seamless-line",
+  );
+  expect(lookOf("theme: { preset: loud }\nheader: { look: seamless-line }\n")).toBe(
+    "seamless-line",
+  );
+  expect(lookOf("theme: { preset: loud }\nheader: { look: none }\n")).toBe("none");
+  // Reset to the theme: setAppLook default removes the app's choice and the theme's stands again.
+  const set = applyOperation({ spec }, "setAppLook", { slot: "header", look: "flat-contrast" });
+  if (!set.ok) throw new Error(set.message);
+  expect(set.files.ux).toContain("look: flat-contrast");
+  const reset = applyOperation(set.files, "setAppLook", { slot: "header", look: "default" });
+  if (!reset.ok) throw new Error(reset.message);
+  expect(reset.files.ux ?? "").not.toContain("flat-contrast");
+});
+
 test("only the header's own choices trip the header pairs", () => {
   // capacityLook's key is "look" too: it is not the header's, so it never trips them.
   expect(

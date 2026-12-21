@@ -357,11 +357,14 @@ export function minutesLeft(ms: number): string {
 /**
  * The exact pins released less than RELEASE_AGE_MS before `now`, and those whose release time is
  * not known (fail closed). `released` maps "name@version" to its registry time; a range is skipped.
+ * A "name@version" in `exempt` (a reviewed security fix, stack.ts RELEASE_AGE_EXCEPTIONS) may be
+ * young, but its release time must still be read.
  */
 export function youngPins(
   pins: Record<string, string>,
   released: Record<string, unknown>,
   now: number,
+  exempt: ReadonlySet<string> = new Set(),
 ): string[] {
   return Object.entries(pins).flatMap(([name, version]) => {
     if (!parts(version)) return [];
@@ -369,6 +372,7 @@ export function youngPins(
     const at = releaseTime(time);
     if (Number.isNaN(at) || at > now)
       return [`${name}@${version}: its release time could not be read`];
+    if (exempt.has(`${name}@${version}`)) return [];
     // The release's own instant plus the age: the earliest an install takes it, to the millisecond;
     // the time left is rounded up to a whole minute, so that "24.0 h" never hides a minute short.
     const eligible = at + RELEASE_AGE_MS;
@@ -377,6 +381,28 @@ export function youngPins(
           `${name}@${version}: released ${new Date(at).toISOString()}, eligible from ${new Date(eligible).toISOString()} (in ${minutesLeft(eligible - now)}), under the ${RELEASE_AGE_MS / 3_600_000} h an install accepts`,
         ]
       : [];
+  });
+}
+
+/**
+ * Why a list of release-age exceptions (stack.ts RELEASE_AGE_EXCEPTIONS) may not be used, empty when
+ * it may: each entry is one exact release (no range, tag or bare name) of a package `pins` holds at
+ * exactly that version, naming the published advisories it fixes.
+ */
+export function exceptionProblems(
+  exceptions: readonly { name: string; version: string; advisories: readonly string[] }[],
+  pins: Record<string, string>,
+): string[] {
+  return exceptions.flatMap(({ name, version, advisories }) => {
+    const id = `${name}@${version}`;
+    if (!/^\d+\.\d+\.\d+$/.test(version)) return [`${id}: not one exact release`];
+    if (pins[name] !== version)
+      return [
+        `${id}: the stack profile pins ${name} at ${pins[name] ?? "no version"}, not this release`,
+      ];
+    if (!advisories.length || !advisories.every((a) => /^GHSA(-[2-9cfghjmpqrvwx]{4}){3}$/.test(a)))
+      return [`${id}: names no published advisory (GHSA-xxxx-xxxx-xxxx) it fixes`];
+    return [];
   });
 }
 

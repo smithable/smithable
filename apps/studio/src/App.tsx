@@ -29,6 +29,7 @@ import { ContentLab } from "./builder/ContentLab";
 import { NoCode, OPEN_PART, type OpenPart } from "./builder/NoCode";
 import { mailTemplates, OutgoingTemplate } from "./builder/OutgoingTemplate";
 import { PhotoLibrary } from "./builder/PhotoLibrary";
+import { ProjectRead } from "./builder/pending-edit";
 import { pageForPreviewPath, whereShows } from "./builder/preview-follow";
 import { SelectedButton, selectedButton } from "./builder/SelectedButton";
 import {
@@ -48,7 +49,7 @@ import { Visualize } from "./builder/Visualize";
 import { ASK_SMITH } from "./builder/Wizard";
 import { type Pending, useChanges } from "./changes";
 import { type CodeJump, CodeModeContext, SHOW_CODE } from "./code-jump";
-import { type Spec, useSpec } from "./engine";
+import { readSpec, type Spec, useSpec } from "./engine";
 import { FeedbackDialog } from "./Feedback";
 import { FirstLook } from "./FirstLook";
 import {
@@ -56,7 +57,7 @@ import {
   keepLook,
   type LookChange,
   type LookDraft,
-  type LookSession,
+  LookSession,
   lookSeed,
 } from "./first-look";
 import {
@@ -85,6 +86,7 @@ import { PhoneArrow, PhoneRow } from "./PhoneRow";
 import { PreviewArrows } from "./PreviewArrows";
 import { usePan } from "./pan";
 import {
+  backgroundPreview,
   clearPreviewSelection,
   isPreviewMessage,
   type Place,
@@ -95,6 +97,12 @@ import {
   touched,
   touchesPage,
 } from "./preview";
+import {
+  backgroundChange,
+  changesSince,
+  type SectionBackground,
+  sectionBackground,
+} from "./preview-background";
 import { projectShown } from "./project-shown";
 import { usePublishCheck } from "./publish-check";
 import { PublishConfirmation, ReleaseReview } from "./ReleaseReview";
@@ -147,12 +155,14 @@ import {
   type WindowId,
 } from "./windows";
 
+type ReadProject = Project & { readAfterTextSave?: number };
+
 export function App() {
   const [latest, setProject] = useState<Project>();
   const [whichAiOpen, setWhichAiOpen] = useState(false);
   const lastShown = useRef<Project>(undefined);
   const arrivingBuild = useRef<{ location: string; since: string }>(undefined);
-  const project = projectShown(lastShown.current, latest, whichAiOpen);
+  const project: ReadProject | undefined = projectShown(lastShown.current, latest, whichAiOpen);
   // After the commit: a render React drops must not count as shown.
   useLayoutEffect(() => {
     lastShown.current = project;
@@ -160,6 +170,8 @@ export function App() {
   const hint = useStudioHint();
   const { reveal } = hint;
   const [lookWasKept, setLookWasKept] = useState(false);
+  // How many times the look editor kept what Look had tried on: Look's draft is spent then.
+  const [labKept, setLabKept] = useState(0);
   const {
     releaseView,
     setReleaseView,
@@ -247,9 +259,10 @@ export function App() {
   const [editingLook, setEditingLook] = useState<{
     project: Project;
     path: string;
-    target?: string;
+    /** Opened with no Look panel behind it (an app without a look file): no way back. */
+    standalone?: boolean;
     /** Opened by Look's Customize: a draft of this theme, Look's changes still undoable. */
-    fromLook?: { theme?: string; settings?: LookDraft; session: LookSession };
+    fromLook: { theme?: string; settings?: LookDraft; page?: string; session: LookSession };
   }>();
   const [pickingLook, setPickingLook] = useState<{
     project: Project;
@@ -730,51 +743,117 @@ export function App() {
     }
   };
   // The spec the preview shows now, for what a change touches (refresh).
-  const shownIR = useRef<Spec["ir"]>(undefined);
+  const shownSpec = useRef<Spec>({});
   // The newest change the preview has had: a "changed" without a new one (a file edited by hand,
   // a restart) always loads it again.
   const seen = useRef<string>(undefined);
+  const previewRead = useRef<Project>(undefined);
+  const previewedChanges = useRef(new Set<string>());
   // Beta events seen so far: a project read that was asked for before the last one carries the
   // beta file as it was, and must not bring back an intro its deletion took away (T2423).
   const betaEvents = useRef(0);
   const lastBeta = useRef<Project["beta"] | null>(null);
+  const lastTextSave = useRef(0);
+  const lastRead = useRef<ReadProject>(undefined);
+  const projectReads = useRef({ asked: 0, accepted: 0 });
+  const readProject = useCallback(async () => {
+    // Sample before requesting the project: a late answer to an older read proves nothing.
+    const readAfterTextSave = lastTextSave.current;
+    const asked = ++projectReads.current.asked;
+    const next = await api.project();
+    if (asked < projectReads.current.accepted && lastRead.current) return lastRead.current;
+    projectReads.current.accepted = asked;
+    const project = readAfterTextSave ? { ...next, readAfterTextSave } : next;
+    lastRead.current = project;
+    return project;
+  }, []);
   const sinceAsked = useCallback(
     (asked: number) => (next: Project) =>
       keepNewerBeta(next, betaEvents.current === asked ? undefined : { beta: lastBeta.current }),
     [],
   );
   const refresh = useCallback(
-    async (quiet = false) => {
+    async (quiet = false, eventChange?: string) => {
       const asked = betaEvents.current;
       // While the daemon restarts, what is shown stays; the next event brings it up to date.
-      const next = await api.project().catch(() => undefined);
+      const next = await readProject().catch(() => undefined);
       if (!next) return;
       noticed(next);
       setProject((p) => keepWaiting(p, sinceAsked(asked)(next)));
       // The preview loads again only when the change touches the page it shows (studio-v2 §2):
       // another kind of record's field leaves it, and the person's place in it, as it is.
       const change = next.trace[0];
+      const previous = previewRead.current;
+      previewRead.current = next;
+      if (
+        previous &&
+        (previous.lookProject !== next.lookProject || previous.localDir !== next.localDir)
+      )
+        backgroundPreview.reset();
       // A project without changes yet has "" as its newest, so its first change is a new one too
       // and reloads the preview only when it touches the page shown (A 121).
-      const key = change ? `${change.at}:${change.description}` : "";
+      const key = change?.id ?? "";
       const fresh = seen.current !== undefined && key !== seen.current;
       seen.current = key;
+      const path = keptPage();
+      const eventEntry = eventChange
+        ? next.trace.find(({ id }) => id.startsWith(eventChange))
+        : undefined;
+      const alreadyShown = eventEntry && previewedChanges.current.delete(eventEntry.id);
+      const changes =
+        !quiet && fresh && previous && eventEntry ? changesSince(previous, next) : undefined;
+      const hasBackground = changes?.some(backgroundChange);
+      let reconciled = false;
+      if (hasBackground && changes && previous && shownSpec.current.plugins) {
+        const plugins = shownSpec.current.plugins;
+        const before = readSpec(previous.files, undefined, plugins, previous.ownThemes);
+        const after = readSpec(next.files, undefined, plugins, next.ownThemes);
+        const patches: SectionBackground[] = [];
+        reconciled = changes.every((entry) => {
+          const target = backgroundChange(entry);
+          if (!target)
+            return !touchesPage(
+              entry.isUndo ? undefined : entry.operation,
+              path,
+              before.ir,
+              entry.rewritten,
+            );
+          if (!before.ir || pageForPreviewPath(before.ir, path) !== target.page) return false;
+          const prior = sectionBackground(before, target);
+          const patch = sectionBackground(after, target);
+          if (!prior || !patch || !backgroundPreview.canConfirm(patch)) return false;
+          patches.push(patch);
+          return true;
+        });
+        if (reconciled) {
+          for (const patch of patches) backgroundPreview.confirm(patch);
+          // A read can see further commits whose own events have not arrived.
+          for (const entry of changes)
+            if (entry.id !== eventEntry?.id) previewedChanges.current.add(entry.id);
+        }
+      }
       // An undo is reloaded as a change without an operation, unless it only changed words.
       if (
-        quiet ||
-        !fresh ||
-        !change ||
-        touchesPage(
-          change.isUndo ? undefined : change.operation,
-          keptPage(),
-          shownIR.current,
-          change.rewritten,
-        )
-      )
+        !reconciled &&
+        !(!quiet && alreadyShown && !fresh) &&
+        (quiet ||
+          !fresh ||
+          !change ||
+          hasBackground ||
+          touchesPage(
+            change.isUndo ? undefined : change.operation,
+            path,
+            shownSpec.current.ir,
+            change.rewritten,
+          ))
+      ) {
+        previewedChanges.current.clear();
+        backgroundPreview.reload();
         setVersion(({ version }) => ({ version: version + 1, quiet }));
+      }
       setUpdating(false);
     },
-    [noticed, sinceAsked],
+    [noticed, readProject, sinceAsked],
   );
 
   useEffect(() => {
@@ -783,7 +862,7 @@ export function App() {
     return api.events((event, data) => {
       if (event === "changed") {
         const { change } = (data ?? {}) as { change?: string };
-        if (!firstLookReload.current?.changed(change)) void refresh();
+        if (!firstLookReload.current?.changed(change)) void refresh(false, change);
       } else if (event === "runtime") setCheckingRuntime(data === true);
       else if (event === "runtime-progress") setRuntimeProgress(readRuntimeProgress(data));
       else if (event === "disconnect") {
@@ -815,14 +894,14 @@ export function App() {
       // After a reconnect: the project as it is now, without reloading the preview.
       else if (event === "open") {
         const asked = betaEvents.current;
-        api.project().then(
+        readProject().then(
           (next) => setProject(sinceAsked(asked)(noticed(next))),
           () => {},
         );
       } else if (event === "people") setPeople(data as PeopleState);
       else logStore.push(String(data));
     });
-  }, [refresh, noticed, sinceAsked]);
+  }, [refresh, noticed, readProject, sinceAsked]);
 
   const spec = useSpec(project);
   const selectingCode = slotOf("code") !== undefined && slotOf("nocode") === undefined;
@@ -950,7 +1029,7 @@ export function App() {
   const validationErrors = messageErrors.length
     ? messageErrors
     : (spec.diagnostics ?? []).filter((d) => d.severity === "error");
-  shownIR.current = spec.ir;
+  shownSpec.current = spec;
   // Smith's presentation of the app (smith-first.md §3).
   const parts = useMemo(
     () => (spec.ir ? present(spec.ir, spec.auth, spec.content) : []),
@@ -987,8 +1066,9 @@ export function App() {
   // After a change went through: the spec as it is now, before the app has restarted with it
   // ("changed" later reloads the preview), so the left side never shows the old state.
   const guideDemo = useRef(false);
-  const catchUp = async () => {
-    const next = await api.project().catch(() => undefined);
+  const catchUp = async (onRead?: (read: number) => void) => {
+    if (onRead) onRead(++lastTextSave.current);
+    const next = await readProject().catch(() => undefined);
     if (next) {
       noticed(next);
       if (guideDemo.current) {
@@ -1038,7 +1118,7 @@ export function App() {
     if (!result.ok && !("plan" in result)) await catchUp();
   };
 
-  const { run, undo, undoChanges, redo, applyVersion } = useChanges({
+  const { run, undo, undoChanges, redo, applyVersion, sectionTurn } = useChanges({
     project,
     spec,
     old,
@@ -1176,6 +1256,26 @@ export function App() {
     setGuiding(false);
     setGuideLine(undefined);
     setLit(undefined);
+  };
+  // Every way into Look: the panel, or, with no readable look file, what is wrong (T4298).
+  const openLook = () => {
+    pauseGuide();
+    showWindow("preview");
+    if (spec.ux) setLookOpen(true);
+    // An app without a look file of its own has no Look panel: the look editor opens on its own.
+    else if (project)
+      setEditingLook({
+        project,
+        path: keptPage(),
+        standalone: true,
+        fromLook: {
+          session: new LookSession(
+            { values: {}, revision: project.revision ?? "" },
+            (change, revision, keepNewerLook) =>
+              api.undoThemeChoice(change, revision, project.lookProject ?? "", keepNewerLook),
+          ),
+        },
+      });
   };
   const endGuide = (completed = true) => {
     if (completed) {
@@ -1583,7 +1683,7 @@ export function App() {
   };
   if (!project) return <p className="p-6 text-sm text-quiet">Opening the project…</p>;
   const button = selectedButton(selectedPart, spec);
-  const navigation = selectedNavigation(selectedPart, spec);
+  const navigation = selectedNavigation(selectedPart, spec, project.files.ux ?? "");
   const section = selectedSection(selectedPart, spec, project.ownThemes);
   const selectionAnchor = selectedPart?.anchor;
   const previewFrame = () =>
@@ -1693,12 +1793,7 @@ export function App() {
           openPreviewWindow();
           setStyleShown({ style, request });
         }}
-        onLook={() => {
-          pauseGuide();
-          showWindow("preview");
-          if (spec.ux) setLookOpen(true);
-          else setEditingLook({ project, path: keptPage() });
-        }}
+        onLook={() => openLook()}
         trace={project.trace}
         onShowChanges={showChanges}
         onFeedback={setFeedback}
@@ -1786,7 +1881,7 @@ export function App() {
             false,
             undefined,
             undefined,
-            true,
+            { fromGuide: true },
           ))
         )
           return false;
@@ -1864,10 +1959,7 @@ export function App() {
       onClick={() => {
         if (lookOpen) return setLookOpen(false);
         hint.dismiss("look-kept");
-        pauseGuide();
-        showWindow("preview");
-        if (spec.ux) setLookOpen(true);
-        else setEditingLook({ project, path: keptPage() });
+        openLook();
       }}
     >
       <path d="M12 3a9 9 0 1 0 0 18c.9 0 1.5-.7 1.5-1.5 0-.4-.1-.7-.4-1-.2-.3-.4-.6-.4-1 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.4-4-8-9-8Z" />
@@ -2482,28 +2574,23 @@ export function App() {
                       {windows.map((w) => {
                         const made =
                           w === "nocode" ? (
-                            <NoCode
-                              key={w}
-                              project={project}
-                              refresh={refreshLook}
-                              spec={spec}
-                              run={run}
-                              place={place.nocode}
-                              onPlace={nocodePlace}
-                              target={partToOpen}
-                              onTargetOpened={() => setPartToOpen(undefined)}
-                              onLook={(target) =>
-                                setEditingLook({
-                                  project,
-                                  path: keptPage(),
-                                  ...(target ? { target } : {}),
-                                })
-                              }
-                              followingBlocked={
-                                busy || guideStarted || Boolean(editingLook) || show.going
-                              }
-                              following={following}
-                            />
+                            <ProjectRead.Provider key={w} value={project.readAfterTextSave ?? 0}>
+                              <NoCode
+                                project={project}
+                                refresh={refreshLook}
+                                spec={spec}
+                                run={run}
+                                place={place.nocode}
+                                onPlace={nocodePlace}
+                                target={partToOpen}
+                                onTargetOpened={() => setPartToOpen(undefined)}
+                                onLook={openLook}
+                                followingBlocked={
+                                  busy || guideStarted || Boolean(editingLook) || show.going
+                                }
+                                following={following}
+                              />
+                            </ProjectRead.Provider>
                           ) : w === "code" ? (
                             <Suspense
                               key={w}
@@ -2518,9 +2605,7 @@ export function App() {
                                 jumpTo={codeJump}
                                 onJumped={forgetJump}
                                 refresh={refresh}
-                                onLook={() => {
-                                  setEditingLook({ project, path: keptPage() });
-                                }}
+                                onLook={openLook}
                               />
                             </Suspense>
                           ) : w === "smith" ? (
@@ -2682,14 +2767,13 @@ export function App() {
               previewPath={previewIs.path ?? keptPage()}
               onVisit={(path) => setGo((previous) => ({ path, key: (previous?.key ?? 0) + 1 }))}
               onRefresh={refreshLook}
-              onClose={({ error, customize, kept }) => {
+              away={Boolean(editingLook)}
+              spent={labKept}
+              onCustomize={(fromLook) => setEditingLook({ project, path: keptPage(), fromLook })}
+              onClose={({ error, kept }) => {
                 setLookOpen(false);
-                if (kept) {
-                  if (customize) setLookWasKept(true);
-                  else reveal("look-kept");
-                }
+                if (kept) reveal("look-kept");
                 if (error) setMessage({ ok: false, text: error });
-                if (customize) setEditingLook({ project, path: keptPage(), fromLook: customize });
               }}
             />
           </OnLatest>
@@ -2701,15 +2785,27 @@ export function App() {
                 project={editingLook.project}
                 liveProject={project}
                 spec={spec}
-                run={run}
                 liveBusy={busy}
                 onRefresh={refreshLook}
-                initialTarget={editingLook.target}
+                initialTarget={editingLook.fromLook.page ?? null}
                 path={editingLook.path}
                 preview={previewIs}
-                {...(editingLook.fromLook ? { fromLook: editingLook.fromLook } : {})}
+                fromLook={editingLook.fromLook}
+                // Back to Look as it was, its draft too; one the lab itself kept is spent.
+                {...(editingLook.standalone
+                  ? {}
+                  : {
+                      onBack: ({ applied }: { applied: boolean }) => {
+                        setEditingLook(undefined);
+                        if (applied) setLabKept((count) => count + 1);
+                      },
+                    })}
+                // Close and Cancel end Look with the lab; Close keeps what Look had written.
                 onClose={(result) => {
+                  const { session } = editingLook.fromLook;
                   setEditingLook(undefined);
+                  setLookOpen(false);
+                  if (!result?.undone && session.changed) setLookWasKept(true);
                   if (result?.undone) void refreshLook();
                   if (result?.error) setMessage({ ok: false, text: result.error });
                 }}
@@ -2836,8 +2932,12 @@ export function App() {
           <OnLatest key={selectedPart?.concept} load={refreshLook}>
             <SelectedSection
               section={section}
+              spec={spec}
               project={project}
-              refresh={refreshLook}
+              refresh={catchUp}
+              refreshPreview={refresh}
+              latest={() => lastRead.current}
+              sectionTurn={sectionTurn}
               close={clearSelection}
               closeFromStudio={closeSection}
               atPicture={selectedPart?.part === "picture"}

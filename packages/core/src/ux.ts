@@ -7,7 +7,14 @@ import { isScalar, LineCounter, type ParsedNode, parseDocument } from "yaml";
 import type { AuthIR } from "./auth.js";
 import type { ContentIR } from "./content.js";
 import "./brand.js";
-import { checkKeys, mapEntries, readBoolean, readNameList, readString } from "./context.js";
+import {
+  checkKeys,
+  mapEntries,
+  type ParseContext,
+  readBoolean,
+  readNameList,
+  readString,
+} from "./context.js";
 import { UxDefaultContext } from "./default-context.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
 import type { NamePartIR, PageIR, SpecIR } from "./ir.js";
@@ -26,6 +33,8 @@ import {
   ACTIVES,
   CHROMES,
   type LANDING_WIDTHS,
+  MENU_PLACEMENTS,
+  MENU_TONES,
   NAVIGATIONS,
   uxChoiceProblem,
 } from "./ux-capabilities.js";
@@ -56,7 +65,14 @@ export { THEME_AREAS, THEME_PRESETS, type ThemeArea, type ThemePreset } from "./
 import { checkSiteMenu } from "./site-menu.js";
 // The parts load after the modules above, which load in the order they always have: core's
 // modules import one another, and a part loaded first would reach them in another order.
-import { type BandAt, checkBands, checkFields, checkGlass, type FieldAt } from "./ux/contrast.js";
+import {
+  type BandAt,
+  checkBands,
+  checkFields,
+  checkGlass,
+  checkMenuTones,
+  type FieldAt,
+} from "./ux/contrast.js";
 import {
   CONTROLS,
   type Control,
@@ -142,6 +158,11 @@ export interface UxIR {
    * tint behind it) or underline. Unsaid, the menu's own: filled in the sidebar, underlined in a bar.
    */
   menuActive?: (typeof ACTIVES)[number];
+  /**
+   * The menu's placement and background (T4299), apart from `navigation` and `chrome`, which
+   * decide them while these are unsaid. `auto` is a choice: the context's own placement.
+   */
+  menu?: MenuUx;
   /** Ask's manner (docs/design/ask-defaults.md §2): a fixed set of prompt lines each, plain by default. */
   assistant: {
     voice: Voice;
@@ -159,7 +180,15 @@ export interface UxIR {
 export const VOICES = ["plain", "friendly", "formal"] as const;
 export type Voice = (typeof VOICES)[number];
 
+/** The menu's placement and background, as the ux file says them. */
+export interface MenuUx {
+  placement?: (typeof MENU_PLACEMENTS)[number];
+  tone?: (typeof MENU_TONES)[number];
+}
+
 export interface PageUx {
+  /** The page's own menu placement and background, over the app's (T4299). */
+  menu?: MenuUx;
   /** Omitted summary slots are automatic; explicit [] shows none. */
   summaryFields?: SummaryFields;
   /** The page's icon in navigation; without it one is chosen from the model's name. */
@@ -394,6 +423,26 @@ export function sectionImages(content?: ContentIR): Record<string, string[]> {
 }
 
 /** Parses smithable.ux.yml and checks every page and field it names against the spec. */
+/** A `menu` mapping: its placement and tone, each one of the closed words. */
+function readMenu(ctx: ParseContext, node: ParsedNode | null, where: string): MenuUx | undefined {
+  const menu: MenuUx = {};
+  for (const option of checkKeys(ctx, mapEntries(ctx, node, where) ?? [], where, {
+    allowed: ["placement", "tone"],
+  })) {
+    const words: readonly string[] = option.key === "placement" ? MENU_PLACEMENTS : MENU_TONES;
+    const said = readString(ctx, option.value, `"${option.key}" of ${where}`);
+    if (said !== undefined && words.includes(said))
+      (menu as Record<string, string>)[option.key] = said;
+    else if (said !== undefined)
+      ctx.error(
+        option.value,
+        "invalid-value",
+        `"${option.key}" of ${where} is one of ${words.join(", ")}.`,
+      );
+  }
+  return Object.keys(menu).length ? menu : undefined;
+}
+
 export function validateUx(
   file: { path: string; text: string },
   ir: SpecIR,
@@ -466,6 +515,7 @@ export function validateUx(
         "navigation",
         "chrome",
         "menuActive",
+        "menu",
         "field",
         "cards",
         "header",
@@ -587,6 +637,10 @@ export function validateUx(
           "invalid-value",
           `"${key}" is ${allowed.join(", ").replace(/, ([^,]*)$/, " or $1")}.`,
         );
+    }
+    if (key === "menu") {
+      const menu = readMenu(ctx, value, '"menu"');
+      if (menu) ux.menu = menu;
     }
     if (key === "pictures")
       for (const option of checkKeys(
@@ -729,6 +783,7 @@ export function validateUx(
             "theme",
             "filters",
             "frame",
+            "menu",
             "calendar",
             "width",
             "field",
@@ -963,6 +1018,26 @@ export function validateUx(
             }
             if (calendar.colorBy || calendar.capacity || calendar.view || calendar.filters)
               result.calendar = calendar;
+            continue;
+          }
+          if (part.key === "menu") {
+            const menu = readMenu(ctx, part.value, `"menu" of ${where}`);
+            if (menu) {
+              result.menu = menu;
+              // A page in the public site's frame has a top bar, not a sidebar: refused where it is certain.
+              const site =
+                spec.pattern.kind === "landing" ||
+                spec.pattern.kind === "articles" ||
+                spec.pattern.kind === "onboarding";
+              const frameNode = mapEntries(ctx, page.value, where)?.find((e) => e.key === "frame");
+              const frameSaid = frameNode ? readString(ctx, frameNode.value, "frame") : undefined;
+              if (menu.placement === "side" && (frameSaid === "site" || (site && !frameSaid)))
+                ctx.error(
+                  part.value,
+                  "invalid-value",
+                  `The menu of ${where} cannot be Side: its page is in the public site's frame, which has a top bar. Use top, none or auto.`,
+                );
+            }
             continue;
           }
           if (part.key === "frame") {
@@ -1468,6 +1543,16 @@ export function validateUx(
   }
   checkBands(ctx, ux, bands, themes);
   checkFields(ctx, ux, fieldLooks, themes, ir, auth, images);
+  // A menu tone where it is written: the page's own, else the app's.
+  checkMenuTones(
+    ctx,
+    ux,
+    themes,
+    (page) =>
+      (page ? (doc.getIn(["pages", page, "menu", "tone"], true) as ParsedNode) : null) ??
+      (doc.getIn(["menu", "tone"], true) as ParsedNode) ??
+      null,
+  );
   // Glass where it is written: a section's own, else its page's (inherited, the page's line).
   checkGlass(ctx, ux, themes, (page, section) =>
     section === undefined

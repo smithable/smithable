@@ -514,6 +514,16 @@ function LandingLayoutView({
   // With groups the account button (Sign in, or Sign out) stays in the bar on a phone, and a
   // computer's bar without room for the whole name, that button and More has the phone's menu.
   const grouped = !hides("menu") && Boolean(site?.menu?.some(isGroup));
+  useEffect(() => {
+    if (grouped) return;
+    const wide = window.matchMedia("(min-width: 768px)");
+    const close = () => {
+      if (wide.matches) setOpen(false);
+    };
+    close();
+    wide.addEventListener("change", close);
+    return () => wide.removeEventListener("change", close);
+  }, [grouped]);
   const signedIn = Boolean(onSignOut);
   const row = useRef<HTMLDivElement>(null);
   const landingRef = useRef<HTMLDivElement>(null);

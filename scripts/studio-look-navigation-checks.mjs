@@ -53,7 +53,6 @@ export async function checkStudioLookNavigation(browser, base, label = "Customer
     );
     await more.click();
     const dialog = page.getByRole("dialog", { name: "Look", exact: true });
-    await dialog.getByRole("tab", { name: "Customize", exact: true }).click();
     await dialog.getByRole("button", { name: label, exact: true }).click();
     const element = await dialog.locator("iframe[data-frame]").first().elementHandle();
     const frame = await element.contentFrame();

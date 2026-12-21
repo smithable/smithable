@@ -641,6 +641,28 @@
                 "subtle",
                 "underline"
               ]
+            },
+            "menu": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "placement": {
+                  "enum": [
+                    "auto",
+                    "top",
+                    "side",
+                    "none"
+                  ]
+                },
+                "tone": {
+                  "enum": [
+                    "match",
+                    "plain",
+                    "soft",
+                    "contrast"
+                  ]
+                }
+              }
             }
           }
         },
@@ -679,6 +701,11 @@
                       "enum": [
                         "none",
                         "translucent",
+                        "own-design",
+                        "seamless-line",
+                        "translucent-own",
+                        "flat-tint",
+                        "flat-contrast",
                         "floating-glass"
                       ]
                     }

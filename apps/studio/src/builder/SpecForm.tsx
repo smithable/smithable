@@ -93,7 +93,9 @@ const References = createContext<
 >(undefined);
 
 /** Writes a part of the file being shown: its path and the new value (undefined takes it away). */
-const Writer = createContext<(path: Path, value: unknown) => Promise<boolean>>(async () => false);
+const Writer = createContext<
+  (path: Path, value: unknown, onRead?: (read: number) => void) => Promise<boolean>
+>(async () => false);
 const InDraft = createContext(false);
 /**
  * A field's type (its short form, or type: in its long form) as the field's own control: the
@@ -329,8 +331,8 @@ export function SpecForm({
         const schema = schemas[file];
         if (!schema || !parts.includes(key) || (key !== "spec" && files[key] === undefined))
           return null;
-        const write = (path: Path, value: unknown) =>
-          writeKey(run, file, path, value, read(files[key]));
+        const write = (path: Path, value: unknown, onRead?: (read: number) => void) =>
+          writeKey(run, file, path, value, read(files[key]), onRead);
         return (
           <section key={file} aria-label={title}>
             <h2 className="mb-2 border-b border-line pb-1 text-xs font-semibold tracking-wide text-quiet uppercase">
@@ -692,7 +694,7 @@ function Value({
             schema["x-suggest"] === "time-zones" ? Intl.supportedValuesOf("timeZone") : undefined
           }
           numeric={control.kind === "number"}
-          onCommit={(next) => write(path, next)}
+          onCommit={(next, onRead) => write(path, next, onRead)}
         />
       );
     case "fixed":
@@ -1001,7 +1003,7 @@ function ReferenceVariant({
             label="Target name"
             numeric={false}
             value={value}
-            onCommit={(next) => write(path, next)}
+            onCommit={(next, onRead) => write(path, next, onRead)}
           />
         ) : (
           <ReferencePicker
@@ -1278,7 +1280,8 @@ export function SpecPart({
   if (!schema) return null;
   let value = whole;
   for (const step of path) value = (value as Record<string | number, unknown> | undefined)?.[step];
-  const write = (at: Path, next: unknown) => writeKey(run, file, at, next, whole);
+  const write = (at: Path, next: unknown, onRead?: (read: number) => void) =>
+    writeKey(run, file, at, next, whole, onRead);
   return (
     <Writer.Provider value={write}>
       <Choices.Provider value={choicesOf(files, file)}>

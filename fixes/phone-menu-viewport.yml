@@ -1,0 +1,8 @@
+id: phone-menu-viewport
+title: An open phone menu stayed open after switching to a wide screen and back.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Landing.tsx]
+migration: none

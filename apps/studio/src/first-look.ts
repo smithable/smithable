@@ -142,6 +142,21 @@ export function triedThemeCss(
   return adapter.themeCss(ux, project.ownThemes);
 }
 
+let labKeys = 0;
+/**
+ * A key for a change the look editor makes in Look's session. The session outlives the editor (Back
+ * and Customize again), and it skips a write whose key already holds the value, so a key is never
+ * used twice, whichever visit made it (T4298).
+ */
+export const labKey = (kind: string): string => `${kind}-${++labKeys}`;
+
+/**
+ * Whether an Apply of the look editor, to `applied` (a landing page's id, or none for the whole
+ * app), keeps what Look had tried on, which was for `looked`: only the same scope spends it.
+ */
+export const spendsLookDraft = (applied: unknown, looked: string | undefined): boolean =>
+  (typeof applied === "string" ? applied : undefined) === looked;
+
 /** A picker owns one change at a time. Its exact revision travels with every write. */
 export interface LookChange {
   ok: boolean;
@@ -163,12 +178,17 @@ export class LookSession {
     change: string;
     before: string | undefined;
     page?: string;
+    /** What it wrote and how, to write it again when its replacement is refused. */
+    value: string;
+    apply: (revision: string) => Promise<LookChange>;
   }[] = [];
   private revision: string;
   private readonly values: Record<string, string | undefined>;
   private refusal?: string;
   private closing = false;
   private removed = false;
+  private latestWasOurs = true;
+  private preserveIntervening = false;
 
   constructor(
     opening: { values: Record<string, string | undefined>; revision: string },
@@ -191,13 +211,35 @@ export class LookSession {
   private async undoLatest(): Promise<void> {
     const latest = this.changes.at(-1);
     if (!latest) return;
-    const result = this.removed
-      ? await this.undo(latest.change, this.revision, true)
-      : await this.undo(latest.change, this.revision);
+    const result =
+      this.removed || this.preserveIntervening
+        ? await this.undo(latest.change, this.revision, true)
+        : await this.undo(latest.change, this.revision);
     if (!result.ok || !result.revision) throw new Error(result.output);
     this.changes.pop();
     this.revision = result.revision;
     this.values[latest.key] = latest.before;
+  }
+
+  /** A change undone for a replacement that was refused, written again as it was. */
+  private async writeAgain(
+    previous: (typeof this.changes)[number],
+    refused: string,
+  ): Promise<void> {
+    let again: LookChange;
+    try {
+      again = await previous.apply(this.revision);
+    } catch (error) {
+      this.refusal = error instanceof Error ? error.message : String(error);
+      throw new Error(`${refused} The choice before could not be put back: ${this.refusal}`);
+    }
+    if (!again.ok || !again.change || !again.revision) {
+      this.refusal = again.output || refused;
+      throw new Error(`${refused} The choice before could not be put back: ${this.refusal}`);
+    }
+    this.changes.push({ ...previous, change: again.change });
+    this.revision = again.revision;
+    this.values[previous.key] = previous.value;
   }
 
   /** An opening value read after the session began (the picture style), unless already changed. */
@@ -215,6 +257,20 @@ export class LookSession {
     return this.changes.length > 0;
   }
 
+  /** The section form has verified that only text saves came between these project reads. */
+  followText(from: string | undefined, to: string | undefined): void {
+    if (from !== this.revision || !to || to === from) return;
+    this.revision = to;
+    if (this.changes.length) {
+      this.latestWasOurs = false;
+      this.preserveIntervening = true;
+    }
+  }
+
+  value(key: string): string | undefined {
+    return this.values[key];
+  }
+
   set(
     key: string,
     value: string,
@@ -226,24 +282,38 @@ export class LookSession {
       if (this.refusal) throw new Error(this.refusal);
       if (this.values[key] === value) return;
       let result: LookChange;
+      const replaced =
+        this.latestWasOurs && this.changes.at(-1)?.key === key ? this.changes.at(-1) : undefined;
       try {
-        if (this.changes.at(-1)?.key === key) await this.undoLatest();
+        if (replaced) await this.undoLatest();
         if (this.values[key] === value) return;
         result = await apply(this.revision);
       } catch (error) {
         this.refusal = error instanceof Error ? error.message : String(error);
         throw error;
       }
-      // A refused operation changed nothing (an offline picture library): the session goes on.
+      // A refused operation changed nothing (an offline picture library): the session goes on,
+      // with the change it was to replace written again, so a refusal keeps the last choice.
       // One that says it changed something without its change and revision cannot be undone.
-      if (!result.ok) throw new Error(result.output);
+      if (!result.ok) {
+        if (replaced) await this.writeAgain(replaced, result.output);
+        throw new Error(result.output);
+      }
       if (!result.change || !result.revision) {
         this.refusal = result.output;
         throw new Error(result.output);
       }
-      this.changes.push({ key, change: result.change, before: this.values[key], page });
+      this.changes.push({
+        key,
+        change: result.change,
+        before: this.values[key],
+        page,
+        value,
+        apply,
+      });
       this.revision = result.revision;
       this.values[key] = value;
+      this.latestWasOurs = true;
     });
   }
 

@@ -32,6 +32,7 @@ import {
 import { hasSignIn } from "../auth.js";
 import { calculatorModel } from "../calculators.js";
 import { looks } from "../data.js";
+import { siteValue } from "../menu-rules.js";
 import { nameFunction } from "../names.js";
 import {
   attr,
@@ -926,7 +927,7 @@ ${loaded ? "  const data = Route.useLoaderData();\n" : ""}${
 `
     : ""
 }  return (
-    <LandingLayout appName={app.name}${t.logo} page=${attr(page.id)} link={${header}}${headerProp}${widthProp}${footer} site={site}${hasSignIn(auth) ? " viewer={viewer} onSignOut={viewer ? signOut : undefined}" : ""}>${unheaded ? `\n      <h1 className="sr-only">{tx(pageUi[${JSON.stringify(page.id)}].title)}</h1>` : ""}
+    <LandingLayout appName={app.name}${t.logo} page=${attr(page.id)} link={${header}}${headerProp}${widthProp}${footer} site={${siteValue(ux, page.id)}}${hasSignIn(auth) ? " viewer={viewer} onSignOut={viewer ? signOut : undefined}" : ""}>${unheaded ? `\n      <h1 className="sr-only">{tx(pageUi[${JSON.stringify(page.id)}].title)}</h1>` : ""}
       ${parts.join("\n      ")}
     </LandingLayout>
   );
