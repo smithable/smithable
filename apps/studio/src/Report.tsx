@@ -8,7 +8,9 @@ import { Button, DialogHeader } from "./ui";
 export function ReportDialog({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const previewBox = useRef<HTMLPreElement>(null);
-  const focusPreview = useRef(false);
+  const loadNotice = useRef<HTMLParagraphElement>(null);
+  const focusAfterLoad = useRef(false);
+  const loadVersion = useRef(0);
   const [preview, setPreview] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string>();
@@ -19,30 +21,36 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const load = useCallback(async () => {
+    const version = ++loadVersion.current;
     setLoading(true);
     setLoadError(undefined);
     setPreview("");
     try {
       const { text } = await api.report();
+      if (version !== loadVersion.current) return;
       setPreview(text ?? "");
       setStale(false);
       setError(undefined);
     } catch (reason) {
+      if (version !== loadVersion.current) return;
       setLoadError(reason instanceof Error ? reason.message : "The report could not be loaded.");
     } finally {
-      setLoading(false);
+      if (version === loadVersion.current) setLoading(false);
     }
   }, []);
   useEffect(() => {
     dialog.current?.showModal();
     void load();
+    return () => {
+      loadVersion.current++;
+    };
   }, [load]);
   useEffect(() => {
-    if (!loading && focusPreview.current && preview) {
-      focusPreview.current = false;
-      previewBox.current?.focus();
+    if (!loading && focusAfterLoad.current) {
+      focusAfterLoad.current = false;
+      (previewBox.current ?? loadNotice.current)?.focus();
     }
-  }, [loading, preview]);
+  }, [loading]);
   const close = () => {
     if (!sending.current) dialog.current?.close();
   };
@@ -60,10 +68,10 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
         setError(result.message ?? "The report could not be sent.");
       } else if (choice === "never") {
         preferenceSaved = true;
-      } else if (result.url) {
-        const url = new URL(result.url);
+      } else if (result.url !== undefined) {
+        const url = URL.parse(result.url);
         if (
-          url.origin !== "https://github.com" ||
+          url?.origin !== "https://github.com" ||
           url.pathname !== "/smithable/smithable/issues/new" ||
           url.username ||
           url.password
@@ -129,9 +137,15 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
         )}
         {loading && <p role="status">Loading the report…</p>}
         {!loading && !loadError && !preview && (
-          <p role="status">Nothing has failed, so there is nothing to report.</p>
+          <p ref={loadNotice} tabIndex={-1} role="status">
+            Nothing has failed, so there is nothing to report.
+          </p>
         )}
-        {loadError && <p role="alert">{loadError}</p>}
+        {loadError && (
+          <p ref={loadNotice} tabIndex={-1} role="alert">
+            {loadError}
+          </p>
+        )}
         {busy && <p role="status">Finishing the report request…</p>}
         {error && <p role="alert">{error}</p>}
         {done ? (
@@ -160,11 +174,11 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
               <Button variant="ghost" disabled={busy} onClick={close}>
                 Cancel
               </Button>
-              {stale && (
+              {(stale || loadError) && (
                 <Button
                   disabled={loading || busy}
                   onClick={() => {
-                    focusPreview.current = true;
+                    focusAfterLoad.current = true;
                     void load();
                   }}
                 >
