@@ -1,9 +1,11 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { kitSources } from "@smithable/adapter-tanstack";
 import { checkStyleRule, withStyleRule } from "@smithable/core";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { detach } from "./detach.js";
+import { smithableEditor } from "./preview-editor.js";
 import { captureIo } from "./test-io.js";
 
 const dirs: string[] = [];
@@ -30,4 +32,55 @@ test("detach keeps applied style rules and drops Smithable's markers around them
   expect(styles).toContain('[data-kit="card"] {\n  color: #aa0000;\n}');
   expect(styles.toLowerCase()).not.toContain("smithable");
   expect(readFileSync(join(dir, "README.md"), "utf8")).not.toMatch(/style rules?/i);
+});
+
+test("only Studio preview loads the background bridge and detach keeps plain Landing source", () => {
+  const dir = mkdtempSync(join(tmpdir(), "smithable-detach-"));
+  dirs.push(dir);
+  const path = "src/kit/Landing.tsx";
+  const landing = join(dir, path);
+  const source = kitSources[path];
+  if (!source) throw new Error("Missing Landing template");
+  writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\napp:\n  name: Shop\n");
+  writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
+  mkdirSync(join(dir, ".smithable"));
+  writeFileSync(
+    join(dir, ".smithable", "files.json"),
+    JSON.stringify({ files: [{ path, sha256: "fixture" }] }),
+  );
+  mkdirSync(join(dir, "src", "kit"), { recursive: true });
+  writeFileSync(landing, source);
+
+  const cwd = vi.spyOn(process, "cwd").mockReturnValue(dir);
+  const { studio, other } = (() => {
+    try {
+      return { studio: smithableEditor({ holdUpdates: true }), other: smithableEditor() };
+    } finally {
+      cwd.mockRestore();
+    }
+  })();
+  const preview = studio.load(landing);
+  expect(preview).toContain('"data-sm-background": texts');
+  expect(preview).toContain('window.addEventListener("section-background", refresh)');
+  expect(preview).toContain("return HeroView(usePreviewBackground(props));");
+  expect(preview).toContain("return TextSectionView(usePreviewBackground(props));");
+  expect(other.load(landing)).toBeUndefined();
+  expect(studio.load(`${landing}?raw`)).toBeUndefined();
+  expect(readFileSync(landing, "utf8")).toBe(source);
+
+  // A modified renderer keeps its ordinary refresh and does not acknowledge a background patch.
+  writeFileSync(
+    landing,
+    source.replace("return HeroView(translated(props));", "return HeroView(props);"),
+  );
+  expect(studio.load(landing)).toBeUndefined();
+  writeFileSync(landing, source);
+
+  const io = captureIo();
+  expect(detach(dir, io), io.stderr).toBe(0);
+  const detached = readFileSync(landing, "utf8");
+  expect(detached).toContain("return HeroView(translated(props));");
+  expect(detached).not.toMatch(
+    /data-sm-background|"section-background"|sectionBackgrounds|usePreviewBackground/,
+  );
 });
