@@ -49,7 +49,7 @@ import { Visualize } from "./builder/Visualize";
 import { ASK_SMITH } from "./builder/Wizard";
 import { type Pending, useChanges } from "./changes";
 import { type CodeJump, CodeModeContext, SHOW_CODE } from "./code-jump";
-import { type Spec, useSpec } from "./engine";
+import { readSpec, type Spec, useSpec } from "./engine";
 import { FeedbackDialog } from "./Feedback";
 import { FirstLook } from "./FirstLook";
 import {
@@ -86,6 +86,7 @@ import { PhoneArrow, PhoneRow } from "./PhoneRow";
 import { PreviewArrows } from "./PreviewArrows";
 import { usePan } from "./pan";
 import {
+  backgroundPreview,
   clearPreviewSelection,
   isPreviewMessage,
   type Place,
@@ -96,6 +97,12 @@ import {
   touched,
   touchesPage,
 } from "./preview";
+import {
+  backgroundChange,
+  changesSince,
+  type SectionBackground,
+  sectionBackground,
+} from "./preview-background";
 import { projectShown } from "./project-shown";
 import { usePublishCheck } from "./publish-check";
 import { PublishConfirmation, ReleaseReview } from "./ReleaseReview";
@@ -724,20 +731,29 @@ export function App() {
     }
   };
   // The spec the preview shows now, for what a change touches (refresh).
-  const shownIR = useRef<Spec["ir"]>(undefined);
+  const shownSpec = useRef<Spec>({});
   // The newest change the preview has had: a "changed" without a new one (a file edited by hand,
   // a restart) always loads it again.
   const seen = useRef<string>(undefined);
+  const previewRead = useRef<Project>(undefined);
+  const previewedChanges = useRef(new Set<string>());
   // Beta events seen so far: a project read that was asked for before the last one carries the
   // beta file as it was, and must not bring back an intro its deletion took away (T2423).
   const betaEvents = useRef(0);
   const lastBeta = useRef<Project["beta"] | null>(null);
   const lastTextSave = useRef(0);
+  const lastRead = useRef<ReadProject>(undefined);
+  const projectReads = useRef({ asked: 0, accepted: 0 });
   const readProject = useCallback(async () => {
     // Sample before requesting the project: a late answer to an older read proves nothing.
     const readAfterTextSave = lastTextSave.current;
+    const asked = ++projectReads.current.asked;
     const next = await api.project();
-    return readAfterTextSave ? { ...next, readAfterTextSave } : next;
+    if (asked < projectReads.current.accepted && lastRead.current) return lastRead.current;
+    projectReads.current.accepted = asked;
+    const project = readAfterTextSave ? { ...next, readAfterTextSave } : next;
+    lastRead.current = project;
+    return project;
   }, []);
   const sinceAsked = useCallback(
     (asked: number) => (next: Project) =>
@@ -745,7 +761,7 @@ export function App() {
     [],
   );
   const refresh = useCallback(
-    async (quiet = false) => {
+    async (quiet = false, eventChange?: string) => {
       const asked = betaEvents.current;
       // While the daemon restarts, what is shown stays; the next event brings it up to date.
       const next = await readProject().catch(() => undefined);
@@ -755,24 +771,74 @@ export function App() {
       // The preview loads again only when the change touches the page it shows (studio-v2 §2):
       // another kind of record's field leaves it, and the person's place in it, as it is.
       const change = next.trace[0];
+      const previous = previewRead.current;
+      previewRead.current = next;
+      if (
+        previous &&
+        (previous.lookProject !== next.lookProject || previous.localDir !== next.localDir)
+      )
+        backgroundPreview.reset();
       // A project without changes yet has "" as its newest, so its first change is a new one too
       // and reloads the preview only when it touches the page shown (A 121).
-      const key = change ? `${change.at}:${change.description}` : "";
+      const key = change?.id ?? "";
       const fresh = seen.current !== undefined && key !== seen.current;
       seen.current = key;
+      const path = keptPage();
+      const eventEntry = eventChange
+        ? next.trace.find(({ id }) => id.startsWith(eventChange))
+        : undefined;
+      const alreadyShown = eventEntry && previewedChanges.current.delete(eventEntry.id);
+      const changes =
+        !quiet && fresh && previous && eventEntry ? changesSince(previous, next) : undefined;
+      const hasBackground = changes?.some(backgroundChange);
+      let reconciled = false;
+      if (hasBackground && changes && previous && shownSpec.current.plugins) {
+        const plugins = shownSpec.current.plugins;
+        const before = readSpec(previous.files, undefined, plugins, previous.ownThemes);
+        const after = readSpec(next.files, undefined, plugins, next.ownThemes);
+        const patches: SectionBackground[] = [];
+        reconciled = changes.every((entry) => {
+          const target = backgroundChange(entry);
+          if (!target)
+            return !touchesPage(
+              entry.isUndo ? undefined : entry.operation,
+              path,
+              before.ir,
+              entry.rewritten,
+            );
+          if (!before.ir || pageForPreviewPath(before.ir, path) !== target.page) return false;
+          const prior = sectionBackground(before, target);
+          const patch = sectionBackground(after, target);
+          if (!prior || !patch || !backgroundPreview.canConfirm(patch)) return false;
+          patches.push(patch);
+          return true;
+        });
+        if (reconciled) {
+          for (const patch of patches) backgroundPreview.confirm(patch);
+          // A read can see further commits whose own events have not arrived.
+          for (const entry of changes)
+            if (entry.id !== eventEntry?.id) previewedChanges.current.add(entry.id);
+        }
+      }
       // An undo is reloaded as a change without an operation, unless it only changed words.
       if (
-        quiet ||
-        !fresh ||
-        !change ||
-        touchesPage(
-          change.isUndo ? undefined : change.operation,
-          keptPage(),
-          shownIR.current,
-          change.rewritten,
-        )
-      )
+        !reconciled &&
+        !(!quiet && alreadyShown && !fresh) &&
+        (quiet ||
+          !fresh ||
+          !change ||
+          hasBackground ||
+          touchesPage(
+            change.isUndo ? undefined : change.operation,
+            path,
+            shownSpec.current.ir,
+            change.rewritten,
+          ))
+      ) {
+        previewedChanges.current.clear();
+        backgroundPreview.reload();
         setVersion(({ version }) => ({ version: version + 1, quiet }));
+      }
       setUpdating(false);
     },
     [noticed, readProject, sinceAsked],
@@ -784,7 +850,7 @@ export function App() {
     return api.events((event, data) => {
       if (event === "changed") {
         const { change } = (data ?? {}) as { change?: string };
-        if (!firstLookReload.current?.changed(change)) void refresh();
+        if (!firstLookReload.current?.changed(change)) void refresh(false, change);
       } else if (event === "runtime") setCheckingRuntime(data === true);
       else if (event === "runtime-progress") setRuntimeProgress(readRuntimeProgress(data));
       else if (event === "disconnect") {
@@ -948,7 +1014,7 @@ export function App() {
   const validationErrors = messageErrors.length
     ? messageErrors
     : (spec.diagnostics ?? []).filter((d) => d.severity === "error");
-  shownIR.current = spec.ir;
+  shownSpec.current = spec;
   // Smith's presentation of the app (smith-first.md §3).
   const parts = useMemo(
     () => (spec.ir ? present(spec.ir, spec.auth, spec.content) : []),
@@ -1037,7 +1103,7 @@ export function App() {
     if (!result.ok && !("plan" in result)) await catchUp();
   };
 
-  const { run, undo, undoChanges, redo, applyVersion } = useChanges({
+  const { run, undo, undoChanges, redo, applyVersion, sectionTurn } = useChanges({
     project,
     spec,
     old,
@@ -2851,8 +2917,12 @@ export function App() {
           <OnLatest key={selectedPart?.concept} load={refreshLook}>
             <SelectedSection
               section={section}
+              spec={spec}
               project={project}
-              refresh={refreshLook}
+              refresh={catchUp}
+              refreshPreview={refresh}
+              latest={() => lastRead.current}
+              sectionTurn={sectionTurn}
               close={clearSelection}
               atPicture={selectedPart?.part === "picture"}
               ask={() => workIn("smith")}

@@ -14,7 +14,7 @@ import {
   Phone,
   X,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { Badge } from "#/components/ui/badge";
 import { buttonVariants } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
@@ -1078,6 +1078,7 @@ function LegalLinks({ links }: { links?: LandingLink[] }) {
 const sectionHooks = (texts: string | undefined) => ({
   "data-kit": "section",
   "data-section": texts?.split(".").at(-1),
+  ...(import.meta.env.DEV && texts ? { "data-sm-background": texts } : {}),
 });
 
 /** Marks one of a section's texts with where it is kept, e.g. "pages.home.hero.title". */
@@ -3207,8 +3208,32 @@ function MediaTextView({
   );
 }
 export function MediaText(props: Parameters<typeof MediaTextView>[0]) {
-  return MediaTextView(translated(props));
+  return MediaTextView(useBackground(props));
 }
+
+// The Studio preview can supply a band or a plain hero's field until this document is replaced.
+type PreviewBackground = { band: Band } | { field: string };
+const subscribeBackground = (refresh: () => void) => {
+  window.addEventListener("smithable:section-background", refresh);
+  return () => window.removeEventListener("smithable:section-background", refresh);
+};
+const noBackground = () => undefined;
+
+function usePreviewBackground<T extends { texts?: string }>(props: T): T {
+  const background = useSyncExternalStore(
+    subscribeBackground,
+    () => {
+      const { smithableBackgrounds } = window as Window & {
+        smithableBackgrounds?: ReadonlyMap<string, PreviewBackground>;
+      };
+      return props.texts ? smithableBackgrounds?.get(props.texts) : undefined;
+    },
+    noBackground,
+  );
+  return translated(background ? { ...props, ...background } : props);
+}
+
+const useBackground = import.meta.env.DEV ? usePreviewBackground : translated;
 
 /** The keys whose texts a person reads: those go through tx; addresses, records and markers do not. */
 const TEXT_KEYS = new Set([
@@ -3251,45 +3276,45 @@ export function LandingLayout(props: Parameters<typeof LandingLayoutView>[0]) {
 }
 
 export function Section(props: Parameters<typeof SectionView>[0]) {
-  return SectionView(translated(props));
+  return SectionView(useBackground(props));
 }
 
 export function TextSection(props: Parameters<typeof TextSectionView>[0]) {
-  return TextSectionView(translated(props));
+  return TextSectionView(useBackground(props));
 }
 
 export function Hero(props: Parameters<typeof HeroView>[0]) {
-  return HeroView(translated(props));
+  return HeroView(useBackground(props));
 }
 
 export function Features(props: Parameters<typeof FeaturesView>[0]) {
-  return FeaturesView(translated(props));
+  return FeaturesView(useBackground(props));
 }
 
 export function RecordCards(props: Parameters<typeof RecordCardsView>[0]) {
-  return RecordCardsView(translated(props));
+  return RecordCardsView(useBackground(props));
 }
 
 export function Pricing(props: Parameters<typeof PricingView>[0]) {
-  return PricingView(translated(props));
+  return PricingView(useBackground(props));
 }
 
 export function Testimonials(props: Parameters<typeof TestimonialsView>[0]) {
-  return TestimonialsView(translated(props));
+  return TestimonialsView(useBackground(props));
 }
 
 export function Faq(props: Parameters<typeof FaqView>[0]) {
-  return FaqView(translated(props));
+  return FaqView(useBackground(props));
 }
 
 export function CallToAction(props: Parameters<typeof CallToActionView>[0]) {
-  return CallToActionView(translated(props));
+  return CallToActionView(useBackground(props));
 }
 
 export function Contact(props: Parameters<typeof ContactView>[0]) {
-  return ContactView(translated(props));
+  return ContactView(useBackground(props));
 }
 
 export function Gallery(props: Parameters<typeof GalleryView>[0]) {
-  return GalleryView(translated(props));
+  return GalleryView(useBackground(props));
 }

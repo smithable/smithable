@@ -265,5 +265,6 @@ export function useChanges({
     });
   });
 
-  return { run, undo, undoChanges, redo, applyVersion };
+  const sectionTurn = inTurn(queue, (work: () => Promise<void>) => work());
+  return { run, undo, undoChanges, redo, applyVersion, sectionTurn };
 }
