@@ -10,6 +10,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
+- Generated apps use nodemailer 10.6.8, for two published advisories where a recipient address could be read with a different domain: an empty `""` or `<>` after an address joined the next word onto its domain, and a domain the international-name check refused could be rewritten into a different one (fix `nodemailer-recipient-domain`).
 - An open phone menu closes when the screen becomes wide, and stays closed when it narrows again (fix `phone-menu-viewport`).
 - Call-to-action headings stay above their buttons during lively landing-page entrances (fix `cta-entry-heading-overlap`).
 - A theme's brand face also applies when the footer shows the app name on its own. Named brand, card and label faces use the weights the font supplies (fix `named-theme-font-roles`).
