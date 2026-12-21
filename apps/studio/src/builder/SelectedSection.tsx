@@ -31,6 +31,7 @@ import { MOST_AT_ONCE } from "./photo-library";
 import { type FilmChoice, SectionFilm } from "./SectionFilm";
 import { SectionPicture } from "./SectionPicture";
 import { SectionSketch } from "./SectionSketch";
+import type { SelectionClose } from "./selection-close";
 
 /** A hero's layouts by what they look like (docs/spec/v0.1.md, sections); the two across the width say so. */
 const HERO_LAYOUTS: Record<string, string> = {
@@ -259,7 +260,7 @@ export function SelectedSection({
   sectionTurn: (work: () => Promise<void>) => Promise<void>;
   close: () => void;
   /** Escape outside the form uses the same close guard. */
-  closeFromStudio: RefObject<(() => boolean) | undefined>;
+  closeFromStudio: RefObject<SelectionClose | undefined>;
   /** Opened by a click on the section's picture: the form starts at it (T1686). */
   atPicture?: boolean;
   ask: () => void;
@@ -570,15 +571,19 @@ export function SelectedSection({
     running.current = false;
     if (mounted.current) close();
   };
-  const keep = useCallback(() => {
-    if (running.current) return false;
-    close();
-    return true;
-  }, [close]);
+  const keep = useCallback(
+    (after = close) => {
+      if (running.current) return false;
+      after();
+      return true;
+    },
+    [close],
+  );
   useLayoutEffect(() => {
-    closeFromStudio.current = keep;
+    const guard = { request: keep };
+    closeFromStudio.current = guard;
     return () => {
-      closeFromStudio.current = undefined;
+      if (closeFromStudio.current === guard) closeFromStudio.current = undefined;
     };
   }, [closeFromStudio, keep]);
   return (
@@ -614,7 +619,11 @@ export function SelectedSection({
         >
           Describe another change
         </button>
-        <WindowCloseButton label="Keep and close selection" onClose={keep} disabled={busy} />
+        <WindowCloseButton
+          label="Keep and close selection"
+          onClose={() => keep()}
+          disabled={busy}
+        />
       </header>
       <div className="min-h-0 flex-1 space-y-3 overflow-auto overscroll-contain px-3 py-2">
         {section.choices.length === 0 && !section.picture && (
@@ -732,7 +741,7 @@ export function SelectedSection({
               Cancel
             </Button>
             {changed && (
-              <Button variant="primary" disabled={busy} onClick={keep}>
+              <Button variant="primary" disabled={busy} onClick={() => keep()}>
                 Apply
               </Button>
             )}

@@ -45,6 +45,7 @@ import {
 } from "./builder/SelectedSection";
 import { StyleBar } from "./builder/StyleBar";
 import { SummaryTab } from "./builder/SummaryTab";
+import type { SelectionClose } from "./builder/selection-close";
 import { Visualize } from "./builder/Visualize";
 import { ASK_SMITH } from "./builder/Wizard";
 import { type Pending, useChanges } from "./changes";
@@ -443,13 +444,17 @@ export function App() {
     setSelectedPart(undefined);
     clearPreviewSelection();
   }, []);
+  const closeSelectionFromStudio = useRef<SelectionClose>(undefined);
   const stopSelecting = useCallback(() => {
-    clearSelection();
-    setSelecting(false);
+    const stop = () => {
+      clearSelection();
+      setSelecting(false);
+    };
+    if (closeSelectionFromStudio.current) closeSelectionFromStudio.current.request(stop);
+    else stop();
   }, [clearSelection]);
-  const closeSection = useRef<() => boolean>(undefined);
   const escapeSelection = useCallback(() => {
-    if (closeSection.current) return closeSection.current();
+    if (closeSelectionFromStudio.current) return closeSelectionFromStudio.current.request();
     clearSelection();
     return true;
   }, [clearSelection]);
@@ -914,7 +919,7 @@ export function App() {
         const part = selectedNow.current;
         if (part && event.data.escape) {
           if (!escapeSelection()) reselectInPreview(part.concept);
-        } else if (part) clearSelection();
+        } else if (part && !closeSelectionFromStudio.current?.hasDraft?.()) clearSelection();
         else if (event.data.escape) stopSelecting();
       }
       // Shift held in the page selects for as long as it is held: the Select button shows it (T1238).
@@ -924,7 +929,12 @@ export function App() {
       // A page loading again ends a selection, except a section's: its look changed, and its form stays.
       if (event.data.type === "ready")
         setSelectedPart((part) => {
-          if (!part?.concept?.startsWith("section:")) return undefined;
+          if (!part) return undefined;
+          if (
+            !part.concept.startsWith("section:") &&
+            !closeSelectionFromStudio.current?.hasDraft?.()
+          )
+            return undefined;
           reselectInPreview(part.concept);
           return part;
         });
@@ -937,8 +947,27 @@ export function App() {
         typeof event.data.concept === "string" &&
         /^(action|field|model|navigation|page|section|text):[\w.-]+$/.test(event.data.concept)
       ) {
-        if (!selectingCode) setSelectedPart(event.data);
-        reveal("selection");
+        const next: Selection = event.data;
+        const previous = selectedNow.current;
+        const guard = closeSelectionFromStudio.current;
+        if (
+          !selectingCode &&
+          previous &&
+          previous.concept !== next.concept &&
+          guard?.hasDraft?.()
+        ) {
+          if (
+            !guard.request(() => {
+              setSelectedPart(next);
+              reselectInPreview(next.concept);
+              reveal("selection");
+            })
+          )
+            reselectInPreview(previous.concept);
+        } else {
+          if (!selectingCode) setSelectedPart(next);
+          reveal("selection");
+        }
       }
     };
     window.addEventListener("message", receiveSelection);
@@ -2939,7 +2968,7 @@ export function App() {
               latest={() => lastRead.current}
               sectionTurn={sectionTurn}
               close={clearSelection}
-              closeFromStudio={closeSection}
+              closeFromStudio={closeSelectionFromStudio}
               atPicture={selectedPart?.part === "picture"}
               ask={() => workIn("smith")}
               position={sectionPosition}
@@ -2954,6 +2983,7 @@ export function App() {
               button={button}
               run={run}
               close={clearSelection}
+              closeFromStudio={closeSelectionFromStudio}
               host={smithVisible && !overlaid ? selectionHost : undefined}
               position={narrow ? undefined : selectionPosition}
               reveal={revealSelection}
@@ -2967,6 +2997,7 @@ export function App() {
               part={navigation}
               run={run}
               close={clearSelection}
+              closeFromStudio={closeSelectionFromStudio}
               position={narrow ? undefined : selectionPosition}
               go={(path) => {
                 clearSelection();

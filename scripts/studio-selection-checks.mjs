@@ -357,7 +357,14 @@ export async function checkStudioSelection(browser, base, shot) {
       .getByRole("form", { name: "See the schedule", exact: true })
       .waitFor();
     assert.equal(await buttonText.inputValue(), "Abandoned draft");
+    const discard = page.getByRole("dialog", { name: "Discard selection draft?", exact: true });
     await cancel.click();
+    await discard.waitFor();
+    await page.keyboard.press("Escape");
+    await discard.waitFor({ state: "hidden" });
+    assert.equal(await buttonText.inputValue(), "Abandoned draft");
+    await buttonText.press("Escape");
+    await discard.getByRole("button", { name: "Discard changes", exact: true }).click();
     await form.waitFor({ state: "hidden" });
     assert.equal(await link.getAttribute("href"), originalHref);
     await hero.locator("[data-sm-selected]").waitFor({ state: "hidden" });
