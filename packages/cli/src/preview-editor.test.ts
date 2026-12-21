@@ -36,6 +36,7 @@ function page(
   // One rule for the dark color scheme, as the app's styles have; and the development sign-in's buttons.
   const darkRule = { media: { mediaText: "(prefers-color-scheme: dark)" } };
   const clicked: string[] = [];
+  const dispatched: string[] = [];
   const buttons = ["admin", "member"].map((role) => ({
     dataset: { devRole: role },
     click: () => clicked.push(role),
@@ -78,6 +79,8 @@ function page(
   const reloads: number[] = [];
   const window = {
     parent,
+    sectionBackgrounds: new Map<string, unknown>(),
+    dispatchEvent: (event: Event) => dispatched.push(event.type) > 0,
     // The app's server renders the page cleanly; a crashed page asks before loading itself again.
     fetch: (url: string) =>
       Promise.resolve({
@@ -226,6 +229,8 @@ function page(
     scrolled,
     scrolledBy,
     sections,
+    backgrounds: window.sectionBackgrounds,
+    dispatched,
     posted,
     reloads,
     tick: () => {
@@ -1470,4 +1475,25 @@ test("a proposed style rule is shown in its own sheet, says what it reaches, and
   // Only Studio may show one.
   send({ type: "smithable:style-css", css: "a{}", selector: "a" }, "https://evil.example");
   expect(head.find((e) => e.id === "sm-style-rule")).toBeUndefined();
+});
+
+test("the frame accepts only scoped background choices from its trusted parent", () => {
+  const { send, backgrounds, dispatched, head, sections, posted } = page();
+  const place = "pages.home.hero";
+  sections.push(place);
+  const horizon = { type: "smithable:section-background", place, field: "shapes-horizon" };
+  send(horizon, "https://example.com");
+  send(horizon, "http://localhost:5173", {});
+  send({ ...horizon, place: "pages.home.*" });
+  send({ ...horizon, field: "url(example.com)" });
+  expect(backgrounds.size).toBe(0);
+  expect(dispatched).toEqual([]);
+  send(horizon);
+  expect(backgrounds.get(place)).toEqual({ field: "shapes-horizon" });
+  expect(dispatched).toEqual(["section-background"]);
+  expect(posted.at(-1)).toMatchObject({ type: "background-seen", place });
+  expect(head.find(({ id }) => id === "sm-hero-shapes")?.textContent).toContain("shapes-horizon");
+  send({ type: "smithable:section-background", place });
+  expect(backgrounds.size).toBe(0);
+  expect(head.some(({ id }) => id === "sm-theme" || id === "sm-style-rule")).toBe(false);
 });

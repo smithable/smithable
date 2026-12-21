@@ -187,6 +187,8 @@ export class LookSession {
   private refusal?: string;
   private closing = false;
   private removed = false;
+  private latestWasOurs = true;
+  private preserveIntervening = false;
 
   constructor(
     opening: { values: Record<string, string | undefined>; revision: string },
@@ -209,9 +211,10 @@ export class LookSession {
   private async undoLatest(): Promise<void> {
     const latest = this.changes.at(-1);
     if (!latest) return;
-    const result = this.removed
-      ? await this.undo(latest.change, this.revision, true)
-      : await this.undo(latest.change, this.revision);
+    const result =
+      this.removed || this.preserveIntervening
+        ? await this.undo(latest.change, this.revision, true)
+        : await this.undo(latest.change, this.revision);
     if (!result.ok || !result.revision) throw new Error(result.output);
     this.changes.pop();
     this.revision = result.revision;
@@ -254,6 +257,20 @@ export class LookSession {
     return this.changes.length > 0;
   }
 
+  /** The section form has verified that only text saves came between these project reads. */
+  followText(from: string | undefined, to: string | undefined): void {
+    if (from !== this.revision || !to || to === from) return;
+    this.revision = to;
+    if (this.changes.length) {
+      this.latestWasOurs = false;
+      this.preserveIntervening = true;
+    }
+  }
+
+  value(key: string): string | undefined {
+    return this.values[key];
+  }
+
   set(
     key: string,
     value: string,
@@ -265,7 +282,8 @@ export class LookSession {
       if (this.refusal) throw new Error(this.refusal);
       if (this.values[key] === value) return;
       let result: LookChange;
-      const replaced = this.changes.at(-1)?.key === key ? this.changes.at(-1) : undefined;
+      const replaced =
+        this.latestWasOurs && this.changes.at(-1)?.key === key ? this.changes.at(-1) : undefined;
       try {
         if (replaced) await this.undoLatest();
         if (this.values[key] === value) return;
@@ -295,6 +313,7 @@ export class LookSession {
       });
       this.revision = result.revision;
       this.values[key] = value;
+      this.latestWasOurs = true;
     });
   }
 

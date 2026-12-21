@@ -1,4 +1,4 @@
-import { fontImportRuntime } from "@smithable/adapter-tanstack";
+import { fontImportRuntime, kitSources } from "@smithable/adapter-tanstack";
 import { RECORD_PROBE } from "./preview-discovery.js";
 
 /**
@@ -387,6 +387,35 @@ if (typeof window !== "undefined" && window.parent !== window) {
     } catch {}
     // An answer to the one who asked, whose origin is checked above.
     window.parent.postMessage({ source: "smithable-preview", type: "style-matched", hash: typeof event.data.hash === "string" ? event.data.hash : null, count, page: document.body.dataset.page ?? null, path: location.pathname }, event.origin);
+  });
+  // The kit renders these props on the mounted section. The proposal and theme sheets
+  // remain independent of section backgrounds.
+  const backgrounds = new Map();
+  window.sectionBackgrounds = backgrounds;
+  window.addEventListener("message", (event) => {
+    if (designOnly() || event.source !== window.parent || event.data?.type !== "smithable:section-background") return;
+    if (!trusted(event.origin)) return;
+    const { place, band, field } = event.data;
+    if (typeof place !== "string" || !/^pages[.][a-zA-Z0-9_-]+[.][a-zA-Z0-9_-]+$/.test(place)) return;
+    if (band !== undefined && !["none", "muted", "primary", "inverse"].includes(band)) return;
+    if (field !== undefined && !["none", "shapes-horizon", "shapes-slopes", "shapes-fan"].includes(field)) return;
+    if (band !== undefined && field !== undefined) return;
+    // The generator only ships the shapes sheet when the app already uses a shape.
+    if (field && field !== "none" && !document.getElementById("sm-hero-shapes")) {
+      const sheet = document.createElement("style");
+      sheet.id = "sm-hero-shapes";
+      sheet.textContent = ${JSON.stringify(kitSources["src/kit/looks/hero-shapes.css"])};
+      document.head.append(sheet);
+    }
+    const previous = backgrounds.get(place);
+    if (previous?.band !== band || previous?.field !== field) {
+      if (band === undefined && field === undefined) backgrounds.delete(place);
+      else backgrounds.set(place, band === undefined ? { field } : { band });
+      window.dispatchEvent(new Event("section-background"));
+    }
+    if (document.querySelector('[data-sm-background="' + place + '"]'))
+      window.parent.postMessage(
+        { source: "smithable-preview", type: "background-seen", place, documentId }, event.origin);
   });
   let scheme = "";
   const applyScheme = () => {
@@ -956,7 +985,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
     }, Math.min(1500 * 2 ** (tries - 1), 12000));
   } else {
     if (counted) remember(0);
-    post({ type: "ready" });
+    post({ type: "ready", documentId });
     // The dev server's own error overlay (a page updated while the app was still writing a file
     // it imports) that stays two seconds is treated the same way: the page is loaded again, up
     // to three times in a row (ten quiet seconds end a row), then it is left as it is.
