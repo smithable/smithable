@@ -5,7 +5,9 @@
 import { type AuthIR, PEOPLE_MAX, personaFor, sampleRoles } from "@smithable/core";
 import { useEffect, useRef, useState } from "react";
 import { api, type PeopleState } from "./api";
-import { Button, cx, Input, Select } from "./ui";
+import { Button, cx, DialogHeader, Input, Select } from "./ui";
+
+type PersonDraft = { name: string; role: string; persona: string };
 
 export function PeoplePanel({
   state,
@@ -26,12 +28,53 @@ export function PeoplePanel({
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const discard = useRef<HTMLDialogElement>(null);
+  const [draft, setDraft] = useState<PersonDraft>(() => {
+    const role = sampleRoles(auth).find((role) => role !== "visitor") ?? "visitor";
+    return { name: "", role, persona: personaFor(role, auth) };
+  });
+  const cleanDraft = useRef(draft);
+  const writing = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<string>();
+  const requestClose = () => {
+    if (writing.current || discard.current?.open) return;
+    if (
+      draft.name ||
+      draft.role !== cleanDraft.current.role ||
+      draft.persona !== cleanDraft.current.persona
+    ) {
+      discard.current?.showModal();
+    } else {
+      dialog.current?.close();
+    }
+  };
+
+  const mutate = async (write: () => Promise<boolean>) => {
+    if (writing.current) return false;
+    writing.current = true;
+    setPending(true);
+    setFailure(undefined);
+    try {
+      return await write();
+    } catch (error) {
+      setFailure((error as Error).message);
+      return false;
+    } finally {
+      writing.current = false;
+      setPending(false);
+    }
+  };
+
   useEffect(() => {
     dialog.current?.show();
     api.people().then(onState, () => {});
   }, [onState]);
   const act = (what: "run" | "fast" | "everything" | "pause" | "step" | "clear") =>
-    api.peopleDo(what, what === "step" ? mode : undefined).then(onState, () => {});
+    mutate(async () => {
+      onState(await api.peopleDo(what, what === "step" ? mode : undefined));
+      return true;
+    });
   // Sensible, or trying everything (sample-users.md §3a); the run's own mode while one is under way.
   const [chosen, setChosen] = useState<"sensible" | "everything">("sensible");
   const mode = state?.running ? state.mode : chosen;
@@ -39,33 +82,58 @@ export function PeoplePanel({
   const run = (next = mode) =>
     act(next === "everything" ? "everything" : state?.running && state.fast ? "fast" : "run");
   const feed = [...(state?.feed ?? [])].reverse();
-  const [failure, setFailure] = useState<string>();
   // Adding and removing are changes to samples/people.yml, through the operations like any other.
-  const change = async (name: string, args: Record<string, unknown>) => {
-    setFailure(undefined);
-    try {
+  const change = (name: string, args: Record<string, unknown>) =>
+    mutate(async () => {
       const result = await api.operation(name, args);
-      if (!result.ok) setFailure(result.output);
-      else await api.people().then(onState);
-      return result.ok;
-    } catch (error) {
-      setFailure((error as Error).message);
+      if (!result.ok) {
+        setFailure(result.output);
+        return false;
+      }
+      // A failed refresh must not turn a successful write into a retry of the operation.
+      await api
+        .people()
+        .then(onState, () => setFailure("Saved. Sample users could not be refreshed."));
+      return true;
+    });
+  const add = async () => {
+    const { name, role, persona } = draft;
+    if (
+      !(await change("addSampleUser", {
+        name: name.trim(),
+        role,
+        ...(persona.trim() ? { persona: persona.trim() } : {}),
+      }))
+    )
       return false;
-    }
+    cleanDraft.current = { ...draft, name: "" };
+    setDraft(cleanDraft.current);
+    return true;
   };
   return (
     <dialog
       ref={dialog}
       aria-label="Sample users"
       onClose={onClose}
+      onCancel={(event) => {
+        event.preventDefault();
+        requestClose();
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || discard.current?.open) return;
+        event.preventDefault();
+        event.stopPropagation();
+        requestClose();
+      }}
       className="fixed right-4 bottom-4 left-auto top-auto z-50 m-0 flex max-h-[70vh] w-[min(26rem,94vw)] flex-col rounded-lg border border-line bg-panel p-0 text-fg shadow-xl"
     >
-      <div className="flex items-center gap-2 border-b border-line px-3 py-2">
-        <h2 className="flex-1 text-sm font-semibold">Sample users</h2>
-        <Button variant="ghost" className="h-6" onClick={() => dialog.current?.close()}>
-          Close
-        </Button>
-      </div>
+      <DialogHeader
+        title="Sample users"
+        titleClassName="text-sm font-semibold"
+        closeLabel="Close sample users"
+        onClose={requestClose}
+        disabled={pending}
+      />
       <div className="min-h-0 space-y-3 overflow-auto p-3 text-sm">
         <p className="text-muted">
           People of the sample data who use the app by themselves, each at their own pace, through
@@ -77,6 +145,7 @@ export function PeoplePanel({
             week".
           </p>
         )}
+        {pending && <p role="status">Saving sample users…</p>}
         {state?.stopped && (
           <p role="status" className="text-amber-800">
             {state.stopped}
@@ -84,18 +153,26 @@ export function PeoplePanel({
         )}
         <div className="flex flex-wrap items-center gap-2">
           {state?.running ? (
-            <Button onClick={() => void act("pause")}>Pause</Button>
+            <Button disabled={pending} onClick={() => void act("pause")}>
+              Pause
+            </Button>
           ) : (
-            <Button onClick={() => void run()}>Let them run</Button>
+            <Button disabled={pending} onClick={() => void run()}>
+              Let them run
+            </Button>
           )}
-          <Button variant="ghost" onClick={() => void act("step")} disabled={state?.running}>
+          <Button
+            variant="ghost"
+            onClick={() => void act("step")}
+            disabled={pending || state?.running}
+          >
             One move
           </Button>
           <Button
             variant="ghost"
             title="Moves picked at random, one after another, without a model: a quick test"
             onClick={() => void act("fast")}
-            disabled={state?.running && state.fast}
+            disabled={pending || (state?.running && state.fast)}
           >
             Fast
           </Button>
@@ -104,6 +181,7 @@ export function PeoplePanel({
             className="h-7 rounded border border-line bg-panel px-1 text-xs"
             title="Sensible: each does what makes sense next. Try everything: every move with every value the rules allow and forbid, to find faults."
             value={mode}
+            disabled={pending}
             onChange={(e) => {
               const next = e.target.value as "sensible" | "everything";
               setChosen(next);
@@ -157,7 +235,7 @@ export function PeoplePanel({
                   variant="ghost"
                   className="h-6"
                   title={`Remove ${p.name} from the sample users`}
-                  disabled={state.running}
+                  disabled={pending || state.running}
                   onClick={() => void change("removeSampleUser", { name: p.name })}
                 >
                   Remove
@@ -172,13 +250,18 @@ export function PeoplePanel({
           </p>
         )}
         {state && state.people.length < PEOPLE_MAX && !state.running && (
-          <AddPerson auth={auth} onAdd={(args) => change("addSampleUser", args)} />
+          <AddPerson auth={auth} draft={draft} onDraft={setDraft} onAdd={add} pending={pending} />
         )}
         {feed.length > 0 && (
           <div className="space-y-1">
             <div className="flex items-center">
               <h3 className="flex-1 text-xs font-semibold text-muted uppercase">What they did</h3>
-              <Button variant="ghost" className="h-6" onClick={() => void act("clear")}>
+              <Button
+                variant="ghost"
+                className="h-6"
+                disabled={pending}
+                onClick={() => void act("clear")}
+              >
                 Clear
               </Button>
             </div>
@@ -211,6 +294,32 @@ export function PeoplePanel({
           </div>
         )}
       </div>
+      <dialog
+        ref={discard}
+        aria-label="Discard sample user draft?"
+        onCancel={(event) => event.stopPropagation()}
+        onClose={(event) => event.stopPropagation()}
+        className="m-auto w-[min(24rem,92vw)] rounded-lg bg-panel p-0 text-fg shadow-xl backdrop:bg-black/40"
+      >
+        <DialogHeader
+          title="Discard sample user draft?"
+          closeLabel="Close discard confirmation"
+          onClose={() => discard.current?.close()}
+        />
+        <div className="flex flex-wrap justify-end gap-2 p-4">
+          <Button variant="ghost" onClick={() => discard.current?.close()}>
+            Keep editing
+          </Button>
+          <Button
+            onClick={() => {
+              discard.current?.close();
+              dialog.current?.close();
+            }}
+          >
+            Discard changes
+          </Button>
+        </div>
+      </dialog>
     </dialog>
   );
 }
@@ -225,19 +334,23 @@ const time = (at: string) =>
 /** One more sample user: a name, a role, and a persona, suggested from the role. */
 function AddPerson({
   auth,
+  draft,
+  onDraft,
   onAdd,
+  pending,
 }: {
   auth?: AuthIR;
-  onAdd: (args: { name: string; role: string; persona?: string }) => Promise<boolean>;
+  draft: PersonDraft;
+  onDraft: (draft: PersonDraft) => void;
+  onAdd: () => Promise<boolean>;
+  pending: boolean;
 }) {
   const roles = sampleRoles(auth);
+  const { name, role, persona } = draft;
   const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [role, setRole] = useState(roles.find((r) => r !== "visitor") ?? "visitor");
-  const [persona, setPersona] = useState(() => personaFor(role, auth));
   if (!open)
     return (
-      <Button variant="ghost" onClick={() => setOpen(true)}>
+      <Button variant="ghost" disabled={pending} onClick={() => setOpen(true)}>
         Add a sample user
       </Button>
     );
@@ -248,16 +361,7 @@ function AddPerson({
       onSubmit={async (e) => {
         e.preventDefault();
         // An empty persona is the role's own description, as the operation gives it.
-        if (
-          await onAdd({
-            name: name.trim(),
-            role,
-            ...(persona.trim() ? { persona: persona.trim() } : {}),
-          })
-        ) {
-          setName("");
-          setOpen(false);
-        }
+        if (await onAdd()) setOpen(false);
       }}
     >
       <Input
@@ -265,27 +369,36 @@ function AddPerson({
         placeholder="Name"
         required
         value={name}
-        onChange={(e) => setName(e.target.value)}
+        disabled={pending}
+        onChange={(e) => onDraft({ ...draft, name: e.target.value })}
       />
       <Select
         aria-label="Role"
         value={role}
         options={roles}
+        disabled={pending}
         onChange={(e) => {
           // The persona follows the role until it is written by hand.
-          if (persona === personaFor(role, auth)) setPersona(personaFor(e.target.value, auth));
-          setRole(e.target.value);
+          const nextRole = e.target.value;
+          onDraft({
+            ...draft,
+            role: nextRole,
+            persona: persona === personaFor(role, auth) ? personaFor(nextRole, auth) : persona,
+          });
         }}
       />
       <Input
         aria-label="Persona"
         placeholder="Who they are and what they do, in a sentence"
         value={persona}
-        onChange={(e) => setPersona(e.target.value)}
+        disabled={pending}
+        onChange={(e) => onDraft({ ...draft, persona: e.target.value })}
       />
       <div className="flex gap-2">
-        <Button type="submit">Add</Button>
-        <Button variant="ghost" type="button" onClick={() => setOpen(false)}>
+        <Button type="submit" disabled={pending}>
+          Add
+        </Button>
+        <Button variant="ghost" type="button" disabled={pending} onClick={() => setOpen(false)}>
           Cancel
         </Button>
       </div>

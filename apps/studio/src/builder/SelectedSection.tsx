@@ -9,13 +9,23 @@ import {
   stagePage,
   type ThemeIR,
 } from "@smithable/core";
-import { type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { api, type Project } from "../api";
 import type { Spec } from "../engine";
 import { LookSession } from "../first-look";
 import { backgroundPreview, type Selection } from "../preview";
 import { onlyTextSince, sectionBackground } from "../preview-background";
-import { Button, useMedia } from "../ui";
+import { Button, useMedia, WindowCloseButton } from "../ui";
+import type { DraftClose } from "./draft-close";
 import { heroLayoutOps } from "./hero-layout";
 import { PhotoLibrary } from "./PhotoLibrary";
 import { MOST_AT_ONCE } from "./photo-library";
@@ -232,6 +242,7 @@ export function SelectedSection({
   latest,
   sectionTurn,
   close,
+  closeFromStudio,
   atPicture,
   ask,
   position,
@@ -248,6 +259,8 @@ export function SelectedSection({
   latest: () => Project | undefined;
   sectionTurn: (work: () => Promise<void>) => Promise<void>;
   close: () => void;
+  /** Escape outside the form uses the same close guard. */
+  closeFromStudio: RefObject<DraftClose | undefined>;
   /** Opened by a click on the section's picture: the form starts at it (T1686). */
   atPicture?: boolean;
   ask: () => void;
@@ -558,9 +571,21 @@ export function SelectedSection({
     running.current = false;
     if (mounted.current) close();
   };
-  const keep = () => {
-    if (!running.current) close();
-  };
+  const keep = useCallback(
+    (after = close) => {
+      if (running.current) return false;
+      after();
+      return true;
+    },
+    [close],
+  );
+  useLayoutEffect(() => {
+    const guard = { request: keep, hasDraft: () => running.current || Boolean(error) };
+    closeFromStudio.current = guard;
+    return () => {
+      if (closeFromStudio.current === guard) closeFromStudio.current = undefined;
+    };
+  }, [closeFromStudio, error, keep]);
   return (
     <div
       ref={panel}
@@ -572,7 +597,13 @@ export function SelectedSection({
       className="fixed inset-x-1.5 bottom-1.5 z-[55] flex max-h-[60dvh] flex-col rounded-2xl border border-line bg-panel shadow-xl focus:outline-none lg:inset-x-auto lg:bottom-auto lg:max-h-[calc(100dvh-5.5rem)] lg:w-[26rem]"
       style={narrow ? undefined : position}
       onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          (event.target instanceof Element && event.target.closest("dialog[open]"))
+        )
+          return;
+        event.preventDefault();
         event.stopPropagation();
         keep();
       }}
@@ -588,15 +619,11 @@ export function SelectedSection({
         >
           Describe another change
         </button>
-        <button
-          type="button"
-          aria-label="Close selection"
-          title="Close selection"
-          className="grid size-8 shrink-0 place-items-center rounded text-muted hover:bg-subtle"
-          onClick={keep}
-        >
-          <span aria-hidden="true">×</span>
-        </button>
+        <WindowCloseButton
+          label="Keep and close selection"
+          onClose={() => keep()}
+          disabled={busy}
+        />
       </header>
       <div className="min-h-0 flex-1 space-y-3 overflow-auto overscroll-contain px-3 py-2">
         {section.choices.length === 0 && !section.picture && (
@@ -706,7 +733,7 @@ export function SelectedSection({
         <footer className="flex items-center justify-between gap-2 border-t border-line px-3 py-2">
           <p aria-live="polite" className="min-w-0 text-xs text-muted">
             {changed
-              ? "Cancel puts the section back as it was."
+              ? "Closing keeps changes. Cancel puts the section back as it was."
               : "Pick one to see it in the preview."}
           </p>
           <span className="flex shrink-0 gap-2">
@@ -714,7 +741,7 @@ export function SelectedSection({
               Cancel
             </Button>
             {changed && (
-              <Button variant="primary" disabled={busy} onClick={keep}>
+              <Button variant="primary" disabled={busy} onClick={() => keep()}>
                 Apply
               </Button>
             )}

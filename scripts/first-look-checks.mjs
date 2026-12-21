@@ -79,9 +79,10 @@ export async function pastOverlay(page) {
  * While the picker is open only the preview and the picker show; closing brings back the rest.
  * A theme card is only tried on in the preview (T1164): no operation, and Cancel takes it off.
  */
-async function checkPickerAlone(browser, base, shot) {
+async function checkPickerAlone(browser, base, shot, phone = false) {
   // Docked Smith, and No code as a third window.
-  const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  const viewport = phone ? { width: 390, height: 700 } : { width: 1366, height: 900 };
+  const context = await browser.newContext({ viewport });
   await stubPictureCatalogue(context);
   await asNewApp(context);
   await context.addInitScript(() =>
@@ -100,7 +101,32 @@ async function checkPickerAlone(browser, base, shot) {
     await picker.waitFor();
     // The preview is its own box, not a [data-window]: beside the picker it is all that shows.
     await page.locator("[data-guide-view]").waitFor();
-    assert.deepEqual(await windows(), [], "windows beside the open picker");
+    if (phone) {
+      // The swipe row keeps the other windows mounted offscreen. Wait for the preview's slot
+      // and rule out any visible pixels from another window.
+      await page.waitForFunction(() => {
+        const preview = document.querySelector("[data-guide-view]");
+        if (!preview) return false;
+        const windows = document.querySelectorAll("[data-window]");
+        return new Promise((resolve) => {
+          const observer = new IntersectionObserver((entries) => {
+            observer.disconnect();
+            // Use the browser's clipped rectangle and compare on the device pixel grid.
+            // The translated row can leave a floating-point sliver at the viewport edge.
+            const pixel = (coordinate) => Math.round(coordinate * window.devicePixelRatio);
+            const visible = entries.filter(
+              ({ intersectionRect: box }) =>
+                pixel(box.right) > pixel(box.left) && pixel(box.bottom) > pixel(box.top),
+            );
+            resolve(visible.length === 1 && visible[0].target === preview);
+          });
+          observer.observe(preview);
+          for (const panel of windows) observer.observe(panel);
+        });
+      });
+    } else {
+      assert.deepEqual(await windows(), [], "windows beside the open picker");
+    }
     const sent = operations(page);
     const tried = page.frameLocator('iframe[title="App preview"]').locator("#sm-theme");
     // By its name: a locator on aria-pressed="false" would move to another card after the click.
@@ -113,10 +139,12 @@ async function checkPickerAlone(browser, base, shot) {
     await other.click();
     assert.equal(await other.getAttribute("aria-pressed"), "true", "the card shows chosen at once");
     await tried.waitFor({ state: "attached" });
-    await page.keyboard.press("Escape");
+    if (phone) await picker.getByRole("button", { name: "Close first look", exact: true }).click();
+    else await page.keyboard.press("Escape");
     await picker.waitFor({ state: "detached" });
     await tried.waitFor({ state: "detached" });
     assert.deepEqual(sent, [], "a tried or cancelled theme wrote something");
+    if (phone) return;
     await page.locator("[data-window='manual']").waitFor();
     assert.deepEqual((await windows()).sort(), ["manual", "smith"], "windows after the picker");
     // A change of the look with nothing named opens Look with Smith's line, by rule and with no
@@ -155,6 +183,7 @@ async function checkPickerAlone(browser, base, shot) {
 /** `shot`: where a failure's picture goes (CI keeps the Studio check's failure.png). */
 export async function checkFirstLook(browser, base, shot) {
   await checkPickerAlone(browser, base, shot);
+  await checkPickerAlone(browser, base, shot, true);
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await skipVoiceWelcome(context);
   const page = await context.newPage();
@@ -393,7 +422,7 @@ export async function checkFirstLook(browser, base, shot) {
     await look.click();
     await applyCard(current);
     const chosen = await project();
-    await panel.getByRole("button", { name: "Close Look", exact: true }).click();
+    await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
     await panel.waitFor({ state: "detached" });
     assert.equal((await project()).files.ux, chosen.files.ux, "Close did not keep the change");
     // A theme only tried on is applied by Close, one setTheme (one Undo away), and comes off.
@@ -401,7 +430,8 @@ export async function checkFirstLook(browser, base, shot) {
     await panel.getByRole("button", { name: alternativeName, exact: true }).click();
     await tried.waitFor({ state: "attached" });
     const closing = operations(page);
-    await panel.getByRole("button", { name: "Close Look", exact: true }).click();
+    await panel.getByText("Closing keeps changes.", { exact: true }).waitFor();
+    await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
     await panel.waitFor({ state: "detached" });
     await tried.waitFor({ state: "detached" });
     assert.deepEqual(closing, ["setTheme"], "Close made other changes than one setTheme");

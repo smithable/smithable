@@ -6,7 +6,7 @@ import {
   SITE_HEADER_PARTS,
   themeNamed,
 } from "@smithable/core";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { parseDocument } from "yaml";
 import {
   BadgeNote,
@@ -74,7 +74,7 @@ import {
   tryThemeInPreview,
 } from "./preview";
 import { ThemeCards } from "./ThemeCards";
-import { Button, cx, Select } from "./ui";
+import { Button, cx, Select, WindowCloseButton } from "./ui";
 
 /** The settings Look shows, each a key of smithable.ux.yml's theme (look.md §1). */
 const SETTINGS = {
@@ -162,6 +162,7 @@ export function LookPanel({
   onVisit,
   onRefresh,
   onCustomize,
+  closeFromToolbar,
   away = false,
   spent = 0,
   onClose,
@@ -181,6 +182,7 @@ export function LookPanel({
     page?: string;
     session: LookSession;
   }) => void;
+  closeFromToolbar: RefObject<(() => void) | undefined>;
   /** The lab is open on top: Look stays, hidden, with its draft. */
   away?: boolean;
   /** Counts the times the lab kept what Look had tried: that draft is spent. */
@@ -249,6 +251,11 @@ export function LookPanel({
     };
   }, [subjects]);
   const [pending, setPending] = useState(0);
+  const pendingNow = useRef(0);
+  const countPending = (delta: number) => {
+    pendingNow.current += delta;
+    setPending(pendingNow.current);
+  };
   // The lab kept what was tried on here (its Apply, or Save them): nothing is tried on any more.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when the lab says so
   useEffect(() => {
@@ -285,6 +292,16 @@ export function LookPanel({
       )
     : appPreset;
   const heading = useRef<HTMLHeadingElement>(null);
+  const customizeActions = useRef<HTMLSpanElement>(null);
+  const wasAway = useRef(away);
+  useLayoutEffect(() => {
+    if (wasAway.current && !away)
+      (
+        customizeActions.current?.querySelector<HTMLButtonElement>("button:not(:disabled)") ??
+        heading.current
+      )?.focus({ preventScroll: true });
+    wasAway.current = away;
+  }, [away]);
   // It hangs under Studio's header, whatever rows the header shows.
   const [top, setTop] = useState(0);
   useLayoutEffect(() => {
@@ -296,8 +313,7 @@ export function LookPanel({
     observer.observe(header);
     return () => observer.disconnect();
   }, []);
-  // Focus goes back to what opened Look (its toolbar button) when the panel closes, also when
-  // Customize opens the editor, so the editor gives it back there in turn.
+  // Closing Look returns focus to the control that opened it.
   useEffect(() => {
     const previous = document.activeElement;
     heading.current?.focus();
@@ -316,7 +332,7 @@ export function LookPanel({
     report?: (message: string | undefined) => void,
   ) => {
     if (closed.current || removing.current) return false;
-    setPending((n) => n + 1);
+    countPending(1);
     setError(undefined);
     report?.(undefined);
     try {
@@ -327,8 +343,13 @@ export function LookPanel({
       else setError((reason as Error).message);
       return false;
     } finally {
-      await onRefresh();
-      setPending((n) => n - 1);
+      try {
+        await onRefresh();
+      } catch (reason) {
+        setError((message) => message ?? (reason as Error).message);
+      } finally {
+        countPending(-1);
+      }
     }
   };
   // The app-wide settings written at once (base color, motion, menu): one change each, in Look's
@@ -527,7 +548,7 @@ export function LookPanel({
       return;
     }
     removing.current = true;
-    setPending((count) => count + 1);
+    countPending(1);
     setError(undefined);
     try {
       const { page, section, revision } = request;
@@ -552,7 +573,7 @@ export function LookPanel({
         setError((message) => message ?? (reason as Error).message);
       } finally {
         removing.current = false;
-        setPending((count) => count - 1);
+        countPending(-1);
         heading.current?.focus();
       }
     }
@@ -607,15 +628,14 @@ export function LookPanel({
     return false;
   };
   const close = async (keep: boolean, customize = false) => {
-    if (closed.current || applying.current || removing.current) return;
+    if (closed.current || applying.current || removing.current || pendingNow.current) return;
     if (customize && !allowed({ type: "customize" })) return;
     setVisiting(undefined);
     // X and Escape apply what is only tried on; a refused one keeps the panel open, still tried.
     // Customize writes nothing: the theme and the settings tried on go to the lab as a draft.
-    if (keep && !customize && tried && !(await applyDraft())) return;
+    if (keep && !customize && !draftIsEmpty(draftNow.current) && !(await applyDraft())) return;
     if (customize) {
-      // Nothing is finished here: the lab's Cancel undoes this session's changes, its Close keeps
-      // them, and Back returns to this panel as it is.
+      // The lab's Cancel undoes this session. Closing the lab or going back returns here.
       const { preset: theme, ...settings } = draftNow.current;
       await onRefresh();
       onCustomize({
@@ -637,6 +657,15 @@ export function LookPanel({
     await onRefresh();
     onClose({ ...(refusal ? { error: refusal } : {}), kept: keep && session.changed });
   };
+  useLayoutEffect(() => {
+    const request = () => {
+      if (!away) void close(true);
+    };
+    closeFromToolbar.current = request;
+    return () => {
+      if (closeFromToolbar.current === request) closeFromToolbar.current = undefined;
+    };
+  });
   const id = useId();
   const ux = project.files.ux;
   // Pictures are the whole app's: a page's own look has none of them (T4296).
@@ -702,10 +731,10 @@ export function LookPanel({
       className={cx("look-panel", `look-panel-${place}`)}
       style={{ ...(place === "sheet" ? {} : { top }), ...(away ? { display: "none" } : {}) }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          void close(true);
-        }
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void close(true);
       }}
     >
       <div className="flex shrink-0 items-start justify-between gap-2 px-4 pt-4">
@@ -722,25 +751,11 @@ export function LookPanel({
             {target.kind === "app" ? "Whole app" : `This page · ${target.route}`}
           </p>
         </div>
-        <button
-          type="button"
-          aria-label="Close Look"
-          title="Close Look"
-          disabled={closing || removing.current}
-          className="grid size-8 place-items-center rounded-md text-muted hover:bg-subtle hover:text-fg"
-          onClick={() => void close(true)}
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            className="size-5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-          >
-            <path d="M6 6l12 12M18 6 6 18" />
-          </svg>
-        </button>
+        <WindowCloseButton
+          label="Apply and close Look"
+          disabled={closing || pending > 0}
+          onClose={() => void close(true)}
+        />
       </div>
       <div className="min-h-0 flex-1 space-y-4 overflow-auto px-4 py-3">
         <div className="space-y-1">
@@ -1117,20 +1132,23 @@ export function LookPanel({
           {notice}
         </p>
       )}
-      <div className="flex shrink-0 items-center justify-between gap-3 border-t border-line p-4">
-        <Button variant="ghost" disabled={closing} onClick={() => void close(false)}>
+      <p className="shrink-0 border-t border-line px-4 pt-3 text-xs text-muted">
+        Closing keeps changes.
+      </p>
+      <div className="flex shrink-0 items-center justify-between gap-3 px-4 pb-4 pt-2">
+        <Button variant="ghost" disabled={closing || pending > 0} onClick={() => void close(false)}>
           Cancel
         </Button>
-        <span className="flex items-center gap-2">
+        <span ref={customizeActions} className="flex items-center gap-2">
           <Button
             variant={tried ? "ghost" : "primary"}
-            disabled={closing}
+            disabled={closing || pending > 0}
             onClick={() => void close(true, true)}
           >
             Customize
           </Button>
           {tried && (
-            <Button disabled={busy} onClick={() => void applyDraft()}>
+            <Button disabled={busy || pending > 0} onClick={() => void applyDraft()}>
               Apply
             </Button>
           )}

@@ -36,6 +36,29 @@ export function Button({
   );
 }
 
+export function WindowCloseButton({
+  label,
+  onClose,
+  disabled,
+}: {
+  label: string;
+  onClose: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      className="grid size-8 shrink-0 place-items-center rounded text-muted hover:bg-subtle focus-visible:outline-2 disabled:opacity-40"
+      onClick={onClose}
+    >
+      <span aria-hidden="true">×</span>
+    </button>
+  );
+}
+
 /**
  * The × at the top right of a native dialog, kept in view while the contents scroll (the closing rule, H581):
  * Escape and this close the same way, through the dialog's own close. Named for the window ("Close report").
@@ -56,16 +79,7 @@ export function DialogHeader({
   return (
     <header className="sticky top-0 z-10 flex items-center gap-2 rounded-t-lg border-b border-line bg-panel px-4 py-2">
       <h2 className={cx("min-w-0 flex-1", titleClassName)}>{title}</h2>
-      <button
-        type="button"
-        aria-label={closeLabel}
-        title={closeLabel}
-        disabled={disabled}
-        className="grid size-8 shrink-0 place-items-center rounded text-muted hover:bg-subtle focus-visible:outline-2 disabled:opacity-40"
-        onClick={onClose}
-      >
-        <span aria-hidden="true">×</span>
-      </button>
+      <WindowCloseButton label={closeLabel} disabled={disabled} onClose={onClose} />
     </header>
   );
 }

@@ -1,11 +1,19 @@
 import { humanize, SECTION_LOOKS } from "@smithable/core";
-import { type CSSProperties, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type RefObject,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import type { Spec } from "../engine";
 import type { Selection } from "../preview";
 import { OverlayPositionControl, useOverlayPosition } from "../StudioOverlay";
-import { Button, Select, Tabs, useMedia } from "../ui";
+import { Button, Select, Tabs, useMedia, WindowCloseButton } from "../ui";
 import type { Run } from "./ChangeForms";
+import { type DraftClose, useDraftClose } from "./draft-close";
 import { SectionChoice } from "./Look";
 
 export function selectedButton(selection: Selection | undefined, spec: Spec) {
@@ -38,6 +46,7 @@ export function SelectedButton({
   button,
   run,
   close,
+  closeFromStudio,
   host,
   position,
   reveal,
@@ -45,6 +54,7 @@ export function SelectedButton({
   button: NonNullable<ReturnType<typeof selectedButton>>;
   run: Run;
   close: () => void;
+  closeFromStudio: RefObject<DraftClose | undefined>;
   host?: HTMLDivElement | null;
   position?: CSSProperties;
   reveal: (sheetTop: number) => void;
@@ -54,6 +64,7 @@ export function SelectedButton({
   const [text, setText] = useState(button.label);
   const [target, setTarget] = useState(button.target);
   const [saving, setSaving] = useState(false);
+  const writing = useRef(false);
   const heading = useId();
   const control = useId();
   const panel = useRef<HTMLDivElement>(null);
@@ -74,25 +85,37 @@ export function SelectedButton({
     };
   }, [narrow, standalone, reveal]);
   const layouts = SECTION_LOOKS.hero?.layout;
+  const layoutChanged = layout !== undefined && layout !== String(button.layout ?? "inherit");
+  const textChanged = text !== button.label;
+  const targetChanged = target !== button.target;
+  const { requestClose, confirmation } = useDraftClose(
+    closeFromStudio,
+    close,
+    layoutChanged || textChanged || targetChanged,
+    writing,
+  );
   const meaningful =
     tab === "look"
-      ? layout !== undefined && layout !== String(button.layout ?? "inherit")
+      ? layoutChanged
       : tab === "text"
         ? Boolean(text.trim() && text.trim() !== button.label)
-        : target !== button.target;
+        : targetChanged;
   if (host === null) return null;
   const form = (
     <form
       aria-labelledby={heading}
+      aria-busy={saving}
       className="space-y-3 p-3"
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || saving) return;
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        event.preventDefault();
         event.stopPropagation();
-        close();
+        requestClose();
       }}
       onSubmit={async (event) => {
         event.preventDefault();
-        if (!meaningful || saving) return;
+        if (!meaningful || writing.current) return;
+        writing.current = true;
         setSaving(true);
         try {
           const ok =
@@ -109,8 +132,15 @@ export function SelectedButton({
                     text: text.trim(),
                   })
                 : await run("setHeroButtons", { page: button.page, [button.key]: target });
-          if (ok) close();
+          if (
+            ok &&
+            (tab === "look" || !layoutChanged) &&
+            (tab === "text" || !textChanged) &&
+            (tab === "behavior" || !targetChanged)
+          )
+            close();
         } finally {
+          writing.current = false;
           setSaving(false);
         }
       }}
@@ -121,80 +151,84 @@ export function SelectedButton({
             {button.label}
           </h2>
           {!narrow && <OverlayPositionControl label="selection" movement={movement} />}
-          <button
-            type="button"
-            aria-label="Close selection"
-            title="Close selection"
+          <WindowCloseButton
+            label="Close selection"
             disabled={saving}
-            className="grid size-8 shrink-0 place-items-center rounded text-muted hover:bg-subtle disabled:opacity-40"
-            onClick={close}
-          >
-            <span aria-hidden="true">×</span>
-          </button>
+            onClose={() => requestClose()}
+          />
         </header>
       ) : (
         <h2 id={heading} className="text-sm font-semibold">
           {button.label}
         </h2>
       )}
-      <Tabs
-        tabs={[
-          ["look", "Look"],
-          ["text", "Text"],
-          ["behavior", "What it does"],
-        ]}
-        value={tab}
-        onChange={setTab}
-      />
-      {tab === "look" && Array.isArray(layouts) && (
-        <SectionChoice
-          page={button.page}
-          section={button.section}
-          name="layout"
-          label="Hero layout"
-          values={layouts}
-          current={button.layout}
-          value={layout}
-          set={setLayout}
+      {saving && <p role="status">Saving button…</p>}
+      <fieldset disabled={saving} className="min-w-0 space-y-3">
+        <Tabs
+          tabs={[
+            ["look", "Look"],
+            ["text", "Text"],
+            ["behavior", "What it does"],
+          ]}
+          value={tab}
+          onChange={setTab}
         />
-      )}
-      {tab === "text" && (
-        <label htmlFor={control} className="block space-y-1 text-sm">
-          <span>Button text</span>
-          <input
-            id={control}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            className="block h-8 w-full rounded border border-line bg-panel px-2"
+        {tab === "look" && Array.isArray(layouts) && (
+          <SectionChoice
+            page={button.page}
+            section={button.section}
+            name="layout"
+            label="Hero layout"
+            values={layouts}
+            current={button.layout}
+            value={layout}
+            set={setLayout}
           />
-        </label>
-      )}
-      {tab === "behavior" && (
-        <label htmlFor={control} className="flex items-center justify-between gap-2 text-sm">
-          <span>Opens</span>
-          <Select
-            id={control}
-            value={target}
-            onChange={(event) => setTarget(event.target.value)}
-            options={[
-              ["none", button.key === "secondButton" ? "Hide second button" : "Default page"],
-              ...button.destinations,
-            ]}
-          />
-        </label>
-      )}
-      <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={close} disabled={saving}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={saving || !meaningful}>
-          Apply
-        </Button>
-      </div>
+        )}
+        {tab === "text" && (
+          <label htmlFor={control} className="block space-y-1 text-sm">
+            <span>Button text</span>
+            <input
+              id={control}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              className="block h-8 w-full rounded border border-line bg-panel px-2"
+            />
+          </label>
+        )}
+        {tab === "behavior" && (
+          <label htmlFor={control} className="flex items-center justify-between gap-2 text-sm">
+            <span>Opens</span>
+            <Select
+              id={control}
+              value={target}
+              onChange={(event) => setTarget(event.target.value)}
+              options={[
+                ["none", button.key === "secondButton" ? "Hide second button" : "Default page"],
+                ...button.destinations,
+              ]}
+            />
+          </label>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={() => requestClose()} disabled={saving}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={saving || !meaningful}>
+            Apply
+          </Button>
+        </div>
+      </fieldset>
     </form>
   );
   return host ? (
-    createPortal(form, host)
+    createPortal(
+      <>
+        {form}
+        {confirmation}
+      </>,
+      host,
+    )
   ) : (
     <div
       ref={panel}
@@ -211,6 +245,7 @@ export function SelectedButton({
         </div>
       )}
       {form}
+      {confirmation}
     </div>
   );
 }

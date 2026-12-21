@@ -20,7 +20,7 @@ async function checkBuilder(page, phone) {
   const hint = (name) => page.getByRole("button", { name, exact: true });
   const look = page.getByRole("complementary", { name: "Look", exact: true });
   await (await toolbarAction(page, "Look")).click();
-  await look.getByRole("button", { name: "Close Look", exact: true }).click();
+  await look.getByRole("button", { name: "Apply and close Look", exact: true }).click();
   await look.waitFor({ state: "detached" });
 
   const showPreview = async () => {
@@ -246,7 +246,7 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
       const readUx = () =>
         page.evaluate(async () => (await (await fetch("/api/project")).json()).files.ux);
       const openingUx = await readUx();
-      const alternative = look.getByRole("button", { pressed: false }).first();
+      const alternative = look.locator('button[aria-pressed="false"]').first();
       const theme = await alternative.getAttribute("aria-label");
       assert.ok(theme, "The alternate theme needs an accessible name");
       await alternative.click();

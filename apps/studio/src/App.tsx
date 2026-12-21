@@ -26,6 +26,7 @@ import { keepNewerBeta } from "./beta-read";
 import { Ask, asksIn, type SpeechInput, usePresentation, type WalkLine } from "./builder/Ask";
 import { type AskDraft, askDraftKey, keepAskDraft, readAskDraft } from "./builder/ask-draft";
 import { ContentLab } from "./builder/ContentLab";
+import type { DraftClose } from "./builder/draft-close";
 import { NoCode, OPEN_PART, type OpenPart } from "./builder/NoCode";
 import { mailTemplates, OutgoingTemplate } from "./builder/OutgoingTemplate";
 import { PhotoLibrary } from "./builder/PhotoLibrary";
@@ -271,8 +272,16 @@ export function App() {
   const [lookFinished, setLookFinished] = useState<string>();
   // The Look panel (T1145): the whole app's look beside the preview, opened from the toolbar.
   const [lookOpen, setLookOpen] = useState(false);
+  const closeLookFromToolbar = useRef<() => void>(undefined);
   // The media library from the top bar, to manage files without changing a page (T1814).
   const [mediaOpen, setMediaOpen] = useState(false);
+  const afterMediaClose = useRef<() => void>(undefined);
+  useEffect(() => {
+    if (mediaOpen) return;
+    const show = afterMediaClose.current;
+    afterMediaClose.current = undefined;
+    show?.();
+  }, [mediaOpen]);
   const [troubleshooting, setTroubleshooting] = useState(false);
   const wakingNow = useSyncExternalStore(waking.subscribe, waking.get);
   const [outbox, setOutbox] = useState(false);
@@ -443,12 +452,29 @@ export function App() {
     setSelectedPart(undefined);
     clearPreviewSelection();
   }, []);
+  const closeSelectionFromStudio = useRef<DraftClose>(undefined);
   const stopSelecting = useCallback(() => {
+    const stop = () => {
+      clearSelection();
+      setSelecting(false);
+    };
+    if (closeSelectionFromStudio.current) closeSelectionFromStudio.current.request(stop);
+    else stop();
+  }, [clearSelection]);
+  const escapeSelection = useCallback(() => {
+    if (closeSelectionFromStudio.current) return closeSelectionFromStudio.current.request();
     clearSelection();
-    setSelecting(false);
+    return true;
   }, [clearSelection]);
   const selectedNow = useRef(selectedPart);
   selectedNow.current = selectedPart;
+  const changeSelection = useCallback((show: (guarded: boolean) => void) => {
+    const previous = selectedNow.current;
+    const guard = closeSelectionFromStudio.current;
+    if (previous && guard?.hasDraft?.()) {
+      if (!guard.request(() => show(true))) reselectInPreview(previous.concept);
+    } else show(false);
+  }, []);
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if (
@@ -458,8 +484,14 @@ export function App() {
         return;
       if (event.key === "Shift") setShiftSelect(true);
       // Escape lets go of the part first, then of Select.
-      if (event.key === "Escape" && selectedPart) clearSelection();
-      else if (event.key === "Escape" && selecting) stopSelecting();
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        document.querySelector("dialog:modal")
+      )
+        return;
+      if (selectedPart) escapeSelection();
+      else if (selecting) stopSelecting();
     };
     const keyup = (event: KeyboardEvent) => {
       if (event.key === "Shift") setShiftSelect(false);
@@ -477,7 +509,7 @@ export function App() {
       window.removeEventListener("blur", blur);
       document.removeEventListener("visibilitychange", hidden);
     };
-  }, [clearSelection, stopSelecting, selectedPart, selecting]);
+  }, [escapeSelection, stopSelecting, selectedPart, selecting]);
   const [place, setPlace] = useState<Place>(() => {
     try {
       const kept = JSON.parse(sessionStorage.getItem("smithable:place") ?? "") as Place;
@@ -899,7 +931,10 @@ export function App() {
       // The page lets go of its part (Escape there, the part gone, another page), or, with
       // nothing selected, Escape there ends Select.
       if (event.data.type === "selection-cleared") {
-        if (selectedNow.current) clearSelection();
+        const part = selectedNow.current;
+        if (part && event.data.escape) {
+          if (!escapeSelection()) reselectInPreview(part.concept);
+        } else if (part && !closeSelectionFromStudio.current?.hasDraft?.()) clearSelection();
         else if (event.data.escape) stopSelecting();
       }
       // Shift held in the page selects for as long as it is held: the Select button shows it (T1238).
@@ -909,7 +944,12 @@ export function App() {
       // A page loading again ends a selection, except a section's: its look changed, and its form stays.
       if (event.data.type === "ready")
         setSelectedPart((part) => {
-          if (!part?.concept?.startsWith("section:")) return undefined;
+          if (!part) return undefined;
+          if (
+            !part.concept.startsWith("section:") &&
+            !closeSelectionFromStudio.current?.hasDraft?.()
+          )
+            return undefined;
           reselectInPreview(part.concept);
           return part;
         });
@@ -922,13 +962,22 @@ export function App() {
         typeof event.data.concept === "string" &&
         /^(action|field|model|navigation|page|section|text):[\w.-]+$/.test(event.data.concept)
       ) {
-        if (!selectingCode) setSelectedPart(event.data);
-        reveal("selection");
+        const next: Selection = event.data;
+        if (!selectingCode && selectedNow.current?.concept !== next.concept) {
+          changeSelection((guarded) => {
+            setSelectedPart(next);
+            if (guarded) reselectInPreview(next.concept);
+            reveal("selection");
+          });
+        } else {
+          if (!selectingCode) setSelectedPart(next);
+          reveal("selection");
+        }
       }
     };
     window.addEventListener("message", receiveSelection);
     return () => window.removeEventListener("message", receiveSelection);
-  }, [clearSelection, stopSelecting, reveal, selectingCode]);
+  }, [changeSelection, clearSelection, escapeSelection, stopSelecting, reveal, selectingCode]);
   const projectKey = project ? onboardingProject(project) : "";
   const welcomeOriginProject = project?.localDir ?? "studio";
   const welcomeKey = JSON.stringify([welcomeOriginProject, project?.name]);
@@ -1942,7 +1991,7 @@ export function App() {
       pressed={lookOpen}
       disabled={!lookOpen && (busy || Boolean(pickingLook) || !spec.plugins)}
       onClick={() => {
-        if (lookOpen) return setLookOpen(false);
+        if (lookOpen) return closeLookFromToolbar.current?.();
         hint.dismiss("look-kept");
         openLook();
       }}
@@ -2029,20 +2078,21 @@ export function App() {
               // A use opens its section's form, as a click on the section in the preview does (T1818).
               show={([, page, name, ...rest]) => {
                 const concept = `section:${page}.${name}`;
+                // Remove the library's inert layer before asking about an editor underneath it.
+                afterMediaClose.current = () =>
+                  changeSelection(() => {
+                    setSelectedPart({
+                      type: "select",
+                      concept,
+                      // The section's own picture opens at its picture; an item's or a video's at the form.
+                      part: rest.length === 1 ? "picture" : null,
+                      page: page ?? null,
+                      columns: null,
+                    });
+                    reselectInPreview(concept);
+                    reveal("selection");
+                  });
                 setMediaOpen(false);
-                setSelectedPart({
-                  type: "select",
-                  concept,
-                  // The section's own picture opens at its picture; an item's or a video's at the form.
-                  part: rest.length === 1 ? "picture" : null,
-                  page: page ?? null,
-                  columns: null,
-                });
-                // After the library is gone and Studio behind it no longer inert.
-                setTimeout(() => {
-                  reselectInPreview(concept);
-                  reveal("selection");
-                }, 0);
               }}
             />
           </OnLatest>
@@ -2755,6 +2805,7 @@ export function App() {
               away={Boolean(editingLook)}
               spent={labKept}
               onCustomize={(fromLook) => setEditingLook({ project, path: keptPage(), fromLook })}
+              closeFromToolbar={closeLookFromToolbar}
               onClose={({ error, kept }) => {
                 setLookOpen(false);
                 if (kept) reveal("look-kept");
@@ -2785,7 +2836,7 @@ export function App() {
                         if (applied) setLabKept((count) => count + 1);
                       },
                     })}
-                // Close and Cancel end Look with the lab; Close keeps what Look had written.
+                // Cancel ends the entire try-on. A standalone lab closes directly.
                 onClose={(result) => {
                   const { session } = editingLook.fromLook;
                   setEditingLook(undefined);
@@ -2924,6 +2975,7 @@ export function App() {
               latest={() => lastRead.current}
               sectionTurn={sectionTurn}
               close={clearSelection}
+              closeFromStudio={closeSelectionFromStudio}
               atPicture={selectedPart?.part === "picture"}
               ask={() => workIn("smith")}
               position={sectionPosition}
@@ -2938,6 +2990,7 @@ export function App() {
               button={button}
               run={run}
               close={clearSelection}
+              closeFromStudio={closeSelectionFromStudio}
               host={smithVisible && !overlaid ? selectionHost : undefined}
               position={narrow ? undefined : selectionPosition}
               reveal={revealSelection}
@@ -2951,6 +3004,7 @@ export function App() {
               part={navigation}
               run={run}
               close={clearSelection}
+              closeFromStudio={closeSelectionFromStudio}
               position={narrow ? undefined : selectionPosition}
               go={(path) => {
                 clearSelection();
