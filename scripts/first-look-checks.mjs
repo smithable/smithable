@@ -101,7 +101,31 @@ async function checkPickerAlone(browser, base, shot, phone = false) {
     await picker.waitFor();
     // The preview is its own box, not a [data-window]: beside the picker it is all that shows.
     await page.locator("[data-guide-view]").waitFor();
-    assert.deepEqual(await windows(), [], "windows beside the open picker");
+    if (phone) {
+      // The swipe row keeps the other windows mounted offscreen. Wait for the preview's slot
+      // and rule out even a sliver of another window in the viewport.
+      await page.waitForFunction(() => {
+        const inViewport = (element) => {
+          const box = element.getBoundingClientRect();
+          return (
+            box.width > 0 &&
+            box.height > 0 &&
+            box.right > 0 &&
+            box.bottom > 0 &&
+            box.left < window.innerWidth &&
+            box.top < window.innerHeight
+          );
+        };
+        const preview = document.querySelector("[data-guide-view]");
+        return (
+          preview &&
+          inViewport(preview) &&
+          !Array.from(document.querySelectorAll("[data-window]")).some(inViewport)
+        );
+      });
+    } else {
+      assert.deepEqual(await windows(), [], "windows beside the open picker");
+    }
     const sent = operations(page);
     const tried = page.frameLocator('iframe[title="App preview"]').locator("#sm-theme");
     // By its name: a locator on aria-pressed="false" would move to another card after the click.
