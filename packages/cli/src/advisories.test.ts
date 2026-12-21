@@ -6,6 +6,7 @@ import {
   type Advisory,
   affected,
   compareVersions,
+  exceptionProblems,
   inRange,
   lockedVersions,
   minutesLeft,
@@ -477,6 +478,62 @@ test("the lists are kept a day on the machine, so a second read asks GitHub noth
   expect(first.unread).toEqual([]);
   expect(second.unread).toEqual([]);
   expect(github).toBe(1);
+});
+
+describe("a reviewed release-age exception (F714, T4524)", () => {
+  const now = Date.parse("2026-12-21T09:00:00Z");
+  const young = new Date(now - 3_600_000).toISOString();
+  const exempt = new Set(["mailer@10.6.9"]);
+  test("only the exact name@version is taken young; a nearby version or another young package is not", () => {
+    expect(
+      youngPins(
+        { mailer: "10.6.9", other: "1.0.0" },
+        { "mailer@10.6.9": young, "other@1.0.0": young },
+        now,
+        exempt,
+      ),
+    ).toEqual([expect.stringMatching(/^other@1\.0\.0: released /)]);
+    for (const version of ["10.6.8", "10.6.10", "10.7.0", "10.6.9-beta.1"])
+      expect(
+        youngPins({ mailer: version }, { [`mailer@${version}`]: young }, now, exempt),
+        version,
+      ).toHaveLength(1);
+    expect(youngPins({ mail: "10.6.9" }, { "mail@10.6.9": young }, now, exempt)).toHaveLength(1);
+  });
+  test("an exempt release whose time the registry does not state still fails", () => {
+    for (const time of [undefined, "", "2026-12-21", "2027-01-01T00:00:00Z"])
+      expect(youngPins({ mailer: "10.6.9" }, { "mailer@10.6.9": time }, now, exempt)).toEqual([
+        "mailer@10.6.9: its release time could not be read",
+      ]);
+  });
+  const entry = { name: "mailer", version: "10.6.9", advisories: ["GHSA-88gx-fmgj-xx9h"] };
+  test("a sound list: an exact pinned release with the advisories it fixes", () => {
+    expect(exceptionProblems([entry], { mailer: "10.6.9" })).toEqual([]);
+    expect(exceptionProblems([], { mailer: "10.6.9" })).toEqual([]);
+  });
+  test("a range, a tag, a bare name, an unpinned or other version, or no advisory is refused", () => {
+    const pins = { mailer: "10.6.9" };
+    for (const version of ["^10.6.9", "10.6.x", "*", "", "latest", "10.6.9-beta.1", "10.6"])
+      expect(exceptionProblems([{ ...entry, version }], pins), version).toEqual([
+        `mailer@${version}: not one exact release`,
+      ]);
+    expect(exceptionProblems([entry], { mailer: "10.6.8" })).toEqual([
+      "mailer@10.6.9: the stack profile pins mailer at 10.6.8, not this release",
+    ]);
+    expect(exceptionProblems([{ ...entry, name: "other" }], pins)).toEqual([
+      "other@10.6.9: the stack profile pins other at no version, not this release",
+    ]);
+    for (const advisories of [
+      [],
+      [""],
+      ["CVE-2026-1"],
+      ["GHSA-88gx-fmgj"],
+      ["GHSA-88gx-fmgj-xx9h", "x"],
+    ])
+      expect(exceptionProblems([{ ...entry, advisories }], pins), String(advisories)).toEqual([
+        "mailer@10.6.9: names no published advisory (GHSA-xxxx-xxxx-xxxx) it fixes",
+      ]);
+  });
 });
 
 describe("youngPins (T2110)", () => {

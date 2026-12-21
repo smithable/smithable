@@ -13,7 +13,7 @@ export const STACK_INSTALL_INPUTS = {
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    nodemailer: "10.6.8",
+    nodemailer: "10.6.9",
     react: "19.3.1",
     "react-dom": "19.3.1",
     srvx: "1.0.10",
@@ -94,8 +94,34 @@ export const RELEASE_POLICY = {
   minimumReleaseAgeIgnoreMissingTime: false,
 } as const;
 
-/** Settings that exempt a package from that age: pnpm's non-strict mode writes one, and none stays. */
+/**
+ * Settings that exempt a package from that age: pnpm's non-strict mode writes one, and nothing stays
+ * in it but RELEASE_AGE_EXCEPTIONS.
+ */
 export const RELEASE_EXCLUSIONS = ["minimumReleaseAgeExclude"] as const;
+
+/**
+ * Releases taken before they are a day old (F714): only the exact version that a published advisory
+ * names as its fix, of a package the profile pins at that version, after a second model has read the
+ * release's diff and the lockfile's. The checks below see only the entry's form; that the advisories
+ * name this release and that the reads were done is checked by hand, and the task holds it. The pin and lock
+ * checks (scripts/stack-release-age.mjs) and every app's pnpm-workspace.yaml exempt exactly these
+ * name@version pairs: no other version of the package and no other package. An entry goes once its
+ * release is a day old; the template's minimumReleaseAgeExclude lists the same pairs.
+ */
+export const RELEASE_AGE_EXCEPTIONS: readonly {
+  name: string;
+  version: string;
+  advisories: readonly string[];
+  task: string;
+}[] = [
+  {
+    name: "nodemailer",
+    version: "10.6.9",
+    advisories: ["GHSA-88gx-fmgj-xx9h", "GHSA-x4pp-6hmm-9gm8"],
+    task: "T4524",
+  },
+];
 
 /** The tested stack profile and the managed pins installed with it. */
 export const STACK_PROFILE = {
