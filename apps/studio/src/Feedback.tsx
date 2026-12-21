@@ -34,6 +34,7 @@ export function FeedbackDialog({
   const discard = useRef<HTMLDialogElement>(null);
   const sending = useRef(false);
   const closing = useRef(false);
+  const initialComment = useRef(prefill.trim());
   const [comment, setComment] = useState(prefill);
   const [info, setInfo] = useState<{
     hosted: boolean;
@@ -49,7 +50,8 @@ export function FeedbackDialog({
     dialog.current?.showModal();
     api.feedback().then(setInfo, () => setInfo({ hosted: false, specFiles: {} }));
   }, []);
-  const hasDraft = !done && (Boolean(comment) || Object.values(add).some(Boolean));
+  const hasDraft =
+    !done && (comment.trim() !== initialComment.current || Object.values(add).some(Boolean));
   const close = () => {
     if (sending.current) return;
     if (hasDraft) discard.current?.showModal();
