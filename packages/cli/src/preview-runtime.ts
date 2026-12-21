@@ -391,7 +391,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
   // The kit renders these props on the mounted section. The proposal and theme sheets
   // remain independent of section backgrounds.
   const backgrounds = new Map();
-  window.smithableBackgrounds = backgrounds;
+  window.sectionBackgrounds = backgrounds;
   window.addEventListener("message", (event) => {
     if (designOnly() || event.source !== window.parent || event.data?.type !== "smithable:section-background") return;
     if (!trusted(event.origin)) return;
@@ -411,7 +411,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
     if (previous?.band !== band || previous?.field !== field) {
       if (band === undefined && field === undefined) backgrounds.delete(place);
       else backgrounds.set(place, band === undefined ? { field } : { band });
-      window.dispatchEvent(new Event("smithable:section-background"));
+      window.dispatchEvent(new Event("section-background"));
     }
     if (document.querySelector('[data-sm-background="' + place + '"]'))
       window.parent.postMessage(

@@ -3214,8 +3214,8 @@ export function MediaText(props: Parameters<typeof MediaTextView>[0]) {
 // The Studio preview can supply a band or a plain hero's field until this document is replaced.
 type PreviewBackground = { band: Band } | { field: string };
 const subscribeBackground = (refresh: () => void) => {
-  window.addEventListener("smithable:section-background", refresh);
-  return () => window.removeEventListener("smithable:section-background", refresh);
+  window.addEventListener("section-background", refresh);
+  return () => window.removeEventListener("section-background", refresh);
 };
 const noBackground = () => undefined;
 
@@ -3223,10 +3223,10 @@ function usePreviewBackground<T extends { texts?: string }>(props: T): T {
   const background = useSyncExternalStore(
     subscribeBackground,
     () => {
-      const { smithableBackgrounds } = window as Window & {
-        smithableBackgrounds?: ReadonlyMap<string, PreviewBackground>;
+      const { sectionBackgrounds } = window as Window & {
+        sectionBackgrounds?: ReadonlyMap<string, PreviewBackground>;
       };
-      return props.texts ? smithableBackgrounds?.get(props.texts) : undefined;
+      return props.texts ? sectionBackgrounds?.get(props.texts) : undefined;
     },
     noBackground,
   );
