@@ -38,7 +38,9 @@ const pins = {
 const problems = exceptionProblems(RELEASE_AGE_EXCEPTIONS, pins);
 if (problems.length) {
   console.error(
-    ["stack.ts RELEASE_AGE_EXCEPTIONS cannot be used:", ...problems.map((p) => `✗ ${p}`)].join("\n"),
+    ["stack.ts RELEASE_AGE_EXCEPTIONS cannot be used:", ...problems.map((p) => `✗ ${p}`)].join(
+      "\n",
+    ),
   );
   process.exit(1);
 }

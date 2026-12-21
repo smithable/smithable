@@ -397,7 +397,9 @@ export function exceptionProblems(
     const id = `${name}@${version}`;
     if (!/^\d+\.\d+\.\d+$/.test(version)) return [`${id}: not one exact release`];
     if (pins[name] !== version)
-      return [`${id}: the stack profile pins ${name} at ${pins[name] ?? "no version"}, not this release`];
+      return [
+        `${id}: the stack profile pins ${name} at ${pins[name] ?? "no version"}, not this release`,
+      ];
     if (!advisories.length || !advisories.every((a) => /^GHSA(-[2-9cfghjmpqrvwx]{4}){3}$/.test(a)))
       return [`${id}: names no published advisory (GHSA-xxxx-xxxx-xxxx) it fixes`];
     return [];

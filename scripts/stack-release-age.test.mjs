@@ -289,7 +289,8 @@ test("a reviewed exception passes young; a nearby version, another young package
   const [major, minor, patch] = first.version.split(".").map(Number);
   const next = `${major}.${minor}.${patch + 1}`;
   const young = new Date(Date.now() - 3_600_000).toISOString();
-  const entry = (pair) => `  ${pair.startsWith("@") ? `'${pair}'` : pair}:\n    resolution: {integrity: x}\n`;
+  const entry = (pair) =>
+    `  ${pair.startsWith("@") ? `'${pair}'` : pair}:\n    resolution: {integrity: x}\n`;
   const lockOf = (...pairs) => `lockfileVersion: '9.0'\npackages:\n${pairs.map(entry).join("")}`;
   const exact = `${first.name}@${first.version}`;
   const answer = (known) => (name, _attempt, res) => {
@@ -301,11 +302,25 @@ test("a reviewed exception passes young; a nearby version, another young package
 
   const alone = await run(t, lockOf(exact, "old-pkg@1.0.0"), answer(both));
   assert.equal(alone.status, 0, alone.out);
-  assert.match(alone.out, new RegExp(`! ${exact.replace(/[.@/]/g, "\\$&")}: under a day old, taken as the reviewed fix for GHSA-`));
+  assert.match(
+    alone.out,
+    new RegExp(
+      `! ${exact.replace(/[.@/]/g, "\\$&")}: under a day old, taken as the reviewed fix for GHSA-`,
+    ),
+  );
 
-  const near = await run(t, lockOf(exact, `${first.name}@${next}`, "young-pkg@2.0.0"), answer(both));
+  const near = await run(
+    t,
+    lockOf(exact, `${first.name}@${next}`, "young-pkg@2.0.0"),
+    answer(both),
+  );
   assert.equal(near.status, 1, near.out);
-  assert.match(near.out, new RegExp(`✗ ${first.name.replace(/[.@/]/g, "\\$&")}@${next.replace(/\./g, "\\.")}: released `));
+  assert.match(
+    near.out,
+    new RegExp(
+      `✗ ${first.name.replace(/[.@/]/g, "\\$&")}@${next.replace(/\./g, "\\.")}: released `,
+    ),
+  );
   assert.match(near.out, /✗ young-pkg@2\.0\.0: released /);
   assert.doesNotMatch(near.out, new RegExp(`✗ ${exact.replace(/[.@/]/g, "\\$&")}`));
 

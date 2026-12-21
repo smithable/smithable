@@ -523,7 +523,13 @@ describe("a reviewed release-age exception (F714, T4524)", () => {
     expect(exceptionProblems([{ ...entry, name: "other" }], pins)).toEqual([
       "other@10.6.9: the stack profile pins other at no version, not this release",
     ]);
-    for (const advisories of [[], [""], ["CVE-2026-1"], ["GHSA-88gx-fmgj"], ["GHSA-88gx-fmgj-xx9h", "x"]])
+    for (const advisories of [
+      [],
+      [""],
+      ["CVE-2026-1"],
+      ["GHSA-88gx-fmgj"],
+      ["GHSA-88gx-fmgj-xx9h", "x"],
+    ])
       expect(exceptionProblems([{ ...entry, advisories }], pins), String(advisories)).toEqual([
         "mailer@10.6.9: names no published advisory (GHSA-xxxx-xxxx-xxxx) it fixes",
       ]);
