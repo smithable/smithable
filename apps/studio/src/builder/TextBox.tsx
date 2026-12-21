@@ -1,5 +1,13 @@
-import { useId } from "react";
-import { begin, type Same, settle, typed, useBoxText } from "./pending-edit";
+import { useContext, useId, useRef } from "react";
+import {
+  type BoxText,
+  begin,
+  ProjectRead,
+  type Same,
+  settle,
+  typed,
+  useBoxText,
+} from "./pending-edit";
 
 export const box = "block h-7 w-full rounded-md border border-line bg-panel px-2 text-sm text-fg";
 
@@ -35,24 +43,34 @@ export function TextBox({
   suggestions?: string[];
   /** An example from the schema, else "Not set". */
   placeholder?: string;
-  onCommit: (value: unknown) => Promise<boolean>;
+  onCommit: (value: unknown, onRead?: (read: number) => void) => Promise<boolean>;
 }) {
   const shown = shownOf(value);
   const same = sameValue(numeric);
-  const [state, setState] = useBoxText(shown, same);
+  const projectRead = useContext(ProjectRead);
+  const [state, setState] = useBoxText(shown, same, projectRead);
+  const submitted = useRef<BoxText>(undefined);
   const commit = () => {
+    if (submitted.current === state) return;
     if (!typed(state, same)) {
-      if (!state.write && state.text !== shown) setState((now) => ({ ...now, text: shown }));
+      if (!state.write && state.text !== state.seen)
+        setState((now) => ({ ...now, text: state.seen }));
       return;
     }
+    submitted.current = state;
     const next = savedAs(state.text, numeric);
-    const write = { text: shownOf(next), was: shown };
+    const write = { text: shownOf(next), was: state.seen };
     setState((now) => begin(now, write));
-    const answered = (ok: boolean) => setState((now) => settle(now, write, ok, same));
-    void onCommit(next).then(answered, (error) => {
-      answered(false);
-      throw error;
-    });
+    const answered = (ok: boolean, after?: number) =>
+      setState((now) => settle(now, write, ok, same, after));
+    const onRead = projectRead === undefined ? undefined : (after: number) => answered(true, after);
+    void onCommit(next, onRead).then(
+      (ok) => answered(ok),
+      (error) => {
+        answered(false);
+        throw error;
+      },
+    );
   };
   const listId = useId();
   return (

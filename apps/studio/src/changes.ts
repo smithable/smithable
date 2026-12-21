@@ -2,6 +2,7 @@
 import { describeChange } from "@smithable/index";
 import { useRef } from "react";
 import { type ApplyVersionResult, api, type OperationEnvelope, type Project } from "./api";
+import type { Run } from "./builder/ChangeForms";
 import type { Spec } from "./engine";
 import type { OpenOld } from "./OldVersion";
 import { plainRefusal } from "./refusal";
@@ -53,7 +54,7 @@ export function useChanges({
   project?: Project;
   spec: Spec;
   old?: OpenOld;
-  catchUp: () => Promise<Project | undefined>;
+  catchUp: (onRead?: (read: number) => void) => Promise<Project | undefined>;
   backToCurrent: (closeTab?: boolean) => Promise<void>;
   pauseGuide: () => void;
   reveal: (hint: Hint) => void;
@@ -105,7 +106,7 @@ export function useChanges({
   });
 
   /** Applies an operation; a change that loses data first asks for confirmation. */
-  const run = inTurn(
+  const run: Run = inTurn(
     queue,
     async (
       name: string,
@@ -113,7 +114,7 @@ export function useChanges({
       confirm?: boolean,
       file?: { path: string; data: string },
       envelope?: OperationEnvelope,
-      fromGuide = false,
+      { fromGuide = false, onRead }: NonNullable<Parameters<Run>[5]> = {},
     ) => {
       if (!fromGuide) pauseGuide();
       const before = project?.trace[0]?.id;
@@ -140,7 +141,7 @@ export function useChanges({
       }
       setPending(undefined);
       if (result.ok) {
-        const last = (await catchUp())?.trace[0];
+        const last = (await catchUp(onRead))?.trace[0];
         if (!fromGuide && last && !last.isUndo && !last.undone && last.id !== before)
           reveal("change-applied");
       }
