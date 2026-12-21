@@ -103,25 +103,26 @@ async function checkPickerAlone(browser, base, shot, phone = false) {
     await page.locator("[data-guide-view]").waitFor();
     if (phone) {
       // The swipe row keeps the other windows mounted offscreen. Wait for the preview's slot
-      // and rule out even a sliver of another window in the viewport.
+      // and rule out any visible pixels from another window.
       await page.waitForFunction(() => {
-        const inViewport = (element) => {
-          const box = element.getBoundingClientRect();
-          return (
-            box.width > 0 &&
-            box.height > 0 &&
-            box.right > 0 &&
-            box.bottom > 0 &&
-            box.left < window.innerWidth &&
-            box.top < window.innerHeight
-          );
-        };
         const preview = document.querySelector("[data-guide-view]");
-        return (
-          preview &&
-          inViewport(preview) &&
-          !Array.from(document.querySelectorAll("[data-window]")).some(inViewport)
-        );
+        if (!preview) return false;
+        const windows = document.querySelectorAll("[data-window]");
+        return new Promise((resolve) => {
+          const observer = new IntersectionObserver((entries) => {
+            observer.disconnect();
+            // Use the browser's clipped rectangle and compare on the device pixel grid.
+            // The translated row can leave a floating-point sliver at the viewport edge.
+            const pixel = (coordinate) => Math.round(coordinate * window.devicePixelRatio);
+            const visible = entries.filter(
+              ({ intersectionRect: box }) =>
+                pixel(box.right) > pixel(box.left) && pixel(box.bottom) > pixel(box.top),
+            );
+            resolve(visible.length === 1 && visible[0].target === preview);
+          });
+          observer.observe(preview);
+          for (const panel of windows) observer.observe(panel);
+        });
       });
     } else {
       assert.deepEqual(await windows(), [], "windows beside the open picker");
