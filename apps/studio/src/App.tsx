@@ -272,8 +272,16 @@ export function App() {
   const [lookFinished, setLookFinished] = useState<string>();
   // The Look panel (T1145): the whole app's look beside the preview, opened from the toolbar.
   const [lookOpen, setLookOpen] = useState(false);
+  const closeLookFromToolbar = useRef<() => void>(undefined);
   // The media library from the top bar, to manage files without changing a page (T1814).
   const [mediaOpen, setMediaOpen] = useState(false);
+  const afterMediaClose = useRef<() => void>(undefined);
+  useEffect(() => {
+    if (mediaOpen) return;
+    const show = afterMediaClose.current;
+    afterMediaClose.current = undefined;
+    show?.();
+  }, [mediaOpen]);
   const [troubleshooting, setTroubleshooting] = useState(false);
   const wakingNow = useSyncExternalStore(waking.subscribe, waking.get);
   const [outbox, setOutbox] = useState(false);
@@ -460,6 +468,13 @@ export function App() {
   }, [clearSelection]);
   const selectedNow = useRef(selectedPart);
   selectedNow.current = selectedPart;
+  const changeSelection = useCallback((show: (guarded: boolean) => void) => {
+    const previous = selectedNow.current;
+    const guard = closeSelectionFromStudio.current;
+    if (previous && guard?.hasDraft?.()) {
+      if (!guard.request(() => show(true))) reselectInPreview(previous.concept);
+    } else show(false);
+  }, []);
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if (
@@ -948,22 +963,12 @@ export function App() {
         /^(action|field|model|navigation|page|section|text):[\w.-]+$/.test(event.data.concept)
       ) {
         const next: Selection = event.data;
-        const previous = selectedNow.current;
-        const guard = closeSelectionFromStudio.current;
-        if (
-          !selectingCode &&
-          previous &&
-          previous.concept !== next.concept &&
-          guard?.hasDraft?.()
-        ) {
-          if (
-            !guard.request(() => {
-              setSelectedPart(next);
-              reselectInPreview(next.concept);
-              reveal("selection");
-            })
-          )
-            reselectInPreview(previous.concept);
+        if (!selectingCode && selectedNow.current?.concept !== next.concept) {
+          changeSelection((guarded) => {
+            setSelectedPart(next);
+            if (guarded) reselectInPreview(next.concept);
+            reveal("selection");
+          });
         } else {
           if (!selectingCode) setSelectedPart(next);
           reveal("selection");
@@ -972,7 +977,7 @@ export function App() {
     };
     window.addEventListener("message", receiveSelection);
     return () => window.removeEventListener("message", receiveSelection);
-  }, [clearSelection, escapeSelection, stopSelecting, reveal, selectingCode]);
+  }, [changeSelection, clearSelection, escapeSelection, stopSelecting, reveal, selectingCode]);
   const projectKey = project ? onboardingProject(project) : "";
   const welcomeOriginProject = project?.localDir ?? "studio";
   const welcomeKey = JSON.stringify([welcomeOriginProject, project?.name]);
@@ -1986,7 +1991,7 @@ export function App() {
       pressed={lookOpen}
       disabled={!lookOpen && (busy || Boolean(pickingLook) || !spec.plugins)}
       onClick={() => {
-        if (lookOpen) return setLookOpen(false);
+        if (lookOpen) return closeLookFromToolbar.current?.();
         hint.dismiss("look-kept");
         openLook();
       }}
@@ -2073,20 +2078,21 @@ export function App() {
               // A use opens its section's form, as a click on the section in the preview does (T1818).
               show={([, page, name, ...rest]) => {
                 const concept = `section:${page}.${name}`;
+                // Remove the library's inert layer before asking about an editor underneath it.
+                afterMediaClose.current = () =>
+                  changeSelection(() => {
+                    setSelectedPart({
+                      type: "select",
+                      concept,
+                      // The section's own picture opens at its picture; an item's or a video's at the form.
+                      part: rest.length === 1 ? "picture" : null,
+                      page: page ?? null,
+                      columns: null,
+                    });
+                    reselectInPreview(concept);
+                    reveal("selection");
+                  });
                 setMediaOpen(false);
-                setSelectedPart({
-                  type: "select",
-                  concept,
-                  // The section's own picture opens at its picture; an item's or a video's at the form.
-                  part: rest.length === 1 ? "picture" : null,
-                  page: page ?? null,
-                  columns: null,
-                });
-                // After the library is gone and Studio behind it no longer inert.
-                setTimeout(() => {
-                  reselectInPreview(concept);
-                  reveal("selection");
-                }, 0);
               }}
             />
           </OnLatest>
@@ -2799,6 +2805,7 @@ export function App() {
               away={Boolean(editingLook)}
               spent={labKept}
               onCustomize={(fromLook) => setEditingLook({ project, path: keptPage(), fromLook })}
+              closeFromToolbar={closeLookFromToolbar}
               onClose={({ error, kept }) => {
                 setLookOpen(false);
                 if (kept) reveal("look-kept");

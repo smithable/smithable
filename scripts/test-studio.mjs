@@ -54,6 +54,7 @@ import {
   checkStudioLayout,
 } from "./studio-layout-checks.mjs";
 import {
+  checkLookToolbarCloseRefusal,
   checkStudioLook,
   checkStudioLookGallery,
   checkStudioLookTimeout,
@@ -3774,6 +3775,7 @@ try {
         if (!(await customize.evaluate((button) => button === document.activeElement)))
           throw new Error(`${exit} did not return focus to Customize`);
       }
+      await checkLookToolbarCloseRefusal(page);
       // A menu layout and an added theme are written at once, inside Look's session.
       await panel.getByLabel("Menu layout", { exact: true }).selectOption("topbar");
       for (let i = 0; i < 60 * P && !/navigation: topbar/.test(ux()); i++)

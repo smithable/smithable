@@ -246,7 +246,7 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
       const readUx = () =>
         page.evaluate(async () => (await (await fetch("/api/project")).json()).files.ux);
       const openingUx = await readUx();
-      const alternative = look.getByRole("button", { pressed: false }).first();
+      const alternative = look.locator('button[aria-pressed="false"]').first();
       const theme = await alternative.getAttribute("aria-label");
       assert.ok(theme, "The alternate theme needs an accessible name");
       await alternative.click();

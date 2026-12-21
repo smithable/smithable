@@ -117,6 +117,16 @@ export async function checkBackgroundPreview(page, frame, form) {
     );
     first.resolve();
     await fanSent;
+    await document.evaluate((root) => {
+      root.ownerDocument.defaultView.parent.postMessage(
+        { source: "smithable-preview", type: "selection-cleared" },
+        "*",
+      );
+    });
+    const header = frame.locator('[data-sm-concept="navigation:landing.home"]').first();
+    await header.click({ position: { x: 4, y: 4 } });
+    await frame.locator("[data-hero][data-sm-selected]").waitFor();
+    assert.equal(await form.isVisible(), true, "a different pick closed an in-flight section");
     // The first save finishing must not overwrite the newer field while its write is in flight.
     assert.equal(await shape("fan").isVisible(), true);
     second.resolve();
@@ -559,17 +569,34 @@ export async function checkStudioSelection(browser, base, shot) {
     await frame.locator('[data-hero] img[src*="logo"]').first().waitFor();
     await cancelForm();
     await frame.locator('[data-hero] img[src*="hero"]').first().waitFor();
-    // The top bar's library says where a file is used, and a use opens its section (T1818).
-    await page.getByRole("button", { name: "Media library", exact: true }).click();
+    // The top bar's library opens a file's section only after closing the current editor safely.
+    await selectOn();
+    const renamedForm = page.getByRole("form", { name: "Browse classes", exact: true });
+    await pickAfterChange(renamed, renamedForm);
+    await renamedForm.getByRole("tab", { name: "Text", exact: true }).click();
+    const mediaDraft = renamedForm.getByRole("textbox", { name: "Button text", exact: true });
+    await mediaDraft.fill("Draft before opening from Media");
     const managing = page.getByRole("dialog", { name: "Media library", exact: true });
-    await managing.getByRole("button", { name: "Picture: hero.webp", exact: true }).click();
     const uses = managing.locator("[data-library-uses]");
-    await uses.getByText("Used in this project", { exact: true }).waitFor();
     const use = uses.getByRole("button", { name: /^the picture of hero on / });
-    assert.equal(await use.count(), 1, "hero.webp should be used once, in the hero");
-    await use.click();
-    await managing.waitFor({ state: "detached" });
+    const showHeroUse = async () => {
+      await page.getByRole("button", { name: "Media library", exact: true }).click();
+      await managing.getByRole("button", { name: "Picture: hero.webp", exact: true }).click();
+      await uses.getByText("Used in this project", { exact: true }).waitFor();
+      assert.equal(await use.count(), 1, "hero.webp should be used once, in the hero");
+      await use.click();
+      await managing.waitFor({ state: "detached" });
+      await discard.waitFor();
+    };
+    await showHeroUse();
+    await page.keyboard.press("Escape");
+    await discard.waitFor({ state: "hidden" });
+    assert.equal(await mediaDraft.inputValue(), "Draft before opening from Media");
+    await showHeroUse();
+    await discard.getByRole("button", { name: "Discard changes", exact: true }).click();
     await sectionForm.waitFor();
+    await frame.locator("[data-hero][data-sm-selected]").waitFor();
+    assert.equal(await renamedForm.count(), 0);
     await cancelForm();
     // Bulk import (T1890), against a stand-in for the hosted library: three files at once, one
     // refused while the others are made ready; a retry sends only that one, under the import id it

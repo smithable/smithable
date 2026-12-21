@@ -11,6 +11,41 @@ async function closeLookPanel(page) {
   await panel.waitFor({ state: "detached" });
 }
 
+/** A toolbar close applies the draft once or leaves the refused draft in place. */
+export async function checkLookToolbarCloseRefusal(page) {
+  const panel = page.locator("[data-look-panel]");
+  const density = panel.getByLabel("Density", { exact: true });
+  const before = await density.inputValue();
+  const held = Promise.withResolvers();
+  let writes = 0;
+  const save = (request) =>
+    request.method() === "POST" && request.postDataJSON()?.name === "setTheme";
+  const intercept = async (route) => {
+    if (!save(route.request())) return route.continue();
+    writes++;
+    await held.promise;
+    await route.fulfill({ json: { ok: false, output: "Toolbar Look save refused" } });
+  };
+  await page.route("**/api/op", intercept);
+  try {
+    const sent = page.waitForRequest(
+      (request) => new URL(request.url()).pathname === "/api/op" && save(request),
+    );
+    await (await toolbarAction(page, "Look")).click();
+    await sent;
+    await (await toolbarAction(page, "Look")).click();
+    assert.equal(await panel.isVisible(), true);
+    held.resolve();
+    await panel.getByText("Toolbar Look save refused", { exact: true }).waitFor();
+    assert.equal(writes, 1, "the second toggle repeated a pending save");
+    assert.equal(await density.inputValue(), before);
+    await panel.getByText(/^Only the preview shows/).waitFor();
+  } finally {
+    held.resolve();
+    await page.unroute("**/api/op", intercept);
+  }
+}
+
 export async function checkStudioLook(page, dir) {
   const baseline = projectRevision(dir);
   const db = new DatabaseSync(join(dir, "data/db/app.db"), { readOnly: true });
@@ -456,7 +491,11 @@ export async function checkStudioLookGallery(page, dir) {
     page.once("dialog", (question) => question.accept());
     await dialog.getByRole("button", { name: "Close look editor", exact: true }).click();
     await dialog.waitFor({ state: "detached" });
-    await closeLookPanel(page);
+    const panel = page.locator("[data-look-panel]");
+    await panel.getByRole("button", { name: "Cancel", exact: true }).click();
+    await panel.waitFor({ state: "detached" });
+    assert.equal(projectRevision(dir), baseline, "discarding the gallery draft wrote source");
+    assert.equal(writes, 0, "discarding the gallery draft invoked project mutation");
     console.log(
       `  ✓ single gallery keyboard Customize/draft Undo, one current-app frame, explicit unavailable structural draft, no writes; cold ${coldMs} ms, steady token ${steadyMs} ms`,
     );

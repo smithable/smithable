@@ -580,12 +580,12 @@ export function SelectedSection({
     [close],
   );
   useLayoutEffect(() => {
-    const guard = { request: keep };
+    const guard = { request: keep, hasDraft: () => running.current || Boolean(error) };
     closeFromStudio.current = guard;
     return () => {
       if (closeFromStudio.current === guard) closeFromStudio.current = undefined;
     };
-  }, [closeFromStudio, keep]);
+  }, [closeFromStudio, error, keep]);
   return (
     <div
       ref={panel}

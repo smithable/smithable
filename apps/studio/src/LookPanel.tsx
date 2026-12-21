@@ -6,7 +6,7 @@ import {
   SITE_HEADER_PARTS,
   themeNamed,
 } from "@smithable/core";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { parseDocument } from "yaml";
 import {
   BadgeNote,
@@ -162,6 +162,7 @@ export function LookPanel({
   onVisit,
   onRefresh,
   onCustomize,
+  closeFromToolbar,
   away = false,
   spent = 0,
   onClose,
@@ -181,6 +182,7 @@ export function LookPanel({
     page?: string;
     session: LookSession;
   }) => void;
+  closeFromToolbar: RefObject<(() => void) | undefined>;
   /** The lab is open on top: Look stays, hidden, with its draft. */
   away?: boolean;
   /** Counts the times the lab kept what Look had tried: that draft is spent. */
@@ -631,7 +633,7 @@ export function LookPanel({
     setVisiting(undefined);
     // X and Escape apply what is only tried on; a refused one keeps the panel open, still tried.
     // Customize writes nothing: the theme and the settings tried on go to the lab as a draft.
-    if (keep && !customize && tried && !(await applyDraft())) return;
+    if (keep && !customize && !draftIsEmpty(draftNow.current) && !(await applyDraft())) return;
     if (customize) {
       // The lab's Cancel undoes this session. Closing the lab or going back returns here.
       const { preset: theme, ...settings } = draftNow.current;
@@ -655,6 +657,15 @@ export function LookPanel({
     await onRefresh();
     onClose({ ...(refusal ? { error: refusal } : {}), kept: keep && session.changed });
   };
+  useLayoutEffect(() => {
+    const request = () => {
+      if (!away) void close(true);
+    };
+    closeFromToolbar.current = request;
+    return () => {
+      if (closeFromToolbar.current === request) closeFromToolbar.current = undefined;
+    };
+  });
   const id = useId();
   const ux = project.files.ux;
   // Pictures are the whole app's: a page's own look has none of them (T4296).
