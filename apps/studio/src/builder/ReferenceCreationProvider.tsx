@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import type { Project } from "../api";
 import { Ask, type Words } from "./Ask";
 import type { Run } from "./ChangeForms";
+import type { DraftClose } from "./draft-close";
 import { usePendingEdit } from "./pending-edit";
 import { type CreateReference, ReferenceCreation } from "./reference-creation";
 import { Wizard, type WizardKind } from "./Wizard";
@@ -123,6 +124,7 @@ function CreationDialog({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const committing = useRef(false);
+  const closeWizard = useRef<DraftClose>(undefined);
   const [help, setHelp] = useState<string>();
   const [helpApplying, setHelpApplying] = useState(false);
   const helpLauncher = useRef<HTMLButtonElement>(null);
@@ -156,6 +158,7 @@ function CreationDialog({
         event.preventDefault();
         if (committing.current) return;
         if (help !== undefined) setHelp(undefined);
+        else if (closeWizard.current) closeWizard.current.request();
         else onClose();
       }}
       className="m-auto max-h-[90vh] w-[min(42rem,92vw)] overflow-auto rounded-lg bg-panel text-fg shadow-xl backdrop:bg-black/40"
@@ -176,6 +179,7 @@ function CreationDialog({
               run={run}
               words={words}
               onClose={onClose}
+              closeFromDialog={closeWizard}
               onCreated={onCreated}
               onBusyChange={onBusyChange}
               onAskForHelp={(text, button) => {

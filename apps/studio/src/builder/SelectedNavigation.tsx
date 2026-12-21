@@ -5,10 +5,10 @@ import type { Spec } from "../engine";
 import type { Selection } from "../preview";
 import { Button, Select, WindowCloseButton } from "../ui";
 import type { Run } from "./ChangeForms";
+import { type DraftClose, useDraftClose } from "./draft-close";
 import { MenuChoices, type MenuValue } from "./MenuChoices";
 import { pageForPreviewPath } from "./preview-follow";
 import { SiteHeader } from "./SiteHeader";
-import { type SelectionClose, useSelectionDraftClose } from "./selection-close";
 
 const said = (menu: { placement?: string; tone?: string } | undefined): MenuValue => ({
   placement: menu?.placement ?? "",
@@ -118,7 +118,7 @@ export function SelectedNavigation({
   part: NonNullable<ReturnType<typeof selectedNavigation>>;
   run: Run;
   close: () => void;
-  closeFromStudio: RefObject<SelectionClose | undefined>;
+  closeFromStudio: RefObject<DraftClose | undefined>;
   go: (path: string) => void;
   position?: CSSProperties;
 }) {
@@ -193,7 +193,7 @@ export function SelectedNavigation({
     }
   }
   const canSave = changes.length > 0 && !saving;
-  const { requestClose, confirmation } = useSelectionDraftClose(
+  const { requestClose, confirmation } = useDraftClose(
     closeFromStudio,
     close,
     changes.length > 0 || (part.kind === "item" && value !== part.value),

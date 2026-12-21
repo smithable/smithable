@@ -13,8 +13,8 @@ import type { Selection } from "../preview";
 import { OverlayPositionControl, useOverlayPosition } from "../StudioOverlay";
 import { Button, Select, Tabs, useMedia, WindowCloseButton } from "../ui";
 import type { Run } from "./ChangeForms";
+import { type DraftClose, useDraftClose } from "./draft-close";
 import { SectionChoice } from "./Look";
-import { type SelectionClose, useSelectionDraftClose } from "./selection-close";
 
 export function selectedButton(selection: Selection | undefined, spec: Spec) {
   if (!selection || !spec.ir) return;
@@ -54,7 +54,7 @@ export function SelectedButton({
   button: NonNullable<ReturnType<typeof selectedButton>>;
   run: Run;
   close: () => void;
-  closeFromStudio: RefObject<SelectionClose | undefined>;
+  closeFromStudio: RefObject<DraftClose | undefined>;
   host?: HTMLDivElement | null;
   position?: CSSProperties;
   reveal: (sheetTop: number) => void;
@@ -88,7 +88,7 @@ export function SelectedButton({
   const layoutChanged = layout !== undefined && layout !== String(button.layout ?? "inherit");
   const textChanged = text !== button.label;
   const targetChanged = target !== button.target;
-  const { requestClose, confirmation } = useSelectionDraftClose(
+  const { requestClose, confirmation } = useDraftClose(
     closeFromStudio,
     close,
     layoutChanged || textChanged || targetChanged,

@@ -25,13 +25,13 @@ import { LookSession } from "../first-look";
 import { backgroundPreview, type Selection } from "../preview";
 import { onlyTextSince, sectionBackground } from "../preview-background";
 import { Button, useMedia, WindowCloseButton } from "../ui";
+import type { DraftClose } from "./draft-close";
 import { heroLayoutOps } from "./hero-layout";
 import { PhotoLibrary } from "./PhotoLibrary";
 import { MOST_AT_ONCE } from "./photo-library";
 import { type FilmChoice, SectionFilm } from "./SectionFilm";
 import { SectionPicture } from "./SectionPicture";
 import { SectionSketch } from "./SectionSketch";
-import type { SelectionClose } from "./selection-close";
 
 /** A hero's layouts by what they look like (docs/spec/v0.1.md, sections); the two across the width say so. */
 const HERO_LAYOUTS: Record<string, string> = {
@@ -260,7 +260,7 @@ export function SelectedSection({
   sectionTurn: (work: () => Promise<void>) => Promise<void>;
   close: () => void;
   /** Escape outside the form uses the same close guard. */
-  closeFromStudio: RefObject<SelectionClose | undefined>;
+  closeFromStudio: RefObject<DraftClose | undefined>;
   /** Opened by a click on the section's picture: the form starts at it (T1686). */
   atPicture?: boolean;
   ask: () => void;

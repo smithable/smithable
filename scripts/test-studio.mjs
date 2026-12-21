@@ -4786,6 +4786,13 @@ try {
       const wizard = page.getByRole("region", { name: "Add a kind of record" });
       const words = wizard.getByLabel("Add a kind of record, in your words");
       await words.fill("suppliers with a name and an email");
+      await words.press("Escape");
+      const discard = page.getByRole("dialog", { name: "Discard creation draft?", exact: true });
+      await discard.waitFor();
+      await page.keyboard.press("Escape");
+      await discard.waitFor({ state: "hidden" });
+      if ((await words.inputValue()) !== "suppliers with a name and an email")
+        throw new Error("Escape from the confirmation lost the wizard draft");
       await words.press("Enter");
       const kind = wizard.getByLabel("Kind of record", { exact: true });
       await kind.waitFor({ timeout: 60000 * P });

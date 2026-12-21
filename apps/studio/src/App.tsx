@@ -26,6 +26,7 @@ import { keepNewerBeta } from "./beta-read";
 import { Ask, asksIn, type SpeechInput, usePresentation, type WalkLine } from "./builder/Ask";
 import { type AskDraft, askDraftKey, keepAskDraft, readAskDraft } from "./builder/ask-draft";
 import { ContentLab } from "./builder/ContentLab";
+import type { DraftClose } from "./builder/draft-close";
 import { NoCode, OPEN_PART, type OpenPart } from "./builder/NoCode";
 import { mailTemplates, OutgoingTemplate } from "./builder/OutgoingTemplate";
 import { PhotoLibrary } from "./builder/PhotoLibrary";
@@ -45,7 +46,6 @@ import {
 } from "./builder/SelectedSection";
 import { StyleBar } from "./builder/StyleBar";
 import { SummaryTab } from "./builder/SummaryTab";
-import type { SelectionClose } from "./builder/selection-close";
 import { Visualize } from "./builder/Visualize";
 import { ASK_SMITH } from "./builder/Wizard";
 import { type Pending, useChanges } from "./changes";
@@ -444,7 +444,7 @@ export function App() {
     setSelectedPart(undefined);
     clearPreviewSelection();
   }, []);
-  const closeSelectionFromStudio = useRef<SelectionClose>(undefined);
+  const closeSelectionFromStudio = useRef<DraftClose>(undefined);
   const stopSelecting = useCallback(() => {
     const stop = () => {
       clearSelection();

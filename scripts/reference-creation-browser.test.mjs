@@ -178,6 +178,9 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await page.goto(`${base}/creation-probe`);
     const form = page.getByRole("region", { name: "Requesting form", exact: true });
     const dialog = page.getByRole("dialog", { name: "Create and select", exact: true });
+    const discard = page.getByRole("dialog", { name: "Discard creation draft?", exact: true });
+    const discardDraft = () =>
+      discard.getByRole("button", { name: "Discard changes", exact: true }).click();
     const result = form.getByLabel("Returned reference", { exact: true });
     const draft = form.getByLabel("Reference draft", { exact: true });
     await page.getByRole("button", { name: "New model", exact: true }).waitFor();
@@ -293,6 +296,12 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     );
     await page.evaluate(() => sessionStorage.removeItem("smithable:ask-draft"));
     await page.keyboard.press("Escape");
+    await discard.waitFor();
+    await page.keyboard.press("Escape");
+    await discard.waitFor({ state: "hidden" });
+    assert.equal(await modelName.inputValue(), "UnappliedSupplier");
+    await dialog.getByRole("button", { name: "Close creation wizard", exact: true }).click();
+    await discardDraft();
     await dialog.waitFor({ state: "detached" });
     assert.equal(await draft.inputValue(), "preserved unsaved reference");
     assert.equal(await form.getByLabel("Selected reference").textContent(), "Customer");
@@ -318,6 +327,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await dialog.getByRole("button", { name: "Next", exact: true }).click();
     await asking;
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await discardDraft();
     await dialog.waitFor({ state: "detached" });
     const lateResponse = page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/ask",
@@ -452,6 +462,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await propose("model", "not a creation");
     assert.ok(await dialog.getByRole("button", { name: "Create", exact: true }).isDisabled());
     await page.keyboard.press("Escape");
+    await discardDraft();
     await dialog.waitFor({ state: "detached" });
     for (const [kind, text, name] of [
       ["page", "new landing", "reference-home"],
@@ -525,7 +536,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await modelName.fill("UnappliedSupplier");
     await helpButton.click();
     await help.getByRole("button", { name: "Apply", exact: true }).click();
-    await help.getByText(/^Done: /).waitFor();
+    await help.getByText("Done by fake-model, cost 0.", { exact: true }).waitFor();
     await page
       .getByLabel("Current models")
       .filter({ hasText: /\bProposedSupplier\b/ })
@@ -533,6 +544,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await back.click();
     assert.equal(await modelName.inputValue(), "UnappliedSupplier");
     await page.keyboard.press("Escape");
+    await discardDraft();
     await dialog.waitFor({ state: "detached" });
     assert.equal(
       await form.getByLabel("Selected reference").textContent(),

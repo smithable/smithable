@@ -91,13 +91,29 @@ function AddByWizard({
   models: ModelIR[];
 }) {
   const [open, setOpen] = useState(false);
+  const launcher = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (!open && returnFocus.current) {
+      returnFocus.current = false;
+      launcher.current?.focus();
+    }
+  }, [open]);
   const label = { model: "Add a kind of record…", page: "Add a page…", action: "Add an action…" }[
     kind
   ];
   return open ? (
     <Wizard kind={kind} run={run} words={words} models={models} onClose={() => setOpen(false)} />
   ) : (
-    <button type="button" className="text-xs text-accent underline" onClick={() => setOpen(true)}>
+    <button
+      ref={launcher}
+      type="button"
+      className="text-xs text-accent underline"
+      onClick={() => {
+        returnFocus.current = true;
+        setOpen(true);
+      }}
+    >
       {label}
     </button>
   );
