@@ -7,9 +7,16 @@
 // pull in is installed too, and scripts/typecheck-app.sh passes it a generated app's lockfile.
 // NPM_REGISTRY names another registry (the test's). The clock is always Date.now(): the reading of
 // the registry and the boundary are in release-age-registry.mjs, where a test gives it a time.
+// The one way past the day is stack.ts's RELEASE_AGE_EXCEPTIONS (F714): exactly those name@version
+// pairs, each a pin of the profile and a published advisory's fix, are taken young and named in the
+// output; a list that is not sound fails the check before anything is read.
 import { readFileSync } from "node:fs";
-import { STACK_PROFILE } from "../packages/adapter-tanstack/src/stack.ts";
-import { lockedVersions, RELEASE_AGE_MS } from "../packages/cli/src/advisories.ts";
+import { RELEASE_AGE_EXCEPTIONS, STACK_PROFILE } from "../packages/adapter-tanstack/src/stack.ts";
+import {
+  exceptionProblems,
+  lockedVersions,
+  RELEASE_AGE_MS,
+} from "../packages/cli/src/advisories.ts";
 import { ageFailures } from "./release-age-registry.mjs";
 
 const registry = process.env.NPM_REGISTRY ?? "https://registry.npmjs.org";
@@ -21,6 +28,37 @@ if (lockAt > 0 && !lockFile) {
   process.exit(2);
 }
 
+const pins = {
+  ...STACK_PROFILE.dependencies,
+  ...STACK_PROFILE.markdown,
+  ...STACK_PROFILE.fonts,
+  ...STACK_PROFILE.devDependencies,
+  ...STACK_PROFILE.overrides,
+};
+const problems = exceptionProblems(RELEASE_AGE_EXCEPTIONS, pins);
+if (problems.length) {
+  console.error(
+    ["stack.ts RELEASE_AGE_EXCEPTIONS cannot be used:", ...problems.map((p) => `✗ ${p}`)].join("\n"),
+  );
+  process.exit(1);
+}
+const exempt = new Set(RELEASE_AGE_EXCEPTIONS.map(({ name, version }) => `${name}@${version}`));
+
+/** A line for each exception among `pairs`: taken young as a reviewed fix, or old enough now. */
+async function exempted(pairs) {
+  const listed = pairs.filter(([name, version]) => exempt.has(`${name}@${version}`));
+  const young = (await ageFailures(listed, { registry, asOf }))
+    .filter((line) => line.endsWith("(too young)"))
+    .map((line) => line.slice(0, line.indexOf(": ")));
+  return RELEASE_AGE_EXCEPTIONS.filter(({ name, version }) =>
+    listed.some(([n, v]) => n === name && v === version),
+  ).map(({ name, version, advisories, task }) =>
+    young.includes(`${name}@${version}`)
+      ? `! ${name}@${version}: under a day old, taken as the reviewed fix for ${advisories.join(", ")} (${task})`
+      : `- ${name}@${version}: a day old now, so its entry in RELEASE_AGE_EXCEPTIONS can go`,
+  );
+}
+
 if (lockFile) {
   const pairs = [...lockedVersions(readFileSync(lockFile, "utf8"))].flatMap(([name, versions]) =>
     versions.map((version) => [name, version]),
@@ -29,10 +67,11 @@ if (lockFile) {
     console.error(`${lockFile}: no locked versions were read.`);
     process.exit(1);
   }
-  const failures = await ageFailures(pairs, { registry, asOf });
+  const failures = await ageFailures(pairs, { registry, asOf, exempt });
   console.log(
     [
       `Lockfile: ${pairs.length} package versions, each at least ${RELEASE_AGE_MS / 3_600_000} h old?`,
+      ...(await exempted(pairs)),
       ...failures.map((y) => `✗ ${y}`),
       failures.length
         ? `\n${failures.length} to deal with.`
@@ -42,17 +81,11 @@ if (lockFile) {
   process.exit(failures.length ? 1 : 0);
 }
 
-const pins = {
-  ...STACK_PROFILE.dependencies,
-  ...STACK_PROFILE.markdown,
-  ...STACK_PROFILE.fonts,
-  ...STACK_PROFILE.devDependencies,
-  ...STACK_PROFILE.overrides,
-};
-const failures = await ageFailures(Object.entries(pins), { registry, asOf });
+const failures = await ageFailures(Object.entries(pins), { registry, asOf, exempt });
 console.log(
   [
     `Stack profile ${STACK_PROFILE.id}: ${Object.keys(pins).length} pins, each at least ${RELEASE_AGE_MS / 3_600_000} h old?`,
+    ...(await exempted(Object.entries(pins))),
     ...failures.map((y) => `✗ ${y}`),
     failures.length
       ? `\n${failures.length} to deal with: keep the earlier version until the release is a day old.`

@@ -8,6 +8,7 @@ import {
   generateApp,
   inTurn,
   quoteReferences,
+  RELEASE_AGE_EXCEPTIONS,
   RELEASE_EXCLUSIONS,
   RELEASE_POLICY,
   renameColumnSql,
@@ -296,15 +297,24 @@ function applyOverrides(dir: string, writes?: ProjectWrites): boolean {
 /**
  * A pnpm-workspace.yaml with the stack profile's overrides and the release-age policy (T4044) in
  * place, whatever the file said before: the three policy settings are written as they are (an
- * app that says another value gets ours back), and a release-age exclusion (pnpm writes one in its
- * non-strict mode, or a hand) is removed: no persisted exception stays, none is ever added.
+ * app that says another value gets ours back), and the release-age exclusion lists exactly the
+ * reviewed exceptions (RELEASE_AGE_EXCEPTIONS), in block form: any other entry (pnpm writes one in its
+ * non-strict mode, or a hand) is removed, and with no exception the setting goes.
  */
 export function reconcileWorkspace(text: string): string {
   const workspace = new YamlEditor(text);
   for (const [setting, value] of Object.entries(RELEASE_POLICY))
     if (workspace.get([setting]) !== value) workspace.put([setting], value);
-  for (const exclusion of RELEASE_EXCLUSIONS)
+  const exempt = RELEASE_AGE_EXCEPTIONS.map(({ name, version }) => `${name}@${version}`);
+  for (const exclusion of RELEASE_EXCLUSIONS) {
+    const listed = workspace.get([exclusion]);
+    if (exempt.length && JSON.stringify(listed) === JSON.stringify(exempt)) continue;
     if (workspace.has([exclusion])) workspace.removeAndPrune([exclusion], 0);
+    if (!exempt.length) continue;
+    // Block form, as the scaffold has it: one "- name@version" line each.
+    workspace.add([], exclusion, []);
+    for (const pair of exempt) workspace.appendItem([exclusion], pair);
+  }
   for (const retired of STACK_PROFILE.retiredOverrides)
     if (workspace.has(["overrides", retired])) workspace.removeAndPrune(["overrides", retired], 0);
   for (const [dependency, version] of Object.entries(STACK_PROFILE.overrides)) {

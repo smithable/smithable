@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { RELEASE_AGE_EXCEPTIONS } from "../packages/adapter-tanstack/src/stack.ts";
 import { ageFailures } from "./release-age-registry.mjs";
 
 // stack-release-age.mjs --lock against a registry stand-in: one package released two hours ago,
@@ -278,4 +279,37 @@ test("the check script always reads the clock itself: no test clock is accepted"
   const source = readFileSync("scripts/stack-release-age.mjs", "utf8");
   assert.doesNotMatch(source, /STACK_RELEASE_AGE_NOW|process\.env\.[A-Z_]*NOW/);
   assert.match(source, /const asOf = Date\.now\(\);/);
+});
+
+// F714 (T4524): the listed exception's exact release passes young, its neighbours and another young
+// package do not, and an exempt release with no stated time still fails.
+test("a reviewed exception passes young; a nearby version, another young package and an unread time do not", async (t) => {
+  const [first] = RELEASE_AGE_EXCEPTIONS;
+  if (!first) return t.skip("no release-age exception is listed");
+  const [major, minor, patch] = first.version.split(".").map(Number);
+  const next = `${major}.${minor}.${patch + 1}`;
+  const young = new Date(Date.now() - 3_600_000).toISOString();
+  const entry = (pair) => `  ${pair.startsWith("@") ? `'${pair}'` : pair}:\n    resolution: {integrity: x}\n`;
+  const lockOf = (...pairs) => `lockfileVersion: '9.0'\npackages:\n${pairs.map(entry).join("")}`;
+  const exact = `${first.name}@${first.version}`;
+  const answer = (known) => (name, _attempt, res) => {
+    const time = name === first.name ? known : times[name];
+    res.statusCode = time ? 200 : 404;
+    res.end(JSON.stringify({ time }));
+  };
+  const both = { [first.version]: young, [next]: young };
+
+  const alone = await run(t, lockOf(exact, "old-pkg@1.0.0"), answer(both));
+  assert.equal(alone.status, 0, alone.out);
+  assert.match(alone.out, new RegExp(`! ${exact.replace(/[.@/]/g, "\\$&")}: under a day old, taken as the reviewed fix for GHSA-`));
+
+  const near = await run(t, lockOf(exact, `${first.name}@${next}`, "young-pkg@2.0.0"), answer(both));
+  assert.equal(near.status, 1, near.out);
+  assert.match(near.out, new RegExp(`✗ ${first.name.replace(/[.@/]/g, "\\$&")}@${next.replace(/\./g, "\\.")}: released `));
+  assert.match(near.out, /✗ young-pkg@2\.0\.0: released /);
+  assert.doesNotMatch(near.out, new RegExp(`✗ ${exact.replace(/[.@/]/g, "\\$&")}`));
+
+  const unread = await run(t, lockOf(exact), answer({ [next]: young }));
+  assert.equal(unread.status, 1, unread.out);
+  assert.match(unread.out, /its release time could not be read after 3 tries/);
 });

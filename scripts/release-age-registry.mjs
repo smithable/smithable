@@ -53,12 +53,13 @@ async function releaseTimes(pairs, { registry, asOf }) {
 /**
  * The pairs (name, version) too young at `asOf` or whose time could not be read, against the registry
  * at `registry`. The clock and the registry are arguments: the check itself (stack-release-age.mjs)
- * passes Date.now() and its own registry, only a test passes another time.
+ * passes Date.now() and its own registry, only a test passes another time. A "name@version" in
+ * `exempt` may be young, never unread (youngPins).
  */
-export async function ageFailures(pairs, { registry, asOf }) {
+export async function ageFailures(pairs, { registry, asOf, exempt }) {
   const released = await releaseTimes(pairs, { registry, asOf });
   return pairs.flatMap(([name, version]) =>
-    youngPins({ [name]: version }, released, asOf).map((line) =>
+    youngPins({ [name]: version }, released, asOf, exempt).map((line) =>
       Object.hasOwn(released, `${name}@${version}`)
         ? `${line} (too young)`
         : `${line} after ${ATTEMPTS} tries`,
