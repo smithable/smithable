@@ -872,8 +872,58 @@ try {
       await panel.getByRole("status").filter({ hasText: "No sample users" }).waitFor();
       // Not modal: the preview's address bar takes a click with the panel open.
       await (await openPreviewAddress(page)).click({ timeout: 5000 });
-      await panel.getByRole("button", { name: "Close" }).click();
+      await panel.getByRole("button", { name: "Close sample users", exact: true }).click();
       await panel.waitFor({ state: "detached" });
+    },
+  );
+  await step(
+    "Sample users protects its draft and pending write through Close and Escape",
+    async () => {
+      await (await toolbarAction(page, "Sample users")).click();
+      const panel = page.getByRole("dialog", { name: "Sample users", exact: true });
+      const close = panel.getByRole("button", { name: "Close sample users", exact: true });
+      const discard = page.getByRole("dialog", { name: "Discard sample user draft?", exact: true });
+      await panel.getByRole("button", { name: "Add a sample user" }).click();
+      const name = panel.getByRole("textbox", { name: "Name", exact: true });
+      const persona = panel.getByRole("textbox", { name: "Persona", exact: true });
+      await name.fill("Draft sample");
+      await persona.fill("Checks the welcome page");
+      await persona.press("Escape");
+      await discard.waitFor();
+      await page.keyboard.press("Escape");
+      await discard.waitFor({ state: "hidden" });
+      if ((await persona.inputValue()) !== "Checks the welcome page")
+        throw new Error("Escape from confirmation lost the sample user draft");
+      if (!(await persona.evaluate((input) => input === document.activeElement)))
+        throw new Error("Escape from confirmation did not restore draft focus");
+
+      const failure = Promise.withResolvers();
+      let requests = 0;
+      const failAdd = async (route) => {
+        if (route.request().postDataJSON().name !== "addSampleUser") return route.continue();
+        requests++;
+        await failure.promise;
+        await route.fulfill({ json: { ok: false, output: "Synthetic refusal" } });
+      };
+      await page.route("**/api/op", failAdd);
+      try {
+        await panel.getByRole("button", { name: "Add", exact: true }).click();
+        await panel.getByRole("status").filter({ hasText: "Saving sample users" }).waitFor();
+        if (!(await close.isDisabled())) throw new Error("Sample users can close during a write");
+        await panel.press("Escape");
+        if (!(await panel.isVisible()) || (await discard.isVisible()))
+          throw new Error("Escape dismissed or interrupted a pending write");
+        failure.resolve();
+        await panel.getByRole("alert").filter({ hasText: "Synthetic refusal" }).waitFor();
+        if (requests !== 1 || (await name.inputValue()) !== "Draft sample")
+          throw new Error("A refused write was duplicated or lost the draft");
+        await close.click();
+        await discard.getByRole("button", { name: "Discard changes", exact: true }).click();
+        await panel.waitFor({ state: "detached" });
+      } finally {
+        failure.resolve();
+        await page.unroute("**/api/op", failAdd);
+      }
     },
   );
   await step(
@@ -892,7 +942,7 @@ try {
         .getByRole("status")
         .filter({ hasText: "Previewing as Maja, sales" })
         .waitFor({ timeout: 10000 * P });
-      await panel.getByRole("button", { name: "Close" }).click();
+      await panel.getByRole("button", { name: "Close sample users", exact: true }).click();
       await panel.waitFor({ state: "detached" });
       // Studio says so on the click; the preview itself is signed in as her: her name and role
       // beside its Sign out (T1752), in the menu a narrow preview folds away.
@@ -3707,7 +3757,7 @@ try {
       await follow.click();
       const status = page.getByRole("status").filter({ hasText: "Previewing as" });
       await status.waitFor({ timeout: 10000 * P });
-      await panel.getByRole("button", { name: "Close", exact: true }).click();
+      await panel.getByRole("button", { name: "Close sample users", exact: true }).click();
       await panel.waitFor({ state: "detached" });
       await openPreview("/home");
       await preview
