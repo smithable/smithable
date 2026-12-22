@@ -142,6 +142,8 @@ function ofArgument(
   const choices = (properties?.[String(key)] as { enum?: unknown[] } | undefined)?.enum;
   if (choices?.includes(value)) return "code";
   if (key === "name") return NAMED.test(op) ? "code" : "text";
+  // The firm's own details: an address or hours of one word is no name of the app's.
+  if (op === "setBusiness") return "text";
   if (key === "type") return ofType(value, declared);
   if ((key === "fields" || key === "calculator") && typeof rest[0] === "string") {
     if (rest.length === 1 || rest[1] === "type") return ofType(value, declared);

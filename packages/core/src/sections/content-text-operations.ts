@@ -1,4 +1,10 @@
-import { ASSISTANT_TEXTS, LANGUAGES, sectionItemTexts } from "../content.js";
+import {
+  ASSISTANT_TEXTS,
+  BUSINESS_TEXTS,
+  type BusinessTexts,
+  LANGUAGES,
+  sectionItemTexts,
+} from "../content.js";
 import { humanize, plural } from "../naming.js";
 import { type Operation, OperationError, refTo } from "../operation.js";
 import { pageModel } from "../patterns.js";
@@ -157,6 +163,41 @@ export const setAssistantTexts: Operation<{
       const path = ["assistant", key];
       if (text) put(editors.content, path, text);
       else if (editors.content.has(path)) editors.content.removeAndPrune(path, 0);
+    }
+    return [];
+  },
+};
+
+/** The firm's own details, once (`business`); each one given is set, "" takes it away. */
+export const setBusiness: Operation<BusinessTexts> = {
+  name: "setBusiness",
+  summary:
+    "Set the firm's own details in one place: name, address, phone, email, hours. Contact sections, a footer's line and the privacy page show them where they say none of their own; \"\" takes one away. It never changes who gets the app's mail.",
+  schema: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      name: { type: "string", description: "The firm's name." },
+      address: { type: "string", description: "Its address, on one line or several." },
+      phone: { type: "string", description: "The number people call." },
+      email: { type: "string", description: "The address people write to; shown only." },
+      hours: { type: "string", description: "Opening hours, one per line." },
+    },
+  },
+  positional: [],
+  describe: (args) =>
+    `The firm's details: ${BUSINESS_TEXTS.filter((k) => args[k] !== undefined)
+      .map((k) => (args[k]?.trim() ? `${k} "${args[k]?.trim()}"` : `no ${k}`))
+      .join(", ")}`,
+  destructive: () => false,
+  apply({ content }, args) {
+    const given = BUSINESS_TEXTS.filter((k) => args[k] !== undefined);
+    if (!given.length)
+      throw new OperationError("Give one of name, address, phone, email or hours.");
+    for (const key of given) {
+      const text = (args[key] as string).trim();
+      if (text) put(content, ["business", key], text);
+      else if (content.has(["business", key])) content.removeAndPrune(["business", key], 0);
     }
     return [];
   },

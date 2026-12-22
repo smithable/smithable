@@ -11,6 +11,7 @@ import { reviewPrivacyPage } from "./content-review-operations.js";
 import {
   nameRecords,
   setAssistantTexts,
+  setBusiness,
   setItems,
   setText,
   setTexts,
@@ -32,4 +33,5 @@ export const contentOperations: AnyOperation[] = [
   setLogo,
   setInitials,
   setAssistantTexts,
+  setBusiness,
 ];

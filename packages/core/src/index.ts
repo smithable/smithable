@@ -107,6 +107,8 @@ export { conceptsWithRules, ruleId } from "./concepts.js";
 export { conditionArgs, conditionText, readCondition } from "./condition.js";
 export type {
   AssistantTexts,
+  BusinessShown,
+  BusinessTexts,
   ContentFilm,
   ContentImage,
   ContentIR,
@@ -120,6 +122,7 @@ export {
   AI_BADGE_OFF_REFUSAL,
   ASSET_ID,
   ASSISTANT_TEXTS,
+  BUSINESS_TEXTS,
   badgedByDefault,
   CONTENT_VERSION,
   emptyContent,
@@ -145,6 +148,7 @@ export {
   translationMap,
   validateContent,
   WINDOW_TEXTS,
+  withBusiness,
 } from "./content.js";
 export {
   ANALYTICS,

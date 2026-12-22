@@ -1,5 +1,5 @@
 // Whether each privacy page's review is of its facts now (legal-page.md §6.4).
-import { emptyContent, emptyUx, type SpecIR } from "@smithable/core";
+import { emptyContent, emptyUx, type SpecIR, withBusiness } from "@smithable/core";
 import { privacyFacts, privacyFingerprint } from "../pages/legal.js";
 import { type GenContext, type GenerateOptions, texts } from "../shared.js";
 
@@ -10,7 +10,7 @@ import { type GenContext, type GenerateOptions, texts } from "../shared.js";
  */
 export function privacyReviews(
   spec: SpecIR,
-  options: GenerateOptions,
+  given: GenerateOptions,
 ): {
   page: string;
   facts: string;
@@ -19,6 +19,10 @@ export function privacyReviews(
   /** What the page describes now, as the files give it: what is compared with the reviewed. */
   described: Record<string, unknown>;
 }[] {
+  // As generateApp reads them: the operator may be the firm's own details (`business`).
+  const options = given.content
+    ? { ...given, content: withBusiness(given.content, spec).content }
+    : given;
   const ctx: GenContext = {
     ir: spec,
     t: texts(options.content ?? emptyContent()),
