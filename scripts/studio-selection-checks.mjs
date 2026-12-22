@@ -78,6 +78,16 @@ export async function checkBackgroundPreview(page, frame, form) {
   const shape = (name) => frame.locator(`[data-hero] [data-field-layer="shapes-${name}"]`);
   const choice = (name) => form.getByRole("button", { name: `Shapes: ${name}`, exact: true });
   const document = frame.locator("html");
+  // The change before this one may still load the page again, which would take the mark with it
+  // (T4741): the preview has been done with it for half a second.
+  await page.evaluate(async () => {
+    const until = Date.now() + 60000;
+    for (let still = 0; still < 10; still++) {
+      if (window.document.querySelector('section[aria-busy="true"]')) still = 0;
+      if (Date.now() > until) throw new Error("the preview was still updating after a minute");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  });
   await document.evaluate((root) => {
     root.dataset.backgroundTest = "same";
   });
