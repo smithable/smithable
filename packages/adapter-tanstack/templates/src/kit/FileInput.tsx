@@ -68,6 +68,7 @@ export function FileInput({
   // Not for the DOM.
   values: _values,
   set: _set,
+  working,
   timeZone: _timeZone,
   ...aria
 }: FieldControlProps & { model: string; field: string }) {
@@ -80,6 +81,7 @@ export function FileInput({
   async function choose(file: File | undefined) {
     if (!file) return;
     setBusy(true);
+    working?.(true);
     setFailure(undefined);
     try {
       onChange(JSON.stringify(await send(model, field, file)));
@@ -87,6 +89,7 @@ export function FileInput({
       setFailure(error instanceof Error ? error.message : w.fileNotAdded);
     } finally {
       setBusy(false);
+      working?.(false);
     }
   }
   const href =
@@ -161,6 +164,7 @@ export function FilesInput({
   // Not for the DOM.
   values: _values,
   set: _set,
+  working,
   timeZone: _timeZone,
   ...aria
 }: FieldControlProps & { model: string; field: string; max: number }) {
@@ -168,6 +172,9 @@ export function FilesInput({
   // A saved document is served by its place in the saved record, which moving does not change
   // until the record is saved.
   const [stored] = useState(() => new Map(parseList(value).map((f, i) => [f.file, i])));
+  // The list may be changed while a document is on its way: the new one joins the latest.
+  const latest = useRef(files);
+  latest.current = files;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -175,17 +182,24 @@ export function FilesInput({
   async function add(chosen: FileList | null) {
     if (!chosen?.length) return;
     setBusy(true);
+    working?.(true);
     setFailure(undefined);
-    let next = files;
+    const failed: string[] = [];
     try {
       for (const file of [...chosen].slice(0, max - files.length)) {
-        next = [...next, await send(model, field, file)];
-        set(next);
+        try {
+          const sent = await send(model, field, file);
+          latest.current = [...latest.current, sent];
+          set(latest.current);
+        } catch (error) {
+          // The others go on; the ones left out are named.
+          failed.push(`${file.name}: ${error instanceof Error ? error.message : w.fileNotAdded}`);
+        }
       }
-    } catch (error) {
-      setFailure(error instanceof Error ? error.message : w.fileNotAdded);
+      if (failed.length) setFailure(failed.join(" "));
     } finally {
       setBusy(false);
+      working?.(false);
     }
   }
   const move = (from: number, to: number) => {

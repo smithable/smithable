@@ -118,6 +118,8 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   // A delete refused because other records point to the record: the facts, for the dialog.
   const [inUse, setInUse] = useState<InUse>();
   const [busy, setBusy] = useState(false);
+  // Fields still working on their value (a picture on its way): saving now would leave it out.
+  const [working, setWorking] = useState(0);
   const confirmDelete = useRef<HTMLDialogElement>(null);
   // A change that tells people, waiting for the person to confirm it (A 134).
   const confirmTell = useRef<HTMLDialogElement>(null);
@@ -168,7 +170,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (hold) return;
+    if (hold || working) return;
     const { result, messages, ok } = problems(storedValues(ui, inputs, app.timeZone));
     setErrors(messages);
     const wrong = ui.fields.filter((f) => messages[f.name]).map((f) => f.name);
@@ -252,7 +254,9 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
    */
   function change(field: FieldUi, value: string | boolean) {
     const next = { ...inputs, [field.name]: value };
-    setInputs(next);
+    // On the inputs as they are now: a picture's change comes when it has been sent, and what was
+    // entered in the meantime stays.
+    setInputs((current) => ({ ...current, [field.name]: value }));
     if (errors[field.name] && !problems(storedValues(ui, next, app.timeZone)).messages[field.name])
       setErrors(({ [field.name]: _, ...rest }) => rest);
   }
@@ -314,6 +318,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
         values={inputs}
         // Another field set beside this one's own change: from the latest inputs, so neither is lost.
         set={(name, value) => setInputs((current) => ({ ...current, [name]: value }))}
+        working={(on) => setWorking((count) => count + (on ? 1 : -1))}
         timeZone={app.timeZone}
         onChange={(value) => change(field, value)}
       />
@@ -599,8 +604,8 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
           className={`${props.stickyActions === false ? "" : "sticky bottom-0 z-10 "}-mx-card flex flex-wrap items-center gap-3 border-t bg-card px-card py-4${onDelete ? "" : " -mb-card rounded-b-lg"}`}
         >
           {!readOnly && (
-            <Button type="submit" disabled={busy || hold}>
-              {busy ? w.saving : submitLabel}
+            <Button type="submit" disabled={busy || hold || working > 0}>
+              {busy ? w.saving : working > 0 ? w.adding : submitLabel}
             </Button>
           )}
           {onCancel && (

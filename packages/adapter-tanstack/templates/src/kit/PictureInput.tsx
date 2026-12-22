@@ -108,6 +108,7 @@ export function PictureInput({
   // Not for the DOM.
   values: _values,
   set: _set,
+  working,
   timeZone: _timeZone,
   ...aria
 }: FieldControlProps & { model: string; field: string }) {
@@ -124,6 +125,7 @@ export function PictureInput({
   async function choose(file: File | undefined) {
     if (!file) return;
     setBusy(true);
+    working?.(true);
     setFailure(undefined);
     try {
       const { stored, webp } = await sendPicture(model, field, file);
@@ -134,6 +136,7 @@ export function PictureInput({
       setFailure(error instanceof Error ? error.message : w.pictureNotAdded);
     } finally {
       setBusy(false);
+      working?.(false);
     }
   }
 
@@ -246,6 +249,7 @@ export function PicturesInput({
   // Not for the DOM.
   values: _values,
   set: _set,
+  working,
   timeZone: _timeZone,
   ...aria
 }: FieldControlProps & { model: string; field: string; max: number }) {
@@ -271,19 +275,28 @@ export function PicturesInput({
   async function add(files: FileList | null) {
     if (!files?.length) return;
     setBusy(true);
+    working?.(true);
     setFailure(undefined);
     try {
+      const failed: string[] = [];
       for (const file of [...files].slice(0, max - latest.current.length)) {
-        const { stored: saved, webp } = await sendPicture(model, field, file);
-        previews.set(saved.file, URL.createObjectURL(webp));
-        latest.current = [...latest.current, { ...saved, alt: "" }];
-        set(latest.current);
+        try {
+          const { stored: saved, webp } = await sendPicture(model, field, file);
+          previews.set(saved.file, URL.createObjectURL(webp));
+          latest.current = [...latest.current, { ...saved, alt: "" }];
+          set(latest.current);
+        } catch (error) {
+          // The others go on; the ones left out are named.
+          failed.push(
+            `${file.name}: ${error instanceof Error ? error.message : w.pictureNotAdded}`,
+          );
+        }
       }
-      if (files.length > max - pictures.length) setFailure(w.atMostPictures(max));
-    } catch (error) {
-      setFailure(error instanceof Error ? error.message : w.pictureNotAdded);
+      if (files.length > max - pictures.length) failed.push(w.atMostPictures(max));
+      if (failed.length) setFailure(failed.join(" "));
     } finally {
       setBusy(false);
+      working?.(false);
       if (fileInput.current) fileInput.current.value = "";
     }
   }
