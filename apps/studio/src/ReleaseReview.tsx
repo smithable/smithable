@@ -2,7 +2,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { AppName } from "./AppName";
 import { api, type Project, type ReleaseReview as Review } from "./api";
 import { ReviewPictures } from "./ReviewPictures";
-import { checksPassed, needsLook, reviewSections } from "./release-review";
+import { type BrokenRule, checksPassed, needsLook, reviewSections } from "./release-review";
 import { Button, Tabs } from "./ui";
 
 /** One current read shared by the top-bar count and the open review. Older replies cannot win. */
@@ -460,7 +460,7 @@ export function PublishConfirmation({
 }: {
   project: string;
   /** The kept rules that do not hold: publishing them takes one more yes (keep-checking.md §8). */
-  broken?: string[];
+  broken?: BrokenRule[];
   /** On the hosted service: the app's address on a shared domain (T771). */
   hosted?: boolean;
   testHosting?: boolean;
@@ -468,12 +468,12 @@ export function PublishConfirmation({
   progress?: string;
   publishHint?: ReactNode;
   /** With the broken rules the yes was about. */
-  onConfirm: (agreed: string[]) => void;
+  onConfirm: (agreed: BrokenRule[]) => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   // A yes is to the rules it was shown with, and to no other that is found broken meanwhile.
-  const asked = broken.join("\n");
+  const asked = JSON.stringify(broken);
   const [agreed, setAgreed] = useState<string>();
   const anyway = agreed === asked;
   useEffect(() => dialog.current?.showModal(), []);
@@ -505,8 +505,8 @@ export function PublishConfirmation({
         <div role="note" data-publish-kept className="my-3 space-y-2 text-sm">
           <p className="font-medium">A rule you asked to keep does not hold in this version:</p>
           <ul className="list-disc pl-5">
-            {broken.map((line) => (
-              <li key={line}>{line}</li>
+            {broken.map(({ rule, line }) => (
+              <li key={rule}>{line}</li>
             ))}
           </ul>
           <label className="flex items-center gap-2">

@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { PublishConfirmation } from "./ReleaseReview";
+import type { BrokenRule } from "./release-review";
 
-const shown = (broken?: string[]) =>
+const shown = (broken?: BrokenRule[]) =>
   renderToStaticMarkup(
     <PublishConfirmation
       project="Booking"
@@ -15,7 +16,9 @@ const shown = (broken?: string[]) =>
 const publish = (html: string) => html.match(/<button[^>]*>Continue to publishing<\/button>/)?.[0];
 
 test("a kept rule that does not hold is named, and publishing takes one more yes", () => {
-  const html = shown(["“Not after.” As the class starts, a member could cancel."]);
+  const html = shown([
+    { rule: "late", line: "“Not after.” As the class starts, a member could cancel." },
+  ]);
   expect(html).toContain("A rule you asked to keep does not hold in this version:");
   expect(html).toContain("“Not after.” As the class starts, a member could cancel.");
   expect(html).toContain("Publish it all the same");

@@ -169,7 +169,10 @@ export function keepChange(
       // Made anew, so that what is confirmed is what was on the screen, all of it and no more; and
       // only over the rule that was shown, not one another window has changed since.
       ...(old ? [{ op: "dropRule", args: { name: old.name, of: keptFingerprint(old) } }] : []),
-      { op: "keepRule", args: { ...rule, name, examples: examples.map(writtenExample) } },
+      {
+        op: "keepRule",
+        args: { ...rule, name, examples: examples.map(writtenExample), fresh: true },
+      },
       { op: "confirmRule", args: { name, of, on: today.toISOString().slice(0, 10) } },
     ],
   };

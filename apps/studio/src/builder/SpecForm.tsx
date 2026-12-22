@@ -307,7 +307,7 @@ export function SpecForm({
   run: Run;
   ir?: SpecIR;
   /** On the hosted service. */
-  hosted?: boolean;
+  hosted?: boolean | undefined;
   parts?: Exclude<keyof Project["files"], "translations">[];
   open?: Path;
   /** The project, so an entry's state is never carried into another one. */

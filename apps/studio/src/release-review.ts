@@ -28,19 +28,25 @@ export function checksPassed(review: Review): boolean {
   );
 }
 
+/** A kept rule that does not hold, by its name, as it is told. */
+export interface BrokenRule {
+  rule: string;
+  line: string;
+}
+
 /** The rules that do not hold now: Publish asks once more and names them, and goes on with a yes. */
-export function brokenRules(review: Review | undefined): string[] {
+export function brokenRules(review: Review | undefined): BrokenRule[] {
   const kept = review?.kept;
   if (kept?.state !== "failed") return [];
   const broken = (kept.evidence?.rules ?? [])
     .filter((rule) => rule.state === "failed")
-    .map((rule) => `“${rule.asked}” ${rule.says}`);
-  return broken.length ? broken : [kept.says];
+    .map((rule) => ({ rule: rule.rule, line: `“${rule.asked}” ${rule.says}` }));
+  return broken.length ? broken : [{ rule: "", line: kept.says }];
 }
 
 /** Whether a rule does not hold that the yes was not about: its run may have ended since. */
-export const newlyBroken = (review: Review, agreed: string[]): boolean =>
-  brokenRules(review).some((line) => !agreed.includes(line));
+export const newlyBroken = (review: Review, agreed: BrokenRule[]): boolean =>
+  brokenRules(review).some((b) => !agreed.some((a) => a.rule === b.rule && a.line === b.line));
 
 const KEPT_WORDS = {
   failed: "one does not hold",

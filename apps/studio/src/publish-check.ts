@@ -3,7 +3,7 @@ import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 import { api, type Project } from "./api";
 import { keepWaiting } from "./keep-waiting";
 import { useReleaseReview } from "./ReleaseReview";
-import { needsLook, newlyBroken, trustedRelease } from "./release-review";
+import { type BrokenRule, needsLook, newlyBroken, trustedRelease } from "./release-review";
 import type { Hint } from "./StudioHints";
 
 export function usePublishCheck({
@@ -33,7 +33,7 @@ export function usePublishCheck({
   };
   const checkPublish = async (
     confirmed?: { revision: string; projectId?: string },
-    agreed: string[] = [],
+    agreed: BrokenRule[] = [],
   ) => {
     if (checkingPublish) return;
     const mine = ++publishCheck.current;

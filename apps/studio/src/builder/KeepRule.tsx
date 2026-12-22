@@ -6,7 +6,7 @@ import {
   keptRoles,
   missingWords,
 } from "@smithable/core";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button, Input, Select } from "../ui";
 import type { Run } from "./ChangeForms";
 import {
@@ -188,6 +188,7 @@ function Questions({
   const [questions, setQuestions] = useState(form.questions);
   // The sentence follows the answers until the owner writes their own.
   const [own, setOwn] = useState<string>();
+  const id = useId();
   usePendingEdit(true);
   const says = own ?? sentenceOf(questions, form.as);
   const answered = questions.every((q) => q.answer);
@@ -221,7 +222,7 @@ function Questions({
                 <label key={answer} className="mr-4 inline-flex items-center gap-1">
                   <input
                     type="radio"
-                    name={`kept-${q.moment.minutes}`}
+                    name={`${id}${q.moment.minutes}`}
                     checked={q.answer === answer}
                     onChange={() =>
                       setQuestions(

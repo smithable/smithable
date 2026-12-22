@@ -238,6 +238,8 @@ export interface Project {
   aiPrivacy?: string;
   /** The hosted service pays for the model (its workspaces): change lines show no amounts (T750). */
   servicePays?: true;
+  /** On the hosted service, where no kept rule is tried yet (keep-checking.md §8). */
+  hosted?: true;
   /** Where Smith may hear and speak (smith-speech.md §3); empty: speech is off. */
   speech?: { name: "browser" | "service"; onDeviceOnly?: true }[];
   /** A described app being made: until it is gone, `files` and `name` are a placeholder's. */

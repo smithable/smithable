@@ -72,6 +72,7 @@ const keepRule: Operation<{
   as: string;
   says: string;
   examples: { at: string; then: KeptAnswer }[];
+  fresh?: boolean;
 }> = {
   name: "keepRule",
   sets: [`${KEPT_PATH}:rules.*`, `${KEPT_PATH}:rules.*.**`],
@@ -114,14 +115,22 @@ const keepRule: Operation<{
           },
         },
       },
+      fresh: {
+        type: "boolean",
+        description: "true: only as a new rule; one that has the name stays as it is.",
+      },
     },
   },
   positional: ["name", "about", "as", "says", "examples"],
   describe: ({ name, says }) => `Keep checking “${humanize(name)}”: ${says}`,
   destructive: () => false,
-  apply(editors, { name, about, as, says, examples }, ir) {
+  apply(editors, { name, about, as, says, examples, fresh }, ir) {
     const editor = editorOf(editors);
     const old = rulesIn(editors).find((r) => r.name === name);
+    if (old && fresh)
+      throw new OperationError(
+        `There is a kept rule "${name}" already. Read it, then change it or drop it.`,
+      );
     const app = appOf(editors, ir);
     const moments = examples.map(({ at }) => {
       const moment = readMoment(at);

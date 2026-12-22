@@ -53,18 +53,20 @@ test("a kept rule is told as it stands, and never holds up publishing", () => {
     expect(needsLook(at(state))).toBe(needsLook(fixture()));
   }
   // Only one that does not hold asks once more.
-  expect(brokenRules(at("failed"))).toEqual(["“Not after.” It could."]);
+  expect(brokenRules(at("failed"))).toEqual([{ rule: "late", line: "“Not after.” It could." }]);
   for (const state of ["passed", "inconclusive", "not-run"])
     expect(brokenRules(at(state))).toEqual([]);
   expect(brokenRules(fixture())).toEqual([]);
   // A failure whose rules cannot be read still asks, in the check's own words.
   const bare = at("failed");
   if (bare.kept) bare.kept.evidence = undefined as never;
-  expect(brokenRules(bare)).toEqual(["It could."]);
+  expect(brokenRules(bare)).toEqual([{ rule: "", line: "It could." }]);
   // A yes is only to what it was shown with.
   expect(newlyBroken(at("failed"), [])).toBe(true);
-  expect(newlyBroken(at("failed"), ["“Not after.” It could."])).toBe(false);
+  expect(newlyBroken(at("failed"), brokenRules(at("failed")))).toBe(false);
   expect(newlyBroken(at("not-run"), [])).toBe(false);
+  // Another rule told in the very same words is another rule.
+  expect(newlyBroken(at("failed"), [{ rule: "other", line: "“Not after.” It could." }])).toBe(true);
 });
 
 test("current evidence keeps fine and unchanged sections quiet, with zero attention count", () => {

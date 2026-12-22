@@ -164,6 +164,11 @@ test("a rule another window changed since is not written over, nor put away", ()
       .operations,
   );
   expect(none.ok).toBe(false);
+  // Nor where it answers the very same moments, each the other way.
+  const same = ask(START).map((q) => ({ ...q, answer: "allowed" as const }));
+  expect(
+    applyOperations(theirs, keepChange({ ...base, says: "New." }, same, undefined).operations),
+  ).toMatchObject({ ok: false, message: expect.stringContaining("already") });
 });
 
 test("answers about another date than the deadline's are named before they go", () => {
