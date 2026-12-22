@@ -4,11 +4,25 @@ export const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_SIDE = 1600;
 const SHRINKS = ["image/webp", "image/avif", "image/jpeg", "image/png"];
 
-/** An animation says so near its start: webp's ANIM, png's acTL, avif's avis brand. */
-const animated = async (file: File) =>
-  /ANIM|acTL|ftypavis/.test(
-    new TextDecoder("latin1").decode(await file.slice(0, 65536).arrayBuffer()),
-  );
+/**
+ * Whether the file says it moves, read from its own header: a webp's animation flag, an acTL
+ * chunk before a png's picture data, the sequence brand anywhere in an avif's file type box.
+ */
+async function animated(file: File): Promise<boolean> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const view = new DataView(bytes.buffer);
+  const text = (at: number, length = 4) => String.fromCharCode(...bytes.subarray(at, at + length));
+  if (file.type === "image/webp") return text(12) === "VP8X" && ((bytes[20] ?? 0) & 2) !== 0;
+  if (file.type === "image/png")
+    for (let at = 8; at + 8 <= bytes.length; at += 12 + view.getUint32(at)) {
+      if (text(at + 4) === "acTL") return true;
+      if (text(at + 4) === "IDAT") return false;
+    }
+  if (file.type === "image/avif" && bytes.length >= 8)
+    for (let at = 8; at + 4 <= Math.min(view.getUint32(0), bytes.length); at += 4)
+      if (text(at) === "avis") return true;
+  return false;
+}
 
 /** `file` as it is when it is small enough, animated, of a type not shrunk, or unreadable. */
 export async function shrinkPicture(file: File): Promise<File> {

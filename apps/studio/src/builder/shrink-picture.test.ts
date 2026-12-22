@@ -39,14 +39,30 @@ test("a small photo, another kind of file and a browser without webp keep the fi
   expect(await shrinkPicture(jpeg)).toBe(jpeg);
 });
 
-test("an animation is not turned into a still picture", async () => {
+const bytes = (text: string) => Uint8Array.from(text, (c) => c.charCodeAt(0));
+const chunk = (type: string, length: number) => {
+  const out = new Uint8Array(12 + length);
+  new DataView(out.buffer).setUint32(0, length);
+  out.set(bytes(type), 4);
+  return out;
+};
+
+test("an animation is not turned into a still picture, wherever its header says it", async () => {
   browser("image/webp");
-  for (const [type, mark] of [
-    ["image/webp", "RIFF....WEBPVP8X....ANIM"],
-    ["image/png", "....IHDR....acTL"],
-    ["image/avif", "....ftypavis"],
+  const pad = new Uint8Array(MAX_BYTES);
+  for (const [type, parts] of [
+    ["image/webp", [bytes("RIFF....WEBPVP8X....\u0002"), pad]],
+    ["image/png", [bytes("\u0089PNG\r\n\u001a\n"), chunk("iCCP", 100_000), chunk("acTL", 8), pad]],
+    ["image/avif", [bytes("\0\0\0\u0018ftypavif\0\0\0\0mif1avis"), pad]],
   ] as const) {
-    const file = new File([mark, new Uint8Array(MAX_BYTES)], "a", { type });
+    const file = new File([...parts], "a", { type });
     expect(await shrinkPicture(file)).toBe(file);
   }
+  // A still png, whatever its data holds after the picture starts, is shrunk.
+  const still = new File(
+    [bytes("\u0089PNG\r\n\u001a\n"), chunk("IDAT", 4), bytes("acTL"), pad],
+    "a.png",
+    { type: "image/png" },
+  );
+  expect((await shrinkPicture(still)).type).toBe("image/webp");
 });
