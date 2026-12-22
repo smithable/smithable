@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Proposal, TraceEntry } from "../api";
+import { ReportThis } from "../Feedback";
 import { usageReceipt } from "../receipt";
 import { plainFailure } from "../refusal";
 import { Button, Input } from "../ui";
@@ -22,6 +23,7 @@ export function ProposalView({
   onOption,
   onRefine,
   onPart,
+  scope,
 }: {
   proposal: Proposal;
   words?: Words;
@@ -33,6 +35,8 @@ export function ProposalView({
   onRefine?: (more: string) => void;
   /** The part of a plan that can be done, shown as a proposal of its own. */
   onPart?: () => void;
+  /** Whose proposal it is, for its report. */
+  scope?: "reference-help";
 }) {
   const [more, setMore] = useState("");
   const custom =
@@ -200,11 +204,21 @@ export function ProposalView({
         </p>
       )}
       {proposal.kind === "plan" && (
-        <PlanView plan={proposal} words={words} busy={busy} onPart={onPart} onCancel={onCancel} />
+        <PlanView
+          plan={proposal}
+          words={words}
+          busy={busy}
+          onPart={onPart}
+          onCancel={onCancel}
+          scope={scope}
+        />
       )}
       {proposal.kind === "none" && <p className="text-sm">{proposal.reason}</p>}
       {proposal.kind === "failed" && (
-        <p className="text-sm text-red-700">{plainFailure(proposal.message)}</p>
+        <>
+          <p className="text-sm text-red-700">{plainFailure(proposal.message)}</p>
+          {proposal.report && <ReportThis of={{ id: proposal.id, kind: "failed", scope }} />}
+        </>
       )}
       {proposal.kind === "paused" && (
         <p className="text-sm" role="status" data-paused={proposal.paused.reason}>
@@ -249,12 +263,14 @@ export function PlanView({
   busy,
   onPart,
   onCancel,
+  scope,
 }: {
   plan: Plan;
   words?: Words;
   busy: boolean;
   onPart?: () => void;
   onCancel: () => void;
+  scope?: "reference-help";
 }) {
   const list = "list-disc space-y-1 pl-5";
   return (
@@ -317,6 +333,7 @@ export function PlanView({
         <Button variant="ghost" disabled={busy} onClick={onCancel}>
           Leave it
         </Button>
+        {plan.report && <ReportThis of={{ id: plan.id, kind: "plan", scope }} />}
       </div>
     </div>
   );

@@ -279,7 +279,12 @@ export type StyleProposal = {
 
 /** A model's proposal for a request; nothing is applied until it is confirmed. */
 /** `id` names the proposal for applying it: only the one shown can be applied. */
-export type Proposal = { usage: string; id: string } & (
+export type Proposal = {
+  usage: string;
+  id: string;
+  /** A plan or a failure whose report may be offered (docs/design/honest-plan.md §5). */
+  report?: "offer";
+} & (
   | {
       kind: "change";
       operations: {
@@ -729,7 +734,41 @@ export const api = {
     call<{ ok: boolean; output: string }>("/api/milestone", { change, name }),
   /** Feedback (A 242): what the things a person may add would send, in full. */
   feedback: () =>
-    call<{ hosted: boolean; specFiles: Record<string, string>; failure?: string }>("/api/feedback"),
+    call<{
+      hosted: boolean;
+      /** The service takes no reports. */
+      closed?: true;
+      specFiles: Record<string, string>;
+      failure?: string;
+    }>("/api/feedback"),
+  /** What a report of Smith's plan or failure would send, each part in full; nothing is sent. */
+  smithReport: (id: string, scope?: "reference-help") =>
+    call<
+      | {
+          ok: true;
+          hosted: boolean;
+          closed?: true;
+          always: string;
+          asked: string;
+          plan?: string;
+          error?: string;
+          specFiles: Record<string, string>;
+        }
+      | { ok: false; message: string }
+    >(`/api/smith-report?${new URLSearchParams({ id, ...(scope ? { scope } : {}) })}`),
+  sendSmithReport: (report: {
+    id: string;
+    scope?: "reference-help";
+    about: "broken" | "missing";
+    comment: string;
+    asked?: boolean;
+    plan?: boolean;
+    error?: boolean;
+    specFiles?: boolean;
+    via: "issue" | "mail";
+    shown: { specFiles: Record<string, string> };
+  }) =>
+    call<{ ok: boolean; sent?: true; url?: string; message?: string }>("/api/smith-report", report),
   sendFeedback: (
     comment: string,
     add: { changes?: string[]; specFiles?: boolean; failure?: boolean },

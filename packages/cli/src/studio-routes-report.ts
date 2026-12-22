@@ -3,12 +3,14 @@ import {
   buildReport,
   feedbackFailure,
   reportChoice,
+  reportsTaken,
   reportText,
   sendFeedback,
   sendReport,
   setReportChoice,
   specFilesOf,
 } from "./report.js";
+import { buildSmithReport, sendSmithReport, smithParts } from "./smith-report.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
 
 /** A failure's report and the person's feedback: shown, then sent. True when one answered. */
@@ -43,6 +45,7 @@ export async function reportRoutes(ctx: StudioContext, x: Exchange): Promise<boo
     const failure = feedbackFailure(dir, logs);
     return json({
       hosted: Boolean(process.env.SMITHABLE_REPORT_URL),
+      ...(reportsTaken() ? {} : { closed: true }),
       specFiles: specFilesOf(dir),
       ...(failure ? { failure: reportText(failure) } : {}),
     });
@@ -88,6 +91,53 @@ export async function reportRoutes(ctx: StudioContext, x: Exchange): Promise<boo
       });
     } catch (error) {
       return json({ ok: false, message: (error as Error).message });
+    }
+  }
+  // Smith's plan, or what he did not manage (honest-plan.md §5): what each part would send, and
+  // sending what was ticked. Bound to that answer by its id; asking for it sends nothing.
+  if (url.pathname === "/api/smith-report" && (req.method === "GET" || req.method === "POST")) {
+    const said = req.method === "POST" ? await body() : {};
+    const of = (name: string) => (req.method === "POST" ? said[name] : url.searchParams.get(name));
+    const current = ctx.pending[of("scope") === "reference-help" ? "referenceHelp" : "standard"];
+    const parts =
+      current && current.id === of("id")
+        ? smithParts(dir, current.request, current.proposal)
+        : undefined;
+    if (!current || !parts)
+      return json({ ok: false, message: "That answer is no longer Smith's latest one." }, 409);
+    if (req.method === "GET")
+      return json({
+        ok: true,
+        hosted: Boolean(process.env.SMITHABLE_REPORT_URL),
+        ...(reportsTaken() ? {} : { closed: true }),
+        ...parts,
+      });
+    const { about, comment, asked, plan, error, specFiles, via, shown } = said as {
+      [key: string]: unknown;
+      shown?: { specFiles?: unknown };
+    };
+    if (about !== "broken" && about !== "missing")
+      return json({ ok: false, message: "Say whether something is broken or missing." }, 400);
+    if (specFiles === true && JSON.stringify(parts.specFiles) !== JSON.stringify(shown?.specFiles))
+      return json(
+        { ok: false, message: "Something changed while this was open: close it and look again." },
+        409,
+      );
+    const report = buildSmithReport(dir, current.request, current.proposal, {
+      about,
+      comment: typeof comment === "string" ? comment : "",
+      asked: asked === true,
+      plan: plan === true,
+      error: error === true,
+      specFiles: specFiles === true,
+    });
+    try {
+      return json({
+        ok: true,
+        ...(report ? await sendSmithReport(report, via === "mail" ? "mail" : "issue") : {}),
+      });
+    } catch (e) {
+      return json({ ok: false, message: (e as Error).message });
     }
   }
   return false;

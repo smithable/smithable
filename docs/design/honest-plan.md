@@ -117,6 +117,8 @@ Offered as one button on a plan, on a failure and on a failed build. It opens th
 
 A person who chose never to be asked for reports gets no button here; feedback stays in the menu. The names of the fields follow the design for usage data when that is decided.
 
+Built (`packages/cli/src/smith-report.ts`) for a plan and for a failure, in Smith's chat and in the creation wizard. A failed build has no place in Studio yet: its button comes with *Build the rest* (task 4). A service is sent the kind `feedback`, which it knows, with a sentence of Smithable's as the comment when the person wrote none.
+
 ## 6. Questions: T3290 and T3291
 
 **A choice is bound to its plan (T3291).** The buttons send the plan's id and which choice it was, not words. The host keeps the plan with its base and its operations, and refuses the choice when the app has changed since, as change-verified.md §4.1 has it. A typed "yes, build it" opens the plan again; it starts nothing, since words can be read in two ways and this spends money. T3291 makes this for questions, and the plan uses the same id: it is built first.

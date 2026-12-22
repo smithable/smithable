@@ -363,6 +363,8 @@ describe("a request with a part that cannot be done", () => {
   });
 
   test("a stronger model that cannot be reached leaves it failed, not impossible", async () => {
-    expect((await run(model([partly]), model([]))).kind).toBe("failed");
+    const result = await run(model([partly]), model([]));
+    // Its report says that only a smaller model answered, and which operations it tried (T4694).
+    expect(result).toMatchObject({ kind: "failed", unreached: true, tried: ["addField"] });
   });
 });

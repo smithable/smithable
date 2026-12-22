@@ -42,6 +42,22 @@ test("a plan says both parts, and offers the one that can be done, never as Appl
   expect(html).not.toContain(">Build");
 });
 
+test("a plan or a failure has Report this only where the host offers it (T4694)", () => {
+  expect(shown()).not.toContain("Report this");
+  expect(shown({ report: "offer" })).toContain(">Report this<");
+  const failed = (report?: "offer") =>
+    renderToStaticMarkup(
+      <ProposalView
+        proposal={{ kind: "failed", id: "1", usage: "", message: "No.", report }}
+        busy={false}
+        onApply={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+  expect(failed()).not.toContain("Report this");
+  expect(failed("offer")).toContain(">Report this<");
+});
+
 test("a plan with nothing that can be done offers no part, and says what is not known", () => {
   const html = shown({ can: undefined, work: [], risks: [], note: "Maps are not in it." });
   expect(html).toContain("Maps are not in it.");

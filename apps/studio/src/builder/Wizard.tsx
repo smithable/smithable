@@ -8,6 +8,7 @@ import { usePendingEdit } from "./pending-edit";
 import type { ModelIR } from "@smithable/core";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { api, type Proposal } from "../api";
+import { ReportThis } from "../Feedback";
 import { HelpMark } from "../help";
 import { plainRefusal } from "../refusal";
 import { Button, WindowCloseButton } from "../ui";
@@ -265,6 +266,9 @@ export function Wizard({
                       ? proposal.message
                       : ""}
             </p>
+          )}
+          {proposal?.kind === "failed" && proposal.report && (
+            <ReportThis of={{ id: proposal.id, kind: "failed" }} />
           )}
           <div className="flex flex-wrap gap-2">
             <Button disabled={busy || !text.trim()} onClick={() => void propose()}>
