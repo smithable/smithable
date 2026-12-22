@@ -17,6 +17,7 @@ import {
   humanize,
   importOffer,
   initialsOf,
+  KEPT_PATH,
   LANGUAGES,
   modelAccess,
   orderOnly,
@@ -48,6 +49,7 @@ import {
   validateAuth,
   validateContent,
   validateContext,
+  validateKept,
   validatePeople,
   validateSamples,
   validateSpec,
@@ -248,6 +250,16 @@ export function loadSpec(
     });
     print(problems);
     if (hasErrors(problems)) return failed(contextPath, problems);
+  }
+  // The rules the owner keeps checked: what one needs and the app lacks is a warning.
+  const keptPath = join(dirname(path), KEPT_PATH);
+  if (existsSync(keptPath)) {
+    const problems = validateKept(
+      { path: keptPath, text: readText(keptPath) },
+      { ir, auth },
+    ).diagnostics;
+    print(problems);
+    if (hasErrors(problems)) return failed(keptPath, problems);
   }
   // A note, not a failure: payments work with fake until a release (payments.md §3.5).
   const providerNote = paymentsProviderNote(ir, {

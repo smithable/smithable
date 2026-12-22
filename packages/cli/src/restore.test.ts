@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { isConfirmed, type KeptRule, keptFingerprint, validateKept } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
 import { databasePath } from "./database.js";
 import { ensureRepository, git } from "./git.js";
@@ -596,4 +597,68 @@ test("§8.2 a change since the version whose models cannot be read refuses", asy
   commitEdit(dir, "smithable.yml", "smithable: 0.1\napp: { name: Shop }\nmodels: []\n");
   commitEdit(dir, "smithable.yml", now);
   expect(restorePlan(dir, b)).toMatch(/could not be followed/);
+});
+
+test("the rules the owner keeps are today's in any version, followed to its names", async () => {
+  const dir = project();
+  const commit = (spec: string) => commitEdit(dir, "smithable.yml", spec);
+  const booking = (until: string) =>
+    `smithable: 0.1
+app: { name: Studio }
+models:
+  Lesson:
+    fields:
+      title: string!
+      startsAt: datetime!
+      seats: int!
+  Booking:
+    fields:
+      lesson: Lesson!
+    capacity:
+      per: lesson
+      max: lesson.seats
+${until}pages:
+  customers: { crud: Booking }
+`;
+  const open = commit(booking(""));
+  commit(booking("      cancelUntil: lesson.startsAt\n"));
+  await op(dir, "keepRule", {
+    name: "late",
+    about: "Booking.capacity.cancelUntil",
+    as: "sales",
+    says: "Until the lesson starts.",
+    examples: [
+      ["1 hour before lesson.startsAt", "allowed"],
+      ["lesson.startsAt", "refused"],
+    ].map(([at, answer]) => ({
+      at,
+      // biome-ignore lint/suspicious/noThenProperty: the file's own word, a text and never called.
+      then: answer,
+    })),
+  });
+  const rule = () =>
+    validateKept({ path: "smithable.kept.yml", text: read(dir, "smithable.kept.yml") })
+      .rules[0] as KeptRule;
+  await op(dir, "confirmRule", { name: "late", of: keptFingerprint(rule()), on: "2026-12-22" });
+  await op(dir, "renameModel", { from: "Booking", to: "Place" });
+  await op(dir, "renameField", { model: "Lesson", from: "startsAt", to: "begins" });
+  expect(rule().about).toBe("Place.capacity.cancelUntil");
+  // A version from before the rule was kept, and before its names: today's rule, on those names.
+  await applied(dir, open);
+  expect(rule().about).toBe("Booking.capacity.cancelUntil");
+  expect(rule().examples.map((e) => e.at)).toEqual([
+    "1 hour before lesson.startsAt",
+    "lesson.startsAt",
+  ]);
+  expect(isConfirmed(rule())).toBe(true);
+  expect(read(dir, "smithable.yml")).not.toContain("cancelUntil");
+  // Undone, it is as it was; and a rule dropped since is not brought back by a version that had it.
+  const io = captureIo();
+  expect(await undoLatest(dir, io)).toBe(0);
+  expect(rule().about).toBe("Place.capacity.cancelUntil");
+  const had = head(dir);
+  await op(dir, "dropRule", { name: "late" });
+  await op(dir, "addField", { model: "Lesson", field: "room", type: "string" });
+  await applied(dir, had);
+  expect(read(dir, "smithable.kept.yml")).not.toContain("late");
 });

@@ -10,6 +10,7 @@ import { validateContext } from "./context-file.js";
 import type { Diagnostic } from "./diagnostics.js";
 import type { YamlEditor } from "./edit.js";
 import type { Condition, SpecIR } from "./ir.js";
+import { followKept, KEPT_EMPTY, KEPT_PATH, validateKept } from "./kept-rules.js";
 import type { AnyOperation, Editors, Effect, Note, Refusal } from "./operation.js";
 import { pageModel } from "./patterns.js";
 import { PEOPLE_PATH, validatePeople } from "./people.js";
@@ -17,6 +18,7 @@ import { renameReferences } from "./rename.js";
 import { authOperations } from "./sections/auth-operations.js";
 import { contentOperations } from "./sections/content-operations.js";
 import { contextOperations } from "./sections/context-operations.js";
+import { keptOperations } from "./sections/kept-operations.js";
 import { peopleOperations } from "./sections/people-operations.js";
 import { uxOperations } from "./sections/ux-operations.js";
 import { placeholdersOf } from "./template.js";
@@ -584,5 +586,30 @@ const people: Companion = {
   operations: peopleOperations,
 };
 
+/**
+ * The rules the owner keeps checked (docs/design/keep-checking.md). What a rule needs and the app
+ * no longer has is a warning: a kept rule never stops a change.
+ */
+const kept: Companion = {
+  key: "kept",
+  file: KEPT_PATH,
+  empty: KEPT_EMPTY,
+  check: (text, ir, files) =>
+    validateKept(
+      { path: KEPT_PATH, text },
+      {
+        ir,
+        auth: files?.auth
+          ? validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir).auth
+          : undefined,
+      },
+    ).diagnostics,
+  operations: keptOperations,
+  follow(editor, effect, ir) {
+    followKept(editor, effect, ir);
+    return undefined;
+  },
+};
+
 /** In the order their operations are listed, and checked: people after auth, whose roles it reads as the operation leaves them. */
-export const COMPANIONS: readonly Companion[] = [ux, content, auth, context, people];
+export const COMPANIONS: readonly Companion[] = [ux, content, auth, context, people, kept];

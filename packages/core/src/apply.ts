@@ -5,6 +5,7 @@ import { type Diagnostic, hasErrors } from "./diagnostics.js";
 import { EditError, YamlEditor } from "./edit.js";
 import { editAsRename } from "./edit-rename.js";
 import { forgetKept } from "./kept.js";
+import { unconfirmStuck } from "./kept-rules.js";
 import { lostMedia, type MediaSlot, slotName } from "./media.js";
 import {
   type AnyOperation,
@@ -52,6 +53,8 @@ export interface ProjectFiles {
   context?: string;
   /** samples/people.yml, the sample users, when the project has one. */
   people?: string;
+  /** smithable.kept.yml, the rules the owner keeps checked, when the project has one. */
+  kept?: string;
   /** The project's plugins, for the sections of smithable.yml they handle. */
   plugins?: SpecPlugin[];
   /** The project's own themes (themes/<name>.yml), which the ux file's preset may name. */
@@ -352,6 +355,10 @@ export function applyOperation(
     { ...options, ...(rolesAfter ? { roles: rolesAfter } : {}) },
   );
   if (!after.ir) return fail(`${name} would make smithable.yml invalid.`, after.diagnostics);
+  // A kept rule that lost its role, model or date asks its owner again, whatever took it
+  // (docs/design/keep-checking.md §6). Here, so no operation has to remember.
+  if (editors.kept)
+    notes.push(...unconfirmStuck(editors.kept, { ir: after.ir, roles: rolesAfter }));
   // A companion file is written (and so checked) if the project has one or the operation
   // changed it. A theme added by the operation counts for the check, so the ux file may use it.
   const written: Partial<Record<(typeof COMPANIONS)[number]["key"], string>> = {};

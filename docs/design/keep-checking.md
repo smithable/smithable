@@ -1,6 +1,6 @@
 # Keep checking this: a rule the owner confirmed, checked after every change (design)
 
-Status: proposed 2026-12-22 (T4641), the first slice of business scenarios written as examples (T503). Johan's yes the same day to "Keep checking this (Smithable rechecks a business rule after every change)". One slice only: the cancelling deadline in Booking. Nothing is built. Builds on [change-verified.md](change-verified.md) (what a change verified) and [booking.md](booking.md) §6 and §7 (the deadlines).
+Status: proposed 2026-12-22 (T4641), the first slice of business scenarios written as examples (T503). Johan's yes the same day to "Keep checking this (Smithable rechecks a business rule after every change)". One slice only: the cancelling deadline in Booking. Built: the file, its operations and the forecast (§9, part 1, T4687); running the rules and Studio's part are not. Builds on [change-verified.md](change-verified.md) (what a change verified) and [booking.md](booking.md) §6 and §7 (the deadlines).
 
 ## 1. Why the app's own tests are not enough
 
@@ -126,6 +126,8 @@ The `kept` check has the states of change-verified.md §2 and no others. It list
 There are two answers. **Keep the rule** drops the change. **Change the rule** applies it, and asks for the sentence again, with the conflicting answers turned and named one by one. Accepting is a step of its own, never part of the plan's Apply, and only the answers shown are changed. The old examples stay, and Studio asks for the ones the new deadline needs: a rule is confirmed only with an example at the deadline's own instant and one before it that is allowed.
 
 **A change applied without an answer never shows green.** The forecast is made again from the files each time the state is shown, so nothing about an open question has to be stored or can be lost. Where the spec's deadline and a confirmed answer disagree, the rule fails when the app does what the spec says, and is inconclusive when custom code still gives the old outcome: "The app still does as you confirmed, but its deadline now says otherwise. Which one is right?" It stays so until the owner answers.
+
+**An earlier version applied to the app keeps today's rules** ([apply-old-version.md](apply-old-version.md) §3), as it keeps today's sign-in: they are what the owner expects whatever version it is, and the old one may be the version that breaks them. A name the version had otherwise is followed, all names at once, and a rule that loses something asks again.
 
 **A deadline moved between two answers is noticed too.** Moved to five minutes before the start, it contradicts none of the three answers, yet it is not what the owner said. No example is at the new instant, so the rule is inconclusive: "The deadline is now 5 minutes before the class starts. At that moment, may a member cancel?" The consequences ask it before Apply.
 

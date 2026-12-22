@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { KEPT_PATH } from "@smithable/core";
 import { git, ownRepository } from "./git.js";
 
 /** Include working bytes and the set of theme/translation files, not only Git HEAD. */
@@ -29,6 +30,8 @@ export function sourceDigests(dir: string): Record<string, string> {
     "smithable.context.yml",
     "samples/people.yml",
   ]);
+  // Only when there is one, so a revision made before the file existed still reads the same.
+  if (existsSync(join(dir, KEPT_PATH))) names.add(KEPT_PATH);
   for (const name of readdirSync(dir))
     if (/^smithable\.content\.[a-z]+\.ya?ml$/.test(name)) names.add(name);
   const themes = join(dir, "themes");

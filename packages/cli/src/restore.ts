@@ -6,10 +6,13 @@ import {
   type AuthIR,
   type Effect,
   GRANT_KEYS,
+  type KeptNames,
   type ModelIR,
+  renameKept,
   type SpecIR,
   storageOf,
   typeKey,
+  unconfirmStuck,
   validateAuth,
   validateSpec,
   YamlEditor,
@@ -149,6 +152,10 @@ export function restorePlan(dir: string, change: string): RestorePlan | string {
     ...then,
     [SPEC_FILES.auth]: keepAccessKeys(thenAuth, auth),
   };
+  // The rules the owner keeps checked are today's too: an old version is when they matter most.
+  delete wanted[SPEC_FILES.kept];
+  const kept = now[SPEC_FILES.kept];
+  if (kept !== undefined) wanted[SPEC_FILES.kept] = kept;
   const files = managedDiff(now, wanted);
   const problems = validateManaged(dir, files);
   if (problems.length)
@@ -170,8 +177,15 @@ export function restorePlan(dir: string, change: string): RestorePlan | string {
   const holders = roleHolders(dir);
   // What cannot be counted is never taken as nothing to lose.
   if (shape.unread || !holders) return UNREAD;
-  const access = accessBlock(authOf(auth, today), authOf(wanted[SPEC_FILES.auth], target), holders);
-  const roles = new Set(authOf(wanted[SPEC_FILES.auth], target)?.roles.map((r) => r.name) ?? []);
+  const targetAuth = authOf(wanted[SPEC_FILES.auth], target);
+  if (kept !== undefined) {
+    const editor = new YamlEditor(kept);
+    renameKept(editor, namesThen(renames), today);
+    unconfirmStuck(editor, { ir: target, auth: targetAuth });
+    if (editor.text !== kept) files[SPEC_FILES.kept] = editor.text;
+  }
+  const access = accessBlock(authOf(auth, today), targetAuth, holders);
+  const roles = new Set(targetAuth?.roles.map((r) => r.name) ?? []);
   const rolesGone = [...holders]
     .filter(([role, people]) => people > 0 && !roles.has(role))
     .map(([role, people]) => ({ role, people }));
@@ -393,6 +407,23 @@ export async function restore(
     },
     run,
   );
+}
+
+/** Today's names as the version has them; one the version lacks, its name another's then, is gone. */
+function namesThen(renames: Renames): KeptNames {
+  const was = (list: { now: string; was: string }[], name: string) =>
+    list.find((r) => r.now === name)?.was ?? (list.some((r) => r.was === name) ? undefined : name);
+  const model = (name: string) => was(renames.models, name);
+  return {
+    model,
+    field: (owner, name) => {
+      const then = model(owner);
+      return was(
+        renames.fields.filter((f) => f.model === then),
+        name,
+      );
+    },
+  };
 }
 
 /** A model or field as it is now and as the version names it. */

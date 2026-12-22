@@ -216,6 +216,26 @@ export {
   USER_MODEL,
 } from "./ir.js";
 export {
+  forecastKept,
+  isConfirmed,
+  KEPT_PATH,
+  type KeptAnswer,
+  type KeptApp,
+  type KeptExample,
+  type KeptForecast,
+  type KeptMoment,
+  type KeptNames,
+  type KeptNeed,
+  type KeptRule,
+  keptFingerprint,
+  momentPhrase,
+  momentText,
+  readMoment,
+  renameKept,
+  unconfirmStuck,
+  validateKept,
+} from "./kept-rules.js";
+export {
   LOOK_KEYS,
   type LookAuthorship,
   type LookKey,
