@@ -78,7 +78,7 @@ export function operationsInText(text: string): unknown {
       const answer = answerOf(JSON.parse(text.slice(start, index + 1)));
       if (!answer || typeof answer !== "object" || !("operations" in answer)) continue;
       const rest = text.slice(0, start) + text.slice(index + 1);
-      if (/"operations\\?"/.test(rest)) return undefined;
+      if (only !== undefined || /"operations\\?"/.test(rest)) return undefined;
       only = answer;
     } catch {
       // Brackets in the text around the answer.
