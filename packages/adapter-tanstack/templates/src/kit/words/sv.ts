@@ -825,7 +825,7 @@ export const w = {
   legalMailEvents: (labels: string[]) =>
     `Den skickar också e-post när något händer med ${labels.join(", ")}, till den det gäller eller till dem som arbetar i appen.`,
   legalMailDone:
-    "Den skickar också e-post när vissa saker görs i appen, till personer som arbetar i appen.",
+    "Den skickar också e-post när vissa saker görs i appen, till personer med en viss roll i appen.",
   legalLogsTitle: "Loggar och säkerhetskopior",
   legalLogs:
     "Anrop loggas med din adress och webbläsare i 90 dagar. Ändringar av poster sparas i en aktivitetslogg i 12 månader; namn och adresser i den tas bort efter 90 dagar.",

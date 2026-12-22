@@ -863,7 +863,7 @@ export const w = {
   legalMailEvents: (labels: string[]) =>
     `It also sends mail when something happens to ${labels.join(", ")}, to the person concerned or to the people who work in the app.`,
   legalMailDone:
-    "It also sends mail when certain things are done in the app, to people who work in the app.",
+    "It also sends mail when certain things are done in the app, to people with a certain role in it.",
   legalLogsTitle: "Logs and backups",
   legalLogs:
     "Requests are logged with your address and browser for 90 days. Changes to records are kept in an activity log for 12 months; names and addresses in it are removed after 90 days.",
