@@ -114,7 +114,7 @@ export type Proposal =
       usage: Usage[];
       /** The operations of the last answer that had any, by name. */
       tried?: string[];
-      /** The strongest model allowed could not be reached: a smaller one is all that answered. */
+      /** The strongest model allowed gave no answer, not even one that could not be read. */
       unreached?: true;
     }
   /** Free building is paused on the hosted service: what, until when, and where to invite. */
@@ -474,7 +474,7 @@ export async function proposeChange(options: {
           }),
           usage,
         }
-      : { kind: "failed", message: `${message}${held}`, usage, ...tries() };
+      : { kind: "failed", message: `${message}${held}`, usage, ...tries(), ...unreached() };
   const gaveUp = (said: string) => {
     if (named.gaps.length) {
       claim = `\n\n${gapClaim(named)}`;
@@ -486,6 +486,9 @@ export async function proposeChange(options: {
   // could not be reached stopped for another reason.
   let held = "";
   let reached = false;
+  // Whether the strongest model allowed answered at all, readable or not: what a call used says so.
+  let strongest = false;
+  const unreached = () => (strongest ? {} : { unreached: true as const });
   const said = (options.conversation ?? [])
     .map((turn) => `Person: ${turn.request}\nSmith: ${turn.reply}`)
     .join("\n");
@@ -569,6 +572,8 @@ export async function proposeChange(options: {
       let answer: Answer;
       // A stronger model's turn after one that answered: the next provider's, or the marked call's.
       if (usage.length && (attempt === 0 ? index > 0 : climbs(attempt - 1))) options.onCloser?.();
+      const calls = usage.length;
+      const top = last && !climbs(attempt);
       try {
         answer = (answerOf(
           await completeJson(
@@ -585,10 +590,12 @@ export async function proposeChange(options: {
         problem = error instanceof Error ? error.message : String(error);
         held = "";
         reached = false;
+        strongest ||= top && usage.length > calls;
         break;
       }
       held = options.heldBack ? ` ${options.heldBack}` : "";
       reached = true;
+      strongest ||= top;
       // Words are no plan, so what is left out is said beside them.
       const beside = (text: string, steps: string[] = []) =>
         [text, ...leftLines(namedAfter(named, answer, [ALREADY, ...steps]))]
@@ -794,7 +801,7 @@ export async function proposeChange(options: {
   const message = `No model found a change that applies. ${problem}`;
   // A model that could not be reached has checked nothing: he did not manage it, and what a smaller
   // one named is no gap yet.
-  return reached ? ended(message) : { kind: "failed", message, usage, ...tries(), unreached: true };
+  return reached ? ended(message) : { kind: "failed", message, usage, ...tries(), ...unreached() };
 }
 
 /** Said when even the last model left a stand-in: he did not manage it, which is not that it cannot be done. */

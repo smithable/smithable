@@ -38,6 +38,8 @@ export interface SmithReport {
 
 /** What each thing the person may add would send, in full. */
 export interface SmithParts {
+  smith: SmithReport["smith"];
+  /** The same in words, always sent. */
   always: string;
   asked: string;
   plan?: string;
@@ -89,8 +91,10 @@ export function smithParts(
   proposal: Proposal,
 ): SmithParts | undefined {
   if (!isEnded(proposal)) return undefined;
+  const smith = smithOf(proposal);
   return {
-    always: alwaysLines(smithOf(proposal)),
+    smith,
+    always: alwaysLines(smith),
     asked: redact(request),
     ...(proposal.kind === "plan"
       ? { plan: redact(planLines(proposal).trim()) }
@@ -99,11 +103,9 @@ export function smithParts(
   };
 }
 
-/** The report with only what was ticked; undefined when there is nothing to report. */
+/** The report with only what was ticked, of the parts as they were read once and compared. */
 export function buildSmithReport(
-  dir: string,
-  request: string,
-  proposal: Proposal,
+  parts: SmithParts,
   chosen: {
     about: "broken" | "missing";
     comment: string;
@@ -112,15 +114,13 @@ export function buildSmithReport(
     error?: boolean;
     specFiles?: boolean;
   },
-): SmithReport | undefined {
-  const parts = smithParts(dir, request, proposal);
-  if (!parts || !isEnded(proposal)) return undefined;
+): SmithReport {
   return {
     kind: "feedback",
     about: chosen.about,
     smithable: VERSION,
     comment: chosen.comment.trim().slice(0, 5000) || `${ABOUT[chosen.about]}, reported from Smith.`,
-    smith: smithOf(proposal),
+    smith: parts.smith,
     ...(chosen.asked ? { asked: parts.asked } : {}),
     ...(chosen.plan && parts.plan ? { plan: parts.plan } : {}),
     ...(chosen.error && parts.error ? { error: parts.error } : {}),

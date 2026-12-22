@@ -123,7 +123,7 @@ export async function reportRoutes(ctx: StudioContext, x: Exchange): Promise<boo
         { ok: false, message: "Something changed while this was open: close it and look again." },
         409,
       );
-    const report = buildSmithReport(dir, current.request, current.proposal, {
+    const report = buildSmithReport(parts, {
       about,
       comment: typeof comment === "string" ? comment : "",
       asked: asked === true,
@@ -134,7 +134,7 @@ export async function reportRoutes(ctx: StudioContext, x: Exchange): Promise<boo
     try {
       return json({
         ok: true,
-        ...(report ? await sendSmithReport(report, via === "mail" ? "mail" : "issue") : {}),
+        ...(await sendSmithReport(report, via === "mail" ? "mail" : "issue")),
       });
     } catch (e) {
       return json({ ok: false, message: (e as Error).message });

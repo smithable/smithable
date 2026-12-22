@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Proposal, Usage } from "@smithable/ai";
@@ -132,6 +132,23 @@ test("each thing is sent only when ticked, as it was shown, with addresses left 
   expect(
     issue(await call(failed, "POST", { id: "p1", about: "broken", comment: "", error: true })),
   ).toContain(error.error);
+  // An editor that writes while it is sent: what leaves is what was compared, read once.
+  const spec = join(dir, "smithable.yml");
+  const written = readFileSync(spec, "utf8");
+  const late = {
+    id: "p1",
+    about: "missing",
+    comment: "",
+    specFiles: true,
+    // Read by the comparison, after the parts were.
+    get shown() {
+      writeFileSync(spec, written.replace("Clinic", "Secretplan"));
+      return { specFiles: shown.specFiles };
+    },
+  };
+  const raced = issue(await call(plan, "POST", late));
+  expect(raced).toContain("name: Clinic");
+  expect(raced).not.toContain("Secretplan");
   // The app changed since: what would leave is no longer what was shown.
   writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\napp:\n  name: Other\n");
   expect(await send({ specFiles: true, shown: { specFiles: shown.specFiles } })).toMatchObject({
