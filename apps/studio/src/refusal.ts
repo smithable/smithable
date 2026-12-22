@@ -12,6 +12,46 @@ const KINDS: Record<string, string> = {
   Query: "a query",
 };
 
+/**
+ * One whole validator or operation message that names the files' terms, said for the owner with
+ * what to do next; undefined for any other, or for one with more in it, so nothing is hidden.
+ * `file` is the file the problem is in.
+ */
+export function ownerReason(message: string, file: string): string | undefined {
+  const form =
+    /^A contact form's model cannot link to other records \((\w+) has ([\w, ]+)\): visitors would have to choose among them\.$/.exec(
+      message,
+    );
+  if (form) {
+    const [, model = "", links = ""] = form;
+    const fields = links
+      .split(", ")
+      .map((l) => `“${humanize(l)}”`)
+      .join(" and ");
+    return `The contact form cannot use “${humanize(model)}”: its field ${fields} links to another record, which a visitor would have to choose. Give the form its own kind of record, such as “Message” with a name, an email and a message.`;
+  }
+  const key = /^Unknown key "([^"]+)" in "([^"]+)"\.$/.exec(message);
+  if (key && /smithable\.content/.test(file))
+    return `The “${humanize(key[2]?.split(".").at(-1) ?? "")}” section has no “${humanize(key[1] ?? "").toLowerCase()}” text. Quote the words you want changed, or change them under Content.`;
+  if (
+    message ===
+    "A section shows records, or is text, a calculator or custom, or of a kind: one of them."
+  )
+    return "A new section shows one thing only, such as records or a text. Ask for each as a section of its own.";
+  return undefined;
+}
+
+/** Smith's "nothing worked" answer, in plain words when its whole reason is one known here. */
+export function plainFailure(message: string): string {
+  // propose.ts: the operation's name, its refusal, then the problems, all on one line.
+  const parts =
+    /^No model found a change that applies\. (?:\w+: )?(?:\w+ would make (\S+) invalid\. )?(.*)$/.exec(
+      message,
+    );
+  const reason = parts ? ownerReason(parts[2] ?? "", parts[1] ?? "") : undefined;
+  return reason ? `I could not make that change, so nothing was changed. ${reason}` : message;
+}
+
 /** One line of a refusal, in plain words; empty when it says nothing for the person. */
 function line(text: string): string {
   // "removeField would make smithable.yml invalid.": the problems that follow say why.
@@ -45,9 +85,19 @@ export function plainRefusal(output: string): string {
       .filter(Boolean);
     return `${files.join(", ")} changed outside Studio. This would take those edits along, so it waits until they are saved as a change or put back.`;
   }
+  // A reason said for the owner carries its own next step, so the hint under it goes.
+  let said = false;
   const lines = output
     .split("\n")
-    .map(line)
+    .map((text) => {
+      if (said && /^\s+hint: /.test(text)) return "";
+      const found = /^(\S+):\d+:\d+\s+error\s+(.*)$/.exec(text);
+      const reason = found
+        ? ownerReason(found[2] ?? "", found[1] ?? "")
+        : ownerReason(text.replace(/^\w+: /, ""), "");
+      said = Boolean(reason);
+      return reason ?? line(text);
+    })
     .filter((l) => l.trim());
   return lines.length ? [...new Set(lines)].join("\n") : output;
 }

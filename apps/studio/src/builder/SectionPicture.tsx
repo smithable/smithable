@@ -5,6 +5,8 @@
 import { type ContentImage, pictureAt, pictureFile } from "@smithable/core";
 import { useEffect, useId, useRef, useState } from "react";
 import { PhotoLibrary } from "./PhotoLibrary";
+import { PictureCredit } from "./PictureCredit";
+import { type Credits, readKeptCredits } from "./picture-suggestions";
 
 export const PICTURE_TYPES: Record<string, string> = {
   "image/webp": "webp",
@@ -36,7 +38,7 @@ const RETRY_MS = [500, 1000, 2000, 4000, 8000, 15000];
  * stored picture's files are fetched just after the change that names it (media-storage.md §4),
  * so the form's first ask can come before they are there.
  */
-function Thumbnail({ src }: { src: string }) {
+function Thumbnail({ src, whole }: { src: string; whole?: boolean }) {
   const [tries, setTries] = useState({ src, n: 0, waiting: false });
   const at = tries.src === src ? tries : { src, n: 0, waiting: false };
   useEffect(() => {
@@ -51,9 +53,26 @@ function Thumbnail({ src }: { src: string }) {
       onError={() => {
         if (at.n < RETRY_MS.length) setTries({ src, n: at.n, waiting: true });
       }}
-      className="h-12 w-16 shrink-0 rounded border border-line object-cover"
+      className={`h-12 w-16 shrink-0 rounded border border-line ${whole ? "object-contain" : "object-cover"}`}
     />
   );
+}
+
+/**
+ * The credit a kept cut-out carries, delisted since or not: undefined while it is read, null when
+ * it cannot be.
+ */
+function useKeptCredit(asset: string | undefined): Credits | null | undefined {
+  const [read, setRead] = useState<{ asset: string; credit: Credits | null }>();
+  useEffect(() => {
+    if (!asset) return;
+    let active = true;
+    readKeptCredits(asset).then((credit) => active && setRead({ asset, credit: credit ?? null }));
+    return () => {
+      active = false;
+    };
+  }, [asset]);
+  return read && read.asset === asset ? read.credit : undefined;
 }
 
 export function SectionPicture({
@@ -63,16 +82,19 @@ export function SectionPicture({
   label = "Picture",
   change,
   busy,
+  surfaces,
 }: {
   page: string;
   section: string;
   image: ContentImage | undefined;
   label?: string;
   change: (
-    args: { src?: string; asset?: string; alt?: string },
+    args: { src?: string; asset?: string; alt?: string; cutout?: true },
     file?: { path: string; data: string },
   ) => void;
   busy: boolean;
+  /** Given where a licensed cut-out may go (a split hero without a film): the theme's colours. */
+  surfaces?: string[] | undefined;
 }) {
   const [alt, setAlt] = useState(image?.alt ?? "");
   const [refused, setRefused] = useState<string>();
@@ -109,16 +131,27 @@ export function SectionPicture({
     };
     reader.readAsDataURL(file);
   };
+  const cut = image?.library?.cutout ? image.asset : undefined;
+  const credit = useKeptCredit(cut);
+  // A cut-out is shown here only with its credit (licensed-cutouts.md).
+  const thumbnail =
+    image && !(cut && !credit)
+      ? `/api/${image.asset && image.widths?.length ? pictureAt(image, Math.min(...image.widths)) : pictureFile(image)}`
+      : undefined;
   return (
     <fieldset className="space-y-2" data-section-picture>
       <legend className="text-xs text-muted">{label}</legend>
       <div className="flex items-center gap-2">
-        {image ? (
-          <Thumbnail
-            src={`/api/${image.asset && image.widths?.length ? pictureAt(image, Math.min(...image.widths)) : pictureFile(image)}`}
-          />
+        {thumbnail ? (
+          <Thumbnail src={thumbnail} whole={image?.library?.cutout === true} />
         ) : (
-          <span className="text-sm text-quiet">No picture: the section shows its text alone.</span>
+          <span className="text-sm text-quiet">
+            {!image
+              ? "No picture: the section shows its text alone."
+              : credit === null
+                ? "Its credit could not be read, so the picture is not shown here."
+                : "Reading the picture's credit…"}
+          </span>
         )}
         <label className="ml-auto cursor-pointer rounded border border-line px-2 py-1 text-sm hover:bg-subtle focus-within:ring-2 focus-within:ring-accent has-[:disabled]:opacity-60">
           {image ? "Replace" : "Add a picture"}
@@ -188,6 +221,17 @@ export function SectionPicture({
           current={image?.asset ?? image?.src}
           choose={chosen}
           subject={image?.library?.subject}
+          cutout={
+            surfaces && {
+              surfaces,
+              replaces: image && { src: thumbnail, credit: credit ?? undefined },
+              choose: (picked) => {
+                setRefused(undefined);
+                setChoosing(false);
+                change({ ...picked, cutout: true });
+              },
+            }
+          }
           close={() => setChoosing(false)}
           returnTo={chooser}
           busy={held}
@@ -199,6 +243,7 @@ export function SectionPicture({
           {refused}
         </p>
       )}
+      {credit && <PictureCredit of={credit} />}
       <p className="text-xs text-quiet">
         Your own file replaces it: webp, jpg, png or avif, at most 2 MB.
       </p>

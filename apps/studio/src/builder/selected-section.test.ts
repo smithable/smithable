@@ -259,3 +259,26 @@ test("each choice the form makes of a shape is accepted by core, keeps the hero'
   expect(files.ux).toContain("layout: cover");
   expect(files.content).toBe(pictured.files.content);
 });
+
+test("§4 a cut-out is offered for a split hero without a film, and holds that layout", () => {
+  const hero = (looks: object, image?: object) =>
+    selectedSection(picked("section:home.hero"), {
+      ir: { navigation: [], pages: [{ id: "home", sections: [{ name: "hero", kind: "hero" }] }] },
+      ux: { theme: { preset: "modern" }, pages: { home: { looks: { hero: looks } } } },
+      content: { pages: { home: { sections: { hero: { ...(image ? { image } : {}) } } } } },
+    } as unknown as Spec);
+  const photo = { asset: "m_01hz8k3q4r5s6t7v8w9x0y1z2a", alt: "A jug" };
+  const split = hero({}, photo);
+  expect(split?.cutoutSurfaces).toHaveLength(2);
+  expect(hero({ layout: "split" })?.cutoutSurfaces).toHaveLength(2);
+  expect(hero({ layout: "centered" }, photo)?.cutoutSurfaces).toBeUndefined();
+  expect(hero({}, { ...photo, film: { src: "films/a.mp4" } })?.cutoutSurfaces).toBeUndefined();
+  const layouts = (s: ReturnType<typeof hero>) =>
+    s?.choices.find((c) => c.key === "layout")?.values;
+  expect(layouts(split)?.length).toBeGreaterThan(1);
+  const held = hero({}, { ...photo, library: { cutout: true, subject: "pottery" } });
+  expect(layouts(held)).toEqual(["split"]);
+  expect(held?.cutoutSurfaces).toHaveLength(2);
+  // Another section's picture takes none.
+  expect(selectedSection(picked("section:home.classes"), spec)?.cutoutSurfaces).toBeUndefined();
+});
