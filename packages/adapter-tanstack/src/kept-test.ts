@@ -17,6 +17,10 @@ import { accessTestSource } from "./access-test.js";
 
 /** Where the run writes what it found when it has ended: a JSON list of core's KeptFound. */
 export const KEPT_REPORT = "SMITHABLE_KEPT_REPORT";
+/** The report of a run whose code tried to go out after the last example. */
+export const KEPT_REACHED = '"outside"';
+const REACHED =
+  "the app's own code tried to reach something outside the app, which this check stops.";
 export const KEPT_CONFIG = "kept.vitest.config.ts";
 const TEST = "src/generated/kept.test.ts";
 const GUARD = "src/generated/kept-guard.ts";
@@ -91,7 +95,7 @@ const HELPERS = `type Found = { found: "allowed" | "refused" | "nothing" | "uncl
 const attempts = (globalThis as { keptAttempts?: string[] }).keptAttempts as string[];
 
 const all: (Found & { rule: string; index: number })[] = [];
-const reached: Found = { found: "unclear", says: "the app's own code tried to reach something outside the app, which this check stops." };
+const reached: Found = { found: "unclear", says: ${JSON.stringify(REACHED)} };
 /** Runs one example and keeps what it found, whatever happens in it. */
 async function tried(rule: string, index: number, run: () => Promise<Found>) {
   let one: Found;
@@ -162,9 +166,9 @@ const attempts: string[] = [];
 (globalThis as { keptAttempts?: string[] }).keptAttempts = attempts;
 const refused = (what: string) => {
   attempts.push(what);
-  // A report already written is none any more: this may come after the last example.
+  // A report already written says so instead: this may come after the last example.
   try {
-    writeFileSync(process.env.${KEPT_REPORT} as string, "");
+    writeFileSync(process.env.${KEPT_REPORT} as string, ${JSON.stringify(KEPT_REACHED)});
   } catch {}
   return new Error("Nothing goes out while a kept rule is checked.");
 };

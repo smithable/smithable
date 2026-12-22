@@ -26,7 +26,7 @@ import {
   writeRules,
 } from "./verify.js";
 
-const env = { where: "local" as const, engine: "test" };
+const env = environment("local");
 
 /** A project with a spec, an auth file and one commit. */
 function project(): string {
@@ -332,6 +332,38 @@ test("--record reuses a kept result's passed type check and tests", () => {
   const second = JSON.parse(again.stdout) as Verification;
   expect(checkOf(second, "browser").state).toBe("passed");
   expect(checkOf(second, "kept").state).toBe("failed");
+});
+
+test("of another engine's result only what the change itself did still counts", () => {
+  const dir = project();
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({ scripts: { typecheck: "node -e \"require('fs').writeFileSync('ran','')\"" } }),
+  );
+  writeFileSync(join(dir, ".gitignore"), "data\nran\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "smithable: a type check"]);
+  const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
+  const v = { ...unverified(revision, { ...env, engine: "0.0.0-older" }, "tests"), revision };
+  for (const id of ["spec", "data", "dependencies", "typecheck", "tests"] as const)
+    setCheck(v, id, "passed", `${id} by the older engine`);
+  keep(dir, v);
+  const states = () => {
+    const io = captureIo();
+    verify(dir, io, { json: true });
+    const now = JSON.parse(io.stdout) as Verification;
+    expect(now.environment.engine).toBe(env.engine);
+    return Object.fromEntries(now.checks.map((c) => [c.id, c.state]));
+  };
+  expect(states()).toMatchObject({
+    spec: "passed",
+    data: "passed",
+    typecheck: "not-run",
+    tests: "not-run",
+  });
+  expect(existsSync(join(dir, "ran"))).toBe(false);
+  // Written back as this engine's: a second look does not bring the older answers back.
+  expect(states()).toMatchObject({ data: "passed", typecheck: "not-run", tests: "not-run" });
 });
 
 test("op --json prints the operation's result alone on stdout, its words on stderr", async () => {

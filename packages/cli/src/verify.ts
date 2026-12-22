@@ -168,6 +168,24 @@ export function resultFor(
   return v;
 }
 
+/**
+ * A kept result as this engine may go on from (change-verified.md §3.2). What the change did
+ * happened once and stands: generated, migrated, its data kept. What can be run again counts only
+ * for the engine that ran it, so of another's it is not run.
+ */
+function ofThisEngine(
+  v: Verification,
+  env: Verification["environment"],
+  depth: Depth,
+): Verification {
+  if (v.environment.engine === env.engine) return v;
+  const once: readonly CheckId[] = ["generate", "migrate", "data", "outside", "kept"];
+  const checks = unverified(v.base, env, depth).checks.map((c) =>
+    once.includes(c.id) ? checkOf(v, c.id) : c,
+  );
+  return { ...v, environment: env, depth, checks };
+}
+
 /** The custom files that use a concept ("field:Customer.phone"), from the project's index. */
 export function customUsers(dir: string): ((concept: string) => string[]) | undefined {
   if (!existsSync(join(dir, "src", "custom"))) return undefined;
@@ -665,8 +683,8 @@ export function verify(
   }
   const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
   const kept = readKept(dir, revision, env.where);
-  const v = kept ?? resultFor(dir, revision, env, depth);
-  if (!kept) {
+  const v = kept ? ofThisEngine(kept, env, depth) : resultFor(dir, revision, env, depth);
+  if (v !== kept) {
     const rules = checkOf(v, "kept");
     const { ir, auth } = loadSpec(dir, quiet);
     setCheck(
