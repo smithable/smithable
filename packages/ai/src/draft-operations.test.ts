@@ -213,13 +213,14 @@ test("an action still refused after the last round is dropped and named, not the
 });
 
 /** Drafts a booking app whose mail step is `mail`; each later answer is the next of `corrections`. */
-async function withMail(mail: object, corrections: object[][]) {
+async function withMail(mail: object, corrections: (object[] | Error)[], more: object[] = []) {
   const answers = [
     [
       { op: "setApp", args: { name: "Lessons" } },
       { op: "addModel", args: { model: "Booking", fields: { title: "string!", email: "email!" } } },
       { op: "addPage", args: { page: "bookings", model: "Booking" } },
       mail,
+      ...more,
     ],
     ...corrections,
   ];
@@ -232,6 +233,7 @@ async function withMail(mail: object, corrections: object[][]) {
         async complete(request) {
           prompts.push(request.user);
           const operations = answers[Math.min(prompts.length, answers.length) - 1];
+          if (operations instanceof Error) throw operations;
           return {
             text: JSON.stringify({ operations }),
             model: "fake",
@@ -256,7 +258,7 @@ test("a refused mail goes back to the model, and its correction is in the app (T
     [],
   ]);
   expect(prompts).toHaveLength(2);
-  expect(prompts[1]).toContain("These operations were refused:");
+  expect(prompts[1]).toContain("was refused and is not in the app");
   expect(prompts[1]).toContain("bookingMade");
   expect(draft.files["smithable.yml"]).toContain("confirmation:");
   expect(draft.dropped).toBeUndefined();
@@ -265,10 +267,31 @@ test("a refused mail goes back to the model, and its correction is in the app (T
 test.each([
   ["still refused after the last round", [[outgoing({ recipient: "phone" })]]],
   ["left out of the correction", [[]]],
+  ["whose correction fails", [new Error("The answer is not JSON.")]],
   ["left out beside another one", [[{ op: "setApp", args: { name: "Lessons" } }], []]],
 ])("a mail %s is named, not dropped without a word (T4806)", async (_, corrections) => {
   const { draft } = await withMail(outgoing({ recipient: "phone" }), corrections);
   expect(draft.files["smithable.yml"]).not.toContain("outgoing:");
+  expect(draft.dropped).toEqual([expect.stringMatching(/^addOutgoing bookingMade: /)]);
+});
+
+const opened = { op: "setPublic", args: { pages: [], read: ["Booking"] } };
+
+test("a refused mail does not take the place of what visitors would find too open (T4806)", async () => {
+  const { draft, prompts } = await withMail(outgoing({ recipient: "phone" }), [[]], [opened]);
+  expect(prompts).toHaveLength(2);
+  expect(prompts[1]).toContain("bookingMade");
+  expect(prompts[1]?.match(/^- /gm)?.length).toBeGreaterThan(1);
+  expect(draft.dropped).toHaveLength(1);
+});
+
+test("a correction that sets the mail up and opens personal details is not taken, and the mail is named (T4806)", async () => {
+  const { draft } = await withMail(outgoing({ recipient: "phone" }), [
+    [outgoing({ recipient: "email" }), opened],
+    [],
+  ]);
+  expect(draft.files["smithable.yml"]).not.toContain("outgoing:");
+  expect(draft.files["smithable.auth.yml"] ?? "").not.toContain("Booking");
   expect(draft.dropped).toEqual([expect.stringMatching(/^addOutgoing bookingMade: /)]);
 });
 
