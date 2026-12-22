@@ -151,7 +151,7 @@ function readLibrary(
 ): ContentLibrary | undefined {
   const at = `"library" of ${where}`;
   const entries = checkKeys(ctx, mapEntries(ctx, node, at) ?? [], at, {
-    allowed: ["provider", "style", "subject"],
+    allowed: ["provider", "style", "subject", "cutout"],
   });
   const value = (key: string) => {
     const n = entries.find((e) => e.key === key)?.value;
@@ -160,8 +160,15 @@ function readLibrary(
   const provider = value("provider");
   const style = value("style");
   const subject = value("subject");
+  const flag = entries.find((e) => e.key === "cutout");
+  const cutout = flag && readBoolean(ctx, flag.value, `"cutout" of ${at}`);
+  if (flag && cutout !== true) {
+    if (cutout === false)
+      ctx.error(flag.value, "invalid-value", `"cutout" of ${at} is true, or left out.`);
+    return undefined;
+  }
   if (LIBRARY_NAME.test(provider) && LIBRARY_NAME.test(style) && subject)
-    return { provider, style, subject };
+    return { provider, style, subject, ...(cutout ? { cutout: true as const } : {}) };
   ctx.error(
     node,
     "invalid-value",
@@ -233,6 +240,20 @@ export function readImage(
     // A language file's picture says what it shows only, and a film has no words.
     filmed && !ctx.emptyTexts,
   );
+  // A cut-out fills a split hero's foreground: its own picture, with no film over it. The layout is
+  // the ux file's, so it is checked where both are read (cutoutFindings).
+  if (library?.cutout && !filmed)
+    ctx.error(
+      node,
+      "invalid-value",
+      `${capitalize(where)} is a cut-out, which only a hero's own picture can be: remove "cutout", or put the picture there.`,
+    );
+  if (library?.cutout && film !== undefined)
+    ctx.error(
+      node,
+      "invalid-value",
+      `${capitalize(where)} is a cut-out, which has no film over it: remove the film or "cutout".`,
+    );
   // In a language file a picture says what it shows only: its file is the content file's.
   if (ctx.emptyTexts) {
     if (asset !== undefined)

@@ -209,6 +209,12 @@ export interface ContentLibrary {
   provider: string;
   style: string;
   subject: string;
+  /**
+   * A licensed cut-out (picture-providers.md §4): a transparent subject that fills a split hero's
+   * foreground, whole, and never a backdrop. Only the service's record says so (the host fills it),
+   * and only a hero's own picture in a split layout, without a film, has it.
+   */
+  cutout?: true;
 }
 
 /**

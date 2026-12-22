@@ -1317,6 +1317,8 @@ export interface LandingImage {
   kind?: PictureKind;
   /** Its copies in other widths ("/images/hero.webp 1536w, /images/hero-2400.webp 2400w"), when it has them. */
   srcSet?: string;
+  /** A licensed cut-out (picture-providers.md §4): a split hero draws it whole, uncropped and unframed. */
+  cutout?: true;
 }
 
 function HeroView({
@@ -1951,6 +1953,48 @@ function HeroView({
         <div className="lg:col-span-7">{text}</div>
         {!shortcutList && more && (
           <div className="lg:order-3 lg:col-span-12">
+            {cue}
+            {end}
+          </div>
+        )}
+      </section>,
+    );
+  // A licensed cut-out is the hero's foreground, never its backdrop (picture-providers.md §4): the whole
+  // subject, centred in the picture's own box on the theme's surface, with no crop, focal point,
+  // film, frame, radius or shadow, whatever the look says. Beside the text on wide screens, above it
+  // on narrow ones, in the same bounds.
+  if (image.cutout)
+    return framed(
+      <section
+        {...sectionHooks(texts)}
+        data-hero=""
+        data-height={height}
+        data-layout="split"
+        data-cutout=""
+        className={cn(
+          "mx-auto grid max-w-(--landing-width) items-center gap-10 px-5 py-12 sm:py-20 lg:grid-cols-2",
+          shortcutList && "pb-20 sm:pb-28",
+        )}
+      >
+        <div
+          className={cn("flex items-center justify-center", imageSide === "right" && "lg:order-2")}
+        >
+          <AiMarked generated={image.generated} kind={image.kind} full className="w-full">
+            <img
+              src={image.src}
+              alt={image.alt}
+              srcSet={image.srcSet}
+              sizes={image.srcSet && "(min-width: 1024px) 50vw, 100vw"}
+              width={1200}
+              height={800}
+              fetchPriority="high"
+              className="aspect-[3/2] w-full bg-transparent object-contain object-center"
+            />
+          </AiMarked>
+        </div>
+        {text}
+        {!shortcutList && more && (
+          <div className="lg:order-3 lg:col-span-2">
             {cue}
             {end}
           </div>
