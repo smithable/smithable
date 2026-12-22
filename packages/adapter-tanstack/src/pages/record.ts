@@ -993,10 +993,10 @@ function changeTells(model: ModelIR, t: Texts, ir: SpecIR) {
  * "Contact the owner" (marketplace.md §2.4): a server function that mails the record's owner (or
  * the user a field names), with the record's title and link in the subject and the sender as
  * reply-to, limited like other writes; the recipient's address never leaves the server. With
- * `keep`, a copy is stored through that model's create rule, also when nobody can be mailed; the
- * mail follows it (src/kit/contact.server.ts) by the outbox, with the copy's own fields and link.
- * With `keep` alone it mails nobody: the kept record is made as any other, so the app's own
- * outgoing entries tell of it.
+ * `keep`, a copy is stored through that model's create rule, also when nobody can be mailed (if it
+ * has all the sender wrote); the mail follows it (src/kit/contact.server.ts) by the outbox, with
+ * the copy's own fields and link. With `keep` alone it mails nobody: the kept record is made as any
+ * other, so the app's own outgoing entries tell of it.
  */
 function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR) {
   const contact = page.contact as { to?: string; keep?: string; link?: string };
@@ -1015,6 +1015,8 @@ function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR) {
   // page's model, which the server fills with the record (never from the request).
   const linkKey = contact.link ? `${contact.link}Id` : undefined;
   const sent = ["name", "email", "message"];
+  // A copy without one of them cannot stand in for the mail: with nobody to mail, it is refused.
+  const whole = keep && sent.every((f) => keep.fields.some((k) => k.name === f));
   // Fields of its own the sender fills: then the block asks the kept model's form, the landing
   // contact form's (ModelForm, by its rule), with the reference left out.
   const asks = keep ? keepAsks(keep, contact.link) : false;
@@ -1055,7 +1057,7 @@ function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR) {
           : `    const recipient = ${contact.to === "owner" && creatorOwned(model) ? `${n.data}.ownerOf(viewer, row.id)` : `row.${key}`};
     const to = recipient ? db.select({ email: user.email }).from(user).where(eq(user.id, recipient)).get() : undefined;`
       }
-${keep ? "" : `    if (!to?.email) throw new Error("The ${quotedText(recipient)} cannot be reached.");\n`}`
+${whole ? "" : `    if (!to?.email) throw new Error("The ${quotedText(recipient)} cannot be reached.");\n`}`
     : "";
   const mail = mails
     ? `    const name = ${title === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : `String(row.${title})`};

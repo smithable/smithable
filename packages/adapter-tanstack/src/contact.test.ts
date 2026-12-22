@@ -38,7 +38,7 @@ vi.mock("../templates/src/kit/mail", () => ({
 }));
 const kitPath: string = "../templates/src/kit/contact.server.ts";
 
-function app(contact: string, more = "", fields = "") {
+function app(contact: string, more = "", fields = "", less = "") {
   const ir = validateSpec({
     path: "smithable.yml",
     text: `smithable: 0.1
@@ -52,7 +52,7 @@ pages:
   projects:
     crud: Project
     contact: ${contact}
-${more}`,
+${more}`.replace(less && `, ${less}`, ""),
   }).ir as SpecIR;
   const auth = validateAuth(
     {
@@ -258,6 +258,14 @@ test("a kept message is mailed with its own fields and page, and one nobody can 
   await expect((await contactOf(pageOf(app("owner")), null, ""))({ data })).rejects.toThrow(
     "The owner cannot be reached.",
   );
+});
+
+test("with nobody to mail, a copy that lacks the sender's address or words is refused, not thanked for", () => {
+  const without = (field: string) =>
+    pageOf(app("{ to: owner, keep: Enquiry }", "", "", field)).includes("cannot be reached");
+  expect(without("message: text!")).toBe(true);
+  expect(without("email: email!")).toBe(true);
+  expect(without("")).toBe(false);
 });
 
 test("an app whose contact form keeps its message has the outbox: two tables more, and it starts by itself", () => {
