@@ -700,6 +700,17 @@ export async function checkStudioSelection(browser, base, shot) {
     for (const name of ["gallery/coast.webp", "gallery/studio.webp"])
       await several.getByLabel(`What ${name} shows`, { exact: true }).fill(`The ${name}`);
     const { answer: placed } = await answerTo(page, `${base}/api/op`, "batch");
+    // Where the form stands, each frame until it is asked for: see below.
+    const stood = await sectionForm.evaluateHandle((form) => {
+      const lefts = new Set();
+      const look = () => {
+        if (!form.isConnected) return;
+        lefts.add(Math.round(form.getBoundingClientRect().left));
+        requestAnimationFrame(look);
+      };
+      look();
+      return lefts;
+    });
     await several.getByRole("button", { name: "Place 2 pictures", exact: true }).click();
     const batch = await placed;
     const sent = batch.request().postDataJSON().args;
@@ -715,6 +726,15 @@ export async function checkStudioSelection(browser, base, shot) {
     // Placed: the class picture (place 2) gave way to the studio's; Cancel brings it back.
     const classPicture = frame.locator('[data-section="gallery"] img[src*="class"]');
     await classPicture.first().waitFor({ state: "detached" });
+    // The page loads again, at its top until it has scrolled back to the section: the form stays
+    // where it is meanwhile, so a click on its Cancel cannot miss it (T4715).
+    await frame
+      .locator(`${UNCLICKED} [data-section="gallery"][data-sm-selected]`)
+      .waitFor({ timeout: 60000 });
+    // The scroll back comes with the page's next frames.
+    await page.waitForTimeout(1000);
+    const lefts = await stood.evaluate((seen) => [...seen]);
+    assert.equal(lefts.length, 1, `the form moved across the screen: ${lefts.join(", ")}`);
     await cancelForm();
     await classPicture.first().waitFor();
     // Its film (T1278): a file that breaks a rule is refused with the rule named; one within them is

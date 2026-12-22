@@ -133,6 +133,14 @@ if (typeof window !== "undefined" && window.parent !== window) {
     const control = controlAt(target);
     return !control || control.contains(mark);
   };
+  // Where the selection is, for Studio's form beside it. Not said while none of it shows: a page
+  // loaded again is at its top until it has scrolled back, and the form went across the screen and
+  // back, from under a click on its Cancel (T4715).
+  const tellPlace = () => {
+    const { left, right, top, bottom } = selected.getBoundingClientRect();
+    if (bottom <= 0 || top >= window.innerHeight) return;
+    post({ type: "selection-moved", anchor: { left, right, top, bottom } });
+  };
   // Quiet: the same selection marked again (its page loaded anew), so Studio hears only where it is.
   const selectPart = (marked, concept, part = null, quiet = false) => {
     clear("data-sm-selected");
@@ -162,7 +170,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
     const columns = part === "column"
       ? [...(marked.closest("tr")?.querySelectorAll("[data-sm-part=column]") ?? [])].map(fieldOf)
       : null;
-    if (quiet) return post({ type: "selection-moved", anchor: { left, right, top, bottom } });
+    if (quiet) return tellPlace();
     const heading = concept.startsWith("section:") ? marked.querySelector("h1, h2") : null;
     post({
       // The page's address too: the app's menu belongs to no page, and Studio finds it from there (T1695).
@@ -177,9 +185,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
     if (!selected || moving) return;
     moving = requestAnimationFrame(() => {
       moving = 0;
-      if (!selected?.isConnected) return;
-      const { left, right, top, bottom } = selected.getBoundingClientRect();
-      post({ type: "selection-moved", anchor: { left, right, top, bottom } });
+      if (selected?.isConnected) tellPlace();
     });
   };
   window.addEventListener("scroll", followSelection, true);
