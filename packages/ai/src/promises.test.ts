@@ -240,12 +240,17 @@ test.each([
   ["Besökare ser katalogen och våra volontärer brukar skicka en förfrågan.", []],
   ["Visitors browse the catalogue, and our family submits the contact form.", []],
   ["Visitors browse the catalogue, and our volunteers usually have to fill in the form.", []],
+  ["Visitors browse the catalogue, and our volunteers review and submit the contact form.", []],
+  ["Visitors browse, and our volunteers read the rules and then fill in the contact form.", []],
+  ["Besökare ser katalogen, och våra volontärer granskar och skickar en förfrågan.", []],
   // Visitors all the same: named so, carried on from, or the only ones there are.
   ["Visitors can browse the catalogue, and our customers submit the contact form.", [FORM]],
   ["Visitors can browse the catalogue, and then submit the contact form.", [FORM]],
   ["Visitors can browse the catalogue, and easily send an enquiry.", [FORM]],
   ["Our volunteers submit the contact form, and visitors submit the contact form.", [FORM]],
   ["A roofer's site. Homeowners request a quote.", [FORM]],
+  ["Visitors see our services, our contact details and send an enquiry.", [CONTACT, FORM]],
+  ["Visitors read the news and submit the contact form.", [FORM]],
   ["Our site makes it easy to request a quote.", [FORM]],
   ["Our homepage should make people request a quote.", [FORM]],
   ["Vår hemsida ska använda ett kontaktformulär.", [FORM]],
@@ -769,7 +774,19 @@ test("no remedy opens anything: a form only for what the draft lets visitors add
     ),
     "smithable.auth.yml": `${AUTH}  create: [Enquiry]\n`,
   };
-  expect(form("Visitors send us an enquiry.", open)?.fix).toContain('"form": "Enquiry"');
+  const sent = form("Visitors send us an enquiry.", open)?.fix;
+  expect(sent).toContain('"form": "Enquiry"');
+  // Room to write is asked for only where there is none: a message kept as a string is one.
+  const holds = (fields: string) => ({
+    ...open,
+    "smithable.yml": open["smithable.yml"].replace("email: email!, message: text!", fields),
+  });
+  const short = holds("email: email!, message: string!");
+  expect(form("Visitors send us an enquiry.", short)?.fix).toBe(sent);
+  expect(form("Visitors send us an enquiry.", holds("email: email!"))?.fix).toContain(
+    "Enquiry has nowhere to write a message: give it a text field first (addField)",
+  );
+  expect(sent).not.toContain("addField");
   const all = [ROOFER, "Visitors read our blog.", "A site with a FAQ, photos and an about page."];
   for (const text of all)
     for (const { fix } of unkeptPromises(open, text)) {

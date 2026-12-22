@@ -151,17 +151,20 @@ const THEN_BY_PHONE =
  */
 const AND = "and|but|while|or|och|men|medan";
 const HELPS =
-  "can|could|may|might|will|should|must|also|usually|often|(?:want|need|have|get)s? to|has to|kan|får|ska|skall|vill|brukar|måste|bör|också|ofta";
+  "can|could|may|might|will|should|must|also|then|usually|often|(?:want|need|have|get)s? to|has to|kan|får|ska|skall|vill|brukar|måste|bör|också|sedan|ofta";
 const SENDS =
   "(?:submit|send|fill|complete|use|make|request|ask|skicka|fylla|fyller|använda|använder|be|ber|begär)s?r?";
+/** What the same sender does first: "review and submit". Known verbs: "our contact details and send" is a list. */
+const FIRST =
+  "(?:review|check|read|see|browse|open|write|collect|gather|prepare|approve|print|sign|edit|update|take|receive|granska|läs|kontrollera|skriv|samla|öppna|se|ta)(?:e?s|r|er|a)?";
 const SENT = String.raw`(?:[\p{L}-]*-)?(?:forms?(?!\p{L})|enquir|inquir|quotes?(?!\p{L})|estimates?(?!\p{L})|\p{L}*(?:formulär|förfråg|offert))`;
 const SENDER = new RegExp(
-  String.raw`(?:^|[,;:]|(?<!\p{L})(?:${AND})(?= )) ?(our |the |my |vår |våra |min |mina )?(?:[\p{L}-]+ )??([\p{L}-]+) (?:(?:${HELPS}) )*${SENDS}(?: (?!(?:${AND}) )[\p{L}-]+){0,6}? ${SENT}`,
+  String.raw`(?:^|[,;:]|(?<!\p{L})(?:${AND})(?= )) ?(our |the |my |vår |våra |min |mina )?(?:[\p{L}-]+ )??([\p{L}-]+) (?:(?:${HELPS}) )*(?:${FIRST}(?: (?!(?:${AND}) )[\p{L}-]+){0,4} (?:and|och) (?:(?:${HELPS}) )*)?${SENDS}(?: (?!(?:${AND}) )[\p{L}-]+){0,6}? ${SENT}`,
   "giu",
 );
 /** Those a public form is for, and the words that only carry on from whoever came before. */
 const FROM_OUTSIDE = new RegExp(
-  String.raw`^(?:visitors?|customers?|clients?|guests?|people|persons?|any(?:one|body)|every(?:one|body)|public|they|you|who|that|which|to|then|(?:web)?site|(?:home)?page|app|webbplats(?:en)?|(?:hem|webb)?sidan?|appen|(?!family)\p{L}+ly|besökar(?:e|na)|kund(?:er|erna)?|gäst(?:er|erna)?|folk|alla|man|de|som|eller|att|sedan|${AND}|${HELPS})$`,
+  String.raw`^(?:visitors?|customers?|clients?|guests?|people|persons?|any(?:one|body)|every(?:one|body)|public|they|you|who|that|which|to|(?:web)?site|(?:home)?page|app|webbplats(?:en)?|(?:hem|webb)?sidan?|appen|(?!family)\p{L}+ly|besökar(?:e|na)|kund(?:er|erna)?|gäst(?:er|erna)?|folk|alla|man|de|som|eller|att|${AND}|${HELPS})$`,
   "iu",
 );
 
@@ -392,6 +395,7 @@ function formMissing(app: App, said: string): Unkept | undefined {
   const may = added
     .filter((m) => !placed.includes(m))
     .sort((a, b) => Number(takesWords(app, b)) - Number(takesWords(app, a)));
+  const bare = may.filter((m) => !takesWords(app, m));
   if (!may.length) return { what, fix: `${room}${NO_ACCESS}` };
   const links = app.ir.models
     .filter((m) => may.includes(m.name))
@@ -401,7 +405,7 @@ function formMissing(app: App, said: string): Unkept | undefined {
     .join(", ");
   return {
     what,
-    fix: `${room}Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${open[0]?.id}", "section": "contact", "form": "${may[0]}" }; removeSection first when the page has one without a form). A form's model has a text field for the message (addField first when it has none) and no field that refers to another record${links ? `, and ${links}: take that field away first (removeField), when the message makes sense without it` : ""}. A new model would not do: visitors may not add to it. ${NO_ACCESS}`,
+    fix: `${room}Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${open[0]?.id}", "section": "contact", "form": "${may[0]}" }; removeSection first when the page has one without a form). ${bare.length ? `${bare.join(", ")} has nowhere to write a message: give it a text field first (addField), when it is the one. ` : ""}A form's model has no field that refers to another record${links ? `, and ${links}: take that field away first (removeField), when the message makes sense without it` : ""}. A new model would not do: visitors may not add to it. ${NO_ACCESS}`,
   };
 }
 
