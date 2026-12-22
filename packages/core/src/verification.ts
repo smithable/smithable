@@ -200,7 +200,8 @@ export function setCheck(
   if (state === "failed" && id !== "kept")
     for (let i = index + 1; i < v.checks.length; i++) {
       const later = v.checks[i] as Check;
-      if (later.id === "kept" && AFTER_COMMIT.includes(id)) continue;
+      if (later.id === "kept" && (AFTER_COMMIT.includes(id) || later.state === "not-configured"))
+        continue;
       // What the change touches outside the app is read from the files before Apply: kept.
       if (later.id === "outside" && (later.state !== "not-run" || later.says !== "Not run."))
         continue;
@@ -214,6 +215,10 @@ export function setCheck(
     }
   return v;
 }
+
+/** An app without a kept rule: the check has nothing to do, whatever becomes of the change. */
+export const noKeptRule = (v: Verification): Verification =>
+  setCheck(v, "kept", "not-configured", "The app has no rule you asked to keep checked.");
 
 /** What runs on the committed change, and so does not keep the kept rules from being tried. */
 const AFTER_COMMIT: readonly CheckId[] = ["dependencies", "typecheck", "tests"];
@@ -294,6 +299,7 @@ export function verificationBefore(
   },
 ): Verification {
   const v = unverified(context.base, context.environment, context.depth);
+  if (files.kept === undefined && !(result.ok && result.files.kept !== undefined)) noKeptRule(v);
   if (!result.ok)
     return setCheck(v, "spec", "failed", result.message, {
       reason: result.diagnostics.length

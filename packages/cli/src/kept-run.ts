@@ -13,6 +13,7 @@ import {
   type KeptRule,
   keptCheck,
   keptResult,
+  noKeptRule,
   type SpecIR,
   setCheck,
   type Verification,
@@ -59,7 +60,10 @@ const running = (says: string): Check => ({ id: "kept", kind: "unit", state: "no
 
 /** The `kept` check of a change just committed: what is known before anything has run. */
 export function keptAtFirst(dir: string, v: Verification): void {
-  if (!existsSync(join(dir, KEPT_PATH))) return;
+  if (!existsSync(join(dir, KEPT_PATH))) {
+    noKeptRule(v);
+    return;
+  }
   const hosted = v.environment.where === "hosted";
   setCheck(
     v,
@@ -116,27 +120,43 @@ export interface Ran {
   why?: string;
 }
 
-/** An installed package that is a link out of the app's folder: its code is not the revision's. */
-function linkedOut(modules: string): string | undefined {
+/** An installed package, at any depth, that is a link out of the app's folder: not the revision's code. */
+function linkedOut(dir: string, modules: string): string | undefined {
   const root = realpathSync(modules);
-  const names = readdirSync(root).filter((name) => !name.startsWith("."));
-  return names
-    .flatMap((name) =>
-      name.startsWith("@") ? readdirSync(join(root, name)).map((one) => `${name}/${one}`) : [name],
-    )
-    .find((name) => {
-      const path = relative(root, realpathSync(join(root, name)));
-      return path.startsWith("..") || isAbsolute(path);
-    });
+  const outside = (path: string, of: string) => {
+    const to = relative(of, path);
+    return to.startsWith("..") || isAbsolute(to);
+  };
+  if (outside(root, realpathSync(dir))) return "folder node_modules";
+  const entries = (folder: string) => (existsSync(folder) ? readdirSync(folder) : []);
+  const packages = (folder: string) =>
+    entries(folder)
+      .filter((name) => !name.startsWith("."))
+      .flatMap((name) =>
+        name.startsWith("@") ? entries(join(folder, name)).map((one) => `${name}/${one}`) : [name],
+      )
+      .map((name) => ({ name, path: join(folder, name) }));
+  // pnpm keeps each package beside links to what it needs.
+  const store = join(root, ".pnpm");
+  const folders = [
+    root,
+    join(store, "node_modules"),
+    ...entries(store).map((one) => join(store, one, "node_modules")),
+  ];
+  // A link to nothing is no package.
+  return folders
+    .flatMap(packages)
+    .find(({ path }) => existsSync(path) && outside(realpathSync(path), root))?.name;
 }
 
 /** One run in a copy of the revision, thrown away afterwards; two runs share nothing. */
 export async function runCopy(dir: string, revision: string): Promise<Ran> {
   const since = Date.now();
-  const parent = scratchDir("smithable-kept-", true);
-  const copy = join(parent, "app");
+  let parent: string | undefined;
   let read: Rules | undefined;
   try {
+    parent = scratchDir("smithable-kept-", true);
+    const copy = join(parent, "app");
     const clone = git(dir, ["clone", "-q", "--no-hardlinks", "--no-checkout", "--", dir, copy]);
     sealScratch(parent);
     if (!clone.ok) throw new Error(clone.out);
@@ -148,7 +168,7 @@ export async function runCopy(dir: string, revision: string): Promise<Ran> {
     const packages = join(dir, "node_modules");
     if (!existsSync(packages))
       return { read, why: "The app's packages are not installed, so the rule could not be tried." };
-    const linked = linkedOut(packages);
+    const linked = linkedOut(dir, packages);
     if (linked)
       return {
         read,
@@ -156,7 +176,9 @@ export async function runCopy(dir: string, revision: string): Promise<Ran> {
       };
     // None of the app's settings and data, should files of them be committed.
     removeTree(join(copy, "data"));
-    for (const path of git(copy, ["ls-files", "-z"]).out.split("\0"))
+    const files = git(copy, ["ls-files", "-z"]);
+    if (!files.ok) throw new Error(files.out);
+    for (const path of files.out.split("\0"))
       if (basename(path).startsWith(".env")) removeTree(join(copy, path));
     copyCoderPackages(packages, join(copy, "node_modules"));
     const report = join(copy, "data/kept-report.json");
@@ -167,7 +189,8 @@ export async function runCopy(dir: string, revision: string): Promise<Ran> {
       })),
       { path: report, data: "" },
     ]);
-    const code = await vitest(copy, report, RULES_MOST - (Date.now() - since));
+    const left = RULES_MOST - (Date.now() - since);
+    const code = left > 0 ? await vitest(copy, report, left) : undefined;
     if (code !== 0)
       return {
         read,
@@ -183,9 +206,11 @@ export async function runCopy(dir: string, revision: string): Promise<Ran> {
   } finally {
     // What cannot be removed stays in the temporary folder; the result is told all the same.
     try {
-      reopenScratchForCleanup(parent);
-      removeTree(copy);
-      rmdirSync(parent);
+      if (parent) {
+        reopenScratchForCleanup(parent);
+        removeTree(join(parent, "app"));
+        rmdirSync(parent);
+      }
     } catch {}
   }
 }
@@ -197,6 +222,7 @@ export function foundIn(text: string): KeptFound[] | undefined {
     const good = (one: KeptFound) =>
       typeof one?.rule === "string" &&
       Number.isInteger(one.index) &&
+      (one.says === undefined || typeof one.says === "string") &&
       ["allowed", "refused", "nothing", "unclear"].includes(one.found);
     return Array.isArray(all) && all.every(good) ? all : undefined;
   } catch {
@@ -234,17 +260,14 @@ function vitest(copy: string, report: string, most: number): Promise<number | un
       shell: process.platform === "win32",
     });
     let late = false;
-    const timer = setTimeout(
-      () => {
-        late = true;
-        try {
-          if (process.platform === "win32")
-            spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"]);
-          else process.kill(-(child.pid as number), "SIGKILL");
-        } catch {}
-      },
-      Math.max(most, 1),
-    );
+    const timer = setTimeout(() => {
+      late = true;
+      try {
+        if (process.platform === "win32")
+          spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"]);
+        else process.kill(-(child.pid as number), "SIGKILL");
+      } catch {}
+    }, most);
     const end = (code: number | null) => {
       clearTimeout(timer);
       done(late ? undefined : (code ?? 1));
@@ -260,7 +283,7 @@ function vitest(copy: string, report: string, most: number): Promise<number | un
  */
 export function checkKeptAfterChanges(where?: Where): void {
   afterProjectChange((root, revision) => {
-    if (!existsSync(join(root, KEPT_PATH))) return;
+    if (!git(root, ["cat-file", "-e", `${revision}:${KEPT_PATH}`]).ok) return;
     spawn(
       process.execPath,
       [

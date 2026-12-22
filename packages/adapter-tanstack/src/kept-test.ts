@@ -92,33 +92,24 @@ const attempts = (globalThis as { keptAttempts?: string[] }).keptAttempts as str
 
 const all: (Found & { rule: string; index: number })[] = [];
 const reached: Found = { found: "unclear", says: "the app's own code tried to reach something outside the app, which this check stops." };
-/** Something was tried before the first example, or after the one it belongs to: it counts for all. */
-let loose = false;
-
 /** Runs one example and keeps what it found, whatever happens in it. */
 async function tried(rule: string, index: number, run: () => Promise<Found>) {
-  loose ||= attempts.length > 0;
-  attempts.length = 0;
   let one: Found;
   try {
     one = await run();
-    // What a hook left running gets its turn before the next example.
-    await new Promise((done) => setTimeout(done, 20));
   } catch {
     one = { found: "unclear", says: "the records to try it with could not be made." };
   }
-  if (attempts.length) one = reached;
-  attempts.length = 0;
   all.push({ rule, index, ...one });
 }
 
-// Written once, at the end: a run that is cut off has no report, and so no answer.
+// Written once, at the end: a run that is cut off has no report, and so no answer. What tried to go
+// out counts for every example: something left running may belong to one before the one it ran in.
 afterAll(async () => {
   await new Promise((done) => setTimeout(done, 100));
-  loose ||= attempts.length > 0;
   writeFileSync(
     process.env.${KEPT_REPORT} as string,
-    JSON.stringify(all.map(({ rule, index, ...one }) => ({ rule, index, ...(loose ? reached : one) }))),
+    JSON.stringify(all.map(({ rule, index, ...one }) => ({ rule, index, ...(attempts.length ? reached : one) }))),
   );
 });
 

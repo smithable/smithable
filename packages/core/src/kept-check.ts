@@ -74,6 +74,9 @@ export function keptResult(
     const all = mine.filter((f) => f.index === index);
     return { example, one: all.length === 1 ? all[0] : undefined };
   });
+  // Each example answers exactly once: one that is missing, skipped or there twice tells nothing.
+  if (answers.some(({ one }) => !one) || mine.length !== answers.length)
+    return is("inconclusive", "The check did not try every moment, so it tells nothing.");
   const when = (at: string) => sentence(momentPhrase(readMoment(at) as KeptMoment));
   const who = article(humanize(rule.as).toLowerCase());
   const other = answers.filter(
@@ -92,9 +95,6 @@ export function keptResult(
         )
         .join(" "),
     );
-  // Each example answers exactly once: one that is missing, skipped or there twice tells nothing.
-  if (answers.some(({ one }) => !one) || mine.length !== answers.length)
-    return is("inconclusive", "The check did not try every moment, so it tells nothing.");
   const unclear = answers.find(({ one }) => one?.found === "unclear");
   if (unclear)
     return is(

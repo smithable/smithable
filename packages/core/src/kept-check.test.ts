@@ -79,8 +79,9 @@ test("an example that comes out the other way fails, in the owner's terms", () =
     const none = held.map((f, i) => (i === index ? { ...f, found: "nothing" as const } : f));
     expect(keptResult(rule, app(), none).says).toMatch(/their place was still taken/);
   }
-  // What failed is said, whatever else could not be told.
-  expect(keptResult(rule, app(), found("unclear", "allowed")).state).toBe("failed");
+  // What failed is said, whatever else could not be told; a report that misses one tells nothing.
+  expect(keptResult(rule, app(), found("unclear", "allowed", "refused")).state).toBe("failed");
+  expect(keptResult(rule, app(), found("allowed", "allowed")).state).toBe("inconclusive");
 });
 
 test("what cannot be told is never a pass", () => {

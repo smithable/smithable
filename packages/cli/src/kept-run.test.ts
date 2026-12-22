@@ -1,4 +1,4 @@
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   checkOf,
@@ -227,15 +227,58 @@ test("a run is of the revision it was started for, also when a newer one is ther
 });
 
 test("a package linked from another folder is not the revision's: nothing is told", async () => {
-  const dir = project();
   const outside = tempDir("smithable-linked-");
-  mkdirSync(join(dir, "node_modules/@acme"), { recursive: true });
-  symlinkSync(outside, join(dir, "node_modules/@acme/prices"));
-  await checkKept(dir, "local");
+  const said = async (link: (dir: string) => void) => {
+    const dir = project();
+    link(dir);
+    await checkKept(dir, "local");
+    expect(kept(dir).state).toBe("inconclusive");
+    return kept(dir).says;
+  };
+  const inside = (folder: string) => (dir: string) => {
+    mkdirSync(join(dir, folder, "@acme"), { recursive: true });
+    symlinkSync(outside, join(dir, folder, "@acme/prices"));
+  };
+  expect(await said(inside("node_modules"))).toContain("@acme/prices is linked from another");
+  // As pnpm keeps what a package needs, beside it.
+  expect(await said(inside("node_modules/.pnpm/shop@1.0.0/node_modules"))).toContain(
+    "@acme/prices is linked from another",
+  );
+  expect(await said((dir) => symlinkSync(outside, join(dir, "node_modules")))).toContain(
+    "folder node_modules is linked from another",
+  );
+});
+
+test("a copy that cannot be made says so, and is not left as being checked", async () => {
+  const dir = project();
+  // A temporary folder that takes the lock, and nothing else.
+  const full = tempDir("smithable-full-");
+  mkdirSync(join(full, `sm-project-mutation-locks-${process.getuid?.() ?? "user"}`), {
+    mode: 0o700,
+  });
+  chmodSync(full, 0o500);
+  vi.stubEnv("TMPDIR", full);
+  try {
+    await checkKept(dir, "local");
+  } finally {
+    chmodSync(full, 0o700);
+  }
   expect(kept(dir)).toMatchObject({
     state: "inconclusive",
-    says: expect.stringContaining("@acme/prices is linked from another folder"),
+    says: expect.stringMatching(/^The check could not be run: /),
   });
+});
+
+test("a revision that had the rule still has it once a later one does not", async () => {
+  const dir = project();
+  const old = headOf(dir);
+  const v = resultFor(dir, old, environment("local"), "change");
+  keptAtFirst(dir, v);
+  keep(dir, v);
+  rmSync(join(dir, "smithable.kept.yml"));
+  commit(dir, "the rule is dropped");
+  expect(checkOf(readKept(dir, old, "local") as Verification, "kept").state).toBe("not-run");
+  expect(kept(dir).state).toBe("not-configured");
 });
 
 test("an app without a rule has nothing to check, and the hosted service says it does not", async () => {

@@ -21,6 +21,7 @@ import {
   deepen,
   type Effect,
   KEPT_PATH,
+  noKeptRule,
   type SpecIR,
   setCheck,
   storageOf,
@@ -87,7 +88,7 @@ export function readKept(dir: string, revision: string, where: Where): Verificat
     v.checks.splice(
       at < 0 ? v.checks.findIndex((check) => check.id === "browser") : at,
       at < 0 ? 0 : 1,
-      rulesCheck(dir, revision, where),
+      rulesCheck(dir, revision, where, v.checks[at]),
     );
     return v;
   } catch {
@@ -124,8 +125,11 @@ export function writeRules(dir: string, revision: string, where: Where, file: Ru
 /** The longest a run may take; one that has not ended well after it was cut off. */
 export const RULES_MOST = 3 * 60_000;
 
-/** The `kept` check of a revision: its own run's answer, or why there is none. */
-function rulesCheck(dir: string, revision: string, where: Where): Check {
+/**
+ * The `kept` check of a revision: its own run's answer, or why there is none. `noted` is the check
+ * as the revision's other result has it: whether there was a rule then.
+ */
+function rulesCheck(dir: string, revision: string, where: Where, noted?: Check): Check {
   const check = (state: Check["state"], says: string, reason?: string): Check => ({
     id: "kept",
     kind: "unit",
@@ -140,7 +144,7 @@ function rulesCheck(dir: string, revision: string, where: Where): Check {
     return file.ended || Date.now() - file.started < 2 * RULES_MOST
       ? file.check
       : check("inconclusive", "The check was cut off before it ended.", again);
-  if (!existsSync(join(dir, KEPT_PATH)))
+  if (noted ? noted.state === "not-configured" : !existsSync(join(dir, KEPT_PATH)))
     return check("not-configured", "The app has no rule you asked to keep checked.");
   return where === "hosted"
     ? check("not-run", "Rules are not checked on the hosted service yet.")
@@ -651,6 +655,7 @@ export function verify(
   if (refused) {
     io.err(refused);
     const v = unverified("", env, depth);
+    if (!existsSync(join(dir, KEPT_PATH))) noKeptRule(v);
     for (const c of v.checks) c.reason = "uncommitted edits: nothing was verified";
     if (flags.json) return print(v, 1);
     flags.onResult?.(v);
@@ -684,7 +689,9 @@ export function verify(
       )
     )
       runDeeper(dir, v, true, flags.out);
-    const failed = v.checks.find((c) => c.id !== "browser" && c.state === "failed");
+    const failed = v.checks.find(
+      (c) => c.id !== "browser" && c.id !== "kept" && c.state === "failed",
+    );
     if (failed) {
       io.err(
         `The browser report is not recorded: the ${LABEL[failed.id].toLowerCase()} check failed.\n`,

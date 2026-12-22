@@ -539,6 +539,7 @@ export {
   type Depth,
   deepen,
   newVisitorWarnings,
+  noKeptRule,
   operationsHash,
   type PlanBase,
   planBase,
