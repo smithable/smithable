@@ -30,22 +30,24 @@ export function selectedButton(selection: Selection | undefined, spec: Spec) {
   const label =
     (typeof selection.label === "string" && selection.label.trim()) ||
     (second ? "Second button" : "Button");
+  const target = to ? (part ? `${to}#${part}` : to) : "none";
   return {
     label,
     page: pageId,
     section: sectionName,
     key,
-    target: to ? (part ? `${to}#${part}` : to) : "none",
+    target,
     // Each page, then the parts of it the button can lead to ("page#section").
     destinations: spec.ir.pages.flatMap((to): [string, string][] => {
       const title = spec.content?.pages[to.id]?.title ?? humanize(to.id);
       return [
         [to.id, title],
         ...partSections(to)
-          // Not the hero the button sits in, unless the spec already names it.
+          // Not the footer, nor the hero the button sits in unless the spec already names it.
           .filter(
             (s) =>
-              s.kind !== "footer" && !(to.id === pageId && s.kind === "hero" && s.name !== part),
+              s.kind !== "footer" &&
+              !(to.id === pageId && s.kind === "hero" && target !== `${pageId}#${s.name}`),
           )
           .map((s): [string, string] => [
             `${to.id}#${s.name}`,

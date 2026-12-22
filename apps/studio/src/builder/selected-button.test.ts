@@ -27,3 +27,26 @@ pages:
     ["home#visit", "Home: Visit"],
   ]);
 });
+
+test("the hero a button sits in is offered only when the button leads to it", () => {
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+pages:
+  home:
+    route: /
+    landing:
+      hero: { button: { page: about, section: hero } }
+      footer:
+  about:
+    route: /about
+    landing:
+      hero:
+      footer:
+`,
+  });
+  const picked = { concept: "text:pages.home.hero.button", label: "Get started" } as Selection;
+  const values = selectedButton(picked, { ir } as Spec)?.destinations.map(([value]) => value);
+  expect(values).toEqual(["home", "about", "about#hero"]);
+});
