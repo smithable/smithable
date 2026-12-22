@@ -15,6 +15,7 @@ models:
       job: { label: About the job }
       message: { label: What you would like painted }
       followUpOn: { label: Follow up on }
+      note: { label: Our note }
       status: { values: { new: New, contacted: Contacted, visited: Visited, quoted: Quoted, won: Won, lost: Lost } }
 
 actions:
@@ -23,6 +24,7 @@ actions:
   quoted: { label: Quote sent }
   won: { label: Won }
   lost: { label: Lost }
+  writeNote: { label: Write a note, help: Only your team sees it. }
 
 pages:
   privacy:

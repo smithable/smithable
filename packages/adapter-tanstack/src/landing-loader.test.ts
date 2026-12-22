@@ -83,3 +83,64 @@ navigation:
   // The look's line shapes the records only: no component prop the kit does not take.
   expect(said).not.toMatch(/\sline=/);
 });
+
+test("a section whose records the viewer may not read is left out, not the whole page (T4653)", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Builder }
+models:
+  Project: { fields: { title: string!, year: int } }
+  Service: { fields: { title: string! } }
+pages:
+  home:
+    route: /
+    landing:
+      hero: { button: services }
+      projects: { records: Project }
+      services: { records: Service }
+  projects: { crud: Project }
+  services: { crud: Service }
+navigation:
+  main: [projects, services]
+`,
+  }).ir as SpecIR;
+  const route = (rest: string) => {
+    const auth = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1\nsignIn: { providers: [google], allowedDomains: [example.com] }\ndefaultAccess: private\n${rest}`,
+      },
+      ir,
+    ).auth as AuthIR;
+    const ux = validateUx(
+      {
+        path: "smithable.ux.yml",
+        text: "smithableUx: 0.1\npages:\n  home: { sections: { hero: { facts: [Project, Service] } } }\n",
+      },
+      ir,
+    ).ux;
+    return (
+      generateApp(ir, { smithableVersion: "0.0.0", auth, ...(ux ? { ux } : {}) }).find(
+        (f) => f.path === "src/routes/index.tsx",
+      )?.content ?? ""
+    );
+  };
+  const closed = route("public: { pages: [home, projects, services], read: [Service] }\n");
+  // Only a refusal is taken for "leave it out": the list itself still refuses, any other error stands.
+  expect(closed).toContain("const projects = (await listProjects().catch(unlessRefused))?.rows;");
+  expect(closed).toContain('"projects": projects && projects.slice(0, 6)');
+  expect(closed).toMatch(/\{data\["projects"\] && \(\s*<RecordCards/);
+  expect(closed).toContain(
+    "...(projects ? [{ label: projectUi.pluralLabel, value: projects.length }] : [])",
+  );
+  // What visitors may read loads as before.
+  expect(closed).toContain("const services = (await listServices()).rows;");
+  expect(closed).not.toContain('data["services"] &&');
+  // Nobody who opens the page is refused a list: nothing is guarded.
+  for (const open of [
+    "public: { pages: [home, projects, services], read: [Project, Service] }\n",
+    "roles:\n  staff: { pages: all, read: all }\n",
+  ])
+    expect(route(open)).not.toContain("unlessRefused");
+});

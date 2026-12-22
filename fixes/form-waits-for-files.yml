@@ -1,0 +1,8 @@
+id: form-waits-for-files
+title: A form saved while its pictures or documents were still being added left them out without a word, and two such fields filled at the same time lost some of each other's.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [field:picture, field:pictures, field:file, field:files]
+migration: none
