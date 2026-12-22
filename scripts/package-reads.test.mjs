@@ -125,6 +125,13 @@ test("a browser package that a server's package links to, however far, counts as
   assert.equal(view(linked("dependencies")), true);
   assert.equal(view(linked("devDependencies")), false);
   assert.equal(view(lock()), false);
+  // A generated app only builds with it; a package of the engine that depends on it runs it.
+  const css = lock().replaceAll("api", "tailwindcss");
+  assert.equal(lockedReleases(css).get("tailwindcss@1.0.0").server, true);
+  assert.equal(
+    pinnedReleases({ dependencies: { tailwindcss: "1.0.0" } }).get("tailwindcss@1.0.0").server,
+    false,
+  );
   const injected = "  packages/cli:\n    dependenciesMeta: {'@smithable/core': {injected: true}}\n";
   assert.equal(view(lock().replace("  packages/cli:\n", injected)), false);
 });

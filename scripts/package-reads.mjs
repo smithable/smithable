@@ -40,10 +40,9 @@ const SENSITIVE = ["drizzle-kit"];
  */
 const SCANNERS = {};
 
-const runsInServer = (bundled, group, name) =>
-  group === "overrides" ||
-  SENSITIVE.includes(name) ||
-  (!TOOLS.includes(group) && !bundled && !BUILD_ONLY.test(name));
+/** Whether a server runs a dependency; `exempt` says that where it is listed, no server does. */
+const runsInServer = (exempt, group, name) =>
+  group === "overrides" || SENSITIVE.includes(name) || (!TOOLS.includes(group) && !exempt);
 
 /** A lockfile key without its peers. A patch of ours is dropped too: it is this repository's code, reviewed there. */
 const bare = (key) => key.replace(/\(.*$/, "");
@@ -153,7 +152,7 @@ export const pinnedReleases = (profile) =>
     ...["dependencies", "markdown", "fonts", "devDependencies", "overrides"].map((group) =>
       Object.entries(profile[group] ?? {}).map(([name, version]) => [
         `${name}@${version}`,
-        { server: runsInServer(false, group, name) },
+        { server: runsInServer(BUILD_ONLY.test(name), group, name) },
       ]),
     ),
   );
