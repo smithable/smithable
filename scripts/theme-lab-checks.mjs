@@ -12,6 +12,22 @@ import {
 import { checkLookResponsive } from "./look-responsive-checks.mjs";
 import { P } from "./patience.mjs";
 
+// The lab may draw its frame again (a width, a theme, a mode): each check asks the frame showing
+// now, and a wait whose frame went away is asked again of the new one, a few times at most (T4520).
+async function inLabFrame(page, check) {
+  for (let tries = 1; ; tries++) {
+    const frame = await (
+      await page.locator("iframe[data-frame]").first().elementHandle()
+    ).contentFrame();
+    try {
+      return await check(frame);
+    } catch (error) {
+      if (tries >= 3 || !/detached|context was destroyed/i.test(String(error?.message)))
+        throw error;
+    }
+  }
+}
+
 export async function checkThemeLab(page, context) {
   const start = context ?? (await page.evaluate(() => fetch("/api/start").then((r) => r.json())));
   const select = page.getByLabel("Start from theme", { exact: true });
@@ -20,10 +36,9 @@ export async function checkThemeLab(page, context) {
     .locator("iframe[data-frame]")
     .first()
     .waitFor({ timeout: 90000 * P });
-  const frame = await (
-    await page.locator("iframe[data-frame]").first().elementHandle()
-  ).contentFrame();
-  await frame.waitForSelector("body[data-hydrated=true]", { timeout: 90000 * P });
+  await inLabFrame(page, (frame) =>
+    frame.waitForSelector("body[data-hydrated=true]", { timeout: 90000 * P }),
+  );
   await checkLookResponsive(page);
   for (const name of ["modern", "corporate", "brass"]) {
     const theme = builtInThemes().find((t) => t.name === name);
@@ -35,11 +50,13 @@ export async function checkThemeLab(page, context) {
       await page
         .getByRole("button", { name: mode === "light" ? "Light" : "Dark", exact: true })
         .click();
-      await frame.waitForFunction(
-        ({ mode }) =>
-          document.documentElement.dataset.appearance === mode &&
-          document.getElementById("sm-theme")?.textContent.includes("--radius: 19px"),
-        { mode },
+      await inLabFrame(page, (frame) =>
+        frame.waitForFunction(
+          ({ mode }) =>
+            document.documentElement.dataset.appearance === mode &&
+            document.getElementById("sm-theme")?.textContent.includes("--radius: 19px"),
+          { mode },
+        ),
       );
       // The independent baseline is generated directly from the original preset, not its YAML.
       let expectedUx = {
@@ -67,33 +84,35 @@ export async function checkThemeLab(page, context) {
         ).ux;
       }
       const css = themeCss(expectedUx, expectedThemes);
-      const pairs = await frame.evaluate(
-        ({ css, tokens }) => {
-          const probe = document.createElement("span");
-          (document.querySelector("[data-page]") ?? document.body).append(probe);
-          const canvas = document.createElement("canvas");
-          canvas.width = canvas.height = 1;
-          const ctx = canvas.getContext("2d", { willReadFrequently: true });
-          const read = () =>
-            Object.fromEntries(
-              tokens.map((token) => {
-                probe.style.color = `var(--${token})`;
-                ctx.clearRect(0, 0, 1, 1);
-                ctx.fillStyle = getComputedStyle(probe).color;
-                ctx.fillRect(0, 0, 1, 1);
-                return [token, [...ctx.getImageData(0, 0, 1, 1).data]];
-              }),
-            );
-          const edited = read();
-          const baseline = document.createElement("style");
-          baseline.textContent = css.replace(/@import[^;]+;/g, "");
-          document.head.append(baseline);
-          const generated = read();
-          baseline.remove();
-          probe.remove();
-          return { edited, generated };
-        },
-        { css, tokens: TOKEN_NAMES },
+      const pairs = await inLabFrame(page, (frame) =>
+        frame.evaluate(
+          ({ css, tokens }) => {
+            const probe = document.createElement("span");
+            (document.querySelector("[data-page]") ?? document.body).append(probe);
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = 1;
+            const ctx = canvas.getContext("2d", { willReadFrequently: true });
+            const read = () =>
+              Object.fromEntries(
+                tokens.map((token) => {
+                  probe.style.color = `var(--${token})`;
+                  ctx.clearRect(0, 0, 1, 1);
+                  ctx.fillStyle = getComputedStyle(probe).color;
+                  ctx.fillRect(0, 0, 1, 1);
+                  return [token, [...ctx.getImageData(0, 0, 1, 1).data]];
+                }),
+              );
+            const edited = read();
+            const baseline = document.createElement("style");
+            baseline.textContent = css.replace(/@import[^;]+;/g, "");
+            document.head.append(baseline);
+            const generated = read();
+            baseline.remove();
+            probe.remove();
+            return { edited, generated };
+          },
+          { css, tokens: TOKEN_NAMES },
+        ),
       );
       assert.deepEqual(
         pairs.edited,
@@ -131,12 +150,14 @@ export async function checkThemeLab(page, context) {
   for (const asset of FONT_ASSETS) {
     console.log(`  checking font ${asset.font}`);
     await page.getByLabel("Heading font", { exact: true }).selectOption(asset.font);
-    await frame.waitForFunction(
-      (family) =>
-        document.getElementById("sm-theme")?.textContent.includes(`--font-heading: "${family}"`),
-      asset.family,
+    await inLabFrame(page, (frame) =>
+      frame.waitForFunction(
+        (family) =>
+          document.getElementById("sm-theme")?.textContent.includes(`--font-heading: "${family}"`),
+        asset.family,
+      ),
     );
-    await checkLoadedFont(frame, asset);
+    await inLabFrame(page, (frame) => checkLoadedFont(frame, asset));
   }
   assert.deepEqual(failures, [], "font requests failed");
   console.log(
