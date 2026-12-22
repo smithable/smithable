@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -13,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
-import { walkFiles, walkRecord } from "./walk-record.mjs";
+import { checkWalks, importsOf, walkFiles, walkRecord } from "./walk-record.mjs";
 
 /** A new folder under the system's temporary one, removed when the test that made it ends, failed or not. */
 const made = [];
@@ -314,21 +315,22 @@ test("prepare turns the hook on only on the maintainers' machine and never in CI
   assert.equal(run("git config --get core.hooksPath").stdout.trim(), ".githooks");
 });
 
-test("a changed walk needs a passing run of that content, or the trailer with a reason", () => {
+test("a changed walk is pushed with no run here, and told how to run it on GitHub (T4790)", () => {
   const { run } = scratch();
   run(`printf 'import "./x";\nimport { step } from "./flow.mjs";\n' > scripts/test-apps.mjs &&
     echo 'export const step = 1;' > scripts/flow.mjs && git add -A && git commit -qm walk &&
     scripts/mark-verified.sh`);
   let r = run("git push -q origin c/x");
-  assert.notEqual(r.status, 0, "a lint and unit mark does not stand in for a run");
-  assert.match(r.stderr, /scripts\/flow\.mjs has changes with no passing run/);
-  assert.match(r.stderr, /Run: pnpm test:apps:one/);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /scripts\/flow\.mjs has changes no run has passed with yet/);
+  assert.match(r.stderr, /Once pushed: scripts\/ci-one\.sh "<an example[^"]*" --ref/);
   assert.match(r.stderr, /Walk-not-run: <reason>/);
 
   const passed = (ran) =>
     run(`node -e 'import("./scripts/walk-record.mjs").then((m) =>
       m.walkRecord("scripts/test-apps.mjs", process.cwd())("${ran}"))'`);
   assert.equal(passed("booking").status, 0);
+  run("git commit -q --allow-empty -m again && scripts/mark-verified.sh");
   r = run("git push -q origin c/x");
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /scripts\/flow\.mjs: this content passed a run \(booking\)/);
@@ -337,15 +339,16 @@ test("a changed walk needs a passing run of that content, or the trailer with a 
   run(
     "echo 'export const step = 2;' > scripts/flow.mjs && git commit -qam two && scripts/mark-verified.sh",
   );
-  assert.notEqual(run("git push -q origin c/x").status, 0);
+  assert.match(run("git push -q origin c/x").stderr, /no run has passed with yet/);
   run("git commit -q --allow-empty -m 'two, not run' -m 'Walk-not-run: no room for it here'");
   r = run("git push -q origin c/x");
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /not run, Walk-not-run: no room for it here/);
+  assert.doesNotMatch(r.stderr, /no run has passed with yet/);
   run(
     "echo 'export const step = 3;' > scripts/flow.mjs && git commit -qam three && scripts/mark-verified.sh",
   );
-  assert.notEqual(run("git push -q origin c/x").status, 0);
+  assert.match(run("git push -q origin c/x").stderr, /no run has passed with yet/);
 });
 
 test("the walks' files are what their entries import, without the support they stand on", () => {
@@ -371,14 +374,66 @@ test("the walks' files are what their entries import, without the support they s
   assert.ok(!studio.includes("scripts/ports.mjs"));
   // A bare import and one from the folder above count too.
   const made = {
-    "a/b.mjs": 'import "./c.mjs";\nawait import("../d.mjs");',
+    "a/b.mjs": `import "./c.mjs";\nawait import("../d.mjs");\nimport { e } from './e.mjs';`,
     "a/c.mjs": "",
+    "a/e.mjs": "",
     "d.mjs": "",
   };
   assert.deepEqual(
     walkFiles("a/b.mjs", (path) => made[path]),
-    ["a/b.mjs", "a/c.mjs", "d.mjs"],
+    ["a/b.mjs", "a/c.mjs", "d.mjs", "a/e.mjs"],
   );
+});
+
+test("an import counts only as code (T4790)", () => {
+  const source = [
+    'import a from "./a.mjs"; // import "./no1.mjs"',
+    '/* from "./no2.mjs"',
+    ' import "./no3.mjs" */ export { b } from "./b.mjs";',
+    `const said = 'import "./no4.mjs"' + "from './no5.mjs'";`,
+    `const text = \`import "./no6.mjs" \${await import("./c.mjs")} \${\`from "./no7.mjs" \${"}"}\`} // \`;`,
+    `const odd = /["'\`/]/.test(said) ? 4 / 2 : 1 / 1;`,
+    'const url = "https://example.invalid/"; import("./d.mjs");',
+    "await import(`./e.mjs`);",
+    'import f from "./it\\"s.mjs";',
+  ].join("\n");
+  assert.deepEqual(
+    importsOf(source).filter((name) => name.length === 7),
+    ["./a.mjs", "./b.mjs", "./c.mjs", "./d.mjs", "./e.mjs"],
+  );
+  assert.ok(!importsOf(source).some((name) => name.includes("no")));
+  // Every script here is read to its end: what a looser look finds more is written in a text.
+  for (const name of readdirSync(join(repoRoot, "scripts"))) {
+    if (!name.endsWith(".mjs") || name.endsWith(".test.mjs")) continue;
+    const text = readFileSync(join(repoRoot, "scripts", name), "utf8");
+    const all = [...text.matchAll(/^(?:import|export)\b[^;]*?\bfrom\s*"(\.[^"]+\.mjs)";/gm)];
+    const read = importsOf(text);
+    for (const [, from] of all) assert.ok(read.includes(from), `${name}: ${from}`);
+  }
+});
+
+test("a pass is noted for the file and the walk that ran, not for its content elsewhere (T4790)", () => {
+  const { run } = scratch();
+  const dir = run("pwd").stdout.trim();
+  run(`git commit -q --allow-empty -m base && git tag base &&
+    echo 'import "./one.mjs";' > scripts/test-apps.mjs && echo 'import "./two.mjs";' > scripts/test-studio.mjs &&
+    echo 'export const step = 1;' > scripts/one.mjs && cp scripts/one.mjs scripts/two.mjs &&
+    git add -A && git commit -qm walks`);
+  const ran = () =>
+    checkWalks("base", "HEAD", dir)
+      .filter((f) => f.ran)
+      .map((f) => f.file)
+      .sort();
+  walkRecord("scripts/test-apps.mjs", dir)("crm");
+  assert.deepEqual(ran(), ["scripts/one.mjs", "scripts/test-apps.mjs"]);
+  walkRecord("scripts/test-studio.mjs", dir)("Studio");
+  assert.equal(ran().length, 4);
+  // A note from before it named its file and walk says nothing.
+  run("rm -r .git/verified/walk && mkdir -p .git/verified/walk");
+  run(
+    "printf 'crm\\t2026-01-01T00:00:00.000Z\\n' > .git/verified/walk/$(git hash-object scripts/one.mjs)",
+  );
+  assert.deepEqual(ran(), []);
 });
 
 test("a walk outside a Git clone passes without a note", () => {
@@ -399,8 +454,8 @@ test("a walk file with letters beyond ASCII in its name is not passed over", () 
   run(`printf 'import "./x";\\nimport "./st\u00e9g.mjs";\\n' > scripts/test-apps.mjs &&
     echo '' > 'scripts/st\u00e9g.mjs' && git add -A && git commit -qm walk && scripts/mark-verified.sh`);
   const r = run("git push -q origin c/x");
-  assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /scripts\/st\u00e9g\.mjs has changes with no passing run/);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /scripts\/st\u00e9g\.mjs has changes no run has passed with yet/);
 });
 
 test("a file over 100 MB is refused before the scan, a smaller one is not", () => {

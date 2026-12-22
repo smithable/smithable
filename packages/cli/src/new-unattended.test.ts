@@ -74,3 +74,69 @@ test("a call cap ends generation after clarification without writing a partial a
   expect(errors.join("")).toContain("model call limit");
   expect(readdirSync(dir)).toEqual([]);
 });
+
+test("a first build says that a mail the description asks for is not set up, and nothing where none is asked for", async () => {
+  // A model that drafts the enquiries and forgets the mail (T4773).
+  const draft = (extra: object[] = []) =>
+    JSON.stringify({
+      starter: "business",
+      questions: [],
+      operations: [
+        { op: "setApp", args: { name: "Roofing", description: "A roofing firm's site." } },
+        {
+          op: "addModel",
+          args: { model: "Enquiry", fields: { name: "string!", email: "email!" } },
+        },
+        { op: "addPage", args: { page: "enquiries", model: "Enquiry" } },
+        ...extra,
+      ],
+    });
+  const build = async (describe: string, text = draft()) => {
+    calls.complete
+      .mockClear()
+      .mockResolvedValue({ text, model: "fixture", inputTokens: 2, outputTokens: 3 });
+    const said: string[] = [];
+    let assumed: Assumption[] | undefined;
+    await create(
+      tempDir("smithable-notice-"),
+      { out: (t) => said.push(t), err: (t) => said.push(t) },
+      "business",
+      {
+        describe,
+        unattended: true,
+        installed: true,
+        sampleData: false,
+        onDraft: (_files, assumptions) => {
+          assumed = assumptions ?? [];
+          // The rest of the build needs installed packages and is not this test's.
+          throw new Error("drafted");
+        },
+      },
+    ).catch((error: Error) => {
+      if (error.message !== "drafted") throw error;
+    });
+    if (!assumed) throw new Error(said.join(""));
+    return assumed.filter((a) => /asks for a mail/.test(a.question));
+  };
+  const site =
+    "A website for a roofing firm. Visitors see our services and our contact details, and send an enquiry asking for a quote.";
+  const asked = `${site} We see the enquiries and get an e-mail for each.`;
+  expect(await build(asked)).toEqual([
+    {
+      part: "app",
+      question: "Your description asks for a mail. Is it set up?",
+      chosen:
+        "No, that mail is not set up yet. You can ask me for it after this: say who gets it and when.",
+      options: [],
+      pinned: true,
+    },
+  ]);
+  expect(await build(site)).toEqual([]);
+  // Set up by the draft: nothing to say. A step for it that cannot be applied is left out: said.
+  const mail = (recipient: string) => ({
+    op: "addOutgoing",
+    args: { outgoing: "enquiryMade", when: "Enquiry created", to: "mail", recipient },
+  });
+  expect(await build(asked, draft([mail("admin")]))).toEqual([]);
+  expect(await build(asked, draft([mail("nobody")]))).toHaveLength(1);
+});

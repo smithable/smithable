@@ -1,0 +1,8 @@
+id: gallery-replace-own-row
+title: On a phone, a gallery picture's Replace button could lie under the form's Save and Cancel bar.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/PictureInput.tsx]
+migration: none

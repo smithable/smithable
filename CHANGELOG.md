@@ -10,11 +10,14 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
+- A gallery picture's Replace and Remove buttons have their own row, so a phone's Save bar does not lie over Replace (fix `gallery-replace-own-row`).
+- In Studio, hours and addresses keep their lines: their boxes, and their translations', take several.
 - `smithable record-kinds` names the kinds of records a project's own database holds.
 - In an app's picture field a picture can be replaced in its place, and a replaced picture no longer keeps the old description, only one typed while the new picture is sent (fixes `picture-replace-keeps-place` and `picture-replace-keeps-typed`).
 - In Studio a photo over 2 MB is scaled down instead of refused, settings under Behavior save on Enter, as under Content, and a button that opens a page visitors must sign in for says so.
 - On a record page visitors open, empty fields are left out and the last change is not shown (fix `visitor-record-blanks`).
 - Smith is told to make a year a text field, so it is not shown as 2,026.
+- When a description or a request asks for a mail ("we get an e-mail for each enquiry") and the app gets none, Smith says so: first when a new app is ready, and with the change before Apply.
 - A mail an app could not send is shown in Activity and on its record from the first failed try, not after a day (fix `mail-failure-shown-at-once`).
 - An app's own code has functions made for it: `src/generated/use/<model>.server.ts` reads and changes a model's records with a condition by field names (`{ where: { status: "open", endsAt: { over: now() } }, order: "-endsAt", limit: 5 }`) and names no database type. Who is asking is handed out by the app (`currentCaller()`, or what an action, a query, a hook or an incoming call is given): one built by hand, copied, changed or kept from another request is refused. `caller("<role>")` in `src/kit/testing.ts` gives one to a test. Code written before goes on as it was; a test of your own that calls a hook directly passes such a caller.
 - An app's own code can make several changes, all or none: `together(caller, (use) => { … })` in `src/generated/use/together.server.ts`. Each step checks access as it does alone and gives its record at once; when one is refused, no record, no line in Activity, no queued mail and no hook is left of the others. An incoming call's `claim` is given to it (`{ claim }`), so a call delivered twice acts once; a handler written before goes on calling it with its own transaction. A daily job in `src/custom/hooks.ts` is given who it acts as: the app itself, named in Activity as `daily`. When one hook throws, the other hooks of the same change now still run, and a delete whose hook fails is known to have been saved, as an add or a change is. The CRM starter's *Schedule follow-ups* uses it. Code written before goes on as it was.
