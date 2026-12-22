@@ -91,7 +91,9 @@ function page(
         json: () => Promise.resolve(url === "/api/auth/get-session" ? session.value : null),
       }),
     innerHeight: 800,
-    scrollTo: (_x: number, y: number) => scrolled.push(y),
+    // A browser takes both forms: (x, y), and the place with how to go there.
+    scrollTo: (place: number | { top: number }, y = 0) =>
+      scrolled.push(typeof place === "number" ? y : place.top),
     scrollBy: ({ top }: { top: number }) => scrolledBy.push(top),
     addEventListener: (type: string, listener: (event: unknown) => void) =>
       type === "message" && listeners.push(listener),

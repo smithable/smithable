@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { failureNotes } from "./failure-notes.mjs";
+import { heldRoute } from "./held-route.mjs";
 import { openSmith } from "./studio-form-checks.mjs";
 
 // Studio's answers to changes, kept in the page: each POST to /api/op or /api/undo, numbered as it
@@ -76,6 +78,16 @@ export async function checkBackgroundPreview(page, frame, form) {
   const shape = (name) => frame.locator(`[data-hero] [data-field-layer="shapes-${name}"]`);
   const choice = (name) => form.getByRole("button", { name: `Shapes: ${name}`, exact: true });
   const document = frame.locator("html");
+  // The change before this one may still load the page again, which would take the mark with it
+  // (T4741): the preview has been done with it for half a second.
+  await page.evaluate(async () => {
+    const until = Date.now() + 60000;
+    for (let still = 0; still < 10; still++) {
+      if (window.document.querySelector('section[aria-busy="true"]')) still = -1;
+      if (Date.now() > until) throw new Error("the preview was still updating after a minute");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  });
   await document.evaluate((root) => {
     root.dataset.backgroundTest = "same";
   });
@@ -89,7 +101,7 @@ export async function checkBackgroundPreview(page, frame, form) {
       ? args.operations.find(({ args }) => args.key === "field")?.args.value
       : undefined;
   };
-  const intercept = async (route) => {
+  const intercept = heldRoute(async (route) => {
     const value = fieldValue(route.request());
     if (value !== "shapes-slopes" && value !== "shapes-fan") return route.continue();
     sent.push(value);
@@ -99,7 +111,7 @@ export async function checkBackgroundPreview(page, frame, form) {
     }
     await first.promise;
     return route.continue();
-  };
+  });
   await page.route("**/api/op", intercept);
   try {
     const firstStarted = performance.now();
@@ -139,7 +151,7 @@ export async function checkBackgroundPreview(page, frame, form) {
   } finally {
     first.resolve();
     second.resolve();
-    await page.unroute("**/api/op", intercept);
+    await intercept.remove(page, "**/api/op");
   }
 }
 
@@ -698,6 +710,18 @@ export async function checkStudioSelection(browser, base, shot) {
     for (const name of ["gallery/coast.webp", "gallery/studio.webp"])
       await several.getByLabel(`What ${name} shows`, { exact: true }).fill(`The ${name}`);
     const { answer: placed } = await answerTo(page, `${base}/api/op`, "batch");
+    // Where the form stands, each frame until it is asked for: see below.
+    const stood = await sectionForm.evaluateHandle((form) => {
+      const places = new Set();
+      const look = () => {
+        if (!form.isConnected) return places.add("replaced");
+        const { left, top } = form.getBoundingClientRect();
+        places.add(`${Math.round(left)},${Math.round(top)}`);
+        requestAnimationFrame(look);
+      };
+      look();
+      return places;
+    });
     await several.getByRole("button", { name: "Place 2 pictures", exact: true }).click();
     const batch = await placed;
     const sent = batch.request().postDataJSON().args;
@@ -713,6 +737,23 @@ export async function checkStudioSelection(browser, base, shot) {
     // Placed: the class picture (place 2) gave way to the studio's; Cancel brings it back.
     const classPicture = frame.locator('[data-section="gallery"] img[src*="class"]');
     await classPicture.first().waitFor({ state: "detached" });
+    // The page loads again, at its top until it has scrolled back to the section: the form stays
+    // where it is meanwhile, so a click on its Cancel cannot miss it (T4715).
+    await frame
+      .locator(`${UNCLICKED} [data-section="gallery"][data-sm-selected]`)
+      .waitFor({ timeout: 60000 });
+    // Scrolled back: the section shows. The form hears of it in the page's next frames.
+    await frame.locator('[data-section="gallery"][data-sm-selected]').evaluate(async (section) => {
+      const shows = () => {
+        const { top, bottom } = section.getBoundingClientRect();
+        return bottom > 0 && top < innerHeight;
+      };
+      for (let i = 0; i < 100 && !shows(); i++) await new Promise((r) => setTimeout(r, 100));
+      if (!shows()) throw new Error("the page loaded again did not scroll back to the gallery");
+    });
+    await page.waitForTimeout(500);
+    const places = await stood.evaluate((seen) => [...seen]);
+    assert.equal(places.length, 1, `the form moved across the screen: ${places.join(" ")}`);
     await cancelForm();
     await classPicture.first().waitFor();
     // Its film (T1278): a file that breaks a rule is refused with the rule named; one within them is
@@ -809,6 +850,7 @@ export async function checkStudioSelection(browser, base, shot) {
     await hero.waitFor({ state: "hidden" });
   } catch (error) {
     if (shot) await wide.page.screenshot({ path: shot }).catch(() => {});
+    for (const note of await failureNotes(wide.page, base)) console.error(note);
     throw error;
   } finally {
     await wide.context.close();
@@ -840,6 +882,7 @@ export async function checkStudioSelection(browser, base, shot) {
     await renamed.waitFor();
   } catch (error) {
     if (shot) await phone.page.screenshot({ path: shot }).catch(() => {});
+    for (const note of await failureNotes(phone.page, base)) console.error(note);
     throw error;
   } finally {
     await phone.context.close();

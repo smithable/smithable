@@ -38,6 +38,10 @@ export function selectedButton(selection: Selection | undefined, spec: Spec) {
       id,
       spec.content?.pages[id]?.title ?? humanize(id),
     ]),
+    // Destinations a visitor who presses the button here would be sent to sign in by.
+    closed: spec.auth?.public.pages.includes(pageId)
+      ? spec.ir.pages.map(({ id }) => id).filter((id) => !spec.auth?.public.pages.includes(id))
+      : [],
     layout: spec.ux?.pages[pageId]?.looks?.[sectionName]?.layout,
   };
 }
@@ -209,6 +213,11 @@ export function SelectedButton({
               ]}
             />
           </label>
+        )}
+        {tab === "behavior" && button.closed.includes(target) && (
+          <p role="note" className="text-sm text-muted">
+            Visitors must sign in to open this page.
+          </p>
         )}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => requestClose()} disabled={saving}>
