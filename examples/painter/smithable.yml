@@ -23,14 +23,16 @@ models:
   Enquiry:
     description: A visitor's request for a quote.
     fields:
-      job: Job                          # the job the visitor asked from, filled from its page
-      name: string!
-      email: email!
-      phone: phone
-      message: text!
+      job: { type: Job, locked: true }  # the job the visitor asked from, filled from its page
+      # The visitor's words stay as they wrote them.
+      name: { type: string!, locked: true }
+      email: { type: email!, locked: true }
+      phone: { type: phone, locked: true }
+      message: { type: text!, locked: true }
       # The painter's own: moved on by the actions below, never asked of the visitor.
       status: { type: new | contacted | visited | quoted | won | lost, default: new, by: app }
       followUpOn: { type: date, default: TODAY(), by: app }   # when to get back to them next
+      note: { type: text, by: app }                               # only the team reads it
 
 actions:
   contacted:
@@ -53,6 +55,9 @@ actions:
     on: Enquiry
     when: { status: [new, contacted, visited, quoted] }
     set: { status: lost }
+  writeNote:
+    on: Enquiry
+    set: { note: }
 
 pages:
   home:
@@ -82,7 +87,7 @@ pages:
     filters: [status]
     defaultFilter: { status: [new, contacted, visited, quoted] }   # the open ones; Won and Lost behind the chips
     sortable: [createdAt, followUpOn]
-    actions: [contacted, visited, quoted, won, lost]
+    actions: [contacted, visited, quoted, won, writeNote, lost]
   team:
     users: manage
   privacy:

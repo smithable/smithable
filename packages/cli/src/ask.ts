@@ -537,6 +537,8 @@ export async function ask(
   for (const [i, o] of proposal.operations.entries())
     io.out(`  ${i + 1}. ${o.description}${o.destructive ? " (loses data)" : ""}\n`);
   if (proposal.note) io.out(`${proposal.note}\n`);
+  // What it would leave wrong for visitors, before the yes (T4654).
+  for (const says of proposal.warnings ?? []) io.out(`${says}\n`);
   const confirmed = await confirm(io, "Apply it?", flags.yes);
   if (confirmed !== true) {
     proposalOutcome(dir, id, "declined");
