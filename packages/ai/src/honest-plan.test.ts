@@ -51,6 +51,11 @@ describe("a part once named is not dropped in silence", () => {
     ]);
   });
 
+  test("another part under an earlier one's number does not take its place", () => {
+    const answer = { leaves: [{ part: 1, ...fax }] };
+    expect(namedAfter({ ...before, gaps: [route] }, answer, []).gaps).toEqual([fax, route]);
+  });
+
   test("what is not a part is none, and a line of its own is one", () => {
     const answer = { leaves: [{ wants: " " }, null, 3, { part: 9 }, "a fax"] };
     expect(namedAfter(NOTHING_NAMED, answer, []).gaps.map((g) => g.wants)).toEqual(["a fax"]);
@@ -156,6 +161,16 @@ describe("a request with a part that cannot be done", () => {
     const result = await run(model([partly]), strong);
     expect(strong.prompts[0]).toContain("1. the route between the customers");
     expect(result).toMatchObject({ kind: "plan", cannot: [route], can: {} });
+  });
+
+  test("keeps the checked plan for the rest when the stronger model only confirms the part", async () => {
+    const result = await run(model([partly]), model([cannot]));
+    expect(result).toMatchObject({ kind: "plan", cannot: [route], can: {} });
+    // It speaks of the rest: that cannot be done either, or is so already.
+    const both = { ...cannot, leaves: [route, { wants: "a mobile number", why: "No." }] };
+    expect(await run(model([partly]), model([both]))).not.toHaveProperty("can");
+    const so = { ...cannot, reason: "Already done: they have a phone." };
+    expect(await run(model([partly]), model([so]))).not.toHaveProperty("can");
   });
 
   test("is a change when the stronger model says which of its steps does the part", async () => {

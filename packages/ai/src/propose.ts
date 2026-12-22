@@ -653,10 +653,17 @@ export async function proposeChange(options: {
           answer.reason ?? "I can't make that change here: none of the changes I can make does it.";
         // "Already done" may be said of the one half only: what was named before it is accounted for
         // by its number here too.
+        const known = named.gaps.length;
         named = namedAfter(named, answer, [ALREADY]);
+        // The checked plan for the rest stands, unless this answer speaks of the rest too: as so
+        // already, or as one more part that cannot be done.
+        if (/^already done\b/i.test(none) || named.gaps.length > known) partial = undefined;
         if (last && !climbs(attempt))
           return named.gaps.length
-            ? { ...planOf(named, { note: `${none}${held}` }), usage }
+            ? {
+                ...planOf(named, { ...(partial ? { can: partial } : {}), note: `${none}${held}` }),
+                usage,
+              }
             : { kind: "none", reason: `${none}${held}`, usage };
         gaveUp(`A smaller model said this cannot be done: ${JSON.stringify(none)}.`);
         if (!climbs(attempt)) break;

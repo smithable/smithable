@@ -135,6 +135,14 @@ test("a request half of which can be done says both; only --part does the half (
     answer = cannot;
     for (const flags of [{ yes: true, part: true }, { yes: true }, { yes: false }])
       expect((await tried(flags)).code).toBe(0);
+    // A rest he did not manage is no answer: a script must not read it as settled.
+    answer = {
+      ...partly,
+      operations: [{ op: "addField", args: { model: "Nobody", field: "mobile", type: "phone" } }],
+    };
+    const unsettled = await tried({ yes: true, part: true });
+    expect(unsettled.out).toContain("I didn't manage the rest of it.");
+    expect(unsettled.code).toBe(1);
     expect(run).toHaveBeenCalledTimes(1);
   } finally {
     run.mockRestore();

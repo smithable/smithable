@@ -564,8 +564,10 @@ export async function ask(
       part && flags.part ? true : part && asks ? await confirm(io, "Do the part I can?", false) : 1;
     if (!part || chosen !== true) {
       proposalOutcome(dir, id, "declined");
-      // Nothing that can be done is an answer, as any "I can't" is; a part not taken is not.
-      return part && chosen !== true ? chosen : 0;
+      // Nothing that can be done is an answer, as any "I can't" is. A part not taken is not, nor
+      // is a rest he did not manage.
+      if (part && chosen !== true) return chosen;
+      return proposal.unsettled ? 1 : 0;
     }
     proposal = { ...part, usage: proposal.usage };
   }

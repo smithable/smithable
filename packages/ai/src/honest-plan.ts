@@ -49,6 +49,13 @@ const NO_REASON = "Smithable has nothing that does it.";
 /** Said when a model names custom work and no risk: a plan never says there is none. */
 const UNKNOWN_RISK = "I can't say beforehand what may not work.";
 
+/** Whether two wordings share a word that says something: else a number was put on another part. */
+const sameThing = (a: string, b: string) => {
+  const words = (said: string) => said.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [];
+  const known = new Set(words(b));
+  return words(a).some((word) => known.has(word));
+};
+
 /**
  * The gaps after one more answer: those it names, and each earlier one it does not account for.
  * An earlier part is done only when the answer says which of its own steps does it (`steps`, the
@@ -58,7 +65,9 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
   const left = list(answer.leaves).flatMap((item) => {
     const { wants, why, part } = fields(item);
     const said = text(wants) || text(item);
-    const old = typeof part === "number" ? before.gaps[part - 1] : undefined;
+    const numbered = typeof part === "number" ? before.gaps[part - 1] : undefined;
+    // Another part under an earlier one's number is one more, and the earlier one stands.
+    const old = numbered && (!said || sameThing(said, numbered.wants)) ? numbered : undefined;
     if (!said && !old) return [];
     return [{ part: old && part, wants: said || (old?.wants ?? ""), why: text(why) || old?.why }];
   });
