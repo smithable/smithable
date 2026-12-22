@@ -304,6 +304,9 @@ export function queueMail(
   if (sent.size) sendSoon();
 }
 
+/** A contact form's mail in the outbox. The colon keeps it apart: no entry in smithable.yml has one. */
+const CONTACT = ":contact";
+
 /**
  * Queues a contact form's mail about the record it was kept as (contact.server.ts), so it is tried
  * again and shown in Activity like any other. Its recipient is the owner of the page's record.
@@ -311,7 +314,7 @@ export function queueMail(
 export function queueContact(mail: Mail, kept?: { model: string; record: number }): void {
   db.insert(outgoingMail)
     .values({
-      entry: "contact",
+      entry: CONTACT,
       model: kept?.model ?? null,
       recordId: kept?.record ?? null,
       to: String(mail.to),
@@ -500,7 +503,10 @@ async function sendMails(now: number): Promise<number> {
       if (outbox.unrecorded?.has(`mail:${mail.id}`)) continue;
       const about = { model: mail.model ?? undefined, record: mail.recordId ?? undefined };
       // A visitor wrote it (queueContact): what a mail server says can repeat their address or words.
-      const codes = mail.entry === "contact" ? refusedBy : undefined;
+      const visitors = mail.entry === CONTACT;
+      // An older version queued it as "contact", which an outgoing entry may be called too. Such a
+      // row can be either: nothing of it is taken away, and what the mail server said stays codes.
+      const codes = visitors || mail.entry === "contact" ? refusedBy : undefined;
       // A mail sent whose result cannot be recorded: not sent again by this process, and failed
       // with the reason in Activity.
       const giveUp = (why: string) => {
@@ -532,12 +538,14 @@ async function sendMails(now: number): Promise<number> {
           () =>
             db.transaction((tx) => {
               // Delivered, the row no longer needs a working link; kept in the outbox, it is the
-              // only copy and keeps it.
+              // only copy and keeps it. What a visitor wrote is on the record it was kept as, and
+              // goes when that goes: no second copy stays here.
+              const text = visitors ? "" : withoutTokens(mail.text);
               tx.update(outgoingMail)
                 .set({
                   sentAt: new Date(),
                   tries: mail.tries + 1,
-                  ...(mailConfigured() ? { text: withoutTokens(mail.text) } : {}),
+                  ...(mailConfigured() ? { text, ...(visitors ? { replyTo: null } : {}) } : {}),
                 })
                 .where(eq(outgoingMail.id, mail.id))
                 .run();

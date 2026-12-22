@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
+import { validateSpec } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
 
 const state = globalThis as typeof globalThis & { smithableOutbox?: unknown };
@@ -35,6 +36,7 @@ function fixture() {
     body?: string;
     target?: string;
     entry?: string;
+    text?: string;
   };
   const audited: object[] = [];
   const log = { warn: vi.fn(), error: vi.fn() };
@@ -366,7 +368,7 @@ test("a contact form's mail that is refused, tried again and given up says only 
   f.load().queueContact(written, { model: "Enquiry", record: 40 });
   await vi.advanceTimersByTimeAsync(0);
   const [row] = f.rows.mail;
-  expect(row).toMatchObject({ entry: "contact", tries: 1, error: "EMESSAGE 554" });
+  expect(row).toMatchObject({ entry: ":contact", tries: 1, error: "EMESSAGE 554" });
   expect(f.audited).toEqual([]);
   await vi.advanceTimersByTimeAsync(60_000);
   await f.load().sendDue();
@@ -380,7 +382,7 @@ test("a contact form's mail that is refused, tried again and given up says only 
       model: "Enquiry",
       record: 40,
       details: {
-        outgoing: "contact",
+        outgoing: ":contact",
         email: "owner@shop.example",
         mail: 90,
         error: "EMESSAGE 554",
@@ -393,9 +395,56 @@ test("a contact form's mail that is refused, tried again and given up says only 
   ).not.toMatch(/karin|porch/i);
 });
 
+test("a contact form's mail that went keeps no copy of what the visitor wrote; another mail keeps its text", async () => {
+  const f = fixture();
+  f.load().queueContact(written, { model: "Enquiry", record: 40 });
+  f.rows.mail.push({ ...f.row(2), entry: "projectMade", text: "A project was made" });
+  await vi.advanceTimersByTimeAsync(0);
+  const [contact, other] = f.rows.mail;
+  expect(f.sendMail).toHaveBeenCalledWith(expect.objectContaining({ text: written.text }));
+  expect(contact?.sentAt).toBeInstanceOf(Date);
+  expect(contact).toMatchObject({ text: "", replyTo: null });
+  expect(other).toMatchObject({ text: "A project was made" });
+});
+
+test("an outgoing entry called contact keeps its mail as any other, beside a contact form's", async () => {
+  // The spec takes the one name and refuses the form's own.
+  const named = (name: string) =>
+    validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1\napp: { name: Shop }\nmodels: { Contact: { fields: { name: string! } } }\noutgoing:\n  "${name}": { when: Contact created, to: mail, recipient: owner }\n`,
+    }).diagnostics.filter((d) => d.severity === "error");
+  expect(named("contact")).toEqual([]);
+  expect(named(":contact").map((d) => d.code)).toEqual(["invalid-name"]);
+  const f = fixture();
+  const own = { text: "A contact was added", replyTo: "desk@shop.example" };
+  f.rows.mail.push({ ...f.row(2), entry: "contact", ...own });
+  f.load().queueContact(written, { model: "Enquiry", record: 40 });
+  await vi.advanceTimersByTimeAsync(0);
+  const [entry, form] = f.rows.mail;
+  expect(entry?.sentAt).toBeInstanceOf(Date);
+  expect(entry).toMatchObject(own);
+  expect(form?.sentAt).toBeInstanceOf(Date);
+  expect(form).toMatchObject({ text: "", replyTo: null });
+});
+
+test("a mail an older version queued as contact is sent, keeps its text and says only codes", async () => {
+  const f = fixture();
+  f.rows.mail.push({ ...f.row(1), entry: "contact", text: written.text });
+  f.sendMail.mockImplementationOnce(async () => {
+    throw echoes();
+  });
+  await f.load().sendDue();
+  expect(f.rows.mail[0]).toMatchObject({ tries: 1, error: "EMESSAGE 554" });
+  await vi.advanceTimersByTimeAsync(60_000);
+  await f.load().sendDue();
+  expect(f.rows.mail[0]?.sentAt).toBeInstanceOf(Date);
+  expect(f.rows.mail[0]).toMatchObject({ text: written.text });
+});
+
 test("a contact form's mail whose result cannot be recorded says only the database's code", async () => {
   const f = fixture();
-  f.rows.mail.push({ ...f.row(1), entry: "contact" });
+  f.rows.mail.push({ ...f.row(1), entry: ":contact" });
   f.storage.failures = 10;
   f.storage.words = "params: karin@home.example, paint our porch";
   const sending = f.load().sendDue();

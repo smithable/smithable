@@ -51,6 +51,36 @@ export function pushEntries(ir: SpecIR, auth: AuthIR | undefined): OutgoingIR[] 
   return ir.outgoing.filter((o) => channelsOf(o)?.includes("push"));
 }
 
+/**
+ * Whether the app has an outbox, its tables and sender: it tells someone of a change, or a page's
+ * contact form keeps the message it mails (marketplace.md §2.4), whose mail goes by it.
+ */
+export function hasOutbox(ir: SpecIR): boolean {
+  return ir.outgoing.length > 0 || keepsContact(ir);
+}
+
+/** Whether a record page's contact form keeps what it mails (with `keep` alone it mails nobody). */
+export function keepsContact(ir: SpecIR): boolean {
+  return ir.pages.some((p) => {
+    const contact = p.contact as { to?: string; keep?: string } | undefined;
+    return contact?.to !== undefined && contact.keep !== undefined;
+  });
+}
+
+/**
+ * The fields a mail may list: nothing a picture or document field holds, nothing sensitive (what
+ * looks like a card number, a password or an identity number stays in the app), and no lists of
+ * other records.
+ */
+export const sendable = (model: ModelIR): FieldIR[] =>
+  model.fields.filter(
+    (f) =>
+      !f.formula &&
+      !isUpload(f) &&
+      !sensitiveKind(f) &&
+      !(f.type.kind === "relation" && f.type.many),
+  );
+
 /** An entry on a record's happening, not a custom one. */
 type RecordOutgoing = OutgoingIR & { when: Exclude<OutgoingIR["when"], { custom: string }> };
 const onRecords = (o: OutgoingIR): o is RecordOutgoing => !("custom" in o.when);
@@ -276,17 +306,7 @@ export function outgoingModule(
       ? `[{ email: ${value(target, second, `r.${first}Id`)} as string | null }]`
       : `((id) => (id == null ? [] : ${people("eq(schema.user.id, String(id))")}))(${value(target, `${second}Id`, `r.${first}Id`)})`;
   };
-  // The record's fields as its page shows them: labels, formatted values, references by title;
-  // nothing a picture or document field holds, nothing sensitive, and no lists of other records.
-  const sendable = (model: ModelIR) =>
-    model.fields.filter(
-      (f) =>
-        !f.formula &&
-        !isUpload(f) &&
-        // What looks like a card number, a password or an identity number stays in the app.
-        !sensitiveKind(f) &&
-        !(f.type.kind === "relation" && f.type.many),
-    );
+  // The record's fields as its page shows them: labels, formatted values, references by title.
   // Each field's formatted value by its name, and the labels beside, in the page's order.
   const shown = (model: ModelIR) =>
     sendable(model).map(

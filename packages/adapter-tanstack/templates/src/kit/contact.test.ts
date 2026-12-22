@@ -59,7 +59,7 @@ test("a kept message whose mail is refused is thanked for, and Activity says so 
   expect(notSent()[0]).toMatchObject({
     model: "Enquiry",
     recordId: 7,
-    details: { outgoing: "contact", error: "EENVELOPE 550" },
+    details: { outgoing: ":contact", error: "EENVELOPE 550" },
   });
   // Neither the sender, their words nor the server's are in the log.
   const lines = logged.mock.calls.map(([line]) => String(line)).join("");
