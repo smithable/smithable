@@ -153,7 +153,7 @@ const AND = "and|but|while|or|och|men|medan";
 const HELPS =
   "can|could|may|might|will|should|must|also|then|usually|often|(?:want|need|have|get)s? to|has to|kan|får|ska|skall|vill|brukar|måste|bör|också|sedan|ofta";
 const SENDS =
-  "(?:submit|send|fill|complete|use|make|request|ask|skicka|fylla|fyller|använda|använder|be|ber|begär)s?r?";
+  "(?:submit|send|fill|complete|use|make|request(?! form)|ask|skicka|fylla|fyller|använda|använder|be|ber|begär)s?r?";
 const DOES =
   "(?:review|check|read|see|browse|open|write|collect|gather|prepare|approve|print|sign|edit|update|take|receive)";
 /**
@@ -172,7 +172,7 @@ const FIRST = [
   .join("|");
 const SENT = String.raw`(?:[\p{L}-]*-)?(?:forms?(?!\p{L})|enquir|inquir|quotes?(?!\p{L})|estimates?(?!\p{L})|\p{L}*(?:formulär|förfråg|offert))`;
 const SENDER = new RegExp(
-  String.raw`(?:^|[,;:]|(?<!\p{L})(?:${AND})(?= )) ?(our |the |my |vår |våra |min |mina )?(?:[\p{L}-]+ )??([\p{L}-]+) (?:(?:${HELPS}) )*(?:${FIRST})?${SENDS}(?: (?!(?:${AND}) )[\p{L}-]+){0,6}? ${SENT}`,
+  String.raw`(^|[,;:]|(?<!\p{L})(?:${AND})(?= )) ?(our |the |my |vår |våra |min |mina )?(?:[\p{L}-]+ )??([\p{L}-]+) (?:(?:${HELPS}) )*(${FIRST})?${SENDS}(?: (?!(?:${AND}) )[\p{L}-]+){0,6}? ${SENT}`,
   "giu",
 );
 /** Those a public form is for, and the words that only carry on from whoever came before. */
@@ -184,14 +184,17 @@ const FROM_OUTSIDE = new RegExp(
 /** Whether the sentence gives its form to somebody else than those it is open to. */
 function sentByOthers(sentence: string): boolean {
   const senders = [...sentence.matchAll(SENDER)];
+  const visitors = sentence.search(/visitor|besökare/i);
   return (
     senders.length > 0 &&
     senders.every(
-      ([, whose, who = ""], i) =>
+      ({ index, 1: after, 2: whose, 3: who = "", 4: first }) =>
         !FROM_OUTSIDE.test(who) &&
+        // ", our status update and send an enquiry" ends a list; a new sender comes after an "and".
+        !(first && after === ",") &&
         // "Homeowners request a quote" are visitors, until visitors are named beside them.
         (/^(?:our|my|vår|våra|min|mina) $/i.test(whose ?? "") ||
-          /visitor|besökare/i.test(sentence.slice(0, senders[i]?.index))),
+          (visitors >= 0 && visitors < index)),
     )
   );
 }

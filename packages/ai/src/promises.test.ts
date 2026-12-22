@@ -253,6 +253,9 @@ test.each([
   ["A roofer's site. Homeowners request a quote.", [FORM]],
   ["Visitors see our services, our contact details and send an enquiry.", [CONTACT, FORM]],
   ["Visitors can browse our services, our product reviews and send an enquiry.", [FORM]],
+  ["Visitors can browse our services, our status update and send an enquiry.", [FORM]],
+  ["Visitors can browse our services, our events check and send an enquiry.", [FORM]],
+  ["Visitors see our prices and our contact request form.", [FORM]],
   ["Visitors can browse our cakes, our latest update and send an enquiry.", [FORM]],
   ["Visitors read the news and submit the contact form.", [FORM]],
   ["Our site makes it easy to request a quote.", [FORM]],
@@ -878,6 +881,14 @@ test("a long description is read quickly, whatever it holds", () => {
   for (const word of ["roof ", "a, ", "contact ", "no ", "customers with ", "a page ", "send "])
     names(bare, word.repeat(20_000));
   names(bare, "and volunteers send ".repeat(5000));
+  names(
+    bare,
+    `${"roof ".repeat(800)}Visitors browse ${"and volunteers submit the contact form ".repeat(100)}`,
+  );
+  names(
+    bare,
+    `Visitors browse ${"and volunteers review and submit the contact form ".repeat(2000)}`,
+  );
   names(bare, `${"site ".repeat(1500)}photos`);
   expect(Date.now() - start).toBeLessThan(3000);
 });
