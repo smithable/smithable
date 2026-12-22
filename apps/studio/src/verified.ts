@@ -12,6 +12,7 @@ export const LABEL: Record<CheckId, string> = {
   dependencies: "Dependency setup",
   typecheck: "Type check",
   tests: "Tests",
+  kept: "Rules you keep",
   browser: "Browser flow",
   outside: "Outside the app",
 };
@@ -62,10 +63,12 @@ export function verifiedLine(v: Verification): string {
 export function checkLines(
   v: Verification,
 ): { id: CheckId; text: string; state: Check["state"] }[] {
-  return v.checks.map((c) => ({
+  // An app without a rule to keep has nothing to say of it.
+  const said = v.checks.filter((c) => c.id !== "kept" || c.state !== "not-configured");
+  return said.map((c) => ({
     id: c.id,
     state: c.state,
-    text: `${LABEL[c.id]}: ${STATE[c.state]}${c.state === "not-run" ? "" : `. ${c.says}`}${
+    text: `${LABEL[c.id]}: ${STATE[c.state]}${c.state === "not-run" && c.id !== "kept" ? "" : `. ${c.says}`}${
       c.reason && c.state !== "passed" ? ` (${c.reason})` : ""
     }${c.evidence?.ran !== undefined ? ` ${c.evidence.ran} ran${c.evidence.failed ? `, ${c.evidence.failed} failed` : ""}.` : ""}`,
   }));

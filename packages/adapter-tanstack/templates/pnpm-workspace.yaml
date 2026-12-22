@@ -8,4 +8,4 @@ minimumReleaseAge: 1440
 minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: false
 minimumReleaseAgeExclude:
-  - nodemailer@10.6.9
+  - nodemailer@10.6.11

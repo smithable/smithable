@@ -37,6 +37,7 @@ import { asMade, git, ownRepository } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
 import { improvements } from "./improvements.js";
 import { answersOnIpv6, devServer, type Io, lapFrom, portTaken } from "./io.js";
+import { checkKeptAfterChanges } from "./kept-run.js";
 import { MARKS } from "./look-rules.js";
 import { mcpServer } from "./mcp.js";
 import { hostedMediaSource, mediaSyncer } from "./media-cache.js";
@@ -213,6 +214,7 @@ export async function studio(
     replaceable?: boolean;
   } = {},
 ): Promise<number> {
+  checkKeptAfterChanges("studio");
   // On the network, Studio without a token would let anyone who reaches it change the project:
   // a workspace image started without one refuses to run rather than run open.
   if (options.host && !studioToken() && !options.insecure) {

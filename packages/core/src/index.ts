@@ -220,6 +220,7 @@ export {
   typeKey,
   USER_MODEL,
 } from "./ir.js";
+export { type KeptFound, type KeptResult, keptCheck, keptResult } from "./kept-check.js";
 export {
   forecastKept,
   isConfirmed,
@@ -236,6 +237,7 @@ export {
   keptAfterUndo,
   keptConsequences,
   keptFingerprint,
+  keptModel,
   momentPhrase,
   momentText,
   namesAfter,
@@ -542,6 +544,7 @@ export {
   type Depth,
   deepen,
   newVisitorWarnings,
+  noKeptRule,
   operationsHash,
   type PlanBase,
   planBase,
