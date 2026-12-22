@@ -637,7 +637,10 @@ export function detailRoute(
   // The record's own lines in the audit log (docs/design/logging.md §3.3), for administrators.
   const history = Boolean(auth && hasSignIn(auth) && !within);
   const keys = history && auth ? hasKeys(ir, auth) : false;
+  // A page visitors open: what is empty and when it changed are not theirs to read.
+  const visitors = Boolean(auth && hasSignIn(auth) && auth.public.pages.includes(page.id));
   const viewer =
+    visitors ||
     contact ||
     favorite ||
     sided ||
@@ -823,9 +826,9 @@ function ${component}() {
         // When it last changed (A 223), and by whom where its history may be read.
         history
           ? `
-      <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />`
+      ${visitors ? "{viewer && " : ""}<LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />${visitors ? "}" : ""}`
           : `
-      <LastChange at={row.updatedAt} app={app} />`
+      ${visitors ? "{viewer && " : ""}<LastChange at={row.updatedAt} app={app} />${visitors ? "}" : ""}`
       }${
         paid
           ? `
@@ -908,7 +911,7 @@ ${sections
         app={app}
         schema={${n.schema}}${order}
         initial={row}
-        readOnly={!canWrite}${fixed.length ? `\n        fixed={closed ? ${literal(fixed)} : undefined}` : ""}
+        readOnly={!canWrite}${visitors ? "\n        bare={!viewer}" : ""}${fixed.length ? `\n        fixed={closed ? ${literal(fixed)} : undefined}` : ""}
         hold={fetching}${!within && ux.pages[page.id]?.recordPictures ? `\n        pictures=${JSON.stringify(ux.pages[page.id]?.recordPictures)}` : ""}${tells.length ? `\n        tells={${JSON.stringify(tells)}}` : ""}
 ${options ? "        options={options}\n" : ""}        submitLabel={w.saveChanges}
         onSubmit={async (values) => {
