@@ -68,6 +68,7 @@ test("a condition is by field names, in the values the records hold", async () =
 test("what would quietly widen the answer is refused", async () => {
   await expect(numbers({ status: undefined })).rejects.toThrow("no value to look for");
   await expect(numbers({ total: { over: undefined } })).rejects.toThrow("takes a range");
+  await expect(numbers({ total: {} })).rejects.toThrow("none is given");
   await expect(numbers({ town: "Mariehamn" } as OrderWhere)).rejects.toThrow('no field "town"');
   await expect(numbers({ toString: "x" } as unknown as OrderWhere)).rejects.toThrow("no field");
   await expect(numbers({ status: "lost" } as unknown as OrderWhere)).rejects.toThrow("one of open");

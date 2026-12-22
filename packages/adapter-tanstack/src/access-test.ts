@@ -1395,12 +1395,17 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
           `import { run${pascal(a.name)}${overMany.has(a.name) ? `, run${pascal(a.name)}Many` : ""} } from "./actions/${kebab(a.name)}.server";`,
       ),
   ];
+  // Asked of the tests themselves: the word alone is also a role's name and in made-up addresses.
+  const tables = [
+    ...(audited ? ["auditLog"] : []),
+    ...(describes.some((d) => d.includes("db.update(user)")) ? ["user"] : []),
+  ];
   return dropUnused(
     `${HEADER}// For every model and role: which records a user can read, create, change and delete.
 // "Own" records are owned by the user; "others" by someone else.
 ${orm.length ? `import { ${orm.join(", ")} } from "drizzle-orm";\n` : ""}import { ${hasCompound ? "afterEach, beforeEach, " : ""}describe, expect, test } from "vitest";
 import { db } from "#/db";
-${signedIn || audited ? `import { ${[...(audited ? ["auditLog"] : []), ...(signedIn ? ["user"] : [])].join(", ")} } from "#/db/schema";\n` : ""}import * as schema from "#/db/schema";
+${tables.length ? `import { ${tables.join(", ")} } from "#/db/schema";\n` : ""}import * as schema from "#/db/schema";
 import { AccessDenied${singletonMergeChecks ? ", Conflict" : ""} } from "#/kit/access";
 ${signedIn ? 'import { caller as signedIn } from "#/kit/testing";\n' : ""}${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${
   ir.models.some((m) => m.window)
@@ -1556,6 +1561,6 @@ function settle(owner: string | null) {
 
 ${describes.join("\n\n")}
 `,
-    ["eq", "user", ...ir.models.flatMap((m) => [`${camel(m.name)}Data`, tableNames(m).table])],
+    ["eq", ...ir.models.flatMap((m) => [`${camel(m.name)}Data`, tableNames(m).table])],
   );
 }

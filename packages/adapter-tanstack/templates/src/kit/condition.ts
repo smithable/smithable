@@ -52,12 +52,16 @@ export function conditionOf(
     else if (Array.isArray(value)) parts.push(inArray(column, value.map(known)));
     else if (typeof value !== "object" || value instanceof Date)
       parts.push(eq(column, known(value)));
-    else
-      for (const [bound, limit] of Object.entries(value)) {
+    else {
+      const limits = Object.entries(value);
+      if (!limits.length)
+        throw new BadInput(`"${name}" takes a range of from, to, over and under; none is given.`);
+      for (const [bound, limit] of limits) {
         if (!Object.hasOwn(BOUNDS, bound) || limit === undefined || limit === null)
           throw new BadInput(`"${name}" takes a range of from, to, over and under, with values.`);
         parts.push(BOUNDS[bound as keyof typeof BOUNDS](column, limit));
       }
+    }
   }
   return and(...parts);
 }

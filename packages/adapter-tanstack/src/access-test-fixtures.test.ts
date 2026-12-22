@@ -88,3 +88,28 @@ test("what the app keeps itself: a locked field is sent as the record has it", (
     "lineData.update(viewer, made.id, { ...{ ...lineValues(viewer.id), what: made.what }, ...{ deletedAt",
   );
 });
+
+test("the user table is imported only where a test changes a user's row", () => {
+  // The word is also in a role's name and in the made-up addresses, which are no use of it.
+  const source = (model: string) => {
+    const { ir } = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1\napp: { name: Small }\nmodels:\n${model}`,
+    });
+    const { auth, diagnostics } = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\ndefaultRole: user\nroles:\n  user: { read: all, write: all }\n",
+      },
+      ir as SpecIR,
+    );
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    return accessTestSource(ir as SpecIR, auth as AuthIR, [], emptyUx());
+  };
+  const kept = source("  Pet: { fields: { name: string! } }\n");
+  expect(kept).toContain('signedIn("user")');
+  expect(kept).toContain('import { auditLog } from "#/db/schema";');
+  const shown = source("  Pet: { window: true, fields: { name: string! } }\n");
+  expect(shown).toContain("db.update(user)");
+  expect(shown).toMatch(/import \{ (auditLog, )?user \} from "#\/db\/schema";/);
+});
