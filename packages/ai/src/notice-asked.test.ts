@@ -32,6 +32,7 @@ describe("noticeAsked (T4773)", () => {
     "When a customer books a class we get a mail",
     "Vi ser förfrågningarna och får ett mejl för varje",
     "Mejla oss när någon bokar",
+    "Notify me by SMS and email when a customer changes their phone number",
   ])("a mail to the one who asks: %s", (text) => {
     expect(noticeAsked(text)).toEqual({ mine: true, mail: true });
   });
@@ -42,12 +43,19 @@ describe("noticeAsked (T4773)", () => {
     "Send the customer an email when their order is marked shipped",
     "Bookings with email reminders",
     "Send a confirmation email to the guest",
+    "When a customer books, send them an email when it is confirmed",
+    "Send customers an email when their order is confirmed",
+    "The app can send an email when an order ships",
   ])("a mail to someone else: %s", (text) => {
     expect(noticeAsked(text)).toEqual({ mine: false, mail: true });
   });
 
   test("a notice of any kind, when no mail is named", () => {
     expect(noticeAsked("Notify me when stock is low")).toEqual({ mine: true, mail: false });
+    expect(noticeAsked("Notify me when a customer changes their email address")).toEqual({
+      mine: true,
+      mail: false,
+    });
   });
 
   test.each([
@@ -57,6 +65,12 @@ describe("noticeAsked (T4773)", () => {
     "Visitors can email us about a quote",
     "Visitors can email us when they want a quote",
     "When a customer emails us, make a ticket",
+    "Customers can send us an email when they have questions",
+    "Let visitors send an email when they need help",
+    "Tenants can send us an email when something breaks",
+    "Kunder kan skicka ett mejl när de har frågor",
+    "Notify me by SMS when a customer changes their email address",
+    "Notify me by SMS when a customer changes their email",
     "When we get an email, make a ticket of it",
     "Store an email for each customer",
     "An internal CRM, no email notifications",
@@ -70,6 +84,14 @@ describe("noticeAsked (T4773)", () => {
   ])("no notice is asked for: %s", (text) => {
     expect(noticeAsked(text)).toBeUndefined();
   });
+});
+
+test("a long text is read in a moment: a run of marks, and many mails without a full stop", () => {
+  const started = performance.now();
+  expect(noticeAsked("!".repeat(100_000))).toBeUndefined();
+  expect(noticeAsked("email us when ".repeat(7_000))).toEqual({ mine: true, mail: true });
+  // Each took seconds when its time grew with the square of its length.
+  expect(performance.now() - started).toBeLessThan(1_500);
 });
 
 describe("noticeMissing (T4773)", () => {

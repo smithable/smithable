@@ -39,6 +39,11 @@ const SOMEONE = words(TO_SOMEONE);
 
 const NO =
   /(?<!\p{L})(?:no|not|never|without|stop|remove|disable|off|don['’]t|doesn['’]t|inga|inte|utan|sluta)(?!\p{L})/iu;
+/** Mail as the way a notice comes: "by email", "via SMS or e-mail"; not an address someone changes. */
+const BY_MAIL = new RegExp(
+  `(?<!\\p{L})(?:by|via|through|per|med)\\s+(?:an?\\s+)?(?:\\p{L}+\\s+(?:and|or|och|eller)\\s+)?(?:${MAIL}|mejl|e-post)(?!\\p{L})${NOT_A_THING}`,
+  "iu",
+);
 const OTHER_CHANNEL = /(?<!\p{L})(?:push|sms|text(?:\s+message)?s?|slack)(?!\p{L})/iu;
 const WE = /(?<!\p{L})(?:i|we|jag|vi)(?!\p{L})/giu;
 const THEY =
@@ -48,8 +53,16 @@ const THEIRS = new RegExp(
   `${THEY.source}(?:\\s+(?:can|may|could|will|should|to|kan|ska))*\\s+$`,
   "iu",
 );
+/** Someone else sends the mail: "customers can send us an email when …", "tenants can write …". */
+const THEY_SEND = new RegExp(
+  `(?:${THEY.source}(?:\\s+(?:can|may|could|will|should|to|kan|ska|att))*|(?<!(?:app|site|website|system|it)\\s+)(?<!\\p{L})(?:can|may|could|kan))\\s+(?:send|sends|write|writes|skickar?|skriver?|skriva)(?:\\s+[\\p{L}'’-]+){0,3}\\s+$`,
+  "iu",
+);
 /** The mail is what sets something off, not what is asked for: "when we get an email, make a …". */
 const TRIGGER = new RegExp(`(?<!\\p{L})(?:${WHEN}|när|om)(?:\\s+[\\p{L}'’-]+){0,2}\\s+$`, "iu");
+
+/** How far back the words before a mail are read: a text without a full stop stays quick to read. */
+const BEFORE = 200;
 
 interface Asked {
   /** Whether it is the person who asks that wants it, where the words say so. */
@@ -61,22 +74,27 @@ interface Asked {
 /** The notice a text asks for, or undefined when it asks for none. */
 export function noticeAsked(text: string): Asked | undefined {
   const asked: Asked[] = [];
-  for (const sentence of text.split(/[.!?;\n]+(?:\s|$)/u))
+  // One mark, not a run of them: a run would be tried again from each mark in it ("!!!!…").
+  for (const sentence of text.split(/[.!?;\n](?:\s|$)/u)) {
+    const byMail = BY_MAIL.test(sentence);
+    const otherWay = OTHER_CHANNEL.test(sentence);
     for (const [pattern, mine] of [
       [MINE, true],
       [SOMEONE, false],
     ] as const)
       for (const found of sentence.matchAll(pattern)) {
-        const before = sentence.slice(0, found.index);
+        const before = sentence.slice(Math.max(0, found.index - BEFORE), found.index);
         if (NO.test(before.split(",").at(-1) ?? "") || NO.test(found[0])) continue;
         if (TRIGGER.test(before) || (mine && THEIRS.test(before))) continue;
-        const mail = /mail|mejl|e-post/iu.test(sentence);
-        if (!mail && OTHER_CHANNEL.test(sentence)) continue;
+        if (!mine && THEY_SEND.test(before)) continue;
+        const mail = byMail || /mail|mejl|e-post/iu.test(found[0]);
+        if (!mail && otherWay) continue;
         // "We see the enquiries and get an e-mail": ours, with nobody else named in between.
         const we = [...before.matchAll(WE)].at(-1);
         const ours = we !== undefined && !THEY.test(before.slice(we.index));
         asked.push({ mine: mine || ours, mail });
       }
+  }
   return asked.find((a) => a.mine) ?? asked[0];
 }
 
