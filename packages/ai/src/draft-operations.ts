@@ -622,6 +622,7 @@ export async function draftProjectByOperations(options: {
     // still named.
     const told = new Set<string>();
     let droppedBefore: string[] = [];
+    let explained = false;
     // The best the draft has been, by its flaws: a remedy that makes it worse (personal details
     // closed in one round and opened again in the next) is not what the person gets.
     let best: { files: ProjectFiles; count: number; score: number } | undefined;
@@ -730,32 +731,29 @@ export async function draftProjectByOperations(options: {
         ];
         if (done.length > seeded) {
           files = mended(files, done);
-          // A promise's remedy that was refused goes back with the reason, unlike a flaw's: left
-          // out unsaid, what was asked for would be missing though the model had answered it.
-          const why = told.size
-            ? refused.map((r) => ` Refused: ${r.step.op}: ${r.message}`).join("")
-            : "";
           const found = [
             ...flawsOf(files, options.fullWebsiteImport, options.requireHeroTarget),
             // A site's own words are no request: its import has checks of its own.
             ...(imported ? [] : unkeptPromises(toFiles(files), options.description)).flatMap((u) =>
               u.fix
-                ? [
-                    {
-                      code: UNKEPT,
-                      message: `Promised, and not in the app: ${u.what}. ${u.fix}${why}`,
-                    },
-                  ]
+                ? [{ code: UNKEPT, message: `Promised, and not in the app: ${u.what}. ${u.fix}` }]
                 : [],
             ),
           ];
+          // A promise's remedy that was refused goes back once with the reason, unlike a flaw's:
+          // left out unsaid, what was asked for would be missing though the model had answered it.
+          const refusals =
+            told.size && !explained && found.some((f) => f.code === UNKEPT)
+              ? refused.map((r) => `Your last answer's ${r.step.op} was refused: ${r.message}`)
+              : [];
+          if (refusals.length) explained = true;
           const score = weigh(found);
           const eligible =
             !options.fullWebsiteImport ||
             !found.some(({ code }) => code === "missing-landing" || EXPOSES.has(code));
           if (eligible && (!best || score < best.score))
             best = { files, count: done.length, score };
-          const flaws = last ? [] : found.map((f) => f.message);
+          const flaws = last ? [] : [...found.map((f) => f.message), ...refusals];
           if (critique && round === 1) {
             // The critique: the spec the draft became and what the checks find, to mend once.
             droppedBefore = dropped;

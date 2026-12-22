@@ -74,6 +74,11 @@ test.each([
   "A page for customers to book a table, and a home page.",
   "I picture a simple site for boats, 20 to a page.",
   "A public site for our boats: our details and drawings are for members.",
+  // A form its remedy would open to anyone, though the sentence gives it to those who sign in.
+  "A public site for our club. Only signed-in staff can submit the enquiry form.",
+  "A public site for our club, where members fill in a feedback form.",
+  "A public shop. Staff manage supplier opening hours.",
+  "A public shop. Staff fill in the contact form for customers who phone.",
   "En hemsida för min hund utan bilder.",
 ])("not a promise: %s", (text) => {
   expect(names(bare, text)).toEqual([]);
@@ -258,7 +263,34 @@ test("what a draft promises and lacks goes back to the model once, and what it a
     ],
   });
   if (mended.kind !== "draft") throw new Error(mended.message);
-  expect(prompts[2]).toContain("Refused: addSection");
+  expect(prompts[2]).toContain("Your last answer's addSection was refused");
   expect(prompts[2]).toContain("cannot link to other records");
   expect(names(mended.files as Record<string, string>, ROOFER)).toEqual([CONTACT]);
+
+  // The reason goes back once, whatever it says the next time: no round after round.
+  prompts.length = 0;
+  const wrong = (field: string) => ({
+    operations: [{ op: "removeField", args: { model: "Project", field } }],
+  });
+  await draftProjectByOperations({
+    description: ROOFER,
+    providers: [model([{ operations: first }, wrong("one"), wrong("two"), wrong("three")])],
+  });
+  expect(prompts).toHaveLength(3);
+});
+
+test("a call for a quote is a phone, not a form", () => {
+  expect(names(bare, "Visitors see our team and send an enquiry.")).toEqual([FORM]);
+  expect(names(bare, "We want visitors to request a quote.")).toEqual([FORM]);
+  expect(names(bare, "Call us to request a quote.")).toEqual([CONTACT]);
+  expect(names(starter("painter"), "A site where visitors call us to request a quote.")).toEqual(
+    [],
+  );
+});
+
+test("a long description is read quickly, whatever it holds", () => {
+  const start = Date.now();
+  for (const word of ["roof ", "a, ", "contact ", "no ", "customers with ", "a page ", "send "])
+    names(bare, word.repeat(20_000));
+  expect(Date.now() - start).toBeLessThan(3000);
 });

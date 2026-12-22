@@ -49,16 +49,20 @@ function asked(description: string): string {
   return [own, ...said].join("\n");
 }
 
+const LATER = /(?<!\p{L})(?:later|eventually|senare)(?!\p{L})/iu;
+/** As much of a description as is read: the patterns below stay fast on any text. */
+const READ = 8000;
+
 /** The text without what it says is not wanted, or not yet. */
 const wanted = (text: string) =>
   text
+    .slice(0, READ)
+    .split(/(?<=[.,;!?\n])/)
+    .filter((clause) => !LATER.test(clause))
+    .join("")
     .replace(/\bnot only\b/gi, "")
     .replace(
       /(?<!\p{L})(?:no|not|don['’]t|doesn['’]t|without|never|inga|ingen|inget|inte|utan)(?!\p{L})[^.,;!?\n]*?(?=[.,;!?\n]|\b(?:but|and|with|men|och|med)\b|$)/giu,
-      " ",
-    )
-    .replace(
-      /[^.,;!?\n]*(?<!\p{L})(?:later on|later|eventually|senare)(?!\p{L})[^.,;!?\n]*/giu,
       " ",
     );
 
@@ -98,7 +102,11 @@ const OUR_DETAILS: [RegExp, Detail[]][] = [
     ),
     ["address"],
   ],
-  [/(?<!\p{L})(?:opening hours|öppettider)(?!\p{L})/iu, ["hours"]],
+  // Never "supplier opening hours": the word before is the firm's, or a list's.
+  [
+    /(?:^|[.,:;\n]\s*|(?<!\p{L})(?:our|the|and|with|see|sees|show|shows|vår|våra|och|med|ser|visar) )(?:opening hours|öppettider)(?!\p{L})/iu,
+    ["hours"],
+  ],
 ];
 const CONTACT =
   /(?<!\p{L})(?:contact (?:details|information|info)|kontaktuppgifter|kontaktinformation)(?!\p{L})/giu;
@@ -110,6 +118,12 @@ const FORM_NAMED =
   /(?<!\p{L})(?:contact|enquiry|inquiry|quote|estimate|feedback)[ -]form(?!\p{L})|(?<!\p{L})(?:contact|reach|message|write to|get in touch)[^.;,\n]* form(?!\p{L})|(?<!\p{L})(?:kontakt|offert|förfrågnings)formulär/iu;
 const FORM_SENT =
   /(?<!\p{L})(?:send|sends|make|makes|submit)(?: us)? (?:an? |their )?(?:enquir|inquir)|(?<!\p{L})(?:ask|asks|asking|request|requests)(?: us)?(?: for)? an? (?:free )?(?:quote|estimate)(?!\p{L})|(?<!\p{L})(?:skicka|skickar) (?:in )?(?:en )?förfråg|(?<!\p{L})be(?:r|gär|gära)? (?:om )?(?:en )?offert(?!\p{L})/iu;
+
+/** Who a sentence is about: somebody with an account, or a visitor. The first named decides. */
+const WHO =
+  /(?<!\p{L})(?:(staff|team|employees?|colleagues?|members?|admins?|administrators?|users?|signed[- ]in|logged[- ]in|personal(?:en)?|medlem(?:mar)?|inloggade?)|visitors?|anyone|anybody|people|customers?|besökare|kunder|vem som helst)(?!\p{L})/iu;
+/** Asked for another way: "call us to request a quote". */
+const BY_PHONE = /(?<!\p{L})(?:call|phone|ring|visit|e-?mail)(?!\p{L})[^.\n]* to\s*$/iu;
 
 const PHOTOS =
   /(?<!\p{L})(?:photos?|photographs?|pictures|images|foton?|bilder|(?:with|and|has|its) an? (?:picture|image))(?!\p{L})/iu;
@@ -202,7 +216,9 @@ function contactMissing(app: App, text: string): Unkept | undefined {
   const asked = OUR_DETAILS.flatMap(([re, any]) => (re.test(text) ? [any] : []));
   if (
     !asked.includes(REACH) &&
-    [...text.matchAll(CONTACT)].some((m) => !OTHERS.test(text.slice(0, m.index)))
+    [...text.matchAll(CONTACT)].some(
+      (m) => !OTHERS.test(text.slice(Math.max(0, m.index - 80), m.index)),
+    )
   )
     asked.unshift(REACH);
   if (!asked.length) return undefined;
@@ -234,19 +250,26 @@ const takesForm = (model: string, open: PageIR[]) =>
   );
 
 function formMissing(app: App, text: string): Unkept | undefined {
-  // Where people make their own account, what they send may be theirs once signed in, unless the
-  // sentence says visitors send it.
+  // A form is only missing for visitors: never read as theirs what a sentence gives to staff or
+  // to whoever signs in, since its remedy lets anyone add a record. Where people make their own
+  // account, what they send may be theirs once signed in, unless the sentence says visitors do.
   const signsUp = app.auth?.signIn !== "none" && app.auth?.signIn.selfSignUp;
-  const sent = text
-    .split(/[.!?\n]/)
-    .some((s) => FORM_SENT.test(s) && (!signsUp || /visitor|besökare/i.test(s)));
-  if (!sent && !FORM_NAMED.test(text)) return undefined;
+  const promises = text.split(/[.!?\n]/).some((sentence) => {
+    const named = FORM_NAMED.exec(sentence);
+    const form = named ?? FORM_SENT.exec(sentence);
+    if (!form) return false;
+    const before = sentence.slice(0, form.index);
+    if (!named && BY_PHONE.test(before)) return false;
+    const who = WHO.exec(before);
+    return who?.[1] ? false : !!named || !signsUp || /visitor|besökare/i.test(who?.[0] ?? "");
+  });
+  if (!promises) return undefined;
   const open = openPages(app);
   if (app.auth?.public.create.some((m) => takesForm(m, open))) return undefined;
   if (open.some((p) => p.contact?.to)) return undefined;
   return {
     what: "a form for visitors to write to you",
-    fix: 'Visitors need a form they can send: a model for what they write, with no field that refers to another record (addModel, or removeField), with a page for the team (addPage), a contact section with it on a page visitors open (addSection, e.g. { "page": "home", "section": "contact", "form": "Enquiry" }; removeSection first when the page has one without a form), and the model in setPublic\'s create, never in its read.',
+    fix: 'Visitors need a form they can send: a model for what they write, with no field that refers to another record (addModel, or removeField), with a page for the team (addPage), a contact section with it on a page visitors open (addSection, e.g. { "page": "home", "section": "contact", "form": "Enquiry" }; removeSection first when the page has one without a form), and the model in setPublic\'s create, never in its read. Only if visitors write it: a form for people who sign in stays closed to them.',
   };
 }
 
