@@ -32,7 +32,7 @@ export const PARTS = [
   ["What comes in", ["mailInto", "calls"]],
   ["Other services", ["services", "ownServices"]],
   ["Cookies", ["analytics"]],
-  ["Mail", ["mailContact", "mailAbout"]],
+  ["Mail", ["mailContact", "mailAbout", "mailDone"]],
   ["Payments", ["payAbout", "payProvider"]],
   ["Texts to your phone", ["smsAbout"]],
   ["Notifications in your browser", ["pushAbout"]],

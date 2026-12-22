@@ -78,18 +78,39 @@ export function mailConfigured(): boolean {
   return smtp() !== undefined;
 }
 
+/** Mail services anyone may send through, by the server they publish for it. */
+const MAIL_SERVICES = new Set([
+  "smtp.gmail.com",
+  "smtp-relay.gmail.com",
+  "smtp.office365.com",
+  "smtp-mail.outlook.com",
+  "smtp.azurecomm.net",
+  "smtp.sendgrid.net",
+  "smtp.mailgun.org",
+  "smtp.eu.mailgun.org",
+  "smtp.postmarkapp.com",
+  "smtp-relay.brevo.com",
+  "in-v3.mailjet.com",
+  "smtp.mandrillapp.com",
+  "smtp.resend.com",
+  "smtp.sparkpostmail.com",
+  "smtp.eu.sparkpostmail.com",
+  "smtp.tem.scaleway.com",
+  "smtp.fastmail.com",
+  "smtp.zoho.com",
+  "smtp.zoho.eu",
+]);
+const AMAZON_SES = /^email-smtp\.[a-z]{2}(-[a-z]+)+-\d\.amazonaws\.com$/;
+
 /**
- * The mail server mail leaves through, for the privacy page to name; never the rest of the
- * setting. Nothing when mail is held, or for a name or number only its own network knows.
+ * The mail service's server mail leaves through, for the privacy page to name; never the rest of
+ * the setting. Only a known service's: any other name may be one its own network keeps to itself,
+ * so nothing is said of it, nor when mail is held.
  */
 export function mailServer(): string | null {
   const set = smtp();
   const host = (typeof set === "string" ? URL.parse(set)?.hostname : set?.host)?.toLowerCase();
-  return host &&
-    /^([a-z\d-]+\.)+[a-z][a-z\d-]+$/.test(host) &&
-    !/\.(internal|local|localdomain|lan|home|corp|intranet|private|test|invalid)$/.test(host)
-    ? host
-    : null;
+  return host && (MAIL_SERVICES.has(host) || AMAZON_SES.test(host)) ? host : null;
 }
 
 /**

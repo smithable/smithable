@@ -4,6 +4,7 @@
 
 import {
   type AuthIR,
+  channelsOf,
   isUpload,
   modelAccess,
   type PageIR,
@@ -133,6 +134,19 @@ export function legalFacts(
         ]
       : [],
   );
+  // What each outgoing mail is about: its record's model, or for a custom action the models its
+  // input names. An action that names none sends its mail to a role, about no record.
+  const mailed = ir.outgoing
+    .filter((o) => channelsOf(o)?.includes("mail"))
+    .map(({ when }) =>
+      ir.models.filter((m) =>
+        "model" in when
+          ? m.name === when.model
+          : ir.actions
+              .find((a) => a.name === when.custom)
+              ?.input.some((f) => f.type.kind === "relation" && f.type.model === m.name),
+      ),
+    );
   const payProvider = PAYMENT_NAMES[ctx.options.paymentProvider ?? ""];
   return {
     app: code("app.name"),
@@ -159,23 +173,8 @@ export function legalFacts(
         }
       : {}),
     ...(mailContact.length ? { mailContact } : {}),
-    mailAbout: [
-      ...new Set(
-        ir.outgoing
-          .filter((o) => o.to === "mail")
-          // A custom action's mail is about the records its input names.
-          .flatMap((o) =>
-            "model" in o.when
-              ? ir.models.filter((m) => "model" in o.when && m.name === o.when.model)
-              : ir.models.filter((m) =>
-                  ir.actions
-                    .find((a) => "custom" in o.when && a.name === o.when.custom)
-                    ?.input.some((f) => f.type.kind === "relation" && f.type.model === m.name),
-                ),
-          )
-          .map((m) => t.modelPluralLabel(m).toLowerCase()),
-      ),
-    ],
+    mailAbout: [...new Set(mailed.flat().map((m) => t.modelPluralLabel(m).toLowerCase()))],
+    ...(mailed.some((about) => !about.length) ? { mailDone: true } : {}),
     // Payments (payments.md): what is paid for on the provider's page.
     ...(ir.payments.length
       ? {
@@ -262,9 +261,9 @@ function legalSentences(language: string): string {
   return kept.join("\n");
 }
 
-/** Whether the app mails about its records, beyond signing in: then the page names the mail server. */
-const mailsRecords = (facts: ReturnType<typeof privacyFacts>) =>
-  facts.mailContact !== undefined || facts.mailAbout.length > 0;
+/** Whether the app sends mail beyond signing in: then the page names the mail service. */
+const mailsMore = (facts: ReturnType<typeof privacyFacts>) =>
+  Boolean(facts.mailContact || facts.mailDone || facts.mailAbout.length);
 
 /** A value as JSON with its keys sorted, so the same facts always write the same text. */
 const sorted = (value: unknown): unknown =>
@@ -312,7 +311,7 @@ export function legalRoute(
   // What only the running app knows (§6.1): read when the page is shown, never frozen in.
   const ai = Boolean(facts.assistant);
   const sms = Boolean(facts.smsAbout);
-  const mail = mailsRecords(facts);
+  const mail = mailsMore(facts);
   const running = ai || sms || mail;
   if (running) imports.add("@tanstack/react-start", "createServerFn");
   if (ai) imports.add("#/kit/assistant.server", "aiFacts");

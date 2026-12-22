@@ -329,9 +329,28 @@ ${outgoing}`,
     "outgoing:\n  told: { when: Letter created, to: mail, recipient: staff }\n",
   );
   expect(notice.route).toContain("  mail: mailServer(),\n");
+  expect(notice.route).toContain('mailAbout: ["letters"]');
+  expect(notice.route).not.toContain("mailDone");
+  // A custom action whose input names no record: told as a mail about none, the server named too.
+  const actions = "actions:\n  callBack: { custom: true, input: { phone: string! } }\noutgoing:\n";
+  const done = app(
+    "",
+    `${actions}  told: { when: callBack, to: [push, mail], recipient: member }\n`,
+  );
+  expect(done.route).toContain("mailAbout: []");
+  expect(done.route).toContain("mailDone: true");
+  expect(done.route).toContain("  mail: mailServer(),\n");
+  expect(done.facts).not.toBe(none.facts);
+  // The same goes by push alone, or to a service: no mail, so none is told.
+  for (const to of ["to: push, recipient: member", "to: feed"]) {
+    const other = app("", `${actions}  told: { when: callBack, ${to} }\n`);
+    expect(other.route, to).toContain("mailAbout: []");
+    expect(other.route, to).not.toContain("mailDone");
+    expect(other.route, to).not.toContain("mailServer");
+  }
 });
 
-test("the mail server's name is told only when mail leaves through a public one, and nothing else of the setting (T4665)", async () => {
+test("only a known mail service's server is told, when mail leaves through it, and nothing else of the setting (T4665)", async () => {
   const path: string = "../templates/src/kit/mail.ts";
   vi.doMock("nodemailer", () => ({ createTransport: () => ({}) }));
   vi.doMock("../templates/src/kit/log.server.ts", () => ({ log: { error() {}, warn() {} } }));
@@ -341,11 +360,25 @@ test("the mail server's name is told only when mail leaves through a public one,
     for (const key of ["SMTP_URL", "SMTP_HOST", "MAIL_MODE"]) vi.stubEnv(key, env[key]);
     return mailServer();
   };
-  expect(told({ SMTP_URL: "smtp://me:secret@SMTP.example.eu:587" })).toBe("smtp.example.eu");
-  expect(told({ SMTP_HOST: "mail.example.com" })).toBe("mail.example.com");
+  expect(told({ SMTP_URL: "smtp://me:secret@SMTP.postmarkapp.com:587" })).toBe(
+    "smtp.postmarkapp.com",
+  );
+  const ses = "email-smtp.eu-north-1.amazonaws.com";
+  expect(told({ SMTP_HOST: ses })).toBe(ses);
   expect(told({})).toBeNull();
-  expect(told({ SMTP_HOST: "mail.example.com", MAIL_MODE: "outbox" })).toBeNull();
-  for (const inside of ["relay", "10.0.0.5", "relay.internal", "mail.local", "localhost"])
+  expect(told({ SMTP_HOST: ses, MAIL_MODE: "outbox" })).toBeNull();
+  // Any other name may be private to its network, however public it looks.
+  for (const inside of [
+    "relay",
+    "10.0.0.5",
+    "relay.default.svc",
+    "mail.internal.example.com",
+    "mail.example.com",
+    "smtp.gmail.com.example.com",
+    "relay.eu-north-1.amazonaws.com",
+    `inside.${ses}`,
+    "localhost",
+  ])
     expect(told({ SMTP_HOST: inside }), inside).toBeNull();
   expect(told({ SMTP_URL: "smtp://[fd00::1]:25" })).toBeNull();
   vi.unstubAllEnvs();

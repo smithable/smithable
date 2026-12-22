@@ -33,6 +33,8 @@ export interface LegalFacts {
   analytics?: { provider: string; consent: boolean };
   /** Kinds of record something happening to which sends a mail. */
   mailAbout: string[];
+  /** An action of the owner's own code sends a mail about no record, to people of a role. */
+  mailDone?: boolean;
   /** Contact forms on records' pages: the kind of record, and the kind a copy is kept as. */
   mailContact?: { about: string; keeps?: string }[];
   /** Kinds of record a browser push is about, for those who turn it on (notifications.md §4). */
@@ -194,10 +196,11 @@ export function LegalPage({
           </p>
         )}
       </Part>
-      {(facts.signIn || facts.mailContact || facts.mailAbout.length > 0) && (
+      {(facts.signIn || facts.mailContact || facts.mailDone || facts.mailAbout.length > 0) && (
         <Part title={w.legalMailTitle}>
           {facts.signIn && <p>{w.legalMailSignIn}</p>}
           {facts.mailAbout.length > 0 && <p>{w.legalMailEvents(facts.mailAbout)}</p>}
+          {facts.mailDone && <p>{w.legalMailDone}</p>}
           {facts.mailContact && <p>{w.legalMailContact(facts.mailContact)}</p>}
           {running?.mail && <p>{w.legalMailServer(running.mail)}</p>}
         </Part>
