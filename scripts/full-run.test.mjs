@@ -10,7 +10,12 @@ import { fullRun } from "./full-run.mjs";
 
 const HEAD = "a".repeat(40);
 const T = (second) => new Date(Date.UTC(2026, 11, 22, 9, 0, second)).toISOString();
-const pull = (...labels) => ({ head: { sha: HEAD }, labels: labels.map((name) => ({ name })) });
+const PR = 2081;
+const pull = (...labels) => ({
+  number: PR,
+  head: { sha: HEAD },
+  labels: labels.map((name) => ({ name })),
+});
 const added = (name, second) => ({ event: "labeled", label: { name }, created_at: T(second) });
 const run = (id, second, conclusion, more = {}) => ({
   id,
@@ -18,15 +23,22 @@ const run = (id, second, conclusion, more = {}) => ({
   event: "pull_request",
   head_sha: HEAD,
   created_at: T(second),
+  pull_requests: [{ number: PR }],
   status: conclusion === null ? "in_progress" : "completed",
   conclusion,
   ...more,
+});
+const plan = (labels) => ({
+  name: "full-plan",
+  conclusion: "success",
+  steps: [{ name: "Set up job" }, { name: `Plan the full check:${labels}` }],
 });
 const jobs = (full = "success", ...more) => {
   const list = [
     { name: "check", conclusion: "success" },
     { name: "full-result", conclusion: full },
     { name: "one", conclusion: "skipped" },
+    ...(more.some((j) => j.name === "full-plan") ? [] : [plan(" full-ci all-apps")]),
     ...more,
   ];
   return () => ({ total_count: list.length, jobs: list });
@@ -93,6 +105,61 @@ test("a green run counts only when it made the full check and every job is green
     said(green, { of: () => ({ total_count: 9, jobs: jobs()().jobs }) }).why,
     /does not list all/,
   );
+});
+
+test("another pull request's run on the same commit never counts, and one of both is refused", () => {
+  const other = { pull_requests: [{ number: 999 }] };
+  assert.equal(said([run(1, 12, "success", other)]).verdict, "missing");
+  assert.equal(said([run(1, 12, "success", { pull_requests: [] })]).verdict, "missing");
+  const both = { pull_requests: [{ number: PR }, { number: 999 }] };
+  assert.match(said([run(1, 12, "success", both)]).why, /another pull request's too/);
+});
+
+test("a run counts only for the labels it was started with", () => {
+  const both = {
+    labels: ["full-ci", "all-apps"],
+    events: [added("full-ci", 12), added("all-apps", 12)],
+  };
+  // Both labels in one second: the sampled run is green and the one for every app was cancelled.
+  const runs = [run(1, 12, "success"), run(2, 12, "cancelled")];
+  const only = said(runs, { ...both, of: jobs("success", plan(" full-ci")) });
+  assert.match(only.why, /run 1 was not started with all-apps/);
+  assert.equal(only.verdict, "refuse");
+  assert.equal(
+    said(runs, { ...both, of: jobs("success", plan(" full-ci all-apps")) }).verdict,
+    "pass",
+  );
+  // Of two green ones made in one second, the one that had them all, wherever it is listed.
+  const of = (id) => jobs("success", plan(id === 1 ? " full-ci" : " full-ci all-apps"))();
+  for (const list of [
+    [1, 2],
+    [2, 1],
+  ])
+    assert.equal(
+      said(
+        list.map((id) => run(id, 12, "success")),
+        { ...both, of },
+      ).verdict,
+      "pass",
+    );
+  // A run from before ci.yml named its labels says nothing of them; nor do words that only look so.
+  for (const words of ["", " all-apps full-ci", " full-ci-later"])
+    assert.equal(
+      said([run(1, 12, "success")], { of: jobs("success", plan(words)) }).verdict,
+      "refuse",
+    );
+});
+
+test("the plan's step in ci.yml is named as it is read here", () => {
+  const ci = readFileSync(".github/workflows/ci.yml", "utf8");
+  const name = /- name: "(Plan the full check:.*)"\n\s+id: plan\n/.exec(ci)?.[1] ?? "";
+  for (const label of ["full-ci", "all-apps"])
+    assert.ok(
+      name.includes(
+        `contains(github.event.pull_request.labels.*.name, '${label}') && ' ${label}' || ''`,
+      ),
+    );
+  assert.ok(name.indexOf("full-ci") < name.indexOf("all-apps"));
 });
 
 test("in doubt it refuses: a moved head, a label nobody is seen to add, a time that is none", () => {

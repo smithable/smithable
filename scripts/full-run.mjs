@@ -10,6 +10,9 @@ import { pathToFileURL } from "node:url";
 
 const LABELS = ["full-ci", "all-apps"];
 const WORKFLOW = ".github/workflows/ci.yml";
+/** The name ci.yml gives its plan's step: the labels the run was started with. */
+const PLAN = /^Plan the full check:((?: full-ci)?(?: all-apps)?)$/;
+const wantedOf = (pull) => pull.labels.map((l) => l.name).filter((name) => LABELS.includes(name));
 const at = (time) => {
   const ms = Date.parse(time);
   if (Number.isNaN(ms)) throw new Error(`GitHub gave no time: ${time}`);
@@ -22,7 +25,7 @@ const at = (time) => {
  * their number: of two made together the cancelled one can have the higher.
  */
 export function fullRun(pull, events, runs, head, jobsOf) {
-  const wanted = pull.labels.map((l) => l.name).filter((name) => LABELS.includes(name));
+  const wanted = wantedOf(pull);
   if (pull.head.sha !== head)
     return { verdict: "refuse", why: `the head is ${pull.head.sha} by now` };
   if (!wanted.length) return { verdict: "pass", why: "no full run is asked for" };
@@ -39,11 +42,19 @@ export function fullRun(pull, events, runs, head, jobsOf) {
       r.path === WORKFLOW &&
       r.event === "pull_request" &&
       r.head_sha === head &&
+      // The same commit can be another pull request's head, with labels of its own.
+      r.pull_requests.some((p) => p.number === pull.number) &&
       r.conclusion !== "skipped" &&
       at(r.created_at) >= since,
   );
   if (!asked.length)
     return { verdict: "missing", why: `no run has started since ${named} was added` };
+  const shared = asked.find((r) => r.pull_requests.length > 1);
+  if (shared)
+    return {
+      verdict: "refuse",
+      why: `run ${shared.id} is another pull request's too: it cannot be told whose labels it had`,
+    };
   const going = asked.find((r) => r.status !== "completed");
   if (going) return { verdict: "wait", why: `its full run ${going.id} is ${going.status}` };
   const green = Math.max(
@@ -56,17 +67,30 @@ export function fullRun(pull, events, runs, head, jobsOf) {
       : r.conclusion !== "success" && at(r.created_at) >= green,
   );
   if (bad) return { verdict: "refuse", why: `its full run ${bad.id} ended ${bad.conclusion}` };
-  const run = asked.find((r) => r.conclusion === "success" && at(r.created_at) === green);
-  const { total_count, jobs } = jobsOf(run.id);
-  if (jobs.length !== total_count)
-    return { verdict: "refuse", why: `run ${run.id} does not list all its jobs` };
+  // Two made in the same second can have been started with different labels: one has to have had them all.
+  let said;
+  for (const run of asked.filter((r) => r.conclusion === "success" && at(r.created_at) === green)) {
+    said = covered(run, jobsOf(run.id), wanted, head);
+    if (said.verdict === "pass") break;
+  }
+  return said;
+}
+
+/** Whether a green run did the whole full check that the labels ask for. */
+function covered({ id }, { total_count, jobs }, wanted, head) {
+  const refuse = (why) => ({ verdict: "refuse", why: `run ${id} ${why}` });
+  if (jobs.length !== total_count) return refuse("does not list all its jobs");
   const result = jobs.filter((j) => j.name === "full-result");
   if (result.length !== 1 || result[0].conclusion !== "success")
-    return { verdict: "refuse", why: `run ${run.id} is green but did not make the full check` };
+    return refuse("is green but did not make the full check");
   const other = jobs.find((j) => !["success", "skipped"].includes(j.conclusion));
-  if (other)
-    return { verdict: "refuse", why: `${other.name} of run ${run.id} ended ${other.conclusion}` };
-  return { verdict: "pass", why: `full run ${run.id} is green on ${head}` };
+  if (other) return refuse(`has ${other.name} ended ${other.conclusion}`);
+  const steps = jobs.filter((j) => j.name === "full-plan").flatMap((j) => j.steps ?? []);
+  const plans = steps.map((step) => PLAN.exec(step.name)).filter(Boolean);
+  const had = plans.length === 1 ? plans[0][1].split(" ") : [];
+  const without = wanted.filter((name) => !had.includes(name));
+  if (without.length) return refuse(`was not started with ${without.join(" and ")}`);
+  return { verdict: "pass", why: `full run ${id} is green on ${head}` };
 }
 
 const EXIT = { pass: 0, wait: 3, missing: 4, refuse: 1 };
@@ -99,6 +123,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         return { total_count: all[0].total_count, jobs: all.flatMap((p) => p.jobs) };
       },
     );
+    // A label added, or a push made, while this was read: look again.
+    if (said.verdict === "pass") {
+      const now = api(`repos/${repo}/pulls/${pr}`);
+      if (now.head.sha !== head || String(wantedOf(now)) !== String(wantedOf(pull)))
+        said = { verdict: "wait", why: "its labels or its head changed just now" };
+    }
   } catch (error) {
     said = {
       verdict: "refuse",
