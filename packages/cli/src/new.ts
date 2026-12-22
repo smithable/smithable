@@ -786,7 +786,9 @@ export async function create(
       }
       const closed = noSignInAssumption(files, description);
       if (closed) draft.assumptions = [...(draft.assumptions ?? []), closed];
-      const unsent = starterOnly ? undefined : noNoticeAssumption(files, description);
+      const unsent = starterOnly
+        ? undefined
+        : noNoticeAssumption(files, description, draft.dropped);
       if (unsent) draft.assumptions = [...(draft.assumptions ?? []), unsent];
     }
     // From a page: the site's own name, not the draft's reading of the page's title (which is

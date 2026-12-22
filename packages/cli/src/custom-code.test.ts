@@ -1,0 +1,254 @@
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { checkOf, type Verification } from "@smithable/core";
+import { expect, test } from "vitest";
+import { type Coder, writeCode } from "./code.js";
+import { CUSTOM_CODE, customNew, customOutside } from "./custom-code.js";
+import { generate } from "./generate.js";
+import { git } from "./git.js";
+import { mcpServer } from "./mcp.js";
+import { releaseReview } from "./release-review.js";
+import { tempDir } from "./test-dir.js";
+import { captureIo } from "./test-io.js";
+import { loadSpec, validate } from "./validate.js";
+import { verify } from "./verify.js";
+
+const SPEC = `smithable: 0.1
+app: { name: Shop }
+models:
+  Order: { fields: { number: string!, status: open | closed } }
+actions:
+  plan: { custom: true, input: { order: Order! }, intent: Plan it. }
+pages:
+  orders: { crud: Order, actions: [plan] }
+`;
+const PLAN = "src/custom/actions/plan.ts";
+const BAD = `import type { PlanInput } from "#/generated/actions/plan";
+import type { Caller } from "#/generated/use/caller.server";
+import { db } from "#/db";
+
+export async function plan(_input: PlanInput, _viewer: Caller | null): Promise<void> {
+  void db;
+}
+`;
+const GOOD = BAD.replace(
+  'import { db } from "#/db";',
+  'import { orders } from "#/generated/use/order.server";',
+).replace("void db;", "await orders.list(_viewer);");
+const LINE = `${PLAN}:3 uses #/db. Custom code reads and changes records through #/generated/use/<model>.server, which keeps the access rules.`;
+const quiet = { out: () => {}, err: () => {} };
+
+const put = (dir: string, path: string, text: string) => {
+  mkdirSync(dirname(join(dir, path)), { recursive: true });
+  writeFileSync(join(dir, path), text);
+};
+const commit = (dir: string) => {
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "smithable: a step of the test"]);
+};
+const list = (dir: string) => JSON.parse(readFileSync(join(dir, CUSTOM_CODE), "utf8")).outside;
+const make = (dir: string) => generate(dir, quiet, { tools: false, force: false });
+const news = (dir: string) => {
+  const { ir, auth } = loadSpec(dir, quiet);
+  if (!ir || !auth) throw new Error("no spec");
+  return customNew(dir, { ir, auth })?.map((o) => o.what);
+};
+
+/** An app as this version makes it, with a type check and tests that pass by themselves. */
+async function app(): Promise<string> {
+  const dir = tempDir("smithable-surface-");
+  writeFileSync(join(dir, "smithable.yml"), SPEC);
+  writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
+  expect(await make(dir)).toBe(0);
+  git(dir, ["init", "-q"]);
+  commit(dir);
+  return dir;
+}
+/** Its own scripts only, for a coder's run: nothing is installed here. */
+const plainScripts = (dir: string) => {
+  put(
+    dir,
+    "package.json",
+    JSON.stringify({ name: "shop", scripts: { typecheck: "node -v", test: "node -v" } }),
+  );
+  commit(dir);
+};
+
+test("what was outside is written down once, and the list only gets shorter", async () => {
+  const dir = await app();
+  // A new app has nothing outside: every stub passes.
+  expect(list(dir)).toEqual({});
+  // An app from before the check: its code is let be, and an update turns nothing red.
+  rmSync(join(dir, CUSTOM_CODE));
+  put(dir, PLAN, BAD);
+  expect(news(dir)).toBeUndefined();
+  expect(await make(dir)).toBe(0);
+  expect(list(dir)).toEqual({ [PLAN]: ["#/db db"] });
+  expect(news(dir)).toEqual([]);
+  // Another name, or the same in another file, is new, and generating does not excuse it.
+  put(dir, "src/custom/other.ts", 'import { db } from "#/db";\nvoid db;\n');
+  put(dir, PLAN, BAD.replace("import { db }", "import { db, dbFile }"));
+  expect(await make(dir)).toBe(0);
+  expect(news(dir)).toEqual(["#/db dbFile", "#/db db"]);
+  expect(list(dir)).toEqual({ [PLAN]: ["#/db db"] });
+  // What the file no longer has is taken off, and does not come back.
+  rmSync(join(dir, "src/custom/other.ts"));
+  put(dir, PLAN, GOOD);
+  expect(await make(dir)).toBe(0);
+  expect(list(dir)).toEqual({});
+  put(dir, PLAN, BAD);
+  expect(await make(dir)).toBe(0);
+  expect(news(dir)).toEqual(["#/db db"]);
+});
+
+test("custom code written before the check, in every form it had, stays green", async () => {
+  const dir = tempDir("smithable-surface-before-");
+  cpSync(resolve(import.meta.dirname, "../../../scripts/fixtures/custom-code"), dir, {
+    recursive: true,
+  });
+  expect(await make(dir)).toBe(0);
+  expect(Object.keys(list(dir))).toContain("src/custom/queries/open-orders.ts");
+  expect(news(dir)).toEqual([]);
+});
+
+test("the file of its own sign-in is not held to it", async () => {
+  const dir = await app();
+  put(dir, "src/custom/auth.ts", 'import { db } from "#/db";\nvoid db;\n');
+  expect(news(dir)).toEqual([]);
+});
+
+test("verify fails the check, validate warns, and the release review says why it stops", async () => {
+  const dir = await app();
+  plainScripts(dir);
+  put(dir, PLAN, BAD);
+  commit(dir);
+  const io = captureIo();
+  verify(dir, io, { depth: "tests", json: true });
+  const v = JSON.parse(io.stdout) as Verification;
+  expect(checkOf(v, "surface")).toMatchObject({ state: "failed", says: LINE });
+  // It blocks no other check: what those say has a reason of its own.
+  expect(v.checks.some((c) => c.reason === "blocked by surface")).toBe(false);
+  const warned = captureIo();
+  expect(validate(dir, warned)).toBe(0);
+  expect(warned.stderr).toContain("uses #/db.");
+  expect(releaseReview(dir).ownCode).toEqual([LINE]);
+  put(dir, PLAN, GOOD);
+  commit(dir);
+  expect(releaseReview(dir).ownCode).toEqual([]);
+});
+
+test("no operation is made through MCP until the file is right", async () => {
+  const dir = await app();
+  const [client, server] = InMemoryTransport.createLinkedPair();
+  await mcpServer(dir).connect(server);
+  const mcp = new Client({ name: "test", version: "0" });
+  await mcp.connect(client);
+  expect(mcp.getInstructions()).toContain("`#/generated/use/<model>.server`");
+  put(dir, PLAN, BAD);
+  commit(dir);
+  const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const result = await mcp.callTool({ name, arguments: args });
+    return { isError: result.isError, text: (result.content as { text: string }[])[0]?.text ?? "" };
+  };
+  const field = { model: "Order", field: "nope" };
+  const refused = await call("smithable_remove_field", field);
+  expect(refused.isError).toBe(true);
+  expect(refused.text).toContain(LINE);
+  expect((await call("smithable_customize_page", { page: "orders" })).text).toContain(LINE);
+  expect(existsSync(join(dir, "src/custom/pages/orders.tsx"))).toBe(false);
+  expect((await call("smithable_apply_version", { change: "HEAD" })).text).toContain(LINE);
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe(spec);
+  // The agent's file is left as it wrote it. Once it is right, the operation is read itself.
+  expect(readFileSync(join(dir, PLAN), "utf8")).toBe(BAD);
+  put(dir, PLAN, GOOD);
+  commit(dir);
+  expect((await call("smithable_remove_field", field)).text).toMatch(/no field.*nope|"nope"/);
+});
+
+/** A coder that writes the given versions of the file, one each time it is asked. */
+function scripted(...versions: string[]): Coder & { prompts: string[] } {
+  const prompts: string[] = [];
+  return {
+    name: "scripted",
+    location: "local",
+    prompts,
+    async run(draft, prompt) {
+      put(draft, PLAN, versions[prompts.length] as string);
+      prompts.push(prompt);
+      return {
+        provider: "scripted",
+        model: "scripted",
+        tier: "frontier",
+        inputTokens: 100,
+        outputTokens: 10,
+        cost: 0.5,
+        currency: "USD",
+      };
+    },
+  };
+}
+
+test("a coder's draft that uses the database goes back once, and its second is applied", async () => {
+  const dir = await app();
+  // What the file had before is no excuse for a file he changes, and goes off the list.
+  rmSync(join(dir, CUSTOM_CODE));
+  put(dir, PLAN, BAD);
+  await make(dir);
+  expect(list(dir)).toEqual({ [PLAN]: ["#/db db"] });
+  plainScripts(dir);
+  const coder = scripted(`${BAD}// More.\n`, GOOD);
+  const io = captureIo();
+  expect(await writeCode(dir, io, "action:plan", "Plan it", coder), io.stderr).toBe(0);
+  expect(coder.prompts).toHaveLength(2);
+  expect(coder.prompts[0]).toContain("- `#/generated/use/<model>.server`");
+  expect(coder.prompts[1]).toContain(LINE);
+  expect(readFileSync(join(dir, PLAN), "utf8")).toBe(GOOD);
+  expect(list(dir)).toEqual({});
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+  // Both runs are paid for, and both are counted.
+  expect(git(dir, ["log", "-1", "--format=%B"]).out).toContain('"tokens":220,"cost":1');
+});
+
+test("a test the coder adds is not let into the app by a glob in a file it did not touch", async () => {
+  const dir = await app();
+  put(dir, "src/custom/all.ts", 'export const all = import.meta.glob("./actions/*.ts");\n');
+  plainScripts(dir);
+  expect(news(dir)).toEqual([]);
+  const coder = scripted(GOOD, GOOD);
+  const run = coder.run;
+  coder.run = async (draft, prompt, area) => {
+    put(draft, "src/custom/actions/plan.test.ts", "export {};\n");
+    return run(draft, prompt, area);
+  };
+  const io = captureIo();
+  expect(await writeCode(dir, io, "action:plan", "Plan it", coder)).toBe(1);
+  expect(io.stderr).toContain("src/custom/all.ts:1 takes the test src/custom/actions/plan.test.ts");
+});
+
+test("a second bad draft applies nothing, and the person is told why", async () => {
+  const dir = await app();
+  plainScripts(dir);
+  const before = git(dir, ["rev-parse", "HEAD"]).out;
+  const stub = readFileSync(join(dir, PLAN), "utf8");
+  const io = captureIo();
+  const coder = scripted(BAD, `${BAD}// Again.\n`, GOOD);
+  expect(await writeCode(dir, io, "action:plan", "Plan it", coder)).toBe(1);
+  expect(coder.prompts).toHaveLength(2);
+  expect(io.stderr).toContain("The code was not applied");
+  expect(io.stderr).toContain(LINE);
+  expect(readFileSync(join(dir, PLAN), "utf8")).toBe(stub);
+  expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(before);
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+});
+
+test("a file that is a link cannot be read, so it is outside", async () => {
+  const dir = await app();
+  const { symlinkSync } = await import("node:fs");
+  symlinkSync(join(dir, "src/custom/actions/plan.ts"), join(dir, "src/custom/linked.ts"));
+  const { ir, auth } = loadSpec(dir, quiet);
+  if (!ir || !auth) throw new Error("no spec");
+  expect(customOutside(dir, { ir, auth }).map((o) => o.what)).toEqual(["link"]);
+});

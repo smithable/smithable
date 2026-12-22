@@ -33,6 +33,7 @@ import {
 } from "./draft-access.js";
 import { assumptionsOf } from "./draft-assumptions.js";
 import { completeDraftJson } from "./draft-json.js";
+import { isNotice, missingNotices, type Refusal } from "./draft-notices.js";
 import {
   ADD,
   answerSchema,
@@ -740,13 +741,19 @@ export async function draftProjectByOperations(options: {
       for (const f of flaws) told.add(f);
       return `Description: ${options.description}${wording}\n\nApplied so far (do not repeat them):\n${JSON.stringify(done)}\n\nThe app is valid, but ${adding ? "lacks what it promises" : "a visitor would find it broken or too open"}:\n${flaws.map((f) => `- ${f}`).join("\n")}\n\n${adding ? ADD : REMEDY}`;
     };
+    // Notices refused and not set up since (T4806): each goes back once with the draft's flaws, and
+    // is named when it is still missing.
+    let unsent: Refusal[] = [];
+    const unsentNames = () =>
+      unsent.map(({ step, message }) => `addOutgoing ${step.args.outgoing}: ${message}`);
     // The best the draft has been, by its flaws: a remedy that makes it worse (personal details
     // closed in one round and opened again in the next) is not what the person gets.
-    let best: { files: ProjectFiles; count: number; score: number } | undefined;
+    let best: { files: ProjectFiles; count: number; score: number; unsent: string[] } | undefined;
     // A description that asks for two languages ("på svenska och engelska") gets the other one
     // added last, when the app has its texts: its file lists every one, to be filled in.
     const others = otherLanguages(options.description, language ?? "en");
-    const draftOf = (dropped: string[]): Draft & { operations?: Step[] } => {
+    const draftOf = (left: string[]): Draft & { operations?: Step[] } => {
+      const dropped = [...left, ...(best?.unsent ?? unsentNames())];
       const selected = best?.files ?? files;
       const failure = options.fullWebsiteImport && websiteDraftProblem(selected);
       if (failure) return { kind: "failed", message: failure, usage };
@@ -833,6 +840,8 @@ export async function draftProjectByOperations(options: {
       }
       files = outcome.files;
       refused = outcome.refused;
+      const { ir } = validateSpec({ path: "smithable.yml", text: files.spec });
+      unsent = missingNotices(unsent, done, before.count, refused, ir);
       const last = round === MAX_ROUNDS;
       // After the flaws went back, the draft was already valid: a refused remedy is left out.
       // A listed-only operation refused for its arguments (not for what it names) is asked for
@@ -890,14 +899,21 @@ export async function draftProjectByOperations(options: {
             imported || (critique && round === 1)
               ? []
               : unkeptPromises(toFiles(files), options.description);
-          const broken = flawsOf(files, options.fullWebsiteImport, options.requireHeroTarget);
+          const flawed = flawsOf(files, options.fullWebsiteImport, options.requireHeroTarget);
+          const broken = [
+            ...flawed,
+            ...unsent.map(({ step, message }) => ({
+              code: "notice-refused",
+              message: `A mail or notice you added was refused and is not in the app: ${JSON.stringify(step)}. Reason: ${message}`,
+            })),
+          ];
           const lacking = unkept.flatMap((u) =>
             u.fix
               ? [{ code: UNKEPT, message: `Promised, and not in the app: ${u.what}. ${u.fix}` }]
               : [],
           );
           const found = [...broken, ...lacking];
-          flawsBefore = new Set(broken.map((f) => f.message));
+          flawsBefore = new Set(flawed.map((f) => f.message));
           // While a promise is unkept, what was refused goes back with the reason, unlike a flaw's
           // remedy: left out unsaid, what was asked for would be missing though the model had
           // answered it. Twice at most (the first answer's and the remedy's), never round after round.
@@ -912,8 +928,10 @@ export async function draftProjectByOperations(options: {
           const eligible =
             !options.fullWebsiteImport ||
             !found.some(({ code }) => code === "missing-landing" || EXPOSES.has(code));
-          if (eligible && (!best || score < best.score))
-            best = { files, count: done.length, score };
+          // No better by its flaws, but with a mail more: that one is not lost without a word either.
+          const more = score === best?.score && done.slice(before.count).some(isNotice);
+          if (eligible && (!best || score < best.score || more))
+            best = { files, count: done.length, score, unsent: unsentNames() };
           // A flaw's remedy may open or close something, a promise's never: a round is about one or
           // the other, the flaws first.
           // A record visitors may add and nowhere to add it is the promised form's own round.

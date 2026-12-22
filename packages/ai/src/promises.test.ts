@@ -252,6 +252,7 @@ async function drafted(answers: Answer[], description = ROOFER) {
     auth: draft.files["smithable.auth.yml"] ?? "",
     content: draft.files["smithable.content.yml"] ?? "",
     swedish: draft.files["smithable.content.sv.yml" as keyof typeof draft.files] ?? "",
+    dropped: draft.dropped ?? [],
     ops: (draft.operations ?? []).map((step) => step.op),
     missing: names(draft.files as Record<string, string>, description),
   };
@@ -441,6 +442,26 @@ test("an answer about a promise words what has no words and replaces nothing tha
   for (const kept of ["slate?", "Asked before", "Roofs in town", "Roof job", "Kept a year."])
     expect(content).toContain(kept);
   for (const added of ["And tin?", "Ask us", "More answers"]) expect(content).toContain(added);
+});
+
+test("a refused mail has the flaws' round, a missing form its own, and neither costs the other", async () => {
+  const mail = (recipient: string) => ({
+    op: "addOutgoing",
+    args: { outgoing: "enquiryIn", when: "Enquiry created", recipient, show: ["email", "about"] },
+  });
+  const both = await drafted([[...FIRST, mail("nobody")], [mail("admin")], REMEDY]);
+  expect(both.prompts[1]).toContain("mail or notice you added was refused");
+  expect(both.prompts[1]).not.toContain("not in the app: a form");
+  expect(both.prompts[2]).toContain("lacks what it promises");
+  expect(both.prompts[2]).not.toContain("mail or notice");
+  expect(both.spec).toContain("form: Enquiry");
+  expect(both.spec).toMatch(/enquiryIn:[\s\S]*show: \[email\]/);
+  expect(both.dropped).toEqual([]);
+
+  // Never put right, it is named, and the form still comes.
+  const named = await drafted([[...FIRST, mail("nobody")], [], REMEDY]);
+  expect(named.spec).toContain("form: Enquiry");
+  expect(named.dropped.join()).toContain("addOutgoing enquiryIn");
 });
 
 test("a step with no arguments, or none that can be read, loses nothing else", async () => {

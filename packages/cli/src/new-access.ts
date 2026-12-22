@@ -551,15 +551,19 @@ export function noSignInAssumption(
     : undefined;
 }
 
-/** A mail notice the description asks for and the draft has not set up, said first (T4773). */
+/**
+ * A mail notice the description asks for and the draft has not set up, said first (T4773): found by
+ * the description's words, or because the draft tried one that could not be made (`dropped`, T4806).
+ */
 export function noNoticeAssumption(
   files: Record<string, string>,
   description: string,
+  dropped: string[] = [],
 ): Assumption | undefined {
   const ir = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).ir;
   const missing = ir && noticeMissing(description, ir);
-  if (!missing) return undefined;
-  const what = missing.mail ? "mail" : "notice";
+  if (!missing && !dropped.some((left) => left.startsWith("addOutgoing "))) return undefined;
+  const what = missing?.mail ? "mail" : "notice";
   return {
     part: "app",
     question: `Your description asks for a ${what}. Is it set up?`,

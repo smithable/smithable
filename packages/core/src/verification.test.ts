@@ -59,6 +59,7 @@ test("before Apply, every check is not run and the change says what it touches",
     ["generate", "deterministic", "not-run"],
     ["migrate", "deterministic", "not-run"],
     ["data", "deterministic", "not-run"],
+    ["surface", "deterministic", "not-run"],
     ["dependencies", "deterministic", "not-run"],
     ["typecheck", "deterministic", "not-run"],
     ["tests", "unit", "not-run"],
@@ -76,7 +77,7 @@ test("a refused change fails the spec check and blocks every later one", () => {
   expect(checkOf(v, "spec").state).toBe("failed");
   const later = (of: typeof v) => of.checks.slice(1).filter((c) => c.id !== "kept");
   expect(later(v).map((c) => [c.state, c.reason])).toEqual(
-    Array(8).fill(["not-run", "blocked by spec"]),
+    Array(9).fill(["not-run", "blocked by spec"]),
   );
   // The rules an owner keeps: none here, whatever becomes of the change; with one, blocked too.
   expect(checkOf(v, "kept").state).toBe("not-configured");

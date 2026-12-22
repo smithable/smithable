@@ -1,6 +1,6 @@
 # What custom code may use: an approved surface, and the check that holds it (design)
 
-Status: proposed 2026-12-22 (T4650). Slices 1 and 2 (§7) are built. The decision it answers, of the same day: custom code that Smithable builds, through Studio or MCP, uses only approved interfaces that can be tested. An owner who writes their own code on a local checkout may have fewer limits.
+Status: proposed 2026-12-22 (T4650). Slices 1, 2 and 3 (§7) are built. The decision it answers, of the same day: custom code that Smithable builds, through Studio or MCP, uses only approved interfaces that can be tested. An owner who writes their own code on a local checkout may have fewer limits.
 
 It is not like that today. This note says what the surface is, what must be made before it is enough, how it is checked, how an owner steps outside it knowingly, and how it stays the same from one release to the next.
 
@@ -144,6 +144,17 @@ Without these, refusing `#/db` would only refuse useful code.
 | **A person's own edits** | `smithable validate`, `smithable verify` | `validate` warns; `verify` fails the check. Operations go on. |
 
 The instructions of the coder and of the MCP server carry the list, instead of today's one sentence (B) or none (D). The check is the second thing that stops a mistake, not the first.
+
+As built (`packages/adapter-tanstack/src/surface.ts`, `packages/cli/src/surface-check.ts` and `custom-code.ts`):
+
+- The list names what is taken, `#/db/schema dishes` and not only `#/db/schema`: another name from a module that a file used before is a new use.
+- An app that has not been generated since the check has no list yet. Nothing can then be told to be new, so `surface` is *not configured* there, and the next change writes the list.
+- A generated module that is no longer made (a model or an action that was removed) is left to the type check, which says it better.
+- A library that a customized page's starting file imports may be used whole in that page's file: which icons it has follows the page's settings.
+- In the callback of `together`, what is called there is refused, also in a function called or handed to a call inside it. A function that is only returned runs after the commit and is let be.
+- `import.meta.glob` takes files of `src/custom/` only, written out, and none of the tests there.
+- `surface` runs with the depth `tests`. It blocks no other check and no other check but the spec's blocks it.
+- In Studio's release review the lines are an open item, and the way on to publishing is closed until they are gone. `smithable deploy` stops at the same check among its release checks.
 
 **Packages.** A declared package is allowed because a person has said yes to it by name and version. Smith may propose one, as a change of its own before the code that needs it. What a package does inside is not read.
 
