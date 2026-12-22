@@ -12,6 +12,24 @@ const ssrOptions = createIsomorphicFn().server(() => ({
 }));
 
 /**
+ * Puts the keyboard on the part of that id, in view. A page in another frame can be drawn again a
+ * moment after it shows, replacing the part: it is followed while the keyboard is still on it.
+ */
+function follow(id: string, until: number, held?: HTMLElement) {
+  let part = held;
+  if (!part?.isConnected) {
+    part = document.getElementById(id) ?? undefined;
+    if (!part) return;
+    // A link pressed again leaves the address as it was, so it is scrolled to here.
+    part.scrollIntoView();
+    if (part.tabIndex < 0) part.tabIndex = -1;
+    part.focus({ preventScroll: true });
+  }
+  if (performance.now() < until && document.activeElement === part)
+    requestAnimationFrame(() => follow(id, until, part));
+}
+
+/**
  * Moves the keyboard to the part a pressed link names, once its page shows. Only the visitor's own
  * press does: not a first load, Back or a page loading its data again, and not once they have gone
  * on to something else.
@@ -33,12 +51,7 @@ function followParts(router: AnyRouter) {
     const held = document.activeElement;
     if (!link || decodeURIComponent(link.hash) !== `#${toLocation.hash}`) return;
     if (held !== link && held !== document.body) return;
-    const part = document.getElementById(toLocation.hash);
-    if (!part) return;
-    // A link pressed again leaves the address as it was, so it is scrolled to here.
-    part.scrollIntoView();
-    if (part.tabIndex < 0) part.tabIndex = -1;
-    part.focus({ preventScroll: true });
+    follow(toLocation.hash, performance.now() + 2000);
   });
 }
 

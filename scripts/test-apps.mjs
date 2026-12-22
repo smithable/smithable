@@ -958,20 +958,23 @@ async function followsToPart(page, link, id) {
   await link.focus();
   await page.keyboard.press("Enter");
   await page.waitForURL((url) => url.hash === `#${id}`);
-  await page.waitForFunction(
-    (id) => {
-      const part = document.getElementById(id);
-      const header = document.querySelector('header[data-part="header"]');
-      const top = part?.getBoundingClientRect().top;
-      return (
-        document.activeElement === part &&
-        top >= (header?.getBoundingClientRect().bottom ?? 0) - 1 &&
-        top < innerHeight - 100
-      );
-    },
-    id,
-    { timeout: 5000 },
-  );
+  const seen = (id) => {
+    const part = document.getElementById(id);
+    const header = document.querySelector('header[data-part="header"]');
+    const top = Math.round(part?.getBoundingClientRect().top);
+    const edge = Math.round(header?.getBoundingClientRect().bottom ?? 0);
+    const held = document.activeElement;
+    return {
+      there: held === part && top >= edge - 1 && top < innerHeight - 100,
+      says: `focus on ${held?.tagName}#${held?.id}, its top at ${top}, the header to ${edge}, scrolled ${Math.round(scrollY)} of ${document.documentElement.scrollHeight}`,
+    };
+  };
+  await page
+    .waitForFunction(`(${seen})(${JSON.stringify(id)}).there`, null, { timeout: 5000 })
+    .catch(async () => {
+      const { says } = await page.evaluate(seen, id);
+      throw new Error(`the link to ${id} did not go there: ${says}`);
+    });
   await page.keyboard.press("Tab");
   const inside = (id) => document.getElementById(id)?.contains(document.activeElement);
   if (!(await page.evaluate(inside, id)))
