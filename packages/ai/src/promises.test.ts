@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { draftProjectByOperations, weigh } from "./draft-operations.js";
-import { givenDetails, photosToAdd, unkeptPromises } from "./promises.js";
+import { photosToAdd, unkeptPromises } from "./promises.js";
 import type { Provider } from "./provider.js";
 import { STARTER_TEXTS } from "./starter-descriptions.js";
 
@@ -327,7 +327,7 @@ test("flaws have a round of their own before the promises', which may open nothi
 });
 
 test("an answer about a promise only adds: access and what is there stay", async () => {
-  const { spec, auth, ops, missing } = await drafted([
+  const { spec, auth, ops, content, missing } = await drafted([
     [
       ...FIRST,
       ...PAYROLL,
@@ -343,6 +343,8 @@ test("an answer about a promise only adds: access and what is there stay", async
       { op: "removeField", args: { model: "Enquiry", field: "email" } },
       { op: "removeSection", args: { page: "home", section: "hero" } },
       { op: "setBusiness", args: { phone: "+358 18 555 0199" } },
+      { op: "setText", args: { path: ["pages", "home", "title"], text: "Call 018 555 0199" } },
+      { op: "setText", args: { path: ["pages", "home", "title"], text: "Ask bo@roof.example" } },
       ...REMEDY,
     ],
   ]);
@@ -350,6 +352,7 @@ test("an answer about a promise only adds: access and what is there stay", async
   expect(ops.filter((op) => op === "setPublic")).toHaveLength(1);
   expect(ops).not.toContain("setSignUp");
   expect(ops).not.toContain("setBusiness");
+  expect(content).not.toMatch(/555 0199|bo@roof/);
   expect(spec).not.toContain("welcome");
   expect(spec).toMatch(/Project:[\s\S]*about: text[\s\S]*sister: Project/);
   expect(spec).toContain("email: email!");
@@ -422,6 +425,28 @@ test("only what stands in the way of the form it adds is taken away", async () =
     ],
   ]);
   expect(both.spec).toContain("job: Project");
+
+  // Nor does a form that was there already count as the one that came.
+  const again = await drafted([
+    [...FIRST, UNLINK, ADD_FORM, ...more.slice(0, 2)],
+    [
+      { op: "removeSection", args: { page: "about", section: "reach" } },
+      { op: "addSection", args: { page: "about", section: "reach", form: "Nothing" } },
+      { op: "removeSection", args: { page: "home", section: "contact" } },
+      { op: "addSection", args: { page: "home", section: "other", form: "Nothing" } },
+      ADD_PHOTOS,
+    ],
+  ]);
+  expect(again.spec).toContain("form: Enquiry");
+  expect(again.spec).toContain("reach");
+  expect(again.spec).toContain("photos: pictures");
+  const reach = { page: "home", section: "reach", kind: "contact" };
+  const twice = await drafted([
+    [...FIRST, UNLINK, ADD_FORM, { op: "addSection", args: reach }],
+    [{ op: "removeSection", args: { page: "home", section: "reach" } }, ADD_FORM, ADD_PHOTOS],
+  ]);
+  expect(twice.spec).toContain("reach");
+  expect(twice.spec).toContain("photos: pictures");
 });
 
 test("a link the list filters by and a mail shows leaves both, and nothing else does", async () => {
@@ -443,31 +468,22 @@ test("a link the list filters by and a mail shows leaves both, and nothing else 
   expect(spec).toContain("form: Enquiry");
   expect(spec).toMatch(/filters: \[wanted\]/);
   expect(spec).toMatch(/show: \[email\]/);
-});
 
-test("a firm's details go in only as the person's sentence on them has them", () => {
-  const said =
-    "Our phone is +358 18 555 0142 and our address is Storgatan 1, Mariehamn. Show our opening hours, Mon-Fri 9-17. The supplier is orders@supplier.example. Our private email is boss@roof.example. Our e-mail är privat: chef@roof.example. We sold 185550199 tiles.";
-  const good = {
-    phone: "+358 (18) 555-0142",
-    hours: "Mon-Fri 9-17",
-    address: "Storgatan 1, Mariehamn",
-  };
-  expect(givenDetails(said, good)).toEqual(good);
-  for (const bad of [
-    { email: "orders@supplier.example" },
-    { email: "boss@roof.example" },
-    { email: "chef@roof.example" },
-    { phone: "185550199" },
-    { phone: "555 0142" },
-    { phone: "ask us" },
-    { hours: "Sun 17-9" },
-    { address: "Mariehamn, Storgatan 1" },
-    { address: " " },
-  ])
-    expect(givenDetails(said, bad)).toEqual({});
-  // Not read to its end: what comes after may keep it private.
-  expect(givenDetails(`${said}${" We build roofs.".repeat(1000)}`, good)).toEqual({});
+  // Two links in one mail leave it together.
+  const second = { op: "addField", args: { model: "Enquiry", field: "like", type: "Project" } };
+  const [wanted, filters, mail] = used;
+  const two = await drafted([
+    [
+      ...FIRST,
+      second,
+      wanted,
+      filters,
+      { op: "addOutgoing", args: { ...mail?.args, show: ["email", "about", "like"] } },
+    ].filter((step) => step !== undefined),
+    [{ op: "removeField", args: { model: "Enquiry", field: "like" } }, ...REMEDY],
+  ]);
+  expect(two.spec).toContain("form: Enquiry");
+  expect(two.spec).toMatch(/show: \[email\]/);
 });
 
 test("no number of missing things outweighs one that exposes somebody", () => {
@@ -530,32 +546,6 @@ test("the bench's critique judges by the flaws alone", async () => {
   expect(prompts[1]).toContain("The checks find:");
   expect(prompts[1]).toContain("no public page has a form for it");
   expect(prompts[1]).not.toContain("Promised, and not in the app");
-});
-
-test("a detail the description gives is the model's to put in, one it does not is asked for", () => {
-  const files = starter("painter");
-  const empty = {
-    ...files,
-    "smithable.content.yml": (files["smithable.content.yml"] ?? "").replace(
-      /^ {2}(address|phone|email): .*\n/gm,
-      "",
-    ),
-  };
-  const [given] = unkeptPromises(empty, "A site with our contact details: +358 18 555 0142.");
-  expect(given?.fix).toContain("setBusiness");
-  expect(given?.needs).toBeUndefined();
-  // Somebody else's address is not the firm's.
-  for (const other of [
-    "A site with our contact details. The supplier is info@supplier.example.",
-    "Show our contact details and list the supplier's email as orders@supplier.example.",
-    "Show our contact details. Never show our phone, +358 18 555 0142.",
-    "Show our contact details. Our phone is for staff only: +358 18 555 0142.",
-    "Show our contact details. Our phone is restricted to admins: +358 18 555 0142.",
-  ])
-    expect(unkeptPromises(empty, other)[0]?.fix).toBeUndefined();
-  const [asked] = unkeptPromises(empty, "A site with our contact details.");
-  expect(asked?.fix).toBeUndefined();
-  expect(asked?.needs).toContain("phone number");
 });
 
 test("a call for a quote is a phone, not a form", () => {

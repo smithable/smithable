@@ -137,11 +137,8 @@ const NEGATED =
 /** Kept to some: a detail or a page in such a sentence is not for visitors. */
 const KEPT =
   /(?<!\p{L})(?:only|private|internal|registered|restricted|confidential|privata?|konfidentiell\p{L}*|(?:for|to) (?:our |the )?(?:staff|team|admins?|administrators?|members?|employees?|colleagues?|subscribers?)|endast|bara|internt?|interna)(?!\p{L})/iu;
-/** A phone number or an email address the text gives. */
-const GIVEN: Partial<Record<Detail, RegExp>> = {
-  phone: /\+?\d[\d ()-]{5,}\d/,
-  email: /[^\s@]+@[^\s@]+\.\p{L}{2,}/u,
-};
+/** A phone number or an email address. An answer about a promise brings none: the person does. */
+export const REACHES = /\+?\d[\d ()-]{5,}\d|[^\s@"]+@[^\s@"]+\.\p{L}{2,}/u;
 /** Asked for another way: "call us to request a quote", "a quote by phone". */
 const BY_PHONE = /(?<!\p{L})(?:call|phone|ring|visit|e-?mail)(?!\p{L})[^.,\n]* to\s*$/iu;
 const THEN_BY_PHONE =
@@ -243,40 +240,7 @@ const openPages = ({ ir, auth }: App) =>
  */
 const NO_ACCESS = "Leave who may see, read or add anything as it is.";
 
-/**
- * The person's sentences about the firm's own details: not a supplier's or a customer's, and not
- * what they keep private or do not want.
- */
-const ownSaid = (own: string) =>
-  own
-    .split(/(?<=[!?\n]|\.(?=\s|$))/)
-    .filter(
-      (one) =>
-        !KEPT.test(one) &&
-        !NEGATED.test(one) &&
-        !/(?<!\p{L})(?:supplier|customer|client|partner|leverantör|kund)/iu.test(one) &&
-        (OUR_DETAILS.some(([re]) => re.test(one)) ||
-          [...one.matchAll(CONTACT)].some((m) => !OTHERS.test(one.slice(0, m.index)))),
-    );
-
-/** Of a firm's details, those one of these sentences gives word for word, a phone by its digits. */
-export function givenDetails(description: string, details: Record<string, unknown>) {
-  const plain = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
-  const said = description.length <= READ ? ownSaid(asked(description)) : [];
-  const gives = (detail: string, value: string) => {
-    if (detail !== "phone") return said.some((one) => plain(one).includes(plain(value)));
-    const digits = value.replace(/\D/g, "");
-    const numbers = said.flatMap((one) => one.match(/\+?\d[\d ()-]{5,}\d/g) ?? []);
-    return numbers.some((n) => n.replace(/\D/g, "") === digits);
-  };
-  return Object.fromEntries(
-    Object.entries(details).filter(
-      ([detail, v]) => typeof v === "string" && v.trim() && gives(detail, v),
-    ),
-  );
-}
-
-function contactMissing(app: App, all: string, own: string): Unkept | undefined {
+function contactMissing(app: App, all: string): Unkept | undefined {
   const text = all
     .split(/(?<=[!?\n]|\.(?=\s|$))/)
     .filter((sentence) => !KEPT.test(sentence))
@@ -312,15 +276,10 @@ function contactMissing(app: App, all: string, own: string): Unkept | undefined 
   if (!places.length)
     return {
       what,
-      fix: `Add a section of kind contact to a page visitors open (addSection, e.g. { "page": "home", "section": "contact" }), and give what the description says of the address, phone, email and hours with setBusiness (e.g. { "phone": "…" }). Never make one up, and leave out one it keeps private. ${NO_ACCESS}`,
+      fix: `Add a section of kind contact to a page visitors open (addSection, e.g. { "page": "home", "section": "contact" }). The firm's details themselves are the person's to give. ${NO_ACCESS}`,
     };
   const unsaid = asked.filter((any) => !any.some((d) => places.some((p) => p[d])));
   if (!unsaid.length) return undefined;
-  if (unsaid.some((any) => any.some((d) => ownSaid(own).some((one) => GIVEN[d]?.test(one)))))
-    return {
-      what,
-      fix: `The contact section is there and empty: give the details the description says with setBusiness (e.g. { "phone": "…" }). Never make one up, and leave out one it keeps private. ${NO_ACCESS}`,
-    };
   const need = unsaid.map((any) => any.map((d) => DETAILS[d]).join(" or "));
   return { what, needs: `there is a place for them, and I need your ${need.join(", your ")}` };
 }
@@ -456,15 +415,13 @@ export function unkeptPromises(
   const app = read(files);
   if (!app) return [];
   const said = promised(app, description);
-  // What only the person may give; nothing from a description not read to its end.
-  const own = description.length <= READ ? asked(description) : "";
   const text = wanted(said);
   // Contact details and a form are for visitors: in an app for a team alone the words are about
   // its records.
   const visited =
     openPages(app).length > 0 || readDescription(asked(description)).visitors === "read";
   const found = [
-    ...(visited ? [contactMissing(app, text, own), formMissing(app, said)] : []),
+    ...(visited ? [contactMissing(app, text), formMissing(app, said)] : []),
     photosMissing(app, text),
     ...pagesMissing(app, said),
   ].filter((u): u is Unkept => u !== undefined);

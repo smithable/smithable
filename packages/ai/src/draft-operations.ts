@@ -54,7 +54,7 @@ import {
 } from "./draft-repairs.js";
 import { untranslated } from "./draft-translations.js";
 import { languageNote, otherLanguages, textLanguage } from "./language.js";
-import { A_FORM, givenDetails, unkeptPromises } from "./promises.js";
+import { A_FORM, REACHES, unkeptPromises } from "./promises.js";
 import { type Provider, REPAIRS, type Usage } from "./provider.js";
 
 export {
@@ -501,23 +501,18 @@ const ADDS = new Set([
   "setItems",
   "setText",
   "setTexts",
-  "setBusiness",
 ]);
 /**
- * The steps of an answer about a promise that are applied: those that add, a firm's details only
- * as the person gave them, and what stands in the way of a form the same answer adds: a contact
+ * The steps of an answer about a promise that are applied: those that add, with no phone number
+ * or email address in them, and what stands in the way of a form the same answer adds: a contact
  * section on its page, and a field that links its record to another.
  */
-function addingSteps(files: ProjectFiles, steps: Step[], description: string): Step[] {
+function addingSteps(files: ProjectFiles, steps: Step[]): Step[] {
   const forms = steps.filter((s) => s.op === "addSection" && s.args.form).map((s) => s.args);
   const { ir } = validateSpec({ path: "smithable.yml", text: files.spec });
   return steps.flatMap((step) => {
     const { op, args } = step;
-    if (op === "setBusiness") {
-      const given = givenDetails(description, args);
-      return Object.keys(given).length ? [{ op, args: given }] : [];
-    }
-    if (ADDS.has(op)) return [step];
+    if (ADDS.has(op)) return REACHES.test(JSON.stringify(args)) ? [] : [step];
     const section =
       op === "removeSection" &&
       forms.some((f) => f.page === args.page) &&
@@ -533,7 +528,10 @@ function addingSteps(files: ProjectFiles, steps: Step[], description: string): S
     if (section) return [step];
     if (!link) return [];
     // Where a mail shows the link, that one field goes from it first.
-    const but = (fields: string[]) => fields.filter((f) => f !== args.field);
+    const gone = steps
+      .filter((s) => s.op === "removeField" && s.args.model === args.model)
+      .map((s) => s.args.field);
+    const but = (fields: string[]) => fields.filter((f) => !gone.includes(f));
     return [
       ...(ir?.outgoing ?? []).flatMap((o) => {
         const show =
@@ -546,13 +544,16 @@ function addingSteps(files: ProjectFiles, steps: Step[], description: string): S
     ];
   });
 }
-/** Whether each thing an answer takes away made room for a form that is there now. */
-function formsCame(files: ProjectFiles, steps: Step[]): boolean {
-  const { ir } = validateSpec({ path: "smithable.yml", text: files.spec });
+/** Whether each thing an answer takes away made room for a form that came with it. */
+function formsCame(before: ProjectFiles, files: ProjectFiles, steps: Step[]): boolean {
+  const has = ({ spec }: ProjectFiles, f: Step["args"]) =>
+    validateSpec({ path: "smithable.yml", text: spec })
+      .ir?.pages.find((p) => p.id === f.page)
+      ?.sections.some((s) => s.name === f.section && s.form === f.form);
   const came = steps
     .filter(({ op, args }) => op === "addSection" && args.form)
     .map(({ args }) => args)
-    .filter((f) => ir?.pages.find((p) => p.id === f.page)?.sections.some((s) => s.form === f.form));
+    .filter((f) => has(files, f) && !has(before, f));
   return steps.every(({ op, args }) =>
     op === "removeSection"
       ? came.some((f) => f.page === args.page)
@@ -770,7 +771,7 @@ export async function draftProjectByOperations(options: {
         continue;
       }
       const answered = "problem" in read ? [] : (read.operations as Step[]);
-      const steps = (adding ? addingSteps(files, answered, options.description) : answered).slice(
+      const steps = (adding ? addingSteps(files, answered) : answered).slice(
         0,
         MAX_OPERATIONS - done.length,
       );
@@ -793,7 +794,11 @@ export async function draftProjectByOperations(options: {
       const before = { files, count: done.length };
       let outcome = applyAll(files, done, steps);
       // What was taken away for a form that did not come of it is put back.
-      if (adding && steps.some((step) => !ADDS.has(step.op)) && !formsCame(outcome.files, steps)) {
+      if (
+        adding &&
+        steps.some((step) => !ADDS.has(step.op)) &&
+        !formsCame(before.files, outcome.files, steps)
+      ) {
         done.length = before.count;
         outcome = applyAll(
           before.files,
@@ -871,11 +876,10 @@ export async function draftProjectByOperations(options: {
           // While a promise is unkept, what was refused goes back with the reason, unlike a flaw's
           // remedy: left out unsaid, what was asked for would be missing though the model had
           // answered it. Twice at most (the first answer's and the remedy's), never round after round.
-          const buildable = unkept.some((u) => u.fix);
           const refusals =
-            explained < 2 && unkept.length
+            explained < 2 && lacking.length
               ? refused
-                  .filter((r) => (buildable ? ADDS.has(r.step.op) : r.step.op === "setBusiness"))
+                  .filter((r) => ADDS.has(r.step.op))
                   .map((r) => `Your ${r.step.op} was refused: ${r.message}`)
               : [];
           if (refusals.length) explained += 1;
