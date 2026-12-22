@@ -64,7 +64,12 @@ export function usePublishCheck({
       if (mine !== publishCheck.current) return;
       setProject((shown) => keepWaiting(shown, after));
       if (!evidence) return backToReview("Check the review items before continuing to publishing.");
-      if (before.revision !== after.revision || before.lookProject !== after.lookProject)
+      // The items count only when they were read at the version that is being published.
+      if (
+        before.revision !== after.revision ||
+        evidence.revision !== after.revision ||
+        before.lookProject !== after.lookProject
+      )
         return backToReview(
           "The app changed during review. Check the current version before publishing.",
         );

@@ -435,14 +435,26 @@ test("Review and Publish use current evidence and preserve the release destinati
       .waitFor();
     assert.equal(page.url(), `${base}/?guide=off`);
     await page.unroute("**/api/release-review");
-    // Remarks read at another version open no confirmation: they are read again first.
+    // Items read at another version pass neither the confirmation nor Review's own button.
+    const changed = dialog.getByText(
+      "The app changed during review. Check the current version before publishing.",
+      { exact: true },
+    );
     await close(dialog);
+    await publish.click();
+    await dialog.getByText(lookThrough, { exact: true }).waitFor();
+    await onward.click();
+    await asked.waitFor();
     await page.route("**/api/release-review", async (route) => {
       const read = await (await route.fetch()).json();
       await route.fulfill({ json: { ...read, revision: "read-at-an-earlier-version" } });
     });
+    await asked.getByRole("button", { name: past }).click();
+    await changed.waitFor();
+    assert.equal(page.url(), `${base}/?guide=off`);
+    await close(dialog);
     await publish.click();
-    await dialog.getByText(lookThrough, { exact: true }).waitFor();
+    await changed.waitFor();
     await onward.click();
     await page.waitForTimeout(1000);
     assert.equal(await asked.count(), 0);
@@ -456,10 +468,12 @@ test("Review and Publish use current evidence and preserve the release destinati
     assert.equal(await page.getByRole("dialog", { name: /^Publish / }).count(), 0);
     assert.equal(await onward.count(), 0, "an unreadable review leads nowhere");
     await page.unroute("**/api/release-review");
-    await page.route("**/api/release-review", (route) =>
+    // Read at the version the app says it has, real or the one faked above.
+    await page.route("**/api/release-review", async (route) =>
       route.fulfill({
         json: {
           ...evidence,
+          revision: revision ?? (await (await fetch(`${base}/api/project`)).json()).revision,
           baselineState: "none",
           comparison: "available",
           accessUnchanged: true,
