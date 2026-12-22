@@ -422,6 +422,38 @@ test("a sign-out that fails leaves the preview signed in; one that loads the sig
   expect(landed.clicked).toEqual([]);
 });
 
+test("a page loaded in the middle of a sign-out tells Studio once the session is gone, as soon as Studio writes (T4613)", async () => {
+  const storage: Record<string, string> = {};
+  const out = page("/home", storage);
+  out.send({ type: "smithable:select-mode", on: false });
+  out.signOut();
+  // The app's files changed: the page loads again before the click's page saw the sign-out work.
+  const again = page("/home", storage);
+  again.session(null);
+  await flush();
+  expect(again.posted.map((m) => m.type)).not.toContain("signed-out");
+  // Studio's select mode follows every load: the sign-out is told then, once.
+  again.send({ type: "smithable:select-mode", on: false });
+  again.send({ type: "smithable:select-mode", on: false });
+  expect(again.posted.filter((m) => m.type === "signed-out")).toHaveLength(1);
+  // The mark is used up: the sign-in page after it stays, to try another role.
+  const after = page("/sign-in", storage);
+  after.tick();
+  expect(after.clicked).toEqual([]);
+  // A page loaded in the middle of one that failed keeps the session, and tells nothing.
+  const kept: Record<string, string> = {};
+  const failed = page("/home", kept);
+  failed.send({ type: "smithable:select-mode", on: false });
+  failed.signOut();
+  const still = page("/home", kept);
+  await flush();
+  still.send({ type: "smithable:select-mode", on: false });
+  expect(still.posted.map((m) => m.type)).not.toContain("signed-out");
+  const lost = page("/sign-in", kept);
+  lost.tick();
+  expect(lost.clicked).toEqual(["sign-in"]);
+});
+
 test("Follow's sign-in page (?as=) is left to sign in as the sample user, never as admin (T1752)", () => {
   const follow = page("/sign-in", {}, false, [], "?as=sample-maja&redirect=/");
   follow.tick();
