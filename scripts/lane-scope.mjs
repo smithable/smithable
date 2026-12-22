@@ -46,6 +46,9 @@ const CHECKS =
 /** Why the paths stay out, or "" when none does. */
 export function outOfLane(paths, sensitive) {
   if (!paths.length) return "no changed file is known";
+  // Git quotes a name with other than plain characters: no rule here would match it.
+  const quoted = paths.find((path) => path.startsWith('"'));
+  if (quoted) return `${quoted} (a name that cannot be judged)`;
   const kinds = { "the sensitive list": sensitive, ...OUT };
   for (const [kind, globs] of Object.entries(kinds)) {
     const res = globs.map(globToRegExp);

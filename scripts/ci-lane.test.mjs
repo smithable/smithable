@@ -127,6 +127,12 @@ test("one path that stays out keeps the whole change out, and is named", () => {
   assert.equal(scope({ ...ORDINARY, ...checks }).lane, "true");
 });
 
+test("a name git writes in quotes stays out: no rule would match it", () => {
+  const said = scope({ ...ORDINARY, "packages/core/src/auth-å.ts": "x" });
+  assert.equal(said.lane, "false");
+  assert.match(said.summary, /a name that cannot be judged/);
+});
+
 test("a removed or moved file counts by the path it had", () => {
   const main = { "packages/core/src/auth.ts": "the same content, long enough to be a move\n" };
   const [[path, content]] = Object.entries(main);
