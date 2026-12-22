@@ -1,9 +1,11 @@
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { validateAuth, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
 import { run } from "./cli.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
+import { explainSpec } from "./validate.js";
 
 const examples = new URL("../../../examples/", import.meta.url).pathname;
 
@@ -72,6 +74,22 @@ test("validate --explain says what a hero's buttons open, by rule or as written"
   const invoicing = captureIo();
   expect(await run(["validate", join(examples, "invoicing"), "--explain"], invoicing)).toBe(0);
   expect(invoicing.stdout).toContain("home hero: button opens overview; no second button");
+});
+
+test("validate --explain names the part a button leads to, and takes no start from it", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Studio }\npages:\n  home:\n    route: /\n    landing:\n      hero: { secondButton: { page: about, section: intro } }\n      story:\n        mediaText:\n        button: { section: faq }\n      faq:\n  about:\n    sections:\n      intro:\n        text:\n",
+  }).ir;
+  if (!ir) throw new Error("Invalid fixture");
+  const auth = validateAuth(
+    { path: "smithable.auth.yml", text: "smithableAuth: 0.1\nsignIn: none\n" },
+    ir,
+  ).auth;
+  if (!auth) throw new Error("Invalid fixture");
+  expect(explainSpec(ir, auth)).toContain(
+    "home hero: button opens about (by rule: the app's first page; say it with button); second button leads to intro on about",
+  );
 });
 
 test("validate --explain says where a form's message goes, and that a hero leads to its page's form", async () => {

@@ -896,6 +896,9 @@ ${values.join("\n")}
       });
   const presentedParts = (section: LandingSection): string[] => {
     const parts = sectionParts(section);
+    // Nothing to show yet: its place is kept, so a button that leads to it still goes there.
+    if (!parts.length && ledTo.has(`${page.id}/${section.name}`))
+      return [`<div id=${attr(sectionAnchor(partSections(page), section))} />`];
     const look = ux.pages[page.id]?.looks?.[section.name];
     if (!parts.length || (!look?.rhythm && !look?.measure)) return parts;
     imports.add("#/kit/Landing", "SectionPresentation");

@@ -1079,6 +1079,32 @@ test("a sample site's main action repairs a hero with a private target", async (
   expect(result.kind === "draft" && result.files["smithable.yml"]).toContain("button: contact");
 });
 
+test("a hero button to a part of the home page is an explicit local target", async () => {
+  let calls = 0;
+  const provider = answering({
+    operations: [
+      { op: "addLandingPage", args: { page: "home" } },
+      { op: "addSection", args: { page: "home", section: "contact" } },
+      { op: "setHeroButtons", args: { page: "home", buttonSection: "contact" } },
+    ],
+  });
+  const result = await draftProjectByOperations({
+    description: "An instrument repair workshop. The primary action is to contact the workshop.",
+    requireHeroTarget: true,
+    providers: [
+      {
+        ...provider,
+        complete(request) {
+          calls += 1;
+          return provider.complete(request);
+        },
+      },
+    ],
+  });
+  expect(calls).toBe(1);
+  expect(result.kind === "draft" && result.files["smithable.yml"]).toContain("section: contact");
+});
+
 test("a first answer whose list cannot be read is asked for once more, with its shape, and counted (T1718)", async () => {
   const valid = [
     { op: "setApp", args: { name: "Tasks" } },

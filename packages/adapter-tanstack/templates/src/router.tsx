@@ -30,10 +30,13 @@ export function getRouter() {
     if (typeof document === "undefined" || !toLocation.hash) return;
     // The same place loaded again (fresh data) leaves the keyboard be; its link pressed again
     // does not.
-    if (!hrefChanged && !document.activeElement?.closest("a[href*='#']")) return;
+    const pressed = document.activeElement?.closest("a[href*='#']");
+    if (!hrefChanged && !pressed) return;
     const part = document.getElementById(toLocation.hash);
     if (!part) return;
-    part.tabIndex = -1;
+    // The router scrolls to a new address; a link pressed again is scrolled to here.
+    if (pressed) part.scrollIntoView();
+    if (part.tabIndex < 0) part.tabIndex = -1;
     part.focus({ preventScroll: true });
   });
   return router;

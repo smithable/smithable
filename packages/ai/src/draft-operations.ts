@@ -446,8 +446,11 @@ function flawsOf(
   );
   const landings = ir.pages.filter((page) => page.pattern.kind === "landing");
   const home = landings.find((page) => page.route === "/") ?? landings[0];
-  const button = home?.sections.find((section) => section.kind === "hero")?.button;
-  const target = ir.pages.find((page) => page.id === button && page !== home);
+  const hero = home?.sections.find((section) => section.kind === "hero");
+  // Another page, or a part of this one (its contact form, say).
+  const target = ir.pages.find(
+    (page) => page.id === hero?.button && (page !== home || hero?.buttonSection),
+  );
   const publicTarget =
     target && auth && (auth.signIn === "none" || pageAccess(target, auth).public);
   const english = untranslated(files);
