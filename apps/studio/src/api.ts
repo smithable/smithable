@@ -162,6 +162,8 @@ export interface Project {
     content?: string;
     ux?: string;
     context?: string;
+    /** The rules the owner asked to keep checked (keep-checking.md). */
+    kept?: string;
     /** The app's other languages' files (smithable.content.<language>.yml), by language. */
     translations?: Record<string, string>;
   };

@@ -237,13 +237,16 @@ export {
   keptModel,
   keptQuestions,
   keptRoles,
+  missingWords,
   momentPhrase,
   momentText,
   namesAfter,
   readMoment,
   renameKept,
+  sameMoment,
   settleKept,
   validateKept,
+  writtenExample,
 } from "./kept-rules.js";
 export {
   LOOK_KEYS,
@@ -417,7 +420,7 @@ export {
 } from "./sections/payments.js";
 export { personaFor, sampleRoles } from "./sections/people-operations.js";
 export { EDITABLE_FILES, type EditableFile, emptyFile } from "./sections/spec-operations.js";
-export { cronProblem, cronText, timerText } from "./sections/timers.js";
+export { article, cronProblem, cronText, timerText } from "./sections/timers.js";
 export type { SensitiveKind } from "./sensitive.js";
 export { sensitiveKind } from "./sensitive.js";
 export { sha256Hex } from "./sha256.js";

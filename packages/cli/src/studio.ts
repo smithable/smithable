@@ -8,6 +8,7 @@ import { type Assumption, describedWith, type Proposal } from "@smithable/ai";
 import {
   applyOperations,
   builtInThemes,
+  KEPT_PATH,
   type OperationArgs,
   themeThumbnail,
   type Verification,
@@ -699,6 +700,7 @@ export async function studio(
         content: read("smithable.content.yml"),
         ux: read("smithable.ux.yml"),
         context: read("smithable.context.yml"),
+        kept: read(KEPT_PATH),
         translations: projectTranslations(dir),
       },
       // Each model's sample records as written, for an outgoing mail's preview in Content.
