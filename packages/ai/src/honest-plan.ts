@@ -49,33 +49,39 @@ const NO_REASON = "Smithable has nothing that does it.";
 /** Said when a model names custom work and no risk: a plan never says there is none. */
 const UNKNOWN_RISK = "I can't say beforehand what may not work.";
 
-/** Words that only point: a model puts what they stand for in their place. */
-const POINTING = new Set("them those these it dem dom den det".split(" "));
+/** Words that only point, as written: a model puts what they stand for in their place. */
+const POINTING = new Set(["them", "those", "these", "dem", "dom"]);
+const NOT = /^(?:no|not|non|none|never|without|except|inte|ej|aldrig|utan|ei|eikä|ilman)$|n['’]t$/i;
+
+/** A wording's words as written, but for the first letter's case and the marks around them. */
+const wordsOf = (wording: string) =>
+  wording
+    .trim()
+    .replace(/^\p{L}(?=\p{Ll}|\s)/u, (first) => first.toLowerCase())
+    .split(/\s+/)
+    .map((word) => word.replace(/^["'“(]+|[.,;:!?"'”)]+$/g, ""))
+    .filter(Boolean);
 
 /**
- * Whether a new wording repeats the earlier one, word for word and in its order, but for what a
- * pointing word stands for ("mark them paid", "mark invoices paid"). Only then does it stand for
- * it. In doubt both stand: the same part said twice is better than one lost.
+ * Whether a new wording is the earlier one but for what a pointing word stands for ("mark them
+ * paid", "mark invoices paid"). Only then does it take its place. In doubt both stand: the same
+ * part said twice is better than one lost.
  */
-const repeats = (said: string, earlier: string) => {
-  // Whole words as written, sign and all ("C++" is not "C#"), but for a sentence's own marks.
-  const words = (text: string) =>
-    text
-      .toLowerCase()
-      .split(/\s+/)
-      .map((word) => word.replace(/^["'“(]+|[.,;:!?"'”)]+$/g, ""))
-      .filter(Boolean);
-  const [now, before] = [words(said), words(earlier)];
-  const from = (at: number, word: number): boolean => {
-    const wanted = before[word];
-    if (wanted === undefined) return true;
-    if (now[at] === undefined) return false;
-    if (now[at] === wanted) return from(at + 1, word + 1);
-    return (
-      POINTING.has(wanted) && [1, 2, 3].some((n) => at + n <= now.length && from(at + n, word + 1))
-    );
-  };
-  return before.some((word) => !POINTING.has(word)) && now.some((_, at) => from(at, 0));
+const sameWording = (said: string, earlier: string) => {
+  const now = wordsOf(said);
+  // Every place in the new wording that the earlier one can have been read up to.
+  let places = new Set([0]);
+  for (const wanted of wordsOf(earlier)) {
+    const next = new Set<number>();
+    for (const at of places) {
+      if (now[at] === wanted) next.add(at + 1);
+      if (POINTING.has(wanted))
+        for (let n = 1; n <= 3 && at + n <= now.length && !NOT.test(now[at + n - 1] ?? ""); n++)
+          next.add(at + n);
+    }
+    places = next;
+  }
+  return now.length > 0 && places.has(now.length);
 };
 
 /**
@@ -89,7 +95,7 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
     const said = text(wants) || text(item);
     const numbered = typeof part === "number" ? before.gaps[part - 1] : undefined;
     // Other words under an earlier part's number are one part more, and the earlier one stands.
-    const old = numbered && (!said || repeats(said, numbered.wants)) ? numbered : undefined;
+    const old = numbered && (!said || sameWording(said, numbered.wants)) ? numbered : undefined;
     if (!said && !old) return [];
     return [{ part: old && part, wants: said || (old?.wants ?? ""), why: text(why) || old?.why }];
   });
@@ -103,7 +109,7 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
   );
   const gaps: Gap[] = [];
   for (const { wants, why } of [...left, ...silent])
-    if (!gaps.some((gap) => gap.wants.toLowerCase() === wants.toLowerCase()))
+    if (!gaps.some((gap) => wordsOf(gap.wants).join(" ") === wordsOf(wants).join(" ")))
       gaps.push({ wants, why: why || NO_REASON });
   if (!gaps.length) return NOTHING_NAMED;
   const work = list(answer.work).flatMap((item) => {

@@ -47,12 +47,12 @@ describe("a part once named is not dropped in silence", () => {
     const answer = {
       settled: [{ part: 1, by: ["addField"] }],
       leaves: [
-        { part: 1, wants: "the route between the customers on a map", why: "" },
+        { part: 1, wants: "The route between the customers.", why: "" },
         { wants: "A fax to each customer" },
       ],
     };
     expect(namedAfter(before, answer, ["addField"]).gaps).toEqual([
-      { wants: "the route between the customers on a map", why: route.why },
+      { wants: "The route between the customers.", why: route.why },
       { wants: "A fax to each customer", why: "Smithable has nothing that does it." },
     ]);
   });
@@ -60,7 +60,7 @@ describe("a part once named is not dropped in silence", () => {
   test("another part under an earlier one's number does not take its place", () => {
     const answer = { leaves: [{ part: 1, ...fax }] };
     expect(namedAfter({ ...before, gaps: [route] }, answer, []).gaps).toEqual([fax, route]);
-    // Shared words do not make them one: only the earlier words themselves do, in their order.
+    // Shared words do not make them one: only the earlier words themselves do, as they were.
     const under = (earlier: string, said: string) =>
       namedAfter(
         { ...before, gaps: [{ wants: earlier, why: "No." }] },
@@ -78,7 +78,14 @@ describe("a part once named is not dropped in silence", () => {
       ["export the code as C++", "export the code as C#"],
       ["lower prices by -5%", "lower prices by 5%"],
       ["sync with it", "a fax"],
-      ["it", "a fax"],
+      ["them", "not them"],
+      ["notify IT", "notify HR"],
+      ["notify IT", "notify it"],
+      ["send invoices", "never send invoices"],
+      ["send invoices", "send invoices, but not to clients"],
+      ["remind them by letter", "remind clients never by letter"],
+      ["send them by post", "send without invoices by post"],
+      ["ring them up", "ring them up on the day"],
     ] as const)
       expect(under(earlier, said).sort()).toEqual([earlier, said].sort());
     for (const [earlier, said] of [
@@ -91,10 +98,23 @@ describe("a part once named is not dropped in silence", () => {
         "cancel outdoor classes automatically when rain is forecast",
       ],
       ["räkna ut kortaste körvägen mellan dem", "räkna ut kortaste körvägen mellan kunderna"],
-      ["ring them up", "ring them up on the day"],
       ["send every new order to them by fax", "Send every new order to the customer by fax."],
     ] as const)
       expect(under(earlier, said)).toEqual([said]);
+  });
+
+  test("many pointing words are read in one pass", () => {
+    const wants = Array(400).fill("them").join(" ");
+    const said = `${Array(900).fill("x").join(" ")} not`;
+    const started = performance.now();
+    expect(
+      namedAfter(
+        { ...before, gaps: [{ wants, why: "No." }] },
+        { leaves: [{ part: 1, wants: said }] },
+        [],
+      ).gaps,
+    ).toHaveLength(2);
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 
   test("what is not a part is none, and a line of its own is one", () => {
