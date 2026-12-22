@@ -230,14 +230,15 @@ test("photos with a place and no picture are named by their records", () => {
 
 test("what a draft promises and lacks goes back to the model once, and what it adds is kept", async () => {
   const prompts: string[] = [];
-  const model = (answers: object[]): Provider => ({
+  const model = (answers: (object | string)[]): Provider => ({
     name: "fixture",
     tier: "local",
     location: "local",
     price: { input: 0, output: 0 },
     complete: async ({ user }) => {
       prompts.push(user);
-      const text = JSON.stringify(answers[prompts.length - 1] ?? { operations: [] });
+      const answer = answers[prompts.length - 1] ?? { operations: [] };
+      const text = typeof answer === "string" ? answer : JSON.stringify(answer);
       return { text, model: "fixture", inputTokens: 1, outputTokens: 1 };
     },
   });
@@ -258,16 +259,20 @@ test("what a draft promises and lacks goes back to the model once, and what it a
     { op: "removeField", args: { model: "Enquiry", field: "about" } },
     { op: "addSection", args: { page: "home", section: "contact", form: "Enquiry" } },
   ];
+  const none = { operations: [] };
   const draft = await draftProjectByOperations({
     description: ROOFER,
-    providers: [model([{ operations: first }, { operations: remedy }])],
+    providers: [model([{ operations: first }, none, { operations: remedy }])],
   });
   if (draft.kind !== "draft") throw new Error(draft.message);
+  // The flaw (a record visitors may add and nowhere to add it) has a round of its own.
+  expect(prompts[1]).toContain("no public page has a form for it");
+  expect(prompts[1]).not.toContain("not in the app");
   for (const what of [CONTACT, FORM, PHOTOS])
-    expect(prompts[1]).toContain(`not in the app: ${what}`);
-  expect(prompts[1]).not.toContain("not in the app: a page");
+    expect(prompts[2]).toContain(`not in the app: ${what}`);
+  expect(prompts[2]).not.toContain("not in the app: a page");
   // The section is there now; the details themselves are the owner's to give, and no round asks.
-  expect(prompts).toHaveLength(2);
+  expect(prompts).toHaveLength(3);
   expect(unkeptPromises(draft.files, ROOFER)).toEqual([
     { what: CONTACT, needs: expect.any(String) },
   ]);
@@ -279,7 +284,7 @@ test("what a draft promises and lacks goes back to the model once, and what it a
     providers: [model([{ operations: first }])],
   });
   if (kept.kind !== "draft") throw new Error(kept.message);
-  expect(prompts).toHaveLength(2);
+  expect(prompts).toHaveLength(3);
   expect(names(kept.files as Record<string, string>, ROOFER)).toEqual([CONTACT, FORM, PHOTOS]);
 
   // A remedy that is refused goes back with the reason (a contact form may ask for no other
@@ -306,14 +311,50 @@ test("what a draft promises and lacks goes back to the model once, and what it a
   expect(prompts[2]).toContain("cannot link to other records");
   expect(names(mended.files as Record<string, string>, ROOFER)).toEqual([CONTACT]);
 
+  // It takes away nothing but what stands in the form's way.
+  prompts.length = 0;
+  const cut = await draftProjectByOperations({
+    description: ROOFER,
+    providers: [
+      model([
+        {
+          operations: [
+            ...first,
+            { op: "addField", args: { model: "Project", field: "sister", type: "Project" } },
+          ],
+        },
+        // A round about flaws that cannot be read costs the promises nothing.
+        "<invoke>",
+        "<invoke>",
+        {
+          operations: [
+            { op: "removeField", args: { model: "Project", field: "about" } },
+            { op: "removeField", args: { model: "Project", field: "sister" } },
+            { op: "removeField", args: { model: "Enquiry", field: "email" } },
+            { op: "removeSection", args: { page: "home", section: "hero" } },
+            { op: "setPublic", args: { read: ["Project", "Enquiry"] } },
+            ...remedy,
+          ],
+        },
+      ]),
+    ],
+  });
+  if (cut.kind !== "draft") throw new Error(cut.message);
+  expect(cut.files["smithable.yml"]).toMatch(/Project:[\s\S]*about: text/);
+  expect(cut.files["smithable.yml"]).toContain("sister: Project");
+  expect(cut.files["smithable.yml"]).toContain("email: email!");
+  expect(cut.files["smithable.yml"]).toContain("hero");
+  expect(cut.operations?.filter((step) => step.op === "setPublic")).toHaveLength(1);
+  expect(names(cut.files as Record<string, string>, ROOFER)).toEqual([CONTACT]);
+
   // The reason goes back twice at most, whatever it says the next time: no round after round.
   prompts.length = 0;
-  const wrong = (field: string) => ({
-    operations: [{ op: "removeField", args: { model: "Project", field } }],
+  const wrong = (model: string) => ({
+    operations: [{ op: "addField", args: { model, field: "name", type: "string" } }],
   });
   await draftProjectByOperations({
     description: ROOFER,
-    providers: [model([{ operations: first }, ...["one", "two", "three", "four"].map(wrong)])],
+    providers: [model([{ operations: first }, ...["One", "Two", "Three", "Four"].map(wrong)])],
   });
   expect(prompts).toHaveLength(4);
 });

@@ -490,22 +490,41 @@ function flawsOf(
 
 /** Flaws that expose someone weigh far more than flaws that only look broken. */
 const EXPOSES = new Set(["public-personal-data", "visitors-read-drafts"]);
-/** What an answer about a promise may do: add, and take away what stands in the way of adding. */
+/** What an answer about a promise may do: add. */
 const ADDS = new Set([
   "addModel",
   "addField",
-  "removeField",
   "addPage",
   "addLandingPage",
   "addSectionsPage",
   "addSection",
-  "removeSection",
   "setSectionPictures",
   "setItems",
   "setText",
   "setTexts",
   "setBusiness",
 ]);
+/**
+ * Whether an answer about a promise may do this. It takes away only what stands in the way of a
+ * form: a contact section, and a field that links a record visitors may add to another.
+ */
+function adds(files: ProjectFiles, { op, args }: Step): boolean {
+  if (ADDS.has(op)) return true;
+  if (op !== "removeSection" && op !== "removeField") return false;
+  const { ir } = validateSpec({ path: "smithable.yml", text: files.spec });
+  if (!ir) return false;
+  if (op === "removeSection")
+    return ir.pages.some(
+      (p) =>
+        p.id === args.page &&
+        p.sections.some((s) => s.name === args.section && s.kind === "contact"),
+    );
+  const { auth } = validateAuth({ path: "smithable.auth.yml", text: files.auth ?? "" }, ir);
+  const field = ir.models
+    .find((m) => m.name === args.model)
+    ?.fields.find((f) => f.name === args.field);
+  return field?.type.kind === "relation" && !!auth?.public.create.includes(String(args.model));
+}
 /** What the app promises and does not have: more than one small flaw its remedy may bring. */
 const UNKEPT = "promise-unkept";
 export const weigh = (flaws: { code: string }[]) => {
@@ -646,6 +665,19 @@ export async function draftProjectByOperations(options: {
     let explained = 0;
     // Whether the round is only about promises, so its answer may add and never open anything.
     let adding = false;
+    // The promises that wait while a round is about flaws.
+    let waiting: string[] = [];
+    const nextWaiting = () => {
+      if (!waiting.length || round >= MAX_ROUNDS) return false;
+      adding = true;
+      prompt = roundOn(waiting);
+      waiting = [];
+      return true;
+    };
+    const roundOn = (flaws: string[]) => {
+      for (const f of flaws) told.add(f);
+      return `Description: ${options.description}${wording}\n\nApplied so far (do not repeat them):\n${JSON.stringify(done)}\n\nThe app is valid, but ${adding ? "lacks what it promises" : "a visitor would find it broken or too open"}:\n${flaws.map((f) => `- ${f}`).join("\n")}\n\n${adding ? ADD : REMEDY}`;
+    };
     // The best the draft has been, by its flaws: a remedy that makes it worse (personal details
     // closed in one round and opened again in the next) is not what the person gets.
     let best: { files: ProjectFiles; count: number; score: number } | undefined;
@@ -685,7 +717,9 @@ export async function draftProjectByOperations(options: {
         if (assumptions.length === 0) assumptions = assumptionsOf(answer);
       } catch (error) {
         problem = error instanceof Error ? error.message : String(error);
-        // The round about a valid draft's flaws failing leaves the draft as it was.
+        // The round about a valid draft's flaws failing leaves the draft as it was, and what it
+        // lacks is still to be added.
+        if (nextWaiting()) continue;
         if (told.size > 0 && done.length > seeded) return draftOf(droppedBefore);
         break;
       }
@@ -698,8 +732,10 @@ export async function draftProjectByOperations(options: {
         continue;
       }
       const steps = ("problem" in read ? [] : (read.operations as Step[]))
-        .filter((step) => !adding || ADDS.has(step.op))
+        .filter((step) => !adding || adds(files, step))
         .slice(0, MAX_OPERATIONS - done.length);
+      // The flaws are as intended: what the app lacks is still to be added.
+      if (steps.length === 0 && nextWaiting()) continue;
       if (steps.length === 0) {
         // In a correction round an empty answer drops what was refused; a first answer with
         // nothing in it is no draft.
@@ -765,14 +801,13 @@ export async function draftProjectByOperations(options: {
             imported || (critique && round === 1)
               ? []
               : unkeptPromises(toFiles(files), options.description);
-          const found = [
-            ...flawsOf(files, options.fullWebsiteImport, options.requireHeroTarget),
-            ...unkept.flatMap((u) =>
-              u.fix
-                ? [{ code: UNKEPT, message: `Promised, and not in the app: ${u.what}. ${u.fix}` }]
-                : [],
-            ),
-          ];
+          const broken = flawsOf(files, options.fullWebsiteImport, options.requireHeroTarget);
+          const lacking = unkept.flatMap((u) =>
+            u.fix
+              ? [{ code: UNKEPT, message: `Promised, and not in the app: ${u.what}. ${u.fix}` }]
+              : [],
+          );
+          const found = [...broken, ...lacking];
           // While a promise is unkept, what was refused goes back with the reason, unlike a flaw's
           // remedy: left out unsaid, what was asked for would be missing though the model had
           // answered it. Twice at most (the first answer's and the remedy's), never round after round.
@@ -780,7 +815,7 @@ export async function draftProjectByOperations(options: {
           const refusals =
             explained < 2 && unkept.length
               ? refused
-                  .filter((r) => (buildable ? ADDS.has(r.step.op) : r.step.op === "setBusiness"))
+                  .filter((r) => (buildable ? adds(files, r.step) : r.step.op === "setBusiness"))
                   .map((r) => `Your last answer's ${r.step.op} was refused: ${r.message}`)
               : [];
           if (refusals.length) explained += 1;
@@ -790,7 +825,10 @@ export async function draftProjectByOperations(options: {
             !found.some(({ code }) => code === "missing-landing" || EXPOSES.has(code));
           if (eligible && (!best || score < best.score))
             best = { files, count: done.length, score };
-          const flaws = last ? [] : [...found.map((f) => f.message), ...refusals];
+          // A flaw's remedy may open or close something, a promise's never: a round is about one or
+          // the other, the flaws first.
+          const about = broken.some((f) => !told.has(f.message)) ? broken : lacking;
+          const flaws = last ? [] : [...about.map((f) => f.message), ...refusals];
           if (critique && round === 1) {
             // The critique: the spec the draft became and what the checks find, to mend once.
             droppedBefore = dropped;
@@ -803,11 +841,11 @@ export async function draftProjectByOperations(options: {
             continue;
           }
           if (!flaws.some((f) => !told.has(f))) return draftOf(dropped);
-          for (const f of flaws) told.add(f);
-          adding = found.every((f) => f.code === UNKEPT);
+          adding = about !== broken;
+          waiting = adding ? [] : lacking.map((f) => f.message);
           droppedBefore = dropped;
           refused = [];
-          prompt = `Description: ${options.description}${wording}\n\nApplied so far (do not repeat them):\n${JSON.stringify(done)}\n\nThe app is valid, but ${adding ? "lacks what it promises" : "a visitor would find it broken or too open"}:\n${flaws.map((f) => `- ${f}`).join("\n")}\n\n${adding ? ADD : REMEDY}`;
+          prompt = roundOn(flaws);
           continue;
         }
         problem =
