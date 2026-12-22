@@ -1,0 +1,132 @@
+import { expect, test, vi } from "vitest";
+
+// The kit's caller.server.ts, as the generated apps get it (a path the build does not follow).
+const path: string = "../templates/src/kit/caller.server.ts";
+const tracePath: string = "../templates/src/kit/trace.server.ts";
+type Viewer = { id: string; name: string; email: string; role: string; system?: true };
+const kit = (await import(path)) as {
+  handOut(viewer: Viewer | null): Viewer | null;
+  asCaller<T>(viewer: Viewer | null, run: (caller: Viewer | null) => T): T;
+  accepted(caller: unknown): Viewer | null;
+  testCaller(viewer: Viewer): Viewer;
+};
+const { traced, outsideTrace } = (await import(tracePath)) as {
+  traced(request: Request, address: undefined, run: () => Promise<Response>): Promise<Response>;
+  outsideTrace<T>(run: () => T): T;
+};
+
+const member: Viewer = { id: "u1", name: "Maja", email: "maja@example.com", role: "member" };
+const app: Viewer = { id: "timer:daily", name: "", email: "", role: "", system: true };
+
+/** Runs inside a request of its own, as src/start.ts does. */
+async function request<T>(run: () => T | Promise<T>): Promise<T> {
+  let out: T | undefined;
+  await traced(new Request("http://app.test/"), undefined, async () => {
+    out = await run();
+    return new Response();
+  });
+  return out as T;
+}
+
+const HAND_MADE = /not handed out by the app/;
+const ELSEWHERE = /handed out for another request/;
+
+test("a caller handed out is accepted in its request, and a visitor is null (T4720)", () =>
+  request(() => {
+    const caller = kit.handOut(member);
+    expect(kit.accepted(caller)).toEqual(member);
+    expect(kit.handOut(null)).toBeNull();
+    expect(kit.accepted(null)).toBeNull();
+  }));
+
+test("a caller built by hand, copied or made from another one is refused", () =>
+  request(() => {
+    const caller = kit.handOut(member) as Viewer;
+    for (const made of [
+      member,
+      { ...member, role: "admin" },
+      { ...caller },
+      { ...caller, role: "admin" },
+      Object.create(caller),
+      new Proxy(caller, {}),
+      structuredClone(caller),
+      undefined,
+      "u1",
+    ])
+      expect(() => kit.accepted(made)).toThrow(HAND_MADE);
+  }));
+
+test("a caller cannot be changed, and is not the viewer it was made from", () =>
+  request(() => {
+    const viewer = { ...member };
+    const caller = kit.handOut(viewer) as Viewer;
+    expect(() => {
+      caller.role = "admin";
+    }).toThrow(TypeError);
+    expect(() => Object.defineProperty(caller, "role", { value: "admin" })).toThrow(TypeError);
+    expect(() => Object.setPrototypeOf(caller, { system: true })).toThrow(TypeError);
+    viewer.role = "admin";
+    expect(kit.accepted(caller)?.role).toBe("member");
+  }));
+
+test("a caller counts in no other request, also while its own still runs", async () => {
+  let kept: Viewer | null = null;
+  let end: () => void = () => {};
+  const first = request(async () => {
+    kept = kit.handOut(member);
+    await new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    // Its own request still takes it, after the other one was refused it.
+    expect(kit.accepted(kept)).toEqual(member);
+  });
+  await request(() => expect(() => kit.accepted(kept)).toThrow(ELSEWHERE));
+  expect(() => kit.accepted(kept)).toThrow(ELSEWHERE);
+  end();
+  await first;
+  await request(() => expect(() => kit.accepted(kept)).toThrow(ELSEWHERE));
+});
+
+test("code that follows in the same request gets the same caller", () =>
+  request(() => {
+    const caller = kit.handOut(member);
+    kit.asCaller(caller, (hook) => {
+      expect(hook).toBe(caller);
+      expect(kit.accepted(hook)).toEqual(member);
+    });
+  }));
+
+test("a job without a request is a run of its own: the app's caller is not kept for the next", async () => {
+  let kept: Viewer | null = null;
+  await kit.asCaller(app, async (caller) => {
+    kept = caller;
+    await Promise.resolve();
+    expect(kit.accepted(caller)?.system).toBe(true);
+    // A hook of what the job changed is part of the run.
+    await kit.asCaller(caller, async (hook) => expect(hook).toBe(caller));
+  });
+  expect(() => kit.accepted(kept)).toThrow(ELSEWHERE);
+  await kit.asCaller(app, async () => expect(() => kit.accepted(kept)).toThrow(ELSEWHERE));
+  await request(() => expect(() => kit.accepted(kept)).toThrow(ELSEWHERE));
+});
+
+test("outside a request and a job nobody is handed a caller, and a request's counts no more", () =>
+  request(() => {
+    const caller = kit.handOut(member);
+    outsideTrace(() => {
+      expect(() => kit.accepted(caller)).toThrow(ELSEWHERE);
+      expect(() => kit.handOut(member)).toThrow(/within a request or a job/);
+    });
+  }));
+
+test("a test's caller counts in every request of the test, and is made in a test run only", async () => {
+  const caller = kit.testCaller(member);
+  expect(kit.accepted(caller)).toEqual(member);
+  await request(() => expect(kit.accepted(caller)).toEqual(member));
+  vi.stubEnv("MODE", "production");
+  try {
+    expect(() => kit.testCaller(member)).toThrow(/test run only/);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

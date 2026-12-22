@@ -2,6 +2,7 @@
 
 import { type ActionIR, kebab, pascal, type QueryIR, type SpecIR } from "@smithable/core";
 import { commentText, HEADER, inert, modelNamed, names, type Texts } from "../shared.js";
+import { useModule } from "../use.js";
 import { actionNames } from "./inputs.js";
 
 /** The type of a query's result: records as the returned model's data functions give them. */
@@ -27,15 +28,15 @@ export function queryStub(query: QueryIR, ir: SpecIR, t: Texts): string {
       : []),
   ];
   return `// Your implementation of the "${query.name}" query in smithable.yml. Smithable created this file
-// once and never changes it. Start from the records the viewer may read (the data functions in
-// src/generated/*.server.ts check access), then choose and order them.
-import { ${n.data} } from "#/generated/${kebab(query.returns)}.server";
+// once and never changes it. Start from the records the viewer may read (the functions in
+// src/generated/use/ check access), then choose and order them.
 import type { ${pascal(query.name)}Rows } from "#/generated/queries/${kebab(query.name)}";
-import type { Viewer } from "#/kit/access";
+import type { Caller } from "#/generated/use/caller.server";
+import { ${n.tableKey} } from "${useModule(modelNamed(ir, query.returns))}";
 
-${doc.length ? `/**\n${doc.map((l) => ` *${l ? ` ${commentText(l)}` : ""}`).join("\n")}\n */\n` : ""}export async function ${query.name}(viewer: Viewer | null): Promise<${pascal(query.name)}Rows> {
+${doc.length ? `/**\n${doc.map((l) => ` *${l ? ` ${commentText(l)}` : ""}`).join("\n")}\n */\n` : ""}export async function ${query.name}(viewer: Caller | null): Promise<${pascal(query.name)}Rows> {
   // Not written yet: every ${inert(n.label.toLowerCase())} the viewer may read, newest first.
-  return ${n.data}.list(viewer);
+  return ${n.tableKey}.list(viewer);
 }
 `;
 }
@@ -53,11 +54,11 @@ export function actionStub(action: ActionIR): string {
 // once and never changes it. The input and output types are generated from the spec, so a change
 // to the action's input or output shows up here as a type error.
 // \`viewer\` is the signed-in user (null for a visitor). The records the input refers to are ones
-// they may read; the data functions in src/generated/*.server.ts check access for them.
+// they may read; the functions in src/generated/use/ check access for them.
 import type { ${a.inputType}, ${a.outputType}${action.custom && action.touches ? `, ${a.touches}` : ""} } from "${a.module}";
-import type { Viewer } from "#/kit/access";
+import type { Caller } from "#/generated/use/caller.server";
 
-${doc.length ? `/**\n${doc.map((l) => ` *${l ? ` ${commentText(l)}` : ""}`).join("\n")}\n */\n` : ""}export async function ${action.name}(input: ${a.inputType}, _viewer: Viewer | null${action.custom && action.touches ? `, _touched: ${a.touches}` : ""}): Promise<${a.outputType}> {
+${doc.length ? `/**\n${doc.map((l) => ` *${l ? ` ${commentText(l)}` : ""}`).join("\n")}\n */\n` : ""}export async function ${action.name}(input: ${a.inputType}, _viewer: Caller | null${action.custom && action.touches ? `, _touched: ${a.touches}` : ""}): Promise<${a.outputType}> {
   throw new Error(\`${action.name} is not implemented yet (input: \${JSON.stringify(input)}).\`);
 }
 `;

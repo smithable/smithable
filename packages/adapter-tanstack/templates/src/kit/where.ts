@@ -5,9 +5,7 @@
 // refused in the app's words, naming what exists, when it names a field or value that does not.
 import {
   and,
-  asc,
   type Column,
-  desc,
   eq,
   gt,
   gte,
@@ -21,6 +19,8 @@ import {
 } from "drizzle-orm";
 import { BadInput } from "./refusal";
 import { relatedContains } from "./search";
+
+export { sortOf } from "./condition";
 
 /**
  * A value no record has (a choice's value that does not exist, a reference by a name nothing
@@ -184,19 +184,6 @@ export function whereFromQuery(
     } else where[key] = value;
   }
   return where;
-}
-
-/** "field" from low to high, "-field" from high to low, among the columns that can be sorted. */
-export function sortOf(columns: Record<string, Column>, sort: string | undefined): SQL | undefined {
-  if (!sort) return undefined;
-  const column = Object.hasOwn(columns, sort.replace(/^-/, ""))
-    ? columns[sort.replace(/^-/, "")]
-    : undefined;
-  if (!column)
-    throw new BadInput(
-      `There is no field "${sort.replace(/^-/, "")}" to sort by. Fields: ${Object.keys(columns).join(", ")}.`,
-    );
-  return sort.startsWith("-") ? desc(column) : asc(column);
 }
 
 /** The words of a search: letters and digits, so "ship lamp" finds "ship's lamp". */

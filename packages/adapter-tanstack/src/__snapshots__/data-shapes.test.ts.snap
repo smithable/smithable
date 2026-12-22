@@ -108,12 +108,13 @@ export const customerData = {
     return found.length === new Set(ids).size;
   },
 
-  /** The customers the viewer may read; \`where\` narrows them, e.g. to a search. */
-  async list(viewer: Viewer | null, where?: SQL) {
+  /** The customers the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(customerAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const found = customerData.shownRefs(viewer, await db.query.customers.findMany({
       where: and(customerData.readable(viewer), where),
-      orderBy: (t, { desc }) => [desc(t.id)],
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
@@ -571,13 +572,14 @@ export const bookingData = {
     return found !== undefined;
   },
 
-  /** The bookings the viewer may read; \`where\` narrows them, e.g. to a search. */
-  async list(viewer: Viewer | null, where?: SQL) {
+  /** The bookings the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(bookingAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const found = bookingData.shownRefs(viewer, await db.query.bookings.findMany({
       where: and(bookingData.readable(viewer), where),
       with: { session: { columns: { id: true } } },
-      orderBy: (t, { desc }) => [desc(t.id)],
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
@@ -1058,12 +1060,13 @@ export const sessionData = {
     return found !== undefined;
   },
 
-  /** The sessions the viewer may read; \`where\` narrows them, e.g. to a search. */
-  async list(viewer: Viewer | null, where?: SQL) {
+  /** The sessions the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(sessionAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const found = sessionData.shownRefs(viewer, await db.query.sessions.findMany({
       where: and(sessionData.readable(viewer), where),
-      orderBy: (t, { desc }) => [desc(t.id)],
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
@@ -1481,12 +1484,13 @@ export const orderData = {
     return found !== undefined;
   },
 
-  /** The orders the viewer may read; \`where\` narrows them, e.g. to a search. */
-  async list(viewer: Viewer | null, where?: SQL) {
+  /** The orders the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(orderAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const found = orderData.shownRefs(viewer, await db.query.orders.findMany({
       where: and(orderData.readable(viewer), where),
-      orderBy: (t, { desc }) => [desc(t.id)],
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     return rows.map(withOrderFormulas);
@@ -1948,13 +1952,14 @@ export const messageData = {
     return found !== undefined;
   },
 
-  /** The messages the viewer may read; \`where\` narrows them, e.g. to a search. */
-  async list(viewer: Viewer | null, where?: SQL) {
+  /** The messages the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(messageAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const found = messageData.shownRefs(viewer, await db.query.messages.findMany({
       where: and(messageData.readable(viewer), where),
       with: { supportCase: { columns: { id: true, subject: true } }, agent: { columns: { id: true, name: true } } },
-      orderBy: (t, { desc }) => [desc(t.id)],
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
@@ -2507,12 +2512,13 @@ export const supportCaseData = {
     return inArray(schema.supportCases.id, fresh) as SQL;
   },
 
-  /** The support cases the viewer may read; \`where\` narrows them, e.g. to a search. */
-  async list(viewer: Viewer | null, where?: SQL) {
+  /** The support cases the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(supportCaseAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const rows = supportCaseData.shownRefs(viewer, await db.query.supportCases.findMany({
       where: and(supportCaseData.readable(viewer), where),
-      orderBy: (t, { desc }) => [desc(t.id)],
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     return rows;
   },
@@ -3015,12 +3021,13 @@ export const visitData = {
     return found !== undefined;
   },
 
-  /** The visits the viewer may read; \`where\` narrows them, e.g. to a search. */
-  async list(viewer: Viewer | null, where?: SQL) {
+  /** The visits the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(visitAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const rows = visitData.shownRefs(viewer, await db.query.visits.findMany({
       where: and(visitData.readable(viewer), where),
-      orderBy: (t, { desc }) => [desc(t.id)],
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     return rows;
   },
@@ -3458,12 +3465,13 @@ export const businessProfileData = {
     return found !== undefined;
   },
 
-  /** The business profiles the viewer may read; \`where\` narrows them, e.g. to a search. */
-  async list(viewer: Viewer | null, where?: SQL) {
+  /** The business profiles the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(businessProfileAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const found = businessProfileData.shownRefs(viewer, await db.query.businessProfiles.findMany({
       where: and(businessProfileData.readable(viewer), where),
-      orderBy: (t, { desc }) => [desc(t.id)],
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
@@ -4164,12 +4172,13 @@ export const clientData = {
     return found !== undefined;
   },
 
-  /** The clients the viewer may read; \`where\` narrows them, e.g. to a search; \`order\` sorts them before the newest-first rest. */
-  async list(viewer: Viewer | null, where?: SQL, order?: SQL) {
+  /** The clients the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, order?: SQL, limit?: number) {
     if (readScope(clientAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const found = clientData.shownRefs(viewer, await db.query.clients.findMany({
       where: and(clientData.readable(viewer), where),
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
@@ -4978,13 +4987,14 @@ export const invoiceData = {
     return found !== undefined;
   },
 
-  /** The invoices the viewer may read; \`where\` narrows them, e.g. to a search; \`order\` sorts them before the newest-first rest. */
-  async list(viewer: Viewer | null, where?: SQL, order?: SQL) {
+  /** The invoices the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, order?: SQL, limit?: number) {
     if (readScope(invoiceAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const found = invoiceData.shownRefs(viewer, await db.query.invoices.findMany({
       where: and(invoiceData.readable(viewer), where),
       with: { client: { columns: { id: true, name: true } }, lines: true },
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     // The related records are here for the totals only: some may not be the viewer's to read.
@@ -5969,13 +5979,14 @@ export const invoiceLineData = {
     return found !== undefined;
   },
 
-  /** The invoice lines the viewer may read; \`where\` narrows them, e.g. to a search. */
-  async list(viewer: Viewer | null, where?: SQL) {
+  /** The invoice lines the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(invoiceLineAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const found = invoiceLineData.shownRefs(viewer, await db.query.invoiceLines.findMany({
       where: and(invoiceLineData.readable(viewer), where),
       with: { invoice: { columns: { id: true, number: true, deletedAt: true } } },
-      orderBy: (t, { desc }) => [desc(t.id)],
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     return rows.map(withInvoiceLineFormulas);
@@ -6614,12 +6625,13 @@ export const authorData = {
     return found !== undefined;
   },
 
-  /** The authors the viewer may read; \`where\` narrows them, e.g. to a search. */
-  async list(viewer: Viewer | null, where?: SQL) {
+  /** The authors the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(authorAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const rows = authorData.shownRefs(viewer, await db.query.authors.findMany({
       where: and(authorData.readable(viewer), where),
-      orderBy: (t, { desc }) => [desc(t.id)],
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     return rows;
   },
@@ -7054,13 +7066,14 @@ export const bookData = {
     return found !== undefined;
   },
 
-  /** The books the viewer may read; \`where\` narrows them, e.g. to a search. */
-  async list(viewer: Viewer | null, where?: SQL) {
+  /** The books the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(bookAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const rows = bookData.shownRefs(viewer, await db.query.books.findMany({
       where: and(bookData.readable(viewer), where),
       with: { author: { columns: { id: true, name: true } } },
-      orderBy: (t, { desc }) => [desc(t.id)],
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     return rows;
   },
@@ -7608,12 +7621,13 @@ export const orderData = {
     return found !== undefined;
   },
 
-  /** The orders the viewer may read; \`where\` narrows them, e.g. to a search. */
-  async list(viewer: Viewer | null, where?: SQL) {
+  /** The orders the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(orderAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const found = orderData.shownRefs(viewer, await db.query.orders.findMany({
       where: and(orderData.readable(viewer), where),
-      orderBy: (t, { desc }) => [desc(t.id)],
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
@@ -8039,13 +8053,14 @@ export const requestData = {
     return found !== undefined;
   },
 
-  /** The requests the viewer may read; \`where\` narrows them, e.g. to a search. */
-  async list(viewer: Viewer | null, where?: SQL) {
+  /** The requests the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(requestAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const found = requestData.shownRefs(viewer, await db.query.requests.findMany({
       where: and(requestData.readable(viewer), where),
       with: { handler: { columns: { id: true, name: true } } },
-      orderBy: (t, { desc }) => [desc(t.id)],
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
@@ -8474,13 +8489,14 @@ export const taskData = {
     return found !== undefined;
   },
 
-  /** The tasks the viewer may read; \`where\` narrows them, e.g. to a search. */
-  async list(viewer: Viewer | null, where?: SQL) {
+  /** The tasks the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(taskAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const rows = taskData.shownRefs(viewer, await db.query.tasks.findMany({
       where: and(taskData.readable(viewer), where),
       with: { assignee: { columns: { id: true, name: true } } },
-      orderBy: (t, { desc }) => [desc(t.id)],
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     return rows;
   },
@@ -8989,12 +9005,13 @@ export const listingData = {
     return found !== undefined;
   },
 
-  /** The listings the viewer may read; \`where\` narrows them, e.g. to a search. */
-  async list(viewer: Viewer | null, where?: SQL) {
+  /** The listings the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(listingAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const found = listingData.shownRefs(viewer, await db.query.listings.findMany({
       where: and(listingData.readable(viewer), where),
-      orderBy: (t, { desc }) => [desc(t.id)],
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
@@ -9505,12 +9522,13 @@ export const tenantData = {
     return found !== undefined;
   },
 
-  /** The tenants the viewer may read; \`where\` narrows them, e.g. to a search. */
-  async list(viewer: Viewer | null, where?: SQL) {
+  /** The tenants the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(tenantAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const found = tenantData.shownRefs(viewer, await db.query.tenants.findMany({
       where: and(tenantData.readable(viewer), where),
-      orderBy: (t, { desc }) => [desc(t.id)],
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     return veiled(viewer, rows);
@@ -9947,13 +9965,14 @@ export const messageData = {
     return found !== undefined;
   },
 
-  /** The messages the viewer may read; \`where\` narrows them, e.g. to a search. */
-  async list(viewer: Viewer | null, where?: SQL) {
+  /** The messages the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(messageAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const found = messageData.shownRefs(viewer, await db.query.messages.findMany({
       where: and(messageData.readable(viewer), where),
       with: { supportCase: { columns: { id: true, subject: true } }, agent: { columns: { id: true, name: true } } },
-      orderBy: (t, { desc }) => [desc(t.id)],
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
@@ -10434,12 +10453,13 @@ export const supportCaseData = {
     return inArray(schema.supportCases.id, fresh) as SQL;
   },
 
-  /** The support cases the viewer may read; \`where\` narrows them, e.g. to a search. */
-  async list(viewer: Viewer | null, where?: SQL) {
+  /** The support cases the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(supportCaseAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const found = supportCaseData.shownRefs(viewer, await db.query.supportCases.findMany({
       where: and(supportCaseData.readable(viewer), where),
-      orderBy: (t, { desc }) => [desc(t.id)],
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;

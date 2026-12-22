@@ -137,7 +137,10 @@ export function dashboardParts(
       };
     }
     if (item.kind === "list") {
-      if (item.query) route.add(`#/custom/queries/${kebab(item.query)}`, item.query);
+      if (item.query)
+        route
+          .add(`#/custom/queries/${kebab(item.query)}`, item.query)
+          .add("#/kit/caller.server", "asCaller");
       else route.add("#/kit/aggregate", "latest");
       const n = names(model, t);
       view
@@ -146,7 +149,7 @@ export function dashboardParts(
         .add("#/kit/ModelTable", "ModelTable");
       values.push(
         item.query
-          ? `${item.name}: (await ${refusable(item.model) ? `Promise.resolve().then(() => ${item.query}(viewer)).catch(unlessRefused))?` : `${item.query}(viewer))`}.slice(0, ${item.limit ?? 5})`
+          ? `${item.name}: (await ${refusable(item.model) ? `Promise.resolve().then(() => asCaller(viewer, ${item.query})).catch(unlessRefused))?` : `asCaller(viewer, ${item.query}))`}.slice(0, ${item.limit ?? 5})`
           : `${item.name}: latest(${filtered}, ${item.limit ?? 5})`,
       );
       const target = ir.pages.find((p) => pageModel(p) === model.name);

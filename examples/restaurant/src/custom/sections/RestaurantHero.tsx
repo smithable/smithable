@@ -2,13 +2,13 @@ import { createServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 import { app } from "#/generated/app";
 import type { CustomSectionProps } from "#/generated/custom";
-import { venueData } from "#/generated/venue.server";
+import { currentCaller } from "#/generated/use/caller.server";
+import { venues } from "#/generated/use/venue.server";
 import { contactHref } from "#/kit/contact-href";
 import { Hero, type LandingLink } from "#/kit/Landing";
-import { currentViewer } from "#/lib/viewer.server";
 
 const loadBooking = createServerFn().handler(async () => {
-  const venue = await venueData.first(await currentViewer());
+  const venue = await venues.first(await currentCaller());
   return contactHref(venue?.bookingUrl ?? undefined) ?? null;
 });
 
