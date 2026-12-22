@@ -35,7 +35,7 @@ export function photosAssumption(
     ? {
         part: "app",
         question: "Where are the photos?",
-        chosen: `No photos yet. There is a place for your own in ${listed(empty)}.`,
+        chosen: `There are no photos yet in ${listed(empty)}, only a place for your own.`,
         options: [],
       }
     : undefined;

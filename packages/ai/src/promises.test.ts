@@ -79,6 +79,11 @@ test.each([
   "A public site for our club, where members fill in a feedback form.",
   "Our club's public site. Add a contact form only signed-in members can use.",
   "Visitors read about our club. The contact form is members only.",
+  "Visitors can browse, and staff can submit the contact form.",
+  "The contact form is not for visitors.",
+  "A public site for a club. Visitors can't use the contact form.",
+  "A public site with an internal feedback form.",
+  "A public directory with each supplier's address and opening hours.",
   "A public shop. Staff manage supplier opening hours.",
   "A public directory of suppliers, with opening hours for each supplier.",
   "A public shop. Staff fill in the contact form for customers who phone.",
@@ -277,20 +282,20 @@ test("what a draft promises and lacks goes back to the model once, and what it a
   expect(prompts[2]).toContain("cannot link to other records");
   expect(names(mended.files as Record<string, string>, ROOFER)).toEqual([CONTACT]);
 
-  // The reason goes back once, whatever it says the next time: no round after round.
+  // The reason goes back twice at most, whatever it says the next time: no round after round.
   prompts.length = 0;
   const wrong = (field: string) => ({
     operations: [{ op: "removeField", args: { model: "Project", field } }],
   });
   await draftProjectByOperations({
     description: ROOFER,
-    providers: [model([{ operations: first }, wrong("one"), wrong("two"), wrong("three")])],
+    providers: [model([{ operations: first }, ...["one", "two", "three", "four"].map(wrong)])],
   });
-  expect(prompts).toHaveLength(3);
+  expect(prompts).toHaveLength(4);
 });
 
 test("a call for a quote is a phone, not a form", () => {
-  expect(names(bare, "Visitors see our team and send an enquiry.")).toEqual([FORM]);
+  expect(names(bare, "Visitors can request a quote by phone.")).toEqual([]);
   expect(names(bare, "We want visitors to request a quote.")).toEqual([FORM]);
   expect(names(bare, "Visitors can call us to request a quote, or send an enquiry.")).toEqual([
     CONTACT,
@@ -324,7 +329,7 @@ test("a long description hides nothing that comes after it", () => {
     "  name: Bare",
     "  name: Bare\n  description: Our work, with a contact form.",
   );
-  const long = `${"We build roofs. ".repeat(5000)}\n\nAnswers:\n- Should it show photos? Yes`;
+  const long = `${"We build roofs. ".repeat(5000)}\n\nAnswers:\n- Should it show photos? Yes\n- And? ${"roofs ".repeat(5000)}`;
   expect(names({ ...bare, "smithable.yml": says }, long)).toEqual([FORM, PHOTOS]);
 });
 

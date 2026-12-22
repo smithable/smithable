@@ -492,7 +492,7 @@ const EXPOSES = new Set(["public-personal-data", "visitors-read-drafts"]);
 /** What the app promises and does not have: more than one small flaw its remedy may bring. */
 const UNKEPT = "promise-unkept";
 const weigh = (flaws: { code: string }[]) =>
-  flaws.reduce((n, f) => n + (EXPOSES.has(f.code) ? 100 : f.code === UNKEPT ? 2 : 1), 0);
+  flaws.reduce((n, f) => n + (EXPOSES.has(f.code) ? 10_000 : f.code === UNKEPT ? 2 : 1), 0);
 
 /** Requirements shared by the two drafting modes for a full website import. */
 export function websiteDraftProblem(
@@ -622,7 +622,7 @@ export async function draftProjectByOperations(options: {
     // still named.
     const told = new Set<string>();
     let droppedBefore: string[] = [];
-    let explained = false;
+    let explained = 0;
     // The best the draft has been, by its flaws: a remedy that makes it worse (personal details
     // closed in one round and opened again in the next) is not what the person gets.
     let best: { files: ProjectFiles; count: number; score: number } | undefined;
@@ -741,13 +741,14 @@ export async function draftProjectByOperations(options: {
                 : [],
             ),
           ];
-          // A promise's remedy that was refused goes back once with the reason, unlike a flaw's:
-          // left out unsaid, what was asked for would be missing though the model had answered it.
+          // While a promise is unkept, what was refused goes back with the reason, unlike a flaw's
+          // remedy: left out unsaid, what was asked for would be missing though the model had
+          // answered it. Twice at most (the first answer's and the remedy's), never round after round.
           const refusals =
-            told.size && !explained && unkept.length
+            explained < 2 && unkept.length
               ? refused.map((r) => `Your last answer's ${r.step.op} was refused: ${r.message}`)
               : [];
-          if (refusals.length) explained = true;
+          if (refusals.length) explained += 1;
           const score = weigh(found);
           const eligible =
             !options.fullWebsiteImport ||

@@ -45,11 +45,14 @@ const READ = 8000;
 function asked(description: string): string {
   if (description.startsWith(PAGE_START)) return "";
   const [own = "", answers = ""] = description.split("\n\nAnswers:\n");
-  const said = answers.split("\n").map((line) => {
-    const [, question = "", answer = ""] = /^- (.*?[?)]) (.*)$/.exec(line) ?? [];
-    return /^(yes|ja)\b/i.test(answer) ? `${question} ${answer}` : answer;
-  });
-  return [own.slice(0, READ), said.join("\n").slice(0, READ)].join("\n");
+  const said = answers
+    .slice(0, READ)
+    .split("\n")
+    .map((line) => {
+      const [, question = "", answer = ""] = /^- (.*?[?)]) (.*)$/.exec(line) ?? [];
+      return /^(yes|ja)\b/i.test(answer) ? `${question} ${answer}` : answer;
+    });
+  return [own.slice(0, READ), said.join("\n")].join("\n");
 }
 
 /** What puts a clause off: "photos can come later". */
@@ -109,6 +112,7 @@ const OUR_DETAILS: [RegExp, Detail[]][] = [
     ["hours"],
   ],
 ];
+const EACH = /(?<!\p{L})(?:each|every|their|varje|deras)(?!\p{L})|\p{L}['’]s /iu;
 const CONTACT =
   /(?<!\p{L})(?:contact (?:details|information|info)|kontaktuppgifter|kontaktinformation)(?!\p{L})/giu;
 /** What comes before somebody else's: "customers with contact details", "their contact details". */
@@ -120,14 +124,17 @@ const FORM_NAMED =
 const FORM_SENT =
   /(?<!\p{L})(?:send|sends|make|makes|submit)(?: us)? (?:an? |their )?(?:enquir|inquir)|(?<!\p{L})(?:ask|asks|asking|request|requests)(?: us)?(?: for)? an? (?:free )?(?:quote|estimate)(?!\p{L})|(?<!\p{L})(?:skicka|skickar) (?:in )?(?:en )?förfråg|(?<!\p{L})be(?:r|gär|gära)? (?:om )?(?:en )?offert(?!\p{L})/giu;
 
-/** Who a sentence is about: somebody with an account, or a visitor. The first named decides. */
-const WHO =
-  /(?<!\p{L})(?:(staff|team|employees?|colleagues?|members?|admins?|administrators?|users?|signed[- ]in|logged[- ]in|personal(?:en)?|medlem(?:mar)?|inloggade?)|visitors?|anyone|anybody|people|customers?|besökare|kunder|vem som helst)(?!\p{L})/iu;
-/** Kept to people with an account, wherever the sentence says so. */
-const MEMBERS_ONLY =
-  /(?<!\p{L})(?:only|endast|bara)(?!\p{L})[^.\n]{0,40}(?<!\p{L})(?:staff|team|employees?|colleagues?|members?|admins?|administrators?|users?|sign(?:ed)?[- ]in|log(?:ged)?[- ]in|personal|medlemmar|inloggade)(?!\p{L})|(?<!\p{L})(?:staff|team|employees?|colleagues?|members?|users?|medlemmar|personal)[- ](?:only|endast|bara)(?!\p{L})/iu;
-/** Asked for another way: "call us to request a quote". */
+/**
+ * A sentence about people with an account, or one that rules visitors out. Its form is never
+ * called missing, whoever else it names: the remedy lets anyone add a record, so any doubt is a
+ * silence.
+ */
+const CLOSED =
+  /(?<!\p{L})(?:staff|team|crew|employees?|colleagues?|members?|admins?|administrators?|users?|sign(?:s|ed|ing)?[- ]in|log(?:s|ged|ging)?[- ]in|accounts?|internal|private|personal(?:en)?|medlem(?:mar|marna)?|anställda|inloggade?|loggar in|konto|intern|interna)(?!\p{L})|(?<!\p{L})(?:no|not|never|n['’]t|inte|inga|ej)(?!\p{L})[^.\n]*(?<!\p{L})(?:visitors?|anyone|public|besökare)(?!\p{L})|(?<!\p{L})(?:visitors?|anyone|besökare)(?!\p{L})[^.\n]*(?:(?<!\p{L})(?:not|never|inte|ej)(?!\p{L})|cannot|can['’]t)/iu;
+/** Asked for another way: "call us to request a quote", "a quote by phone". */
 const BY_PHONE = /(?<!\p{L})(?:call|phone|ring|visit|e-?mail)(?!\p{L})[^.,\n]* to\s*$/iu;
+const THEN_BY_PHONE =
+  /^\S* (?:by|over the|on the|via|per) (?:phone|telephone|e-?mail|telefon|e-?post)/iu;
 
 const PHOTOS =
   /(?<!\p{L})(?:photos?|photographs?|pictures|images|foton?|bilder|(?:with|and|has|its) an? (?:picture|image))(?!\p{L})/iu;
@@ -217,7 +224,12 @@ const openPages = ({ ir, auth }: App) =>
   ir.pages.filter((p) => auth && (auth.signIn === "none" || pageAccess(p, auth).public));
 
 function contactMissing(app: App, text: string): Unkept | undefined {
-  const asked = OUR_DETAILS.flatMap(([re, any]) => (re.test(text) ? [any] : []));
+  // "Each supplier's address and opening hours" are not the firm's.
+  const own = text
+    .split(/[.!?\n]/)
+    .filter((s) => /(?<!\p{L})(?:our|us|vår|våra|vårt|oss)(?!\p{L})/iu.test(s) || !EACH.test(s))
+    .join("\n");
+  const asked = OUR_DETAILS.flatMap(([re, any]) => (re.test(own) ? [any] : []));
   if (
     !asked.includes(REACH) &&
     [...text.matchAll(CONTACT)].some(
@@ -253,18 +265,19 @@ const takesForm = (model: string, open: PageIR[]) =>
       p.sections.some((s) => s.form === model),
   );
 
-function formMissing(app: App, text: string): Unkept | undefined {
-  // A form is only missing for visitors: never read as theirs what a sentence gives to staff or
-  // to whoever signs in, since its remedy lets anyone add a record. Where people make their own
-  // account, what they send may be theirs once signed in, unless the sentence says visitors do.
+function formMissing(app: App, said: string): Unkept | undefined {
+  // Where people make their own account, what they send may be theirs once signed in, unless the
+  // sentence says visitors do.
   const signsUp = app.auth?.signIn !== "none" && app.auth?.signIn.selfSignUp;
-  const promises = text.split(/[.!?\n]/).some((sentence) => {
-    const who = WHO.exec(sentence);
-    if (who?.[1] || MEMBERS_ONLY.test(sentence)) return false;
+  const promises = said.split(/[.!?\n]/).some((whole) => {
+    if (CLOSED.test(whole)) return false;
+    const sentence = wanted(whole);
     if (FORM_NAMED.test(sentence)) return true;
-    if (signsUp && !/visitor|besökare/i.test(who?.[0] ?? "")) return false;
+    if (signsUp && !/visitor|besökare/i.test(sentence)) return false;
     return [...sentence.matchAll(FORM_SENT)].some(
-      (m) => !BY_PHONE.test(sentence.slice(0, m.index)),
+      (m) =>
+        !BY_PHONE.test(sentence.slice(0, m.index)) &&
+        !THEN_BY_PHONE.test(sentence.slice(m.index + m[0].length)),
     );
   });
   if (!promises) return undefined;
@@ -330,7 +343,7 @@ function promised({ ir, content }: App, description: string): string {
   const privacy = ir.pages
     .filter((p) => p.pattern.kind === "legal")
     .map((p) => content.pages[p.id]?.privacy?.custom ?? "");
-  return wanted([asked(description), ir.app.description ?? "", ...privacy].join("\n"));
+  return [asked(description), ir.app.description ?? "", ...privacy].join("\n");
 }
 
 /**
@@ -343,13 +356,14 @@ export function unkeptPromises(
 ): Unkept[] {
   const app = read(files);
   if (!app) return [];
-  const text = promised(app, description);
+  const said = promised(app, description);
+  const text = wanted(said);
   // Contact details and a form are for visitors: in an app for a team alone the words are about
   // its records.
   const visited =
     openPages(app).length > 0 || readDescription(asked(description)).visitors === "read";
   const found = [
-    ...(visited ? [contactMissing(app, text), formMissing(app, text)] : []),
+    ...(visited ? [contactMissing(app, text), formMissing(app, said)] : []),
     photosMissing(app, text),
     ...pagesMissing(app, text),
   ].filter((u): u is Unkept => u !== undefined);
@@ -366,7 +380,7 @@ export function photosToAdd(
   withPictures: ReadonlySet<string>,
 ): string[] {
   const app = read(files);
-  if (!app || !PHOTOS.test(promised(app, description))) return [];
+  if (!app || !PHOTOS.test(wanted(promised(app, description)))) return [];
   const open = openPages(app);
   const records = pictured(app, open)
     .filter((m) => !withPictures.has(m.name))

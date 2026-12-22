@@ -52,7 +52,7 @@ test("what is missing is named, and only what can be built is offered", () => {
 
 test("photos with a place and none to show are said, by the records they belong to", () => {
   expect(photosAssumption(files, asked, [])?.chosen).toBe(
-    "No photos yet. There is a place for your own in Jobs.",
+    "There are no photos yet in Jobs, only a place for your own.",
   );
 });
 
@@ -98,7 +98,7 @@ test("new --describe says what its first version lacks, after the model had its 
   expect(asked.filter((a) => a.includes("Promised, and not in the app"))).toHaveLength(1);
   const missing =
     "A first version without your contact details and a form for visitors to write to you.";
-  const photos = "No photos yet. There is a place for your own in Projects.";
+  const photos = "There are no photos yet in Projects, only a place for your own.";
   // In Studio, Smith's first answer; on the command line, in what is printed.
   expect(shown.map((a) => a.chosen)).toEqual(expect.arrayContaining([missing, photos]));
   expect(told.join("")).toContain(missing);
