@@ -53,6 +53,7 @@ export function ReleaseReview({
   publishHint,
   summary,
   map,
+  onContinue,
   onClose,
 }: {
   review?: Review;
@@ -64,6 +65,8 @@ export function ReleaseReview({
   publishHint?: ReactNode;
   summary: ReactNode;
   map: ReactNode;
+  /** On the hosted service: on to publishing, open items or not. */
+  onContinue?: () => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -388,7 +391,9 @@ export function ReleaseReview({
               <p className="text-sm text-muted" data-review-count>
                 {openItems === 0
                   ? "Review complete · 0 open items"
-                  : `${openItems} ${openItems === 1 ? "item needs" : "items need"} a look before publishing.`}
+                  : hosted
+                    ? `${openItems} open ${openItems === 1 ? "item" : "items"} to look through. Publishing does not wait for ${openItems === 1 ? "it" : "them"}.`
+                    : `${openItems} ${openItems === 1 ? "item needs" : "items need"} a look before publishing.`}
               </p>
               {review.baselineState === "none" && !hosted && (
                 <p data-first-release className="text-sm">
@@ -414,6 +419,11 @@ export function ReleaseReview({
                   <div className="mt-3 space-y-2 text-sm">{content?.[part.id]}</div>
                 </details>
               ))}
+              {onContinue && (
+                <Button disabled={loading} onClick={onContinue}>
+                  Continue to publishing
+                </Button>
+              )}
               {!hosted && (
                 <a
                   href={selfHostPublishing}
@@ -443,11 +453,14 @@ export function PublishConfirmation({
   testHosting,
   busy,
   progress,
+  open,
   publishHint,
   onConfirm,
   onClose,
 }: {
   project: string;
+  /** The review's open items, shown as they are. */
+  open: number;
   /** On the hosted service: the app's address on a shared domain (T771). */
   hosted?: boolean;
   testHosting?: boolean;
@@ -472,7 +485,9 @@ export function PublishConfirmation({
       </h2>
       <div data-studio-hint-anchor>
         <p className="rounded-md bg-subtle p-3 text-sm" tabIndex={-1} data-studio-hint-target>
-          Review complete · 0 open items
+          {open === 0
+            ? "Review complete · 0 open items"
+            : `${open} open ${open === 1 ? "item" : "items"} in Review`}
         </p>
         {publishHint}
       </div>

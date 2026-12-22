@@ -18,7 +18,7 @@ export function usePublishCheck({
   setProject: Dispatch<SetStateAction<Project | undefined>>;
 }) {
   const [releaseView, setReleaseView] = useState<
-    "review" | { revision: string; projectId?: string }
+    "review" | { revision: string; projectId?: string; open: number }
   >();
   const [releaseNotice, setReleaseNotice] = useState<string>();
   const [checkingPublish, setCheckingPublish] = useState(false);
@@ -64,11 +64,14 @@ export function usePublishCheck({
         return backToReview(
           "The app changed during review. Check the current version before publishing.",
         );
-      if (needsLook(evidence, { hosted: Boolean(after.home) }) > 0)
-        return backToReview("Look at the open items before publishing.");
+      // On the hosted service open items are shown, never a hold: its release page keeps the
+      // steps, and several items have nothing here that closes them. A self-hosted app waits.
+      const open = needsLook(evidence, { hosted: Boolean(after.home) });
+      if (open > 0 && !after.home) return backToReview("Look at the open items before publishing.");
       if (!confirmed) {
+        if (open > 0) return backToReview("Look through the open items, then continue below them.");
         setReleaseNotice(undefined);
-        setReleaseView({ revision: before.revision, projectId: before.lookProject });
+        setReleaseView({ revision: before.revision, projectId: before.lookProject, open });
         reveal("publish-opened");
         return;
       }
@@ -83,6 +86,17 @@ export function usePublishCheck({
       if (mine === publishCheck.current) setCheckingPublish(false);
     }
   };
+  // The hosted Review's own way on, for the version it shows; the confirmation checks it again.
+  const publishReviewed = (shown: Project | undefined) => {
+    if (!shown?.revision || !release.review) return void checkPublish();
+    setReleaseNotice(undefined);
+    setReleaseView({
+      revision: shown.revision,
+      projectId: shown.lookProject,
+      open: needsLook(release.review, { hosted: true }),
+    });
+    reveal("publish-opened");
+  };
   return {
     releaseView,
     setReleaseView,
@@ -91,5 +105,6 @@ export function usePublishCheck({
     release,
     closeRelease,
     checkPublish,
+    publishReviewed,
   };
 }

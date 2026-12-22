@@ -183,6 +183,7 @@ export function App() {
     release,
     closeRelease,
     checkPublish,
+    publishReviewed,
   } = usePublishCheck({ project, hint, reveal, setProject });
   const [codeMode, setCodeMode] = useCodeMode();
   const [chosenManual, setManual] = useManualView();
@@ -2975,6 +2976,7 @@ export function App() {
             home={project.home}
             notice={releaseNotice}
             publishHint={publishHint}
+            onContinue={project.home ? () => publishReviewed(project) : undefined}
             onClose={closeRelease}
             summary={
               <OnLatest
@@ -3029,6 +3031,7 @@ export function App() {
             testHosting={Boolean(project.home) && project.beta?.data === "test"}
             busy={checkingPublish}
             progress={releaseStep ? releaseProgress(releaseStep).line : undefined}
+            open={releaseView.open}
             publishHint={publishHint}
             onConfirm={() => void checkPublish(releaseView)}
             onClose={closeRelease}
