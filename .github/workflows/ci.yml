@@ -339,7 +339,10 @@ jobs:
         with: { fetch-depth: "${{ github.event_name == 'pull_request' && '0' || '1' }}" }
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with: { node-version-file: .node-version }
-      - id: plan
+      # The labels this run was started with, for scripts/full-run.mjs: a run for full-ci alone draws a
+      # sample of the apps, and never stands in for all-apps.
+      - name: "Plan the full check:${{ contains(github.event.pull_request.labels.*.name, 'full-ci') && ' full-ci' || '' }}${{ contains(github.event.pull_request.labels.*.name, 'all-apps') && ' all-apps' || '' }}"
+        id: plan
         # The jobs below as matrices (scripts/full-groups.mjs); empty when there is nothing of a kind.
         env:
           PULL: ${{ github.event_name == 'pull_request' }}
