@@ -60,7 +60,7 @@ test("the routes inside are guarded by the data page's rule, titled by the model
   expect(file("src/routes/customers/$id.tsx")).not.toContain("/admin/");
 });
 
-test("only the models a data page shows get a count and a limit on their list", () => {
+test("only the models a data page shows get a count; every list takes a limit, for an app's own code", () => {
   expect(file("src/generated/order.server.ts")).toContain("limit?: number");
   expect(file("src/generated/order.server.ts")).toContain("count(viewer: Viewer | null)");
   const ordinary = generateApp(
@@ -68,6 +68,6 @@ test("only the models a data page shows get a count and a limit on their list", 
     { smithableVersion: "0.0.0", auth, content: emptyContent() },
   );
   const server = ordinary.find((f) => f.path === "src/generated/order.server.ts")?.content ?? "";
-  expect(server).not.toContain("limit?: number");
+  expect(server).toContain("limit?: number");
   expect(server).not.toContain("count(viewer");
 });

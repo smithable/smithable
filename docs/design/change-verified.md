@@ -101,6 +101,13 @@ The host fills `base` before the change (`projectRevision`, as theme Apply's
 on the same revision replaces those checks with their new `at`. A result for another revision
 is shown as "for an earlier version" and nothing of it carries over.
 
+A result names the engine that made it. After Smithable is updated, `smithable verify` on the same
+revision keeps what the change itself did, which happened once (generate, migrate, data, outside).
+What can be run again (spec, dependency setup, type check, tests, browser, the kept rules) counts
+only for the engine that ran it, and is not run until this one has. A browser report that names
+another engine is refused; one that names none, as sampleusers' do today, is taken for this one's
+on the word of whoever records it.
+
 The checks up to the commit (spec, generate, migrate, data, and typecheck when asked) roll the
 change back when they fail, as today; such a result has `revision: ""`, is returned and not
 kept. Tests and browser run on the committed revision and never roll back: a failure is kept,

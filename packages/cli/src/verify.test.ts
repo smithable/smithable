@@ -26,7 +26,7 @@ import {
   writeRules,
 } from "./verify.js";
 
-const env = { where: "local" as const, engine: "test" };
+const env = environment("local");
 
 /** A project with a spec, an auth file and one commit. */
 function project(): string {
@@ -332,6 +332,88 @@ test("--record reuses a kept result's passed type check and tests", () => {
   const second = JSON.parse(again.stdout) as Verification;
   expect(checkOf(second, "browser").state).toBe("passed");
   expect(checkOf(second, "kept").state).toBe("failed");
+});
+
+test("of another engine's result only what the change itself did still counts", () => {
+  const dir = project();
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({ scripts: { typecheck: "node -e \"require('fs').writeFileSync('ran','')\"" } }),
+  );
+  writeFileSync(join(dir, ".gitignore"), "data\nran\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "smithable: a type check"]);
+  const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
+  const v = { ...unverified(revision, { ...env, engine: "0.0.0-older" }, "tests"), revision };
+  for (const id of ["spec", "data", "dependencies", "typecheck", "tests"] as const)
+    setCheck(v, id, "passed", `${id} by the older engine`);
+  keep(dir, v);
+  const states = () => {
+    const io = captureIo();
+    verify(dir, io, { json: true });
+    const now = JSON.parse(io.stdout) as Verification;
+    expect(now.environment.engine).toBe(env.engine);
+    return Object.fromEntries(now.checks.map((c) => [c.id, c.state]));
+  };
+  expect(states()).toMatchObject({
+    spec: "passed",
+    data: "passed",
+    typecheck: "not-run",
+    tests: "not-run",
+  });
+  expect(existsSync(join(dir, "ran"))).toBe(false);
+  // Written back as this engine's: a second look does not bring the older answers back.
+  expect(states()).toMatchObject({ data: "passed", typecheck: "not-run", tests: "not-run" });
+});
+
+test("what the change did stands also when this engine refuses the spec", () => {
+  const dir = project();
+  writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\nmodels: 3\n");
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({ scripts: { typecheck: "node -e \"require('fs').writeFileSync('ran','')\"" } }),
+  );
+  writeFileSync(join(dir, ".gitignore"), "data\nran\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "a spec this engine refuses"]);
+  const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
+  const v = { ...unverified(revision, { ...env, engine: "0.0.0-older" }, "change"), revision };
+  for (const id of ["spec", "generate", "migrate", "data"] as const)
+    setCheck(v, id, "passed", `${id} by the older engine`);
+  setCheck(v, "outside", "not-run", "It sends mail.", { reason: "read before Apply" });
+  keep(dir, v);
+  for (let look = 0; look < 2; look++) {
+    const io = captureIo();
+    expect(verify(dir, io, { json: true })).toBe(1);
+    const now = JSON.parse(io.stdout) as Verification;
+    expect(checkOf(now, "spec").state).toBe("failed");
+    expect(checkOf(now, "typecheck").reason).toBe("blocked by spec");
+    for (const id of ["generate", "migrate", "data", "outside"] as const)
+      expect(checkOf(now, id)).toEqual(checkOf(v, id));
+  }
+  // And a browser report is not recorded, with nothing of the app's run for it.
+  const report = join(tempDir("smithable-report-"), "report.json");
+  writeFileSync(
+    report,
+    JSON.stringify({ revision, status: "passed", steps: [{ status: "passed" }] }),
+  );
+  const io = captureIo();
+  expect(verify(dir, io, { json: true, record: report })).toBe(1);
+  const now = JSON.parse(io.stdout) as Verification;
+  expect(checkOf(now, "typecheck").reason).toBe("blocked by spec");
+  expect(checkOf(now, "browser").state).toBe("not-run");
+  expect(existsSync(join(dir, "ran"))).toBe(false);
+});
+
+test("a browser report another engine made is refused; one that names none is taken", () => {
+  const v = { ...unverified("a", env, "browser"), revision: "a" };
+  const report = { revision: "a", status: "passed", steps: [{ status: "passed" }] };
+  const by = (engine: string) => ({ ...report, environment: { where: "local", engine } });
+  expect(browserFromReport(v, by("0.0.0-older"), "r.json")).toContain("0.0.0-older");
+  expect(checkOf(v, "browser").state).toBe("not-run");
+  expect(browserFromReport(v, by(env.engine), "r.json")).toBeUndefined();
+  expect(browserFromReport(v, report, "r.json")).toBeUndefined();
+  expect(checkOf(v, "browser").state).toBe("passed");
 });
 
 test("op --json prints the operation's result alone on stdout, its words on stderr", async () => {

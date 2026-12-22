@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { KEPT_CONFIG, KEPT_REPORT, keptRunFiles } from "@smithable/adapter-tanstack";
+import { KEPT_CONFIG, KEPT_REACHED, KEPT_REPORT, keptRunFiles } from "@smithable/adapter-tanstack";
 import { type KeptRule, validateAuth, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
 
@@ -55,7 +55,7 @@ test("a test per example, a guard and a config of its own, the same each time", 
   ]);
 });
 
-test("the guard refuses what goes out, and takes back a report already written", () => {
+test("the guard refuses what goes out, and says so in a report already written", () => {
   if (!ir || !auth) throw new Error(JSON.stringify(diagnostics));
   const dir = mkdtempSync(join(tmpdir(), "smithable-kept-guard-"));
   try {
@@ -77,7 +77,10 @@ test("the guard refuses what goes out, and takes back a report already written",
       );
       return { said: stdout.trim() || stderr, report: readFileSync(report, "utf8") };
     };
-    const refused = { said: "Nothing goes out while a kept rule is checked.", report: "" };
+    const refused = {
+      said: "Nothing goes out while a kept rule is checked.",
+      report: KEPT_REACHED,
+    };
     for (const what of [
       'await fetch("http://127.0.0.1:18099/")',
       'await (await import("node:dns/promises")).lookup("example.com")',
