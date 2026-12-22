@@ -10,7 +10,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
-- A button may lead to a section of a page, of its own or another: `button: { section: contact }` or `{ page: about, section: team }`, set in Studio or by `setHeroButtons`. The keyboard goes there with the view (fix `part-link-keyboard`). A picture-and-text button with no words shows the page's name (fix `media-button-label`).
+- A button may lead to a section of a page, of its own or another: `button: { section: contact }` or `{ page: about, section: team }`, set in Studio or by `setHeroButtons`. The keyboard goes there with the view, and the button to a page's own contact form now reaches it (fix `part-link-goes-there`). A picture-and-text button with no words shows the page's name (fix `media-button-label`).
 - In Studio a photo over 2 MB is scaled down instead of refused, settings under Behavior save on Enter, as under Content, and a button that opens a page visitors must sign in for says so.
 - On a record page visitors open, empty fields are left out and the last change is not shown (fix `visitor-record-blanks`).
 - Smith is told to make a year a text field, so it is not shown as 2,026.

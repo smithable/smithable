@@ -1234,6 +1234,7 @@ function SectionView({
 }) {
   return (
     <section
+      id={id}
       {...sectionHooks(texts)}
       aria-labelledby={title ? `${id}-title` : undefined}
       data-layout={layout}
@@ -1288,6 +1289,7 @@ function TextSectionView({
 }) {
   return (
     <section
+      id={id}
       {...sectionHooks(texts)}
       aria-labelledby={title ? `${id}-title` : undefined}
       {...frame(band, "py-10")}
@@ -3188,6 +3190,7 @@ function MediaTextView({
   const dark = !!field && field !== "none" && band === "inverse";
   return (
     <section
+      id={id}
       {...sectionHooks(texts)}
       aria-labelledby={title ? `${id}-title` : undefined}
       data-layout={layout}
