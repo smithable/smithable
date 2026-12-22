@@ -47,12 +47,12 @@ describe("a part once named is not dropped in silence", () => {
     const answer = {
       settled: [{ part: 1, by: ["addField"] }],
       leaves: [
-        { part: 1, wants: "the shortest route between the customers", why: "" },
+        { part: 1, wants: "the route between the customers on a map", why: "" },
         { wants: "A fax to each customer" },
       ],
     };
     expect(namedAfter(before, answer, ["addField"]).gaps).toEqual([
-      { wants: "the shortest route between the customers", why: route.why },
+      { wants: "the route between the customers on a map", why: route.why },
       { wants: "A fax to each customer", why: "Smithable has nothing that does it." },
     ]);
   });
@@ -60,7 +60,7 @@ describe("a part once named is not dropped in silence", () => {
   test("another part under an earlier one's number does not take its place", () => {
     const answer = { leaves: [{ part: 1, ...fax }] };
     expect(namedAfter({ ...before, gaps: [route] }, answer, []).gaps).toEqual([fax, route]);
-    // Shared words do not make them one: only a wording that says all of the earlier one does.
+    // Shared words do not make them one: only the earlier words themselves do, in their order.
     const under = (earlier: string, said: string) =>
       namedAfter(
         { ...before, gaps: [{ wants: earlier, why: "No." }] },
@@ -71,7 +71,14 @@ describe("a part once named is not dropped in silence", () => {
       ["a fax to each customer", "a map for each delivery"],
       ["a fax to each customer", "a map to each customer"],
       ["send new orders to customers by fax", "send new orders to customers by post"],
+      ["a fax to each customer", "a fax and a map to each customer"],
+      ["send by SMS to UK customers", "send by SMS to US customers"],
+      ["sync orders from warehouse to store", "sync orders from store to warehouse"],
+      ["send 2 reminders by letter", "send 3 reminders by letter"],
+      ["export the code as C++", "export the code as C#"],
+      ["lower prices by -5%", "lower prices by 5%"],
       ["sync with it", "a fax"],
+      ["it", "a fax"],
     ] as const)
       expect(under(earlier, said).sort()).toEqual([earlier, said].sort());
     for (const [earlier, said] of [
@@ -84,7 +91,8 @@ describe("a part once named is not dropped in silence", () => {
         "cancel outdoor classes automatically when rain is forecast",
       ],
       ["räkna ut kortaste körvägen mellan dem", "räkna ut kortaste körvägen mellan kunderna"],
-      ["a fax to each customer", "a fax and a map to each customer"],
+      ["ring them up", "ring them up on the day"],
+      ["send every new order to them by fax", "Send every new order to the customer by fax."],
     ] as const)
       expect(under(earlier, said)).toEqual([said]);
   });

@@ -49,22 +49,33 @@ const NO_REASON = "Smithable has nothing that does it.";
 /** Said when a model names custom work and no risk: a plan never says there is none. */
 const UNKNOWN_RISK = "I can't say beforehand what may not work.";
 
-/** Words that only point, so a new wording may put what they stand for in their place. */
-const POINTING = new Set("the them those these that they this one let dem den det dom".split(" "));
+/** Words that only point: a model puts what they stand for in their place. */
+const POINTING = new Set("them those these it dem dom den det".split(" "));
 
 /**
- * Whether a new wording says all that the earlier one did ("mark them paid", "mark invoices paid"),
- * so that it can stand for it. In doubt it cannot, and both stand: the same part said twice is
- * better than one lost.
+ * Whether a new wording repeats the earlier one, word for word and in its order, but for what a
+ * pointing word stands for ("mark them paid", "mark invoices paid"). Only then does it stand for
+ * it. In doubt both stand: the same part said twice is better than one lost.
  */
-const saysAllOf = (said: string, earlier: string) => {
+const repeats = (said: string, earlier: string) => {
+  // Whole words as written, sign and all ("C++" is not "C#"), but for a sentence's own marks.
   const words = (text: string) =>
-    (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(
-      (word) => word.length > 2 && !POINTING.has(word),
+    text
+      .toLowerCase()
+      .split(/\s+/)
+      .map((word) => word.replace(/^["'“(]+|[.,;:!?"'”)]+$/g, ""))
+      .filter(Boolean);
+  const [now, before] = [words(said), words(earlier)];
+  const from = (at: number, word: number): boolean => {
+    const wanted = before[word];
+    if (wanted === undefined) return true;
+    if (now[at] === undefined) return false;
+    if (now[at] === wanted) return from(at + 1, word + 1);
+    return (
+      POINTING.has(wanted) && [1, 2, 3].some((n) => at + n <= now.length && from(at + n, word + 1))
     );
-  const known = new Set(words(said));
-  const needed = words(earlier);
-  return needed.length > 0 && needed.every((word) => known.has(word));
+  };
+  return before.some((word) => !POINTING.has(word)) && now.some((_, at) => from(at, 0));
 };
 
 /**
@@ -78,7 +89,7 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
     const said = text(wants) || text(item);
     const numbered = typeof part === "number" ? before.gaps[part - 1] : undefined;
     // Other words under an earlier part's number are one part more, and the earlier one stands.
-    const old = numbered && (!said || saysAllOf(said, numbered.wants)) ? numbered : undefined;
+    const old = numbered && (!said || repeats(said, numbered.wants)) ? numbered : undefined;
     if (!said && !old) return [];
     return [{ part: old && part, wants: said || (old?.wants ?? ""), why: text(why) || old?.why }];
   });
