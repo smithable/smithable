@@ -6,6 +6,7 @@ scripts/sensitive-paths.txt
 scripts/sensitive-read.mjs
 scripts/merge-green.sh
 scripts/gate.sh
+scripts/secret-scan.sh
 .github/**
 # sign-in, sessions and access rules
 packages/core/src/auth*.ts
