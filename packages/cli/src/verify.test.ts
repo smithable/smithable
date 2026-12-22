@@ -366,6 +366,39 @@ test("of another engine's result only what the change itself did still counts", 
   expect(states()).toMatchObject({ data: "passed", typecheck: "not-run", tests: "not-run" });
 });
 
+test("what the change did stands also when this engine refuses the spec", () => {
+  const dir = project();
+  writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\nmodels: 3\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "a spec this engine refuses"]);
+  const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
+  const v = { ...unverified(revision, { ...env, engine: "0.0.0-older" }, "change"), revision };
+  for (const id of ["spec", "generate", "migrate", "data"] as const)
+    setCheck(v, id, "passed", `${id} by the older engine`);
+  setCheck(v, "outside", "not-run", "It sends mail.", { reason: "read before Apply" });
+  keep(dir, v);
+  for (let look = 0; look < 2; look++) {
+    const io = captureIo();
+    expect(verify(dir, io, { json: true })).toBe(1);
+    const now = JSON.parse(io.stdout) as Verification;
+    expect(checkOf(now, "spec").state).toBe("failed");
+    expect(checkOf(now, "typecheck").reason).toBe("blocked by spec");
+    for (const id of ["generate", "migrate", "data", "outside"] as const)
+      expect(checkOf(now, id)).toEqual(checkOf(v, id));
+  }
+});
+
+test("a browser report another engine made is refused; one that names none is taken", () => {
+  const v = { ...unverified("a", env, "browser"), revision: "a" };
+  const report = { revision: "a", status: "passed", steps: [{ status: "passed" }] };
+  const by = (engine: string) => ({ ...report, environment: { where: "local", engine } });
+  expect(browserFromReport(v, by("0.0.0-older"), "r.json")).toContain("0.0.0-older");
+  expect(checkOf(v, "browser").state).toBe("not-run");
+  expect(browserFromReport(v, by(env.engine), "r.json")).toBeUndefined();
+  expect(browserFromReport(v, report, "r.json")).toBeUndefined();
+  expect(checkOf(v, "browser").state).toBe("passed");
+});
+
 test("op --json prints the operation's result alone on stdout, its words on stderr", async () => {
   const dir = project();
   const io = captureIo();
