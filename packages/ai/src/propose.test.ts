@@ -971,6 +971,37 @@ describe("he tries harder (T4692)", () => {
     expect(models(asked)).toEqual(["small", "strong"]);
   });
 
+  test.each([
+    ["leaves a stand-in", hollow, "failed"],
+    ["changes something else", elsewhere, "none"],
+  ])(
+    "the stronger model that %s after the first said no has had its turn",
+    async (_w, answer, kind) => {
+      const { asked, provider } = address([cannot], [answer, addPhone]);
+      expect((await run([provider])).kind).toBe(kind);
+      expect(models(asked)).toEqual(["small", "strong"]);
+    },
+  );
+
+  test("the stronger model may still mend an answer that fails the checks", async () => {
+    const { asked, provider } = address([cannot], [broken, addPhone]);
+    expect((await run([provider])).kind).toBe("change");
+    expect(models(asked)).toEqual(["small", "strong", "strong"]);
+  });
+
+  test("an allowlist reaches a stronger model only when it names it", async () => {
+    for (const [allow, reached] of [
+      [["gateway"], false],
+      [["strong"], false],
+      [["gateway", "strong"], true],
+    ] as const) {
+      const { asked, provider } = address([broken, broken, broken, broken], [addPhone]);
+      const providers = route([provider], { allow: [...allow] });
+      if (providers.length) await run(providers);
+      expect(models(asked).includes("strong")).toBe(reached);
+    }
+  });
+
   test("all the steps there are get their turn, the one behind an address first", async () => {
     const { asked, provider } = address([cannot], [cannot]);
     const next = scripted([addPhone], { tier: "frontier" });

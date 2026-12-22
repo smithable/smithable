@@ -49,7 +49,7 @@ export SMITHABLE_MODEL_STRONGER=mistral-large-latest
 export SMITHABLE_MODEL_STRONGER_LOCATION=eu   # or elsewhere
 ```
 
-The AI policy is checked for that model by itself. Under any policy but `best-available`, a stronger model that is not named, or whose location is not said, is never asked: the header is not sent.
+The AI policy is checked for that model by itself. Under any policy but `best-available`, a stronger model that is not named, or whose location is not said, is never asked: the header is not sent. An `allow:` list names that model too, beside the provider: `allow:smithable,mistral-large-latest`.
 
 Without `SMITHABLE_MODEL_PRICE`, a Mistral model Smithable knows (`mistral-small`, `mistral-medium`, `mistral-large`) is counted at Mistral's list price, in dollars; any other model costs nothing in the change trace. The trace shows the tokens in and out and their cost.
 

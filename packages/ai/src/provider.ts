@@ -529,12 +529,15 @@ export function allowedBy(policy: Policy, provider: Provider): boolean {
 
 /**
  * Whether the policy allows the stronger model behind a provider's address. One whose location is
- * not said, or that is not named at all, is allowed only where any model is.
+ * not said, or that is not named at all, is allowed only where any model is; an allowlist must name
+ * the model itself, beside the provider.
  */
 function strongerAllowed(policy: Policy, provider: Provider): boolean {
   if (policy === "best-available") return true;
-  const location = provider.stronger?.location;
-  return location !== undefined && allowedBy(policy, { ...provider, location });
+  const { model, location } = provider.stronger ?? {};
+  if (model === undefined || location === undefined) return false;
+  if (typeof policy !== "string" && !policy.allow.includes(model)) return false;
+  return allowedBy(policy, { ...provider, location });
 }
 
 const cheapestFirst = (providers: Provider[]) => {

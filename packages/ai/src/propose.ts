@@ -469,6 +469,7 @@ export async function proposeChange(options: {
     // first round only, and each model gives up once (docs/design/honest-plan.md §2).
     const last = index === providers.length - 1;
     const climbs = (attempt: number) => provider.stronger !== undefined && attempt === 0;
+    const climbed = (attempt: number) => provider.stronger !== undefined && attempt > 0;
     const asked = () => `${prompted.user}${aroundChange}${claim ? `${claim}${now}` : ""}`;
     let user = asked();
     const schema = answerSchema(operations);
@@ -520,7 +521,7 @@ export async function proposeChange(options: {
             gaveUp("A smaller model left a stand-in where a text belongs.");
             break;
           }
-          if (hollowTold || attempt === REPAIRS)
+          if (hollowTold || climbed(attempt) || attempt === REPAIRS)
             return { kind: "failed", message: `${UNFINISHED}${held}`, usage };
         }
         hollowTold = true;
@@ -615,7 +616,7 @@ export async function proposeChange(options: {
         checked.ok && !refused && !shut && !lost.length
           ? elsewhere(ir, context, checked.operations)
           : undefined;
-      if (astray && (astrayTold || attempt === REPAIRS)) {
+      if (astray && (astrayTold || climbed(attempt) || attempt === REPAIRS)) {
         none = astray.reason;
         if (last) return { kind: "none", reason: `${astray.reason}${held}`, usage };
         gaveUp("A smaller model changed something else than what the request names.");

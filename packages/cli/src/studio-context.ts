@@ -57,8 +57,8 @@ export interface StudioContext {
   changed: (data: unknown, timing?: ChangeTiming) => Promise<void>;
   runtimeChecking?: (checking: boolean) => void;
   runtimeProgress?: OpFlags["runtimeProgress"];
-  /** Tells Studio that a stronger model has the request now: "Looking closer…". */
-  lookingCloser?: () => void;
+  /** Tells Studio that a stronger model has the request it sent as `turn`: "Looking closer…". */
+  lookingCloser?: (turn: string) => void;
   /** "offer" when Studio offers the report of a failure recorded since then. */
   offerReport: (since?: string) => "offer" | undefined;
   /** The preview's last 500 log lines, for a failure's report. */

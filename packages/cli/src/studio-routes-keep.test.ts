@@ -95,10 +95,13 @@ test("a plan's base is the revision from before the model made it: an edit meanw
 test("Studio is told when a stronger model gets the request (T4692)", async () => {
   const { ctx, call } = studio();
   ctx.lookingCloser = vi.fn();
-  vi.mocked(proposeFor).mockImplementationOnce(async (_dir, _io, _request, _id, around) => {
+  vi.mocked(proposeFor).mockImplementation(async (_dir, _io, _request, _id, around) => {
     around?.onCloser?.();
     return { kind: "none", reason: "No operation does it.", usage: [] };
   });
-  expect((await call("/api/ask", { request: "Add a map" })).kind).toBe("none");
+  expect((await call("/api/ask", { request: "Add a map", turn: "a1" })).kind).toBe("none");
+  expect(ctx.lookingCloser).toHaveBeenCalledExactlyOnceWith("a1");
+  // A page that names no turn is told nothing: it could not tell whose it is.
+  await call("/api/ask", { request: "Add a map" });
   expect(ctx.lookingCloser).toHaveBeenCalledTimes(1);
 });

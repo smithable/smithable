@@ -927,7 +927,7 @@ export function App() {
           () => {},
         );
       } else if (event === "people") setPeople(data as PeopleState);
-      else if (event === "closer") closerStore.set(true);
+      else if (event === "closer") closerStore.set(String(data));
       else logStore.push(String(data));
     });
   }, [refresh, noticed, readProject, sinceAsked]);
