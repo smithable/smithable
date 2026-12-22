@@ -103,6 +103,12 @@ export const keptPending = (v: Verification): boolean =>
   v.environment.where !== "hosted" &&
   v.checks.some((c) => c.id === "kept" && c.state === "not-run");
 
+/**
+ * Whether the newest change has more to tell: its rules' answer, or its whole result. An undo's is
+ * written only once the preview has its database back, after Changes already shows it.
+ */
+export const resultPending = (v: Verification | undefined): boolean => !v || keptPending(v);
+
 /** The depth "Test it" runs next, or none when the deepest has run. */
 export function nextDepth(v: Verification): "tests" | "browser" | undefined {
   return v.depth === "change" ? "tests" : v.depth === "tests" ? "browser" : undefined;

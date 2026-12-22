@@ -111,8 +111,11 @@ test("a kept rule is asked, tried, seen to fail and to pass again", {
     // A new app has no change yet, and no list.
     const newestId = async () =>
       (await newest.count()) ? newest.getAttribute("data-change") : undefined;
-    /** The change after this one, once its line says what the run found. */
-    const tried = async (before, says) => {
+    /**
+     * The change after this one, once its line says what the run found. An undo's result comes late,
+     * after the preview is back, and may then have the run's answer already.
+     */
+    const tried = async (before, says, undone = false) => {
       await page.waitForFunction(
         (before) => {
           const row = document.querySelector('[aria-label="Change trace"] > li');
@@ -129,9 +132,14 @@ test("a kept rule is asked, tried, seen to fail and to pass again", {
       const id = await newestId();
       const seen = (await page.evaluate(() => window.keptSeen)).filter((s) => s.id === id);
       // First the server had no answer, and the line said so.
-      assert.equal(seen.find((s) => s.said)?.said, "not-run", JSON.stringify(seen));
-      const first = seen.find((s) => s.shown)?.shown ?? "";
-      assert.match(first, /Rules you keep: Not checked since your last change\./);
+      if (!undone) {
+        assert.equal(seen.find((s) => s.said)?.said, "not-run", JSON.stringify(seen));
+        const first = seen.find((s) => s.shown)?.shown ?? "";
+        assert.match(
+          first,
+          /Rules you keep: (Not checked since your last change|Being checked now)\./,
+        );
+      }
       const had = seen.findIndex((s) => s.said === "passed");
       const showed = seen.findIndex((s) => PASSED.test(s.shown ?? ""));
       if (showed >= 0)
@@ -181,7 +189,8 @@ test("a kept rule is asked, tried, seen to fail and to pass again", {
     ]);
     const failure = await tried(before, /Rules you keep failed: /);
     console.log("failed:", failure);
-    assert.ok(failure.includes(rule), failure);
+    // What happened and what the owner said, moment by moment (§5).
+    assert.match(failure, /As the session starts, a member could cancel\. You said they may not\./);
     assert.doesNotMatch(failure, PASSED);
     await picture("4-failed");
 
@@ -200,7 +209,7 @@ test("a kept rule is asked, tried, seen to fail and to pass again", {
     // Undone, it is tried again and holds.
     before = await newestId();
     await newest.getByRole("button", { name: /^Undo: / }).click();
-    console.log("undone:", await tried(before, PASSED));
+    console.log("undone:", await tried(before, PASSED, true));
     await picture("6-undone");
     passed = true;
   } catch (error) {

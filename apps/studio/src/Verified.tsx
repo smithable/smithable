@@ -5,11 +5,19 @@ import type { Verification } from "@smithable/core";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { cx } from "./ui";
-import { checkLines, KEPT_WAIT, keptPending, nextDepth, ruleLines, verifiedLine } from "./verified";
+import {
+  checkLines,
+  KEPT_WAIT,
+  nextDepth,
+  resultPending,
+  ruleLines,
+  verifiedLine,
+} from "./verified";
 
 /**
  * The verification kept for each of these changes, by id, read again when they change, and while
- * the newest one's kept rules are still being checked. A change made since has a run of its own.
+ * the newest one has no result yet or its kept rules are still being checked. A change made since
+ * has a run of its own.
  */
 export function useVerified(
   ids: string[],
@@ -30,7 +38,7 @@ export function useVerified(
   }, [key]);
   const newest = ids[0] ?? "";
   const shown = found[newest];
-  const waiting = Boolean(shown && keptPending(shown));
+  const waiting = newest !== "" && resultPending(shown);
   useEffect(() => {
     if (!waiting) return;
     const since = Date.now();
@@ -45,7 +53,7 @@ export function useVerified(
       api
         .verified([newest])
         .then(
-          (v) => current && setFound((f) => (v[newest] && f[newest] ? { ...f, ...v } : f)),
+          (v) => current && setFound((f) => (v[newest] ? { ...f, ...v } : f)),
           () => undefined,
         )
         .finally(() => {

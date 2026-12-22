@@ -1,6 +1,13 @@
 import { noKeptRule, setCheck, unverified } from "@smithable/core";
 import { expect, test } from "vitest";
-import { checkLines, keptPending, nextDepth, ruleLines, verifiedLine } from "./verified";
+import {
+  checkLines,
+  keptPending,
+  nextDepth,
+  resultPending,
+  ruleLines,
+  verifiedLine,
+} from "./verified";
 
 const applied = () => {
   const v = unverified("base", { where: "studio", engine: "0.0.0" }, "change");
@@ -41,6 +48,9 @@ test("a kept rule is told by its run alone: never green before it has ended", ()
   );
   setCheck(v, "kept", "passed", "Late cancel: still as you confirmed (3 of 3).");
   expect(keptPending(v)).toBe(false);
+  // An undo is shown before its result is written: it is asked for again until then.
+  expect(resultPending(undefined)).toBe(true);
+  expect(resultPending(v)).toBe(false);
   expect(verifiedLine(v)).toBe(
     "Change applied. Data preserved. Late cancel: still as you confirmed (3 of 3). Browser flow not tested.",
   );
