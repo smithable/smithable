@@ -86,6 +86,9 @@ test.each([
   "A public site for a club, where editors have a contact form.",
   "A public site without photos and a contact form.",
   "Visitors can't read the FAQ.",
+  "A public site for a paper. The contact form is for paying subscribers.",
+  "Visitors can browse the catalogue, but the FAQ is members only.",
+  "Visitors can browse our catalogue. Our phone number is for staff only.",
   "Our catalogue lists each supplier's address and opening hours.",
   "A public site for a club. Visitors can't use the contact form.",
   "A public site with an internal feedback form.",
@@ -312,6 +315,35 @@ test("what a draft promises and lacks goes back to the model once, and what it a
     providers: [model([{ operations: first }, ...["one", "two", "three", "four"].map(wrong)])],
   });
   expect(prompts).toHaveLength(4);
+});
+
+test("the model opens a form only where the text says who writes is a visitor", () => {
+  const form = (text: string) => unkeptPromises(bare, text).find((u) => u.what === FORM);
+  expect(form("Visitors send us an enquiry.")?.fix).toContain("setPublic");
+  expect(form("Customers write to us in a contact form.")?.fix).toContain("setPublic");
+  // Named, and the person's to say.
+  expect(form("A site for boats, with a contact form.")).toEqual({ what: FORM });
+  // Not read to its end: what comes after may keep the form to some.
+  expect(
+    form(`Visitors send us an enquiry. ${"We build roofs. ".repeat(1000)}`)?.fix,
+  ).toBeUndefined();
+});
+
+test("a detail the description gives is the model's to put in, one it does not is asked for", () => {
+  const files = starter("painter");
+  const empty = {
+    ...files,
+    "smithable.content.yml": (files["smithable.content.yml"] ?? "").replace(
+      /^ {2}(address|phone|email): .*\n/gm,
+      "",
+    ),
+  };
+  const [given] = unkeptPromises(empty, "A site with our contact details: +358 18 555 0142.");
+  expect(given?.fix).toContain("setBusiness");
+  expect(given?.needs).toBeUndefined();
+  const [asked] = unkeptPromises(empty, "A site with our contact details.");
+  expect(asked?.fix).toBeUndefined();
+  expect(asked?.needs).toContain("phone number");
 });
 
 test("a call for a quote is a phone, not a form", () => {

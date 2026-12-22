@@ -113,7 +113,7 @@ A first version is checked against its own words before it is shown (`packages/a
 | Promised | Kept when |
 | - | - |
 | Contact details | A page visitors open has a contact section with a phone number or an email; an address or opening hours when those are named |
-| A form (a contact form, an enquiry, a quote asked for) | Visitors may add the record, and a page they open has its form. A sentence that mentions staff, members or signing in, or keeps visitors out, is never read as a promise of one: the remedy lets anyone add a record |
+| A form (a contact form, an enquiry, a quote asked for) | Visitors may add the record, and a page they open has its form. A sentence that mentions staff, members or signing in, or keeps visitors out, is never read as a promise of one: the remedy lets anyone add a record. The model is told to add one only where the words say that visitors or customers write it; otherwise the form is named and the person says |
 | Photos | Records they read have a picture field, or there is a gallery |
 | A page ("a page for each project", "an about page", a FAQ, a blog, testimonials) | A page or section has that word in its name, title, kind or records; one they may open, when the sentence is about visitors |
 

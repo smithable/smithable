@@ -11,7 +11,7 @@ const listed = (items: string[]) =>
 export function missingAssumption(files: Files, description: string): Assumption | undefined {
   const left = unkeptPromises(files, description);
   if (!left.length) return undefined;
-  const add = left.filter((u) => u.fix).map((u) => u.what);
+  const add = left.filter((u) => !u.needs).map((u) => u.what);
   return {
     part: "app",
     question: "Is anything missing from what this app says it has?",

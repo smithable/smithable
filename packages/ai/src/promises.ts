@@ -28,7 +28,10 @@ export interface Unkept {
   what: string;
   /** Why no change to the app alone can add it: only the owner knows it. */
   needs?: string;
-  /** For the model: the operations that build it. None when there is nothing it could build. */
+  /**
+   * For the model: the operations that build it. None when there is nothing it could build, or
+   * when it is the person's to say (a form open to anyone that nobody said is for visitors).
+   */
   fix?: string;
 }
 
@@ -126,9 +129,20 @@ const FORM_SENT =
 
 /** People with an account, or a form kept to some. */
 const CLOSED =
-  /(?<!\p{L})(?:staff|team|crew|employees?|colleagues?|members?|admins?|administrators?|editors?|managers?|moderators?|authors?|users?|sign(?:s|ed|ing)?[- ]in|log(?:s|ged|ging)?[- ]in|accounts?|internal|private|restricted|invit(?:e|es|ed|ation)|only|personal(?:en)?|medlem(?:mar|marna)?|anställda|inloggade?|loggar in|konto|intern|interna|inbjudna|endast|bara)(?!\p{L})/iu;
+  /(?<!\p{L})(?:staff|team|crew|employees?|colleagues?|members?|admins?|administrators?|editors?|managers?|moderators?|authors?|subscribers?|subscription|paying|users?|sign(?:s|ed|ing)?[- ]in|log(?:s|ged|ging)?[- ]in|accounts?|internal|private|restricted|invit(?:e|es|ed|ation)|only|personal(?:en)?|medlem(?:mar|marna)?|anställda|inloggade?|loggar in|konto|intern|interna|inbjudna|endast|bara)(?!\p{L})/iu;
 const NEGATED =
   /(?<!\p{L})(?:no|not|never|without|cannot|inte|inga|ingen|inget|ej|utan)(?!\p{L})|n['’]t(?!\p{L})/iu;
+/** Somebody without an account, named as the one who writes. */
+const OUTSIDE =
+  /(?<!\p{L})(?:visitors?|anyone|anybody|people|customers?|besökare|kunder|vem som helst)(?!\p{L})/iu;
+/** Kept to some: a detail or a page in such a sentence is not for visitors. */
+const KEPT =
+  /(?<!\p{L})(?:only|private|internal|(?:for|to) (?:our |the )?(?:staff|team|members?|employees?|colleagues?|subscribers?)|endast|bara|internt?|interna)(?!\p{L})/iu;
+/** A phone number or an email address the text gives. */
+const GIVEN: Partial<Record<Detail, RegExp>> = {
+  phone: /\+?\d[\d ()-]{5,}\d/,
+  email: /[^\s@]+@[^\s@]+\.\p{L}{2,}/u,
+};
 /** Asked for another way: "call us to request a quote", "a quote by phone". */
 const BY_PHONE = /(?<!\p{L})(?:call|phone|ring|visit|e-?mail)(?!\p{L})[^.,\n]* to\s*$/iu;
 const THEN_BY_PHONE =
@@ -221,7 +235,11 @@ function wordsOf(page: PageIR, { ir, content }: App): string[] {
 const openPages = ({ ir, auth }: App) =>
   ir.pages.filter((p) => auth && (auth.signIn === "none" || pageAccess(p, auth).public));
 
-function contactMissing(app: App, text: string): Unkept | undefined {
+function contactMissing(app: App, all: string): Unkept | undefined {
+  const text = all
+    .split(/(?<=[!?\n]|\.(?=\s|$))/)
+    .filter((sentence) => !KEPT.test(sentence))
+    .join("");
   const asked = OUR_DETAILS.flatMap(([re, any]) =>
     text.split(/[.!?\n]/).some((sentence) => {
       const m = re.exec(sentence);
@@ -257,6 +275,11 @@ function contactMissing(app: App, text: string): Unkept | undefined {
     };
   const unsaid = asked.filter((any) => !any.some((d) => places.some((p) => p[d])));
   if (!unsaid.length) return undefined;
+  if (unsaid.some((any) => any.some((d) => GIVEN[d]?.test(text))))
+    return {
+      what,
+      fix: 'The contact section is there and empty: give the details the description says with setBusiness (e.g. { "phone": "…" }). Never make one up.',
+    };
   const need = unsaid.map((any) => any.map((d) => DETAILS[d]).join(" or "));
   return { what, needs: `there is a place for them, and I need your ${need.join(", your ")}` };
 }
@@ -270,7 +293,7 @@ const takesForm = (model: string, open: PageIR[]) =>
       p.sections.some((s) => s.form === model),
   );
 
-function formMissing(app: App, said: string): Unkept | undefined {
+function formMissing(app: App, said: string, whole: boolean): Unkept | undefined {
   // Where people make their own account, what they send may be theirs once signed in, unless the
   // sentence says visitors do.
   const signsUp = app.auth?.signIn !== "none" && app.auth?.signIn.selfSignUp;
@@ -290,12 +313,19 @@ function formMissing(app: App, said: string): Unkept | undefined {
   const promises =
     forms.length > 0 && !forms.some((f) => CLOSED.test(f) || NEGATED.test(f) || LATER.test(f));
   if (!promises) return undefined;
+  // The model is told to open one only where the text says who writes it is not signed in, and
+  // was read to its end. Otherwise it is named, and the person says.
+  const outside = whole && forms.some((f) => OUTSIDE.test(f));
   const open = openPages(app);
   if (app.auth?.public.create.some((m) => takesForm(m, open))) return undefined;
   if (open.some((p) => p.contact?.to)) return undefined;
   return {
     what: "a form for visitors to write to you",
-    fix: 'Visitors need a form they can send: a model for what they write, with no field that refers to another record (addModel, or removeField), with a page for the team (addPage), a contact section with it on a page visitors open (addSection, e.g. { "page": "home", "section": "contact", "form": "Enquiry" }; removeSection first when the page has one without a form), and the model in setPublic\'s create, never in its read. Only if visitors write it: a form for people who sign in stays closed to them.',
+    ...(outside
+      ? {
+          fix: 'Visitors need a form they can send: a model for what they write, with no field that refers to another record (addModel, or removeField), with a page for the team (addPage), a contact section with it on a page visitors open (addSection, e.g. { "page": "home", "section": "contact", "form": "Enquiry" }; removeSection first when the page has one without a form), and the model in setPublic\'s create, never in its read. Only if visitors write it: a form for people who sign in stays closed to them.',
+        }
+      : {}),
   };
 }
 
@@ -323,7 +353,7 @@ function pagesMissing(app: App, said: string): Unkept[] {
     const sentence = wanted(whole);
     // What a sentence gives visitors is there only on a page they may open.
     const visitors = /visitor|besökare/i.test(whole);
-    if (visitors && NEGATED.test(whole)) return [];
+    if (visitors && (NEGATED.test(whole) || KEPT.test(whole))) return [];
     const has = (visitors ? open : app.ir.pages).map((p) => wordsOf(p, app));
     return pagesNamed(sentence)
       .filter(({ words }) => !has.some((own) => words.some((w) => own.some((o) => near(w, o)))))
@@ -373,7 +403,9 @@ export function unkeptPromises(
   const visited =
     openPages(app).length > 0 || readDescription(asked(description)).visitors === "read";
   const found = [
-    ...(visited ? [contactMissing(app, text), formMissing(app, said)] : []),
+    ...(visited
+      ? [contactMissing(app, text), formMissing(app, said, description.length <= READ)]
+      : []),
     photosMissing(app, text),
     ...pagesMissing(app, said),
   ].filter((u): u is Unkept => u !== undefined);

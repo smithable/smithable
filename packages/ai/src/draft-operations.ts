@@ -744,9 +744,12 @@ export async function draftProjectByOperations(options: {
           // While a promise is unkept, what was refused goes back with the reason, unlike a flaw's
           // remedy: left out unsaid, what was asked for would be missing though the model had
           // answered it. Twice at most (the first answer's and the remedy's), never round after round.
+          const buildable = unkept.some((u) => u.fix);
           const refusals =
             explained < 2 && unkept.length
-              ? refused.map((r) => `Your last answer's ${r.step.op} was refused: ${r.message}`)
+              ? refused
+                  .filter((r) => buildable || r.step.op === "setBusiness")
+                  .map((r) => `Your last answer's ${r.step.op} was refused: ${r.message}`)
               : [];
           if (refusals.length) explained += 1;
           const score = weigh(found);
