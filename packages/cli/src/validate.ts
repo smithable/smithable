@@ -540,25 +540,34 @@ export function sampleOwnersExplained(ir: SpecIR, samples: SamplesIR | undefined
   });
 }
 
-/** Where each shown detail of the firm comes from: the section's own text, or `business`. */
+/** Where each detail of the firm that a page shows comes from: the part's own text, or `business`. */
 function businessExplained(ir: SpecIR, content: ContentIR | undefined): string[] {
   if (!content?.business) return [];
+  const { business } = content;
   const { content: shows, shown } = withBusiness(content, ir);
-  const sections = new Map<string, string[]>();
-  for (const { page, section, key } of shown)
-    sections.set(`${page} ${section}`, [...(sections.get(`${page} ${section}`) ?? []), key]);
-  const lines = [...sections].map(([at, keys]) => {
-    const [page = "", section = ""] = at.split(" ");
-    const own = BUSINESS_TEXTS.filter(
-      (key) => !keys.includes(key) && shows.pages[page]?.sections?.[section]?.[key],
-    );
-    return `${at}: ${keys.join(", ")} from business in smithable.content.yml${own.length ? `; ${own.join(", ")} its own` : ""}`;
-  });
+  const line = (["name", "address"] as const).filter((key) => business[key]).join(" and ");
+  const lines = ir.pages.flatMap((page) =>
+    (page.pattern.kind === "legal"
+      ? [{ name: "operator", kind: "operator" }]
+      : page.sections.filter(({ kind }) => kind === "contact" || kind === "footer")
+    ).flatMap(({ name, kind }) => {
+      const from = shown.filter((s) => s.page === page.id && s.section === name).map((s) => s.key);
+      const texts = shows.pages[page.id]?.sections?.[name];
+      const own = [...BUSINESS_TEXTS, ...(kind === "footer" ? (["text"] as const) : [])].filter(
+        (key) => texts?.[key] && !from.includes(key),
+      );
+      const said = [
+        from.length
+          ? `${from.map((key) => (key === "text" ? `text (${line})` : key)).join(", ")} from business in smithable.content.yml`
+          : "",
+        own.length ? `${own.join(", ")} its own` : "",
+      ].filter(Boolean);
+      return said.length ? [`${page.id} ${name}: ${said.join("; ")}`] : [];
+    }),
+  );
   return lines.length
     ? lines
-    : [
-        "business in smithable.content.yml: shown nowhere (every section says its own, or has no place for it)",
-      ];
+    : ["business in smithable.content.yml: shown nowhere (no part of the site has a place for it)"];
 }
 
 /**
