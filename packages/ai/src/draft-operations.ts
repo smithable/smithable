@@ -491,19 +491,9 @@ function flawsOf(
 /** Flaws that expose someone weigh far more than flaws that only look broken. */
 const EXPOSES = new Set(["public-personal-data", "visitors-read-drafts"]);
 /** What an answer about a promise may do: add. */
-const ADDS = new Set([
-  "addModel",
-  "addField",
-  "addPage",
-  "addSectionsPage",
-  "addSection",
-  "setSectionPictures",
-  "setItems",
-  "setText",
-  "setTexts",
-]);
-/** What says who fills a field and what it starts with: only for a field the same answer adds. */
-const FIELD_RULES = new Set(["setFieldRules", "setFieldDefault"]);
+const ADDS = new Set(["addModel", "addField", "addPage", "addSectionsPage", "addSection"]);
+/** What words or rules a part: only one the same answer adds, for it replaces what is there. */
+const SETS = new Set(["setItems", "setText", "setTexts", "setFieldRules", "setFieldDefault"]);
 /** What makes room for a form, applied only with one. */
 const TAKES = new Set(["removeSection", "removeField", "setOutgoingBody"]);
 /**
@@ -520,9 +510,31 @@ function addingSteps(files: ProjectFiles, steps: Step[]): Step[] {
     op === "removeField" &&
     forms.some((f) => f.form === args.model) &&
     field({ op, args })?.type.kind === "relation";
+  /** Whether a place in the content file, or a field's, is a part that this answer adds. */
+  const isNew = ([kind, name, part, key]: unknown[]) => {
+    if (!ir) return false;
+    if (kind === "models") {
+      const model = ir.models.find((m) => m.name === name);
+      return !model || (part === "fields" && !!key && !model.fields.some((f) => f.name === key));
+    }
+    const page = kind === "pages" && ir.pages.find((p) => p.id === name);
+    if (!page) return kind === "pages";
+    return (
+      !page.sections.some((s) => s.name === part) &&
+      steps.some((s) => s.op === "addSection" && s.args.page === name && s.args.section === part)
+    );
+  };
+  const placesOf = ({ op, args }: Step): unknown[][] =>
+    op === "setText"
+      ? [Array.isArray(args.path) ? args.path : []]
+      : op === "setTexts"
+        ? Object.keys(args.texts ?? {}).map((path) => path.split("."))
+        : op === "setItems"
+          ? [["pages", args.page, args.section]]
+          : [["models", args.model, "fields", args.field]];
   return steps.flatMap((step) => {
     const { op, args } = step;
-    if (ADDS.has(op) || (ir && FIELD_RULES.has(op) && !field(step)))
+    if (ADDS.has(op) || (SETS.has(op) && placesOf(step).every(isNew)))
       return REACHES.test(JSON.stringify(args)) ? [] : [step];
     const section =
       op === "removeSection" &&
@@ -549,6 +561,11 @@ function addingSteps(files: ProjectFiles, steps: Step[]): Step[] {
     ];
   });
 }
+/** A step as every rule here reads it: arguments that are missing, or no object, are none. */
+const withArgs = ({ op, args }: Step): Step => ({
+  op,
+  args: args && typeof args === "object" && !Array.isArray(args) ? args : {},
+});
 /** Whether each thing an answer takes away made room for a form that came with it. */
 function formsCame(before: ProjectFiles, files: ProjectFiles, steps: Step[]): boolean {
   const has = ({ spec }: ProjectFiles, f: Step["args"]) =>
@@ -775,7 +792,7 @@ export async function draftProjectByOperations(options: {
         prompt = `${prompt}\n\nThe previous answer could not be used: ${unusable}. Answer with JSON only: {"operations": [{"op": "<name>", "args": {...}}, ...]}, the list itself, not a string.`;
         continue;
       }
-      const answered = "problem" in read ? [] : (read.operations as Step[]);
+      const answered = "problem" in read ? [] : (read.operations as Step[]).map(withArgs);
       const room = MAX_OPERATIONS - done.length;
       const wanted = adding ? addingSteps(files, answered) : answered;
       // With no room for all of them, what goes and what it makes room for could be parted.
@@ -886,7 +903,7 @@ export async function draftProjectByOperations(options: {
           const refusals =
             explained < 2 && lacking.length
               ? refused
-                  .filter((r) => ADDS.has(r.step.op))
+                  .filter((r) => ADDS.has(r.step.op) || SETS.has(r.step.op))
                   .map((r) => `Your ${r.step.op} was refused: ${r.message}`)
               : [];
           if (refusals.length) explained += 1;

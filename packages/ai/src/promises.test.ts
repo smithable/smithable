@@ -343,10 +343,19 @@ test("an answer about a promise only adds: access and what is there stay", async
       { op: "removeField", args: { model: "Enquiry", field: "email" } },
       { op: "removeSection", args: { page: "home", section: "hero" } },
       { op: "setBusiness", args: { phone: "+358 18 555 0199" } },
-      { op: "setText", args: { path: ["pages", "home", "title"], text: "Call 018 555 0199" } },
-      { op: "setText", args: { path: ["pages", "home", "title"], text: "Ask bo@roof.example" } },
-      { op: "setText", args: { path: ["pages", "home", "title"], text: "Call 018.555.0199" } },
       ...REMEDY,
+      {
+        op: "setText",
+        args: { path: ["pages", "home", "contact", "title"], text: "Call 018 555 0199" },
+      },
+      {
+        op: "setText",
+        args: { path: ["pages", "home", "contact", "title"], text: "Ask bo@roof.example" },
+      },
+      {
+        op: "setText",
+        args: { path: ["pages", "home", "contact", "title"], text: "Call 018.555.0199" },
+      },
     ],
   ]);
   expect(auth).not.toContain("Payroll");
@@ -372,6 +381,63 @@ test("a flaw that an answer about a promise brings is left out, and the model to
   expect(prompts[2]).toContain("lacks what it promises");
   expect(spec).not.toContain("records: Payroll");
   expect(auth).not.toContain("Payroll");
+});
+
+test("an answer about a promise words what it adds and replaces nothing that was there", async () => {
+  const faq = { page: "home", section: "faq" };
+  const before = [
+    ...FIRST,
+    { op: "addSection", args: faq },
+    {
+      op: "setItems",
+      args: { ...faq, items: [{ question: "Do you do slate?", answer: "We do." }] },
+    },
+    { op: "setText", args: { path: ["pages", "home", "faq", "title"], text: "Asked before" } },
+  ];
+  const more = { page: "home", section: "more" };
+  const { content, spec } = await drafted([
+    before,
+    [
+      ...REMEDY,
+      // There already: skipped, and what follows would meet the old one.
+      { op: "addSection", args: faq },
+      { op: "setItems", args: { ...faq, items: [] } },
+      { op: "setText", args: { path: ["pages", "home", "faq", "title"], text: "Replaced" } },
+      { op: "setTexts", args: { texts: { "pages.home.faq.title": "Replaced" } } },
+      { op: "setText", args: { path: ["models", "Project", "label"], text: "Replaced" } },
+      { op: "setText", args: { path: ["business", "name"], text: "Replaced" } },
+      { op: "setText", args: { path: ["pages", "home", "title"], text: "Replaced" } },
+      { op: "addSection", args: { ...more, kind: "faq" } },
+      { op: "setItems", args: { ...more, items: [{ question: "And tin?", answer: "Also." }] } },
+      { op: "setText", args: { path: ["pages", "home", "contact", "title"], text: "Ask us" } },
+      { op: "setTexts", args: { texts: { "pages.home.more.title": "More answers" } } },
+    ],
+  ]);
+  expect(spec).toContain("photos: pictures");
+  expect(content).not.toContain("Replaced");
+  for (const kept of ["Do you do slate?", "Asked before"]) expect(content).toContain(kept);
+  for (const added of ["And tin?", "Ask us", "More answers"]) expect(content).toContain(added);
+});
+
+test("a step with no arguments, or none that can be read, loses nothing else", async () => {
+  for (const args of [undefined, null, "home", []])
+    for (const op of [
+      "addSection",
+      "removeSection",
+      "removeField",
+      "setText",
+      "setTexts",
+      "setItems",
+    ]) {
+      const { spec, missing } = await drafted([
+        FIRST,
+        JSON.stringify({ operations: [{ op, args }] }),
+      ]);
+      expect(spec).toContain("about: Project");
+      expect(missing).toContain(CONTACT);
+      const all = JSON.stringify({ operations: [{ op, args }, ...REMEDY] });
+      expect((await drafted([FIRST, all])).spec).toContain("form: Enquiry");
+    }
 });
 
 test("a field that comes with the form may say who fills it, one that was there keeps its rules", async () => {
