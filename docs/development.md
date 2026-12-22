@@ -137,6 +137,7 @@ A benchmark that calls a paid model asks before it runs.
   | apps | `scripts/test-apps-parallel.mjs`, the planned examples | `full-apps`, a matrix: `crm`, `booking` and `ultra` alone, the rest three to a job, every planned example in exactly one | two apps at a time in a job; half the cores at a time locally |
   | studio | `pnpm test:studio` | `full-studio` part `walk` | none; the walk decides the check |
   | release review | `pnpm test:release-review` | `full-studio` part `release-review` | none |
+  | (not in a local gate) | | `full-studio` part `look`: `STUDIO_LOOK_APPLY=1 node scripts/test-studio-look.mjs`, whenever the plan says Studio | GitHub runs more; alone on a pushed branch: `scripts/ci-one.sh studio:look --ref <branch>` |
   | visual, when the plan says so | `pnpm test:visual` | `full-studio` part `visual` | none |
   | (not in a local gate) | | `full-studio` part `selection`: `pnpm test:studio:selection` | GitHub runs more |
   | The result | `gate.sh`'s exit status | `full-result`, which needs every job above; `check` is the required status | `scripts/merge-green.sh` merges only when every check passed on the head it read; it reads no record of a local gate |

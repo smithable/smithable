@@ -171,7 +171,7 @@ test("a member without a trash keeps the delete refused, with the facts and the 
   const line = file("src/generated/order-line.server.ts");
   expect(line).toContain("together: false, missing: [shipmentUi.label]");
   expect(line).toContain(
-    "async remove(viewer: Viewer | null, id: number, _together = false, seen?: number)",
+    "removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number)",
   );
   expect(file("src/generated/shipment.server.ts")).toContain("_together = false");
 });
@@ -181,6 +181,6 @@ test("a model nothing points to has no facts, and the server function still take
   const note = file("src/generated/note.server.ts");
   expect(note).not.toContain("usedBy");
   expect(note).toContain(
-    "async remove(viewer: Viewer | null, id: number, _together = false, seen?: number)",
+    "removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number)",
   );
 });

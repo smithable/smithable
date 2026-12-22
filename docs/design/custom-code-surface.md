@@ -1,6 +1,6 @@
 # What custom code may use: an approved surface, and the check that holds it (design)
 
-Status: proposed 2026-12-22 (T4650). Nothing is built. The decision it answers, of the same day: custom code that Smithable builds, through Studio or MCP, uses only approved interfaces that can be tested. An owner who writes their own code on a local checkout may have fewer limits.
+Status: proposed 2026-12-22 (T4650). Slices 1 and 2 (§7) are built. The decision it answers, of the same day: custom code that Smithable builds, through Studio or MCP, uses only approved interfaces that can be tested. An owner who writes their own code on a local checkout may have fewer limits.
 
 It is not like that today. This note says what the surface is, what must be made before it is enough, how it is checked, how an owner steps outside it knowingly, and how it stays the same from one release to the next.
 
@@ -108,9 +108,13 @@ Without these, refusing `#/db` would only refuse useful code.
    - An incoming call's `claim` is given as an option and runs first in the same transaction, so the call is marked done in the commit of its writes. Today it is a function that is given the transaction. In `together` it is an object that says nothing: it is recognised as one the generated handler made, as a caller is, and only generated code runs what is behind it. Anything else in its place is refused, a function too, so custom code never holds the transaction. A handler written before keeps the function it has.
    - `sendMail`, `tell`, `tellMail` and `fetch` cannot be taken back, so they belong after it. The check refuses them inside the callback. One called from a helper inside it is not seen; the page about code says so.
 
-   Today each data function opens its own transaction, so the part inside is taken out as a function that is given one, as `eraseIn` is already.
+   As built: each data function's part up to the hook is a function of its own (`createNow`, `updateNow`, `removeNow`) that returns the record and what follows it. It opens its transaction as before, which inside another one is a part of that one, so a change on its own runs what it ran. `create` here and in the use modules lets a field that may be empty be left out, so one added to the spec later breaks no code. `list` and `get` have a form that is given the connection (`listIn`, `getIn`), and `use` has these five per model.
+   - **A refused step refuses all of it,** also when the callback catches the error: what comes after it would otherwise be half of what was asked. To add or change, ask with `use.orders.list(…)` first.
+   - A use module's own function called inside the callback, and a `together` inside another, are refused, and all of it with them: their hooks would run before the commit.
+   - The hooks of one change follow the same rule as those of several: a plugin's runs also when the project's own failed.
+   - A `claim` is, to a handler written before, still the function it calls with its own transaction. New code sees a value it can do nothing with but pass on. A call whose hook failed after the commit stays done, so its next delivery is a repeat.
 
-3. **A daily job has a caller.** `daily` is called with nothing today, so a job can act as a visitor or use the database. It gets the caller the timers have: the app itself, named as such in Activity. This is an access rule and is reviewed as one.
+3. **A daily job has a caller.** `daily` is called with nothing today, so a job can act as a visitor or use the database. It gets the caller the timers have: the app itself, named as such in Activity ("daily"). Each job is a run of its own and part of no request, also when a request had started the server's clock for it. This is an access rule and is reviewed as one.
 
 4. **A caller in a test.** `#/kit/testing`: `caller("sales")` gives someone new with that role, added to the test's database. It throws outside a test run, and counts in every request the test makes. A test then makes its records the way the app does, and not by an insert that skips the rules.
 

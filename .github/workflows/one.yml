@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       select:
-        description: "An example app (crm), or studio:<walk|release-review|visual|selection|burst|lockage>"
+        description: "An example app (crm), or studio:<walk|release-review|look|visual|selection|burst|lockage>"
         required: true
         type: string
 

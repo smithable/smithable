@@ -8,6 +8,7 @@ const shown = (broken?: BrokenRule[]) =>
     <PublishConfirmation
       project="Booking"
       busy={false}
+      open={[]}
       {...(broken ? { broken } : {})}
       onConfirm={() => {}}
       onClose={() => {}}

@@ -2,7 +2,14 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { AppName } from "./AppName";
 import { api, type Project, type ReleaseReview as Review } from "./api";
 import { ReviewPictures } from "./ReviewPictures";
-import { type BrokenRule, checksPassed, needsLook, reviewSections } from "./release-review";
+import {
+  type BrokenRule,
+  checksPassed,
+  needsLook,
+  type OpenItem,
+  publishLabel,
+  reviewSections,
+} from "./release-review";
 import { Button, Tabs } from "./ui";
 
 /** One current read shared by the top-bar count and the open review. Older replies cannot win. */
@@ -53,6 +60,7 @@ export function ReleaseReview({
   publishHint,
   summary,
   map,
+  onContinue,
   onClose,
 }: {
   review?: Review;
@@ -64,6 +72,8 @@ export function ReleaseReview({
   publishHint?: ReactNode;
   summary: ReactNode;
   map: ReactNode;
+  /** On the hosted service: on to publishing, open items or not. */
+  onContinue?: () => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -398,7 +408,9 @@ export function ReleaseReview({
               <p className="text-sm text-muted" data-review-count>
                 {openItems === 0
                   ? "Review complete · 0 open items"
-                  : `${openItems} ${openItems === 1 ? "item needs" : "items need"} a look before publishing.`}
+                  : hosted
+                    ? `${openItems} open ${openItems === 1 ? "item" : "items"} to look through. Publishing does not wait for ${openItems === 1 ? "it" : "them"}.`
+                    : `${openItems} ${openItems === 1 ? "item needs" : "items need"} a look before publishing.`}
               </p>
               {review.baselineState === "none" && !hosted && (
                 <p data-first-release className="text-sm">
@@ -424,6 +436,11 @@ export function ReleaseReview({
                   <div className="mt-3 space-y-2 text-sm">{content?.[part.id]}</div>
                 </details>
               ))}
+              {onContinue && (
+                <Button disabled={loading} onClick={onContinue}>
+                  {publishLabel(openItems ?? 0)}
+                </Button>
+              )}
               {!hosted && (
                 <a
                   href={selfHostPublishing}
@@ -453,12 +470,15 @@ export function PublishConfirmation({
   testHosting,
   busy,
   progress,
+  open,
   publishHint,
   broken = [],
   onConfirm,
   onClose,
 }: {
   project: string;
+  /** The review's open items, listed here so that none is passed unseen. */
+  open: OpenItem[];
   /** The kept rules that do not hold: publishing them takes one more yes (keep-checking.md §8). */
   broken?: BrokenRule[];
   /** On the hosted service: the app's address on a shared domain (T771). */
@@ -489,9 +509,25 @@ export function PublishConfirmation({
         Publish {project}?
       </h2>
       <div data-studio-hint-anchor>
-        <p className="rounded-md bg-subtle p-3 text-sm" tabIndex={-1} data-studio-hint-target>
-          Review complete · 0 open items
-        </p>
+        <div className="rounded-md bg-subtle p-3 text-sm" tabIndex={-1} data-studio-hint-target>
+          {open.length === 0 ? (
+            "Review complete · 0 open items"
+          ) : (
+            <div data-open-items>
+              <p>{`${open.length} open ${open.length === 1 ? "item" : "items"} in Review`}</p>
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                {open.map((item) => (
+                  <li key={item.title}>
+                    <span className="font-semibold">{item.title}:</span> {item.summary}
+                    {item.lines.map((line) => (
+                      <p key={line}>{line}</p>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
         {publishHint}
       </div>
       {hosted && <AppName />}
@@ -525,7 +561,7 @@ export function PublishConfirmation({
           Cancel
         </Button>
         <Button disabled={busy || (broken.length > 0 && !anyway)} onClick={() => onConfirm(broken)}>
-          {busy ? "Checking review…" : "Continue to publishing"}
+          {busy ? "Checking review…" : publishLabel(open.length)}
         </Button>
       </div>
     </dialog>

@@ -133,6 +133,15 @@ if (typeof window !== "undefined" && window.parent !== window) {
     const control = controlAt(target);
     return !control || control.contains(mark);
   };
+  // A page loaded again is at its top until its scroll is put back (below).
+  let restoring = false;
+  // Where the selection is, for Studio's form beside it. Not said before the scroll is back: the form
+  // went across the screen and back, from under a click on its Cancel (T4715).
+  const tellPlace = () => {
+    if (restoring) return;
+    const { left, right, top, bottom } = selected.getBoundingClientRect();
+    post({ type: "selection-moved", anchor: { left, right, top, bottom } });
+  };
   // Quiet: the same selection marked again (its page loaded anew), so Studio hears only where it is.
   const selectPart = (marked, concept, part = null, quiet = false) => {
     clear("data-sm-selected");
@@ -162,7 +171,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
     const columns = part === "column"
       ? [...(marked.closest("tr")?.querySelectorAll("[data-sm-part=column]") ?? [])].map(fieldOf)
       : null;
-    if (quiet) return post({ type: "selection-moved", anchor: { left, right, top, bottom } });
+    if (quiet) return tellPlace();
     const heading = concept.startsWith("section:") ? marked.querySelector("h1, h2") : null;
     post({
       // The page's address too: the app's menu belongs to no page, and Studio finds it from there (T1695).
@@ -177,9 +186,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
     if (!selected || moving) return;
     moving = requestAnimationFrame(() => {
       moving = 0;
-      if (!selected?.isConnected) return;
-      const { left, right, top, bottom } = selected.getBoundingClientRect();
-      post({ type: "selection-moved", anchor: { left, right, top, bottom } });
+      if (selected?.isConnected) tellPlace();
     });
   };
   window.addEventListener("scroll", followSelection, true);
@@ -721,11 +728,15 @@ if (typeof window !== "undefined" && window.parent !== window) {
     const kept = JSON.parse(sessionStorage.getItem(PLACE) ?? "null");
     if (kept?.y > 0 && kept.path === here()) {
       const until = Date.now() + 5000;
+      restoring = true;
       const restore = () => {
         const fits = document.documentElement.scrollHeight - window.innerHeight >= kept.y;
-        if ((document.body.dataset.hydrated === "true" && fits) || Date.now() > until)
-          window.scrollTo(0, kept.y);
-        else setTimeout(restore, 100);
+        if ((document.body.dataset.hydrated === "true" && fits) || Date.now() > until) {
+          // At once, also where the app's own CSS scrolls smoothly: the place told next is the last.
+          window.scrollTo({ top: kept.y, behavior: "instant" });
+          restoring = false;
+          followSelection();
+        } else setTimeout(restore, 100);
       };
       restore();
     }

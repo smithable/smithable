@@ -188,7 +188,7 @@ import { and, ${reply ? "desc, " : ""}eq${reply ? ", inArray" : ""}, lt, or } fr
 import { db } from "#/db";
 import { incomingSeen${reply ? ", mailThreads" : ""} } from "#/db/schema";
 import { AccessDenied, Conflict, type Viewer } from "#/kit/access";
-import { boundedBody, BodyLimit } from "#/kit/bounded-body";${n ? "" : '\nimport { asCaller, type Caller } from "#/kit/caller.server";'}${n ? '\nimport { committed } from "#/generated/hooks";' : ""}
+import { boundedBody, BodyLimit } from "#/kit/bounded-body";${n ? "" : '\nimport { asCaller, type Caller } from "#/kit/caller.server";\nimport { type Claim, claimOf } from "#/kit/together.server";'}${n ? '\nimport { committed } from "#/generated/hooks";' : ""}
 ${
   n && model
     ? `import { ${n.data} } from "#/generated/${kebab(model.name)}.server";
@@ -224,8 +224,11 @@ type SeenTx = Parameters<Parameters<typeof db.transaction>[0]>[0];${
     n
       ? ""
       : `
-/** The project's handle, as called: the claim is a third argument a handle written before it may leave out (T2277). */
-const handled = handle as (body: unknown, caller: Caller | null, claim: (tx: SeenTx) => void) => Promise<void>;`
+/**
+ * The project's handle, as called: the claim is a third argument a handle written before it may
+ * leave out (T2277). together takes it as it is; a handle from before calls it with its transaction.
+ */
+const handled = handle as (body: unknown, caller: Caller | null, claim: Claim & ((tx: SeenTx) => void)) => Promise<void>;`
   }
 // Both sides hashed first: the same length whatever was sent, so the compare tells nothing of it.
 const digest = (s: string) => createHash("sha256").update(s).digest();
@@ -471,7 +474,7 @@ ${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""} 
           return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
         }`
       : `        try {
-          await asCaller(caller, (given) => handled(body, given, claim));
+          await asCaller(caller, (given) => handled(body, given, claimOf(claim)));
           acted = true;
           return answer(200, { received: true });
         } catch (error) {
@@ -492,7 +495,8 @@ ${
   n
     ? "          if (mine && !acted) db.delete(incomingSeen).where(mine).run();"
     : `          if (mine && acted) db.update(incomingSeen).set({ done: true }).where(mine).run();
-          else if (mine) db.delete(incomingSeen).where(mine).run();`
+          // Unless its claim is saved with what it changed: a hook failed after that, and a retry would do it twice.
+          else if (mine) db.delete(incomingSeen).where(and(mine, eq(incomingSeen.done, false))).run();`
 }
         }
       },
@@ -681,22 +685,20 @@ function keeper(mailId: string) {
 /** src/custom/incoming/<name>.ts, written once: the project's code for a custom call. */
 export function incomingStub(incoming: IncomingIR): string {
   return `// Incoming call "${incoming.name}" (smithable.yml incoming, custom: true). Smithable checked the caller's
-// secret and that the body is JSON; this decides what happens. Use the generated data functions
-// (#/generated/<model>.server) with \`caller\`, so the access rules hold. Smithable never
+// secret and that the body is JSON; this decides what happens. Use the functions in
+// #/generated/use/<model>.server with \`caller\`, so the access rules hold. Smithable never
 // overwrites this file.
 //
-// A delivery can come twice. Pass \`claim\` as the guard of the call's write
-// (\`<model>Data.createGuarded(caller, values, (tx) => claim?.(tx))\`, or call \`claim?.(tx)\` first in
-// your own \`db.transaction\`): the call is then marked done in that same commit, and a later
-// delivery with the same idempotency key is a repeat. Put every write the call needs in that one
-// transaction: what runs after it is not done again if it fails. A call sent without an idempotency
-// key is not guarded. Without claim, a call that runs long or is cut off may act twice.
-import type { db } from "#/db";
+// A delivery can come twice. Make the call's changes in \`together\` (#/generated/use/together.server)
+// and pass \`claim\` on: \`await together(caller, (use) => { … }, { claim })\`. The call is then marked
+// done in the same commit, and a later delivery with the same idempotency key is a repeat. Put
+// every change the call needs in it: what runs after it is not done again if it fails. A call sent
+// without an idempotency key is not guarded. Without claim, a call that runs long or is cut off may
+// act twice.
 import type { Caller } from "#/generated/use/caller.server";
+import type { Claim } from "#/generated/use/together.server";
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
-export async function handle(body: unknown, caller: Caller, claim?: (tx: Tx) => void): Promise<void> {
+export async function handle(body: unknown, caller: Caller, claim?: Claim): Promise<void> {
   void body;
   void caller;
   void claim;
