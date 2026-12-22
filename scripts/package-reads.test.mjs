@@ -125,6 +125,8 @@ test("a browser package that a server's package links to, however far, counts as
   assert.equal(view(linked("dependencies")), true);
   assert.equal(view(linked("devDependencies")), false);
   assert.equal(view(lock()), false);
+  const injected = "  packages/cli:\n    dependenciesMeta: {'@smithable/core': {injected: true}}\n";
+  assert.equal(view(lock().replace("  packages/cli:\n", injected)), false);
 });
 
 test("a lockfile's other forms: an alias by its own name, a release in two documents, and one that cannot be read", () => {

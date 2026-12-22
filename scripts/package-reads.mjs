@@ -52,12 +52,16 @@ const idOf = (key) => {
   return { name: key.slice(0, at), version: key.slice(at + 1) };
 };
 
+/** An importer's groups of dependencies; its other fields (dependenciesMeta) name no version. */
+const groupsOf = (importer) =>
+  Object.entries(importer ?? {}).filter(([group]) => /dependencies$/i.test(group));
+
 /** The workspace packages that run in Node: all but the browser's, and each one that such a package links to. */
 function nodePackages(importers) {
   const found = new Set(Object.keys(importers).filter((path) => !BROWSER.includes(path)));
   // The set grows while it is read, so links are followed to their end.
   for (const path of found)
-    for (const [group, entries] of Object.entries(importers[path] ?? {}))
+    for (const [group, entries] of groupsOf(importers[path]))
       for (const { version } of TOOLS.includes(group) ? [] : Object.values(entries))
         if (version.startsWith("link:")) found.add(posix.join(path, version.slice(5)));
   return found;
@@ -86,7 +90,7 @@ export function lockedReleases(text) {
       `${name}@${version}` in snapshots ? `${name}@${version}` : version;
     const inNode = nodePackages(importers);
     const queue = Object.entries(importers).flatMap(([importer, groups]) =>
-      Object.entries(groups).flatMap(([group, entries]) =>
+      groupsOf(groups).flatMap(([group, entries]) =>
         Object.entries(entries)
           .map(([name, { version }]) => key(name, version))
           // By the package itself: an alias (npm:) carries another name.
