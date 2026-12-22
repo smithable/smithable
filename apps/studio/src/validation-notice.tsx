@@ -1,5 +1,6 @@
 import type { Diagnostic } from "@smithable/core";
 import { useCodeModeOn } from "./code-jump";
+import { ownerReason } from "./refusal";
 import { Button } from "./ui";
 
 // Additive validator metadata; older engines still get a plain fallback and their Code details.
@@ -46,6 +47,7 @@ export function ValidationNotice({
                 {code
                   ? details
                   : (d.plain?.message ??
+                    ownerReason(d.message, d.file) ??
                     "A setting in this app needs attention before it can run.")}
               </span>
               {d.plain?.path.length ? (

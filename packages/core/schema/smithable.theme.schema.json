@@ -191,6 +191,12 @@
             "center"
           ]
         },
+        "leading": {
+          "enum": [
+            "regular",
+            "tight"
+          ]
+        },
         "weight": {
           "enum": [
             300,

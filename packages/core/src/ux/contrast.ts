@@ -44,8 +44,11 @@ export type FieldAt = {
 const pageTheme = (ux: UxIR, page: string, themes: readonly ThemeIR[] | undefined) =>
   themeNamed({ ...ux.theme, ...ux.pages[page]?.theme }.preset ?? "modern", themes);
 
-/** A page's theme's tokens in a mode, the brand's colours on top, as the kit draws them. */
-function pageTokens(
+/**
+ * A page's theme's tokens in a mode, the brand's colours on top, as the kit draws them; undefined
+ * when the theme it names is not there.
+ */
+export function pageTokens(
   ux: UxIR,
   page: string,
   mode: "light" | "dark",

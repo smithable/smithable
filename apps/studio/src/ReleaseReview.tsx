@@ -207,7 +207,10 @@ export function ReleaseReview({
     ),
     migrations:
       review.comparison !== "available" ? (
-        <p>Migration comparison unavailable. Review the generated migrations manually.</p>
+        <p>
+          This version cannot be compared with the published one. Before publishing, check what you
+          removed or changed: a removed field or kind of record can lose saved values.
+        </p>
       ) : review.migrations.length ? (
         <ul className="list-disc pl-5">
           {review.migrations.map((line) => (
@@ -216,8 +219,8 @@ export function ReleaseReview({
         </ul>
       ) : (
         <p>
-          No field changes detected. Review generated migrations and model constraints before
-          release.
+          No change to your kinds of record or their fields. Try the new version on a copy before
+          publishing.
         </p>
       ),
     checks: (
@@ -245,8 +248,8 @@ export function ReleaseReview({
           </>
         )}
         <p className="text-sm text-muted">
-          These records cover Git-visible source files. Runtime settings, ignored files and hosting
-          checks need separate verification.
+          These checks cover the files saved in your project's history. Server settings, other files
+          and your host need checks of their own.
         </p>
       </>
     ),
@@ -254,32 +257,33 @@ export function ReleaseReview({
       <>
         <p>{review.maintenance.status}.</p>
         <p>
-          Generated engine: {review.maintenance.generatedEngine ?? "unknown"}; this tool:{" "}
-          {review.maintenance.currentEngine}.
-        </p>
-        <p>
-          Generated stack profile: {review.maintenance.generatedProfile ?? "unknown"}; this tool:{" "}
-          {review.maintenance.currentProfile}.
-        </p>
-        <p>Recorded template kit: {review.maintenance.generatedKit ?? "unknown"}.</p>
-        {review.maintenance.pinsNotice ? (
-          <p>{review.maintenance.pinsNotice}</p>
-        ) : !review.maintenance.generatedPins ? (
-          <p>Recorded stack pins are unknown.</p>
-        ) : null}
-        <p>
-          Last recorded tested upgrade:{" "}
-          {review.maintenance.upgrade
-            ? `${review.maintenance.upgrade.from} to ${review.maintenance.upgrade.to} (${review.maintenance.upgrade.commit.slice(0, 12)})`
-            : "none recorded"}
-          .
-        </p>
-        <p>
-          Deployed apps keep their generated code until updated and released. Test upgrades on a
-          staged copy; metadata does not verify the running deployment.
+          A published app keeps running the version it was built with until you publish again. Try
+          an upgrade on a copy first.
         </p>
         <details>
-          <summary>Declared dependency versions</summary>
+          <summary>Technical details</summary>
+          <p>
+            Generated engine: {review.maintenance.generatedEngine ?? "unknown"}; this tool:{" "}
+            {review.maintenance.currentEngine}.
+          </p>
+          <p>
+            Generated stack profile: {review.maintenance.generatedProfile ?? "unknown"}; this tool:{" "}
+            {review.maintenance.currentProfile}.
+          </p>
+          <p>Recorded template kit: {review.maintenance.generatedKit ?? "unknown"}.</p>
+          {review.maintenance.pinsNotice ? (
+            <p>{review.maintenance.pinsNotice}</p>
+          ) : !review.maintenance.generatedPins ? (
+            <p>Recorded stack pins are unknown.</p>
+          ) : null}
+          <p>
+            Last recorded tested upgrade:{" "}
+            {review.maintenance.upgrade
+              ? `${review.maintenance.upgrade.from} to ${review.maintenance.upgrade.to} (${review.maintenance.upgrade.commit.slice(0, 12)})`
+              : "none recorded"}
+            .
+          </p>
+          <p>Declared dependency versions:</p>
           <ul className="list-disc pl-5">
             {Object.entries(review.maintenance.dependencies).map(([name, version]) => (
               <li key={name}>

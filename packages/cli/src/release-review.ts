@@ -512,32 +512,32 @@ export function releaseReview(dir: string, options: { hosted?: boolean } = {}) {
           current.auth.roles.map((role) => role.name),
         ))
           access.push(`${model.name} ${op}: ${change}`);
-      if (!old) migrations.push(`Added model ${model.name}; review its generated migration.`);
+      if (!old) migrations.push(`New kind of record: ${model.name}.`);
       if (
         old &&
         JSON.stringify([old.unique, old.ownedBy, old.trash, old.capacity, old.occupies]) !==
           JSON.stringify([model.unique, model.ownedBy, model.trash, model.capacity, model.occupies])
       )
         migrations.push(
-          `Changed model constraints ${model.name}; review migration and existing records.`,
+          `Changed rules for ${model.name} records; check that the records you already have still fit.`,
         );
       for (const field of model.fields) {
         const was = old?.fields.find((f) => f.name === field.name);
         if (!was && old)
           migrations.push(
-            `Added field ${model.name}.${field.name}; review defaults and required values.`,
+            `New field ${model.name}.${field.name}; check what your existing records will show in it.`,
           );
         else if (was && JSON.stringify(was) !== JSON.stringify(field))
           migrations.push(
-            `Changed field ${model.name}.${field.name}; review its migration and constraints.`,
+            `Changed field ${model.name}.${field.name}; check that existing values still fit.`,
           );
       }
     }
     for (const name of lostFields(before, current.ir))
-      migrations.push(`Removed stored field ${name}; its values may be lost.`);
+      migrations.push(`Removed field ${name}; its saved values may be lost.`);
     for (const model of before.models)
       if (!current.ir.models.some((m) => m.name === model.name))
-        migrations.push(`Removed model ${model.name}; its records may be lost.`);
+        migrations.push(`Removed the ${model.name} kind of record; its records may be lost.`);
     for (const page of current.ir.pages) {
       const old = before.pages.find((p) => p.id === page.id);
       for (const change of wider(
@@ -629,9 +629,9 @@ export function releaseReview(dir: string, options: { hosted?: boolean } = {}) {
         : !baseline
           ? "No valid local deployment baseline is recorded."
           : !baseline.revision
-            ? "The recorded deployment source revision is unknown; compare access and migrations manually."
+            ? "The recorded deployment source revision is unknown; check who can do what, and your records, yourself."
             : plugins.length
-              ? "Plugin-aware deployment comparison is not available; review the access map and migrations manually."
+              ? "Plugin-aware deployment comparison is not available; check who can do what, and your records, yourself."
               : !current.ir || !current.auth
                 ? "Current project files could not be validated for comparison."
                 : !before || !beforeAuth
