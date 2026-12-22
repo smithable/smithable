@@ -5,9 +5,12 @@ import type { Verification } from "@smithable/core";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { cx } from "./ui";
-import { checkLines, nextDepth, verifiedLine } from "./verified";
+import { checkLines, KEPT_WAIT, keptPending, nextDepth, ruleLines, verifiedLine } from "./verified";
 
-/** The verification kept for each of these changes, by id, read again when they change. */
+/**
+ * The verification kept for each of these changes, by id, read again when they change, and while
+ * the newest one's kept rules are still being checked. A change made since has a run of its own.
+ */
 export function useVerified(
   ids: string[],
 ): [Record<string, Verification>, (id: string, v: Verification) => void] {
@@ -25,6 +28,21 @@ export function useVerified(
       current = false;
     };
   }, [key]);
+  const newest = ids[0] ?? "";
+  const shown = found[newest];
+  const waiting = Boolean(shown && keptPending(shown));
+  useEffect(() => {
+    if (!waiting) return;
+    const since = Date.now();
+    const timer = setInterval(() => {
+      if (Date.now() - since > KEPT_WAIT) return clearInterval(timer);
+      api.verified([newest]).then(
+        (v) => setFound((f) => (v[newest] && f[newest] ? { ...f, ...v } : f)),
+        () => undefined,
+      );
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [waiting, newest]);
   return [found, (id, v) => setFound((f) => ({ ...f, [id]: v }))];
 }
 
@@ -62,6 +80,15 @@ export function Verified({
               </li>
             ))}
           </ul>
+          {ruleLines(verification).length > 0 && (
+            <ul aria-label="Rules you keep" className="list-disc pl-4 text-muted">
+              {ruleLines(verification).map((r) => (
+                <li key={r.name} className={r.failed ? "text-red-700" : undefined}>
+                  {r.text}
+                </li>
+              ))}
+            </ul>
+          )}
           {verification.consequences.length > 0 && (
             <ul aria-label="What it did" className="list-disc pl-4 text-muted">
               {verification.consequences.map((c) => (
