@@ -6196,9 +6196,12 @@ async function picturesFlow(dir, base) {
         letGo();
         await hold.remove(page, sent);
       }
+      // The browser's own copy of the new picture, in the old one's place.
       await page.waitForFunction(
-        (before) =>
-          document.querySelector('[data-part="picture"] img')?.getAttribute("src") !== before,
+        (before) => {
+          const src = document.querySelector('[data-part="picture"] img')?.getAttribute("src");
+          return src?.startsWith("blob:") && src !== before;
+        },
         old,
         { timeout: 20000 * P },
       );
@@ -6207,7 +6210,10 @@ async function picturesFlow(dir, base) {
     const typed = await replaceWith("hero.webp", () => description.fill("The new studio"));
     if (typed !== "The new studio")
       throw new Error(`a description typed while the picture was sent became "${typed}"`);
-    const untouched = await replaceWith("gallery/coast.webp");
+    const untouched = await replaceWith("gallery/coast.webp", async () => {
+      if ((await description.inputValue()) !== typed)
+        throw new Error("the kept description was gone before the next picture");
+    });
     if (untouched !== "") throw new Error(`the old picture's description stayed ("${untouched}")`);
     console.log(
       "  ✓ browser: several pictures are added at once, described, reordered (the first is the cover) and served in order, with their smaller copies; removing one deletes its files; a replaced one drops its description but keeps one typed meanwhile",
