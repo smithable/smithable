@@ -16,6 +16,11 @@ import {
 } from "drizzle-orm";
 import { BadInput } from "./refusal";
 
+/** A record's values as your own code gives them: what may be empty may be left out, so a field added later breaks nothing. */
+export type Given<V> = { [K in keyof V as null extends V[K] ? K : never]?: V[K] } & {
+  [K in keyof V as null extends V[K] ? never : K]: V[K];
+};
+
 /** A value the field has, or any of several. */
 export type Is<T> = T | readonly T[];
 

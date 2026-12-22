@@ -1116,6 +1116,12 @@ function ReferenceDraft({
   }
   const stale = dirty && current !== seen;
   usePendingEdit(dirty || busy);
+  // Set by Enter in a text box, and saved after the render that holds its words.
+  const [entered, setEntered] = useState(0);
+  const saveDirty = useRef<() => void>(undefined);
+  useEffect(() => {
+    if (entered) saveDirty.current?.();
+  }, [entered]);
   if (!references) return null;
   const document = referenceWith(references.document, path, draft);
   const ready =
@@ -1130,8 +1136,31 @@ function ReferenceDraft({
     setProblem(undefined);
     setGeneration((value) => value + 1);
   };
+  const save = async () => {
+    if (busy || stale || !ready) return;
+    setBusy(true);
+    try {
+      if (await write(path, draft)) setBaseline(JSON.stringify(draft));
+      else setProblem("Not saved yet. See the message at the top.");
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  // Enter in a text box saves, as under Content.
+  saveDirty.current = () => {
+    if (dirty) void save();
+  };
+  const typedIn = (target: EventTarget) =>
+    target instanceof HTMLInputElement && target.type === "text";
   return (
     <fieldset
+      onKeyDown={(event) => {
+        // Not the Enter that ends an input method's composition.
+        if (event.key === "Enter" && !event.nativeEvent.isComposing && typedIn(event.target))
+          setEntered((n) => n + 1);
+      }}
       disabled={busy}
       className="space-y-3"
       aria-label={
@@ -1169,18 +1198,7 @@ function ReferenceDraft({
             type="button"
             disabled={busy || stale || !ready}
             className="rounded-md border border-line px-2 py-1 text-xs"
-            onClick={async () => {
-              if (busy || stale || !ready) return;
-              setBusy(true);
-              try {
-                if (await write(path, draft)) setBaseline(JSON.stringify(draft));
-                else setProblem("Not saved yet. See the message at the top.");
-              } catch (error) {
-                setProblem(error instanceof Error ? error.message : String(error));
-              } finally {
-                setBusy(false);
-              }
-            }}
+            onClick={() => void save()}
           >
             Save {shortLabel(label, path)}
           </button>

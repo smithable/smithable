@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { PhotoLibrary } from "./PhotoLibrary";
 import { PictureCredit } from "./PictureCredit";
 import { type Credits, readKeptCredits } from "./picture-suggestions";
+import { MAX_BYTES, shrinkPicture } from "./shrink-picture";
 
 export const PICTURE_TYPES: Record<string, string> = {
   "image/webp": "webp",
@@ -25,7 +26,7 @@ export const pictureName = (page: string, section: string, ext: string, now: num
 /** Why a chosen file is not sent, or undefined: by its type and size, before anything is read. */
 export function fileRefusal(file: { type: string; size: number }): string | undefined {
   if (!PICTURE_TYPES[file.type]) return "A picture is a webp, jpg, png or avif file.";
-  if (file.size > 2 * 1024 * 1024)
+  if (file.size > MAX_BYTES)
     return `This file is ${(file.size / 1024 / 1024).toFixed(1)} MB; at most 2 MB.`;
   return undefined;
 }
@@ -111,14 +112,18 @@ export function SectionPicture({
     change({ ...picked, alt: alt.trim() });
   };
   const altId = useId();
-  const replace = (file: File | undefined) => {
+  const replace = async (chosen: File | undefined) => {
     setRefused(undefined);
-    if (!file) return;
-    const why = fileRefusal(file);
-    if (why) return setRefused(why);
+    if (!chosen) return;
     if (!alt.trim()) return setRefused("Say first what the picture shows.");
-    const reader = new FileReader();
     setReading(true);
+    const file = await shrinkPicture(chosen);
+    const why = fileRefusal(file);
+    if (why) {
+      setReading(false);
+      return setRefused(why);
+    }
+    const reader = new FileReader();
     reader.onerror = () => {
       setReading(false);
       setRefused("This file could not be read.");
@@ -161,7 +166,7 @@ export function SectionPicture({
             className="sr-only"
             disabled={held}
             onChange={(event) => {
-              replace(event.target.files?.[0]);
+              void replace(event.target.files?.[0]);
               event.target.value = "";
             }}
           />

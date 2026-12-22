@@ -734,3 +734,143 @@ describe("the request answered is the one asked now (T4660)", () => {
     ]);
   });
 });
+
+describe("a change whose text is only a stand-in (T4771)", () => {
+  const request = "Add a contact section to the home page with our address";
+  // The walk's answer: a valid step, and the line read before Apply only this word.
+  const hollow = { ...addPhone, note: "placeholder" };
+  const titled = (text: string) => ({
+    kind: "operations",
+    operations: [{ op: "setText", args: { path: ["pages", "customers", "subtitle"], text } }],
+  });
+
+  test("is giving up: the next model gets the request, and its change is the one offered", async () => {
+    const small = scripted([hollow]);
+    const strong = scripted([{ ...addPhone, note: "The number is optional." }], {
+      name: "strong",
+      tier: "frontier",
+    });
+    const result = await propose(request, [small, strong]);
+    expect(small.prompts).toHaveLength(1);
+    expect(strong.prompts).toHaveLength(1);
+    expect(result).toMatchObject({ kind: "change", note: "The number is optional." });
+    expect(result.usage).toHaveLength(2);
+  });
+
+  test("with one address, it is asked again as a repair, which a gateway sends to its stronger model", async () => {
+    const repairs: (boolean | undefined)[] = [];
+    const answers = [hollow, addPhone];
+    const model = scripted([], {
+      async complete({ repair }) {
+        repairs.push(repair);
+        const text = JSON.stringify(answers.shift());
+        return { text, model: "stand-in", inputTokens: 1, outputTokens: 1 };
+      },
+    });
+    expect((await propose(request, [model])).kind).toBe("change");
+    expect(repairs).toEqual([undefined, true]);
+  });
+
+  test("from the last model twice, nothing is offered, and it is not called impossible", async () => {
+    const model = scripted([hollow, hollow, addPhone]);
+    const result = await propose(request, [model]);
+    expect(model.prompts).toHaveLength(2);
+    expect(model.prompts[1]).toContain('the note is only "placeholder"');
+    expect(result).toMatchObject({ kind: "failed" });
+    expect((result as { message: string }).message).toContain("It may still be possible");
+  });
+
+  test("a style rule's note counts too", async () => {
+    const rule = { kind: "style", rule: ".card { border-radius: 0 }", note: "Placeholder." };
+    const model = scripted([rule, addPhone]);
+    await propose(request, [model]);
+    expect(model.prompts).toHaveLength(2);
+  });
+
+  test.each(["placeholder", "Placeholder text", "[Your text here]", "Lorem ipsum dolor sit amet."])(
+    "a text in the change that is only %s",
+    async (text) => {
+      const model = scripted([titled(text), addPhone]);
+      expect((await propose(request, [model])).kind).toBe("change");
+      expect(model.prompts[1]).toContain("a text in it is only");
+    },
+  );
+
+  test.each(["TODO", "…", "Placeholder note", "Platshållare", "[insert address here]"])(
+    "a note that is only %s",
+    async (note) => {
+      const model = scripted([{ ...addPhone, note }, addPhone]);
+      expect((await propose(request, [model])).kind).toBe("change");
+      expect(model.prompts[1]).toContain("the note is only");
+    },
+  );
+
+  test("the last model's own words stand after a stand-in: it may say that it cannot", async () => {
+    const strong = scripted([{ kind: "none", reason: "No operation does it." }], {
+      tier: "frontier",
+    });
+    expect(await propose(request, [scripted([hollow]), strong])).toMatchObject({
+      kind: "none",
+      reason: "No operation does it.",
+    });
+  });
+
+  test.each([
+    ["the word in a longer text", request, titled("The placeholder shown before a number")],
+    ["asked for", `${request}, with placeholder text`, titled("Lorem ipsum dolor sit amet.")],
+    [
+      "quoted in the request",
+      'Set the customers subtitle to "Your text here"',
+      titled("Your text here"),
+    ],
+    [
+      "asked for beside a no",
+      "Add a customers subtitle with placeholder text, but no phone number",
+      titled("Lorem ipsum"),
+    ],
+    ["a note in another script", request, { ...addPhone, note: "検索…" }],
+    [
+      "a name, not a text",
+      "Customers need one more thing to fill in, called placeholder",
+      {
+        kind: "operations",
+        operations: [
+          { op: "addField", args: { model: "Customer", field: "placeholder", type: "text" } },
+        ],
+      },
+    ],
+  ])("offered as it is: %s", async (_, words, answer) => {
+    const model = scripted([answer]);
+    expect((await propose(words, [model])).kind).toBe("change");
+    expect(model.prompts).toHaveLength(1);
+  });
+
+  test("an earlier request for such a text lets none through now", async () => {
+    const words = "Write our address as the customers subtitle";
+    const model = scripted([titled("Placeholder"), titled("Storagatan 1, Mariehamn")]);
+    const result = await proposeChange({
+      request: words,
+      files: { spec },
+      context: buildContext(index, words),
+      providers: [model],
+      conversation: [{ request: "Fill the home page with placeholder text", reply: "Done." }],
+    });
+    expect(result.kind).toBe("change");
+    expect(model.prompts).toHaveLength(2);
+  });
+
+  test.each([
+    "Remove the placeholder and write our address as the customers subtitle",
+    "Replace the placeholder text in the customers subtitle with our address",
+    "Replace some placeholder text in the customers subtitle with our address",
+    "Write our address as the customers subtitle without using placeholder text",
+    "Write our address as the customers subtitle and avoid using placeholder text",
+    "Write our address as the customers subtitle and stop using placeholder text",
+    "Write our address as the customers subtitle instead of using placeholder text",
+    "Write our address in the customers subtitle, don't use placeholder text",
+  ])("a request that speaks of one lets none through: %s", async (words) => {
+    const model = scripted([titled("Placeholder"), titled("Storagatan 1, Mariehamn")]);
+    expect((await propose(words, [model])).kind).toBe("change");
+    expect(model.prompts).toHaveLength(2);
+  });
+});

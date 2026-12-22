@@ -72,7 +72,7 @@ try {
       "--admin",
       "studio-test@example.invalid",
     ],
-    { cwd: repo, env, stdio: "pipe", timeout: 120000 },
+    { cwd: repo, env, stdio: "pipe", timeout: 120000 * P },
   );
   server = spawn(process.execPath, [cli, "studio", dir, "--port", String(port)], {
     cwd: repo,
@@ -84,7 +84,7 @@ try {
     stream.on("data", (data) => {
       log = (log + data).slice(-30000);
     });
-  const until = Date.now() + 120000;
+  const until = Date.now() + 120000 * P;
   let ready = false;
   while (Date.now() < until) {
     try {

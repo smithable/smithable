@@ -1,15 +1,14 @@
 // Your implementation of the "scheduleFollowUps" action in smithable.yml. Smithable created this file
 // once and never changes it. The input and output types are generated from the spec, so a change
 // to the action's input or output shows up here as a type error.
-// `viewer` is the signed-in user (null for a visitor). The records the input refers to are ones
-// they may read; the data functions in src/generated/*.server.ts check access for them.
-import { db } from "#/db";
-import { followUps } from "#/db/schema";
+// `viewer` is the signed-in user (null for a visitor), handed on as it is: the functions in
+// src/generated/use check what they may do.
 import type {
   ScheduleFollowUpsInput,
   ScheduleFollowUpsOutput,
 } from "#/generated/actions/schedule-follow-ups";
-import type { Viewer } from "#/kit/access";
+import type { Caller } from "#/generated/use/caller.server";
+import { together } from "#/generated/use/together.server";
 
 /** A date as the app stores one, "2026-10-29", so many days after another. */
 function daysAfter(start: Date, days: number): string {
@@ -26,22 +25,15 @@ function daysAfter(start: Date, days: number): string {
  */
 export async function scheduleFollowUps(
   { customer, count, everyDays }: ScheduleFollowUpsInput,
-  viewer: Viewer | null,
+  viewer: Caller | null,
 ): Promise<ScheduleFollowUpsOutput> {
   if (count < 1 || count > 52) throw new Error("Plan between 1 and 52 follow-ups at a time.");
   if (everyDays < 1) throw new Error("Follow-ups are at least a day apart.");
-  // Only the roles the auth file names may run this (smithable.yml); the generated action checks that first.
   const today = new Date();
   // All at once or not at all.
-  db.transaction((tx) => {
+  await together(viewer, (use) => {
     for (let i = 0; i < count; i++)
-      tx.insert(followUps)
-        .values({
-          customerId: customer,
-          dueOn: daysAfter(today, i * everyDays),
-          ownerId: viewer?.id,
-        })
-        .run();
+      use.followUps.create({ customerId: customer, dueOn: daysAfter(today, i * everyDays) });
   });
   return { created: count };
 }
