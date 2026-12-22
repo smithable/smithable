@@ -535,8 +535,10 @@ export function allowedBy(policy: Policy, provider: Provider): boolean {
 function strongerAllowed(policy: Policy, provider: Provider): boolean {
   if (policy === "best-available") return true;
   const { model, location } = provider.stronger ?? {};
-  if (model === undefined || location === undefined) return false;
-  if (typeof policy !== "string" && !policy.allow.includes(model)) return false;
+  if (!model?.trim() || location === undefined) return false;
+  // A model named as its provider is cannot be told from it in the list, so it is not named there.
+  if (typeof policy !== "string" && (model === provider.name || !policy.allow.includes(model)))
+    return false;
   return allowedBy(policy, { ...provider, location });
 }
 
@@ -570,8 +572,9 @@ export function heldBack(providers: Provider[], policy: Policy): string | undefi
   const last = all.findLastIndex((p) => allowedBy(policy, p));
   const strongest = all[last];
   if (!strongest) return undefined;
-  if (last === all.length - 1 && (!strongest.stronger || strongerAllowed(policy, strongest)))
-    return undefined;
+  // Within a tier the order says nothing of strength, so only a higher one counts as kept back.
+  const higher = all.slice(last + 1).some((p) => p.tier !== strongest.tier);
+  if (!higher && (!strongest.stronger || strongerAllowed(policy, strongest))) return undefined;
   const setting =
     policy === "eu-only"
       ? "keeps this app's AI in the EU"

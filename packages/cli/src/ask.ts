@@ -75,8 +75,8 @@ export function aiProviders(env: NodeJS.ProcessEnv = process.env): Provider[] {
         tier: "smithable",
         location: env.SMITHABLE_MODEL_LOCATION === "elsewhere" ? "elsewhere" : "eu",
         ...(env.SMITHABLE_MODEL_PRICE ? { price: { input, output } } : {}),
-        ...(env.SMITHABLE_MODEL_STRONGER
-          ? { stronger: strongerModel(env.SMITHABLE_MODEL_STRONGER, env) }
+        ...(env.SMITHABLE_MODEL_STRONGER?.trim()
+          ? { stronger: strongerModel(env.SMITHABLE_MODEL_STRONGER.trim(), env) }
           : {}),
       }),
     );

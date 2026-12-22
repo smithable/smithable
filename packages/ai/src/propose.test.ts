@@ -1002,6 +1002,19 @@ describe("he tries harder (T4692)", () => {
     }
   });
 
+  test("a stronger model with a blank name, or its provider's own, is not named", async () => {
+    for (const [model, policy] of [
+      [" ", "eu-only"],
+      ["gateway", { allow: ["gateway"] }],
+    ] as const) {
+      const { asked, provider } = address([broken, broken, broken, broken], [addPhone], {
+        stronger: { model, location: "eu" },
+      });
+      await run(route([provider], typeof policy === "string" ? policy : { allow: ["gateway"] }));
+      expect(models(asked)).not.toContain("strong");
+    }
+  });
+
   test("all the steps there are get their turn, the one behind an address first", async () => {
     const { asked, provider } = address([cannot], [cannot]);
     const next = scripted([addPhone], { tier: "frontier" });
@@ -1088,6 +1101,9 @@ describe("he tries harder (T4692)", () => {
     expect(heldBack([local, provider], "eu-only")).toBeUndefined();
     expect(heldBack([local, provider, far], "best-available")).toBeUndefined();
     expect(heldBack([], "eu-only")).toBeUndefined();
+    // Two of one tier: the order says nothing of which is stronger.
+    const other = { ...provider, name: "other" };
+    expect(heldBack([provider, other], { allow: ["gateway", "strong"] })).toBeUndefined();
     expect(heldBack([local, provider, far], "eu-only")).toContain("in the EU");
     expect(heldBack([local, provider], "local-only")).toContain("on this machine");
   });

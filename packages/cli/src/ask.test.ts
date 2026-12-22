@@ -163,6 +163,7 @@ test("the stronger model behind the Smithable model's address is named by the se
   const stronger = (more: Record<string, string>) => aiProviders({ ...env, ...more })[0]?.stronger;
   expect(stronger({})).toBeUndefined();
   expect(stronger({ SMITHABLE_MODEL_STRONGER: "" })).toBeUndefined();
+  expect(stronger({ SMITHABLE_MODEL_STRONGER: " " })).toBeUndefined();
   const named = { SMITHABLE_MODEL_STRONGER: "big" };
   expect(stronger({ ...named, SMITHABLE_MODEL_STRONGER_LOCATION: "eu" })).toEqual({
     model: "big",
