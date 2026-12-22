@@ -185,15 +185,17 @@ export function newReleases(base, head, exceptions) {
 /**
  * The releases whose hash is new in the lockfile and not the one the registry publishes, a line each:
  * what is read is the registry's file, so it must be what is installed. `published` reads that hash.
+ * A file from another address is named even when the base had it: a pin of the same release means another file.
  */
 export async function otherFiles(base, head, published) {
   const lines = [];
   for (const [id, { integrity }] of head) {
-    if (!integrity || base.get(id)?.integrity === integrity) continue;
-    const known = await published(idOf(id));
-    if (known !== integrity)
+    const known = base.get(id)?.integrity === integrity && !integrity?.startsWith("{");
+    if (!integrity || known) continue;
+    const file = await published(idOf(id));
+    if (file !== integrity)
       lines.push(
-        `${id}: ${known ? "the lockfile has another file than the registry" : "the registry's hash of its file could not be read"}`,
+        `${id}: ${file ? "the lockfile has another file than the registry" : "the registry's hash of its file could not be read"}`,
       );
   }
   return lines;

@@ -387,6 +387,18 @@ test("a hash new in the lockfile is the registry's, also where the base had only
       "new@1.0.0: the registry's hash of its file could not be read",
     ],
   );
+  // From another address it is named although the base had it, beside a new pin of the same release too.
+  const mirror = `{integrity: sha512-m, tarball: 'https://mirror.example/api.tgz'}`;
+  const locked = lockedReleases(lock().replace("{integrity: sha512-api@1.0.0}", mirror));
+  const pinned = merged(pinnedReleases({ dependencies: { api: "1.0.0" } }), locked);
+  assert.deepEqual(
+    await otherFiles(
+      locked,
+      pinned,
+      published((r) => `sha512-${r.name}@${r.version}`),
+    ),
+    ["api@1.0.0: the lockfile has another file than the registry"],
+  );
 });
 
 test("too young fails whatever is recorded, and a record of nothing new is named, not failed", async () => {
