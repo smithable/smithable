@@ -38,6 +38,9 @@
 # time in verdict-since beside the records, written when verdicts began) and every medium, high or
 # reject has the author's own `weighed` line naming it and why it is not applied (read-record.sh --weighed). A later
 # clean read does not clear one.
+# CI does not run again when main moves, so two changes of the dependencies can together put a package in a server that
+# neither did alone (T4712): a pull request that changes the lockfile or the stack's pins is merged only when neither
+# file has changed on main since the commit the branch last had from it. Merge main in and let CI run again.
 # Usage: scripts/merge-green.sh <pr-number> [--repo owner/name] [--deferred-review DR<number>]
 set -euo pipefail
 usage() { echo "usage: merge-green.sh <pr-number> [--repo owner/name] [--deferred-review DR<number>]" >&2; exit 2; }
@@ -394,6 +397,20 @@ sensitive_read() {
   if [ "$why" != "ok" ]; then rm -rf "$d"; refuse "head $read_head: ${why:-the sensitive-list check printed nothing}"; fi
   rm -rf "$d"
 }
+# The two files that say which packages are installed (T4712, see the top). Which main commit a green run was merged with
+# is not in GitHub's answers, so the branch's own last commit from main counts: at or before that one, never after it.
+# Asked before the checks are waited for and again just before the merge. What cannot be read refuses.
+dependency_files=(pnpm-lock.yaml packages/adapter-tanstack/src/stack.ts)
+current_dependencies() {
+  local changed base moved
+  changed=$(gh api --paginate "repos/$nwo/pulls/$pr/files" -q '.[] | .filename, (.previous_filename // empty)' 2>/dev/null) || refuse "the pull request's files could not be listed."
+  printf '%s\n' "$changed" | grep -xF "$(printf '%s\n' "${dependency_files[@]}")" >/dev/null || return 0
+  git fetch -q origin "+refs/heads/main:refs/remotes/origin/main" "$read_head" 2>/dev/null &&
+    base=$(git merge-base refs/remotes/origin/main "$read_head" 2>/dev/null) &&
+    moved=$(git diff --name-only --no-renames "$base" refs/remotes/origin/main -- "${dependency_files[@]}" 2>/dev/null) ||
+    refuse "it changes the dependencies, and whether main changed them too could not be read. Run this in a clone of $nwo."
+  [ -z "$moved" ] || refuse "it changes the dependencies, and main has changed $(echo $moved) since the commit the branch has from it (${base:0:9}). The two together can install a package neither did alone: merge main into the branch, let CI run again and get a read of the new head."
+}
 # An auto-merge somebody armed, or an older copy of this script that was killed, merges on its own as soon as `check`
 # is green, whatever this script waits for (T4643): taken off, and looked at again, or the merge is refused.
 disarm() {
@@ -462,6 +479,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
     carry_read "$before" "$(head_sha)"
     need_read
   fi
+  current_dependencies
   # A head's checks are listed only once a runner takes its job, which can take a long while when
   # other sessions' runs fill the runners; a workflow run for the head means they are coming.
   # No run for the head after fifteen minutes is not green; a queued one is waited for, an hour.
@@ -542,6 +560,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
   for _ in $(seq 24); do
     merged && done_merged
     full_run
+    current_dependencies
     gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
     merged && done_merged
     sleep 5

@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 
 /** A new folder under the system's temporary one, removed when the test that made it ends, failed or not. */
@@ -87,6 +87,7 @@ case "$a" in
       echo $$ > "$d/watching"
       for _ in $(seq 300); do /bin/sleep 0.1; done
     fi
+    [ -z "$ON_WATCH" ] || bash -c "$ON_WATCH"
     [ -z "$FAIL_WATCH" ] || exit 1 ;;
   "pr checks"*)
     [ -e "$d/listed" ] && exit 1
@@ -102,6 +103,9 @@ case "$a" in
   # The sensitive list (T2529): none on main unless the test gives one.
   "api -H "*"/contents/scripts/sensitive-paths.txt"*)
     [ -n "$SENSITIVE" ] && printf '%s\\n' "$SENSITIVE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
+  "api --paginate repos/o/r/pulls/587/files -q .[] | .filename, "*)
+    [ -z "$FILES_FAIL" ] || exit 1
+    printf '%s\\n' "\${CHANGED:-docs/a.md}" $PREV ;;
   "api --paginate repos/o/r/pulls/587/files"*previous_filename*)
     printf '%s\\n' "\${CHANGED:-docs/a.md}" | sed 's/^/+/'; [ -z "$PREV" ] || echo "-$PREV" ;;
   "api --paginate repos/o/r/pulls/587/files"*) printf '%s\\n' "\${CHANGED:-docs/a.md}" ;;
@@ -1001,4 +1005,98 @@ test("a merge is recorded on its tasks once, a failure to record never fails it 
   });
   assert.equal(failed.status, 1);
   assert.ok(!existsSync(join(dir, "recorded")));
+});
+
+const LOCK = "pnpm-lock.yaml";
+const STACK = "packages/adapter-tanstack/src/stack.ts";
+// The whole script in a real clone, where the pull request's head is the branch "new" and main moves by `main`, a
+// shell line run on it: before the script starts, or with `late` while the checks are waited for.
+function dependencies({ main = ":", late = false, merged = false, env = {} }) {
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  const move = `cd "$FAKE_GH/m" && ${main} && git add -A && git commit -q --allow-empty -m moved && git push -q origin main`;
+  const setup = `set -e
+cd "$FAKE_GH"
+git init -q --bare -b main origin.git
+git clone -q origin.git m 2>/dev/null
+cd m; git config user.email t@example.invalid; git config user.name t
+mkdir -p ${dirname(STACK)}; echo 1 > ${LOCK}; echo 1 > ${STACK}; echo 1 > notes.md
+git add -A; git commit -q -m base; git push -q origin HEAD:main
+cd ..; git clone -q origin.git w; cd w; git config user.email t@example.invalid; git config user.name t
+git checkout -q -b new; echo branch > own.md; git add -A; git commit -q -m branch
+${late ? "" : `(${move})`}
+${merged ? "git fetch -q; git merge -q --no-edit origin/main" : ""}
+git push -q origin new`;
+  const quiet = { ...fakeEnv(dir), GIT_CONFIG_GLOBAL: "/dev/null" };
+  const made = spawnSync("bash", ["-c", setup], { encoding: "utf8", env: quiet });
+  assert.equal(made.status, 0, made.stdout + made.stderr);
+  const run = spawnSync(
+    "bash",
+    [join(process.cwd(), "scripts/merge-green.sh"), "587", "--repo", "o/r"],
+    {
+      cwd: join(dir, "w"),
+      encoding: "utf8",
+      timeout: HANG,
+      env: { ...quiet, CHANGED: LOCK, ...(late ? { ON_WATCH: move } : {}), ...env },
+    },
+  );
+  return {
+    run,
+    landed: existsSync(join(dir, "merging")),
+    waited: existsSync(join(dir, "waiting")),
+  };
+}
+
+for (const [how, options, moved] of [
+  ["both changed the lockfile", { main: `echo 2 > ${LOCK}` }, LOCK],
+  [
+    "one changed the pins and main the lockfile",
+    { main: `echo 2 > ${LOCK}`, env: { CHANGED: `docs/a.md\n${STACK}` } },
+    LOCK,
+  ],
+  [
+    "it renamed the pins away",
+    { main: `echo 2 > ${STACK}`, env: { CHANGED: "packages/x.ts", PREV: STACK } },
+    STACK,
+  ],
+  ["main removed the lockfile", { main: `rm ${LOCK}` }, LOCK],
+]) {
+  test(`a change of the dependencies is refused when main's changed since the branch had it: ${how} (T4712)`, () => {
+    const { run, landed, waited } = dependencies(options);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.ok(run.stdout.includes(`main has changed ${moved} since`), run.stdout + run.stderr);
+    assert.match(run.stdout, /merge main into the branch, let CI run again/);
+    assert.ok(!landed);
+    assert.ok(!waited, "refused before the checks are waited for");
+  });
+}
+
+test("a change of main's dependencies while the checks are waited for is refused too (T4712)", () => {
+  const { run, landed, waited } = dependencies({ main: `echo 2 > ${LOCK}`, late: true });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /main has changed pnpm-lock\.yaml since/);
+  assert.ok(waited && !landed);
+});
+
+for (const [how, options] of [
+  ["main changed other files", { main: "echo 2 > notes.md" }],
+  ["main is merged in", { main: `echo 2 > ${LOCK}`, merged: true }],
+  [
+    "the pull request changes neither file",
+    { main: `echo 2 > ${LOCK}`, env: { CHANGED: `docs/${LOCK}` } },
+  ],
+]) {
+  test(`the dependencies hold no merge back when ${how} (T4712)`, () => {
+    const { run, landed } = dependencies(options);
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.ok(landed);
+  });
+}
+
+test("what cannot be read of the dependencies refuses (T4712)", () => {
+  const files = dependencies({ env: { FILES_FAIL: "1" } });
+  assert.match(files.run.stdout, /files could not be listed/);
+  // Outside a clone of the repository there is no history to look in.
+  const { run, dir } = mergeGreen({ CHANGED: LOCK });
+  assert.match(run.stdout, /could not be read\. Run this in a clone of o\/r/);
+  for (const landed of [files.landed, existsSync(join(dir, "merging"))]) assert.ok(!landed);
 });
