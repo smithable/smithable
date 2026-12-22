@@ -196,6 +196,46 @@ const later = await together(null, ${body});`);
     expect(given(during), during).toEqual(["fetch in together"]);
 });
 
+test("what is handed to together is found where the file has it, and any form of it can be read", () => {
+  const all = (made: string, given: string) =>
+    whats(`import { together } from "#/generated/use/together.server";
+import { db } from "#/db";
+const url = "https://example.com";
+${made}
+await together(null, ${given});`);
+  const sends = "{ void fetch(url); }";
+  for (const [made, given] of [
+    [`const actions = { plan() ${sends} };`, "actions.plan"],
+    [`const actions = { plan: () => ${sends} };`, "actions.plan"],
+    [`const actions = { "plan": () => ${sends} };`, 'actions["plan"]'],
+    [`const deep = { actions: { plan() ${sends} } };`, "deep.actions.plan"],
+    [`const plan = () => ${sends};`, "plan"],
+    [`const plan = () => ${sends};`, "plan as never"],
+    [`const plan = () => ${sends};`, "plan!"],
+    [`const plan = () => ${sends};`, "url ? plan : () => {}"],
+    [`function plan() ${sends}`, "() => plan()"],
+    [`const logged = <T,>(f: T) => f;`, `logged(() => ${sends})`],
+  ] as const)
+    expect(all(made, given), `${made} ${given}`).toEqual(["#/db db", "fetch in together"]);
+  for (const [made, given] of [
+    ["const actions = { plan() { return 1 } };", "actions.plan"],
+    // The same name on something else.
+    [`const mail = { create() ${sends} };`, "(use) => use.orders.create({})"],
+    [`const mail = { create() ${sends} };`, "(use) => { use.orders.create({}); return mail; }"],
+    ["const a = b; const b = a;", "a"],
+    ["let plan; plan = plan;", "plan"],
+    ["class A { static plan() {} }", "A.plan"],
+    ["const actions = {} as Record<string, never>;", "actions[url]"],
+    ["", "undefined"],
+    ["", "...[]"],
+    ["", "await import('./x')"],
+    ["", "this.plan"],
+    ["", "url?.plan"],
+    ["", "`plan`"],
+  ] as const)
+    expect(all(made, given), `${made} ${given}`).toEqual(["#/db db"]);
+});
+
 test("a glob takes no test, and nothing it cannot be seen to take", () => {
   const glob = (args: string, path = "src/custom/pages/index.tsx") =>
     outsideOf(

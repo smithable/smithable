@@ -328,31 +328,53 @@ const FUNCTION =
   /^(?:ArrowFunctionExpression|FunctionExpression|FunctionDeclaration|ObjectMethod|ClassMethod|ClassPrivateMethod)$/;
 
 /**
- * The calls made while a function runs. A function inside it counts when it is called there, by
- * itself or by its name, or handed to a call (`forEach`, `setTimeout`); one that is only made or
- * returned runs later, when the changes are saved.
+ * What an expression can be of the functions written in the file: itself, by its name, a method by
+ * its object's name, either side of a choice. Anything else gives none. Two of one name both count.
  */
-function callsDuring(steps: Node): Node[] {
-  // By name, a method's too; two of one name both count.
-  const named = new Map<string, Node[]>();
-  const name = (key: unknown, fn: unknown) => {
-    const as = isNode(key) ? exported(key) : undefined;
-    if (as && isNode(fn) && FUNCTION.test(fn.type)) named.set(as, [...(named.get(as) ?? []), fn]);
+function functionsOf(all: [Node, Node | undefined][]): (value: unknown) => Node[] {
+  const given = new Map<string, unknown[]>();
+  const give = (to: unknown, value: unknown) => {
+    if (!identifier(to)) return;
+    const name = (to as Node).name as string;
+    given.set(name, [...(given.get(name) ?? []), value]);
   };
-  for (const [node] of nodes(steps)) {
-    if (node.type === "FunctionDeclaration") name(node.id, node);
-    else if (node.type === "VariableDeclarator") name(node.id, node.init);
-    else if (node.type === "AssignmentExpression") name(node.left, node.right);
-    else if (node.type === "ObjectProperty") name(node.key, node.value);
-    else if (FUNCTION.test(node.type)) name(node.key, node);
+  for (const [node] of all) {
+    if (node.type === "FunctionDeclaration") give(node.id, node);
+    if (node.type === "VariableDeclarator") give(node.id, node.init);
+    if (node.type === "AssignmentExpression") give(node.left, node.right);
   }
-  const meant = (called: unknown): Node[] => {
-    if (!isNode(called)) return [];
-    if (FUNCTION.test(called.type)) return [called];
-    const key = /^(?:Optional)?MemberExpression$/.test(called.type) ? called.property : called;
-    const as = isNode(key) ? exported(key) : undefined;
-    return (as && named.get(as)) || [];
+  /** The functions and objects a value can be. */
+  const meant = (value: unknown, seen: Set<unknown>): Node[] => {
+    if (!isNode(value) || seen.has(value)) return [];
+    seen.add(value);
+    if (FUNCTION.test(value.type) || value.type === "ObjectExpression") return [value];
+    if (value.type === "Identifier")
+      return (given.get(value.name as string) ?? []).flatMap((v) => meant(v, seen));
+    if (/^(?:Optional)?MemberExpression$/.test(value.type)) {
+      const name = member(value);
+      if (name === undefined) return [];
+      return meant(value.object, seen)
+        .filter((o) => o.type === "ObjectExpression")
+        .flatMap((o) => o.properties as Node[])
+        .filter((p) => !p.computed && isNode(p.key) && String(exported(p.key)) === name)
+        .flatMap((p) => meant(p.type === "ObjectProperty" ? p.value : p, seen));
+    }
+    if (value.type === "ConditionalExpression" || value.type === "LogicalExpression")
+      return [value.left, value.consequent, value.alternate, value.right].flatMap((v) =>
+        meant(v, seen),
+      );
+    // `x as T`, `x satisfies T`, `x!`, `(x)`
+    return /^TS|^Parenthesized/.test(value.type) ? meant(value.expression, seen) : [];
   };
+  return (value) => meant(value, new Set()).filter((n) => FUNCTION.test(n.type));
+}
+
+/**
+ * The calls made while a function runs. A function counts when it is called there or handed to a
+ * call (`forEach`, `setTimeout`); one that is only made or returned runs later, when the changes
+ * are saved.
+ */
+function callsDuring(steps: Node[], functions: (value: unknown) => Node[]): Node[] {
   const calls: Node[] = [];
   const ran = new Set<Node>();
   const run = (fn: Node) => {
@@ -365,14 +387,14 @@ function callsDuring(steps: Node): Node[] {
     if (CALLS.test(node.type)) {
       calls.push(node);
       for (const called of [node.callee, ...(node.arguments as unknown[])])
-        for (const fn of meant(called)) run(fn);
+        for (const fn of functions(called)) run(fn);
     }
     for (const [key, value] of Object.entries(node)) {
       if (key === "loc" || key.endsWith("Comments")) continue;
       for (const child of Array.isArray(value) ? value : [value]) if (isNode(child)) walk(child);
     }
   };
-  run(steps);
+  for (const fn of steps) run(fn);
   return calls;
 }
 
@@ -381,7 +403,7 @@ function inTogether(all: [Node, Node | undefined][], path: string) {
   const outside: { line: number; what: string; says: string }[] = [];
   /** What each imported name is, by the name the file gives it. */
   const imported = new Map<string, string>();
-  const functions = new Map<string, Node>();
+  const functions = functionsOf(all);
   for (const [node] of all) {
     if (node.type === "ImportDeclaration") {
       const module = moduleOf((node.source as Node).value as string, path);
@@ -389,15 +411,6 @@ function inTogether(all: [Node, Node | undefined][], path: string) {
         if (s.type === "ImportSpecifier")
           imported.set((s.local as Node).name as string, `${module} ${exported(s.imported)}`);
     }
-    if (node.type === "FunctionDeclaration" && isNode(node.id))
-      functions.set(node.id.name as string, node);
-    if (
-      node.type === "VariableDeclarator" &&
-      isNode(node.init) &&
-      /Function/.test(node.init.type) &&
-      identifier(node.id)
-    )
-      functions.set((node.id as Node).name as string, node.init);
   }
   const SENDS = ["#/kit/mail sendMail", "#/kit/tell.server tell", "#/kit/tell.server tellMail"];
   for (const [node] of all) {
@@ -408,9 +421,9 @@ function inTogether(all: [Node, Node | undefined][], path: string) {
     )
       continue;
     const given = (node.arguments as Node[])[1];
-    const steps = identifier(given) ? functions.get(given?.name as string) : given;
-    if (!steps) continue;
-    for (const inner of callsDuring(steps)) {
+    // What makes the callback (`logged(() => …)`) is taken to run what it was handed.
+    const steps = [given, ...(given && CALLS.test(given.type) ? (given.arguments as Node[]) : [])];
+    for (const inner of callsDuring(steps.flatMap(functions), functions)) {
       const callee = inner.callee as Node;
       const name = identifier(callee)
         ? (callee.name as string)
@@ -419,7 +432,7 @@ function inTogether(all: [Node, Node | undefined][], path: string) {
           : undefined;
       if (name === undefined) continue;
       const from = imported.get(name);
-      const sends = from ? SENDS.includes(from) : name === "fetch" && !functions.has(name);
+      const sends = from ? SENDS.includes(from) : name === "fetch" && !functions(callee).length;
       if (!sends) continue;
       const called = from ? (from.split(" ")[1] as string) : "fetch";
       outside.push({
