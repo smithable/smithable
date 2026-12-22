@@ -1187,6 +1187,15 @@ test("a walk that fails while a change of the dependencies waits for the merge l
   assert.ok(!landed);
 });
 
+test("a merge lock let go just as its holder is read is taken at the next try (T4790)", () => {
+  // The holder lets go between the try for the lock and the look at who has it.
+  const gone = `echo another > "$FAKE_GH/lock"; printf '%s\\n' '#!/usr/bin/env bash' 'for a; do [ "$a" != "$FAKE_GH/lock" ] || { rm -f "$a"; echo let go >> "$FAKE_GH/calls"; }; done' 'exec /bin/sed "$@"' > "$FAKE_GH/sed"; chmod +x "$FAKE_GH/sed"`;
+  const { run, landed } = dependencies({ main: "echo 2 > notes.md", env: { ON_WATCH: gone } });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /Waiting for the merge lock/);
+  assert.ok(landed);
+});
+
 test("a changed walk is seen from a folder of the clone too (T4790)", () => {
   const { run, landed } = walk([[]], { cwd: "packages" });
   assert.equal(run.status, 1, run.stdout + run.stderr);
