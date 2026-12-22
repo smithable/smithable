@@ -71,9 +71,9 @@ test.each([
   ['import * as start from "@tanstack/react-start";', "@tanstack/react-start *"],
   ['const now = await import("#/kit/now");', "#/kit/now *"],
   ['type Db = typeof import("#/db").db;', "#/db"],
-  ["const m = await import(name);", "import()"],
+  ["const m = await import(name);", "dynamic import"],
   // biome-ignore lint/suspicious/noTemplateCurlyInString: it is code that is read.
-  ["const m = await import(`./${name}`);", "import()"],
+  ["const m = await import(`./${name}`);", "dynamic import"],
   ['import db = require("#/db");', "require"],
   ['const fs = require("node:fs");', "require"],
   ["const key = process.env.KEY;", "process.env"],

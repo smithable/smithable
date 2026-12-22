@@ -121,6 +121,7 @@ test("the file of its own sign-in is not held to it", async () => {
 
 test("verify fails the check, validate warns, and the release review says why it stops", async () => {
   const dir = await app();
+  plainScripts(dir);
   put(dir, PLAN, BAD);
   commit(dir);
   const io = captureIo();

@@ -2,6 +2,7 @@
 // §4): each file parsed, each import resolved to the file it means. It says what a file takes that
 // is not on the surface, with the line and what to use instead. It is not a sandbox: code that
 // wants to get round it can.
+import { builtinModules } from "node:module";
 import { posix } from "node:path";
 import { parse } from "@babel/parser";
 import { modelOfFile, modelOfTable, type SurfaceModule } from "@smithable/adapter-tanstack";
@@ -250,7 +251,7 @@ function read(
         const from = literal(node.argument);
         let name = node.qualifier;
         while (isNode(name) && name.type === "TSQualifiedName") name = name.left;
-        if (from === undefined) unread(node, "import()");
+        if (from === undefined) unread(node, "dynamic import");
         else take(node, from, isNode(name) ? (name.name as string) : "*");
         break;
       }
@@ -261,7 +262,7 @@ function read(
           const from = literal(
             node.type === "ImportExpression" ? node.source : (node.arguments as Node[])[0],
           );
-          if (from === undefined) unread(node, "import()");
+          if (from === undefined) unread(node, "dynamic import");
           else take(node, from, "*");
         } else if (
           callee &&
@@ -490,11 +491,7 @@ function instead({ module, name }: Import, taken: readonly Taken[], rules: Rules
     return "A library is used once the owner has declared it, by name and version, under packages in smithable.context.yml.";
   return `${name === "*" ? "It" : "This"} is Smithable's own and may change in any version; what custom code may use is listed in the app's README.md.`;
 }
-const NODE = new Set(
-  "assert buffer child_process cluster crypto dgram dns events fs http http2 https module net os path perf_hooks process readline stream tls tty url util v8 vm worker_threads zlib".split(
-    " ",
-  ),
-);
+const NODE = new Set(builtinModules);
 
 /** Everything in the files that is not on the surface, in the order of the files and lines. */
 export function outsideOf(files: readonly SourceText[], rules: Rules): Outside[] {
