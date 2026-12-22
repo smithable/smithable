@@ -99,6 +99,16 @@ export function ReleaseReview({
         ))}
       </ul>
     ),
+    kept: (
+      <ul className="list-disc space-y-1 pl-5" data-review-kept={review.kept?.state}>
+        {(review.kept?.evidence?.rules ?? []).map((rule) => (
+          <li key={rule.rule}>
+            “{rule.asked}” {rule.says}
+          </li>
+        ))}
+        {!review.kept?.evidence?.rules?.length && <li>{review.kept?.says}</li>}
+      </ul>
+    ),
     pictures: (
       <ReviewPictures pictures={review.pictures ?? []} revision={review.revision} reload={reload} />
     ),
@@ -444,10 +454,13 @@ export function PublishConfirmation({
   busy,
   progress,
   publishHint,
+  broken = [],
   onConfirm,
   onClose,
 }: {
   project: string;
+  /** The kept rules that do not hold: publishing them takes one more yes (keep-checking.md §8). */
+  broken?: string[];
   /** On the hosted service: the app's address on a shared domain (T771). */
   hosted?: boolean;
   testHosting?: boolean;
@@ -458,6 +471,7 @@ export function PublishConfirmation({
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [anyway, setAnyway] = useState(false);
   useEffect(() => dialog.current?.showModal(), []);
   return (
     <dialog
@@ -483,12 +497,26 @@ export function PublishConfirmation({
           records, and mailbox messages out of the test app.
         </p>
       )}
+      {broken.length > 0 && (
+        <div role="note" data-publish-kept className="my-3 space-y-2 text-sm">
+          <p className="font-medium">A rule you asked to keep does not hold in this version:</p>
+          <ul className="list-disc pl-5">
+            {broken.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} />
+            Publish it all the same
+          </label>
+        </div>
+      )}
       <p className="my-3 text-sm">{progress ?? "Continue to publishing for this version."}</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="ghost" onClick={() => dialog.current?.close()}>
           Cancel
         </Button>
-        <Button disabled={busy} onClick={onConfirm}>
+        <Button disabled={busy || (broken.length > 0 && !anyway)} onClick={onConfirm}>
           {busy ? "Checking review…" : "Continue to publishing"}
         </Button>
       </div>

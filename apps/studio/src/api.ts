@@ -1,4 +1,4 @@
-import type { PictureKind, ThemeIR, Verification } from "@smithable/core";
+import type { Check, PictureKind, ThemeIR, Verification } from "@smithable/core";
 import type { ConceptInfo } from "@smithable/index";
 import type { Start } from "@smithable/look-editor";
 import { showCosts } from "./receipt";
@@ -125,6 +125,8 @@ export interface ReleaseReview {
     results: { what: string; ok: boolean; checked: boolean }[];
   };
   verifiedRestore?: string;
+  /** The rules the owner asked to keep checked, for the app as it is now (keep-checking.md §5). */
+  kept?: Check;
   /**
    * Pictures an image model made where they would present the owner's work: the hero's, and those
    * of sections with "pictures: work" (picture-kinds.md §6). A suggestion; never holds a release.
