@@ -404,11 +404,82 @@ export function appStages(files: ProjectFiles, done: Step[]): ProjectFiles {
   return next;
 }
 
+/** The choices the app holds, on any model: what the app had before a change. */
+function appChoices(files: ProjectFiles): string[] {
+  const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir;
+  return (ir?.models ?? []).flatMap((m) =>
+    m.fields.filter((f) => f.type.kind === "choice" && f.byApp).map((f) => `${m.name}.${f.name}`),
+  );
+}
+
+/** The choices the app holds on records visitors may create, with what reading them needs. */
+function heldChoices(files: ProjectFiles) {
+  const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir;
+  const auth = ir && validateAuth({ path: "smithable.auth.yml", text: files.auth ?? "" }, ir).auth;
+  if (!ir || !auth) return [];
+  return auth.public.create.flatMap((model) =>
+    (ir.models.find((m) => m.name === model)?.fields ?? [])
+      .filter((f) => f.type.kind === "choice" && f.byApp && !f.formula)
+      .map((f) => ({ ir, auth, model, field: f.name })),
+  );
+}
+
+/**
+ * A choice the app holds on a model visitors may create (a new enquiry's stage) that nothing sets
+ * can never move: these are the actions that ask for its new value, for whoever may change the
+ * record (T4776). Only for a choice the change itself brings (`before` had none such), so a way
+ * to set it that was taken away stays away; never one that anything decides by (an action, a
+ * lock, what visitors may read, a timer that acts), one that custom code may write, or one on a
+ * record without exactly one list page, where the button would be nowhere.
+ */
+export function stageActions(files: ProjectFiles, before?: ProjectFiles): Step[] {
+  const had = new Set(before ? appChoices(before) : []);
+  return heldChoices(files).flatMap(({ ir, auth, model, field }) => {
+    const action = `set${model}${field[0]?.toUpperCase()}${field.slice(1)}`;
+    // As core reads a visitor's own pick: what would make it the app's makes it protected here.
+    const asked = {
+      ...ir,
+      models: ir.models.map((m) => ({
+        ...m,
+        fields: m.fields.map(({ byApp: _, ...f }) => f),
+      })),
+    };
+    const skip =
+      had.has(`${model}.${field}`) ||
+      visitorChoiceReads(asked, auth, model).get(field) === "decides" ||
+      // Custom code that takes an incoming call may own the field (a payment's state).
+      ir.incoming.some((i) => i.custom) ||
+      ir.actions.some(
+        (a) =>
+          a.name === action ||
+          (a.custom && (!a.touches || a.touches.writes.some((w) => w.model === model))),
+      ) ||
+      // addAction offers it on the record's page only where there is just one.
+      ir.pages.filter((p) => p.pattern.kind === "crud" && p.pattern.model === model).length !== 1;
+    return skip ? [] : [{ op: "addAction", args: { action, on: model, set: { [field]: "" } } }];
+  });
+}
+
+/** `files` with each of those actions, the applied ones added to `done`. */
+function movedStages(files: ProjectFiles, done: Step[]): ProjectFiles {
+  let next = files;
+  for (const step of stageActions(files)) {
+    const result = applyOperation(next, step.op, step.args);
+    if (!result.ok) continue;
+    next = result.files;
+    done.push(step);
+  }
+  return next;
+}
+
 /** The mends every draft gets, in order, each adding the operations it applied to `done`. */
 const mended = (files: ProjectFiles, done: Step[]) =>
-  appStages(
-    footerLast(
-      dropForbidden(dropClosedShortcuts(openLinked(closeShared(files, done), done), done), done),
+  movedStages(
+    appStages(
+      footerLast(
+        dropForbidden(dropClosedShortcuts(openLinked(closeShared(files, done), done), done), done),
+        done,
+      ),
       done,
     ),
     done,

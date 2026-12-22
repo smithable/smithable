@@ -33,6 +33,7 @@ import {
 import { lossProblem, lossQuestion, lostAccess } from "./access-loss.js";
 import { answerOf, operationsOf } from "./answer-operations.js";
 import { checkAudience } from "./audience.js";
+import { stageActions } from "./draft-operations.js";
 import { elsewhere } from "./elsewhere.js";
 import {
   ALREADY,
@@ -946,14 +947,21 @@ function settled(
   request: string,
 ): { checked: Checked; ask?: { question: string; options: string[] }; beyond?: string } {
   if (!checked.ok) return { checked };
+  const moved = (now: Checked): Checked => {
+    if (!now.ok) return now;
+    const add = stageActions(now.files, files);
+    if (!add.length) return now;
+    const more = dryRun(files, [...now.operations, ...add]);
+    return more.ok ? more : now;
+  };
   const gap = visitorGap(files, checked.files, checked.effects, request, ({ op, args }) => {
     const result = applyOperation(checked.files, op, args);
     return result.ok ? result.files : undefined;
   });
-  if (!gap) return { checked };
+  if (!gap) return { checked: moved(checked) };
   if ("problem" in gap) return { checked, beyond: gap.problem };
   return "add" in gap
-    ? { checked: dryRun(files, [...checked.operations, gap.add]) }
+    ? { checked: moved(dryRun(files, [...checked.operations, gap.add])) }
     : { checked, ask: gap };
 }
 

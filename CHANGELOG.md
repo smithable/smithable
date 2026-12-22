@@ -10,6 +10,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
+- A record page that can be edited shows the fields the app fills, and a saved e-mail address or phone number is also a link (fix `record-page-app-fields`). A plan that gives visitors a form whose stage nothing sets also gets an action that sets it.
 - A gallery picture's Replace and Remove buttons have their own row, so a phone's Save bar does not lie over Replace (fix `gallery-replace-own-row`).
 - In Studio, hours and addresses keep their lines: their boxes, and their translations', take several.
 - `smithable record-kinds` names the kinds of records a project's own database holds.
