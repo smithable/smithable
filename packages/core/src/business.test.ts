@@ -114,7 +114,7 @@ test("a language says the details again; what it leaves out stays, and a part's 
   };
   const { content: shows } = withBusiness({ ...content, translations: { sv } }, ir);
   const said = shows.translations?.sv?.pages.home?.sections;
-  expect(said?.contact).toMatchObject({ address: "Torget 1", phone: "123" });
+  expect(said?.contact).toEqual({ address: "Torget 1" });
   expect(said?.footer).toEqual({ text: "Calm Ab · Torget 1" });
   expect(said?.visit?.address).toBeUndefined();
   const { texts } = translationMap(shows, shows.translations?.sv as ContentIR, ir);
@@ -123,6 +123,49 @@ test("a language says the details again; what it leaves out stays, and a part's 
   expect([...textsToTranslate(content, ir).keys()].filter((k) => k.startsWith("business"))).toEqual(
     ["business.name", "business.address", "business.hours"],
   );
+});
+
+test("a language that says a detail one way in the block and another in its place is told which shows", () => {
+  const app = `languages: [sv]
+business: { name: Example, hours: Weekdays }
+pages: { privacy: { operator: { name: Example } } }
+`;
+  const { content } = read(app);
+  const swedish = (text: string) => {
+    const { content: sv, diagnostics } = validateContent(
+      { path: "smithable.content.sv.yml", text: `smithableContent: 0.1\n${text}` },
+      ir,
+      { of: content, language: "sv" },
+    );
+    const { content: shows } = withBusiness(
+      { ...content, translations: { sv: sv as ContentIR } },
+      ir,
+    );
+    return {
+      texts: translationMap(shows, shows.translations?.sv as ContentIR, ir).texts,
+      told: diagnostics.filter((d) => d.code === "text-shared").map((d) => d.message),
+    };
+  };
+  const both = swedish(`business: { name: Exempel, hours: Vardagar }
+pages:
+  home: { contact: { hours: Mån–fre } }
+  privacy: { operator: { name: Exempel Ab } }
+`);
+  expect(both.texts).toMatchObject({ Weekdays: "Vardagar", Example: "Exempel" });
+  expect(both.told).toEqual([
+    expect.stringMatching(
+      /"Weekdays".*business\.hours: Vardagar, .*contact\.hours: Mån–fre.*the app shows "Vardagar"/,
+    ),
+    expect.stringMatching(
+      /"Example".*business\.name: Exempel, .*operator\.name: Exempel Ab.*the app shows "Exempel"/,
+    ),
+  ]);
+  // Said in one place only, the others show it too, and nothing is lost.
+  const one = swedish(`business: { name: Exempel }
+pages: { home: { visit: { hours: Mån–fre } } }
+`);
+  expect(one.texts.Weekdays).toBe("Mån–fre");
+  expect(one.told).toEqual([]);
 });
 
 test("an unknown detail is refused", () => {

@@ -57,14 +57,17 @@ export function withBusiness(
       text && !own[key as keyof SectionContent] ? [{ page, section, kind, key }] : [],
     );
   });
-  // The same places in a language's file, so its words for the block stand where the app's do.
-  const filled = (of: ContentIR, details: BusinessTexts): ContentIR => {
+  // The same places in a language's file, so its words for the block stand where the app's do. A
+  // place it has no words for stays empty there: the app's own are no translation of themselves,
+  // and would stand against one given elsewhere for the same text.
+  const filled = (of: ContentIR, details: BusinessTexts, app?: BusinessTexts): ContentIR => {
     const pages = { ...of.pages };
     // From the last to the first, each put before what is there: in the order a file gives them.
     for (const { page, section, kind, key } of [...shown].reverse()) {
       const own = pages[page]?.sections?.[section];
       const text = given(kind, details)[key as keyof SectionContent];
       if (!text || own?.[key as keyof SectionContent]) continue;
+      if (app && text === given(kind, app)[key as keyof SectionContent]) continue;
       pages[page] = {
         ...pages[page],
         sections: { ...pages[page]?.sections, [section]: { [key]: text, ...own, [key]: text } },
@@ -72,7 +75,7 @@ export function withBusiness(
     }
     return { ...of, pages };
   };
-  // What a language's file leaves out, or leaves empty, is said as the app says it.
+  // In a line of several details, one the language's file leaves out is said as the app says it.
   const said = (own: BusinessTexts = {}) => ({
     ...business,
     ...Object.fromEntries(Object.entries(own).filter(([, text]) => text)),
@@ -85,7 +88,7 @@ export function withBusiness(
             translations: Object.fromEntries(
               Object.entries(translations).map(([language, of]) => [
                 language,
-                of?.business ? filled(of, said(of.business)) : of,
+                of?.business ? filled(of, said(of.business), business) : of,
               ]),
             ),
           }

@@ -488,8 +488,14 @@ export function validateContent(
     const missing = [...textsToTranslate(translation.of, ir).keys()].filter(
       (path) => !here.get(path)?.trim(),
     );
-    // One text, two translations: the app can show only one (languages.md §4).
-    for (const { text, paths } of translationMap(translation.of, content, ir).shared)
+    // One text, two translations: the app can show only one (languages.md §4). Read with the firm's
+    // details in their places, as the app is made: a place that says its own may differ from them.
+    const { content: of } = withBusiness(
+      { ...translation.of, translations: { [content.language]: content } },
+      ir,
+    );
+    const said = of.translations?.[content.language] ?? content;
+    for (const { text, paths } of translationMap(of, said, ir).shared)
       ctx.warning(
         root,
         "text-shared",
