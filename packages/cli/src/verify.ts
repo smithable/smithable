@@ -30,6 +30,7 @@ import {
   type Verification,
 } from "@smithable/core";
 import { findTests } from "@smithable/index";
+import { customNew, outsideBefore, outsideLines } from "./custom-code.js";
 import { countValues, databasePath } from "./database.js";
 import { ensureRepository, git, uncommittedRefusal } from "./git.js";
 import { exec, execQuiet, execQuietWith, type Io, tool } from "./io.js";
@@ -79,10 +80,14 @@ export function readKept(dir: string, revision: string, where: Where): Verificat
   try {
     const v = JSON.parse(treeText(keptPath(dir, revision, where))) as Verification;
     if (v.revision !== revision || v.environment?.where !== where) return undefined;
-    if (!checkOf(v, "dependencies")) {
-      const position = v.checks.findIndex((check) => check.id === "typecheck");
-      const initial = unverified(v.base, v.environment, v.depth);
-      v.checks.splice(position, 0, checkOf(initial, "dependencies"));
+    // A result kept from before one of these checks was there has it as not run.
+    for (const [id, next] of [
+      ["dependencies", "typecheck"],
+      ["surface", "dependencies"],
+    ] as const) {
+      if (checkOf(v, id)) continue;
+      const position = v.checks.findIndex((check) => check.id === next);
+      v.checks.splice(position, 0, checkOf(unverified(v.base, v.environment, v.depth), id));
     }
     const at = v.checks.findIndex((check) => check.id === "kept");
     v.checks.splice(
@@ -369,6 +374,7 @@ function testFiles(dir: string): string[] {
  */
 export function runDeeper(dir: string, v: Verification, typecheck = true, out?: string): void {
   const all = testFiles(dir);
+  surfaceCheck(dir, v);
   if (typecheck && !typecheckCheck(dir, v, all.length > 0)) return;
   if (checkOf(v, "typecheck").state === "failed") return;
   const concepts = [
@@ -451,6 +457,33 @@ function verifyPnpmArgs(dir: string, args: string[]): string[] {
 function hasTool(dir: string, name: string): boolean {
   const bin = process.platform === "win32" ? `${name}.cmd` : name;
   return existsSync(join(dir, "node_modules", ".bin", bin));
+}
+
+/** The app's own code against the approved surface: what is new and not on it fails, and blocks nothing. */
+export function surfaceCheck(dir: string, v: Verification): void {
+  const { ir, auth, content, ux } = loadSpec(dir, quiet);
+  if (!ir || !auth) return;
+  const found = customNew(dir, { ir, auth, content, ux });
+  if (!found) {
+    setCheck(
+      v,
+      "surface",
+      "not-configured",
+      "What the app's own code already uses is written down with its next change; from then on it is checked.",
+      { reason: "nothing written down yet" },
+    );
+    return;
+  }
+  const before = Object.keys(outsideBefore(dir) ?? {}).length;
+  setCheck(
+    v,
+    "surface",
+    found.length ? "failed" : "passed",
+    found.length
+      ? outsideLines(found).join("\n")
+      : `The app's own code uses what it may${before ? `, apart from what ${before === 1 ? "1 file" : `${before} files`} used before there was a check` : ""}.`,
+    found.length ? { reason: "outside the approved surface" } : {},
+  );
 }
 
 /** Prepares dependencies and runs the app's own type check, if configured. */
@@ -553,6 +586,7 @@ const LABEL: Record<CheckId, string> = {
   generate: "Generate",
   migrate: "Migration",
   data: "Data",
+  surface: "Your own code",
   dependencies: "Dependency setup",
   typecheck: "Type check",
   tests: "Tests",

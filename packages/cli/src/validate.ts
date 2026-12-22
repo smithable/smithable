@@ -62,6 +62,7 @@ import {
   withBusiness,
   writeExplicit,
 } from "@smithable/core";
+import { customDiagnostics } from "./custom-code.js";
 import { readFilm, sizeProblems } from "./film-check.js";
 import { hostedLevel, levelWarnings } from "./hosted-level.js";
 import type { Io } from "./io.js";
@@ -355,6 +356,7 @@ export function validate(
       found.push(
         ...privacyFindings(path, ir, auth, content, ux),
         ...mediaFindings(dirname(path)),
+        ...(auth ? customDiagnostics(dirname(path), { ir, auth, content, ux }) : []),
         ...films,
       );
     const valid = Boolean(ir) && films.length === 0;
@@ -373,6 +375,10 @@ export function validate(
   for (const d of privacyFindings(path, ir, auth, content, ux)) io.err(`${formatDiagnostic(d)}\n`);
   // A stored picture whose files are not here shows its frame (media-storage.md §3): a warning.
   for (const d of mediaFindings(dirname(path))) io.err(`${formatDiagnostic(d)}\n`);
+  // The app's own code outside the approved surface (custom-code-surface.md §4): a warning.
+  if (auth)
+    for (const d of customDiagnostics(dirname(path), { ir, auth, content, ux }))
+      io.err(`${formatDiagnostic(d)}\n`);
   // A film's bytes, read as Studio reads them at upload (section-film.md §2): one placed by hand
   // that breaks a rule fails the check.
   const films = filmFindings(dirname(path), content);

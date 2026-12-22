@@ -125,6 +125,7 @@ export async function runtimePreflight(
       ...Object.keys(readRecord(app).files ?? {}),
       ...PACKAGE_INPUTS,
       ".smithable/files.json",
+      ".smithable/custom-code.json",
       "src/routeTree.gen.ts",
     ]);
     const explicit = staged

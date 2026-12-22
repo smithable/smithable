@@ -10433,7 +10433,7 @@ async function askFlow(dir) {
           throw new Error(`the code commit touches more than src/custom: ${files.join(", ")}`);
         if (
           !readFileSync(join(dir, "src/custom/queries/churn-risk.ts"), "utf8").includes(
-            "orderData.list",
+            "orders.list",
           )
         )
           throw new Error("the query's code was not written");

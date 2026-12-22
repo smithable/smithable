@@ -10,6 +10,7 @@ import {
   readAdvisories,
 } from "./advisories.js";
 import { appName } from "./build.js";
+import { customNew } from "./custom-code.js";
 import { generate } from "./generate.js";
 import { ensureRepository, uncommittedRefusal } from "./git.js";
 import { hostedLevel, levelLine } from "./hosted-level.js";
@@ -18,6 +19,7 @@ import { projectCommand } from "./project-command.js";
 import { withProjectWrites } from "./project-writes.js";
 import { beginChecks, recordChecks, releaseRevision } from "./release-review.js";
 import { childOptions } from "./secrets.js";
+import { outsideLine } from "./surface-check.js";
 import { loadSpec } from "./validate.js";
 import { assetReview } from "./website-assets.js";
 
@@ -516,6 +518,25 @@ function command(dir: string, what: string, args: string[]): Result {
 }
 
 /**
+ * What the app's own code uses that it may not (custom-code-surface.md §4), whoever wrote it. An
+ * app whose list was not written down yet has nothing that can be told to be new.
+ */
+function ownCode(dir: string): Result {
+  const { ir, auth, content, ux } = loadSpec(dir, { out: () => {}, err: () => {} });
+  const by = "Smithable";
+  if (!ir || !auth)
+    return {
+      what: "Your own code",
+      by,
+      ok: false,
+      checked: false,
+      findings: ["The spec has errors."],
+    };
+  const found = customNew(dir, { ir, auth, content, ux }) ?? [];
+  return { what: "Your own code", by, ok: !found.length, findings: found.map(outsideLine) };
+}
+
+/**
  * The checks of a level. Release also needs the built image and the app running: `release`
  * gives their name and address. `say` hears each check's name as it starts (they take
  * minutes together, and the report comes at the end).
@@ -554,6 +575,7 @@ export async function checks(
     ],
   });
   results.push(
+    run("Your own code", () => ownCode(dir)),
     run("Smoke tests", () => command(dir, "Smoke tests", ["test:smoke"])),
     run("Container image", () => image(dir, release.image)),
     run("Running app", () => running(dir, release.url)),

@@ -1,0 +1,268 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the written signatures: a change here is a change to every app's own code 1`] = `
+"// #/generated/use/customer.server
+export const customers = {
+  async list(caller: Caller | null, ask: Ask = {}) {},
+  async get(caller: Caller | null, id: number) {},
+  async create(caller: Caller | null, values: CustomerValues) {},
+  async update(caller: Caller | null, id: number, values: Partial<CustomerValues>) {},
+  async remove(caller: Caller | null, id: number) {},
+};
+export type CustomerRecord = Awaited<ReturnType<typeof customerData.list>>[number];
+export type CustomerValues = Given<CustomerSettable>;
+export interface CustomerWhere {
+  id?: Is<number>;
+  name?: Is<string>;
+  email?: Is<string> | null;
+  phone?: Is<string> | null;
+  segment?: Is<"smb" | "enterprise" | "government">;
+  creditLimit?: Within<number> | null;
+  notes?: Is<string> | null;
+  accountManager?: Is<string> | null;
+  createdAt?: Within<Date>;
+  mine?: true;
+}
+export type CustomerSort = \`\${"" | "-"}\${"id" | "name" | "email" | "phone" | "segment" | "creditLimit" | "notes" | "createdAt"}\`;
+
+// #/generated/use/order.server
+export const orders = {
+  async list(caller: Caller | null, ask: Ask = {}) {},
+  async get(caller: Caller | null, id: number) {},
+  async create(caller: Caller | null, values: OrderValues) {},
+  async update(caller: Caller | null, id: number, values: Partial<OrderValues>) {},
+  async remove(caller: Caller | null, id: number) {},
+};
+export type OrderRecord = Awaited<ReturnType<typeof orderData.list>>[number];
+export type OrderValues = Given<OrderSettable>;
+export interface OrderWhere {
+  id?: Is<number>;
+  number?: Is<string>;
+  customer?: Is<number>;
+  status?: Is<"draft" | "placed" | "shipped" | "canceled">;
+  total?: Within<number>;
+  shippingMethod?: Is<"standard" | "express">;
+  placedAt?: Within<Date> | null;
+  createdAt?: Within<Date>;
+  mine?: true;
+}
+export type OrderSort = \`\${"" | "-"}\${"id" | "number" | "status" | "total" | "shippingMethod" | "placedAt" | "createdAt"}\`;
+
+// #/generated/use/follow-up.server
+export const followUps = {
+  async list(caller: Caller | null, ask: Ask = {}) {},
+  async get(caller: Caller | null, id: number) {},
+  async create(caller: Caller | null, values: FollowUpValues) {},
+  async update(caller: Caller | null, id: number, values: Partial<FollowUpValues>) {},
+  async remove(caller: Caller | null, id: number) {},
+};
+export type FollowUpRecord = Awaited<ReturnType<typeof followUpData.list>>[number];
+export type FollowUpValues = Given<FollowUpSettable>;
+export interface FollowUpWhere {
+  id?: Is<number>;
+  customer?: Is<number>;
+  dueOn?: Within<string>;
+  done?: Is<boolean> | null;
+  note?: Is<string> | null;
+  createdAt?: Within<Date>;
+  mine?: true;
+}
+export type FollowUpSort = \`\${"" | "-"}\${"id" | "dueOn" | "done" | "note" | "createdAt"}\`;
+
+// #/generated/use/together.server
+export async function together<T>(
+  caller: Caller | null,
+  steps: (use: Use) => T extends PromiseLike<unknown> ? never : T,
+  { claim }: { claim?: Claim } = {},
+): Promise<T> {}
+export type Use = ReturnType<typeof uses>;
+export type { Claim };
+
+// #/generated/use/caller.server
+export async function currentCaller(): Promise<Caller | null> {}
+export type { Caller };
+
+// #/kit/page-guard
+export function guardPage(
+  rule: Rule,
+  viewer: Viewer | null,
+  href: string,
+  closed?: "closed",
+): void {}
+
+// #/generated/pages
+export const pageAccess = {
+  customers: { public: false, roles: ["admin", "sales"], owner: false },
+  orders: { public: false, roles: ["admin", "sales"], owner: false },
+  followUps: { public: false, roles: ["admin", "sales"], owner: false },
+  team: { public: false, roles: ["admin"], owner: false },
+  start: { public: false, roles: ["admin", "sales"], owner: false },
+} satisfies Record<string, Rule>;
+
+// #/generated/app
+export const app: AppUi = { name: "Acme CRM", currency: "EUR", timeZone: "Europe/Mariehamn" };
+
+// #/kit/words
+export function language(): string {}
+
+// #/kit/now
+export function now(): Date {}
+
+// #/generated/hooks
+export interface Hooks {
+  afterCreate?: { [M in keyof Rows]?: Hook<Rows[M]> };
+  afterUpdate?: { [M in keyof Rows]?: Hook<Rows[M]> };
+  afterDelete?: { [M in keyof Rows]?: Hook<{ id: number }> };
+  daily?: ((caller: Caller) => void | Promise<void>)[];
+}
+export type Hook<Row> = (row: Row, viewer: Caller | null) => void | Promise<void>;
+export interface Rows {
+  Customer: typeof schema.customers.$inferSelect;
+  Order: typeof schema.orders.$inferSelect;
+  FollowUp: typeof schema.followUps.$inferSelect;
+}
+
+// #/generated/actions/schedule-follow-ups
+export type { ScheduleFollowUpsInput } from "./schedule-follow-ups.input";
+export type ScheduleFollowUpsOutput = { created: number };
+
+// #/generated/custom
+export interface CustomPageProps {
+  page: string;
+  title: string;
+  subtitle?: string;
+}
+export interface CustomSectionProps {
+  name: string;
+  texts: string;
+  title?: string;
+  text?: string;
+}
+
+// #/kit/tell.server
+export async function tell(target: Target, body: unknown): Promise<void> {}
+export async function tellMail(to: string, subject: string, body: string): Promise<void> {}
+
+// #/kit/mail
+export async function sendMail(mail: Mail): Promise<void> {}
+export interface Mail {
+  to: string | string[];
+  subject: string;
+  text: string;
+  html?: string;
+  replyTo?: string;
+  messageId?: string;
+  inReplyTo?: string;
+  references?: string;
+}
+
+// #/kit/AppShell
+export function PageHeader({
+  title,
+  subtitle,
+  actions,
+  page,
+}: {
+  title: string;
+  subtitle?: string;
+  actions?: React.ReactNode;
+  page?: string;
+}) {}
+
+// #/kit/Landing
+export function Section(props: Parameters<typeof SectionView>[0]) {}
+export function Hero(props: Parameters<typeof HeroView>[0]) {}
+export function TextSection(props: Parameters<typeof TextSectionView>[0]) {}
+export function MediaText(props: Parameters<typeof MediaTextView>[0]) {}
+export function RecordCards(props: Parameters<typeof RecordCardsView>[0]) {}
+export interface LandingLink {
+  to: LinkProps["to"];
+  hash?: string;
+  label: string;
+  page?: string;
+  access?: Rule;
+}
+no SectionView
+no HeroView
+no TextSectionView
+no MediaTextView
+no RecordCardsView
+
+// #/kit/AppLink
+export function AppLink({
+  href,
+  ...props
+}: { href?: string } & Omit<React.AnchorHTMLAttributes<HTMLAnchorElement>, "href">) {}
+
+// #/kit/ModelTable
+export function SaveButton({
+  saved,
+  label,
+  onToggle,
+}: {
+  saved: boolean;
+  label: string;
+  onToggle: () => void;
+}) {}
+
+// #/kit/contact-href
+export function contactHref(href: string | undefined, value = href): string | undefined {}
+
+// #/kit/format
+export function compactText(n: number): string {}
+export function dayText(
+  day: string,
+  shown: Parameters<typeof dateText>[1] = { year: true },
+): string {}
+export function fileSize(bytes: number): string {}
+export function instantText(
+  instant: Date | string | number,
+  appZone?: string,
+  shown: Parameters<typeof dateText>[1] = { year: true, time: true },
+): string {}
+export function moneyText(cents: number, currency = "EUR", compact = false): string {}
+export function nameOf(parts: string[], fallback: string): string {}
+export { numberText };
+export function percentText(n: number, maxDigits = 1): string {}
+export function shortWhen(value: unknown, dateOnly: boolean, timeZone?: string): string {}
+export function titleOf(value: unknown): string {}
+
+// #/kit/time-text
+export function clockText(hour: number, minute: number): string {}
+export function dateText(when: When, shown: DateShown = {}): string {}
+export function shownZone(appZone?: string): string | undefined {}
+export function wallClock(time: string): string {}
+export function whenAt(instant: Date | string | number, appZone?: string): When {}
+export function whenOf(text: string): When {}
+export interface When {
+  year: number;
+  month: number;
+  day: number;
+  weekday: number;
+  hour: number;
+  minute: number;
+}
+
+// #/kit/zoned
+export const dayAfter = (day: string, days: number) =>
+  {};
+export function instantOf(wall: string, timeZone?: string): Date {}
+export function isoIn(instant: Date, timeZone?: string): string {}
+export function wallTime(instant: Date, timeZone?: string): string {}
+
+// #/kit/testing
+export function caller(role: string): Caller {}
+
+// #/kit/mail
+export function outbox(): {
+  file: string;
+  to: string;
+  subject: string;
+  text: string;
+  messageId: string;
+  inReplyTo: string;
+  references: string;
+  replyTo: string;
+}[] {}
+"
+`;

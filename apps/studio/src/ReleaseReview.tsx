@@ -109,6 +109,19 @@ export function ReleaseReview({
         ))}
       </ul>
     ),
+    "own-code": (
+      <>
+        <p>
+          A part of the app written in code uses what such code may not. The app cannot be published
+          until it is changed. Ask Smith to put it right, or change the file.
+        </p>
+        <ul className="list-disc space-y-1 pl-5 break-words" data-review-own-code>
+          {review.ownCode?.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </>
+    ),
     kept: (
       <ul className="list-disc space-y-1 pl-5" data-review-kept={review.kept?.state}>
         {(review.kept?.evidence?.rules ?? []).map((rule) => (
@@ -437,7 +450,7 @@ export function ReleaseReview({
                 </details>
               ))}
               {onContinue && (
-                <Button disabled={loading} onClick={onContinue}>
+                <Button disabled={loading || !!review?.ownCode?.length} onClick={onContinue}>
                   {publishLabel(openItems ?? 0)}
                 </Button>
               )}

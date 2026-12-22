@@ -115,6 +115,25 @@ Tests run against an empty database of their own (`data/test`), wiped when the r
 
 `smithable code action:mergeCustomers "…"` asks a coder to write the action instead: it writes the code and a test for each rule, the code must type-check, and Smithable runs the tests and undoes everything if one fails ([AI setup](../ai.md)).
 
+## What your code may use
+
+Code in `src/custom/` imports from an approved list: the functions in `src/generated/use/`, the types of what it is given, `tell` and `sendMail`, the parts that draw a page, React and the router, and your own other files in `src/custom/`. Your app's `README.md` has the whole list. What is on it is tested and keeps working from one version of Smithable to the next; the rest of `src/generated/` and `src/kit/`, and the database itself, may change with any version. A library is on it once you have named it, with its version, under `packages` in `smithable.context.yml`. A page you made with `smithable customize` may also use what its file started with.
+
+`smithable verify --depth tests` checks it and says the line and what to use instead:
+
+```text
+Your own code: failed. src/custom/actions/plan.ts:3 uses #/db. Custom code reads and changes records through #/generated/use/order.server, which keeps the access rules.
+```
+
+- **Code Smithable writes for you** (`smithable code`, or Smith) is held to the list before any of it reaches your app. If a second try still uses something else, nothing is applied and you are told why.
+- **An agent that works through MCP** cannot change the app while its code uses something new that is not on the list.
+- **Publishing** stops until it is put right: `smithable deploy` and Studio's release review say which line.
+- **Your own edits** are not in the way of your work: `smithable validate` warns, and operations go on.
+
+What your files used before Smithable had this check stays as it is. The first change writes it down in `.smithable/custom-code.json`, which only gets shorter.
+
+The list guards against mistakes. It is not a sandbox: code that wants to get round it can.
+
 ## Mail and web calls from code
 
 - **Mail:** `sendMail({ to, subject, text })` from `#/kit/mail` (the app kit: the small library every generated app carries in `src/kit/`) sends at once through the app's mail settings (`SMTP_URL`, or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASSWORD`; the sender is `MAIL_FROM`). Without them the mail is written to the outbox folder (`data/mail/outbox`), where a test can read it with `outbox()` from the same file.
@@ -148,7 +167,7 @@ export const hooks: Hooks = {
 };
 ```
 
-`afterCreate`, `afterUpdate` and `afterDelete` take the model's name; each hook gets the record (only its `id` after a delete) and the person who made the change. A hook runs on the server, in the same request, after the change is saved: if it throws, the person sees the request fail, though the change is already saved and the other hooks still run. Hooks run for changes made through the app (its pages, its API, standard actions), and for those your own code makes with the functions in `src/generated/use/`; direct `db` writes do not run them. There are no hooks before a change: a rule that must hold is a [field rule](../spec/v0.1.md) or an action's `when` condition. Daily jobs run in a published app, a day after it starts. Each is given who it acts as, the app itself: hand it on to the functions in `src/generated/use/`. It may read and change every record and owns none, so name the owner where a record needs one, and Activity shows its changes as the timer `daily`'s. `smithable code hooks "email the customer when an order ships"` asks a coder to write them, with a test.
+`afterCreate`, `afterUpdate` and `afterDelete` take the model's name; each hook gets the record (only its `id` after a delete) and the person who made the change. A hook runs on the server, in the same request, after the change is saved: if it throws, the person sees the request fail, though the change is already saved and the other hooks still run. Hooks run for changes made through the app (its pages, its API, standard actions), and for those your own code makes with the functions in `src/generated/use/`; writes that go past them do not run them. There are no hooks before a change: a rule that must hold is a [field rule](../spec/v0.1.md) or an action's `when` condition. Daily jobs run in a published app, a day after it starts. Each is given who it acts as, the app itself: hand it on to the functions in `src/generated/use/`. It may read and change every record and owns none, so name the owner where a record needs one, and Activity shows its changes as the timer `daily`'s. `smithable code hooks "email the customer when an order ships"` asks a coder to write them, with a test.
 
 ## Custom pages and sections
 
