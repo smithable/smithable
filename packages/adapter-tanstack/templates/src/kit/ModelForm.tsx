@@ -9,6 +9,7 @@ import { Card } from "#/components/ui/card";
 import { Label } from "#/components/ui/input";
 import { cn } from "#/lib/utils";
 import { AiMarked, type PictureKind } from "./AiMark";
+import { contactHref } from "./contact-href";
 import { FieldInput } from "./FieldInput";
 import { pictureSet, versioned } from "./file-address";
 import { fileSize, formatValue, fromInput, toInput } from "./format";
@@ -95,7 +96,20 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   // A field the app fills is never in the form, only on the record's page (record-rules.md §1);
   // nor one the viewer may not fill (whose record it is, for someone who can only make their own).
   const left = (f: FieldUi) => !f.byApp && props.options?.[f.name] !== null;
-  const ui = readOnly || all.fields.every(left) ? all : { ...all, fields: all.fields.filter(left) };
+  // A field locked on the record as it is (record-rules.md §2): shown, not changed.
+  const locked = (field: FieldUi) =>
+    typeof initial?.id === "number" &&
+    field.locked !== undefined &&
+    (field.locked === true || fits(field.locked, initial));
+  // A record with no field left to change (each locked, worked out or filled by the app) is read,
+  // the app's own fields with it, and has nothing to save.
+  const settled =
+    typeof initial?.id === "number" &&
+    all.fields.every((f) => f.computed || f.byApp || fixed?.includes(f.name) || locked(f));
+  const ui =
+    readOnly || settled || all.fields.every(left)
+      ? all
+      : { ...all, fields: all.fields.filter(left) };
   const [inputs, setInputs] = useState(() =>
     initialInputs(ui, initial ?? props.preset, app.timeZone, !initial),
   );
@@ -135,11 +149,6 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   const deleteButton = useRef<HTMLButtonElement>(null);
   const recordName = initial?.[ui.titleField];
 
-  // A field locked on the record as it is (record-rules.md §2): shown, not changed.
-  const locked = (field: FieldUi) =>
-    typeof initial?.id === "number" &&
-    field.locked !== undefined &&
-    (field.locked === true || fits(field.locked, initial));
   // Required while the values fit the field's condition (record-rules.md §3).
   const requiredNow = (field: FieldUi, values: Record<string, unknown>) =>
     field.required ||
@@ -346,12 +355,14 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
             >
               {field.label}
             </span>
-            {requiredNow(field, storedValues(ui, inputs, app.timeZone)) && (
+            {!settled && requiredNow(field, storedValues(ui, inputs, app.timeZone)) && (
               <span className="text-destructive"> *</span>
             )}
           </Label>
         )}
-        {field.computed ? (
+        {settled && initial ? (
+          <div id={id}>{shown(ui, field, { ...initial, ...computed }, app)}</div>
+        ) : field.computed ? (
           <p
             id={id}
             className="flex min-h-control items-center gap-2 rounded-md bg-muted px-3 text-sm font-semibold tabular-nums"
@@ -361,10 +372,13 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
             <span className="sr-only">{w.calculated}</span>
           </p>
         ) : fixed?.includes(field.name) || locked(field) ? (
-          // Shown with its value, as an input that cannot be changed.
-          <fieldset disabled className="contents">
-            {input}
-          </fieldset>
+          // Shown with its value, as an input that cannot be changed; an address or a number as
+          // the link it is used through.
+          (contactLink(field, initial?.[field.name], id) ?? (
+            <fieldset disabled className="contents">
+              {input}
+            </fieldset>
+          ))
         ) : WINDOW_FIELDS.includes(field.name) && ui.window && inputs[field.name] ? (
           // A show window's time is cleared as a whole (show-window.md §5): empty means no limit.
           <div className="flex items-center gap-2">
@@ -556,11 +570,13 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
             </ul>
           </div>
         )}
-        {!readOnly && ui.fields.some((f) => (f.required || f.requiredWhen) && !f.computed) && (
-          <p className="text-sm text-muted-foreground">
-            {w.fieldsMarked} <span className="text-destructive">*</span> {w.areRequired}
-          </p>
-        )}
+        {!readOnly &&
+          !settled &&
+          ui.fields.some((f) => (f.required || f.requiredWhen) && !f.computed) && (
+            <p className="text-sm text-muted-foreground">
+              {w.fieldsMarked} <span className="text-destructive">*</span> {w.areRequired}
+            </p>
+          )}
         <fieldset disabled={readOnly} className="space-y-6">
           {groups(ui).map((group) => (
             <div key={group.name ?? ""} data-part="section" className="space-y-4">
@@ -603,14 +619,14 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
           // With Delete under it, the row ends where the delete block starts; without, at the card's foot.
           className={`${props.stickyActions === false ? "" : "sticky bottom-0 z-10 "}-mx-card flex flex-wrap items-center gap-3 border-t bg-card px-card py-4${onDelete ? "" : " -mb-card rounded-b-lg"}`}
         >
-          {!readOnly && (
+          {!readOnly && !settled && (
             <Button type="submit" disabled={busy || hold || working > 0}>
               {busy ? w.saving : working > 0 ? w.adding : submitLabel}
             </Button>
           )}
           {onCancel && (
             <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
-              {cancelLabel ?? (readOnly ? "Back" : "Cancel")}
+              {cancelLabel ?? (readOnly || settled ? "Back" : "Cancel")}
             </Button>
           )}
         </div>
@@ -1066,6 +1082,21 @@ function PictureRow({ pictures, single }: { pictures: Picture[]; single: boolean
   );
 }
 
+/** An email address or a phone number as a link that writes or calls; a made-up one is no link. */
+function contactLink(field: FieldUi, value: unknown, id?: string) {
+  if ((field.kind !== "email" && field.kind !== "phone") || typeof value !== "string" || !value)
+    return undefined;
+  const href = contactHref(
+    field.kind === "email" ? `mailto:${value}` : `tel:${value.replace(/[^+\d]/g, "")}`,
+    value,
+  );
+  return href ? (
+    <a id={id} href={href} data-part="contact" className="underline underline-offset-4">
+      {value}
+    </a>
+  ) : undefined;
+}
+
 /** A stored value as someone who may only read sees it: pictures shown, Markdown formatted. */
 function shown(ui: ModelUi, field: FieldUi, record: Record<string, unknown>, app: AppUi) {
   const value = record[field.name];
@@ -1116,5 +1147,5 @@ function shown(ui: ModelUi, field: FieldUi, record: Record<string, unknown>, app
   }
   if (field.kind === "text" && typeof value === "string" && value)
     return <p className="whitespace-pre-wrap">{value}</p>;
-  return formatValue(field, value, app);
+  return contactLink(field, value) ?? formatValue(field, value, app);
 }
