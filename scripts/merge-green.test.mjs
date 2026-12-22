@@ -48,7 +48,7 @@ case "$a" in
   *"--json mergeStateStatus"*) [ -e "$d/updated" ] && echo BLOCKED || echo BEHIND ;;
   *"--json headRefOid"*) head ;;
   # Whole answers, for full-run.mjs: $FULL holds { labels, events, runs, jobs }; none labelled unless a test says so.
-  "api repos/o/r/pulls/587") node -e 'const f=JSON.parse(process.env.FULL||"{}");console.log(JSON.stringify({head:{sha:process.argv[1]},number:587,labels:(!f.late||process.argv[2]?f.labels??[]:[]).map((name)=>({name}))}))' "$(head)" "$(after waiting && echo late)" ;;
+  "api repos/o/r/pulls/587") node -e 'const f=JSON.parse(process.env.FULL||"{}");console.log(JSON.stringify({head:{sha:process.argv[1],ref:"c/x",repo:{full_name:"o/r"}},number:587,labels:(!f.late||process.argv[2]?f.labels??[]:[]).map((name)=>({name}))}))' "$(head)" "$(if [ -n "$LABEL_AT_LOOK" ]; then [ "$(cat "$d/walk-looks" 2>/dev/null || echo 0)" -ge "$LABEL_AT_LOOK" ]; else after waiting; fi && echo late)" ;;
   "api --paginate --slurp repos/o/r/issues/587/events?per_page=100") node -e 'console.log(JSON.stringify([JSON.parse(process.env.FULL).events]))' ;;
   "api --paginate --slurp repos/o/r/actions/runs?head_sha=new&per_page=100")
     if [ -n "$HOLD_FULL" ]; then
@@ -57,7 +57,10 @@ case "$a" in
     fi
     n=$(cat "$d/looks" 2>/dev/null || echo 0); echo $((n + 1)) > "$d/looks"
     N=$n node -e 'const {runs}=JSON.parse(process.env.FULL);console.log(JSON.stringify([{workflow_runs:runs[Math.min(process.env.N,runs.length-1)]}]))' ;;
-  "api --paginate --slurp repos/o/r/actions/runs/"*"/jobs?per_page=100") node -e 'const {jobs}=JSON.parse(process.env.FULL);console.log(JSON.stringify([{total_count:jobs.length,jobs}]))' ;;
+  "api --paginate --slurp repos/o/r/actions/runs/"*"/jobs?per_page=100")
+    if [ -n "$WALK_RUNS" ]; then
+      i=\${a#*runs/}; N=$(cat "$d/walk-looks") I="\${i%%/*}" node -e 'const l=JSON.parse(process.env.WALK_RUNS);console.log(JSON.stringify([{jobs:l[Math.min(process.env.N-1,l.length-1)].find((r)=>r.id==process.env.I).jobs}]))'
+    else node -e 'const {jobs}=JSON.parse(process.env.FULL);console.log(JSON.stringify([{total_count:jobs.length,jobs}]))'; fi ;;
   "api repos/o/r/pulls/587 --jq "*.changed_files*)
     n=$(printf '%s\\n' "\${CHANGED:-docs/a.md}" | grep -c ''); echo "\${LISTED_HEAD:-$(head)} \${TOTAL:-1} \${FILES:-$n}" ;;
   "api repos/o/r/pulls/587 --jq "*)
@@ -111,6 +114,13 @@ case "$a" in
   "api --paginate repos/o/r/pulls/587/files"*) printf '%s\\n' "\${CHANGED:-docs/a.md}" ;;
   "api --paginate repos/o/r/pulls/587/commits"*) echo "$(head)"' base "x\\n\\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"' ;;
   "pr list"*) ;;
+  # Whether the repository has browser walks (T4790): none unless the test is in a clone of it.
+  "api repos/o/r/contents/scripts/walk-record.mjs") [ -n "$WALKS_FAIL" ] && echo "gh: HTTP 502" >&2 || echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+  # The branch's runs, one list a look: $WALK_RUNS holds [{ id, head_sha, path, status, jobs }] lists, a run
+  # without a commit being on the head.
+  "api --paginate --slurp repos/o/r/actions/runs?branch=c%2Fx&per_page=100")
+    n=$(cat "$d/walk-looks" 2>/dev/null || echo 0); echo $((n + 1)) > "$d/walk-looks"
+    N=$n node -e 'const l=JSON.parse(process.env.WALK_RUNS);console.log(JSON.stringify([{workflow_runs:l[Math.min(process.env.N,l.length-1)].map((r)=>({head_repository:{full_name:"o/r"},status:"completed",conclusion:r.status?null:"success",path:".github/workflows/one.yml",head_sha:"new",...r}))}]))' ;;
   *"--json autoMergeRequest"*) [ -n "$ARMED" ] && [ ! -e "$d/disarmed" ] && { [ "$ARMED" != late ] || [ -e "$d/looks" ]; } && echo true || echo false ;;
   "pr merge 587 --repo o/r --disable-auto") [ "$ARMED" != stuck ] || exit 1; [ "$ARMED" = stays ] || touch "$d/disarmed" ;;
   # The one merge the script asks for; GitHub refuses it while it blocks the pull request.
@@ -1017,6 +1027,7 @@ function dependencies({
   mine = `echo mine >> ${STACK}`,
   late = false,
   merged = false,
+  lose = false,
   cwd = ".",
   origin = "o/r.git",
   env = {},
@@ -1035,7 +1046,8 @@ git checkout -q -b new; ${mine}; git add -A; git commit -q -m branch
 git diff --name-only --no-renames origin/main new > ../changed
 ${late ? "" : `(${move})`}
 ${merged ? "git fetch -q; git merge -q --no-edit origin/main" : ""}
-git push -q origin new`;
+git push -q origin new
+${lose ? `f=objects/$(sed 's#^..#&/#' ../blob); rm -f .git/$f ../${origin}/$f` : ""}`;
   const quiet = { ...fakeEnv(dir), GIT_CONFIG_GLOBAL: "/dev/null" };
   const made = spawnSync("bash", ["-c", setup], { encoding: "utf8", env: quiet });
   assert.equal(made.status, 0, made.stdout + made.stderr);
@@ -1108,6 +1120,156 @@ for (const [how, options, dependent] of [
     assert.equal(locked, dependent);
   });
 }
+
+// A pull request that changes a step of the apps' walk, and the branch's runs as GitHub lists them.
+const walk = (runs, more = {}) =>
+  dependencies({
+    mine: `mkdir scripts; echo 'import "./flow.mjs";' > scripts/test-apps.mjs; echo 1 > scripts/flow.mjs`,
+    ...more,
+    env: { WALK_RUNS: JSON.stringify(runs), ...more.env },
+  });
+const job = (name, conclusion, status = "completed") => ({
+  name,
+  status,
+  conclusion,
+  completed_at: conclusion && T(10),
+});
+
+test("a changed walk is merged once it has passed on GitHub with that content (T4790)", () => {
+  const passed = { id: 5, jobs: [job("plan", "success"), job("one app crm", "success")] };
+  const { run, landed } = walk([[passed]]);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /scripts\/flow\.mjs passed "one app crm" \(run 5\)/);
+  assert.ok(landed);
+  // One that is going is waited for.
+  const going = { id: 5, status: "in_progress", jobs: [job("one app crm", null, "in_progress")] };
+  const waited = walk([[going], [going], [passed]]);
+  assert.equal(waited.run.status, 0, waited.run.stdout + waited.run.stderr);
+  assert.match(waited.run.stdout, /run 5 is in_progress/);
+  assert.ok(waited.landed);
+});
+
+test("a walk's run that fails while the checks are waited for refuses the merge (T4790)", () => {
+  const passed = { id: 5, jobs: [job("one app crm", "success")] };
+  const failed = { id: 6, jobs: [{ ...job("one app crm", "failure"), completed_at: T(20) }] };
+  const { run, landed, waited } = walk([[passed], [failed, passed]]);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /"one app crm" failed with it \(run 6\)/);
+  assert.ok(waited && !landed);
+});
+
+test("a full run asked for while the walk is waited for, last of all, is asked about too (T4790)", () => {
+  const passed = { id: 5, jobs: [job("one app crm", "success")] };
+  const going = { id: 6, status: "in_progress", jobs: [] };
+  const env = {
+    FULL: full([[ciRun(2, 21, "failure")]], "success", { late: true }),
+    LABEL_AT_LOOK: "3",
+  };
+  const { run, landed, waited } = walk([[passed], [going, passed], [passed]], { env });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /run 6 is in_progress/);
+  assert.match(run.stdout, /its full run 2 ended failure/);
+  assert.ok(waited && !landed);
+});
+
+test("a walk that fails while a change of the dependencies waits for the merge lock refuses it (T4790)", () => {
+  const passed = { id: 5, jobs: [job("one app crm", "success")] };
+  const failed = { id: 6, jobs: [{ ...job("one app crm", "failure"), completed_at: T(20) }] };
+  // Another merge holds the lock until this one has said that it waits for it.
+  const held = `echo another > "$FAKE_GH/lock"; (until grep -q '^sleep 10' "$FAKE_GH/calls"; do /bin/sleep 0.05; done; rm "$FAKE_GH/lock") > /dev/null 2>&1 &`;
+  const { run, landed } = walk([[passed], [passed], [failed, passed]], {
+    mine: `mkdir scripts; echo 1 > scripts/test-apps.mjs; echo mine >> ${LOCK}`,
+    env: { ON_WATCH: held },
+  });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /Waiting for the merge lock, held by another/);
+  assert.match(run.stdout, /"one app crm" failed with it \(run 6\)/);
+  assert.ok(!landed);
+});
+
+test("a merge lock let go just as its holder is read is taken at the next try (T4790)", () => {
+  // The holder lets go between the try for the lock and the look at who has it.
+  const gone = `echo another > "$FAKE_GH/lock"; printf '%s\\n' '#!/usr/bin/env bash' 'for a; do [ "$a" != "$FAKE_GH/lock" ] || { rm -f "$a"; echo let go >> "$FAKE_GH/calls"; }; done' 'exec /bin/sed "$@"' > "$FAKE_GH/sed"; chmod +x "$FAKE_GH/sed"`;
+  const { run, landed } = dependencies({ main: "echo 2 > notes.md", env: { ON_WATCH: gone } });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /Waiting for the merge lock/);
+  assert.ok(landed);
+});
+
+test("a changed walk is seen from a folder of the clone too (T4790)", () => {
+  const { run, landed } = walk([[]], { cwd: "packages" });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /scripts\/flow\.mjs: no run has passed with it/);
+  assert.ok(!landed);
+  const passed = { id: 5, jobs: [job("one app crm", "success")] };
+  assert.ok(walk([[passed]], { cwd: "packages" }).landed);
+});
+
+test("a walk whose files Git cannot read is not merged (T4790)", () => {
+  // The step's content is taken out of the clone: the walk's list of files cannot be made.
+  const mine = `mkdir scripts; echo 'import "./flow.mjs";' > scripts/test-apps.mjs; echo 1 > scripts/flow.mjs; b=$(git hash-object scripts/test-apps.mjs); echo "$b" > ../blob`;
+  const { run, landed } = walk([[]], { mine, lose: true });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /could not be read: .*git show new:scripts\/test-apps\.mjs/);
+  assert.ok(!landed);
+});
+
+for (const [how, runs, more] of [
+  ["no run was made", [[]]],
+  ["its run failed", [[{ id: 5, jobs: [job("one app crm", "failure")] }]]],
+  [
+    "the run tested other content",
+    [[{ id: 5, head_sha: "origin/main", jobs: [job("one app crm", "success")] }]],
+  ],
+  ["another walk passed", [[{ id: 5, jobs: [job("one studio walk", "success")] }]]],
+  ["GitHub's answer cannot be read", [[{ id: 5, jobs: null }]], { said: /could not be read/ }],
+]) {
+  test(`a changed walk is not merged when ${how} (T4790)`, () => {
+    const { run, landed, waited } = walk(runs);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stdout, /changes a browser walk that has not passed/);
+    assert.match(run.stdout, more?.said ?? /scripts\/ci-one\.sh <example/);
+    assert.ok(!landed);
+    assert.ok(!waited, "refused before the checks are waited for");
+  });
+}
+
+test("a changed walk that a commit excuses is merged, with no question to GitHub (T4790)", () => {
+  const mine = `mkdir scripts; echo 1 > scripts/test-studio.mjs; git add -A; git commit -q -m walk -m 'Walk-not-run: it needs a microphone'; echo 2 > notes.md`;
+  const { run, landed } = walk([[]], { mine });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.ok(landed);
+});
+
+test("a trailer holds beside an older pass noted here, also when a run fails later (T4790)", () => {
+  const noted = `mkdir -p .git/verified/walk; printf 'Studio\\t2026-01-01T00:00:00.000Z\\tscripts/test-studio.mjs\\tstudio:walk\\n' > .git/verified/walk/$(git hash-object scripts/test-studio.mjs)`;
+  const step = "mkdir scripts; echo 1 > scripts/test-studio.mjs";
+  const red = { id: 5, jobs: [job("one studio walk", "failure")] };
+  const refused = walk([[red]], { mine: `${step}; ${noted}` });
+  assert.equal(refused.run.status, 1, refused.run.stdout + refused.run.stderr);
+  assert.match(refused.run.stdout, /"one studio walk" failed with it/);
+  const excused = `${step}; ${noted}; git add -A; git commit -q -m walk -m 'Walk-not-run: it needs a microphone'; echo 2 > notes.md`;
+  const { run, landed } = walk([[red]], { mine: excused });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.ok(landed);
+});
+
+test("a walk that only names a changed helper in a comment has not run it (T4790)", () => {
+  const mine = `mkdir scripts; echo 'import "./flow.mjs";' > scripts/test-studio.mjs; echo '// import "./flow.mjs";' > scripts/test-studio-look.mjs; echo 1 > scripts/flow.mjs; git add -A; git commit -q -m walks -m 'Walk-not-run: both entries as they were'; echo 2 > scripts/flow.mjs`;
+  const by = (name) => walk([[{ id: 5, jobs: [job(name, "success")] }]], { mine });
+  const look = by("one studio look");
+  assert.equal(look.run.status, 1, look.run.stdout + look.run.stderr);
+  assert.match(look.run.stdout, /scripts\/flow\.mjs: no run has passed with it; run studio:walk/);
+  assert.ok(!look.landed);
+  assert.ok(by("one studio walk").landed);
+});
+
+test("outside a clone, a repository with walks or one that cannot be asked is refused (T4790)", () => {
+  const { run, dir } = mergeGreen({ WALKS_FAIL: "1" });
+  assert.equal(run.status, 1);
+  assert.match(run.stdout, /could not be read: gh: HTTP 502/);
+  assert.ok(!existsSync(join(dir, "merging")));
+});
 
 test("what cannot be read of the dependencies refuses (T4712)", () => {
   const files = dependencies({ env: { FILES_FAIL: "1" } });
