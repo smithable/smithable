@@ -24,10 +24,12 @@ import { detach } from "./detach.js";
 import { runDev } from "./dev.js";
 import { affectedCommand, fixesCommand } from "./fixes.js";
 import { generateProject } from "./generate.js";
+import { uncommittedRefusal } from "./git.js";
 import { COMMANDS, commandHelp, help, operationHelp } from "./help.js";
 import { hostedLevel } from "./hosted-level.js";
 import { inspect, test } from "./inspect.js";
 import { type Io, keepStdoutForProtocol, processIo } from "./io.js";
+import { checkKept } from "./kept-run.js";
 import { mediaInUseCommand } from "./media-cache.js";
 import { op } from "./op.js";
 import { backupContinuous, restoreAt } from "./pitr.js";
@@ -48,7 +50,7 @@ import { translate } from "./translate.js";
 import { undoChange, undoLatest, undoNumbers } from "./undo.js";
 import { upgrade } from "./upgrade.js";
 import { validate } from "./validate.js";
-import { notPassedLines, verify } from "./verify.js";
+import { notPassedLines, verify, type Where } from "./verify.js";
 import { VERSION } from "./version.js";
 import { approveAssetReviewCommand, readWebsiteAssetReviewCommand } from "./website-assets.js";
 import { installWebsiteInputCommand } from "./website-input.js";
@@ -234,6 +236,22 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
   }
   if (command === "verify") {
     if (values.json === true) keepStdoutForProtocol();
+    if (values.kept) {
+      const dir = values.dir ?? args[0] ?? ".";
+      if (values.where && !["local", "studio", "hosted"].includes(values.where)) {
+        io.err("--where is local, studio or hosted.\n");
+        return 2;
+      }
+      // Asked for by a person with edits not committed, nothing runs: verify says why.
+      if (values.revision || !uncommittedRefusal(dir, ""))
+        await checkKept(dir, values.where as Where | undefined, { revision: values.revision });
+      // Asked for one revision (after a change): its result is kept, and nothing is printed.
+      if (values.revision) return 0;
+      return verify(dir, io, {
+        json: values.json === true,
+        ...(values.where ? { where: values.where as Where } : {}),
+      });
+    }
     return verify(values.dir ?? args[0] ?? ".", io, {
       ...(values.depth ? { depth: values.depth } : {}),
       ...(values.record ? { record: values.record } : {}),
@@ -736,6 +754,8 @@ const CONFIG = {
     for: { type: "string" },
     verify: { type: "string" },
     depth: { type: "string" },
+    kept: { type: "boolean" },
+    where: { type: "string" },
     record: { type: "string" },
     hash: { type: "string" },
     revision: { type: "string" },

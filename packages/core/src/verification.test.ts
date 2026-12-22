@@ -62,6 +62,7 @@ test("before Apply, every check is not run and the change says what it touches",
     ["dependencies", "deterministic", "not-run"],
     ["typecheck", "deterministic", "not-run"],
     ["tests", "unit", "not-run"],
+    ["kept", "unit", "not-configured"],
     ["browser", "end-to-end", "not-run"],
     ["outside", "deterministic", "not-configured"],
   ]);
@@ -73,9 +74,14 @@ test("a refused change fails the spec check and blocks every later one", () => {
   const result = applyOperation(files, "removeField", { model: "Customer", field: "nope" });
   const v = verificationBefore(files, result, context);
   expect(checkOf(v, "spec").state).toBe("failed");
-  expect(v.checks.slice(1).map((c) => [c.state, c.reason])).toEqual(
+  const later = (of: typeof v) => of.checks.slice(1).filter((c) => c.id !== "kept");
+  expect(later(v).map((c) => [c.state, c.reason])).toEqual(
     Array(8).fill(["not-run", "blocked by spec"]),
   );
+  // The rules an owner keeps: none here, whatever becomes of the change; with one, blocked too.
+  expect(checkOf(v, "kept").state).toBe("not-configured");
+  const ruled = verificationBefore({ ...files, kept: "smithableKept: 0.1\n" }, result, context);
+  expect(checkOf(ruled, "kept")).toMatchObject({ state: "not-run", reason: "blocked by spec" });
 });
 
 test("the consequences: records lost, access gained or lost, custom code, outside", () => {
