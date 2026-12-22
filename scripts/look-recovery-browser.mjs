@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { P } from "./patience.mjs";
 import { op, seenPage, startStudio, stop, studioEnv } from "./studio-fixture.mjs";
 import { openPreviewAddress } from "./studio-form-checks.mjs";
 import { walkGuard } from "./walk-guard.mjs";
@@ -24,7 +25,7 @@ try {
   execFileSync(
     process.execPath,
     [cli, "new", dir, "--starter", "crm", "--admin", "studio-test@example.invalid"],
-    { cwd: repo, env, stdio: "pipe", timeout: 120000 },
+    { cwd: repo, env, stdio: "pipe", timeout: 120000 * P },
   );
   studio = await startStudio({ dir, port, env });
   const original = studio.project;
