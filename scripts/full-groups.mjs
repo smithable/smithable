@@ -25,10 +25,13 @@ export function groups(examples) {
 }
 
 // Studio's steps, one job each; the gate runs walk and release review together when the plan says
-// studio=yes, and the visual matrix when it says visual=yes.
+// studio=yes, and the visual matrix when it says visual=yes. The look walk joins them on GitHub only.
 const STUDIO = {
   walk: "pnpm test:studio",
   "release-review": "pnpm test:release-review",
+  // The look editors on their own app, applying a look and what a viewer sees of it, the welcome and
+  // Smith's hint (T4791).
+  look: "STUDIO_LOOK_APPLY=1 node scripts/test-studio-look.mjs",
   visual: "pnpm test:visual",
   // The picture, film and Photos steps: main and full-ci pull requests only (T1491).
   selection: "pnpm test:studio:selection",
@@ -54,7 +57,7 @@ export function matrices(line, examples, extra = {}) {
         ? []
         : apps.split(" ").filter((a) => examples.includes(a));
   const parts = [
-    ...(studio ? ["walk", "release-review"] : []),
+    ...(studio ? ["walk", "release-review", "look"] : []),
     ...(visual ? ["visual"] : []),
     ...(extra.selection ? ["selection"] : []),
     ...(extra.burst ? ["burst"] : []),

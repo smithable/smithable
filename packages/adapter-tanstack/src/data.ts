@@ -1035,7 +1035,7 @@ export function dataModule(
   );
   const loadComputed =
     ruled && namesComputed
-      ? `    const loaded: Record<string, unknown> = (await ${n.data}.get(viewer, id)) ?? {};\n`
+      ? `    const loaded: Record<string, unknown> = ${n.data}.getIn(db, viewer, id) ?? {};\n`
       : "";
   const self = n.data;
   // A message model's side (conversation.md §2, support-portal-path.md §4): ours for a viewer whose
@@ -1228,7 +1228,7 @@ ${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
-${capped ? countFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, capacity, capacityCounted, capacityMax, deadlineOf }) : ""}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner, closes) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, read, getWith, ownedAuto, shownOne, liveList, compute, veils })}
+${capped ? countFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, capacity, capacityCounted, capacityMax, deadlineOf }) : ""}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner, closes) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, getWith, ownedAuto, shownOne, liveList, compute, veils })}
 ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures })}${
   trashing
     ? trashFunctions({
@@ -2261,7 +2261,12 @@ ${indent}}`
   );
   return `
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, ${together && group.length ? "" : "_"}together = false, seen?: number${closes ? ", byGrant = false" : ""}): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number${closes ? ", byGrant = false" : ""}): Promise<void> {
+    await ${self}.removeNow(viewer, id, together, seen${closes ? ", byGrant" : ""}).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, ${together && group.length ? "" : "_"}together = false, seen?: number${closes ? ", byGrant = false" : ""}) {
     const row = db
       .select(${selectTitled})
       .from(${n.table})
@@ -2284,14 +2289,19 @@ ${groupCheck("id", "row", "        ")}${trashing ? "        const when = new Dat
     } catch (error) {
       throw refusal(error);
     }
+    return {
+      row: undefined,
+      after: async () => {
 ${
   trashing
     ? ""
     : dropPictures(
         () => "undefined",
         () => "([] as string[])",
-      )
-}    await afterDelete("${model.name}", id, viewer);
+      ).replace(/^ {4}/gm, "        ")
+}        await afterDelete("${model.name}", id, viewer);
+      },
+    };
   },
 
   /**
@@ -2640,7 +2650,6 @@ interface GetBlock extends DataBlock {
   ir: SpecIR;
   t: Texts;
   auth: AuthIR;
-  read: boolean;
   getWith: string[];
   ownedAuto: boolean;
   shownOne: (v: string) => string;
@@ -2649,7 +2658,7 @@ interface GetBlock extends DataBlock {
   veils: string[];
 }
 
-/** get, and getIn for a model a document reads: one record as the viewer may read it, with its related records. */
+/** get and getIn: one record as the viewer may read it, with its related records. */
 function getFunctions(c: GetBlock): string {
   const {
     model,
@@ -2658,7 +2667,6 @@ function getFunctions(c: GetBlock): string {
     ir,
     t,
     auth,
-    read,
     getWith,
     ownedAuto,
     shownOne,
@@ -2687,12 +2695,9 @@ function getFunctions(c: GetBlock): string {
     const f = model.fields.find((x) => x.name === list);
     return f?.type.kind === "relation" && !everyone(modelNamed(ir, f.type.model));
   });
-  const member = (
-    sync: boolean,
-  ) => `${sync ? '\n  /** As get, at once on the connection given: a document read in an action\'s transaction (record-documents.md §5). */\n  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number)' : "  async get(viewer: Viewer | null, id: number)"} {
-    const fetched = ${sync ? "q" : "await db"}.query.${n.tableKey}.findFirst({
+  const member = `    const fetched = q.query.${n.tableKey}.findFirst({
       where: and(eq(${n.table}.id, id), ${self}.readable(viewer)),${withClause(getWith, "      ")}
-    })${sync ? ".sync()" : ""};
+    }).sync();
     const ${ownedAuto || ownedLists.length ? "found" : "row"} = fetched && ${shownOne("fetched")};${
       !ownedLists.length
         ? ownedAuto
@@ -2709,13 +2714,19 @@ ${
   hiddenTotals.length
     ? `    if (!row) return null;
     // Totals count every related record, as in lists; the related records shown are the viewer's.
-    const all = ${sync ? "q" : "await db"}.query.${n.tableKey}.findFirst({ where: eq(${n.table}.id, id), with: { ${hiddenTotals.map(liveList).join(", ")} } })${sync ? ".sync()" : ""};
+    const all = q.query.${n.tableKey}.findFirst({ where: eq(${n.table}.id, id), with: { ${hiddenTotals.map(liveList).join(", ")} } }).sync();
     return { ...${compute(`{ ...${veils.length ? "veiled(viewer, [row])[0]" : "row"}, ${hiddenTotals.map((l) => `${l}: all?.${l} ?? []`).join(", ")} }`)}, ${hiddenTotals.map((l) => `${l}: row.${l}`).join(", ")} };`
     : `    return row ? ${compute(veils.length ? "veiled(viewer, [row])[0]" : "row")} : null;`
-}
+}`;
+  return `  async get(viewer: Viewer | null, id: number) {
+    return ${self}.getIn(db, viewer, id);
+  },
+
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
+  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
+${member}
   },
 `;
-  return `${member(false)}${read ? member(true) : ""}`;
 }
 
 /** What a model's create reads of it. */
@@ -2760,6 +2771,13 @@ function createFunctions(c: CreateBlock): string {
   const self = n.data;
   return `  /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: ${n.settableValues}${orderPage ? ", lines?: { id: number; quantity: number }[]" : ""}${payEntry ? ", pay = false" : ""}, guard?: (tx: Tx) => void) {
+    const { row, after } = ${self}.createNow(viewer, values${orderPage ? ", lines" : ""}${payEntry ? ", pay" : ""}, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: ${n.settableValues}${orderPage ? ", lines?: { id: number; quantity: number }[]" : ""}${payEntry ? ", pay = false" : ""}, guard?: (tx: Tx) => void) {
     check(${n.access}.create, viewer);${payEntry ? "\n    // A visitor makes one only by paying: no other way in skips it (payments.md §4.7).\n    if (viewer === null && !pay) throw new AccessDenied(false);\n    // Unheld and unpaid only for the app itself and the roles that change everyone's (staff\n    // entering one by hand); anyone else's, by whichever function, is held until it is paid.\n    if (!(viewer?.system || (viewer && " + n.access + ".write.roles.includes(viewer.role)))) pay = true;" : ""}
 ${
   access.create.public
@@ -2786,8 +2804,7 @@ ${
     } catch (error) {
       throw ${capacity || occ ? "error instanceof Conflict ? error : " : ""}refusal(error${pointers.length ? ", () => missingReference(values)" : ""});
     }
-    ${payEntry ? "if (!row.payHeldAt) " : ""}await afterChange("afterCreate", "${model.name}", row, viewer);
-    return row;
+    return { row, after: async () => { ${payEntry ? "if (!row.payHeldAt) " : ""}await afterChange("afterCreate", "${model.name}", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -2860,7 +2877,14 @@ function updateFunction(c: UpdateBlock): string {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length ? "frees" : "_frees"}: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number${closes || keeps ? ", byGrant = false" : ""}) {
+  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number${closes || keeps ? ", byGrant = false" : ""}) {
+    const { row, after } = ${self}.updateNow(viewer, id, values, what, frees, guard, seen${closes || keeps ? ", byGrant" : ""});
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length ? "frees" : "_frees"}: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number${closes || keeps ? ", byGrant = false" : ""}) {
     let given = (typeof values === "function" ? {} : values) as Partial<${n.settableValues}>;
     const row = db
       .select(${selectOwner})
@@ -2912,12 +2936,19 @@ ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
     } catch (error) {
       throw ${capacity || holds.length || occ ? "error instanceof Conflict ? error : " : ""}refusal(error${pointers.length ? ", () => missingReference(given)" : ""});
     }
+    return {
+      row: changed,
+      after: async () => {
 ${dropPictures(
   (k) => `changed.${k}?.file`,
   (k) => `(changed.${k} ?? []).map((p) => p.file)`,
   (k) => (pictureLists.includes(k) ? `(changed.${k} ?? [])` : `changed.${k}`),
-)}    await afterChange("afterUpdate", "${model.name}", changed, viewer);
-    return changed;
+).replace(
+  /^ {4}/gm,
+  "        ",
+)}        await afterChange("afterUpdate", "${model.name}", changed, viewer);
+      },
+    };
   },
 `;
 }
@@ -3379,15 +3410,21 @@ interface ListBlock {
 function listFunction(c: ListBlock): string {
   const { n, args, ownedAuto, listWith, asListed } = c;
   const self = n.data;
+  const params = args.map((a) => (a === "limit" ? "limit?: number" : "order?: SQL")).join(", ");
   return `
   /** The ${inert(n.pluralLabel.toLowerCase())} the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
-  async list(viewer: Viewer | null, where?: SQL, ${args.map((a) => (a === "limit" ? "limit?: number" : "order?: SQL")).join(", ")}) {
+  async list(viewer: Viewer | null, where?: SQL, ${params}) {
+    return ${self}.listIn(db, viewer, where, ${args.join(", ")});
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, ${params}) {
     if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
+    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, q.query.${n.tableKey}.findMany({
       where: and(${self}.readable(viewer), where),${withClause(listWith, "      ")}
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
+    }).sync());${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
     ${asListed("rows", "return ")}
   },`;
 }

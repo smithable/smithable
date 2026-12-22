@@ -711,6 +711,7 @@ export const w = {
   notThere: (label: string) => `${label}: there is no such record. Give the id of one that exists.`,
   someNotThere: "A record it refers to does not exist. Give the ids of ones that do.",
   removePicture: (n: number) => `Remove picture ${n}`,
+  replacePicture: (n: number) => `Replace picture ${n}`,
   removeWho: (name: string) => `Remove ${name}?`,
   revokeKey: (name: string) => `Revoke "${name}"? Programs using it stop working at once.`,
   roleOf: (name: string) => `Role of ${name}`,

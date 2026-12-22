@@ -32,6 +32,7 @@ export function TextBox({
   label,
   value,
   numeric,
+  lines,
   placeholder,
   suggestions,
   onCommit,
@@ -39,6 +40,8 @@ export function TextBox({
   label: string;
   value: unknown;
   numeric: boolean;
+  /** Several lines: Enter makes a new one, and leaving the box (or Ctrl+Enter) writes. */
+  lines?: boolean;
   /** Values offered as it is typed in (the browser filters them). */
   suggestions?: string[];
   /** An example from the schema, else "Not set". */
@@ -73,6 +76,25 @@ export function TextBox({
     );
   };
   const listId = useId();
+  // A text that already has lines keeps them, marked or not.
+  if (lines || state.seen.includes("\n") || state.text.includes("\n"))
+    return (
+      <textarea
+        aria-label={label}
+        className={`${box} h-auto py-1`}
+        rows={Math.max(2, state.text.split("\n").length)}
+        value={state.text}
+        placeholder={placeholder ?? "Not set"}
+        onChange={(e) => {
+          const text = e.target.value;
+          setState((now) => ({ ...now, text }));
+        }}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) commit();
+        }}
+      />
+    );
   return (
     <>
       <input

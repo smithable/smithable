@@ -674,6 +674,7 @@ export const w = {
   notThere: (label: string) => `${label}: det finns ingen sådan post. Ange id för en som finns.`,
   someNotThere: "En post den hänvisar till finns inte. Ange id för poster som finns.",
   removePicture: (n: number) => `Ta bort bild ${n}`,
+  replacePicture: (n: number) => `Byt ut bild ${n}`,
   removeWho: (name: string) => `Ta bort ${name}?`,
   revokeKey: (name: string) =>
     `Återkalla ”${name}”? Program som använder den slutar fungera direkt.`,

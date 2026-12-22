@@ -1348,8 +1348,8 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
     const at = target.fields.find((f) => f.name === c.cancelUntil?.field.split(".")[1]);
     const { write, delete: remove } = modelAccess(m, auth);
     const read = modelAccess(target, auth).read;
-    // Who changes their own only, and may read the record they would move to: a role that is given it,
-    // else any, when it is public.
+    // Who changes their own only: a role that is given the records it would move to, else any, which
+    // reads them as public ones or as its own: the test makes them its own.
     const own = roles.filter(
       (r) =>
         r !== null &&
@@ -1358,7 +1358,7 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
         !write.roles.includes(r) &&
         !remove.roles.includes(r),
     );
-    const role = own.find((r) => r !== null && read.roles.includes(r)) ?? (read.public && own[0]);
+    const role = own.find((r) => r !== null && read.roles.includes(r)) ?? own[0];
     return role && at?.required ? [{ m, c, target, at, role }] : [];
   });
   for (const { m, c, target, at, role } of keepers) {

@@ -478,17 +478,18 @@ async function detachFlow(dir, port) {
 }
 
 /** A test that names the rule it covers, as a developer (or AI) writes it. */
-const SCHEDULE_FOLLOW_UPS_TEST = `import { eq } from "drizzle-orm";
-import { expect, test } from "vitest";
-import { db } from "#/db";
-import { customers, followUps } from "#/db/schema";
+const SCHEDULE_FOLLOW_UPS_TEST = `import { expect, test } from "vitest";
+import { customers } from "#/generated/use/customer.server";
+import { followUps } from "#/generated/use/follow-up.server";
+import { caller } from "#/kit/testing";
 import { scheduleFollowUps } from "./schedule-follow-ups";
 
 test("rule scheduleFollowUps.first-today: the first follow-up is due today", async () => {
-  const customer = db.insert(customers).values({ name: "Rule Ltd" }).returning().get();
-  await scheduleFollowUps({ customer: customer.id, count: 2, everyDays: 3 }, null);
-  const due = db.select().from(followUps).where(eq(followUps.customerId, customer.id)).all().map((f) => f.dueOn).sort();
-  expect(due[0]).toBe(new Date().toISOString().slice(0, 10));
+  const admin = caller("admin");
+  const customer = await customers.create(admin, { name: "Rule Ltd" });
+  await scheduleFollowUps({ customer: customer.id, count: 2, everyDays: 3 }, admin);
+  const [first] = await followUps.list(admin, { where: { customer: customer.id }, order: "dueOn" });
+  expect(first?.dueOn).toBe(new Date().toISOString().slice(0, 10));
 });
 `;
 

@@ -3,7 +3,7 @@
 // never made up: this module remembers each one it made, and for which request.
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Viewer } from "./access";
-import { currentRequest } from "./trace.server";
+import { currentRequest, outsideTrace } from "./trace.server";
 
 declare class HandedOut {
   /** In types only: a viewer written by hand, or a copy of a caller, is no Caller. */
@@ -15,7 +15,8 @@ export type Caller = Readonly<Viewer> & HandedOut;
 
 /** Work that no request asked for (a timer, a job): each run is its own, as each request is. */
 const runs = new AsyncLocalStorage<object>();
-const current = (): object | undefined => currentRequest() ?? runs.getStore();
+/** The request or the run this is part of, to tell it from every other. */
+export const current = (): object | undefined => currentRequest() ?? runs.getStore();
 
 /** A test's callers, which count in every request the test makes. */
 const TEST = {};
@@ -42,8 +43,51 @@ export function asCaller<T>(viewer: Viewer | null, run: (caller: Caller | null) 
   return current() ? run(handOut(viewer)) : runs.run({}, () => run(handOut(viewer)));
 }
 
+/**
+ * Runs a job of the app's own (src/custom/hooks.ts, daily) as the app itself, as a timer runs: no
+ * role's grants apply, and Activity names the job. Each is a run of its own and part of no
+ * request, also when a request started the clock it runs by.
+ */
+export function asApp<T>(job: string, run: (caller: Caller) => T): T {
+  const viewer: Viewer = { id: `timer:${job}`, name: "", email: "", role: "", system: true };
+  return outsideTrace(() => runs.run({}, () => run(handOut(viewer) as Caller)));
+}
+
+/** The steps of one `together` (together.server.ts): over, or refused by what went wrong. */
+export interface Steps {
+  ended?: boolean;
+  wrong?: { error: unknown };
+}
+let steps: Steps | undefined;
+
+/**
+ * Runs the function given to `together`. It is done at once, so nothing else runs meanwhile, and
+ * whatever asks for a caller then was called by it, beside the steps it was given: a change with
+ * its own hooks, which could not be undone. That is refused, and all of it with it.
+ */
+export function stepping<T>(run: (steps: Steps) => T): T {
+  const mine: Steps = {};
+  steps = mine;
+  try {
+    const result = run(mine);
+    if (mine.wrong) throw mine.wrong.error;
+    return result;
+  } finally {
+    mine.ended = true;
+    steps = undefined;
+  }
+}
+
 /** The caller, when the app made it for this request; anything else is refused. */
 export function accepted(caller: Caller | null): Viewer | null {
+  if (steps) {
+    steps.wrong ??= {
+      error: new Error(
+        "Inside together, use the functions it gives (use.orders.update(…)): one of src/generated/use called beside them is no part of it.",
+      ),
+    };
+    throw steps.wrong.error;
+  }
   if (caller === null) return null;
   const within = made.get(caller);
   if (within && (within === TEST || within === current())) return caller;
