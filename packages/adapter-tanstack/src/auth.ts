@@ -7,6 +7,8 @@ const HEADER =
 /** Kit files that only apps with sign-in need. */
 export const SIGN_IN_KIT = [
   "src/kit/SignIn.tsx",
+  // A signed-in caller for a test: without sign-in every caller is a visitor.
+  "src/kit/testing.ts",
   "src/lib/auth-client.ts",
   "src/routes/api/auth/$.ts",
 ];

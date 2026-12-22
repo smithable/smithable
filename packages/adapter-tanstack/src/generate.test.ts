@@ -323,7 +323,7 @@ test("an action checks that the viewer may read every record its input names", (
     (f) => f.path === "src/generated/actions/schedule-follow-ups.server.ts",
   )?.content;
   expect(action).toContain("customerData.canRead(viewer, data.customer)");
-  expect(action).toContain("return run(data, viewer);");
+  expect(action).toContain("return asCaller(viewer, (caller) => run(data, caller));");
 });
 
 test("a public catalog at / without a landing page has the site's frame and its kit", () => {

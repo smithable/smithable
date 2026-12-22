@@ -51,6 +51,44 @@ async function inWindow(page, locator) {
   assert.ok(box.y + box.height <= size.height, "the hint ends inside the window's height");
 }
 
+/** T4747: the hint gives way to a header menu and to a dialog, and comes back unspent. */
+async function givesWay(page, label, phone) {
+  const back = async () => {
+    await hint(page).waitFor();
+    assert.deepEqual(await stored(page), [], `${label}: giving way spends nothing`);
+  };
+  const more = page.getByRole("button", { name: "More", exact: true });
+  await more.click();
+  const item = page.getByRole("button", { name: /^Sample users/ });
+  await item.waitFor();
+  assert.ok(
+    await item.evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return button.contains(top);
+    }),
+    `${label}: nothing lies over the More menu's first control`,
+  );
+  await hint(page).waitFor({ state: "hidden" });
+  await page.keyboard.press("Escape");
+  await back();
+
+  const address = page.locator("[data-preview-page]");
+  await address.click();
+  await hint(page).waitFor({ state: "hidden" });
+  await address.click();
+  await back();
+
+  if (phone) await more.click();
+  await page.getByRole("button", { name: "Media library", exact: true }).click();
+  const library = page.getByRole("dialog");
+  await library.waitFor();
+  await hint(page).waitFor({ state: "hidden" });
+  await library.getByRole("button", { name: "Close", exact: true }).click();
+  await library.waitFor({ state: "detached" });
+  await back();
+}
+
 export async function checkSmithHint(browser, base, name) {
   for (const [label, viewport] of [
     ["desktop", { width: 1920, height: 1000 }],
@@ -65,6 +103,10 @@ export async function checkSmithHint(browser, base, name) {
     await hint(page).waitFor({ timeout: 30000 });
     await inWindow(page, hint(page));
     assert.deepEqual(await stored(page), [], `${label}: showing the hint spends nothing`);
+    // The menus are checked at 1440 on a desktop, where the hint lay over them.
+    if (label === "desktop") await page.setViewportSize({ width: 1440, height: 900 });
+    await givesWay(page, label, label === "phone");
+    await page.setViewportSize(viewport);
     // Tab from the face reaches the hint, and Enter opens Smith: the person's own opening.
     await face(page).focus();
     await page.keyboard.press("Tab");

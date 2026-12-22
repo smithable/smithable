@@ -249,6 +249,7 @@ const ${camel(timer.name)}Timer: ClockTimer = {
     const a = run as ActionIR;
     const names_ = actionNames(a);
     use(names_.custom, a.name);
+    use("#/kit/caller.server", "asCaller");
     use(names_.module, `type ${names_.inputType}`);
     return `
 /** ${timer.name}: on its clock, runs "${a.name}" once. */
@@ -256,7 +257,7 @@ const ${camel(timer.name)}Timer: ClockTimer = {
   clock: ${JSON.stringify(clock)},
   async run(due) {
     await attempt({ timer: ${JSON.stringify(timer.name)}, record: 0, due }, undefined, async () => {
-      await ${a.name}({} as ${names_.inputType}, as(${JSON.stringify(timer.name)}));${listRuns}
+      await asCaller(as(${JSON.stringify(timer.name)}), (caller) => ${a.name}({} as ${names_.inputType}, caller));${listRuns}
       return "done";
     });
   },
@@ -591,8 +592,9 @@ function listRun(
   const name = camel(o.name);
   if (list.query) {
     use(`#/custom/queries/${kebab(list.query)}`, list.query);
+    use("#/kit/caller.server", "asCaller");
     return `
-      const ${name} = await ${list.query}(as(${JSON.stringify(timer)}));`;
+      const ${name} = await asCaller(as(${JSON.stringify(timer)}), ${list.query});`;
   }
   const model = modelNamed(ir, list.model);
   const n = names(model, t);
