@@ -23,10 +23,13 @@ function recordedSteps(message: string): RecordedStep[] {
       args: s.args ?? {},
     }));
   if (recorded.op === "restoreVersion" && Array.isArray(args.renamed))
-    return (args.renamed as { model?: string; from: string; to: string }[]).map((r) => ({
-      op: r.model ? "renameField" : "renameModel",
-      args: r,
-    }));
+    return [
+      ...(args.renamed as { model?: string; from: string; to: string }[]).map((r) => ({
+        op: r.model ? "renameField" : "renameModel",
+        args: r,
+      })),
+      { op: recorded.op, args: {} },
+    ];
   return [{ op: recorded.op, args }];
 }
 
@@ -58,12 +61,16 @@ export interface Remade {
   roles: Set<string>[];
 }
 
+/** Notes what a change's operations may have taken away and made again. */
+export function noteChange(remade: Remade, steps: RecordedStep[]): void {
+  // A version applied puts back what was there before, under names that may be another's since.
+  for (const { op, args } of steps)
+    if (op === "restoreVersion") remade.records = true;
+    else if (steps.length > 1) noteRemade(remade, op, args);
+}
+
 /** Notes what one operation of several may take away, for a later one to make again. */
-export function noteRemade(
-  remade: Remade,
-  op: string | undefined,
-  args: Record<string, unknown>,
-): void {
+function noteRemade(remade: Remade, op: string | undefined, args: Record<string, unknown>): void {
   if (op === "setRoles")
     remade.roles.push(new Set(["admin", ...Object.keys((args.roles as object | undefined) ?? {})]));
   if (op === "setSignUp") remade.roles.push(new Set());
@@ -103,11 +110,9 @@ const renamesOf = (steps: RecordedStep[]): KeptRename[] =>
 export function undoneNames(dir: string, sha: string): { names: KeptNames; remade: Remade } {
   const steps = stepsDone(dir, git(dir, ["log", "-1", "--format=%B", sha]).out);
   const remade: Remade = { records: !steps, roles: [] };
-  if (steps && steps.length > 1)
-    for (const { op, args } of steps) {
-      noteRemade(remade, op, args);
-      if (op === "removeField") remade.records = true;
-    }
+  noteChange(remade, steps ?? []);
+  if (steps && steps.length > 1 && steps.some(({ op }) => op === "removeField"))
+    remade.records = true;
   const back = namesAfter(renamesOf(stepsBack(steps ?? [])));
   const again = namesAfter(renamesOf(steps ?? []));
   return {

@@ -860,3 +860,25 @@ test("undoing a batch that gave an old name to a new field asks again", async ()
     expect(keptRule(dir).confirmed).toBeUndefined();
   }
 });
+
+test("a version applied may have changed what a name means: undoing or crossing it asks again", async () => {
+  const line = booking("      cancelUntil: lesson.startsAt\n");
+  for (const how of ["undo", "version"]) {
+    const dir = project();
+    const old = commitEdit(dir, "smithable.yml", line);
+    await until(dir, null);
+    await op(dir, "removeField", { model: "Lesson", field: "startsAt" });
+    await op(dir, "addField", { model: "Lesson", field: "startsAt", type: "datetime" });
+    const second = await until(dir, "lesson.startsAt");
+    await applied(dir, old, { yes: true });
+    const version = head(dir);
+    await keep(dir);
+    expect(isConfirmed(keptRule(dir))).toBe(true);
+    await op(dir, "editSpec", { path: ["app", "name"], value: "Classes" });
+    const io = captureIo();
+    if (how === "undo")
+      expect(await undoChange(dir, io, version, { yes: true }), io.stderr).toBe(0);
+    else await applied(dir, second, { yes: true });
+    expect(keptRule(dir).confirmed).toBeUndefined();
+  }
+});

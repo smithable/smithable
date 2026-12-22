@@ -29,7 +29,7 @@ import { type FilesPlan, type LockedOperation, type Outcome, runFilesChange } fr
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
-import { mayBeAnother, noteRemade, type Remade, stepsDone } from "./recorded-steps.js";
+import { mayBeAnother, noteChange, type Remade, stepsDone } from "./recorded-steps.js";
 
 /**
  * Apply this version (docs/design/apply-old-version.md): an earlier version's definition made
@@ -578,10 +578,8 @@ function recordedRenames(dir: string, version: string, today: SpecIR, then: Spec
     const shape = shapeAt(sha);
     if (!done || !shape)
       return { models: [], fields: [], names: NO_NAMES, remade, unresolved: true };
-    for (const step of done) {
-      rename(step.op, step.args, step.back);
-      if (done.length > 1) noteRemade(remade, step.op, step.args);
-    }
+    for (const step of done) rename(step.op, step.args, step.back);
+    noteChange(remade, done);
     for (const [name, current] of models)
       if (current !== undefined && !shape.has(current)) models.set(name, undefined);
     for (const [key, current] of fields) {
