@@ -110,6 +110,7 @@ import { PublishConfirmation, ReleaseReview } from "./ReleaseReview";
 import { ReportDialog } from "./Report";
 import { type RuntimeProgress, readRuntimeProgress } from "./RuntimeProgress";
 import { needsLook, releaseProgress, trustedRelease } from "./release-review";
+import { SmithHint } from "./SmithHint";
 import { type Bounds, type LayerMode, SmithLayer, sideFor, useSmithPlace } from "./SmithLayer";
 import { StoppedActions, StoppedText } from "./StoppedNotice";
 import { StudioHelp } from "./StudioHelp";
@@ -123,6 +124,7 @@ import {
 } from "./seen";
 import { keptPage, Preview, Trace } from "./shared";
 import { area, windowsIn } from "./slots";
+import { guideIsDone, smithHintEligible } from "./smith-hint";
 import { useSpeech } from "./speech/useSpeech";
 import { useStudioQuestion } from "./studio-questions";
 import { Toolbar, ToolbarButton } from "./Toolbar";
@@ -270,6 +272,8 @@ export function App() {
     preset: string;
   }>();
   const [lookFinished, setLookFinished] = useState<string>();
+  // The guide ran to its end here, kept in memory too: a browser that refuses the mark still says so.
+  const [guideFinished, setGuideFinished] = useState<string>();
   // The Look panel (T1145): the whole app's look beside the preview, opened from the toolbar.
   const [lookOpen, setLookOpen] = useState(false);
   const closeLookFromToolbar = useRef<() => void>(undefined);
@@ -546,6 +550,8 @@ export function App() {
   const [smithAt, setSmithAt] = useSmithPlace();
   const floating = !narrow && smithAt === "floating";
   const [panelOpen, setPanelOpen] = useState(false);
+  // Spent only by the person's own opening of Smith while it was due, never by one Studio makes.
+  const [smithHintSpent, setSmithHintSpent] = useState<string>();
   // Counts the times the person opened the floating Smith themselves (focus goes in, T3977).
   const [smithAsked, setSmithAsked] = useState(0);
   const [smithHidden, setSmithHidden] = useState(false);
@@ -1314,6 +1320,7 @@ export function App() {
   const endGuide = (completed = true) => {
     if (completed) {
       finishOnboarding("guide", projectKey);
+      setGuideFinished(projectKey);
       setGuided(true);
     }
     pauseGuide();
@@ -1890,11 +1897,50 @@ export function App() {
     else setSmithHidden(true);
     hint.reveal("smith-hidden");
   };
+  // "Need a hand? Ask Smith" beside the folded face (T3980): due once the first look and the guide
+  // are over and nothing else has the person's attention.
+  const smithHintDue = smithHintEligible({
+    folded: !smithVisible,
+    making,
+    busy: busy || Boolean(pending),
+    welcome: welcome.pending,
+    guideDone: guideIsDone({
+      off: guideOff(),
+      finished: guideFinished,
+      project: projectKey,
+      stored: seenOnboarding("guide", projectKey),
+    }),
+    guiding,
+    guideStarted,
+    // The picker is off with the guide (?guide=off), which is a look skipped.
+    lookDone:
+      guideOff() ||
+      seenOnboarding("look", projectKey) ||
+      lookFinished === projectKey ||
+      !(project?.asMade && project.lookProject && project.revision && spec.ux),
+    looking: Boolean(pickingLook || editingLook),
+    walking,
+    overlaid,
+    dialog: Boolean(
+      feedback !== undefined ||
+        reporting ||
+        troubleshooting ||
+        outbox ||
+        peopleOpen ||
+        labOpen ||
+        whichAiOpen ||
+        help ||
+        versionApply ||
+        releaseView,
+    ),
+    question: Boolean(studioQuestion) || questionWaiting,
+  });
   const toggleSmith = () => {
     if (smithVisible) {
       hideSmith();
       return;
     }
+    if (smithHintDue) setSmithHintSpent(projectKey);
     hint.dismiss("smith-hidden");
     if (floating) {
       setPanelOpen(true);
@@ -2154,6 +2200,15 @@ export function App() {
             audio={audio}
             listening={listening}
             hint={{ active: shownHint, dismiss: hint.dismiss }}
+            foldedHint={
+              <SmithHint
+                key={projectKey}
+                project={projectKey}
+                eligible={smithHintDue}
+                opened={smithHintSpent === projectKey}
+                onOpen={toggleSmith}
+              />
+            }
             changesView={changesView}
             setChangesView={setChangesView}
             pauseGuide={pauseGuide}
