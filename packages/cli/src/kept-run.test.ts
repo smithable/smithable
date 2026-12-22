@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -10,7 +12,11 @@ import {
 import { afterEach, expect, test, vi } from "vitest";
 import { git } from "./git.js";
 import { checkKept, foundIn, keptAtFirst, type Ran } from "./kept-run.js";
-import { afterProjectChange, withProjectMutation } from "./project-mutation.js";
+import {
+  afterProjectChange,
+  withProjectMutation,
+  withProjectMutationSync,
+} from "./project-mutation.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import { loadSpec } from "./validate.js";
@@ -209,4 +215,21 @@ test("each commit a writer makes is told once, after it has let the project go",
     }),
   ).rejects.toThrow("refused");
   expect(told).toHaveLength(1);
+});
+
+test("an undo waits for a result being written instead of being refused", async () => {
+  const dir = project();
+  const url = JSON.stringify(new URL("../dist/project-mutation.js", import.meta.url).href);
+  const other = spawn(process.execPath, [
+    "--input-type=module",
+    "-e",
+    `const { withProjectMutation } = await import(${url});
+     await withProjectMutation(${JSON.stringify(dir)}, async () => {
+       console.log("held");
+       await new Promise((done) => setTimeout(done, 400));
+     });`,
+  ]);
+  await once(other.stdout, "data");
+  expect(withProjectMutationSync(dir, () => "done")).toBe("done");
+  await once(other, "exit");
 });

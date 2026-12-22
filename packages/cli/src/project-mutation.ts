@@ -105,7 +105,9 @@ export function withProjectMutationSync<T>(dir: string, work: (root: string) => 
   const root = realpathSync(dir);
   if (turns.has(root))
     throw new ProjectBusyError("Another request is changing this project. Retry when it finishes.");
-  const database = lock(root, 0);
+  // Long enough for a kept rule's run to write its result (kept-run.ts), so that Undo pressed
+  // right after a change is not refused for it.
+  const database = lock(root, 2000);
   const head = headOf(root);
   try {
     const result = work(root);
