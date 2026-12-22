@@ -98,7 +98,11 @@ case "$a" in
   "run list"*) echo 1 ;;
   *"--json baseRefName,labels"*".baseRefName, .labels[].name"*) printf '%s\\n' "\${BASE_REF:-main}"; printf '%s\\n' "$LABELS" | tr ',' '\\n' ;;
   "workflow run"*) touch "$d/dispatched" ;;
-  *"--json statusCheckRollup"*) touch "$d/waiting"; printf 'check\\tCOMPLETED\\tSUCCESS\\n' ;;
+  *"--json statusCheckRollup"*)
+    # Read first by the wait for the checks, then once more just before the merge.
+    [ -z "$ROLLUP_FAIL" ] || [ ! -e "$d/waiting" ] || exit 1
+    touch "$d/waiting"; printf 'check\\tCOMPLETED\\tSUCCESS\\n'; printf '%b' "$MORE_CHECKS" ;;
+  "api repos/o/r/actions/variables/WIDE_LANE --jq .value") [ -n "$WIDE_LANE" ] && echo "$WIDE_LANE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
   *"--json state "*|*"--json state") landed && echo MERGED || echo OPEN ;;
   *"--json headRefName,baseRefName"*) echo "false c/x main" ;;
   *"--json baseRefName -q"*) echo main ;;
@@ -298,6 +302,25 @@ test("a failed check merges nothing", () => {
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.match(run.stdout, /a check failed/);
   assert.ok(!existsSync(join(dir, "merging")));
+});
+
+// T4837: a head on which only the wide lane's short checks ran.
+test("a head of the wide lane merges only while the lane is on", () => {
+  const SHORT = "after-merge\\tCOMPLETED\\tSUCCESS\\nsite\\tCOMPLETED\\tSKIPPED\\n";
+  const merges = (env) => {
+    const { run, dir } = mergeGreen(env);
+    const merged = existsSync(join(dir, "merging"));
+    assert.equal(run.status === 0, merged, run.stdout + run.stderr);
+    if (!merged) assert.match(run.stdout, /Not merging #587: /);
+    return merged ? "merged" : run.stdout;
+  };
+  assert.equal(merges({ MORE_CHECKS: SHORT, WIDE_LANE: "true" }), "merged");
+  for (const WIDE_LANE of ["", "false"])
+    assert.match(merges({ MORE_CHECKS: SHORT, WIDE_LANE }), /the wide lane is closed/);
+  // The rest ran on the same head after all, or the lane was never asked: the variable says nothing.
+  assert.equal(merges({ MORE_CHECKS: `${SHORT}site\\tCOMPLETED\\tSUCCESS\\n` }), "merged");
+  assert.equal(merges({ MORE_CHECKS: "after-merge\\tCOMPLETED\\tSKIPPED\\n" }), "merged");
+  assert.match(merges({ ROLLUP_FAIL: "1" }), /its checks could not be read/);
 });
 
 // T4643: a head with an older green check, then full-ci. Each look at the runs gives the next of `runs`.

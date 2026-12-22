@@ -42,6 +42,8 @@
 # CI does not run again when main moves, so two changes of the dependencies can together put a package in a server that
 # neither did alone (T4712): a pull request that changes the lockfile or the stack's pins is merged only when neither
 # file has changed on main since the commit the branch last had from it. Merge main in and let CI run again.
+# A pull request in the wide lane (docs/ci.md) has only the short checks before the merge: `check` stands for those, and the
+# merge is refused when the lane has closed since.
 # Usage: scripts/merge-green.sh <pr-number> [--repo owner/name] [--deferred-review DR<number>]
 set -euo pipefail
 usage() { echo "usage: merge-green.sh <pr-number> [--repo owner/name] [--deferred-review DR<number>]" >&2; exit 2; }
@@ -476,6 +478,16 @@ walks_ran() {
   done
   refuse "the run of its changed walk did not end within an hour and a half."
 }
+# A head checked in the wide lane (T4837: ci.yml's job after-merge ran, and the site did not) has had the short checks
+# alone: it merges only while the lane is on. Asked just before the merge, since the lane can close meanwhile.
+lane_open() {
+  local green
+  green=$(gh pr view "$pr" "${repo[@]}" --json statusCheckRollup --jq '.statusCheckRollup[] | "\(.name // .context)\t\(.status // "COMPLETED")\t\(.conclusion // .state // "")"' 2>/dev/null) || refuse "its checks could not be read."
+  grep -qxF "$(printf 'after-merge\tCOMPLETED\tSUCCESS')" <<< "$green" || return 0
+  ! grep -qxF "$(printf 'site\tCOMPLETED\tSUCCESS')" <<< "$green" || return 0
+  [ "$(gh api "repos/$nwo/actions/variables/WIDE_LANE" --jq .value 2>/dev/null || true)" = true ] ||
+    refuse "only the short checks ran on it, and the wide lane is closed (the repository variable WIDE_LANE is not true, or could not be read). Run its whole CI run again (gh run rerun <run id>), which now runs the rest too, and merge again."
+}
 for attempt in 1 2 3 4 5 6 7 8; do
   # Before anything is waited for or the branch is updated: it could merge meanwhile, also once this script is stopped.
   disarm
@@ -599,6 +611,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
     walks_waited=
     walks_ran
     [ -z "$walks_waited" ] || continue
+    lane_open
     if [ -n "$dependent" ]; then
       take_lock
       # Held up by another merge: the two answers above can be old by now.

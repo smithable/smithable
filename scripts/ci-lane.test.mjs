@@ -1,0 +1,227 @@
+// T4837: which checks run before the merge and which after it, through ci.yml's own conditions and shell: the
+// scope step on real commits, and the two jobs that report, for every result that can reach them.
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, test } from "node:test";
+
+const { parse } = createRequire(new URL("../packages/core/package.json", import.meta.url))("yaml");
+const text = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+const { on, jobs, concurrency } = parse(text(".github/workflows/ci.yml"));
+const SHORT = ["scope", "secrets", "policy", "lint", "build", "units"];
+const RULES = ["lane-scope.mjs", "sensitive-read.mjs", "sensitive-paths.txt", "speech-paths.mjs"];
+const made = [];
+after(() => {
+  for (const dir of made) rmSync(dir, { recursive: true, force: true });
+});
+const scratch = () => {
+  const dir = mkdtempSync(join(tmpdir(), "ci-lane-"));
+  made.push(dir);
+  return dir;
+};
+const bash = (script, env, cwd) =>
+  spawnSync("bash", ["-e", "-c", script], {
+    cwd,
+    encoding: "utf8",
+    env: { PATH: process.env.PATH, ...env },
+  });
+
+/** The scope step's outputs for a pull request that writes `files`, merged into main as GitHub does. */
+function scope(files, { main = {}, ...env } = {}) {
+  const dir = scratch();
+  const git = (...args) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+      cwd: dir,
+      encoding: "utf8",
+    }).trim();
+  const commit = (all) => {
+    for (const [path, content] of Object.entries(all)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      if (content === null) rmSync(join(dir, path));
+      else writeFileSync(join(dir, path), content);
+    }
+    git("add", "-A");
+    git("commit", "-q", "-m", "x");
+  };
+  git("init", "-q", "-b", "main");
+  commit({
+    ...Object.fromEntries(RULES.map((f) => [`scripts/${f}`, text(`scripts/${f}`)])),
+    ...main,
+  });
+  const base = git("rev-parse", "HEAD");
+  git("switch", "-q", "-c", "change");
+  commit(files);
+  git("switch", "-q", "main");
+  git("merge", "-q", "--no-ff", "-m", "merge", "change");
+  const [out, summary] = ["out", "summary"].map((f) => join(scratch(), f));
+  for (const f of [out, summary]) writeFileSync(f, "");
+  const step = jobs.scope.steps.find((s) => s.id === "scope");
+  const run = bash(
+    step.run,
+    {
+      GITHUB_EVENT_NAME: "pull_request",
+      GITHUB_OUTPUT: out,
+      GITHUB_STEP_SUMMARY: summary,
+      BASE: base,
+      FULL_CI: "false",
+      LABELLED: "false",
+      FORK: "false",
+      WIDE_LANE: "true",
+      ...env,
+    },
+    dir,
+  );
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const said = Object.fromEntries(
+    readFileSync(out, "utf8")
+      .split("\n")
+      .filter((line) => /^\w+=\w*$/.test(line))
+      .map((line) => line.split("=")),
+  );
+  return { ...said, summary: readFileSync(summary, "utf8") };
+}
+
+const ORDINARY = { "apps/studio/src/App.tsx": "x", "packages/core/src/ir.ts": "x" };
+
+test("an ordinary change is in the lane only while the variable is exactly true", () => {
+  const said = scope(ORDINARY);
+  assert.equal(said.lane, "true");
+  assert.deepEqual([said.basics, said.full, said.studio], ["true", "false", "true"]);
+  for (const WIDE_LANE of ["", "false", "TRUE", "1"])
+    assert.equal(scope(ORDINARY, { WIDE_LANE }).lane, "false", WIDE_LANE);
+});
+
+test("a label, a fork and the full check for every engine change keep a change out", () => {
+  const labelled = scope(ORDINARY, { LABELLED: "true" });
+  assert.deepEqual([labelled.lane, labelled.full], ["false", "true"]);
+  assert.equal(scope(ORDINARY, { FORK: "true" }).lane, "false");
+  assert.equal(scope(ORDINARY, { FULL_CI: "true" }).lane, "false");
+  assert.equal(scope(ORDINARY, { BASE: "f".repeat(40) }).lane, "false");
+});
+
+test("one path that stays out keeps the whole change out, and is named", () => {
+  for (const path of [
+    "packages/core/src/auth.ts",
+    "packages/adapter-tanstack/src/pages/legal.ts",
+    ".github/workflows/one.yml",
+    "examples/crm/package.json",
+    "pnpm-lock.yaml",
+    "packages/core/schema/smithable.schema.json",
+    "scripts/embed.mjs",
+    ".githooks/pre-push",
+    "packages/core/src/theme-schema.ts",
+    "packages/core/src/sections/outgoing/when.ts",
+    "packages/adapter-tanstack/src/payments.ts",
+    "packages/adapter-tanstack/templates/src/kit/PushChoices.tsx",
+    "packages/cli/src/privacy-review.ts",
+    "examples/crm/smithable.auth.yml",
+  ]) {
+    const said = scope({ ...ORDINARY, [path]: "x" });
+    assert.equal(said.lane, "false", path);
+    assert.ok(said.summary.includes(`Not in the wide lane: ${path} (`), said.summary);
+  }
+  const checks = { "scripts/test-studio.mjs": "x", "scripts/studio-chat-checks.mjs": "x" };
+  assert.equal(scope({ ...ORDINARY, ...checks }).lane, "true");
+});
+
+test("a removed or moved file counts by the path it had", () => {
+  const main = { "packages/core/src/auth.ts": "the same content, long enough to be a move\n" };
+  const [[path, content]] = Object.entries(main);
+  assert.equal(scope({ [path]: null }, { main }).lane, "false");
+  assert.equal(scope({ [path]: null, "packages/core/src/a.ts": content }, { main }).lane, "false");
+});
+
+test("main's rules decide, never the pull request's; without them nothing is in the lane", () => {
+  const said = scope({ "scripts/lane-scope.mjs": 'console.log("true");\n' });
+  assert.equal(said.lane, "false");
+  const main = { "scripts/sensitive-paths.txt": "# nothing\n" };
+  const none = scope(ORDINARY, { main });
+  assert.equal(none.lane, "false");
+  assert.match(none.summary, /could not be judged/);
+});
+
+test("a push to main, the daily run and a run by hand check everything", () => {
+  for (const GITHUB_EVENT_NAME of ["push", "workflow_dispatch"]) {
+    const said = scope(ORDINARY, { GITHUB_EVENT_NAME, BASE: "" });
+    assert.deepEqual([said.full, said.basics, said.lane], ["true", "true", "false"]);
+  }
+  assert.deepEqual(on.push, { branches: ["main"] });
+  assert.match(
+    jobs.scope.if,
+    /^\(github\.event_name != 'push' \|\| vars\.WIDE_LANE == 'true'\)\n?\s*&& \(/,
+  );
+  // One run after a merge at a time, none cut off, apart from the daily run's group.
+  assert.match(concurrency.group, /^ci-\$\{\{ github\.event_name == 'push' && 'after-merge' \|\| /);
+  assert.match(
+    concurrency["cancel-in-progress"],
+    /^\$\{\{ github\.event_name == 'pull_request' \}\}$/,
+  );
+});
+
+test("the short checks are jobs of their own that always run, the long ones wait for the lane's word", () => {
+  for (const name of SHORT.slice(1)) {
+    assert.equal(jobs[name].needs, "scope", name);
+    assert.equal(jobs[name].if, "needs.scope.outputs.basics == 'true'", name);
+  }
+  assert.deepEqual(jobs["short-result"].needs, SHORT);
+  for (const name of ["site", "studio-smoke"])
+    assert.match(jobs[name].if, / && needs\.scope\.outputs\.lane != 'true'$/, name);
+  for (const name of ["short-result", "site", "full-plan", "full-apps", "full-studio"])
+    assert.ok(jobs["full-result"].needs.includes(name), name);
+  const commands = (name) => jobs[name].steps.map((s) => s.run ?? "").join("\n");
+  assert.match(commands("lint"), /^pnpm lint$/m);
+  assert.match(commands("units"), /^pnpm test$/m);
+  assert.match(commands("build"), /^pnpm build$/m);
+  assert.match(commands("site"), /^pnpm site$/m);
+});
+
+/** A reporting job's own shell, with `results` for the jobs it needs (success unless named). */
+function report(name, results = {}, outputs = {}) {
+  const all = Object.fromEntries(jobs[name].needs.map((n) => [n, results[n] ?? "success"]));
+  const value = (expression) =>
+    expression
+      .replace(/\$\{\{ join\(needs\.\*\.result, ' '\) \}\}/, Object.values(all).join(" "))
+      .replace(/\$\{\{ needs\.([\w-]+)\.result \}\}/, (_, n) => all[n] ?? assert.fail(n))
+      .replace(/\$\{\{ needs\.scope\.outputs\.(\w+) \}\}/, (_, n) => outputs[n] ?? "")
+      .replace(/\$\{\{ github\.event\.pull_request\.head.* \}\}/, outputs.fork ?? "false");
+  const [step] = jobs[name].steps;
+  const env = Object.fromEntries(Object.entries(step.env).map(([k, v]) => [k, value(v)]));
+  assert.ok(!Object.values(env).join().includes("${{"));
+  return bash(step.run, { ...env, GITHUB_STEP_SUMMARY: "/dev/null" }).status === 0;
+}
+const NOT_GREEN = ["failure", "cancelled", "skipped"];
+
+test("short-result is green only when every short check ended in success", () => {
+  assert.equal(report("short-result"), true);
+  for (const name of SHORT)
+    for (const result of NOT_GREEN)
+      assert.equal(report("short-result", { [name]: result }), false, `${name} ${result}`);
+});
+
+test("check asks for the site and Studio's smoke test outside the lane, and not in it", () => {
+  const ran = { "after-merge": "skipped", "full-result": "skipped" };
+  const studio = { studio: "true", lane: "false" };
+  assert.equal(report("check", ran, studio), true);
+  assert.equal(report("check", { ...ran, "studio-smoke": "skipped" }, { lane: "false" }), true);
+  for (const result of NOT_GREEN)
+    for (const name of ["scope", "short-result", "site", "studio-smoke"])
+      if (name !== "scope" || result !== "skipped")
+        assert.equal(
+          report("check", { ...ran, [name]: result }, studio),
+          false,
+          `${name} ${result}`,
+        );
+  const later = { site: "skipped", "studio-smoke": "skipped", "full-result": "skipped" };
+  const lane = { studio: "true", lane: "true" };
+  assert.equal(report("check", later, lane), true);
+  assert.equal(report("check", later, studio), false);
+  for (const result of NOT_GREEN)
+    for (const name of ["short-result", "after-merge"])
+      assert.equal(report("check", { ...later, [name]: result }, lane), false, `${name} ${result}`);
+  // A full run that was ordered and failed; and a fork's engine change, as before.
+  assert.equal(report("check", { ...ran, "full-result": "failure" }, studio), false);
+  assert.equal(report("check", ran, { ...studio, engine: "true", fork: "true" }), false);
+});

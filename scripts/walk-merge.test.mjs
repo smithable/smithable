@@ -43,7 +43,7 @@ test("the names the two workflows give their jobs are the walks they run", () =>
   for (const other of [
     "one studio release-review",
     "one app $" + "{{ matrix.group }}",
-    "lint-build-units",
+    "units",
     "full-plan",
   ])
     assert.equal(walkOf(other), undefined, other);
@@ -124,7 +124,7 @@ test("only a run that can still say is waited for", () => {
   const both = { 1: [job("one studio walk", "success")], 2: [plan(null)] };
   assert.equal(verdict([run(2, going), run(1)], both), "wait");
   // CI's short run makes no walk: it is not waited for.
-  const short = [job("lint-build-units", null, 0, "in_progress"), job("full-plan", "skipped")];
+  const short = [job("units", null, 0, "in_progress"), job("full-plan", "skipped")];
   assert.equal(verdict([run(1, { ...going, path: CI })], { 1: short }), "refuse");
   assert.equal(verdict([run(1, { ...going, path: CI })], { 1: [] }), "wait");
   assert.equal(

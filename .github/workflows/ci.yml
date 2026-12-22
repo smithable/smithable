@@ -1,6 +1,7 @@
 # The gate. The required status is the `check` job, which only reports on the jobs it needs.
-# Every pull request runs lint, build, units and the site on GitHub's runners. Studio changes
-# also run a browser smoke test there. The full check (the example apps and Studio in a real
+# Every pull request runs the short checks on GitHub's runners, a job each: scope, secrets, policy,
+# lint, build and units, and `short-result`, green only when all six passed. The site's check and, for
+# a Studio change, a browser smoke test run there too, unless the wide lane is on (below). The full check (the example apps and Studio in a real
 # browser, as a local gate plans them) runs on GitHub's runners in parallel parts when the change
 # touches the engine, examples, check scripts, dependencies or this workflow and the repository
 # variable FULL_CI is "true", or, whatever it touches, when the pull request has the label
@@ -10,8 +11,12 @@
 # reports, the Markdown at the root) starts no run: nothing here reads those files. It has no
 # `check` to wait for, so scripts/merge-green.sh merges it itself, after reading the same list from
 # main and scanning its commits for secrets.
-# A push to main starts no run: a merge is of a pull request that was checked, or of plain
-# documents. Main itself gets the full check once a day, in the evening (17:11 UTC, about 19:00 Mariehamn),
+# The wide lane (T4837, docs/ci.md) is on only while the repository variable WIDE_LANE is "true". A pull
+# request that scripts/lane-scope.mjs finds nothing against then runs the short checks alone (the job
+# `after-merge` says so), and a push to main runs them again with every long check: the browser walks, the
+# example apps and the site. One such run goes at a time; a newer push takes the place of the one that waits
+# and covers its commits. With the variable off a push to main starts nothing: a merge is of a pull request
+# that was checked, or of plain documents. Main itself gets the full check once a day, in the evening (17:11 UTC, about 19:00 Mariehamn),
 # which is also where two changes that only clash together show (a pull request is no longer run
 # again when it is merely behind main), and an administrator's merge past the check. It is
 # skipped when main's
@@ -56,14 +61,19 @@ on:
     # later in Mariehamn; the times are looked at again in March.
     - cron: "11 18 * * *"
   workflow_dispatch:
+  # Plain documents too: every commit of main is then in some run. Nothing runs while the wide lane is off.
+  push:
+    branches: [main]
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && github.event.label.name != 'all-apps' && github.event.label.name != 'no-fix-file' && format('-{0}', github.run_id) || '' }}
+  group: ci-${{ github.event_name == 'push' && 'after-merge' || github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && github.event.label.name != 'all-apps' && github.event.label.name != 'no-fix-file' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   scope:
     # A label runs again only when it changes the outcome: full-ci, all-apps, and no-fix-file
-    # (fixes/README.md).
-    if: github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'all-apps' || github.event.label.name == 'no-fix-file'
+    # (fixes/README.md). A push to main runs only while the wide lane is on.
+    if: >-
+      (github.event_name != 'push' || vars.WIDE_LANE == 'true')
+      && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'all-apps' || github.event.label.name == 'no-fix-file')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: { contents: read, actions: read }
@@ -74,6 +84,7 @@ jobs:
       studio: ${{ steps.scope.outputs.studio }}
       speech: ${{ steps.scope.outputs.speech }}
       changed: ${{ steps.scope.outputs.changed }}
+      lane: ${{ steps.scope.outputs.lane }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
@@ -85,6 +96,8 @@ jobs:
           LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') || contains(github.event.pull_request.labels.*.name, 'all-apps') }}
           GH_TOKEN: ${{ github.token }}
           SCHEDULE: ${{ github.event.schedule }}
+          WIDE_LANE: ${{ vars.WIDE_LANE }}
+          FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
           engine='^(packages/|apps/|examples/|package\.json$|pnpm-lock\.yaml$|\.github/workflows/|\.github/actions/)'
           # The scripts the full job runs: the gate, its checks and what they import, and the site's.
@@ -95,7 +108,8 @@ jobs:
             # skipped its full job is no check: it ended green without one. A failed one is not
             # retried here, as with the scheduled runs. A run that cannot be read (a GitHub API
             # error), and a run that is going but has no full job (yet or at all), is no check
-            # either, and the full runs.
+            # either, and the full runs. Nor is a push's run: the daily one scans the whole history
+            # and asks for the release.
             have=0
             for id in $(gh run list --workflow ci.yml --branch main --commit "$GITHUB_SHA" --limit 20 \
               --json databaseId,event,status,conclusion \
@@ -136,7 +150,8 @@ jobs:
           fi
           studio=false
           speech=false
-          if [ "$GITHUB_EVENT_NAME" = schedule ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          changed=
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
             full=true; why="$GITHUB_EVENT_NAME"
           elif ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             full=true; studio=true; speech=true; why="no base to compare with"
@@ -177,30 +192,40 @@ jobs:
           fi
           # The label alone is enough, whatever the paths (plain documents start no run at all).
           if [ "$LABELLED" = true ] && [ "$full" != true ]; then full=true; why="labelled full-ci or all-apps"; fi
+          # The wide lane: main's own copies decide, never the pull request's, and only a plain "true" is one.
+          lane=false
+          if [ "$WIDE_LANE" = true ] && [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$full" != true ] && [ "$FORK" = false ] && [ -n "$changed" ]; then
+            rules=$(mktemp -d)
+            if git show HEAD^1:scripts/lane-scope.mjs > "$rules/lane-scope.mjs" && git show HEAD^1:scripts/sensitive-read.mjs > "$rules/sensitive-read.mjs" \
+              && git show HEAD^1:scripts/sensitive-paths.txt > "$rules/sensitive-paths.txt" \
+              && says=$(node "$rules/lane-scope.mjs" <<< "$changed"); then :; else says="it could not be judged"; fi
+            if [ "$says" = true ]; then lane=true; else echo "Not in the wide lane: $says" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+          fi
           basics=true
-          { echo "full=$full"; echo "basics=$basics"; echo "engine=$engine"; echo "studio=$studio"; echo "speech=$speech"; } >> "$GITHUB_OUTPUT"
+          { echo "full=$full"; echo "basics=$basics"; echo "engine=$engine"; echo "studio=$studio"; echo "speech=$speech"; echo "lane=$lane"; } >> "$GITHUB_OUTPUT"
           echo "Full check: $full ($why)" | tee -a "$GITHUB_STEP_SUMMARY"
 
-  lint-build-units:
+  # The short checks, a job each (T4837). What reads them by name: short-result, scripts/secret-scan.sh.
+  secrets:
     needs: scope
     if: needs.scope.outputs.basics == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    # pull-requests: read, for the fix-file rule's labels as they are now; actions: read, for main's daily scan.
-    permissions: { contents: read, pull-requests: read, actions: read }
+    timeout-minutes: 20
+    permissions: { contents: read, actions: read } # actions: main's daily scan
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { fetch-depth: 0 }   # the whole history, for the secrets scan
-      # Secrets in the tree or the history (the test scripts' placeholders are allowlisted). A pull request
-      # is scanned from the commit whose whole history main's daily run has scanned (T4642): main's own copy of
-      # the script names it, and says nothing when in doubt. Then, and on main, the whole history is scanned:
-      # that step is left out only when there is such a commit, and main's proof is this step by its name.
-      # All of it before the setup, which runs the pull request's own code. The options are the scanner's own
+        with: { fetch-depth: 0 }   # the whole history
+      # Secrets in the tree or the history (the test scripts' placeholders are allowlisted). A pull request,
+      # and a push to main, is scanned from the commit whose whole history main's daily run has scanned
+      # (T4642): main's own copy of the script names it, and says nothing when in doubt. Then, and in the
+      # daily run, the whole history is scanned: that step is left out only when there is such a commit, and
+      # main's proof is this step by its name.
+      # A job of its own, which runs none of the pull request's code. The options are the scanner's own
       # for a history, and --remerge-diff: without it nothing a merge commit itself brings in is read. That
       # leaves out merges of three or more parents, so those are read by themselves, against each parent.
       - name: What main's daily scan has covered
         id: scanned
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           git show HEAD^1:scripts/secret-scan.sh > "$RUNNER_TEMP/secret-scan.sh" || exit 0
@@ -216,8 +241,18 @@ jobs:
           scan() { docker run --rm -v "$PWD:/repo" -v "$PWD/.github/gitleaks.toml:/cfg.toml" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --no-banner --config /cfg.toml --log-opts="--full-history --all --diff-filter=tuxdb $1"; }
           scan --remerge-diff
           scan "--min-parents=3 -m"
+
+  # What a change has to say or bring with it. Main's own runs have nothing to ask here.
+  policy:
+    needs: scope
+    if: needs.scope.outputs.basics == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { contents: read, pull-requests: read } # the fix-file rule's labels as they are now
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
       - uses: ./.github/actions/setup
-      - run: pnpm lint
       # A kit, template or generator change says which built apps it reaches (fixes/README.md).
       - if: github.event_name == 'pull_request'
         run: node scripts/fix-file-rule.mjs
@@ -231,6 +266,50 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
           GITHUB_TOKEN: ${{ github.token }}
+      # Every exact pin at least a day old (T2110): younger, every app's install refuses it.
+      - name: Stack pins old enough to install
+        if: >-
+          github.event_name == 'pull_request' && (needs.scope.outputs.changed == ''
+          || contains(needs.scope.outputs.changed, 'packages/adapter-tanstack/src/stack.ts')
+          || contains(needs.scope.outputs.changed, 'scripts/stack-release-age.mjs'))
+        run: node scripts/stack-release-age.mjs
+        timeout-minutes: 3
+      # What a pin or lockfile change brings in is a day old, and what a server runs of it was read
+      # (T4540). Against main as it is merged into, like the list of changed files.
+      - name: Package updates read
+        if: >-
+          github.event_name == 'pull_request' && (needs.scope.outputs.changed == ''
+          || contains(needs.scope.outputs.changed, 'packages/adapter-tanstack/src/stack.ts')
+          || contains(needs.scope.outputs.changed, 'pnpm-lock.yaml')
+          || contains(needs.scope.outputs.changed, 'scripts/package-reads')
+          || contains(needs.scope.outputs.changed, 'scripts/release-age-registry.mjs'))
+        run: node scripts/package-reads.mjs --base HEAD^1
+        timeout-minutes: 3
+
+  lint:
+    needs: scope
+    if: needs.scope.outputs.basics == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      # The scan's own tests (scripts/secret-scan.test.mjs) leave out what needs the scanner where it is not.
+      - run: docker pull "$(grep -oE 'ghcr\.io/gitleaks/gitleaks:[^ ]+' .github/workflows/ci.yml | head -n 1)"
+      - uses: ./.github/actions/setup
+      - run: pnpm lint
+
+  build:
+    needs: scope
+    if: needs.scope.outputs.basics == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - uses: ./.github/actions/setup
       - run: pnpm build
       # The build rewrites the committed generated files; on a pull request this is its merge with main.
       - name: The build changes no committed file
@@ -257,31 +336,64 @@ jobs:
           || contains(needs.scope.outputs.changed, '.github/workflows/ci.yml'))
         run: scripts/typecheck-app.sh
         timeout-minutes: 8
-      # Every exact pin at least a day old (T2110): younger, every app's install refuses it.
-      - name: Stack pins old enough to install
-        if: >-
-          github.event_name == 'pull_request' && (needs.scope.outputs.changed == ''
-          || contains(needs.scope.outputs.changed, 'packages/adapter-tanstack/src/stack.ts')
-          || contains(needs.scope.outputs.changed, 'scripts/stack-release-age.mjs'))
-        run: node scripts/stack-release-age.mjs
-        timeout-minutes: 3
-      # What a pin or lockfile change brings in is a day old, and what a server runs of it was read
-      # (T4540). Against main as it is merged into, like the list of changed files.
-      - name: Package updates read
-        if: >-
-          github.event_name == 'pull_request' && (needs.scope.outputs.changed == ''
-          || contains(needs.scope.outputs.changed, 'packages/adapter-tanstack/src/stack.ts')
-          || contains(needs.scope.outputs.changed, 'pnpm-lock.yaml')
-          || contains(needs.scope.outputs.changed, 'scripts/package-reads')
-          || contains(needs.scope.outputs.changed, 'scripts/release-age-registry.mjs'))
-        run: node scripts/package-reads.mjs --base HEAD^1
-        timeout-minutes: 3
+
+  units:
+    needs: scope
+    if: needs.scope.outputs.basics == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - uses: ./.github/actions/setup
+      - run: pnpm build
       - run: pnpm test
+
+  # Green when each short check ended in success: one that was skipped is not. On main it is what says that
+  # a commit's short checks passed, for the release and for whoever reads main's state.
+  short-result:
+    needs: [scope, secrets, policy, lint, build, units]
+    if: ${{ !cancelled() && needs.scope.outputs.basics == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every short check passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || { echo "A short check ended $r."; exit 1; }; done
+
+  # The long checks begin here. Before the merge unless the pull request is in the wide lane; on main always.
+  site:
+    needs: scope
+    if: needs.scope.outputs.basics == 'true' && needs.scope.outputs.lane != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - uses: ./.github/actions/setup
       - run: pnpm site
+
+  # Only in the wide lane: says on the pull request what has not run on it. scripts/merge-green.sh knows by
+  # this job that such a head merges only while the lane is on.
+  after-merge:
+    needs: scope
+    if: needs.scope.outputs.lane == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: What has not run here
+        run: echo "The wide lane. Studio's browser checks, the example apps and the site have not run on this change. They run on main after the merge. The label full-ci runs them here first." | tee -a "$GITHUB_STEP_SUMMARY"
 
   studio-smoke:
     needs: scope
-    if: needs.scope.outputs.studio == 'true'
+    if: needs.scope.outputs.studio == 'true' && needs.scope.outputs.lane != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions: { contents: read }
@@ -436,7 +548,7 @@ jobs:
   # every part it planned passed (a part it did not plan is skipped). Skipped (not run) when scope
   # found nothing to run, and for a fork's pull request.
   full-result:
-    needs: [scope, lint-build-units, full-plan, full-apps, full-studio]
+    needs: [scope, short-result, site, full-plan, full-apps, full-studio]
     if: ${{ !cancelled() && needs.scope.outputs.full == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -459,8 +571,8 @@ jobs:
   # before it did); the cloud's own daily schedule stays the fallback. CLOUD_RELEASE_TOKEN: a
   # fine-grained token for smithable/smithable-cloud alone, with Actions read and write.
   release:
-    needs: [lint-build-units, full-result]
-    if: github.event_name == 'schedule' && needs.lint-build-units.result == 'success' && needs.full-result.result == 'success'
+    needs: [short-result, full-result]
+    if: github.event_name == 'schedule' && needs.short-result.result == 'success' && needs.full-result.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: {}
@@ -483,7 +595,8 @@ jobs:
           fi
           echo "Asked smithable-cloud's Release images to release $GITHUB_SHA if anything is new." | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # The required status: green when every job it needs passed, or was skipped on the short run.
+  # The required status: green when the short checks passed and every other job it needs passed, or was
+  # skipped for a reason the scope job gave.
   # Not green for a pull request from a fork that changes the engine: its full check never runs
   # (no stranger's code on the full jobs) and the local gate is the maintainer's, so the
   # status stays red, with the reason, until a maintainer has run scripts/gate.sh on the branch
@@ -492,8 +605,8 @@ jobs:
   # run was going: a pull request opened with the label starts two runs): its jobs are cancelled,
   # and reporting that as a failed `check` stood in the way of the newer run's result.
   check:
-    needs: [scope, lint-build-units, studio-smoke, full-result]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'all-apps') }}
+    needs: [scope, short-result, site, after-merge, studio-smoke, full-result]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'all-apps' || github.event.label.name == 'no-fix-file') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -505,14 +618,24 @@ jobs:
           ENGINE: ${{ needs.scope.outputs.engine }}
           STUDIO: ${{ needs.scope.outputs.studio }}
           SMOKE_RESULT: ${{ needs.studio-smoke.result }}
+          SHORT_RESULT: ${{ needs.short-result.result }}
+          SITE_RESULT: ${{ needs.site.result }}
+          LANE: ${{ needs.scope.outputs.lane }}
+          LANE_RESULT: ${{ needs.after-merge.result }}
         run: |
           echo "Results: $RESULTS"
           for r in $RESULTS; do
             case "$r" in success|skipped) ;; *) echo "A job ended $r."; exit 1 ;; esac
           done
-          if [ "$STUDIO" = true ] && [ "$SMOKE_RESULT" != success ]; then
-            echo "Studio smoke was required and ended $SMOKE_RESULT."
-            exit 1
+          [ "$SHORT_RESULT" = success ] || { echo "The short checks ended $SHORT_RESULT."; exit 1; }
+          if [ "$LANE" = true ]; then
+            [ "$LANE_RESULT" = success ] || { echo "The wide lane's own job ended $LANE_RESULT."; exit 1; }
+          else
+            [ "$SITE_RESULT" = success ] || { echo "The site was required and ended $SITE_RESULT."; exit 1; }
+            if [ "$STUDIO" = true ] && [ "$SMOKE_RESULT" != success ]; then
+              echo "Studio smoke was required and ended $SMOKE_RESULT."
+              exit 1
+            fi
           fi
           if [ "$FORK" = true ] && [ "$ENGINE" = true ]; then
             echo "This pull request comes from a fork and changes the engine. Its full check (the example apps, Studio) does not run here: a maintainer runs scripts/gate.sh on the branch and merges it as the administrator. Until then this status stays red." | tee -a "$GITHUB_STEP_SUMMARY"

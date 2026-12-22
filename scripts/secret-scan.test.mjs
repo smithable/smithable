@@ -12,7 +12,7 @@ import { after, test } from "node:test";
 const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 const script = readFileSync(new URL("secret-scan.sh", import.meta.url), "utf8");
 const { parse } = createRequire(new URL("../packages/core/package.json", import.meta.url))("yaml");
-const steps = parse(ci).jobs["lint-build-units"].steps;
+const steps = parse(ci).jobs.secrets.steps;
 const at = (name) => steps.findIndex((s) => s.name === name);
 const [PROOF, SHORT, WHOLE] = [
   "What main's daily scan has covered",
@@ -30,7 +30,10 @@ test("the whole history is scanned unless there is a commit to start from, befor
   assert.equal(steps[WHOLE].if, "steps.scanned.outputs.commit == ''");
   assert.equal(steps[SHORT].if, "steps.scanned.outputs.commit != ''");
   assert.equal(steps[PROOF].id, "scanned");
-  assert.equal(steps[PROOF].if, "github.event_name == 'pull_request'");
+  assert.equal(
+    steps[PROOF].if,
+    "github.event_name == 'pull_request' || github.event_name == 'push'",
+  );
   assert.match(
     steps[WHOLE].run,
     /@sha256:[0-9a-f]{64} git \/repo --no-banner --config \/cfg\.toml --log-opts="--full-history --all --diff-filter=tuxdb \$1"; \}\nscan --remerge-diff\nscan "--min-parents=3 -m"\n$/,
@@ -39,8 +42,9 @@ test("the whole history is scanned unless there is a commit to start from, befor
     script.includes(`WHOLE="${steps[WHOLE].name}"`),
     "main's proof is the step by its name",
   );
-  const setup = steps.findIndex((s) => s.uses === "./.github/actions/setup");
-  assert.ok([PROOF, SHORT, WHOLE].every((i) => i > 0 && i < setup));
+  // The job runs nothing of the change's: its checkout, and these three.
+  assert.deepEqual([PROOF, SHORT, WHOLE], [1, 2, 3]);
+  assert.equal(steps.length, 4);
 });
 
 const RULES = "[extend]\nuseDefault = true\n";
@@ -66,7 +70,7 @@ function jobs(id, sha, o = {}) {
     o.job === null
       ? []
       : job(
-          "lint-build-units",
+          "secrets",
           o.job,
           o.job === "skipped"
             ? []
@@ -226,7 +230,7 @@ test("each doubt scans the whole history, also with yesterday's scan green", () 
   const twice = {
     run_id: 9000,
     head_sha: r.first,
-    name: "lint-build-units",
+    name: "secrets",
     status: "completed",
     conclusion: "success",
     steps: [],
@@ -238,9 +242,9 @@ test("each doubt scans the whole history, also with yesterday's scan green", () 
     [now({ raw: null }), /run 9000 could not be read/],
     [now({ raw: "<html>" }), /run 9000 could not be read/],
     [now({ raw: "{}" }), /run 9000 could not be read/],
-    [now({ job: null }), /no scope or lint-build-units job/],
-    [now({ scope: null, job: "skipped" }), /no scope or lint-build-units job/],
-    [now({ extra: twice }), /no scope or lint-build-units job/],
+    [now({ job: null }), /no scope or secrets job/],
+    [now({ scope: null, job: "skipped" }), /no scope or secrets job/],
+    [now({ extra: twice }), /no scope or secrets job/],
     [now({ unlisted: 1 }), /does not list all its jobs/],
     [now({ scope: "failure", job: "skipped" }), /scope job that says failure/],
     [now({ scope: "cancelled", job: "skipped" }), /scope job that says cancelled/],

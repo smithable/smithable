@@ -126,14 +126,14 @@ A benchmark that calls a paid model asks before it runs.
 
   | Local gate step | What it runs | GitHub job | What differs |
   | - | - | - | - |
-  | Before it queues | Biome on the changed files | `lint-build-units`: `pnpm lint` | a part of the same lint |
+  | Before it queues | Biome on the changed files | `lint` | a part of the same lint |
   | Ports, the load wait, `TEST_PATIENCE` | `scripts/gate-ports.mjs`, `scripts/load-wait.sh` | none: each job has a runner to itself | on GitHub `TEST_PATIENCE` is not set, so the browser checks' waits are the plain ones: stricter |
-  | lint | `pnpm lint` | `lint-build-units` | GitHub adds the secret scan of the history, the fix-file rule and "the build changes no committed file" |
-  | build | `pnpm build` | `lint-build-units`, and again in every `full-apps` and `full-studio` job | none |
-  | units | `pnpm test`, every test | `lint-build-units`: `pnpm test`, every test | a change of test files alone runs only those files in a local gate, unless `GATE_ALL_APPS=1` |
-  | site | `pnpm site` | `lint-build-units`; the `full-studio` jobs build it again | a change of test files alone skips the site in a local gate, unless `GATE_ALL_APPS=1` |
+  | lint | `pnpm lint` | `lint` | GitHub adds the secret scan of the history (`secrets`) and the fix-file rule (`policy`) |
+  | build | `pnpm build` | `build`, and again in `units` and every `full-apps` and `full-studio` job | GitHub adds "the build changes no committed file" |
+  | units | `pnpm test`, every test | `units`: `pnpm test`, every test | a change of test files alone runs only those files in a local gate, unless `GATE_ALL_APPS=1` |
+  | site | `pnpm site` | `site` (after the merge in the wide lane, `docs/ci.md`); the `full-studio` jobs build it again | a change of test files alone skips the site in a local gate, unless `GATE_ALL_APPS=1` |
   | plan | `scripts/gate-plan.mjs` through `gate.sh` | `full-plan`: `scripts/gate.sh --plan`, then `scripts/full-groups.mjs` | locally the working copy against its merge base, files not committed included; on GitHub the pull request's commits. The apps that failed in the branch's last run are not carried over on GitHub, which matters only for a narrowed plan |
-  | lockage, when the adapter changed | `scripts/typecheck-app.sh --lock-only` | `full-studio` part `lockage`; `lint-build-units` also type-checks generated apps and reads the stack pins' age | none |
+  | lockage, when the adapter changed | `scripts/typecheck-app.sh --lock-only` | `full-studio` part `lockage`; `build` also type-checks generated apps, and `policy` reads the stack pins' age | none |
   | apps | `scripts/test-apps-parallel.mjs`, the planned examples | `full-apps`, a matrix: `crm`, `booking` and `ultra` alone, the rest three to a job, every planned example in exactly one | two apps at a time in a job; half the cores at a time locally |
   | studio | `pnpm test:studio` | `full-studio` part `walk` | none; the walk decides the check |
   | release review | `pnpm test:release-review` | `full-studio` part `release-review` | none |
