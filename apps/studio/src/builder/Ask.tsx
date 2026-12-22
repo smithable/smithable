@@ -605,7 +605,12 @@ export function Ask({
       // The thread already says what was done, from the change log: the reply adds only what
       // it cost, so the change is not told twice.
       setOutput(
-        result.ok && done.length ? `${usageReceipt(proposal.usage, "done")}.` : result.output,
+        result.ok && done.length
+          ? [
+              `${usageReceipt(proposal.usage, "done")}.`,
+              ...((proposal.kind === "change" && proposal.warnings) || []),
+            ].join(" ")
+          : result.output,
       );
       if (result.retry) return;
       setProposal(undefined);
