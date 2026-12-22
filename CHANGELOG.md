@@ -10,6 +10,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
+- In Studio's Languages tab an address or opening hours on one line can be translated on several.
 - In Studio, hours and addresses keep their lines: their boxes, and their translations', take several.
 - `smithable record-kinds` names the kinds of records a project's own database holds.
 - In an app's picture field a picture can be replaced in its place, and a replaced picture no longer keeps the old description (fix `picture-replace-keeps-place`).
