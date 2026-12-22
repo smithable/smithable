@@ -1,6 +1,7 @@
 // The Languages tab (docs/design/languages.md §1, step 5): the app's other languages, each
 // text a person reads beside its words in the language, the empty ones marked; adding and
 // taking away a language. Each text is saved with setText in the language's file.
+
 import { type ContentIR, LANGUAGES, textPaths, textsToTranslate } from "@smithable/core";
 import { useMemo, useState } from "react";
 import { api } from "../api";
@@ -9,6 +10,7 @@ import { Button, cx, Input, Label, Select } from "../ui";
 import type { Run } from "./ChangeForms";
 import { AppLanguage } from "./Look";
 import { usePendingEdit } from "./pending-edit";
+import { box } from "./TextBox";
 
 /** A language's name in English (the maker's tool stays English): "Swedish". */
 const nameOf = (code: string) =>
@@ -213,17 +215,29 @@ function Row({
         <code className="text-xs text-quiet">{path}</code>
       </td>
       <td className="py-1.5">
-        <Input
-          aria-label={`${text} in ${nameOf(language)}`}
-          value={value}
-          placeholder="Not translated"
-          onChange={(e) => setValue(e.target.value)}
-          onBlur={save}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") save();
-          }}
-          className={cx(!said.trim() && "border-dashed")}
-        />
+        {text.includes("\n") || said.includes("\n") ? (
+          <textarea
+            aria-label={`${text} in ${nameOf(language)}`}
+            rows={Math.max(2, text.split("\n").length, said.split("\n").length)}
+            value={value}
+            placeholder="Not translated"
+            onChange={(e) => setValue(e.target.value)}
+            onBlur={save}
+            className={cx(box, "h-auto py-1", !said.trim() && "border-dashed")}
+          />
+        ) : (
+          <Input
+            aria-label={`${text} in ${nameOf(language)}`}
+            value={value}
+            placeholder="Not translated"
+            onChange={(e) => setValue(e.target.value)}
+            onBlur={save}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") save();
+            }}
+            className={cx(!said.trim() && "border-dashed")}
+          />
+        )}
       </td>
     </tr>
   );

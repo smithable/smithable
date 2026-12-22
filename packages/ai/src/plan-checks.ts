@@ -3,7 +3,8 @@
 // something else: a mail notice to the record's owner on a model visitors create (a visitor's
 // record has no owner, so nothing is ever sent), a price only the app may fill in that nothing in
 // the app fills (the owner could not either), and "the home page's heading" changed as the page's
-// title, which is its name in menus and the browser tab. Each is said only when the plan brings it:
+// title, which is its name in menus and the browser tab. A mail asked for beside other things and left
+// out is said too (T4773). Each is said only when the plan brings it:
 // what was already so before the plan is not this plan's doing.
 import {
   type AuthIR,
@@ -15,6 +16,7 @@ import {
   validateAuth,
   validateSpec,
 } from "@smithable/core";
+import { noticeMissing } from "./notice-asked.js";
 
 const parsed = (files: ProjectFiles) => {
   const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir;
@@ -43,6 +45,17 @@ export function planWarnings(
     ),
     ...brought(unfillable(now.ir), was.ir ? unfillable(was.ir) : []),
     ...titleForHeading(request, operations),
+    ...noticeLeftOut(was.ir, now.ir, request),
+  ];
+}
+
+/** A mail notice the request asks for and the app does not get; a plan that changes one tells its own. */
+function noticeLeftOut(was: SpecIR | undefined, now: SpecIR, request: string): string[] {
+  if (JSON.stringify(was?.outgoing) !== JSON.stringify(now.outgoing)) return [];
+  const missing = noticeMissing(request, now);
+  if (!missing) return [];
+  return [
+    `You asked for a ${missing.mail ? "mail" : "notice"}, but this change does not set one up. Ask for it on its own, saying who gets it and when.`,
   ];
 }
 
