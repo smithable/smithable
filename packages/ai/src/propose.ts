@@ -490,11 +490,7 @@ export async function proposeChange(options: {
       const hollow =
         answer.kind === "none"
           ? undefined
-          : placeholderIn(
-              answer.note,
-              "problem" in read ? [] : read.operations,
-              [options.request, ...(options.conversation ?? []).map((t) => t.request)].join("\n"),
-            );
+          : placeholderIn(answer.note, "problem" in read ? [] : read.operations, options.request);
       if (hollow) {
         problem = hollow;
         if (index < providers.length - 1) break;

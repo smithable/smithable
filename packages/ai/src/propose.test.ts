@@ -739,9 +739,9 @@ describe("a change whose text is only a stand-in (T4771)", () => {
   const request = "Add a contact section to the home page with our address";
   // The walk's answer: a valid step, and the line read before Apply only this word.
   const hollow = { ...addPhone, note: "placeholder" };
-  const titled = (description: string) => ({
+  const titled = (text: string) => ({
     kind: "operations",
-    operations: [{ op: "setMeaning", args: { concept: "Customer", description } }],
+    operations: [{ op: "setText", args: { path: ["pages", "customers", "subtitle"], text } }],
   });
 
   test("is giving up: the next model gets the request, and its change is the one offered", async () => {
@@ -787,23 +787,66 @@ describe("a change whose text is only a stand-in (T4771)", () => {
     expect(model.prompts).toHaveLength(2);
   });
 
-  test.each([
-    "placeholder",
-    "Placeholder text",
-    "[Your text here]",
-    "Lorem ipsum dolor sit amet.",
-    "…",
-  ])("a text in the change that is only %s", async (text) => {
-    const model = scripted([titled(text), addPhone]);
-    expect((await propose(request, [model])).kind).toBe("change");
-    expect(model.prompts[1]).toContain("a text in it is only");
+  test.each(["placeholder", "Placeholder text", "[Your text here]", "Lorem ipsum dolor sit amet."])(
+    "a text in the change that is only %s",
+    async (text) => {
+      const model = scripted([titled(text), addPhone]);
+      expect((await propose(request, [model])).kind).toBe("change");
+      expect(model.prompts[1]).toContain("a text in it is only");
+    },
+  );
+
+  test.each(["TODO", "…", "Platshållare", "[insert address here]"])(
+    "a note that is only %s",
+    async (note) => {
+      const model = scripted([{ ...addPhone, note }, addPhone]);
+      expect((await propose(request, [model])).kind).toBe("change");
+      expect(model.prompts[1]).toContain("the note is only");
+    },
+  );
+
+  test("the last model's own words stand after a stand-in: it may say that it cannot", async () => {
+    const strong = scripted([{ kind: "none", reason: "No operation does it." }], {
+      tier: "frontier",
+    });
+    expect(await propose(request, [scripted([hollow]), strong])).toMatchObject({
+      kind: "none",
+      reason: "No operation does it.",
+    });
   });
 
-  test("a text that only has the word in it, and one the person asked for, are offered", async () => {
-    const said = scripted([titled("The placeholder shown before a number is typed")]);
-    expect((await propose(request, [said])).kind).toBe("change");
-    const asked = scripted([titled("Lorem ipsum dolor sit amet.")]);
-    expect((await propose(`${request}, with placeholder text`, [asked])).kind).toBe("change");
-    expect(asked.prompts).toHaveLength(1);
+  test.each([
+    ["the word in a longer text", request, titled("The placeholder shown before a number")],
+    ["asked for", `${request}, with placeholder text`, titled("Lorem ipsum dolor sit amet.")],
+    [
+      "quoted in the request",
+      'Set the customers subtitle to "Your text here"',
+      titled("Your text here"),
+    ],
+    ["another script before …", request, titled("検索…")],
+    [
+      "a name, not a text",
+      "Customers need one more thing to fill in, called placeholder",
+      {
+        kind: "operations",
+        operations: [
+          { op: "addField", args: { model: "Customer", field: "placeholder", type: "text" } },
+        ],
+      },
+    ],
+  ])("offered as it is: %s", async (_, words, answer) => {
+    const model = scripted([answer]);
+    expect((await propose(words, [model])).kind).toBe("change");
+    expect(model.prompts).toHaveLength(1);
+  });
+
+  test.each([
+    "Remove the placeholder and write our address as the customers subtitle",
+    "Replace the placeholder text in the customers subtitle with our address",
+    "Write our address in the customers subtitle, don't use placeholder text",
+  ])("a request that speaks of one lets none through: %s", async (words) => {
+    const model = scripted([titled("Placeholder"), titled("Storagatan 1, Mariehamn")]);
+    expect((await propose(words, [model])).kind).toBe("change");
+    expect(model.prompts).toHaveLength(2);
   });
 });
