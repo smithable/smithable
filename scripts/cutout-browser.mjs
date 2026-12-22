@@ -68,6 +68,13 @@ async function pixels(browser, png, points) {
 }
 
 const dir = newApp("booking", "cutout");
+// An operation asks for a clean tree, so the app's own history is kept up to date.
+const save = () => {
+  const git = (...args) =>
+    run(["git", "-c", "user.name=check", "-c", "user.email=check@example.invalid", ...args], dir);
+  git("add", "-A");
+  git("commit", "-qm", "step");
+};
 const browser = await chromium.launch();
 const results = [];
 let stop;
@@ -89,10 +96,12 @@ try {
   // The app's own loader accepts it as it is: a hero, split, no film.
   run(["node", cli, "validate", dir]);
   run(["node", cli, "generate"], dir);
+  save();
   stop = await serveDev(dir, port);
   for (const side of ["right", "left"]) {
     op(dir, "setSectionLook", "home", "hero", "image", side);
     run(["node", cli, "generate"], dir);
+    save();
     for (const scheme of ["light", "dark"]) {
       for (const width of [390, 1280]) {
         const label = `${side}-${scheme}-${width}`;
