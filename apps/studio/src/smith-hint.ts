@@ -32,6 +32,24 @@ export type SmithHintState = {
   question: boolean;
 };
 
+/**
+ * The guide is over for this project: switched off, run to its end in this page (kept in memory, as
+ * a browser may refuse the mark), or marked in storage.
+ */
+export function guideIsDone({
+  off,
+  finished,
+  project,
+  stored,
+}: {
+  off: boolean;
+  finished: string | undefined;
+  project: string;
+  stored: boolean;
+}): boolean {
+  return off || finished === project || stored;
+}
+
 export function smithHintEligible(s: SmithHintState): boolean {
   return (
     s.folded &&

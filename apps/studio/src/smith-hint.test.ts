@@ -1,5 +1,11 @@
 import { expect, test } from "vitest";
-import { SMITH_HINT, type SmithHintState, smithHintEligible, smithHintKey } from "./smith-hint";
+import {
+  guideIsDone,
+  SMITH_HINT,
+  type SmithHintState,
+  smithHintEligible,
+  smithHintKey,
+} from "./smith-hint";
 
 const clear: SmithHintState = {
   folded: true,
@@ -46,4 +52,14 @@ test("each thing that has the person's attention holds the hint back", () => {
 test("the mark is the project's own: another project's is not this one's", () => {
   expect(smithHintKey("/apps/shop")).not.toBe(smithHintKey("/apps/another-shop"));
   expect(smithHintKey("Shop")).toBe(smithHintKey("Shop"));
+});
+
+test("a guide that ran to its end counts here even when the browser refused the mark", () => {
+  const refused = { off: false, project: "/apps/shop", stored: false };
+  expect(guideIsDone({ ...refused, finished: undefined })).toBe(false);
+  expect(guideIsDone({ ...refused, finished: "/apps/shop" })).toBe(true);
+  // Another project in the same page has not had its guide.
+  expect(guideIsDone({ ...refused, finished: "/apps/other" })).toBe(false);
+  expect(guideIsDone({ ...refused, finished: undefined, stored: true })).toBe(true);
+  expect(guideIsDone({ ...refused, finished: undefined, off: true })).toBe(true);
 });

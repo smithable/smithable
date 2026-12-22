@@ -124,7 +124,7 @@ import {
 } from "./seen";
 import { keptPage, Preview, Trace } from "./shared";
 import { area, windowsIn } from "./slots";
-import { smithHintEligible } from "./smith-hint";
+import { guideIsDone, smithHintEligible } from "./smith-hint";
 import { useSpeech } from "./speech/useSpeech";
 import { useStudioQuestion } from "./studio-questions";
 import { Toolbar, ToolbarButton } from "./Toolbar";
@@ -272,6 +272,8 @@ export function App() {
     preset: string;
   }>();
   const [lookFinished, setLookFinished] = useState<string>();
+  // The guide ran to its end here, kept in memory too: a browser that refuses the mark still says so.
+  const [guideFinished, setGuideFinished] = useState<string>();
   // The Look panel (T1145): the whole app's look beside the preview, opened from the toolbar.
   const [lookOpen, setLookOpen] = useState(false);
   const closeLookFromToolbar = useRef<() => void>(undefined);
@@ -1318,6 +1320,7 @@ export function App() {
   const endGuide = (completed = true) => {
     if (completed) {
       finishOnboarding("guide", projectKey);
+      setGuideFinished(projectKey);
       setGuided(true);
     }
     pauseGuide();
@@ -1899,9 +1902,14 @@ export function App() {
   const smithHintDue = smithHintEligible({
     folded: !smithVisible,
     making,
-    busy: Boolean(pending),
+    busy: busy || Boolean(pending),
     welcome: welcome.pending,
-    guideDone: guideOff() || seenOnboarding("guide", projectKey),
+    guideDone: guideIsDone({
+      off: guideOff(),
+      finished: guideFinished,
+      project: projectKey,
+      stored: seenOnboarding("guide", projectKey),
+    }),
     guiding,
     guideStarted,
     // The picker is off with the guide (?guide=off), which is a look skipped.
