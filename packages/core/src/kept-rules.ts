@@ -444,8 +444,13 @@ export interface KeptNames {
   field(model: string, name: string): string | undefined;
 }
 
+/** A rename as a change records it. */
+export type KeptRename =
+  | { kind: "rename-model"; from: string; to: string }
+  | { kind: "rename-field"; model: string; from: string; to: string };
+
 /** The names a change's renames give, one after the other. */
-export function namesAfter(effects: readonly Effect[]): KeptNames {
+export function namesAfter(effects: readonly (Effect | KeptRename)[]): KeptNames {
   const model = (name: string) =>
     effects.reduce((n, e) => (e.kind === "rename-model" && e.from === n ? e.to : n), name);
   return {
@@ -483,39 +488,38 @@ export function renameKept(editor: YamlEditor, names: KeptNames, ir: SpecIR): vo
   for (const rule of rulesOf(editor.text)) {
     const path = ["rules", rule.name];
     const model = names.model(keptModel(rule.about));
-    const moments = rule.examples.map((example) =>
-      renamedMoment(rule, readMoment(example.at) as KeptMoment, names, ir),
-    );
-    const goes = model === undefined || moments.some((moment) => moment === undefined);
+    const dates = rule.examples.map((example) => {
+      const was = readMoment(example.at) as KeptMoment;
+      const now = model === undefined ? undefined : renamedMoment(rule, was, names, ir);
+      return { moment: now ?? was, gone: !now, followed: !!now && hasDate(rule, was, ir) };
+    });
     // An answer about a date that is gone gives way to one whose date takes its name: two at one
     // moment would make the file wrong, and a kept rule never stops a change.
-    const live = rule.examples.map(({ at }) => hasDate(rule, readMoment(at) as KeptMoment, ir));
-    const crowded = rule.examples.flatMap((_, i) =>
-      !goes &&
-      !live[i] &&
-      moments.some((m, j) => live[j] && m && sameMoment(m, moments[i] as KeptMoment))
-        ? [i]
-        : [],
-    );
-    const about = goes ? rule.about : `${model}.capacity.cancelUntil`;
+    const taken = dates.filter((d) => d.followed).map((d) => d.moment);
+    const crowded = dates.flatMap(({ moment, followed }, i) => {
+      if (followed) return [];
+      if (taken.some((other) => sameMoment(other, moment))) return [i];
+      taken.push(moment);
+      return [];
+    });
+    const about = model === undefined ? rule.about : `${model}.capacity.cancelUntil`;
     // Only the date is written again: the span stays as the person wrote it.
     const examples = rule.examples.map((example, i) => {
-      const { ref, field } = moments[i] ?? (readMoment(example.at) as KeptMoment);
-      const at = `${example.at.slice(0, example.at.lastIndexOf(" ") + 1)}${ref}.${field}`;
-      return goes || at === example.at ? example : { ...example, at };
+      const { ref, field } = (dates[i] as (typeof dates)[number]).moment;
+      return {
+        ...example,
+        at: `${example.at.slice(0, example.at.lastIndexOf(" ") + 1)}${ref}.${field}`,
+      };
     });
-    const lapsed = goes || crowded.length > 0 || !isConfirmed(rule);
+    const lapsed = dates.some((d) => d.gone) || crowded.length > 0 || !isConfirmed(rule);
     if (rule.confirmed && lapsed) editor.remove([...path, "confirmed"]);
-    if (goes) continue;
-    const next = { ...rule, about, examples };
-    if (!crowded.length && keptFingerprint(next) === keptFingerprint(rule)) continue;
     if (about !== rule.about) editor.set([...path, "about"], about);
-    examples.forEach((example, i) => {
-      if (example !== rule.examples[i])
-        editor.set([...path, "examples", String(i), "at"], example.at);
+    examples.forEach(({ at }, i) => {
+      if (at !== rule.examples[i]?.at) editor.set([...path, "examples", String(i), "at"], at);
     });
     for (const i of crowded.reverse()) editor.removeItem([...path, "examples"], i);
-    if (!lapsed) editor.set([...path, "confirmed", "of"], keptFingerprint(next));
+    const of = keptFingerprint({ ...rule, about, examples });
+    if (!lapsed && of !== rule.confirmed?.of) editor.set([...path, "confirmed", "of"], of);
   }
 }
 
@@ -555,23 +559,21 @@ export function settleKept(editor: YamlEditor, after: KeptApp, before: KeptBefor
 }
 
 /**
- * The kept rules after the undo of an earlier change, `today` being the app before it. A yes the
- * undo brings back is an old one, given to an app that has changed since: only one that stands
- * today stays.
+ * The kept rules after the undo of an earlier change, `today` being the app before it and the names
+ * the undo gives. A yes the undo brings back is an old one, given to an app that has changed since:
+ * only one that stands today stays, under the new names.
  */
-export function keptAfterUndo(
-  text: string,
-  after: KeptApp,
-  today: { text: string | undefined; ir: SpecIR },
-): string {
+export function keptAfterUndo(text: string, after: KeptApp, today: KeptBefore): string {
   const editor = new YamlEditor(text);
-  const now = new Map(rulesOf(today.text).map((rule) => [rule.name, rule.confirmed]));
+  const renamed = new YamlEditor(today.text ?? KEPT_EMPTY);
+  renameKept(renamed, today.names, today.ir);
+  const now = new Map(rulesOf(renamed.text).map((rule) => [rule.name, rule.confirmed]));
   for (const { name, confirmed } of rulesOf(text)) {
     const stands = now.get(name);
     if (confirmed && (stands?.of !== confirmed.of || stands.on !== confirmed.on))
       editor.remove(["rules", name, "confirmed"]);
   }
-  settleKept(editor, after, { ...today, names: namesAfter([]) });
+  settleKept(editor, after, today);
   return editor.text;
 }
 

@@ -1,7 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, rmSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
-import { keptAfterUndo, validateAuth, validateSpec } from "@smithable/core";
+import {
+  type KeptRename,
+  keptAfterUndo,
+  namesAfter,
+  validateAuth,
+  validateSpec,
+} from "@smithable/core";
 import {
   databasePath,
   hasSnapshot,
@@ -38,6 +44,7 @@ import {
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
+import { stepsBack, stepsDone } from "./recorded-steps.js";
 import { reopenScratchForCleanup, scratchDir, sealScratch, treeText } from "./secrets.js";
 import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
 import { undoLookFields } from "./undo-look-fields.js";
@@ -292,7 +299,7 @@ async function undoChangeLocked(
     );
     return 1;
   }
-  const kept = keptAfter(dir, files);
+  const kept = keptAfter(dir, files, target.sha);
   if (kept !== undefined) files[SPEC_FILES.kept] = kept;
   const spec = files["smithable.yml"];
   const lost = spec === undefined || spec === null ? [] : lostFieldsOf(dir, spec);
@@ -321,7 +328,7 @@ async function undoChangeLocked(
  * The rules the owner keeps once these files are in, when the undo leaves one without its yes
  * (docs/design/keep-checking.md §6); undefined when they stay as the files say.
  */
-function keptAfter(dir: string, files: FilesPlan["files"]): string | undefined {
+function keptAfter(dir: string, files: FilesPlan["files"], undone: string): string | undefined {
   const now = managedOnDisk(dir);
   const next = { ...now, ...files };
   const text = next[SPEC_FILES.kept];
@@ -342,7 +349,21 @@ function keptAfter(dir: string, files: FilesPlan["files"]): string | undefined {
   };
   const [today, after] = [read(now), read(next)];
   if (!today || !after) return undefined;
-  const settled = keptAfterUndo(text, after, { text: now[SPEC_FILES.kept], ir: today.ir });
+  // The renames the change made are taken back with it.
+  const message = git(dir, ["log", "-1", "--format=%B", undone]).out;
+  const renames = stepsBack(stepsDone(dir, message) ?? []).flatMap(({ op, args }): KeptRename[] => {
+    const { model, from, to } = args;
+    if (typeof from !== "string" || typeof to !== "string") return [];
+    if (op === "renameModel") return [{ kind: "rename-model", from, to }];
+    return op === "renameField" && typeof model === "string"
+      ? [{ kind: "rename-field", model, from, to }]
+      : [];
+  });
+  const settled = keptAfterUndo(text, after, {
+    text: now[SPEC_FILES.kept],
+    ir: today.ir,
+    names: namesAfter(renames),
+  });
   return settled === text ? undefined : settled;
 }
 

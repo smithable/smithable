@@ -786,3 +786,43 @@ test("what a version does to a kept rule is said before the answer is asked for"
   expect(asked.stderr).toContain("This version lets more in:");
   expect(asked.stderr).toContain("Rules you keep:\n  You asked to keep:");
 });
+
+test("a version follows the live date when the other answers' date is gone", async () => {
+  const dir = project();
+  const old = commitEdit(dir, "smithable.yml", booking("      cancelUntil: lesson.startsAt\n"));
+  await op(dir, "renameField", { model: "Lesson", from: "startsAt", to: "endsAt" });
+  await op(dir, "addField", { model: "Lesson", field: "startsAt", type: "datetime" });
+  await keep(dir, "lesson.endsAt");
+  await op(dir, "keepRule", {
+    name: "late",
+    about: "Booking.capacity.cancelUntil",
+    as: "sales",
+    says: "Until the lesson starts.",
+    // biome-ignore lint/suspicious/noThenProperty: the file's own word, a text and never called.
+    examples: [{ at: "lesson.startsAt", then: "allowed" }],
+  });
+  await op(dir, "removeField", { model: "Lesson", field: "startsAt" });
+  await applied(dir, old, { yes: true });
+  expect(keptRule(dir).examples).toEqual([
+    { at: "1 hour before lesson.startsAt", answer: "allowed" },
+    { at: "lesson.startsAt", answer: "refused" },
+  ]);
+  expect(keptRule(dir).confirmed).toBeUndefined();
+});
+
+test("undoing an earlier rename keeps the yes, under the name it goes back to", async () => {
+  const dir = project();
+  commitEdit(dir, "smithable.yml", booking("      cancelUntil: lesson.startsAt\n"));
+  await keep(dir);
+  const operations = [
+    { op: "renameModel", args: { from: "Lesson", to: "Class" } },
+    { op: "renameField", args: { model: "Class", from: "startsAt", to: "beginsAt" } },
+  ];
+  const renamed = await op(dir, "batch", { operations });
+  expect(keptRule(dir).examples[1]?.at).toBe("lesson.beginsAt");
+  await op(dir, "editSpec", { path: ["app", "name"], value: "Classes" });
+  const io = captureIo();
+  expect(await undoChange(dir, io, renamed, { yes: true }), io.stderr).toBe(0);
+  expect(keptRule(dir).examples[1]?.at).toBe("lesson.startsAt");
+  expect(isConfirmed(keptRule(dir))).toBe(true);
+});

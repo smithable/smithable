@@ -29,6 +29,7 @@ import { type FilesPlan, type LockedOperation, type Outcome, runFilesChange } fr
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
+import { stepsDone } from "./recorded-steps.js";
 
 /**
  * Apply this version (docs/design/apply-old-version.md): an earlier version's definition made
@@ -576,44 +577,6 @@ function recordedRenames(dir: string, version: string, today: SpecIR, then: Spec
           fields.set(key, args.to);
     }
   };
-  // A commit's recorded steps, in order: a batch's operations, an applied version's renames.
-  const steps = (
-    message: string,
-  ): { op?: string; args: Record<string, unknown>; back?: boolean }[] => {
-    let recorded: { op?: string; args?: Record<string, unknown> } = {};
-    try {
-      recorded = JSON.parse(trailer(message, "Smithable-Op") ?? "{}");
-    } catch {}
-    const args = recorded.args ?? {};
-    if (recorded.op === "batch" && Array.isArray(args.operations))
-      return (args.operations as { op?: string; args?: Record<string, unknown> }[]).map((s) => ({
-        op: s.op,
-        args: s.args ?? {},
-      }));
-    if (recorded.op === "restoreVersion" && Array.isArray(args.renamed))
-      return (args.renamed as { model?: string; from: string; to: string }[]).map((r) => ({
-        op: r.model ? "renameField" : "renameModel",
-        args: r,
-      }));
-    return [{ op: recorded.op, args }];
-  };
-  const revertOf = (message: string) => /This reverts commit ([0-9a-f]{40})/.exec(message)?.[1];
-  // What a commit did, a revert being what it reverted done backwards; undefined when the chain
-  // of reverts cannot be followed to its end (too deep, or a commit Git cannot find).
-  type Step = ReturnType<typeof steps>[number];
-  const effect = (message: string, depth = 0): Step[] | undefined => {
-    const target = revertOf(message);
-    if (!target) return steps(message);
-    const reverted = depth < 8 ? git(dir, ["log", "-1", "--format=%B", target]) : undefined;
-    if (!reverted?.ok) return undefined;
-    return effect(reverted.out, depth + 1)
-      ?.reverse()
-      .map((step) => ({
-        ...step,
-        back: !step.back,
-        args: { ...step.args, from: step.args.to, to: step.args.from },
-      }));
-  };
   // The models and their fields as a commit left its spec; undefined when it cannot be read or
   // is not a map of models each with a map of fields.
   const shapeAt = (sha: string): Map<string, Set<string>> | undefined => {
@@ -641,7 +604,7 @@ function recordedRenames(dir: string, version: string, today: SpecIR, then: Spec
   const remade: Remade = { records: false, roles: [] };
   if (!range.ok) return { models: [], fields: [], names: NO_NAMES, remade, unresolved: true };
   for (const { sha, message } of entries) {
-    const done = effect(message);
+    const done = stepsDone(dir, message);
     const shape = shapeAt(sha);
     if (!done || !shape)
       return { models: [], fields: [], names: NO_NAMES, remade, unresolved: true };
