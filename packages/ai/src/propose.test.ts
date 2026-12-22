@@ -556,7 +556,7 @@ describe("a create, read or write a role loses", () => {
       kind: "question",
       keep: {
         operations: [{ op: "addField" }],
-        note: "The access stays as it was. Left out of the plan: sales may add orders.",
+        note: "Nobody loses access now. Left out of the plan: sales may add orders.",
       },
     });
     expect((result as { keep: { operations: unknown[] } }).keep.operations).toHaveLength(1);

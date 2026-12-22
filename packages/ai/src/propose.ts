@@ -673,11 +673,20 @@ function keptPlan(
   }
   if (!now || now.lost.length || unchanged(files, now.run.files)) return undefined;
   if (options.check?.(files, now.run.files, now.run.effects)) return undefined;
+  // What is left is checked as any plan is: who its new pages are for, and what it brings.
+  const audience = checkAudience(files, now.run.files, options.request, now.run.operations);
+  if (audience && ("problem" in audience || "answer" in audience)) return undefined;
   const left = operations.filter((s) => !plan.includes(s)).map((s) => s.description);
   return {
     operations: now.run.operations,
     files: now.run.files,
-    note: `The access stays as it was. Left out of the plan: ${left.join("; ")}.`,
+    note: [
+      `Nobody loses access now. Left out of the plan: ${left.join("; ")}.`,
+      audience?.note,
+      ...planWarnings(files, now.run.files, options.request, now.run.operations),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
   };
 }
 

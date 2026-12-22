@@ -56,6 +56,9 @@ describe("planWarnings (T4661)", () => {
     expect(planWarnings(files, { ...files, spec: price }, "Add a quoted price", [])).toEqual([
       "Nobody can fill in message's quoted price, the owner included: only the app may set it, and nothing in the app does (no default, action or incoming call).",
     ]);
+    // An incoming call that sets a field of that name on another model does not fill it.
+    const other = `${price.replace("models:\n", "models:\n  Order:\n    fields:\n      quotedPrice: decimal\n")}incoming:\n  orders:\n    create: Order\n    as: admin\n    set: { quotedPrice: 1 }\n`;
+    expect(planWarnings(files, { ...files, spec: other }, "", [])).toHaveLength(1);
     // An action that sets it fills it.
     const set = `${price}actions:\n  quote:\n    on: Message\n    set: { quotedPrice: asked }\n`;
     expect(planWarnings(files, { ...files, spec: set }, "", [])).toEqual([]);
@@ -73,5 +76,13 @@ describe("planWarnings (T4661)", () => {
       [],
     );
     expect(planWarnings(files, files, "Rename the home page to Hello", title)).toEqual([]);
+    expect(
+      planWarnings(files, files, "Change the page title to Hello, keep the heading", title),
+    ).toEqual([]);
+    // Another step beside it does not hide it.
+    const icon = { op: "setIcon", args: { page: "home", icon: "house" } };
+    expect(
+      planWarnings(files, files, "The home heading should say Hello", [...title, icon]),
+    ).toHaveLength(1);
   });
 });

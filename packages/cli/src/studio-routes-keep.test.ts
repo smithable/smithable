@@ -14,7 +14,7 @@ const keep = {
     },
   ],
   files: { spec: "smithable: 0.1\napp:\n  name: Jobs\n" },
-  note: "The access stays as it was. Left out of the plan: staff may add projects.",
+  note: "Nobody loses access now. Left out of the plan: staff may add projects.",
 };
 vi.mock("./ask.js", () => ({
   proposeFor: vi.fn(async () => ({
@@ -32,11 +32,12 @@ vi.mock("./ask.js", () => ({
 }));
 
 function studio() {
+  const revision = { now: "r1" };
   const ctx = {
     dir: "/nowhere",
     log: () => {},
     pending: {},
-    proposalVerification: () => ({ base: "b1" }),
+    proposalVerification: () => ({ base: revision.now }),
   } as unknown as StudioContext;
   const call = async (path: string, data: Record<string, unknown>) => {
     let answer: unknown;
@@ -53,21 +54,24 @@ function studio() {
     expect(await askRoutes(ctx, x)).toBe(true);
     return answer as Record<string, unknown>;
   };
-  return { ctx, call };
+  return { ctx, call, revision };
 }
 
 test('"No, keep it" offers the plan without the access it took, with no second model call (T4661)', async () => {
-  const { ctx, call } = studio();
+  const { ctx, call, revision } = studio();
   const request = "Add a place to projects";
   const asked = await call("/api/ask", { request });
   expect(asked.kind).toBe("question");
   // The kept plan stays on the server.
   expect(asked).not.toHaveProperty("keep");
+  // An edit while the question was open: Apply must see that the plan was made before it.
+  revision.now = "r2";
   const kept = await call("/api/ask", { request: `${request} (No, keep it)` });
   expect(vi.mocked(proposeFor)).toHaveBeenCalledTimes(1);
   expect(kept).toMatchObject({ kind: "change", note: keep.note, operations: keep.operations });
   // It is the latest proposal, so Apply finds it.
   expect(ctx.pending.standard?.proposal.kind).toBe("change");
+  expect(ctx.pending.standard?.base).toBe("r1");
   // Another answer, or other words, go to the model as before.
   await call("/api/ask", {
     request: `${request} (Yes, take it away: staff can no longer create Employee records)`,

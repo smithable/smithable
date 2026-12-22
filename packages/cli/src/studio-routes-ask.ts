@@ -99,10 +99,18 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
           docs: parts,
           dictated: dictated === true,
         });
-    const before =
-      proposal?.kind === "change" ? proposalVerification(proposal.operations) : undefined;
+    const steps =
+      proposal?.kind === "change"
+        ? proposal.operations
+        : proposal?.kind === "question"
+          ? proposal.keep?.operations
+          : undefined;
+    const before = steps ? proposalVerification(steps) : undefined;
+    // A kept plan was made against the project as it was when the question was asked: Apply
+    // checks that revision, so an edit since is caught, never taken for the plan's base.
+    const base = kept ? previous?.base : before?.base;
     pending[slot] = proposal
-      ? { id, request: String(request), proposal, ...(before ? { base: before.base } : {}) }
+      ? { id, request: String(request), proposal, ...(base ? { base } : {}) }
       : undefined;
     if (!proposal) return json({ kind: "failed", message: "The spec has errors.", usage: "", id });
     if (proposal.kind === "style") {
@@ -128,7 +136,9 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     return json({
       ...rest,
       id,
-      ...(before?.verification ? { verification: before.verification } : {}),
+      ...(before?.verification && proposal.kind === "change"
+        ? { verification: before.verification }
+        : {}),
       ...(rest.kind === "change" ? { files: undefined } : {}),
       usage: usageLine(usage, rest.kind === "change" ? rest.generator : undefined),
     });

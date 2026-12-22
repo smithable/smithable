@@ -95,8 +95,18 @@ function filledBy(ir: SpecIR, model: ModelIR, field: string): boolean {
         : (a.on === model.name && (sets(a.set) || sets(a.copy ?? []))) ||
           (a.add ?? []).some((add) => add.model === model.name && sets(add.values)),
     ) ||
-    // An incoming call's values, wherever it puts them; custom code may set anything.
-    ir.incoming.some((i) => i.custom || JSON.stringify(i).includes(`"field":"${field}"`))
+    ir.incoming.some((i) => {
+      // An incoming call's record and its mail's parts; a reply's, and what it sets on the
+      // record it joins (one this entry made); custom code may set anything.
+      const into = (create: string | undefined, values: readonly { field: string }[], mail = {}) =>
+        create === model.name && (sets(values) || Object.values(mail).includes(field));
+      return (
+        i.custom ||
+        into(i.create, i.set, i.mail) ||
+        (i.reply !== undefined &&
+          (into(i.reply.create, i.reply.set, i.reply.mail) || into(i.create, i.reply.update)))
+      );
+    })
   );
 }
 
@@ -105,13 +115,18 @@ function titleForHeading(
   request: string,
   operations: readonly { op: string; args: Record<string, unknown> }[],
 ): string[] {
-  if (!/\b(heading|headline)\b/i.test(request) || operations.length === 0) return [];
+  // A request that names the title too knows which it asks for.
+  if (!/\b(heading|headline)\b/i.test(request) || /\btitle\b/i.test(request)) return [];
   const pageTitle = (args: Record<string, unknown>) =>
     Array.isArray(args.path) &&
     args.path.length === 3 &&
     args.path[0] === "pages" &&
     args.path[2] === "title";
-  if (!operations.every((o) => o.op === "setText" && pageTitle(o.args))) return [];
+  // Some page's title changes and no other text of a page does, a heading included.
+  const texts = operations.filter(
+    (o) => o.op === "setText" && Array.isArray(o.args.path) && o.args.path[0] === "pages",
+  );
+  if (!texts.length || !texts.every((o) => pageTitle(o.args))) return [];
   return [
     "You asked for a heading, and this changes the page's own title: its name in the menu and the browser tab, not the heading on the page. The big text at the top is the first section's title.",
   ];
