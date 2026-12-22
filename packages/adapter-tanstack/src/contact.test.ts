@@ -12,6 +12,7 @@ import { generateApp } from "./generate.js";
 
 const m = vi.hoisted(() => ({
   did: [] as string[],
+  kept: [] as Record<string, unknown>[],
   audited: [] as unknown[],
   logged: [] as unknown[],
   refuse: false,
@@ -89,8 +90,9 @@ async function contactOf(page: string, viewer: object | null = null) {
     },
     projectData: { get: async () => row, ownerOf: () => "u1" },
     enquiryData: {
-      create: async () => {
+      create: async (_viewer: unknown, values: Record<string, unknown>) => {
         m.did.push("kept");
+        m.kept.push(values);
         return { id: 40 };
       },
     },
@@ -110,7 +112,7 @@ const data = {
 
 beforeEach(() => {
   vi.resetModules();
-  Object.assign(m, { did: [], audited: [], logged: [], refuse: false });
+  Object.assign(m, { did: [], kept: [], audited: [], logged: [], refuse: false });
 });
 
 test("a kept message is kept before its mail is sent, once however often it is pressed", async () => {
@@ -133,6 +135,9 @@ test("with keep alone the message is only kept, once, and the app's outgoing ent
   const contact = await contactOf(pageOf(files));
   await Promise.all([contact({ data }), contact({ data })]);
   expect(m.did).toEqual(["kept"]);
+  // Everything the sender wrote, and the record they wrote about.
+  const { name, email, message } = data;
+  expect(m.kept).toEqual([{ name, email, message, projectId: 3 }]);
   // No recipient is looked up, and the block says "Contact us" where the app has no words for it.
   expect(pageOf(files)).not.toMatch(/mailOwner|ownerOf|queueContact|cannot be reached/);
   expect(pageOf(files)).toContain("title={w.contactUs}");

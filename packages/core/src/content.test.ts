@@ -334,6 +334,30 @@ pages:
   // One that must be filled, and one no page fills: visitors would have to choose.
   expect(errors("Project!", ", contact: { keep: Ask }")).toContain("cannot link to other records");
   expect(errors("Project", "")).toContain("cannot link to other records");
+  // Kept only: a word the model has no field for would be lost, so each must have one.
+  const fields = (list: string) =>
+    validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Joinery }
+models:
+  Project:
+    fields: { title: string! }
+  Ask:
+    fields: { project: Project, ${list} }
+pages:
+  projects: { crud: Project, contact: { keep: Ask } }
+`,
+    })
+      .diagnostics.filter((d) => d.severity === "error")
+      .map((d) => d.message)
+      .join();
+  expect(fields("name: string!, email: email!, message: text!")).toBe("");
+  expect(fields("email: email!")).toContain("it has no name, message");
+  expect(fields("name: string!, email: email!")).toContain("would be lost");
+  expect(fields("name: string!, message: text!, phone: phone")).toContain("it has no email");
+  // Mailed to someone too, the mail carries them.
+  expect(errors("Project", ", contact: { to: owner, keep: Ask }")).toBe("");
   // Neither told nor kept is no contact block.
   expect(errors("Project", ", contact: {}")).toContain('needs "to"');
 });

@@ -715,7 +715,8 @@ function checkContact(
       );
       return {};
     }
-    // Fields of its own make the block ask the kept model's form; the mail still needs these.
+    // Fields of its own make the block ask the kept model's form; the mail still needs these. With
+    // nobody mailed the kept record is all there is: what it has no field for would be lost.
     const own = kept.fields.some(
       (f) =>
         !f.formula &&
@@ -726,11 +727,13 @@ function checkContact(
         !SENT.includes(f.name),
     );
     const missing = SENT.filter((name) => !kept.fields.some((f) => f.name === name));
-    if (own && missing.length) {
+    if ((own || contact.to === undefined) && missing.length) {
       ctx.error(
         contact.keepAt ?? contact.toAt,
         "invalid-value",
-        `${contact.keep} asks more than a message, so the block asks its own form, which also needs ${missing.join(", ")} (the mail's sender and text).`,
+        contact.to === undefined
+          ? `The block mails nobody, so ${contact.keep} is all that keeps the message, and it has no ${missing.join(", ")}: what the sender writes there would be lost.`
+          : `${contact.keep} asks more than a message, so the block asks its own form, which also needs ${missing.join(", ")} (the mail's sender and text).`,
         `Add ${missing.map((m) => `"${m}"`).join(", ")} to ${contact.keep}.`,
       );
       return {};

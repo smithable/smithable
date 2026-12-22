@@ -5030,13 +5030,15 @@ async function painterFlow(dir, base) {
         throw new Error("the front page's form asks for a job");
       await asking.getByLabel(/^Name/).fill(name);
       await asking.getByLabel(/^Email/).fill("visitor@example.ax");
+      await asking.getByLabel(/^Phone/).fill("+358 40 512 3301");
       await asking.getByLabel(/^What you would like painted/).fill("Please paint our porch.");
       await asking.getByRole("button", { name: "Send enquiry", exact: true }).click();
       await page.getByText(/^Thank you\./).waitFor();
     }
+    const [runs] = query(dir, "SELECT email FROM user WHERE role = 'admin'");
     const received = query(
       dir,
-      `SELECT e.name, e.job_id AS job, m.subject, m."to", m.reply_to AS reply FROM enquiries e
+      `SELECT e.name, e.job_id AS job, m.subject, m."to", m.text, m.reply_to AS reply FROM enquiries e
        LEFT JOIN outgoing_mail m ON m.model = 'Enquiry' AND m.record_id = e.id
        WHERE e.email = 'visitor@example.ax' ORDER BY e.id`,
     );
@@ -5046,7 +5048,13 @@ async function painterFlow(dir, base) {
           ["Front Page", null, "Enquiry from Front Page"],
           ["From A Job", chosen.id, "Enquiry from From A Job"],
         ]) ||
-      received.some((r) => !r.to || r.to === r.reply || r.reply !== "visitor@example.ax")
+      received.some(
+        (r) =>
+          r.to !== runs.email ||
+          r.reply !== "visitor@example.ax" ||
+          !r.text.replace(/\s/g, "").includes("+358405123301") ||
+          !r.text.includes("Please paint our porch."),
+      )
     )
       throw new Error(`the enquiries were kept and mailed as ${JSON.stringify(received)}`);
     console.log(
