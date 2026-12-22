@@ -74,6 +74,8 @@ let stop;
 try {
   mkdirSync(join(dir, "public/media", ASSET), { recursive: true });
   writeFileSync(join(dir, "public/media", ASSET, `w${WIDTH}.webp`), await subject(browser));
+  // The starter's hero is an inset one: a cut-out needs the split layout first.
+  op(dir, "setSectionLook", "home", "hero", "layout", "split");
   const path = join(dir, "smithable.content.yml");
   const content = new YamlEditor(readFileSync(path, "utf8"));
   content.set(["pages", "home", "hero", "image"], {
