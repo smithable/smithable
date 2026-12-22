@@ -16,6 +16,7 @@ export async function checkStudioQuestions(browser, base) {
         if (!sessionStorage.getItem(`questionFixture:${name}`)) {
           localStorage.removeItem(`zoneAsked:${name}`);
           localStorage.removeItem(`ownerAsked:${name}`);
+          localStorage.removeItem(`firmAsked:${name}`);
           sessionStorage.setItem(`questionFixture:${name}`, "1");
         }
         localStorage.setItem("smithable:smith", "floating");
@@ -135,6 +136,8 @@ export async function checkStudioQuestions(browser, base) {
       });
       const body = await response.json();
       body.speech = [{ name: "browser" }];
+      // A starter's made-up firm, which Smith asks about last.
+      body.files.content = `${body.files.content ?? "smithableContent: 0.1\n"}\nbusiness:\n  name: Made-up Ab\n  email: hello@made-up.example\n`;
       body.home = "https://example.invalid/projects/fixture";
       body.beta = {
         ...body.beta,
@@ -311,9 +314,16 @@ export async function checkStudioQuestions(browser, base) {
     assert.deepEqual(admins, [], "Call dictation changed administrators");
     await page.getByRole("button", { name: "End call", exact: true }).click();
     await owner.getByRole("button", { name: "Make them the administrator", exact: true }).click();
-    await card.waitFor({ state: "detached" });
+    const firm = page.locator('[data-part="firm-check"]');
+    await firm.getByText("made-up firm, Made-up Ab", { exact: false }).waitFor();
     assert.deepEqual(admins, [["next@example.invalid"]]);
     assert.equal(asks, 2);
+    // Its answer opens the firm's details where they are written, and it is not asked again.
+    await firm.getByRole("button", { name: "Write our details", exact: true }).click();
+    await card.waitFor({ state: "detached" });
+    const details = page.locator(`[data-path='["business"]']`);
+    await details.waitFor();
+    await details.getByRole("textbox", { name: /name/i }).first().waitFor();
     await page.evaluate((name) => localStorage.removeItem(`zoneAsked:${name}`), project.name);
     await page.reload();
     await openSmith(page);
