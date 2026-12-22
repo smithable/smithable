@@ -110,12 +110,17 @@ export const customerData = {
 
   /** The customers the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
+    return customerData.listIn(db, viewer, where, limit, order);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(customerAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const found = customerData.shownRefs(viewer, await db.query.customers.findMany({
+    const found = customerData.shownRefs(viewer, q.query.customers.findMany({
       where: and(customerData.readable(viewer), where),
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
   },
@@ -164,9 +169,14 @@ export const customerData = {
 
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.customers.findFirst({
+    return customerData.getIn(db, viewer, id);
+  },
+
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
+  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
+    const fetched = q.query.customers.findFirst({
       where: and(eq(schema.customers.id, id), customerData.readable(viewer)),
-    });
+    }).sync();
     const found = fetched && customerData.shownRefs(viewer, [fetched])[0];
     const row = found && shownTo(viewer, found);
     return row ? row : null;
@@ -174,6 +184,13 @@ export const customerData = {
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: CustomerSettable, guard?: (tx: Tx) => void) {
+    const { row, after } = customerData.createNow(viewer, values, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: CustomerSettable, guard?: (tx: Tx) => void) {
     check(customerAccess.create, viewer);
     let row: typeof schema.customers.$inferSelect;
     try {
@@ -188,8 +205,7 @@ export const customerData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterChange("afterCreate", "Customer", row, viewer);
-    return row;
+    return { row, after: async () => { await afterChange("afterCreate", "Customer", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -200,7 +216,14 @@ export const customerData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<CustomerSettable> | ((before: typeof schema.customers.$inferSelect) => Partial<CustomerSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<CustomerSettable> | ((before: typeof schema.customers.$inferSelect) => Partial<CustomerSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = customerData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<CustomerSettable> | ((before: typeof schema.customers.$inferSelect) => Partial<CustomerSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<CustomerSettable>;
     const row = db
       .select({ ownerId: schema.customers.ownerId })
@@ -239,12 +262,21 @@ export const customerData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterChange("afterUpdate", "Customer", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        await afterChange("afterUpdate", "Customer", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await customerData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ ownerId: schema.customers.ownerId })
       .from(schema.customers)
@@ -268,7 +300,12 @@ export const customerData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterDelete("Customer", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        await afterDelete("Customer", id, viewer);
+      },
+    };
   },
 
   /**
@@ -574,13 +611,18 @@ export const bookingData = {
 
   /** The bookings the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
+    return bookingData.listIn(db, viewer, where, limit, order);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(bookingAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const found = bookingData.shownRefs(viewer, await db.query.bookings.findMany({
+    const found = bookingData.shownRefs(viewer, q.query.bookings.findMany({
       where: and(bookingData.readable(viewer), where),
       with: { session: { columns: { id: true } } },
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
   },
@@ -642,10 +684,15 @@ export const bookingData = {
   },
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.bookings.findFirst({
+    return bookingData.getIn(db, viewer, id);
+  },
+
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
+  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
+    const fetched = q.query.bookings.findFirst({
       where: and(eq(schema.bookings.id, id), bookingData.readable(viewer)),
       with: { session: { columns: { id: true } } },
-    });
+    }).sync();
     const found = fetched && bookingData.shownRefs(viewer, [fetched])[0];
     const row = found && shownTo(viewer, found);
     return row ? row : null;
@@ -653,6 +700,13 @@ export const bookingData = {
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: BookingSettable, pay = false, guard?: (tx: Tx) => void) {
+    const { row, after } = bookingData.createNow(viewer, values, pay, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: BookingSettable, pay = false, guard?: (tx: Tx) => void) {
     check(bookingAccess.create, viewer);
     // A visitor makes one only by paying: no other way in skips it (payments.md §4.7).
     if (viewer === null && !pay) throw new AccessDenied(false);
@@ -679,8 +733,7 @@ export const bookingData = {
     } catch (error) {
       throw error instanceof Conflict ? error : refusal(error, () => missingReference(values));
     }
-    if (!row.payHeldAt) await afterChange("afterCreate", "Booking", row, viewer);
-    return row;
+    return { row, after: async () => { if (!row.payHeldAt) await afterChange("afterCreate", "Booking", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -691,7 +744,14 @@ export const bookingData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<BookingSettable> | ((before: typeof schema.bookings.$inferSelect) => Partial<BookingSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<BookingSettable> | ((before: typeof schema.bookings.$inferSelect) => Partial<BookingSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = bookingData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<BookingSettable> | ((before: typeof schema.bookings.$inferSelect) => Partial<BookingSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<BookingSettable>;
     const row = db
       .select({ ownerId: schema.bookings.ownerId })
@@ -730,12 +790,21 @@ export const bookingData = {
     } catch (error) {
       throw error instanceof Conflict ? error : refusal(error, () => missingReference(given));
     }
-    await afterChange("afterUpdate", "Booking", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        await afterChange("afterUpdate", "Booking", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await bookingData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ ownerId: schema.bookings.ownerId })
       .from(schema.bookings)
@@ -759,7 +828,12 @@ export const bookingData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterDelete("Booking", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        await afterDelete("Booking", id, viewer);
+      },
+    };
   },
 
   /**
@@ -1062,12 +1136,17 @@ export const sessionData = {
 
   /** The sessions the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
+    return sessionData.listIn(db, viewer, where, limit, order);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(sessionAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const found = sessionData.shownRefs(viewer, await db.query.sessions.findMany({
+    const found = sessionData.shownRefs(viewer, q.query.sessions.findMany({
       where: and(sessionData.readable(viewer), where),
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
   },
@@ -1116,10 +1195,15 @@ export const sessionData = {
 
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.sessions.findFirst({
+    return sessionData.getIn(db, viewer, id);
+  },
+
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
+  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
+    const fetched = q.query.sessions.findFirst({
       where: and(eq(schema.sessions.id, id), sessionData.readable(viewer)),
       with: { bookings: { where: bookingData.readable(viewer) } },
-    });
+    }).sync();
     const found = fetched && sessionData.shownRefs(viewer, [fetched])[0];
     const row = found && { ...shownTo(viewer, found), bookings: found.bookings.map((r) => bookingData.shownTo(viewer, r)) };
     return row ? row : null;
@@ -1127,6 +1211,13 @@ export const sessionData = {
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: SessionSettable, guard?: (tx: Tx) => void) {
+    const { row, after } = sessionData.createNow(viewer, values, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: SessionSettable, guard?: (tx: Tx) => void) {
     check(sessionAccess.create, viewer);
     let row: typeof schema.sessions.$inferSelect;
     try {
@@ -1141,8 +1232,7 @@ export const sessionData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterChange("afterCreate", "Session", row, viewer);
-    return row;
+    return { row, after: async () => { await afterChange("afterCreate", "Session", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -1153,7 +1243,14 @@ export const sessionData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<SessionSettable> | ((before: typeof schema.sessions.$inferSelect) => Partial<SessionSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<SessionSettable> | ((before: typeof schema.sessions.$inferSelect) => Partial<SessionSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = sessionData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<SessionSettable> | ((before: typeof schema.sessions.$inferSelect) => Partial<SessionSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<SessionSettable>;
     const row = db
       .select({ ownerId: schema.sessions.ownerId })
@@ -1192,12 +1289,21 @@ export const sessionData = {
     } catch (error) {
       throw error instanceof Conflict ? error : refusal(error);
     }
-    await afterChange("afterUpdate", "Session", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        await afterChange("afterUpdate", "Session", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await sessionData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ ownerId: schema.sessions.ownerId })
       .from(schema.sessions)
@@ -1223,7 +1329,12 @@ export const sessionData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterDelete("Session", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        await afterDelete("Session", id, viewer);
+      },
+    };
   },
 
   /**
@@ -1486,12 +1597,17 @@ export const orderData = {
 
   /** The orders the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
+    return orderData.listIn(db, viewer, where, limit, order);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(orderAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const found = orderData.shownRefs(viewer, await db.query.orders.findMany({
+    const found = orderData.shownRefs(viewer, q.query.orders.findMany({
       where: and(orderData.readable(viewer), where),
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     const rows = found.map((row) => shownTo(viewer, row));
     return rows.map(withOrderFormulas);
   },
@@ -1540,9 +1656,14 @@ export const orderData = {
 
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.orders.findFirst({
+    return orderData.getIn(db, viewer, id);
+  },
+
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
+  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
+    const fetched = q.query.orders.findFirst({
       where: and(eq(schema.orders.id, id), orderData.readable(viewer)),
-    });
+    }).sync();
     const found = fetched && orderData.shownRefs(viewer, [fetched])[0];
     const row = found && shownTo(viewer, found);
     return row ? withOrderFormulas(row) : null;
@@ -1550,6 +1671,13 @@ export const orderData = {
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: OrderSettable, guard?: (tx: Tx) => void) {
+    const { row, after } = orderData.createNow(viewer, values, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: OrderSettable, guard?: (tx: Tx) => void) {
     check(orderAccess.create, viewer);
     let row: typeof schema.orders.$inferSelect;
     try {
@@ -1564,8 +1692,7 @@ export const orderData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterChange("afterCreate", "Order", row, viewer);
-    return row;
+    return { row, after: async () => { await afterChange("afterCreate", "Order", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -1576,7 +1703,14 @@ export const orderData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<OrderSettable> | ((before: typeof schema.orders.$inferSelect) => Partial<OrderSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<OrderSettable> | ((before: typeof schema.orders.$inferSelect) => Partial<OrderSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = orderData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<OrderSettable> | ((before: typeof schema.orders.$inferSelect) => Partial<OrderSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<OrderSettable>;
     const row = db
       .select({ ownerId: schema.orders.ownerId })
@@ -1587,7 +1721,7 @@ export const orderData = {
     // A form's change needs write on the record; an action (what names it) checked its own access
     // first, which includes the roles its grant names (docs/design/actions.md, Access).
     if (what === "changed") check(orderAccess.write, viewer, row.ownerId);
-    const loaded: Record<string, unknown> = (await orderData.get(viewer, id)) ?? {};
+    const loaded: Record<string, unknown> = orderData.getIn(db, viewer, id) ?? {};
     let changed: typeof schema.orders.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
     const withOwner = (_current: typeof schema.orders.$inferSelect) => given;
@@ -1616,12 +1750,21 @@ export const orderData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterChange("afterUpdate", "Order", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        await afterChange("afterUpdate", "Order", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await orderData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ ownerId: schema.orders.ownerId })
       .from(schema.orders)
@@ -1645,7 +1788,12 @@ export const orderData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterDelete("Order", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        await afterDelete("Order", id, viewer);
+      },
+    };
   },
 
   /**
@@ -1954,13 +2102,18 @@ export const messageData = {
 
   /** The messages the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
+    return messageData.listIn(db, viewer, where, limit, order);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(messageAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const found = messageData.shownRefs(viewer, await db.query.messages.findMany({
+    const found = messageData.shownRefs(viewer, q.query.messages.findMany({
       where: and(messageData.readable(viewer), where),
       with: { supportCase: { columns: { id: true, subject: true } }, agent: { columns: { id: true, name: true } } },
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
   },
@@ -1991,10 +2144,15 @@ export const messageData = {
 
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.messages.findFirst({
+    return messageData.getIn(db, viewer, id);
+  },
+
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
+  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
+    const fetched = q.query.messages.findFirst({
       where: and(eq(schema.messages.id, id), messageData.readable(viewer)),
       with: { supportCase: { columns: { id: true, subject: true } }, agent: { columns: { id: true, name: true } } },
-    });
+    }).sync();
     const found = fetched && messageData.shownRefs(viewer, [fetched])[0];
     const row = found && shownTo(viewer, found);
     return row ? row : null;
@@ -2002,6 +2160,13 @@ export const messageData = {
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: MessageSettable, guard?: (tx: Tx) => void) {
+    const { row, after } = messageData.createNow(viewer, values, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: MessageSettable, guard?: (tx: Tx) => void) {
     check(messageAccess.create, viewer);
     let row: typeof schema.messages.$inferSelect;
     try {
@@ -2016,8 +2181,7 @@ export const messageData = {
     } catch (error) {
       throw refusal(error, () => missingReference(values));
     }
-    await afterChange("afterCreate", "Message", row, viewer);
-    return row;
+    return { row, after: async () => { await afterChange("afterCreate", "Message", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -2029,6 +2193,13 @@ export const messageData = {
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
   async update(viewer: Viewer | null, id: number, values: Partial<MessageSettable> | ((before: typeof schema.messages.$inferSelect) => Partial<MessageSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = messageData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<MessageSettable> | ((before: typeof schema.messages.$inferSelect) => Partial<MessageSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<MessageSettable>;
     const row = db
       .select({ ownerId: schema.messages.ownerId, attachments: schema.messages.attachments })
@@ -2067,15 +2238,24 @@ export const messageData = {
     } catch (error) {
       throw refusal(error, () => missingReference(given));
     }
-    cleanUploads(() => {
-    for (const p of row.attachments ?? []) if (!(changed.attachments ?? []).map((p) => p.file).includes(p.file)) deleteFile(p, keepsUpload(p.file) || !!db.select({ id: schema.messages.id }).from(schema.messages).where(sql\`\${schema.messages.attachments} like \${\`%"file":"\${p.file}"%\`}\`).get());
-    });
-    await afterChange("afterUpdate", "Message", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        cleanUploads(() => {
+        for (const p of row.attachments ?? []) if (!(changed.attachments ?? []).map((p) => p.file).includes(p.file)) deleteFile(p, keepsUpload(p.file) || !!db.select({ id: schema.messages.id }).from(schema.messages).where(sql\`\${schema.messages.attachments} like \${\`%"file":"\${p.file}"%\`}\`).get());
+        });
+        await afterChange("afterUpdate", "Message", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await messageData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ ownerId: schema.messages.ownerId, attachments: schema.messages.attachments })
       .from(schema.messages)
@@ -2099,10 +2279,15 @@ export const messageData = {
     } catch (error) {
       throw refusal(error);
     }
-    cleanUploads(() => {
-    for (const p of row.attachments ?? []) if (!([] as string[]).includes(p.file)) deleteFile(p, keepsUpload(p.file) || !!db.select({ id: schema.messages.id }).from(schema.messages).where(sql\`\${schema.messages.attachments} like \${\`%"file":"\${p.file}"%\`}\`).get());
-    });
-    await afterDelete("Message", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        cleanUploads(() => {
+        for (const p of row.attachments ?? []) if (!([] as string[]).includes(p.file)) deleteFile(p, keepsUpload(p.file) || !!db.select({ id: schema.messages.id }).from(schema.messages).where(sql\`\${schema.messages.attachments} like \${\`%"file":"\${p.file}"%\`}\`).get());
+        });
+        await afterDelete("Message", id, viewer);
+      },
+    };
   },
 
   /**
@@ -2514,12 +2699,17 @@ export const supportCaseData = {
 
   /** The support cases the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
+    return supportCaseData.listIn(db, viewer, where, limit, order);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(supportCaseAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const rows = supportCaseData.shownRefs(viewer, await db.query.supportCases.findMany({
+    const rows = supportCaseData.shownRefs(viewer, q.query.supportCases.findMany({
       where: and(supportCaseData.readable(viewer), where),
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     return rows;
   },
   /** Development candidates: check all eligible rows, fetching at most 200 at once. */
@@ -2565,16 +2755,28 @@ export const supportCaseData = {
 
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.supportCases.findFirst({
+    return supportCaseData.getIn(db, viewer, id);
+  },
+
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
+  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
+    const fetched = q.query.supportCases.findFirst({
       where: and(eq(schema.supportCases.id, id), supportCaseData.readable(viewer)),
       with: { messages: { where: messageData.readable(viewer), with: { agent: { columns: { id: true, name: true } } } } },
-    });
+    }).sync();
     const row = fetched && supportCaseData.shownRefs(viewer, [{ ...fetched, messages: messageData.shownRefs(viewer, fetched.messages) }])[0];
     return row ? row : null;
   },
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: SupportCaseSettable, guard?: (tx: Tx) => void) {
+    const { row, after } = supportCaseData.createNow(viewer, values, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: SupportCaseSettable, guard?: (tx: Tx) => void) {
     check(supportCaseAccess.create, viewer);
     // Visitors add these without an account: at most 10,000 of theirs, so a flood stops here.
     const made = db.select({ n: count() }).from(schema.auditLog).where(and(inArray(schema.auditLog.who, ["visitor", "the app"]), eq(schema.auditLog.action, "created"), eq(schema.auditLog.model, "SupportCase"), gt(schema.auditLog.at, new Date(Date.now() - 24 * 60 * 60 * 1000)))).get();
@@ -2593,8 +2795,7 @@ export const supportCaseData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterChange("afterCreate", "SupportCase", row, viewer);
-    return row;
+    return { row, after: async () => { await afterChange("afterCreate", "SupportCase", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -2610,6 +2811,13 @@ export const supportCaseData = {
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
   async update(viewer: Viewer | null, id: number, values: Partial<SupportCaseSettable> | ((before: typeof schema.supportCases.$inferSelect) => Partial<SupportCaseSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = supportCaseData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<SupportCaseSettable> | ((before: typeof schema.supportCases.$inferSelect) => Partial<SupportCaseSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<SupportCaseSettable>;
     const row = db
       .select({ customerEmail: schema.supportCases.customerEmail, attachments: schema.supportCases.attachments })
@@ -2648,15 +2856,24 @@ export const supportCaseData = {
     } catch (error) {
       throw refusal(error);
     }
-    cleanUploads(() => {
-    for (const p of row.attachments ?? []) if (!(changed.attachments ?? []).map((p) => p.file).includes(p.file)) deleteFile(p, keepsUpload(p.file) || !!db.select({ id: schema.supportCases.id }).from(schema.supportCases).where(sql\`\${schema.supportCases.attachments} like \${\`%"file":"\${p.file}"%\`}\`).get());
-    });
-    await afterChange("afterUpdate", "SupportCase", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        cleanUploads(() => {
+        for (const p of row.attachments ?? []) if (!(changed.attachments ?? []).map((p) => p.file).includes(p.file)) deleteFile(p, keepsUpload(p.file) || !!db.select({ id: schema.supportCases.id }).from(schema.supportCases).where(sql\`\${schema.supportCases.attachments} like \${\`%"file":"\${p.file}"%\`}\`).get());
+        });
+        await afterChange("afterUpdate", "SupportCase", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await supportCaseData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ subject: schema.supportCases.subject, customerEmail: schema.supportCases.customerEmail, attachments: schema.supportCases.attachments })
       .from(schema.supportCases)
@@ -2682,10 +2899,15 @@ export const supportCaseData = {
     } catch (error) {
       throw refusal(error);
     }
-    cleanUploads(() => {
-    for (const p of row.attachments ?? []) if (!([] as string[]).includes(p.file)) deleteFile(p, keepsUpload(p.file) || !!db.select({ id: schema.supportCases.id }).from(schema.supportCases).where(sql\`\${schema.supportCases.attachments} like \${\`%"file":"\${p.file}"%\`}\`).get());
-    });
-    await afterDelete("SupportCase", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        cleanUploads(() => {
+        for (const p of row.attachments ?? []) if (!([] as string[]).includes(p.file)) deleteFile(p, keepsUpload(p.file) || !!db.select({ id: schema.supportCases.id }).from(schema.supportCases).where(sql\`\${schema.supportCases.attachments} like \${\`%"file":"\${p.file}"%\`}\`).get());
+        });
+        await afterDelete("SupportCase", id, viewer);
+      },
+    };
   },
 
   /**
@@ -3023,12 +3245,17 @@ export const visitData = {
 
   /** The visits the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
+    return visitData.listIn(db, viewer, where, limit, order);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(visitAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const rows = visitData.shownRefs(viewer, await db.query.visits.findMany({
+    const rows = visitData.shownRefs(viewer, q.query.visits.findMany({
       where: and(visitData.readable(viewer), where),
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     return rows;
   },
   /** Development candidates: check all eligible rows, fetching at most 200 at once. */
@@ -3074,15 +3301,27 @@ export const visitData = {
 
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.visits.findFirst({
+    return visitData.getIn(db, viewer, id);
+  },
+
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
+  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
+    const fetched = q.query.visits.findFirst({
       where: and(eq(schema.visits.id, id), visitData.readable(viewer)),
-    });
+    }).sync();
     const row = fetched && visitData.shownRefs(viewer, [fetched])[0];
     return row ? row : null;
   },
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: VisitSettable, guard?: (tx: Tx) => void) {
+    const { row, after } = visitData.createNow(viewer, values, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: VisitSettable, guard?: (tx: Tx) => void) {
     check(visitAccess.create, viewer);
     let row: typeof schema.visits.$inferSelect;
     try {
@@ -3097,8 +3336,7 @@ export const visitData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterChange("afterCreate", "Visit", row, viewer);
-    return row;
+    return { row, after: async () => { await afterChange("afterCreate", "Visit", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -3113,7 +3351,14 @@ export const visitData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<VisitSettable> | ((before: typeof schema.visits.$inferSelect) => Partial<VisitSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<VisitSettable> | ((before: typeof schema.visits.$inferSelect) => Partial<VisitSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = visitData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<VisitSettable> | ((before: typeof schema.visits.$inferSelect) => Partial<VisitSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<VisitSettable>;
     const row = db
       .select({ patientEmail: schema.visits.patientEmail })
@@ -3152,12 +3397,21 @@ export const visitData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterChange("afterUpdate", "Visit", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        await afterChange("afterUpdate", "Visit", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await visitData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ patientEmail: schema.visits.patientEmail })
       .from(schema.visits)
@@ -3181,7 +3435,12 @@ export const visitData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterDelete("Visit", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        await afterDelete("Visit", id, viewer);
+      },
+    };
   },
 
   /**
@@ -3467,12 +3726,17 @@ export const businessProfileData = {
 
   /** The business profiles the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
+    return businessProfileData.listIn(db, viewer, where, limit, order);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(businessProfileAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const found = businessProfileData.shownRefs(viewer, await db.query.businessProfiles.findMany({
+    const found = businessProfileData.shownRefs(viewer, q.query.businessProfiles.findMany({
       where: and(businessProfileData.readable(viewer), where),
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
   },
@@ -3721,15 +3985,10 @@ export const businessProfileData = {
 
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.businessProfiles.findFirst({
-      where: and(eq(schema.businessProfiles.id, id), businessProfileData.readable(viewer)),
-    });
-    const found = fetched && businessProfileData.shownRefs(viewer, [fetched])[0];
-    const row = found && shownTo(viewer, found);
-    return row ? row : null;
+    return businessProfileData.getIn(db, viewer, id);
   },
 
-  /** As get, at once on the connection given: a document read in an action's transaction (record-documents.md §5). */
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
   getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
     const fetched = q.query.businessProfiles.findFirst({
       where: and(eq(schema.businessProfiles.id, id), businessProfileData.readable(viewer)),
@@ -3741,6 +4000,13 @@ export const businessProfileData = {
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: BusinessProfileSettable, guard?: (tx: Tx) => void) {
+    const { row, after } = businessProfileData.createNow(viewer, values, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: BusinessProfileSettable, guard?: (tx: Tx) => void) {
     check(businessProfileAccess.create, viewer);
     let row: typeof schema.businessProfiles.$inferSelect;
     try {
@@ -3755,8 +4021,7 @@ export const businessProfileData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterChange("afterCreate", "BusinessProfile", row, viewer);
-    return row;
+    return { row, after: async () => { await afterChange("afterCreate", "BusinessProfile", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -3767,7 +4032,14 @@ export const businessProfileData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<BusinessProfileSettable> | ((before: typeof schema.businessProfiles.$inferSelect) => Partial<BusinessProfileSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<BusinessProfileSettable> | ((before: typeof schema.businessProfiles.$inferSelect) => Partial<BusinessProfileSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = businessProfileData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<BusinessProfileSettable> | ((before: typeof schema.businessProfiles.$inferSelect) => Partial<BusinessProfileSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<BusinessProfileSettable>;
     const row = db
       .select({ ownerId: schema.businessProfiles.ownerId })
@@ -3806,12 +4078,21 @@ export const businessProfileData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterChange("afterUpdate", "BusinessProfile", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        await afterChange("afterUpdate", "BusinessProfile", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await businessProfileData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ ownerId: schema.businessProfiles.ownerId })
       .from(schema.businessProfiles)
@@ -3836,7 +4117,12 @@ export const businessProfileData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterDelete("BusinessProfile", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        await afterDelete("BusinessProfile", id, viewer);
+      },
+    };
   },
 
   /**
@@ -4174,12 +4460,17 @@ export const clientData = {
 
   /** The clients the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, order?: SQL, limit?: number) {
+    return clientData.listIn(db, viewer, where, order, limit);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, order?: SQL, limit?: number) {
     if (readScope(clientAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const found = clientData.shownRefs(viewer, await db.query.clients.findMany({
+    const found = clientData.shownRefs(viewer, q.query.clients.findMany({
       where: and(clientData.readable(viewer), where),
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
   },
@@ -4449,16 +4740,10 @@ export const clientData = {
 
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.clients.findFirst({
-      where: and(eq(schema.clients.id, id), clientData.readable(viewer)),
-      with: { invoices: { where: invoiceData.readable(viewer) } },
-    });
-    const found = fetched && clientData.shownRefs(viewer, [fetched])[0];
-    const row = found && { ...shownTo(viewer, found), invoices: found.invoices.map((r) => invoiceData.shownTo(viewer, r)) };
-    return row ? row : null;
+    return clientData.getIn(db, viewer, id);
   },
 
-  /** As get, at once on the connection given: a document read in an action's transaction (record-documents.md §5). */
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
   getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
     const fetched = q.query.clients.findFirst({
       where: and(eq(schema.clients.id, id), clientData.readable(viewer)),
@@ -4471,6 +4756,13 @@ export const clientData = {
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: ClientSettable, guard?: (tx: Tx) => void) {
+    const { row, after } = clientData.createNow(viewer, values, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: ClientSettable, guard?: (tx: Tx) => void) {
     check(clientAccess.create, viewer);
     let row: typeof schema.clients.$inferSelect;
     try {
@@ -4485,8 +4777,7 @@ export const clientData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterChange("afterCreate", "Client", row, viewer);
-    return row;
+    return { row, after: async () => { await afterChange("afterCreate", "Client", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -4497,7 +4788,14 @@ export const clientData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<ClientSettable> | ((before: typeof schema.clients.$inferSelect) => Partial<ClientSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<ClientSettable> | ((before: typeof schema.clients.$inferSelect) => Partial<ClientSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = clientData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<ClientSettable> | ((before: typeof schema.clients.$inferSelect) => Partial<ClientSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<ClientSettable>;
     const row = db
       .select({ ownerId: schema.clients.ownerId })
@@ -4536,12 +4834,21 @@ export const clientData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterChange("afterUpdate", "Client", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        await afterChange("afterUpdate", "Client", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await clientData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ name: schema.clients.name, ownerId: schema.clients.ownerId })
       .from(schema.clients)
@@ -4568,7 +4875,12 @@ export const clientData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterDelete("Client", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        await afterDelete("Client", id, viewer);
+      },
+    };
   },
 
   /**
@@ -4989,13 +5301,18 @@ export const invoiceData = {
 
   /** The invoices the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, order?: SQL, limit?: number) {
+    return invoiceData.listIn(db, viewer, where, order, limit);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, order?: SQL, limit?: number) {
     if (readScope(invoiceAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const found = invoiceData.shownRefs(viewer, await db.query.invoices.findMany({
+    const found = invoiceData.shownRefs(viewer, q.query.invoices.findMany({
       where: and(invoiceData.readable(viewer), where),
       with: { client: { columns: { id: true, name: true } }, lines: true },
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     const rows = found.map((row) => shownTo(viewer, row));
     // The related records are here for the totals only: some may not be the viewer's to read.
     return rows.map((row) => {
@@ -5260,19 +5577,10 @@ export const invoiceData = {
 
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.invoices.findFirst({
-      where: and(eq(schema.invoices.id, id), invoiceData.readable(viewer)),
-      with: { client: { columns: { id: true, name: true } }, lines: { where: invoiceLineData.readable(viewer) } },
-    });
-    const found = fetched && invoiceData.shownRefs(viewer, [fetched])[0];
-    const row = found && { ...shownTo(viewer, found), lines: found.lines.map((r) => invoiceLineData.shownTo(viewer, r)) };
-    if (!row) return null;
-    // Totals count every related record, as in lists; the related records shown are the viewer's.
-    const all = await db.query.invoices.findFirst({ where: eq(schema.invoices.id, id), with: { lines: true } });
-    return { ...withInvoiceFormulas({ ...row, lines: all?.lines ?? [] }), lines: row.lines };
+    return invoiceData.getIn(db, viewer, id);
   },
 
-  /** As get, at once on the connection given: a document read in an action's transaction (record-documents.md §5). */
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
   getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
     const fetched = q.query.invoices.findFirst({
       where: and(eq(schema.invoices.id, id), invoiceData.readable(viewer)),
@@ -5288,6 +5596,13 @@ export const invoiceData = {
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: InvoiceSettable, guard?: (tx: Tx) => void) {
+    const { row, after } = invoiceData.createNow(viewer, values, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: InvoiceSettable, guard?: (tx: Tx) => void) {
     check(invoiceAccess.create, viewer);
     let row: typeof schema.invoices.$inferSelect;
     try {
@@ -5303,8 +5618,7 @@ export const invoiceData = {
     } catch (error) {
       throw refusal(error, () => missingReference(values));
     }
-    await afterChange("afterCreate", "Invoice", row, viewer);
-    return row;
+    return { row, after: async () => { await afterChange("afterCreate", "Invoice", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -5316,6 +5630,13 @@ export const invoiceData = {
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
   async update(viewer: Viewer | null, id: number, values: Partial<InvoiceSettable> | ((before: typeof schema.invoices.$inferSelect) => Partial<InvoiceSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = invoiceData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<InvoiceSettable> | ((before: typeof schema.invoices.$inferSelect) => Partial<InvoiceSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<InvoiceSettable>;
     const row = db
       .select({ ownerId: schema.invoices.ownerId, contract: schema.invoices.contract })
@@ -5355,15 +5676,24 @@ export const invoiceData = {
     } catch (error) {
       throw refusal(error, () => missingReference(given));
     }
-    cleanUploads(() => {
-    if (row.contract && row.contract.file !== changed.contract?.file) deleteFile(row.contract, keepsUpload(row.contract.file) || !!db.select({ id: schema.invoices.id }).from(schema.invoices).where(sql\`\${schema.invoices.contract} like \${\`%"file":"\${row.contract.file}"%\`}\`).get());
-    });
-    await afterChange("afterUpdate", "Invoice", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        cleanUploads(() => {
+        if (row.contract && row.contract.file !== changed.contract?.file) deleteFile(row.contract, keepsUpload(row.contract.file) || !!db.select({ id: schema.invoices.id }).from(schema.invoices).where(sql\`\${schema.invoices.contract} like \${\`%"file":"\${row.contract.file}"%\`}\`).get());
+        });
+        await afterChange("afterUpdate", "Invoice", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await invoiceData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ number: schema.invoices.number, ownerId: schema.invoices.ownerId, contract: schema.invoices.contract })
       .from(schema.invoices)
@@ -5392,7 +5722,12 @@ export const invoiceData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterDelete("Invoice", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        await afterDelete("Invoice", id, viewer);
+      },
+    };
   },
 
   /**
@@ -5981,13 +6316,18 @@ export const invoiceLineData = {
 
   /** The invoice lines the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
+    return invoiceLineData.listIn(db, viewer, where, limit, order);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(invoiceLineAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const found = invoiceLineData.shownRefs(viewer, await db.query.invoiceLines.findMany({
+    const found = invoiceLineData.shownRefs(viewer, q.query.invoiceLines.findMany({
       where: and(invoiceLineData.readable(viewer), where),
       with: { invoice: { columns: { id: true, number: true, deletedAt: true } } },
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     const rows = found.map((row) => shownTo(viewer, row));
     return rows.map(withInvoiceLineFormulas);
   },
@@ -6216,16 +6556,10 @@ export const invoiceLineData = {
 
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.invoiceLines.findFirst({
-      where: and(eq(schema.invoiceLines.id, id), invoiceLineData.readable(viewer)),
-      with: { invoice: { columns: { id: true, number: true, deletedAt: true } } },
-    });
-    const found = fetched && invoiceLineData.shownRefs(viewer, [fetched])[0];
-    const row = found && shownTo(viewer, found);
-    return row ? withInvoiceLineFormulas(row) : null;
+    return invoiceLineData.getIn(db, viewer, id);
   },
 
-  /** As get, at once on the connection given: a document read in an action's transaction (record-documents.md §5). */
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
   getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
     const fetched = q.query.invoiceLines.findFirst({
       where: and(eq(schema.invoiceLines.id, id), invoiceLineData.readable(viewer)),
@@ -6238,6 +6572,13 @@ export const invoiceLineData = {
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: InvoiceLineSettable, guard?: (tx: Tx) => void) {
+    const { row, after } = invoiceLineData.createNow(viewer, values, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: InvoiceLineSettable, guard?: (tx: Tx) => void) {
     check(invoiceLineAccess.create, viewer);
     let row: typeof schema.invoiceLines.$inferSelect;
     try {
@@ -6252,8 +6593,7 @@ export const invoiceLineData = {
     } catch (error) {
       throw refusal(error, () => missingReference(values));
     }
-    await afterChange("afterCreate", "InvoiceLine", row, viewer);
-    return row;
+    return { row, after: async () => { await afterChange("afterCreate", "InvoiceLine", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -6264,7 +6604,14 @@ export const invoiceLineData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<InvoiceLineSettable> | ((before: typeof schema.invoiceLines.$inferSelect) => Partial<InvoiceLineSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<InvoiceLineSettable> | ((before: typeof schema.invoiceLines.$inferSelect) => Partial<InvoiceLineSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = invoiceLineData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<InvoiceLineSettable> | ((before: typeof schema.invoiceLines.$inferSelect) => Partial<InvoiceLineSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<InvoiceLineSettable>;
     const row = db
       .select({ ownerId: schema.invoiceLines.ownerId })
@@ -6303,12 +6650,21 @@ export const invoiceLineData = {
     } catch (error) {
       throw refusal(error, () => missingReference(given));
     }
-    await afterChange("afterUpdate", "InvoiceLine", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        await afterChange("afterUpdate", "InvoiceLine", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await invoiceLineData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ ownerId: schema.invoiceLines.ownerId })
       .from(schema.invoiceLines)
@@ -6333,7 +6689,12 @@ export const invoiceLineData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterDelete("InvoiceLine", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        await afterDelete("InvoiceLine", id, viewer);
+      },
+    };
   },
 
   /**
@@ -6627,12 +6988,17 @@ export const authorData = {
 
   /** The authors the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
+    return authorData.listIn(db, viewer, where, limit, order);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(authorAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const rows = authorData.shownRefs(viewer, await db.query.authors.findMany({
+    const rows = authorData.shownRefs(viewer, q.query.authors.findMany({
       where: and(authorData.readable(viewer), where),
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     return rows;
   },
   /** Development candidates: check all eligible rows, fetching at most 200 at once. */
@@ -6678,16 +7044,28 @@ export const authorData = {
 
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.authors.findFirst({
+    return authorData.getIn(db, viewer, id);
+  },
+
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
+  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
+    const fetched = q.query.authors.findFirst({
       where: and(eq(schema.authors.id, id), authorData.readable(viewer)),
       with: { books: { where: bookData.readable(viewer) } },
-    });
+    }).sync();
     const row = fetched && authorData.shownRefs(viewer, [fetched])[0];
     return row ? row : null;
   },
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: AuthorSettable, guard?: (tx: Tx) => void) {
+    const { row, after } = authorData.createNow(viewer, values, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: AuthorSettable, guard?: (tx: Tx) => void) {
     check(authorAccess.create, viewer);
     // Visitors add these without an account: at most 10,000 of theirs, so a flood stops here.
     const made = db.select({ n: count() }).from(schema.authors).get();
@@ -6706,8 +7084,7 @@ export const authorData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterChange("afterCreate", "Author", row, viewer);
-    return row;
+    return { row, after: async () => { await afterChange("afterCreate", "Author", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -6718,7 +7095,14 @@ export const authorData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<AuthorSettable> | ((before: typeof schema.authors.$inferSelect) => Partial<AuthorSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<AuthorSettable> | ((before: typeof schema.authors.$inferSelect) => Partial<AuthorSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = authorData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<AuthorSettable> | ((before: typeof schema.authors.$inferSelect) => Partial<AuthorSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<AuthorSettable>;
     const row = db
       .select({ id: schema.authors.id })
@@ -6751,12 +7135,21 @@ export const authorData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterChange("afterUpdate", "Author", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        await afterChange("afterUpdate", "Author", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await authorData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ name: schema.authors.name, id: schema.authors.id })
       .from(schema.authors)
@@ -6781,7 +7174,12 @@ export const authorData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterDelete("Author", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        await afterDelete("Author", id, viewer);
+      },
+    };
   },
 
   /**
@@ -7068,13 +7466,18 @@ export const bookData = {
 
   /** The books the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
+    return bookData.listIn(db, viewer, where, limit, order);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(bookAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const rows = bookData.shownRefs(viewer, await db.query.books.findMany({
+    const rows = bookData.shownRefs(viewer, q.query.books.findMany({
       where: and(bookData.readable(viewer), where),
       with: { author: { columns: { id: true, name: true } } },
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     return rows;
   },
   /** Development candidates: check all eligible rows, fetching at most 200 at once. */
@@ -7124,16 +7527,28 @@ export const bookData = {
 
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.books.findFirst({
+    return bookData.getIn(db, viewer, id);
+  },
+
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
+  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
+    const fetched = q.query.books.findFirst({
       where: and(eq(schema.books.id, id), bookData.readable(viewer)),
       with: { author: { columns: { id: true, name: true } } },
-    });
+    }).sync();
     const row = fetched && bookData.shownRefs(viewer, [fetched])[0];
     return row ? row : null;
   },
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: BookSettable, guard?: (tx: Tx) => void) {
+    const { row, after } = bookData.createNow(viewer, values, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: BookSettable, guard?: (tx: Tx) => void) {
     check(bookAccess.create, viewer);
     // Visitors add these without an account: at most 10,000 of theirs, so a flood stops here.
     const made = db.select({ n: count() }).from(schema.books).get();
@@ -7152,8 +7567,7 @@ export const bookData = {
     } catch (error) {
       throw refusal(error, () => missingReference(values));
     }
-    await afterChange("afterCreate", "Book", row, viewer);
-    return row;
+    return { row, after: async () => { await afterChange("afterCreate", "Book", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -7164,7 +7578,14 @@ export const bookData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<BookSettable> | ((before: typeof schema.books.$inferSelect) => Partial<BookSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<BookSettable> | ((before: typeof schema.books.$inferSelect) => Partial<BookSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = bookData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<BookSettable> | ((before: typeof schema.books.$inferSelect) => Partial<BookSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<BookSettable>;
     const row = db
       .select({ id: schema.books.id })
@@ -7197,12 +7618,21 @@ export const bookData = {
     } catch (error) {
       throw refusal(error, () => missingReference(given));
     }
-    await afterChange("afterUpdate", "Book", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        await afterChange("afterUpdate", "Book", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await bookData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ id: schema.books.id })
       .from(schema.books)
@@ -7226,7 +7656,12 @@ export const bookData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterDelete("Book", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        await afterDelete("Book", id, viewer);
+      },
+    };
   },
 
   /**
@@ -7623,12 +8058,17 @@ export const orderData = {
 
   /** The orders the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
+    return orderData.listIn(db, viewer, where, limit, order);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(orderAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const found = orderData.shownRefs(viewer, await db.query.orders.findMany({
+    const found = orderData.shownRefs(viewer, q.query.orders.findMany({
       where: and(orderData.readable(viewer), where),
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
   },
@@ -7677,9 +8117,14 @@ export const orderData = {
 
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.orders.findFirst({
+    return orderData.getIn(db, viewer, id);
+  },
+
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
+  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
+    const fetched = q.query.orders.findFirst({
       where: and(eq(schema.orders.id, id), orderData.readable(viewer)),
-    });
+    }).sync();
     const found = fetched && orderData.shownRefs(viewer, [fetched])[0];
     const row = found && shownTo(viewer, found);
     return row ? row : null;
@@ -7687,6 +8132,13 @@ export const orderData = {
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: OrderSettable, pay = false, guard?: (tx: Tx) => void) {
+    const { row, after } = orderData.createNow(viewer, values, pay, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: OrderSettable, pay = false, guard?: (tx: Tx) => void) {
     check(orderAccess.create, viewer);
     // A visitor makes one only by paying: no other way in skips it (payments.md §4.7).
     if (viewer === null && !pay) throw new AccessDenied(false);
@@ -7717,8 +8169,7 @@ export const orderData = {
     } catch (error) {
       throw refusal(error);
     }
-    if (!row.payHeldAt) await afterChange("afterCreate", "Order", row, viewer);
-    return row;
+    return { row, after: async () => { if (!row.payHeldAt) await afterChange("afterCreate", "Order", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -7729,7 +8180,14 @@ export const orderData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<OrderSettable> | ((before: typeof schema.orders.$inferSelect) => Partial<OrderSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<OrderSettable> | ((before: typeof schema.orders.$inferSelect) => Partial<OrderSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = orderData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<OrderSettable> | ((before: typeof schema.orders.$inferSelect) => Partial<OrderSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<OrderSettable>;
     const row = db
       .select({ ownerId: schema.orders.ownerId })
@@ -7768,12 +8226,21 @@ export const orderData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterChange("afterUpdate", "Order", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        await afterChange("afterUpdate", "Order", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await orderData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ ownerId: schema.orders.ownerId })
       .from(schema.orders)
@@ -7797,7 +8264,12 @@ export const orderData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterDelete("Order", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        await afterDelete("Order", id, viewer);
+      },
+    };
   },
 
   /**
@@ -8055,13 +8527,18 @@ export const requestData = {
 
   /** The requests the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
+    return requestData.listIn(db, viewer, where, limit, order);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(requestAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const found = requestData.shownRefs(viewer, await db.query.requests.findMany({
+    const found = requestData.shownRefs(viewer, q.query.requests.findMany({
       where: and(requestData.readable(viewer), where),
       with: { handler: { columns: { id: true, name: true } } },
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
   },
@@ -8114,10 +8591,15 @@ export const requestData = {
 
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.requests.findFirst({
+    return requestData.getIn(db, viewer, id);
+  },
+
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
+  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
+    const fetched = q.query.requests.findFirst({
       where: and(eq(schema.requests.id, id), requestData.readable(viewer)),
       with: { handler: { columns: { id: true, name: true } } },
-    });
+    }).sync();
     const found = fetched && requestData.shownRefs(viewer, [fetched])[0];
     const row = found && shownTo(viewer, found);
     return row ? row : null;
@@ -8125,6 +8607,13 @@ export const requestData = {
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: RequestSettable, guard?: (tx: Tx) => void) {
+    const { row, after } = requestData.createNow(viewer, values, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: RequestSettable, guard?: (tx: Tx) => void) {
     check(requestAccess.create, viewer);
     // Visitors add these without an account: at most 10,000 of theirs, so a flood stops here.
     const made = db.select({ n: count() }).from(schema.requests).where(isNull(schema.requests.ownerId)).get();
@@ -8144,8 +8633,7 @@ export const requestData = {
     } catch (error) {
       throw refusal(error, () => missingReference(values));
     }
-    await afterChange("afterCreate", "Request", row, viewer);
-    return row;
+    return { row, after: async () => { await afterChange("afterCreate", "Request", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -8156,7 +8644,14 @@ export const requestData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<RequestSettable> | ((before: typeof schema.requests.$inferSelect) => Partial<RequestSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<RequestSettable> | ((before: typeof schema.requests.$inferSelect) => Partial<RequestSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = requestData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<RequestSettable> | ((before: typeof schema.requests.$inferSelect) => Partial<RequestSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<RequestSettable>;
     const row = db
       .select({ ownerId: schema.requests.ownerId })
@@ -8195,12 +8690,21 @@ export const requestData = {
     } catch (error) {
       throw refusal(error, () => missingReference(given));
     }
-    await afterChange("afterUpdate", "Request", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        await afterChange("afterUpdate", "Request", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await requestData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ ownerId: schema.requests.ownerId })
       .from(schema.requests)
@@ -8224,7 +8728,12 @@ export const requestData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterDelete("Request", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        await afterDelete("Request", id, viewer);
+      },
+    };
   },
 
   /**
@@ -8491,13 +9000,18 @@ export const taskData = {
 
   /** The tasks the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
+    return taskData.listIn(db, viewer, where, limit, order);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(taskAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const rows = taskData.shownRefs(viewer, await db.query.tasks.findMany({
+    const rows = taskData.shownRefs(viewer, q.query.tasks.findMany({
       where: and(taskData.readable(viewer), where),
       with: { assignee: { columns: { id: true, name: true } } },
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     return rows;
   },
   /** Development candidates: check all eligible rows, fetching at most 200 at once. */
@@ -8547,16 +9061,28 @@ export const taskData = {
 
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.tasks.findFirst({
+    return taskData.getIn(db, viewer, id);
+  },
+
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
+  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
+    const fetched = q.query.tasks.findFirst({
       where: and(eq(schema.tasks.id, id), taskData.readable(viewer)),
       with: { assignee: { columns: { id: true, name: true } } },
-    });
+    }).sync();
     const row = fetched && taskData.shownRefs(viewer, [fetched])[0];
     return row ? row : null;
   },
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: TaskSettable, guard?: (tx: Tx) => void) {
+    const { row, after } = taskData.createNow(viewer, values, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: TaskSettable, guard?: (tx: Tx) => void) {
     check(taskAccess.create, viewer);
     let row: typeof schema.tasks.$inferSelect;
     try {
@@ -8571,8 +9097,7 @@ export const taskData = {
     } catch (error) {
       throw refusal(error, () => missingReference(values));
     }
-    await afterChange("afterCreate", "Task", row, viewer);
-    return row;
+    return { row, after: async () => { await afterChange("afterCreate", "Task", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -8587,7 +9112,14 @@ export const taskData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<TaskSettable> | ((before: typeof schema.tasks.$inferSelect) => Partial<TaskSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<TaskSettable> | ((before: typeof schema.tasks.$inferSelect) => Partial<TaskSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = taskData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<TaskSettable> | ((before: typeof schema.tasks.$inferSelect) => Partial<TaskSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<TaskSettable>;
     const row = db
       .select({ assigneeId: schema.tasks.assigneeId })
@@ -8626,12 +9158,21 @@ export const taskData = {
     } catch (error) {
       throw refusal(error, () => missingReference(given));
     }
-    await afterChange("afterUpdate", "Task", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        await afterChange("afterUpdate", "Task", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await taskData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ assigneeId: schema.tasks.assigneeId })
       .from(schema.tasks)
@@ -8655,7 +9196,12 @@ export const taskData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterDelete("Task", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        await afterDelete("Task", id, viewer);
+      },
+    };
   },
 
   /**
@@ -9007,12 +9553,17 @@ export const listingData = {
 
   /** The listings the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
+    return listingData.listIn(db, viewer, where, limit, order);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(listingAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const found = listingData.shownRefs(viewer, await db.query.listings.findMany({
+    const found = listingData.shownRefs(viewer, q.query.listings.findMany({
       where: and(listingData.readable(viewer), where),
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
   },
@@ -9061,9 +9612,14 @@ export const listingData = {
 
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.listings.findFirst({
+    return listingData.getIn(db, viewer, id);
+  },
+
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
+  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
+    const fetched = q.query.listings.findFirst({
       where: and(eq(schema.listings.id, id), listingData.readable(viewer)),
-    });
+    }).sync();
     const found = fetched && listingData.shownRefs(viewer, [fetched])[0];
     const row = found && shownTo(viewer, found);
     return row ? row : null;
@@ -9071,6 +9627,13 @@ export const listingData = {
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: ListingSettable, guard?: (tx: Tx) => void) {
+    const { row, after } = listingData.createNow(viewer, values, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: ListingSettable, guard?: (tx: Tx) => void) {
     check(listingAccess.create, viewer);
     let row: typeof schema.listings.$inferSelect;
     try {
@@ -9086,8 +9649,7 @@ export const listingData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterChange("afterCreate", "Listing", row, viewer);
-    return row;
+    return { row, after: async () => { await afterChange("afterCreate", "Listing", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -9098,7 +9660,14 @@ export const listingData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<ListingSettable> | ((before: typeof schema.listings.$inferSelect) => Partial<ListingSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<ListingSettable> | ((before: typeof schema.listings.$inferSelect) => Partial<ListingSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = listingData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<ListingSettable> | ((before: typeof schema.listings.$inferSelect) => Partial<ListingSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<ListingSettable>;
     const row = db
       .select({ ownerId: schema.listings.ownerId, photo: schema.listings.photo })
@@ -9138,16 +9707,25 @@ export const listingData = {
     } catch (error) {
       throw refusal(error);
     }
-    cleanUploads(() => {
-    if (row.photo && row.photo.file !== changed.photo?.file) deletePicture(row.photo, keepsUpload(row.photo.file) || !!db.select({ id: schema.listings.id }).from(schema.listings).where(sql\`\${schema.listings.photo} like \${\`%"file":"\${row.photo.file}"%\`}\`).get(), (file) => keepsUpload(file) || !!db.select({ id: schema.listings.id }).from(schema.listings).where(sql\`\${schema.listings.photo} like \${\`%"file":"\${file}"%\`}\`).get());
-    dropCopies(row.photo, changed.photo, (file) => keepsUpload(file) || !!db.select({ id: schema.listings.id }).from(schema.listings).where(sql\`\${schema.listings.photo} like \${\`%"file":"\${file}"%\`}\`).get());
-    });
-    await afterChange("afterUpdate", "Listing", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        cleanUploads(() => {
+        if (row.photo && row.photo.file !== changed.photo?.file) deletePicture(row.photo, keepsUpload(row.photo.file) || !!db.select({ id: schema.listings.id }).from(schema.listings).where(sql\`\${schema.listings.photo} like \${\`%"file":"\${row.photo.file}"%\`}\`).get(), (file) => keepsUpload(file) || !!db.select({ id: schema.listings.id }).from(schema.listings).where(sql\`\${schema.listings.photo} like \${\`%"file":"\${file}"%\`}\`).get());
+        dropCopies(row.photo, changed.photo, (file) => keepsUpload(file) || !!db.select({ id: schema.listings.id }).from(schema.listings).where(sql\`\${schema.listings.photo} like \${\`%"file":"\${file}"%\`}\`).get());
+        });
+        await afterChange("afterUpdate", "Listing", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await listingData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ ownerId: schema.listings.ownerId, photo: schema.listings.photo })
       .from(schema.listings)
@@ -9171,10 +9749,15 @@ export const listingData = {
     } catch (error) {
       throw refusal(error);
     }
-    cleanUploads(() => {
-    if (row.photo && row.photo.file !== undefined) deletePicture(row.photo, keepsUpload(row.photo.file) || !!db.select({ id: schema.listings.id }).from(schema.listings).where(sql\`\${schema.listings.photo} like \${\`%"file":"\${row.photo.file}"%\`}\`).get(), (file) => keepsUpload(file) || !!db.select({ id: schema.listings.id }).from(schema.listings).where(sql\`\${schema.listings.photo} like \${\`%"file":"\${file}"%\`}\`).get());
-    });
-    await afterDelete("Listing", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        cleanUploads(() => {
+        if (row.photo && row.photo.file !== undefined) deletePicture(row.photo, keepsUpload(row.photo.file) || !!db.select({ id: schema.listings.id }).from(schema.listings).where(sql\`\${schema.listings.photo} like \${\`%"file":"\${row.photo.file}"%\`}\`).get(), (file) => keepsUpload(file) || !!db.select({ id: schema.listings.id }).from(schema.listings).where(sql\`\${schema.listings.photo} like \${\`%"file":"\${file}"%\`}\`).get());
+        });
+        await afterDelete("Listing", id, viewer);
+      },
+    };
   },
 
   /**
@@ -9524,12 +10107,17 @@ export const tenantData = {
 
   /** The tenants the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
+    return tenantData.listIn(db, viewer, where, limit, order);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(tenantAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const found = tenantData.shownRefs(viewer, await db.query.tenants.findMany({
+    const found = tenantData.shownRefs(viewer, q.query.tenants.findMany({
       where: and(tenantData.readable(viewer), where),
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     const rows = found.map((row) => shownTo(viewer, row));
     return veiled(viewer, rows);
   },
@@ -9578,9 +10166,14 @@ export const tenantData = {
 
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.tenants.findFirst({
+    return tenantData.getIn(db, viewer, id);
+  },
+
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
+  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
+    const fetched = q.query.tenants.findFirst({
       where: and(eq(schema.tenants.id, id), tenantData.readable(viewer)),
-    });
+    }).sync();
     const found = fetched && tenantData.shownRefs(viewer, [fetched])[0];
     const row = found && shownTo(viewer, found);
     return row ? veiled(viewer, [row])[0] : null;
@@ -9588,6 +10181,13 @@ export const tenantData = {
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: TenantSettable, guard?: (tx: Tx) => void) {
+    const { row, after } = tenantData.createNow(viewer, values, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: TenantSettable, guard?: (tx: Tx) => void) {
     check(tenantAccess.create, viewer);
     let row: typeof schema.tenants.$inferSelect;
     try {
@@ -9603,8 +10203,7 @@ export const tenantData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterChange("afterCreate", "Tenant", row, viewer);
-    return row;
+    return { row, after: async () => { await afterChange("afterCreate", "Tenant", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -9615,7 +10214,14 @@ export const tenantData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<TenantSettable> | ((before: typeof schema.tenants.$inferSelect) => Partial<TenantSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<TenantSettable> | ((before: typeof schema.tenants.$inferSelect) => Partial<TenantSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = tenantData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<TenantSettable> | ((before: typeof schema.tenants.$inferSelect) => Partial<TenantSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<TenantSettable>;
     const row = db
       .select({ ownerId: schema.tenants.ownerId, contract: schema.tenants.contract })
@@ -9655,15 +10261,24 @@ export const tenantData = {
     } catch (error) {
       throw refusal(error);
     }
-    cleanUploads(() => {
-    if (row.contract && row.contract.file !== changed.contract?.file) deleteFile(row.contract, keepsUpload(row.contract.file) || !!db.select({ id: schema.tenants.id }).from(schema.tenants).where(sql\`\${schema.tenants.contract} like \${\`%"file":"\${row.contract.file}"%\`}\`).get());
-    });
-    await afterChange("afterUpdate", "Tenant", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        cleanUploads(() => {
+        if (row.contract && row.contract.file !== changed.contract?.file) deleteFile(row.contract, keepsUpload(row.contract.file) || !!db.select({ id: schema.tenants.id }).from(schema.tenants).where(sql\`\${schema.tenants.contract} like \${\`%"file":"\${row.contract.file}"%\`}\`).get());
+        });
+        await afterChange("afterUpdate", "Tenant", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await tenantData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ ownerId: schema.tenants.ownerId, contract: schema.tenants.contract })
       .from(schema.tenants)
@@ -9687,10 +10302,15 @@ export const tenantData = {
     } catch (error) {
       throw refusal(error);
     }
-    cleanUploads(() => {
-    if (row.contract && row.contract.file !== undefined) deleteFile(row.contract, keepsUpload(row.contract.file) || !!db.select({ id: schema.tenants.id }).from(schema.tenants).where(sql\`\${schema.tenants.contract} like \${\`%"file":"\${row.contract.file}"%\`}\`).get());
-    });
-    await afterDelete("Tenant", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        cleanUploads(() => {
+        if (row.contract && row.contract.file !== undefined) deleteFile(row.contract, keepsUpload(row.contract.file) || !!db.select({ id: schema.tenants.id }).from(schema.tenants).where(sql\`\${schema.tenants.contract} like \${\`%"file":"\${row.contract.file}"%\`}\`).get());
+        });
+        await afterDelete("Tenant", id, viewer);
+      },
+    };
   },
 
   /**
@@ -9967,13 +10587,18 @@ export const messageData = {
 
   /** The messages the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
+    return messageData.listIn(db, viewer, where, limit, order);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(messageAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const found = messageData.shownRefs(viewer, await db.query.messages.findMany({
+    const found = messageData.shownRefs(viewer, q.query.messages.findMany({
       where: and(messageData.readable(viewer), where),
       with: { supportCase: { columns: { id: true, subject: true } }, agent: { columns: { id: true, name: true } } },
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
   },
@@ -10004,10 +10629,15 @@ export const messageData = {
 
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.messages.findFirst({
+    return messageData.getIn(db, viewer, id);
+  },
+
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
+  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
+    const fetched = q.query.messages.findFirst({
       where: and(eq(schema.messages.id, id), messageData.readable(viewer)),
       with: { supportCase: { columns: { id: true, subject: true } }, agent: { columns: { id: true, name: true } } },
-    });
+    }).sync();
     const found = fetched && messageData.shownRefs(viewer, [fetched])[0];
     const row = found && shownTo(viewer, found);
     return row ? row : null;
@@ -10015,6 +10645,13 @@ export const messageData = {
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: MessageSettable, guard?: (tx: Tx) => void) {
+    const { row, after } = messageData.createNow(viewer, values, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: MessageSettable, guard?: (tx: Tx) => void) {
     check(messageAccess.create, viewer);
     let row: typeof schema.messages.$inferSelect;
     try {
@@ -10029,8 +10666,7 @@ export const messageData = {
     } catch (error) {
       throw refusal(error, () => missingReference(values));
     }
-    await afterChange("afterCreate", "Message", row, viewer);
-    return row;
+    return { row, after: async () => { await afterChange("afterCreate", "Message", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -10041,7 +10677,14 @@ export const messageData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<MessageSettable> | ((before: typeof schema.messages.$inferSelect) => Partial<MessageSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<MessageSettable> | ((before: typeof schema.messages.$inferSelect) => Partial<MessageSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = messageData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<MessageSettable> | ((before: typeof schema.messages.$inferSelect) => Partial<MessageSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<MessageSettable>;
     const row = db
       .select({ ownerId: schema.messages.ownerId })
@@ -10080,12 +10723,21 @@ export const messageData = {
     } catch (error) {
       throw refusal(error, () => missingReference(given));
     }
-    await afterChange("afterUpdate", "Message", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        await afterChange("afterUpdate", "Message", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await messageData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ ownerId: schema.messages.ownerId })
       .from(schema.messages)
@@ -10109,7 +10761,12 @@ export const messageData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterDelete("Message", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        await afterDelete("Message", id, viewer);
+      },
+    };
   },
 
   /**
@@ -10455,12 +11112,17 @@ export const supportCaseData = {
 
   /** The support cases the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
   async list(viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
+    return supportCaseData.listIn(db, viewer, where, limit, order);
+  },
+
+  /** As list, at once on the connection given: in a transaction (together.server.ts). */
+  listIn(q: Pick<typeof db, "query">, viewer: Viewer | null, where?: SQL, limit?: number, order?: SQL) {
     if (readScope(supportCaseAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const found = supportCaseData.shownRefs(viewer, await db.query.supportCases.findMany({
+    const found = supportCaseData.shownRefs(viewer, q.query.supportCases.findMany({
       where: and(supportCaseData.readable(viewer), where),
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
       limit,
-    }));
+    }).sync());
     const rows = found.map((row) => shownTo(viewer, row));
     return rows;
   },
@@ -10509,10 +11171,15 @@ export const supportCaseData = {
 
 
   async get(viewer: Viewer | null, id: number) {
-    const fetched = await db.query.supportCases.findFirst({
+    return supportCaseData.getIn(db, viewer, id);
+  },
+
+  /** As get, at once on the connection given: in a transaction (record-documents.md §5, together.server.ts). */
+  getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
+    const fetched = q.query.supportCases.findFirst({
       where: and(eq(schema.supportCases.id, id), supportCaseData.readable(viewer)),
       with: { messages: { where: messageData.readable(viewer), with: { agent: { columns: { id: true, name: true } } } } },
-    });
+    }).sync();
     const found = fetched && supportCaseData.shownRefs(viewer, [{ ...fetched, messages: messageData.shownRefs(viewer, fetched.messages) }])[0];
     const row = found && { ...shownTo(viewer, found), messages: found.messages.map((r) => messageData.shownTo(viewer, r)) };
     return row ? row : null;
@@ -10520,6 +11187,13 @@ export const supportCaseData = {
 
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: SupportCaseSettable, guard?: (tx: Tx) => void) {
+    const { row, after } = supportCaseData.createNow(viewer, values, guard);
+    await after();
+    return row;
+  },
+
+  /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  createNow(viewer: Viewer | null, values: SupportCaseSettable, guard?: (tx: Tx) => void) {
     check(supportCaseAccess.create, viewer);
     let row: typeof schema.supportCases.$inferSelect;
     try {
@@ -10534,8 +11208,7 @@ export const supportCaseData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterChange("afterCreate", "SupportCase", row, viewer);
-    return row;
+    return { row, after: async () => { await afterChange("afterCreate", "SupportCase", row, viewer); } };
   },
 
   /** create, with a check made in its own transaction: refused by what guard throws (T2244). */
@@ -10546,7 +11219,14 @@ export const supportCaseData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<SupportCaseSettable> | ((before: typeof schema.supportCases.$inferSelect) => Partial<SupportCaseSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<SupportCaseSettable> | ((before: typeof schema.supportCases.$inferSelect) => Partial<SupportCaseSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+    const { row, after } = supportCaseData.updateNow(viewer, id, values, what, frees, guard, seen);
+    await after();
+    return row;
+  },
+
+  /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  updateNow(viewer: Viewer | null, id: number, values: Partial<SupportCaseSettable> | ((before: typeof schema.supportCases.$inferSelect) => Partial<SupportCaseSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<SupportCaseSettable>;
     const row = db
       .select({ ownerId: schema.supportCases.ownerId })
@@ -10585,12 +11265,21 @@ export const supportCaseData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterChange("afterUpdate", "SupportCase", changed, viewer);
-    return changed;
+    return {
+      row: changed,
+      after: async () => {
+        await afterChange("afterUpdate", "SupportCase", changed, viewer);
+      },
+    };
   },
 
   /** Deletes the record; \`together\` takes the records that point to it along to the trash (delete-together.md). */
-  async remove(viewer: Viewer | null, id: number, _together = false, seen?: number): Promise<void> {
+  async remove(viewer: Viewer | null, id: number, together = false, seen?: number): Promise<void> {
+    await supportCaseData.removeNow(viewer, id, together, seen).after();
+  },
+
+  /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
+  removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
       .select({ subject: schema.supportCases.subject, ownerId: schema.supportCases.ownerId })
       .from(schema.supportCases)
@@ -10616,7 +11305,12 @@ export const supportCaseData = {
     } catch (error) {
       throw refusal(error);
     }
-    await afterDelete("SupportCase", id, viewer);
+    return {
+      row: undefined,
+      after: async () => {
+        await afterDelete("SupportCase", id, viewer);
+      },
+    };
   },
 
   /**
