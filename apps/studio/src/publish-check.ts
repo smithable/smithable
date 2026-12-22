@@ -3,7 +3,13 @@ import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 import { api, type Project } from "./api";
 import { keepWaiting } from "./keep-waiting";
 import { useReleaseReview } from "./ReleaseReview";
-import { type BrokenRule, needsLook, newlyBroken, trustedRelease } from "./release-review";
+import {
+  type BrokenRule,
+  newlyBroken,
+  type OpenItem,
+  openItems,
+  trustedRelease,
+} from "./release-review";
 import type { Hint } from "./StudioHints";
 
 export function usePublishCheck({
@@ -18,7 +24,7 @@ export function usePublishCheck({
   setProject: Dispatch<SetStateAction<Project | undefined>>;
 }) {
   const [releaseView, setReleaseView] = useState<
-    "review" | { revision: string; projectId?: string }
+    "review" | { revision: string; projectId?: string; open: OpenItem[] }
   >();
   const [releaseNotice, setReleaseNotice] = useState<string>();
   const [checkingPublish, setCheckingPublish] = useState(false);
@@ -32,7 +38,7 @@ export function usePublishCheck({
     setReleaseNotice(undefined);
   };
   const checkPublish = async (
-    confirmed?: { revision: string; projectId?: string },
+    confirmed?: { revision: string; projectId?: string; open: OpenItem[] },
     agreed: BrokenRule[] = [],
   ) => {
     if (checkingPublish) return;
@@ -63,15 +69,28 @@ export function usePublishCheck({
       if (mine !== publishCheck.current) return;
       setProject((shown) => keepWaiting(shown, after));
       if (!evidence) return backToReview("Check the review items before continuing to publishing.");
-      if (before.revision !== after.revision || before.lookProject !== after.lookProject)
+      // The items count only when they were read at the version that is being published.
+      if (
+        before.revision !== after.revision ||
+        evidence.revision !== after.revision ||
+        before.lookProject !== after.lookProject
+      )
         return backToReview(
           "The app changed during review. Check the current version before publishing.",
         );
-      if (needsLook(evidence, { hosted: Boolean(after.home) }) > 0)
+      // On the hosted service open items are shown, never a hold: its release page keeps the
+      // steps, and several items have nothing here that closes them. A self-hosted app waits.
+      const open = openItems(evidence, { hosted: Boolean(after.home) });
+      if (open.length && !after.home)
         return backToReview("Look at the open items before publishing.");
+      // Nothing is passed that the confirmation did not show.
+      if (confirmed && JSON.stringify(open) !== JSON.stringify(confirmed.open))
+        return backToReview("The open items changed. Look through them, then continue.");
       if (!confirmed) {
+        if (open.length)
+          return backToReview("Look through the open items, then continue below them.");
         setReleaseNotice(undefined);
-        setReleaseView({ revision: before.revision, projectId: before.lookProject });
+        setReleaseView({ revision: before.revision, projectId: before.lookProject, open });
         reveal("publish-opened");
         return;
       }
@@ -88,6 +107,18 @@ export function usePublishCheck({
       if (mine === publishCheck.current) setCheckingPublish(false);
     }
   };
+  // The hosted Review's own way on, for the version it shows; the confirmation checks it again.
+  const publishReviewed = (shown: Project | undefined) => {
+    // Remarks read at another version are read again first.
+    if (!shown?.revision || release.review?.revision !== shown.revision) return void checkPublish();
+    setReleaseNotice(undefined);
+    setReleaseView({
+      revision: shown.revision,
+      projectId: shown.lookProject,
+      open: openItems(release.review, { hosted: true }),
+    });
+    reveal("publish-opened");
+  };
   return {
     releaseView,
     setReleaseView,
@@ -96,5 +127,6 @@ export function usePublishCheck({
     release,
     closeRelease,
     checkPublish,
+    publishReviewed,
   };
 }
