@@ -1,10 +1,12 @@
-import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmdirSync } from "node:fs";
-import { join } from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync } from "node:fs";
+import { basename, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { KEPT_CONFIG, KEPT_REPORT, keptRunFiles } from "@smithable/adapter-tanstack";
 import {
   type AuthIR,
+  type Check,
   hasErrors,
   KEPT_PATH,
   type KeptFound,
@@ -26,9 +28,9 @@ import {
   sealScratch,
   treeText,
 } from "./secrets.js";
-import { changeTree, copyCoderPackages, removeTree, writeTreeFile } from "./tree-files.js";
+import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
-import { environment, keep, resultFor, type Where } from "./verify.js";
+import { environment, RULES_MOST, readRules, type Where, writeRules } from "./verify.js";
 
 // The rules the owner asked to keep checked, run on a committed revision (docs/design/
 // keep-checking.md §4): in a disposable copy with an empty database, nothing going out, one test
@@ -36,10 +38,6 @@ import { environment, keep, resultFor, type Where } from "./verify.js";
 
 const quiet: Io = { out: () => {}, err: () => {} };
 const BIN = fileURLToPath(new URL("../dist/bin.js", import.meta.url));
-/** The longest a run may take; what it has not answered by then is not told. */
-const MOST = 3 * 60_000;
-/** Runs counted per revision and place: only the newest one started writes its result. */
-const RUNS = "data/.smithable/kept-runs";
 
 interface Rules {
   ir: SpecIR;
@@ -57,80 +55,59 @@ function rulesIn(dir: string): Rules | undefined {
   return hasErrors(read.diagnostics) ? undefined : { ir, auth, rules: read.rules };
 }
 
-/** Sets the check from what a run found; without that, from why there is nothing. */
-function setKept(
-  v: Verification,
-  { ir, auth, rules }: Rules,
-  found: KeptFound[] | undefined,
-  none: { state: "not-run" | "inconclusive"; says: string },
-): void {
-  const { state, says, ...more } = keptCheck(
-    rules.map((rule) => keptResult(rule, { ir, auth }, found, none)),
-  );
-  setCheck(v, "kept", state, says, more);
-}
-const notRun = (says: string) => ({ state: "not-run" as const, says });
-const RUNNING = notRun("Being checked now.");
-const HOSTED = notRun("Not checked: rules are not checked on the hosted service yet.");
+const running = (says: string): Check => ({ id: "kept", kind: "unit", state: "not-run", says });
 
 /** The `kept` check of a change just committed: what is known before anything has run. */
 export function keptAtFirst(dir: string, v: Verification): void {
-  const read = rulesIn(dir);
-  if (read) setKept(v, read, undefined, v.environment.where === "hosted" ? HOSTED : RUNNING);
+  if (!existsSync(join(dir, KEPT_PATH))) return;
+  const hosted = v.environment.where === "hosted";
+  setCheck(
+    v,
+    "kept",
+    "not-run",
+    hosted ? "Rules are not checked on the hosted service yet." : "Being checked now.",
+  );
 }
 
 /**
- * Runs the kept rules of the current revision and keeps their result. `run` is the run itself, for
- * tests. Gives back the milliseconds it took, or undefined when nothing ran.
+ * Runs the kept rules of a committed revision (the current one when unsaid) and keeps their
+ * result, in a file of its own under a lock of its own: no change waits for it. `run` is the run
+ * itself, for tests. Gives back the milliseconds it took, or undefined when nothing ran.
  */
 export async function checkKept(
   dir: string,
-  where: Where | undefined,
-  run = runCopy,
+  where?: Where,
+  { revision, run = runCopy }: { revision?: string; run?: typeof runCopy } = {},
 ): Promise<number | undefined> {
   const env = environment(where);
-  const started = await withProjectMutation(dir, async (root) => {
-    const revision = git(root, ["rev-parse", "HEAD"]).out.trim();
-    const v = resultFor(root, revision, env, "change");
-    // The spec of the revision, not of the folder: with edits on top the copy is read instead.
-    const read = git(root, ["status", "--porcelain"]).out ? undefined : rulesIn(root);
-    if (read && (!read.rules.length || env.where === "hosted")) {
-      setKept(v, read, undefined, HOSTED);
-      keep(root, v, undefined, true);
-      return undefined;
-    }
-    if (env.where === "hosted") return undefined;
-    if (read) {
-      setKept(v, read, undefined, RUNNING);
-      keep(root, v, undefined, true);
-    }
-    const file = join(root, RUNS, `${revision}-${env.where}`);
-    const number = numberIn(file) + 1;
-    writeTreeFile(file, String(number));
-    return { root, revision, file, number };
-  });
-  if (!started) return undefined;
-  const { root, revision, file, number } = started;
-  const since = Date.now();
-  const { read, found, why } = await run(root, revision);
-  const ms = Date.now() - since;
-  await withProjectMutation(dir, async () => {
+  if (env.where === "hosted") return undefined;
+  const root = realpathSync(dir);
+  const at = git(root, ["rev-parse", "--verify", `${revision ?? "HEAD"}^{commit}`]).out.trim();
+  // The rules of that revision, never of the folder: a later change has its own run.
+  if (!at || !git(root, ["cat-file", "-e", `${at}:${KEPT_PATH}`]).ok) return undefined;
+  const folder = join(root, "data/.smithable/verified");
+  mkdirSync(folder, { recursive: true });
+  const mine = { run: randomUUID(), started: Date.now(), engine: env.engine };
+  await withProjectMutation(folder, async () =>
+    writeRules(root, at, env.where, { ...mine, check: running("Being checked now.") }),
+  );
+  const { read, found, why } = await run(root, at);
+  // A run that ended without telling anything is inconclusive, never "not run".
+  const none = { state: "inconclusive" as const, says: why ?? "The check could not be run." };
+  const check: Check = {
+    id: "kept",
+    kind: "unit",
+    at: new Date().toISOString(),
+    ...(read
+      ? keptCheck(read.rules.map((rule) => keptResult(rule, read, found, none)))
+      : { ...none, reason: "a kept rule cannot be told" }),
+  };
+  await withProjectMutation(folder, async () => {
     // A run started later for the same revision has the word, also when this one ends last.
-    if (!read || numberIn(file) !== number) return;
-    const v = resultFor(root, revision, env, "change");
-    // A run that ended without telling anything is inconclusive, never "not run".
-    setKept(v, read, found, { state: "inconclusive", says: why ?? "The check could not be run." });
-    keep(root, v, undefined, true);
+    if (readRules(root, at, env.where)?.run !== mine.run) return;
+    writeRules(root, at, env.where, { ...mine, ended: true, check });
   });
-  return ms;
-}
-
-function numberIn(file: string): number {
-  try {
-    return Number(treeText(file)) || 0;
-  } catch {
-    return 0;
-  }
+  return Date.now() - mine.started;
 }
 
 export interface Ran {
@@ -139,8 +116,23 @@ export interface Ran {
   why?: string;
 }
 
+/** An installed package that is a link out of the app's folder: its code is not the revision's. */
+function linkedOut(modules: string): string | undefined {
+  const root = realpathSync(modules);
+  const names = readdirSync(root).filter((name) => !name.startsWith("."));
+  return names
+    .flatMap((name) =>
+      name.startsWith("@") ? readdirSync(join(root, name)).map((one) => `${name}/${one}`) : [name],
+    )
+    .find((name) => {
+      const path = relative(root, realpathSync(join(root, name)));
+      return path.startsWith("..") || isAbsolute(path);
+    });
+}
+
 /** One run in a copy of the revision, thrown away afterwards; two runs share nothing. */
 export async function runCopy(dir: string, revision: string): Promise<Ran> {
+  const since = Date.now();
   const parent = scratchDir("smithable-kept-", true);
   const copy = join(parent, "app");
   let read: Rules | undefined;
@@ -152,23 +144,30 @@ export async function runCopy(dir: string, revision: string): Promise<Ran> {
     if (!checkout.ok) throw new Error(checkout.out);
     read = rulesIn(copy);
     if (!read) return { read, why: "The app's files could not be read." };
+    if (!read.rules.length) return { read };
     const packages = join(dir, "node_modules");
     if (!existsSync(packages))
       return { read, why: "The app's packages are not installed, so the rule could not be tried." };
+    const linked = linkedOut(packages);
+    if (linked)
+      return {
+        read,
+        why: `The package ${linked} is linked from another folder, so what was committed could not be tried by itself.`,
+      };
+    // None of the app's settings and data, should files of them be committed.
+    removeTree(join(copy, "data"));
+    for (const path of git(copy, ["ls-files", "-z"]).out.split("\0"))
+      if (basename(path).startsWith(".env")) removeTree(join(copy, path));
     copyCoderPackages(packages, join(copy, "node_modules"));
-    const report = join(copy, "data/kept-report.jsonl");
+    const report = join(copy, "data/kept-report.json");
     changeTree([
-      // None of the app's settings, should a file of them be committed.
-      ...readdirSync(copy)
-        .filter((name) => name.startsWith(".env"))
-        .map((name) => ({ path: join(copy, name), data: null })),
       ...keptRunFiles(read.ir, read.auth, read.rules).map(({ path, content }) => ({
         path: join(copy, path),
         data: content,
       })),
       { path: report, data: "" },
     ]);
-    const code = await vitest(copy, report);
+    const code = await vitest(copy, report, RULES_MOST - (Date.now() - since));
     if (code !== 0)
       return {
         read,
@@ -177,28 +176,32 @@ export async function runCopy(dir: string, revision: string): Promise<Ran> {
             ? "The check took too long and was stopped."
             : "The check could not be run on the app's code: see smithable verify --depth tests.",
       };
-    return { read, found: foundIn(readFileSync(report, "utf8")) };
+    const found = foundIn(readFileSync(report, "utf8"));
+    return found ? { read, found } : { read, why: "The check's report could not be read." };
   } catch (error) {
     return { read, why: `The check could not be run: ${(error as Error).message}` };
   } finally {
-    reopenScratchForCleanup(parent);
-    removeTree(copy);
+    // What cannot be removed stays in the temporary folder; the result is told all the same.
     try {
+      reopenScratchForCleanup(parent);
+      removeTree(copy);
       rmdirSync(parent);
     } catch {}
   }
 }
 
-/** The report's lines; one that cannot be read is no answer, so its example is missing. */
-export function foundIn(text: string): KeptFound[] {
-  return text.split("\n").flatMap((line) => {
-    try {
-      const one = JSON.parse(line) as KeptFound;
-      return typeof one?.rule === "string" && Number.isInteger(one.index) ? [one] : [];
-    } catch {
-      return [];
-    }
-  });
+/** The report, or undefined when any of it cannot be read. */
+export function foundIn(text: string): KeptFound[] | undefined {
+  try {
+    const all = JSON.parse(text) as KeptFound[];
+    const good = (one: KeptFound) =>
+      typeof one?.rule === "string" &&
+      Number.isInteger(one.index) &&
+      ["allowed", "refused", "nothing", "unclear"].includes(one.found);
+    return Array.isArray(all) && all.every(good) ? all : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** What the run gets of this process's environment: where programs are and nothing of the app's. */
@@ -216,7 +219,7 @@ const PASSED = [
 ];
 
 /** The exit code, or undefined when it was stopped for time. */
-function vitest(copy: string, report: string): Promise<number | undefined> {
+function vitest(copy: string, report: string, most: number): Promise<number | undefined> {
   const [command, args] = tool(copy, "vitest", ["run", "--config", KEPT_CONFIG]);
   const base = Object.fromEntries(
     PASSED.flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : [])),
@@ -231,15 +234,17 @@ function vitest(copy: string, report: string): Promise<number | undefined> {
       shell: process.platform === "win32",
     });
     let late = false;
-    const timer = setTimeout(() => {
-      late = true;
-      try {
-        process.kill(
-          process.platform === "win32" ? (child.pid as number) : -(child.pid as number),
-          "SIGKILL",
-        );
-      } catch {}
-    }, MOST);
+    const timer = setTimeout(
+      () => {
+        late = true;
+        try {
+          if (process.platform === "win32")
+            spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"]);
+          else process.kill(-(child.pid as number), "SIGKILL");
+        } catch {}
+      },
+      Math.max(most, 1),
+    );
     const end = (code: number | null) => {
       clearTimeout(timer);
       done(late ? undefined : (code ?? 1));
@@ -254,11 +259,14 @@ function vitest(copy: string, report: string): Promise<number | undefined> {
  * process of its own: the change is answered at once, and the check goes on when this one ends.
  */
 export function checkKeptAfterChanges(where?: Where): void {
-  afterProjectChange((root) => {
+  afterProjectChange((root, revision) => {
     if (!existsSync(join(root, KEPT_PATH))) return;
     spawn(
       process.execPath,
-      [BIN, "verify", "--kept", ...(where ? ["--where", where] : []), "--dir", root],
+      [
+        ...[BIN, "verify", "--kept", "--revision", revision, "--dir", root],
+        ...(where ? ["--where", where] : []),
+      ],
       { ...childOptions(), stdio: "ignore", detached: true },
     )
       .on("error", () => {})

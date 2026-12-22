@@ -68,7 +68,7 @@ export function checkLines(
   return said.map((c) => ({
     id: c.id,
     state: c.state,
-    text: `${LABEL[c.id]}: ${STATE[c.state]}${c.state === "not-run" ? "" : `. ${c.says}`}${
+    text: `${LABEL[c.id]}: ${STATE[c.state]}${c.state === "not-run" && c.id !== "kept" ? "" : `. ${c.says}`}${
       c.reason && c.state !== "passed" ? ` (${c.reason})` : ""
     }${c.evidence?.ran !== undefined ? ` ${c.evidence.ran} ran${c.evidence.failed ? `, ${c.evidence.failed} failed` : ""}.` : ""}`,
   }));

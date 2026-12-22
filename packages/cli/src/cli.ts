@@ -241,7 +241,9 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         io.err("--where is local, studio or hosted.\n");
         return 2;
       }
-      await checkKept(dir, values.where as Where | undefined);
+      await checkKept(dir, values.where as Where | undefined, { revision: values.revision });
+      // Asked for one revision (after a change): its result is kept, and nothing is printed.
+      if (values.revision) return 0;
       return verify(dir, io, {
         json: values.json === true,
         ...(values.where ? { where: values.where as Where } : {}),

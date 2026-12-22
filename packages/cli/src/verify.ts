@@ -62,12 +62,8 @@ export function keptPath(dir: string, revision: string, where: Where): string {
  * Keeps a result for its revision; one without a revision (a failure before the commit) is not
  * kept. `out`: another folder to write it to (a project mounted read-only, the hosted runner).
  */
-export function keep(dir: string, v: Verification, out?: string, kept = false): void {
+export function keep(dir: string, v: Verification, out?: string): void {
   if (!v.revision) return;
-  // The kept rules are checked beside whatever else runs on the revision, and only their own run
-  // (`kept`) writes what it found: a result read before it ended does not put it back.
-  const there = kept || out ? undefined : readKept(dir, v.revision, v.environment.where);
-  if (there) v.checks = v.checks.map((c) => (c.id === "kept" ? checkOf(there, "kept") : c));
   const file = out
     ? join(out, `${v.revision}-${v.environment.where}.json`)
     : keptPath(dir, v.revision, v.environment.where);
@@ -87,27 +83,68 @@ export function readKept(dir: string, revision: string, where: Where): Verificat
       const initial = unverified(v.base, v.environment, v.depth);
       v.checks.splice(position, 0, checkOf(initial, "dependencies"));
     }
-    // A result from before the check, or of another engine: a rule holds for the one it ran on.
     const at = v.checks.findIndex((check) => check.id === "kept");
-    if (at < 0 || (v.environment.engine !== VERSION && v.checks[at]?.state !== "not-configured"))
-      v.checks.splice(
-        at < 0 ? v.checks.findIndex((check) => check.id === "browser") : at,
-        at < 0 ? 0 : 1,
-        checkOf(withoutKept(dir, unverified(v.base, v.environment, v.depth)), "kept"),
-      );
+    v.checks.splice(
+      at < 0 ? v.checks.findIndex((check) => check.id === "browser") : at,
+      at < 0 ? 0 : 1,
+      rulesCheck(dir, revision, where),
+    );
     return v;
   } catch {
     return undefined;
   }
 }
 
-/** A revision nothing of has run yet, as far as its kept rules go: none, or not run. */
-function withoutKept(dir: string, v: Verification): Verification {
-  return existsSync(join(dir, KEPT_PATH))
-    ? setCheck(v, "kept", "not-run", "Not checked since your last change.", {
-        reason: "Run smithable verify --kept.",
-      })
-    : setCheck(v, "kept", "not-configured", "The app has no rule you asked to keep checked.");
+/**
+ * What the run of the kept rules (kept-run.ts) said of a revision, in a file only that run writes:
+ * whatever else is verified meanwhile neither waits for it nor puts an older answer back.
+ */
+export interface RulesFile {
+  /** The run that started last has the word. */
+  run: string;
+  /** When it started; a run that never ended is told from one that is going on. */
+  started: number;
+  ended?: boolean;
+  engine: string;
+  check: Check;
+}
+const rulesPath = (dir: string, revision: string, where: Where) =>
+  join(dir, KEPT, `${revision}-${where}.rules.json`);
+export function readRules(dir: string, revision: string, where: Where): RulesFile | undefined {
+  try {
+    const file = JSON.parse(treeText(rulesPath(dir, revision, where))) as RulesFile;
+    return file.check?.id === "kept" ? file : undefined;
+  } catch {
+    return undefined;
+  }
+}
+export function writeRules(dir: string, revision: string, where: Where, file: RulesFile): void {
+  writeTreeFile(rulesPath(dir, revision, where), `${JSON.stringify(file, null, 2)}\n`);
+}
+/** The longest a run may take; one that has not ended well after it was cut off. */
+export const RULES_MOST = 3 * 60_000;
+
+/** The `kept` check of a revision: its own run's answer, or why there is none. */
+function rulesCheck(dir: string, revision: string, where: Where): Check {
+  const check = (state: Check["state"], says: string, reason?: string): Check => ({
+    id: "kept",
+    kind: "unit",
+    state,
+    says,
+    ...(reason ? { reason } : {}),
+  });
+  const again = "Run smithable verify --kept.";
+  const file = readRules(dir, revision, where);
+  // A rule holds for the engine it ran on.
+  if (file?.engine === VERSION)
+    return file.ended || Date.now() - file.started < 2 * RULES_MOST
+      ? file.check
+      : check("inconclusive", "The check was cut off before it ended.", again);
+  if (!existsSync(join(dir, KEPT_PATH)))
+    return check("not-configured", "The app has no rule you asked to keep checked.");
+  return where === "hosted"
+    ? check("not-run", "Rules are not checked on the hosted service yet.")
+    : check("not-run", "Not checked since your last change.", again);
 }
 
 /** The kept result of a revision, or the one it starts with. */
@@ -117,10 +154,12 @@ export function resultFor(
   env: Verification["environment"],
   depth: Depth,
 ): Verification {
-  return (
-    readKept(dir, revision, env.where) ??
-    withoutKept(dir, { ...unverified(projectRevision(dir), env, depth), revision })
-  );
+  const kept = readKept(dir, revision, env.where);
+  if (kept) return kept;
+  const v = { ...unverified(projectRevision(dir), env, depth), revision };
+  const rules = rulesCheck(dir, revision, env.where);
+  v.checks = v.checks.map((c) => (c.id === "kept" ? rules : c));
+  return v;
 }
 
 /** The custom files that use a concept ("field:Customer.phone"), from the project's index. */
@@ -503,12 +542,20 @@ export function notPassedLines(v: Verification): string {
 }
 
 /** Every check, for `smithable verify`. */
+/** With more than one kept rule, a line for each. */
+const rulesLines = (c: Check) =>
+  (c.evidence?.rules?.length ?? 0) > 1
+    ? c.evidence?.rules
+        ?.map((r) => `    “${r.asked}” ${r.state.replace("-", " ")}: ${r.says}\n`)
+        .join("")
+    : "";
+
 function allLines(v: Verification): string {
   return `${v.revision.slice(0, 12)} (${v.environment.where}), depth ${v.depth}:\n${v.checks
     .filter((c) => !nothingKept(c))
     .map(
       (c) =>
-        `  ${LABEL[c.id]}: ${c.state.replace("-", " ")}${c.state === "not-run" ? "" : `. ${c.says}`}${c.reason && c.state !== "passed" ? ` (${c.reason})` : ""}\n`,
+        `  ${LABEL[c.id]}: ${c.state.replace("-", " ")}${c.state === "not-run" && c.id !== "kept" ? "" : `. ${c.says}`}${c.reason && c.state !== "passed" ? ` (${c.reason})` : ""}\n${rulesLines(c)}`,
     )
     .join("")}${v.consequences.map((c) => `  ${c.says}\n`).join("")}`;
 }

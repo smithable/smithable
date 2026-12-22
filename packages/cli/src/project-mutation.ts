@@ -8,9 +8,18 @@ import { git } from "./git.js";
 
 const turns = new Map<string, Promise<void>>();
 /** Told of each new commit a writer of this process made, once it has let the project go. */
-let committed: ((root: string) => void) | undefined;
-export function afterProjectChange(tell: ((root: string) => void) | undefined): void {
+type Tell = (root: string, revision: string) => void;
+let committed: Tell | undefined;
+export function afterProjectChange(tell: Tell | undefined): void {
   committed = tell;
+}
+/** The change stands whatever comes of telling it. */
+function tellOf(root: string, before: string): void {
+  const now = headOf(root).trim();
+  if (!now || now === before.trim()) return;
+  try {
+    committed?.(root, now);
+  } catch {}
 }
 const headOf = (root: string) => (committed ? git(root, ["rev-parse", "HEAD"]).out : "");
 /** Another writer holds the project: this change is refused for now, and may be asked again. */
@@ -95,7 +104,7 @@ export async function withProjectMutation<T>(
     database?.close();
     release();
     if (turns.get(root) === tail) turns.delete(root);
-    if (head !== undefined && headOf(root) !== head) committed?.(root);
+    if (head !== undefined) tellOf(root, head);
   }
 }
 
@@ -105,9 +114,7 @@ export function withProjectMutationSync<T>(dir: string, work: (root: string) => 
   const root = realpathSync(dir);
   if (turns.has(root))
     throw new ProjectBusyError("Another request is changing this project. Retry when it finishes.");
-  // Long enough for a kept rule's run to write its result (kept-run.ts), so that Undo pressed
-  // right after a change is not refused for it.
-  const database = lock(root, 2000);
+  const database = lock(root, 0);
   const head = headOf(root);
   try {
     const result = work(root);
@@ -118,6 +125,6 @@ export function withProjectMutationSync<T>(dir: string, work: (root: string) => 
     throw error;
   } finally {
     database.close();
-    if (headOf(root) !== head) committed?.(root);
+    tellOf(root, head);
   }
 }

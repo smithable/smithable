@@ -15,7 +15,7 @@ import { accessTestSource } from "./access-test.js";
 // example, made again for each revision and written in a disposable copy of the app only. The app
 // itself never has these files.
 
-/** Where the run writes what it found: a line of JSON per example (core's KeptFound). */
+/** Where the run writes what it found when it has ended: a JSON list of core's KeptFound. */
 export const KEPT_REPORT = "SMITHABLE_KEPT_REPORT";
 export const KEPT_CONFIG = "kept.vitest.config.ts";
 const TEST = "src/generated/kept.test.ts";
@@ -32,7 +32,7 @@ export function keptRunFiles(
     return model
       ? rule.examples.flatMap((example, index) => {
           const moment = readMoment(example.at);
-          return moment ? [exampleTest(ir, model, rule, index, moment)] : [];
+          return moment ? [exampleTest(model, rule, index, moment)] : [];
         })
       : [];
   });
@@ -51,7 +51,6 @@ export function keptRunFiles(
 
 /** One example: the record its date is on, placed around the real time, a place held by the person, and their cancel. */
 function exampleTest(
-  ir: SpecIR,
   model: ModelIR,
   rule: KeptRule,
   index: number,
@@ -62,6 +61,10 @@ function exampleTest(
   const holds = Object.fromEntries(
     Object.entries(model.capacity?.where ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
   );
+  // Who takes up a place, where the capacity says so (`where`).
+  const counts = Object.entries(model.capacity?.where ?? {})
+    .map(([k, v]) => ` && ${JSON.stringify(Array.isArray(v) ? v : [v])}.includes(r.${k} as never)`)
+    .join("");
   const table = `schema.${camel(plural(model.name))}`;
   const name = JSON.stringify(rule.name);
   return `test(${JSON.stringify(`${rule.name} ${index}`)}, () =>
@@ -73,22 +76,28 @@ function exampleTest(
       at: (on.${field} as Date).getTime() + ${minutes} * 60_000,
       remove: () => ${camel(model.name)}Data.remove(viewer, row.id),
       read: () => db.select().from(${table}).all().find((r) => r.id === row.id),
-      held: () => db.select().from(${table}).all().filter((r) => r.${ref}Id === on.id${model.trash ? " && r.deletedAt === null" : ""}).length,
+      held: () => db.select().from(${table}).all().filter((r) => r.${ref}Id === on.id${model.trash ? " && r.deletedAt === null" : ""}${counts}).length,
     });
   }),
 );`;
 }
 
-const IMPORTS = `import { appendFileSync } from "node:fs";
-import { vi } from "vitest";
+const IMPORTS = `import { writeFileSync } from "node:fs";
+import { afterAll, vi } from "vitest";
 import { Conflict as Refused } from "#/kit/access";
 import { setClockAt as holdClock, setClockOffset as releaseClock } from "#/kit/now";`;
 
 const HELPERS = `type Found = { found: "allowed" | "refused" | "nothing" | "unclear"; says?: string };
 const attempts = (globalThis as { keptAttempts?: string[] }).keptAttempts as string[];
 
-/** Runs one example and reports it, whatever happens in it: a line each, and no line is no answer. */
+const all: (Found & { rule: string; index: number })[] = [];
+const reached: Found = { found: "unclear", says: "the app's own code tried to reach something outside the app, which this check stops." };
+/** Something was tried before the first example, or after the one it belongs to: it counts for all. */
+let loose = false;
+
+/** Runs one example and keeps what it found, whatever happens in it. */
 async function tried(rule: string, index: number, run: () => Promise<Found>) {
+  loose ||= attempts.length > 0;
   attempts.length = 0;
   let one: Found;
   try {
@@ -98,10 +107,20 @@ async function tried(rule: string, index: number, run: () => Promise<Found>) {
   } catch {
     one = { found: "unclear", says: "the records to try it with could not be made." };
   }
-  if (attempts.length)
-    one = { found: "unclear", says: "the app's own code tried to reach something outside the app, which this check stops." };
-  appendFileSync(process.env.${KEPT_REPORT} as string, \`\${JSON.stringify({ rule, index, ...one })}\\n\`);
+  if (attempts.length) one = reached;
+  attempts.length = 0;
+  all.push({ rule, index, ...one });
 }
+
+// Written once, at the end: a run that is cut off has no report, and so no answer.
+afterAll(async () => {
+  await new Promise((done) => setTimeout(done, 100));
+  loose ||= attempts.length > 0;
+  writeFileSync(
+    process.env.${KEPT_REPORT} as string,
+    JSON.stringify(all.map(({ rule, index, ...one }) => ({ rule, index, ...(loose ? reached : one) }))),
+  );
+});
 
 /** The person cancels at that instant, by the app's clock and the computer's. What counts is what is stored. */
 async function cancelled(place: {
@@ -110,7 +129,9 @@ async function cancelled(place: {
   read(): unknown;
   held(): number;
 }): Promise<Found> {
-  const before = JSON.stringify(place.read());
+  const was = place.read();
+  if (!was) return { found: "unclear", says: "the records to try it with could not be made." };
+  const before = JSON.stringify(was);
   let refusal: unknown;
   let said = false;
   vi.useFakeTimers({ toFake: ["Date"], now: place.at });
@@ -162,6 +183,9 @@ net.Socket.prototype.connect = function (this: net.Socket) {
   return this;
 } as never;
 dgram.createSocket = throws("dgram") as never;
+for (const name of ["bind", "connect", "send"] as const)
+  (dgram.Socket.prototype as never as Record<string, unknown>)[name] = throws("dgram");
+(childProcess.ChildProcess.prototype as never as Record<string, unknown>).spawn = throws("spawn");
 for (const from of [dns, dns.promises, dns.Resolver.prototype, dns.promises.Resolver.prototype])
   for (const name of Object.getOwnPropertyNames(from))
     if (/^(lookup|resolve|reverse)/.test(name)) (from as never as Record<string, unknown>)[name] = throws(name);

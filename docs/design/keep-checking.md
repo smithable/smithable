@@ -76,13 +76,14 @@ No given-when-then language: it would be a second spec. A second kind of `about`
 
 **On a fresh, disposable runner.** The run gets a copy of the committed revision, never the folder being worked in, as a coder's draft does today, with the installed packages and its own empty database and data folder. The test file is written in that copy only: it is no part of the app, and the app's own test run never finds it. The copy is thrown away afterwards, and two runs share nothing.
 
-- **Nothing goes out.** The run gets none of the app's secrets or mail settings, mail stays in the copy's outbox, and the runner refuses outgoing connections. This matters more here than for the app's tests, since it runs unasked after every change. An example whose code tried to connect is inconclusive and says so.
+- **Nothing goes out.** The run gets none of the app's secrets or mail settings, mail stays in the copy's outbox, and the runner refuses outgoing connections, name lookups and other programs. It guards against what an app's code does by itself, not against code written to deceive the check. This matters more here than for the app's tests, since it runs unasked after every change. An example whose code tried to connect is inconclusive and says so; when it cannot be told which example it was, all of them are. A package linked from another folder is not part of the revision, so the rules are inconclusive then too.
 - **Every example answers.** The run is given the list of examples it must report. One that is missing, skipped or there twice makes its rule inconclusive, as does a report that cannot be read.
 
 **A result belongs to a revision, a place and an engine.** It is kept as change-verified.md §3.2 keeps every result, per commit and place; one made by another engine counts as *not run*. A pass on somebody's computer is never shown for the hosted app.
 
 - With uncommitted edits the state is *not run*, and says why.
-- Each run takes a number when it starts. Its result is written, under the project's write lock and into the `kept` check alone, only when no run with a higher number has started for the same revision and place. An older run that ends late is dropped.
+- The result has a file of its own beside the revision's other results, written by the run alone and under a lock of its own. So no change, undo or other check waits for a run, and none puts an older answer back. A run marks the file when it starts, and writes its answer only when no other run of the same revision and place has started since: an older run that ends late is dropped. One that never ended is inconclusive.
+- A run is started for the revision that was committed, and reads its rules there. A change made meanwhile has a run of its own.
 
 **Nothing recorded is replayed.** A recorded scenario belongs to the source it was recorded on and is refused on any other ([sample-scenarios.md](../sample-scenarios.md)); that stays as it is, and this neither reads nor writes one. What lasts here is the example. The test is thrown away and made again.
 

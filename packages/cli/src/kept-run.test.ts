@@ -1,6 +1,4 @@
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   checkOf,
@@ -21,7 +19,16 @@ import {
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import { loadSpec } from "./validate.js";
-import { environment, keep, readKept, resultFor, verify } from "./verify.js";
+import {
+  environment,
+  keep,
+  type RulesFile,
+  readKept,
+  readRules,
+  resultFor,
+  verify,
+  writeRules,
+} from "./verify.js";
 
 const answers = {
   says: "A member can cancel until the class starts, and not after.",
@@ -88,8 +95,9 @@ const ran = (dir: string, more: Omit<Ran, "read">) => async (): Promise<Ran> => 
   if (!ir || !auth) throw new Error("the project's files cannot be read");
   return { read: { ir, auth, rules: [rule] }, ...more };
 };
-const kept = (dir: string, revision = git(dir, ["rev-parse", "HEAD"]).out.trim()) =>
-  checkOf(readKept(dir, revision, "local") as Verification, "kept");
+const headOf = (dir: string) => git(dir, ["rev-parse", "HEAD"]).out.trim();
+const kept = (dir: string, revision = headOf(dir)) =>
+  checkOf(resultFor(dir, revision, environment("local"), "change"), "kept");
 
 afterEach(() => {
   afterProjectChange(undefined);
@@ -98,43 +106,58 @@ afterEach(() => {
 
 test("a run's answers are kept for its revision, and a later change starts with none", async () => {
   const dir = project();
-  await checkKept(dir, "local", ran(dir, { found: found("allowed", "refused") }));
+  await checkKept(dir, "local", { run: ran(dir, { found: found("allowed", "refused") }) });
   expect(kept(dir)).toMatchObject({
     state: "passed",
     evidence: { ran: 1, failed: 0, rules: [{ rule: "lateCancel", state: "passed" }] },
   });
   const next = commit(dir, "another change");
-  expect(readKept(dir, next, "local")).toBeUndefined();
-  expect(checkOf(resultFor(dir, next, environment("local"), "change"), "kept").state).toBe(
-    "not-run",
-  );
+  expect(kept(dir, next).state).toBe("not-run");
 });
 
 test("a run that is cut off, or leaves an example out, is inconclusive", async () => {
   const dir = project();
-  await checkKept(dir, "local", ran(dir, { why: "The check took too long and was stopped." }));
+  await checkKept(dir, "local", {
+    run: ran(dir, { why: "The check took too long and was stopped." }),
+  });
   expect(kept(dir)).toMatchObject({
     state: "inconclusive",
     says: "The check took too long and was stopped.",
   });
-  await checkKept(dir, "local", ran(dir, { found: found("allowed") }));
+  await checkKept(dir, "local", { run: ran(dir, { found: found("allowed") }) });
   expect(kept(dir).state).toBe("inconclusive");
-  // Half a line, as a run that was stopped while writing leaves it, is no answer.
-  expect(foundIn('{"rule":"lateCancel","index":0,"found":"allowed"}\n{"rule":"late')).toHaveLength(
-    1,
-  );
+  // A report any part of which cannot be read is none.
+  const good = { rule: "lateCancel", index: 0, found: "allowed" };
+  expect(foundIn(JSON.stringify([good]))).toEqual([good]);
+  expect(foundIn(JSON.stringify([good, { rule: "lateCancel" }]))).toBeUndefined();
+  expect(foundIn(JSON.stringify([good]).slice(0, -3))).toBeUndefined();
+  expect(foundIn("")).toBeUndefined();
+  // A run that was killed itself never says so: told from the time it started.
+  const revision = headOf(dir);
+  const file = readRules(dir, revision, "local") as RulesFile;
+  writeRules(dir, revision, "local", { ...file, ended: false, started: Date.now() - 3_600_000 });
+  expect(kept(dir)).toMatchObject({
+    state: "inconclusive",
+    says: "The check was cut off before it ended.",
+  });
+  await checkKept(dir, "local", { run: async () => ({ read: undefined, why: "No copy." }) });
+  expect(kept(dir)).toMatchObject({ state: "inconclusive", says: "No copy." });
 });
 
 test("a run overtaken by a newer change leaves the newer one not run", async () => {
   const dir = project();
   const old = git(dir, ["rev-parse", "HEAD"]).out.trim();
   let next = "";
-  await checkKept(dir, "local", async () => {
-    next = commit(dir, "a newer change");
-    return ran(dir, { found: found("allowed", "refused") })();
+  await checkKept(dir, "local", {
+    run: async () => {
+      next = commit(dir, "a newer change");
+      // Nothing waits for a run: another writer gets its turn at once.
+      expect(withProjectMutationSync(dir, () => "free")).toBe("free");
+      return ran(dir, { found: found("allowed", "refused") })();
+    },
   });
   expect(kept(dir, old).state).toBe("passed");
-  expect(readKept(dir, next, "local")).toBeUndefined();
+  expect(kept(dir, next).state).toBe("not-run");
 });
 
 test("an older run that ends late changes nothing", async () => {
@@ -147,14 +170,16 @@ test("an older run that ends late changes nothing", async () => {
   const running = new Promise<void>((done) => {
     started = done;
   });
-  const older = checkKept(dir, "local", async () => {
-    started();
-    await held;
-    return ran(dir, { found: found("allowed", "refused") })();
+  const older = checkKept(dir, "local", {
+    run: async () => {
+      started();
+      await held;
+      return ran(dir, { found: found("allowed", "refused") })();
+    },
   });
   await running;
   expect(kept(dir)).toMatchObject({ state: "not-run", says: "Being checked now." });
-  await checkKept(dir, "local", ran(dir, { found: found("allowed", "allowed") }));
+  await checkKept(dir, "local", { run: ran(dir, { found: found("allowed", "allowed") }) });
   end();
   await older;
   expect(kept(dir).state).toBe("failed");
@@ -164,47 +189,81 @@ test("another check's result does not put back what the rules' own run found", a
   const dir = project();
   const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
   const before = resultFor(dir, revision, environment("local"), "tests");
-  await checkKept(dir, "local", ran(dir, { found: found("allowed", "refused") }));
+  await checkKept(dir, "local", { run: ran(dir, { found: found("allowed", "refused") }) });
   setCheck(before, "tests", "failed", "1 of 2 tests failed.");
   keep(dir, before);
   expect(kept(dir).state).toBe("passed");
   expect(checkOf(readKept(dir, revision, "local") as Verification, "tests").state).toBe("failed");
 });
 
-test("a result another engine made counts as not run", async () => {
+test("a result another engine made counts as not run, and a new run replaces it", async () => {
   const dir = project();
-  const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
-  await checkKept(dir, "local", ran(dir, { found: found("allowed", "refused") }));
-  const v = readKept(dir, revision, "local") as Verification;
-  v.environment.engine = "0.0.0-other";
-  keep(dir, v, undefined, true);
+  const once = () =>
+    checkKept(dir, "local", { run: ran(dir, { found: found("allowed", "refused") }) });
+  await once();
+  const file = readRules(dir, headOf(dir), "local") as RulesFile;
+  writeRules(dir, headOf(dir), "local", { ...file, engine: "0.0.0-other" });
   expect(kept(dir).state).toBe("not-run");
+  await once();
+  expect(kept(dir).state).toBe("passed");
+});
+
+test("a run is of the revision it was started for, also when a newer one is there", async () => {
+  const dir = project();
+  const old = headOf(dir);
+  const next = commit(dir, "a newer change");
+  const of: string[] = [];
+  const answer = ran(dir, { found: found("allowed", "refused") });
+  await checkKept(dir, "local", {
+    revision: old,
+    run: async (_, revision) => {
+      of.push(revision);
+      return answer();
+    },
+  });
+  expect(of).toEqual([old]);
+  expect(kept(dir, old).state).toBe("passed");
+  expect(kept(dir, next).state).toBe("not-run");
+});
+
+test("a package linked from another folder is not the revision's: nothing is told", async () => {
+  const dir = project();
+  const outside = tempDir("smithable-linked-");
+  mkdirSync(join(dir, "node_modules/@acme"), { recursive: true });
+  symlinkSync(outside, join(dir, "node_modules/@acme/prices"));
+  await checkKept(dir, "local");
+  expect(kept(dir)).toMatchObject({
+    state: "inconclusive",
+    says: expect.stringContaining("@acme/prices is linked from another folder"),
+  });
 });
 
 test("an app without a rule has nothing to check, and the hosted service says it does not", async () => {
   const none = project("smithableKept: 0.1\n");
-  const run = vi.fn();
-  await checkKept(none, "local", run);
+  const { ir, auth } = loadSpec(none, quiet);
+  if (!ir || !auth) throw new Error("the project's files cannot be read");
+  await checkKept(none, "local", { run: async () => ({ read: { ir, auth, rules: [] } }) });
   expect(kept(none).state).toBe("not-configured");
   const bare = project("");
+  const never = vi.fn();
+  await checkKept(bare, "local", { run: never });
   verify(bare, captureIo(), { json: true });
   expect(kept(bare).state).toBe("not-configured");
   vi.stubEnv("SMITHABLE_HOSTED_LEVEL", "small");
   const dir = project();
-  await checkKept(dir, undefined, run);
-  const hosted = readKept(dir, git(dir, ["rev-parse", "HEAD"]).out.trim(), "hosted");
-  expect(checkOf(hosted as Verification, "kept")).toMatchObject({ state: "not-run" });
-  const v = resultFor(dir, "", environment(), "change");
+  await checkKept(dir, undefined, { run: never });
+  const v = resultFor(dir, headOf(dir), environment(), "change");
+  expect(checkOf(v, "kept").says).toMatch(/hosted service/);
   keptAtFirst(dir, v);
   expect(checkOf(v, "kept").says).toMatch(/hosted service/);
-  expect(run).not.toHaveBeenCalled();
+  expect(never).not.toHaveBeenCalled();
 });
 
 test("each commit a writer makes is told once, after it has let the project go", async () => {
   const dir = project();
   const told: string[] = [];
-  afterProjectChange((root) => {
-    told.push(root);
+  afterProjectChange((root, revision) => {
+    told.push(revision);
     // Free again: a new writer gets its turn.
     void withProjectMutation(root, async () => {});
   });
@@ -215,24 +274,7 @@ test("each commit a writer makes is told once, after it has let the project go",
       throw new Error("refused");
     }),
   ).rejects.toThrow("refused");
-  expect(told).toHaveLength(1);
-});
-
-test("an undo waits for a result being written instead of being refused", async () => {
-  const dir = project();
-  const url = JSON.stringify(new URL("../dist/project-mutation.js", import.meta.url).href);
-  const other = spawn(process.execPath, [
-    "--input-type=module",
-    "-e",
-    `const { withProjectMutation } = await import(${url});
-     await withProjectMutation(${JSON.stringify(dir)}, async () => {
-       console.log("held");
-       await new Promise((done) => setTimeout(done, 400));
-     });`,
-  ]);
-  await once(other.stdout, "data");
-  expect(withProjectMutationSync(dir, () => "done")).toBe("done");
-  await once(other, "exit");
+  expect(told).toEqual([headOf(dir)]);
 });
 
 test("verify --kept refuses a place it does not know", async () => {
