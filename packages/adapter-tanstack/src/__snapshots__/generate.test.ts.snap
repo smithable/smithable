@@ -138,7 +138,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > pa
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.9",
+    "nodemailer": "10.6.11",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -180,7 +180,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sm
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "7daa6701a4ad3cbda53d74833a278ad8516ced67cc1b87167c9d5470aa848bcb"
+  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
 }
 "
 `;
@@ -14647,12 +14647,12 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "11a72af3 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "c3e37d00 generated",
+  "package.json": "2fe71465 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "ecc0355a scaffold",
+  "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "ebbd34a1 generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "23c22765 generated",
+  "smithable.lock": "61c852e3 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -14985,7 +14985,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.9",
+    "nodemailer": "10.6.11",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -15027,7 +15027,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "7daa6701a4ad3cbda53d74833a278ad8516ced67cc1b87167c9d5470aa848bcb"
+  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
 }
 "
 `;
@@ -23237,12 +23237,12 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "4a4c628b generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "32d12e31 generated",
+  "package.json": "2dc321f2 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "ecc0355a scaffold",
+  "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "3806c8e2 generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "23c22765 generated",
+  "smithable.lock": "61c852e3 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -23557,7 +23557,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.9",
+    "nodemailer": "10.6.11",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -23599,7 +23599,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "7daa6701a4ad3cbda53d74833a278ad8516ced67cc1b87167c9d5470aa848bcb"
+  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
 }
 "
 `;
@@ -39654,12 +39654,12 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "3bd4bebf generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "aea5cfd8 generated",
+  "package.json": "4674cb9d generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "ecc0355a scaffold",
+  "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "d6f525dd generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "23c22765 generated",
+  "smithable.lock": "61c852e3 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -40052,7 +40052,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.9",
+    "nodemailer": "10.6.11",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -40094,7 +40094,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "7daa6701a4ad3cbda53d74833a278ad8516ced67cc1b87167c9d5470aa848bcb"
+  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
 }
 "
 `;
@@ -48716,12 +48716,12 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "ec585e2c generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "5cf6e06d generated",
+  "package.json": "083155d6 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "ecc0355a scaffold",
+  "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "8a054009 generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "23c22765 generated",
+  "smithable.lock": "61c852e3 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -49043,7 +49043,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.9",
+    "nodemailer": "10.6.11",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -49085,7 +49085,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "7daa6701a4ad3cbda53d74833a278ad8516ced67cc1b87167c9d5470aa848bcb"
+  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
 }
 "
 `;
@@ -54939,12 +54939,12 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "f9b737aa generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "0b2c57b9 generated",
+  "package.json": "ec49bada generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "ecc0355a scaffold",
+  "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "bdc9ad9a generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "23c22765 generated",
+  "smithable.lock": "61c852e3 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -55241,7 +55241,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > pa
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.9",
+    "nodemailer": "10.6.11",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -55283,7 +55283,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sm
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "7daa6701a4ad3cbda53d74833a278ad8516ced67cc1b87167c9d5470aa848bcb"
+  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
 }
 "
 `;
@@ -65426,12 +65426,12 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "5d793d25 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "9291b0a1 generated",
+  "package.json": "5b832122 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "ecc0355a scaffold",
+  "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "a04fad4d generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "23c22765 generated",
+  "smithable.lock": "61c852e3 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -65751,7 +65751,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.9",
+    "nodemailer": "10.6.11",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -65793,7 +65793,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "7daa6701a4ad3cbda53d74833a278ad8516ced67cc1b87167c9d5470aa848bcb"
+  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
 }
 "
 `;
@@ -76480,12 +76480,12 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "5ead5780 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "f76a0f04 generated",
+  "package.json": "32e55491 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "ecc0355a scaffold",
+  "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "07f97e21 generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "23c22765 generated",
+  "smithable.lock": "61c852e3 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -76829,7 +76829,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.9",
+    "nodemailer": "10.6.11",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -76928,7 +76928,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "7daa6701a4ad3cbda53d74833a278ad8516ced67cc1b87167c9d5470aa848bcb"
+  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
 }
 "
 `;
@@ -89006,14 +89006,14 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "884f2945 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "4a5c5d4c generated",
+  "package.json": "5dda5d39 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "ecc0355a scaffold",
+  "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "70fe2e53 generated",
   "public/manifest.webmanifest": "846aa0c7 generated",
   "public/sw.js": "107e85e9 generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "23c22765 generated",
+  "smithable.lock": "61c852e3 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -89363,7 +89363,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.9",
+    "nodemailer": "10.6.11",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -89405,7 +89405,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "7daa6701a4ad3cbda53d74833a278ad8516ced67cc1b87167c9d5470aa848bcb"
+  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
 }
 "
 `;
@@ -94828,12 +94828,12 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "576a91d9 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "d619a469 generated",
+  "package.json": "fb75b94a generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "ecc0355a scaffold",
+  "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "1c3b511c generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "23c22765 generated",
+  "smithable.lock": "61c852e3 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -95140,7 +95140,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.9",
+    "nodemailer": "10.6.11",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -95182,7 +95182,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "7daa6701a4ad3cbda53d74833a278ad8516ced67cc1b87167c9d5470aa848bcb"
+  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
 }
 "
 `;
@@ -102749,12 +102749,12 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "c5d3ba24 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "c3ea8cdb generated",
+  "package.json": "c37d49d0 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "ecc0355a scaffold",
+  "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "bb99542b generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "23c22765 generated",
+  "smithable.lock": "61c852e3 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -103054,7 +103054,7 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.9",
+    "nodemailer": "10.6.11",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -103096,7 +103096,7 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "7daa6701a4ad3cbda53d74833a278ad8516ced67cc1b87167c9d5470aa848bcb"
+  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
 }
 "
 `;
@@ -104056,12 +104056,12 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "9d3a34a3 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "a4cfefcc generated",
+  "package.json": "41c9fcb9 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "ecc0355a scaffold",
+  "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "608c5bc6 generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "23c22765 generated",
+  "smithable.lock": "61c852e3 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -104295,7 +104295,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.9",
+    "nodemailer": "10.6.11",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -104337,7 +104337,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "7daa6701a4ad3cbda53d74833a278ad8516ced67cc1b87167c9d5470aa848bcb"
+  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
 }
 "
 `;
@@ -108396,12 +108396,12 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "c5dff1bb generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "ea75f03b generated",
+  "package.json": "a1a949b0 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "ecc0355a scaffold",
+  "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "d370f823 generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "23c22765 generated",
+  "smithable.lock": "61c852e3 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -108686,7 +108686,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.9",
+    "nodemailer": "10.6.11",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -108728,7 +108728,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "7daa6701a4ad3cbda53d74833a278ad8516ced67cc1b87167c9d5470aa848bcb"
+  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
 }
 "
 `;
@@ -116354,12 +116354,12 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "728a3d94 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "c0d47165 generated",
+  "package.json": "579af58e generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "ecc0355a scaffold",
+  "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "ebbede8f generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "23c22765 generated",
+  "smithable.lock": "61c852e3 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -116659,7 +116659,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.9",
+    "nodemailer": "10.6.11",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -116701,7 +116701,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "7daa6701a4ad3cbda53d74833a278ad8516ced67cc1b87167c9d5470aa848bcb"
+  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
 }
 "
 `;
@@ -131625,12 +131625,12 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "4b3bd0e6 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "8995af94 generated",
+  "package.json": "1b85b961 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "ecc0355a scaffold",
+  "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "44f7ef50 generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "23c22765 generated",
+  "smithable.lock": "61c852e3 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -131980,7 +131980,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.9",
+    "nodemailer": "10.6.11",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -132022,7 +132022,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "7daa6701a4ad3cbda53d74833a278ad8516ced67cc1b87167c9d5470aa848bcb"
+  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
 }
 "
 `;
@@ -140354,12 +140354,12 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "3d4b652c generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "6cf742f9 generated",
+  "package.json": "4aa7d09a generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "ecc0355a scaffold",
+  "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "21a3a3f2 generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "23c22765 generated",
+  "smithable.lock": "61c852e3 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -140679,7 +140679,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    "nodemailer": "10.6.9",
+    "nodemailer": "10.6.11",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -140721,7 +140721,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "7daa6701a4ad3cbda53d74833a278ad8516ced67cc1b87167c9d5470aa848bcb"
+  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
 }
 "
 `;
@@ -141604,7 +141604,7 @@ let counter = 0;
 const next = () => ++counter;
 
 
-/** A test user's address, from their id, as signedIn (src/kit/testing.ts) gives them (an address owns records, support-portal-path.md §2). */
+/** A test user's address, from their id, as signedIn gives them (an address owns records, support-portal-path.md §2). */
 const mailOf = (id: string) => \`\${id.replace("test-user-", "user")}@example.com\`;
 
 
@@ -180467,12 +180467,12 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "268d6b9b generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "796dcbd3 generated",
+  "package.json": "e8106668 generated",
   "playwright.config.ts": "5ffef2a7 kit",
-  "pnpm-workspace.yaml": "ecc0355a scaffold",
+  "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "6b309d9c generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "23c22765 generated",
+  "smithable.lock": "61c852e3 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -180483,7 +180483,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "cfc78479 generated",
   "src/db/seed.ts": "bce57779 generated",
-  "src/generated/access.test.ts": "1f929a4b generated",
+  "src/generated/access.test.ts": "c1e37c6b generated",
   "src/generated/actions/answered.server.ts": "dbbce8c1 generated",
   "src/generated/actions/answered.ts": "b5d24732 generated",
   "src/generated/actions/begin-repair.server.ts": "6094aa94 generated",

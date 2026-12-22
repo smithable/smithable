@@ -3,6 +3,7 @@ import type { OperationResult, ProjectFiles } from "./apply.js";
 import { type AuthIR, validateAuth } from "./auth.js";
 import { textHash } from "./hash.js";
 import type { SpecIR } from "./ir.js";
+import type { KeptResult } from "./kept-check.js";
 import { keptConsequences, namesAfter } from "./kept-rules.js";
 import { slotName } from "./media.js";
 import type { Effect, OperationArgs } from "./operation.js";
@@ -23,6 +24,7 @@ export type CheckId =
   | "dependencies"
   | "typecheck"
   | "tests"
+  | "kept"
   | "browser"
   | "outside";
 export type CheckKind = "deterministic" | "unit" | "end-to-end";
@@ -38,7 +40,13 @@ export interface Check {
   reason?: string;
   /** When it ran (ISO time); a check that did not run has none. */
   at?: string;
-  evidence?: { ran?: number; failed?: number; log?: string };
+  evidence?: {
+    ran?: number;
+    failed?: number;
+    log?: string;
+    /** `kept`: each rule with its own state (keep-checking.md §5). */
+    rules?: KeptResult[];
+  };
 }
 
 export interface Consequence {
@@ -82,19 +90,34 @@ export const CHECKS: readonly { id: CheckId; kind: CheckKind }[] = [
   { id: "dependencies", kind: "deterministic" },
   { id: "typecheck", kind: "deterministic" },
   { id: "tests", kind: "unit" },
+  { id: "kept", kind: "unit" },
   { id: "browser", kind: "end-to-end" },
   { id: "outside", kind: "deterministic" },
 ];
 
-/** The checks a depth runs; each depth includes the one before (§3.3). */
+/**
+ * The checks a depth runs; each depth includes the one before (§3.3). `kept` is depth `change`'s and
+ * the one filled in after the answer: it runs in the background once the change is committed.
+ */
 export const DEPTH_CHECKS: Record<Depth, readonly CheckId[]> = {
-  change: ["spec", "generate", "migrate", "data", "outside"],
-  tests: ["spec", "generate", "migrate", "data", "outside", "dependencies", "typecheck", "tests"],
+  change: ["spec", "generate", "migrate", "data", "kept", "outside"],
+  tests: [
+    "spec",
+    "generate",
+    "migrate",
+    "data",
+    "kept",
+    "outside",
+    "dependencies",
+    "typecheck",
+    "tests",
+  ],
   browser: [
     "spec",
     "generate",
     "migrate",
     "data",
+    "kept",
     "outside",
     "dependencies",
     "typecheck",
@@ -152,7 +175,8 @@ export function unverified(
 
 /**
  * Sets a check's state. A check that fails makes every later check not run, with it as the
- * reason (§2.2); `at` is the time it ran, and a check that did not run keeps none.
+ * reason (§2.2); `at` is the time it ran, and a check that did not run keeps none. The kept rules
+ * stand apart: only a change that was not committed blocks them, and they block nothing.
  */
 export function setCheck(
   v: Verification,
@@ -173,9 +197,11 @@ export function setCheck(
     ...(ran ? { at: more.at ?? new Date().toISOString() } : {}),
     ...(more.evidence ? { evidence: more.evidence } : {}),
   };
-  if (state === "failed")
+  if (state === "failed" && id !== "kept")
     for (let i = index + 1; i < v.checks.length; i++) {
       const later = v.checks[i] as Check;
+      if (later.id === "kept" && (AFTER_COMMIT.includes(id) || later.state === "not-configured"))
+        continue;
       // What the change touches outside the app is read from the files before Apply: kept.
       if (later.id === "outside" && (later.state !== "not-run" || later.says !== "Not run."))
         continue;
@@ -189,6 +215,13 @@ export function setCheck(
     }
   return v;
 }
+
+/** An app without a kept rule: the check has nothing to do, whatever becomes of the change. */
+export const noKeptRule = (v: Verification): Verification =>
+  setCheck(v, "kept", "not-configured", "The app has no rule you asked to keep checked.");
+
+/** What runs on the committed change, and so does not keep the kept rules from being tried. */
+const AFTER_COMMIT: readonly CheckId[] = ["dependencies", "typecheck", "tests"];
 
 export function checkOf(v: Verification, id: CheckId): Check {
   return v.checks.find((c) => c.id === id) as Check;
@@ -266,6 +299,7 @@ export function verificationBefore(
   },
 ): Verification {
   const v = unverified(context.base, context.environment, context.depth);
+  if (files.kept === undefined && !(result.ok && result.files.kept !== undefined)) noKeptRule(v);
   if (!result.ok)
     return setCheck(v, "spec", "failed", result.message, {
       reason: result.diagnostics.length

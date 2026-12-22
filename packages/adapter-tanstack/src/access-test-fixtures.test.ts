@@ -113,3 +113,24 @@ test("the user table is imported only where a test changes a user's row", () => 
   expect(shown).toContain("db.update(user)");
   expect(shown).toMatch(/import \{ (auditLog, )?user \} from "#\/db\/schema";/);
 });
+
+test("other tests on the records need no file an app made before does not have", () => {
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Small }\nmodels:\n  Pet: { fields: { name: string! } }\n",
+  });
+  const { auth } = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\ndefaultRole: staff\nroles:\n  staff: { read: all, write: all }\n",
+    },
+    ir as SpecIR,
+  );
+  const source = accessTestSource(ir as SpecIR, auth as AuthIR, [], undefined, {
+    imports: "",
+    tests: ['test("one", () => { insertPet(signedIn("staff").id); });'],
+  });
+  expect(source).toContain("function signedIn(role: string): Viewer {");
+  expect(source).toMatch(/import \{ (auditLog, )?user \} from "#\/db\/schema";/);
+  expect(source).not.toMatch(/#\/kit\/testing|generated\/use|asCaller/);
+});

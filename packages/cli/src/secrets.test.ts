@@ -226,6 +226,7 @@ test("only the sites whose child writes in it have a writable scratch folder, an
   expect(writable.sort()).toEqual([
     "backup.ts",
     "code.ts",
+    "kept-run.ts",
     "pitr.ts",
     "runtime-preflight.ts",
     "theme-lab.ts",
@@ -237,6 +238,7 @@ test("only the sites whose child writes in it have a writable scratch folder, an
   for (const [f, take] of [
     ["backup.ts", "takeBack("],
     ["code.ts", "await coder.run("],
+    ["kept-run.ts", "copyCoderPackages("],
     ["pitr.ts", "copyBack("],
     ["undo.ts", "copyCoderPackages("],
   ] as const) {

@@ -280,6 +280,8 @@ export function accessTestSource(
   sends: string[] = [],
   /** The ux file: which lists are conversations (conversation.md §1). */
   ux?: UxIR,
+  /** Other tests on the same records, in place of the access tests (kept-test.ts). */
+  other?: { imports: string; tests: string[] },
 ): string {
   const signedIn = auth.signIn !== "none";
   // A send stores the document, whose `from` reads the settings record: refused while there is
@@ -1386,7 +1388,9 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
   }
   const imports = [
     ...ir.models.map((m) => `import { ${camel(m.name)}Data } from "./${kebab(m.name)}.server";`),
-    ...ir.models.map((m) => `import { ${tableNames(m).table} } from "${useModule(m)}";`),
+    ...(other
+      ? []
+      : ir.models.map((m) => `import { ${tableNames(m).table} } from "${useModule(m)}";`)),
     // A split has no test here (above): nothing of it is imported.
     ...standard
       .filter((a) => !a.split)
@@ -1395,10 +1399,13 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
           `import { run${pascal(a.name)}${overMany.has(a.name) ? `, run${pascal(a.name)}Many` : ""} } from "./actions/${kebab(a.name)}.server";`,
       ),
   ];
+  // Other tests also run in an app an earlier version made, without src/kit/testing.ts and
+  // src/generated/use: they bring their own.
+  const own = other && signedIn;
   // Asked of the tests themselves: the word alone is also a role's name and in made-up addresses.
   const tables = [
     ...(audited ? ["auditLog"] : []),
-    ...(describes.some((d) => d.includes("db.update(user)")) ? ["user"] : []),
+    ...(own || describes.some((d) => d.includes("db.update(user)")) ? ["user"] : []),
   ];
   return dropUnused(
     `${HEADER}// For every model and role: which records a user can read, create, change and delete.
@@ -1406,8 +1413,8 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
 ${orm.length ? `import { ${orm.join(", ")} } from "drizzle-orm";\n` : ""}import { ${hasCompound ? "afterEach, beforeEach, " : ""}describe, expect, test } from "vitest";
 import { db } from "#/db";
 ${tables.length ? `import { ${tables.join(", ")} } from "#/db/schema";\n` : ""}import * as schema from "#/db/schema";
-import { AccessDenied${singletonMergeChecks ? ", Conflict" : ""} } from "#/kit/access";
-${signedIn ? 'import { caller as signedIn } from "#/kit/testing";\n' : ""}${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${
+import { AccessDenied${singletonMergeChecks ? ", Conflict" : ""}${own ? ", type Viewer" : ""} } from "#/kit/access";
+${signedIn && !own ? 'import { caller as signedIn } from "#/kit/testing";\n' : ""}${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${other ? `\n${other.imports}` : ""}${
   ir.models.some((m) => m.window)
     ? `
 import { traced } from "#/kit/trace.server";
@@ -1486,9 +1493,20 @@ function distinctFixture<T extends Record<string, unknown>>(
   signedIn
     ? `
 ${
+  own
+    ? `/** Someone new who is signed in with the role. */
+function signedIn(role: string): Viewer {
+  const n = next();
+  const viewer = { id: \`test-user-\${n}\`, name: \`Test \${role} \${n}\`, email: \`user\${n}@example.com\`, role, proven: true };
+  db.insert(user).values({ ...viewer, emailVerified: true }).run();
+  return viewer;
+}
+`
+    : ""
+}${
   ir.models.some((m) => m.ownerKind === "address")
     ? `
-/** A test user's address, from their id, as signedIn (src/kit/testing.ts) gives them (an address owns records, support-portal-path.md §2). */
+/** A test user's address, from their id, as signedIn gives them (an address owns records, support-portal-path.md §2). */
 const mailOf = (id: string) => \`\${id.replace("test-user-", "user")}@example.com\`;
 `
     : ""
@@ -1559,7 +1577,7 @@ function settle(owner: string | null) {
     : ""
 }
 
-${describes.join("\n\n")}
+${(other?.tests ?? describes).join("\n\n")}
 `,
     ["eq", ...ir.models.flatMap((m) => [`${camel(m.name)}Data`, tableNames(m).table])],
   );
