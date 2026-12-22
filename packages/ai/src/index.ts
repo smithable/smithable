@@ -55,6 +55,7 @@ export {
   cached,
   completeJson,
   FailedAnswerError,
+  heldBack,
   listPrice,
   ModelTimeoutError,
   openAICompatible,

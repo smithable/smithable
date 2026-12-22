@@ -49,6 +49,7 @@ import { SummaryTab } from "./builder/SummaryTab";
 import { Visualize } from "./builder/Visualize";
 import { ASK_SMITH } from "./builder/Wizard";
 import { type Pending, useChanges } from "./changes";
+import { closerStore } from "./closer";
 import { type CodeJump, CodeModeContext, SHOW_CODE } from "./code-jump";
 import { readSpec, type Spec, useSpec } from "./engine";
 import { FeedbackDialog } from "./Feedback";
@@ -926,6 +927,7 @@ export function App() {
           () => {},
         );
       } else if (event === "people") setPeople(data as PeopleState);
+      else if (event === "closer") closerStore.set(String(data));
       else logStore.push(String(data));
     });
   }, [refresh, noticed, readProject, sinceAsked]);

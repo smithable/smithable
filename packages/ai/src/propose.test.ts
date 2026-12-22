@@ -10,7 +10,7 @@ import {
   relevantOperations,
   withoutOperations,
 } from "./propose.js";
-import { allowedBy, type Provider, parsePolicy, route } from "./provider.js";
+import { allowedBy, heldBack, type Provider, parsePolicy, route } from "./provider.js";
 
 const spec = Object.values(
   import.meta.glob("../../../examples/crm/smithable.yml", {
@@ -872,5 +872,239 @@ describe("a change whose text is only a stand-in (T4771)", () => {
     const model = scripted([titled("Placeholder"), titled("Storagatan 1, Mariehamn")]);
     expect((await propose(words, [model])).kind).toBe("change");
     expect(model.prompts).toHaveLength(2);
+  });
+});
+
+describe("he tries harder (T4692)", () => {
+  const request = "hello, add a phone number to customers";
+  const cannot = { kind: "none", reason: "No operation adds a phone." };
+  const nothing = {
+    kind: "operations",
+    operations: [{ op: "setSearch", args: { page: "orders", fields: ["number", "customer"] } }],
+  };
+  const elsewhere = {
+    kind: "operations",
+    operations: [{ op: "setIcon", args: { page: "team", icon: "users" } }],
+  };
+  const hollow = { ...addPhone, note: "placeholder" };
+  const broken = {
+    kind: "operations",
+    operations: [{ op: "addField", args: { model: "Nobody", field: "phone", type: "phone" } }],
+  };
+
+  /** One address: a marked call goes to its stronger model, as a gateway sends it. */
+  function address(small: unknown[], strong: unknown[], over: Partial<Provider> = {}) {
+    const asked: { model: "small" | "strong"; prompt: string }[] = [];
+    const provider: Provider = {
+      name: "gateway",
+      tier: "smithable",
+      location: "eu",
+      price: { input: 0, output: 0 },
+      stronger: { model: "strong", location: "eu" },
+      async complete({ user, repair }) {
+        const model = repair ? "strong" : "small";
+        asked.push({ model, prompt: user });
+        const answer = (repair ? strong : small).shift();
+        if (answer === undefined) throw new Error("no more answers");
+        return { text: JSON.stringify(answer), model, inputTokens: 1, outputTokens: 1 };
+      },
+      ...over,
+    };
+    return { asked, provider };
+  }
+  const run = (providers: Provider[], over: Partial<Parameters<typeof proposeChange>[0]> = {}) =>
+    proposeChange({
+      request,
+      files: { spec },
+      context: buildContext(index, request),
+      providers,
+      ...over,
+    });
+  const models = (asked: { model: string }[]) => asked.map(({ model }) => model);
+
+  const givenUp: [string, unknown, string | undefined][] = [
+    ["says it cannot", cannot, "A smaller model said this cannot be done"],
+    ["changes nothing", nothing, "leave the app as it is"],
+    ["changes something else", elsewhere, undefined],
+    ["leaves a stand-in", hollow, undefined],
+    ["fails the checks", broken, undefined],
+  ];
+
+  test.each(givenUp)(
+    "behind one address, the stronger model gets a request the first %s",
+    async (_what, answer, claim) => {
+      const { asked, provider } = address([answer], [addPhone]);
+      let closer = 0;
+      const result = await run([provider], { onCloser: () => closer++ });
+      expect(result.kind).toBe("change");
+      expect(models(asked)).toEqual(["small", "strong"]);
+      expect(closer).toBe(1);
+      expect(result.usage).toHaveLength(2);
+      if (claim) expect(asked[1]?.prompt).toContain(claim);
+    },
+  );
+
+  test.each(givenUp.slice(0, 4))(
+    "behind two addresses, the next model gets a request the first %s",
+    async (_what, answer) => {
+      // Something else is told to the model once first, as before.
+      const small = scripted(answer === elsewhere ? [answer, answer] : [answer]);
+      const strong = scripted([addPhone], { tier: "frontier" });
+      let closer = 0;
+      const result = await run([small, strong], { onCloser: () => closer++ });
+      expect(result.kind).toBe("change");
+      expect(strong.prompts).toHaveLength(1);
+      expect(strong.prompts[0]).toContain("Check that against the operations");
+      expect(closer).toBe(1);
+    },
+  );
+
+  test("each model gives up once, and the last one's words stand", async () => {
+    const { asked, provider } = address([cannot], [{ kind: "none", reason: "Truly not." }]);
+    expect(await run([provider])).toMatchObject({ kind: "none", reason: "Truly not." });
+    expect(models(asked)).toEqual(["small", "strong"]);
+  });
+
+  test("a repair round was the stronger model's turn: it is not asked again for a no", async () => {
+    const { asked, provider } = address([broken], [cannot]);
+    expect((await run([provider])).kind).toBe("none");
+    expect(models(asked)).toEqual(["small", "strong"]);
+  });
+
+  test.each([
+    ["leaves a stand-in", hollow, "failed"],
+    ["changes something else", elsewhere, "none"],
+  ])(
+    "the stronger model that %s after the first said no has had its turn",
+    async (_w, answer, kind) => {
+      const { asked, provider } = address([cannot], [answer, addPhone]);
+      expect((await run([provider])).kind).toBe(kind);
+      expect(models(asked)).toEqual(["small", "strong"]);
+    },
+  );
+
+  test("the stronger model may still mend an answer that fails the checks", async () => {
+    const { asked, provider } = address([cannot], [broken, addPhone]);
+    expect((await run([provider])).kind).toBe("change");
+    expect(models(asked)).toEqual(["small", "strong", "strong"]);
+  });
+
+  test("an allowlist reaches a stronger model only when it names it", async () => {
+    for (const [allow, reached] of [
+      [["gateway"], false],
+      [["strong"], false],
+      [["gateway", "strong"], true],
+    ] as const) {
+      const { asked, provider } = address([broken, broken, broken, broken], [addPhone]);
+      const providers = route([provider], { allow: [...allow] });
+      if (providers.length) await run(providers);
+      expect(models(asked).includes("strong")).toBe(reached);
+    }
+  });
+
+  test("a stronger model with a blank name, or its provider's own, is not named", async () => {
+    for (const [model, policy] of [
+      [" ", "eu-only"],
+      ["gateway", { allow: ["gateway"] }],
+    ] as const) {
+      const { asked, provider } = address([broken, broken, broken, broken], [addPhone], {
+        stronger: { model, location: "eu" },
+      });
+      await run(route([provider], typeof policy === "string" ? policy : { allow: ["gateway"] }));
+      expect(models(asked)).not.toContain("strong");
+    }
+  });
+
+  test("all the steps there are get their turn, the one behind an address first", async () => {
+    const { asked, provider } = address([cannot], [cannot]);
+    const next = scripted([addPhone], { tier: "frontier" });
+    expect((await run([provider, next])).kind).toBe("change");
+    expect(models(asked)).toEqual(["small", "strong"]);
+    expect(next.prompts).toHaveLength(1);
+  });
+
+  test("the request asked now is still said last, after the claim", async () => {
+    const { asked, provider } = address([cannot], [addPhone]);
+    await run([provider], { conversation: [{ request: "Hi there", reply: "Hello." }] });
+    expect(asked[1]?.prompt.trimEnd().endsWith(`The request to answer now: ${request}`)).toBe(true);
+  });
+
+  test("an address that names no stronger model is asked no more than before", async () => {
+    for (const [answer, times] of [
+      [cannot, 1],
+      [nothing, 1],
+      [elsewhere, 2],
+    ] as const) {
+      const model = scripted([answer, answer, answer]);
+      let closer = 0;
+      expect((await run([model], { onCloser: () => closer++ })).kind).toBe("none");
+      expect(model.prompts).toHaveLength(times);
+      expect(closer).toBe(0);
+    }
+  });
+
+  test("a question goes to the person at once", async () => {
+    const { asked, provider } = address([{ kind: "question", question: "Which?" }], []);
+    expect((await run([provider])).kind).toBe("question");
+    expect(asked).toHaveLength(1);
+  });
+
+  test.each([
+    ["not in the EU", { model: "strong", location: "elsewhere" as const }],
+    ["not said where", { model: "strong" }],
+    ["not named", undefined],
+  ])("under eu-only a stronger model %s is never reached, by a repair either", async (_w, at) => {
+    for (const answers of [[cannot], [nothing], [broken, addPhone]]) {
+      const { asked, provider } = address([...answers], [addPhone]);
+      const { stronger: _, ...plain } = provider;
+      const offered = at ? { ...plain, stronger: at } : plain;
+      await run(route([offered], "eu-only"));
+      expect(asked).toHaveLength(answers.length);
+      expect(models(asked)).not.toContain("strong");
+    }
+  });
+
+  test("one in the EU is reached under eu-only, and any under best-available", async () => {
+    for (const [location, policy] of [
+      ["eu", "eu-only"],
+      ["elsewhere", "best-available"],
+    ] as const) {
+      const { asked, provider } = address([cannot], [addPhone], {
+        stronger: { model: "strong", location },
+      });
+      expect((await run(route([provider], policy))).kind).toBe("change");
+      expect(models(asked)).toEqual(["small", "strong"]);
+    }
+  });
+
+  test("what the policy kept back is said once, when he did not manage it", async () => {
+    const far = { stronger: { model: "strong", location: "elsewhere" as const } };
+    const fact =
+      "Your setting keeps this app's AI in the EU; I used the strongest model it allows.";
+    const { provider } = address([cannot], [], far);
+    expect(heldBack([provider], "eu-only")).toBe(fact);
+    const result = await run(route([provider], "eu-only"), { heldBack: fact });
+    expect(result).toMatchObject({ kind: "none", reason: `${cannot.reason} ${fact}` });
+    // One that could not be reached stopped for another reason.
+    const down = address([], [], far).provider;
+    const failed = await run(route([down], "eu-only"), { heldBack: fact });
+    expect(JSON.stringify(failed)).not.toContain("Your setting");
+    // A change says nothing of it.
+    const managed = address([addPhone], [], far).provider;
+    expect(JSON.stringify(await run([managed], { heldBack: fact }))).not.toContain("Your setting");
+  });
+
+  test("nothing was kept back when every stronger model was allowed", () => {
+    const { provider } = address([], []);
+    const local = scripted([]);
+    const far = scripted([], { tier: "frontier", location: "elsewhere" });
+    expect(heldBack([local, provider], "eu-only")).toBeUndefined();
+    expect(heldBack([local, provider, far], "best-available")).toBeUndefined();
+    expect(heldBack([], "eu-only")).toBeUndefined();
+    // Two of one tier: the order says nothing of which is stronger.
+    const other = { ...provider, name: "other" };
+    expect(heldBack([provider, other], { allow: ["gateway", "strong"] })).toBeUndefined();
+    expect(heldBack([local, provider, far], "eu-only")).toContain("in the EU");
+    expect(heldBack([local, provider], "local-only")).toContain("on this machine");
   });
 });

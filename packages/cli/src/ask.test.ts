@@ -6,6 +6,7 @@ import {
   applyProposal,
   folderStore,
   proposalOutcome,
+  providersFor,
   speechProviders,
   usageLine,
 } from "./ask.js";
@@ -155,6 +156,33 @@ test("Smith's AI notice names where the policy's models run, and nothing without
       AWS_REGION: "eu-north-1",
     }),
   ).toEqual(["Anthropic's Claude on Amazon Bedrock, outside the EU"]);
+});
+
+test("the stronger model behind the Smithable model's address is named by the settings (T4692)", () => {
+  const env = { SMITHABLE_MODEL: "m", SMITHABLE_MODEL_URL: "https://x" };
+  const stronger = (more: Record<string, string>) => aiProviders({ ...env, ...more })[0]?.stronger;
+  expect(stronger({})).toBeUndefined();
+  expect(stronger({ SMITHABLE_MODEL_STRONGER: "" })).toBeUndefined();
+  expect(stronger({ SMITHABLE_MODEL_STRONGER: " " })).toBeUndefined();
+  const named = { SMITHABLE_MODEL_STRONGER: "big" };
+  expect(stronger({ ...named, SMITHABLE_MODEL_STRONGER_LOCATION: "eu" })).toEqual({
+    model: "big",
+    location: "eu",
+  });
+  // Not said, or not a place it knows: no location, so only best-available allows it.
+  expect(stronger(named)).toEqual({ model: "big" });
+  expect(stronger({ ...named, SMITHABLE_MODEL_STRONGER_LOCATION: "EU?" })).toEqual({
+    model: "big",
+  });
+  const under = (location: string) =>
+    providersFor({
+      ...env,
+      ...named,
+      SMITHABLE_MODEL_STRONGER_LOCATION: location,
+      SMITHABLE_AI_POLICY: "eu-only",
+    })[0]?.stronger;
+  expect(under("eu")).toEqual({ model: "big", location: "eu" });
+  expect(under("elsewhere")).toBeUndefined();
 });
 
 test("Smith hears and speaks where the AI policy lets his requests go (smith-speech.md §3)", () => {
