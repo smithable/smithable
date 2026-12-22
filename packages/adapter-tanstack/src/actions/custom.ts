@@ -135,7 +135,7 @@ ${[...dataImports].map(([data, module]) => `import { ${data} } from "${module}";
     .join(
       "",
     )}    // The implementation may take the viewer too, e.g. to use the data functions as them.
-    const run: (input: ${a.inputType}, viewer: Viewer | null${fence ? `, touched: ${a.touches}` : ""}) => Promise<${a.outputType}> = implementation;${
+    const run: (input: ${a.inputType}, viewer: Caller | null${fence ? `, touched: ${a.touches}` : ""}) => Promise<${a.outputType}> = implementation;${
       fence
         ? `
     // What its contract lets the code reach, and nothing more (intents.md §6).
@@ -144,7 +144,7 @@ ${[...dataImports].map(([data, module]) => `import { ${data} } from "${module}";
     }${
       rows || told
         ? `
-    const output = await run(data, viewer${fence ? ", touched" : ""});${
+    const output = await asCaller(viewer, (caller) => run(data, caller${fence ? ", touched" : ""}));${
       rows
         ? `
     // One line in Activity for the run, with the rows it ran on.
@@ -164,7 +164,7 @@ ${[...dataImports].map(([data, module]) => `import { ${data} } from "${module}";
     }
     return output;`
         : `
-    return run(data, viewer${fence ? ", touched" : ""});`
+    return asCaller(viewer, (caller) => run(data, caller${fence ? ", touched" : ""}));`
     }`;
   return { records, rows, runImports, body };
 }
@@ -262,6 +262,7 @@ export function customActionServer(action: ActionIR, ir: SpecIR, t: Texts, auth:
   const a = actionNames(action);
   const { runImports, body } = customRun(action, ir, t, auth);
   return `${HEADER}${runImports}import { AccessDenied, check, type Viewer } from "#/kit/access";
+import { asCaller, type Caller } from "#/kit/caller.server";
 import { ${a.access}, type ${a.outputType}${touchesParts(action, ir, t, auth) ? `, type ${a.touches}` : ""} } from "./${kebab(action.name)}";
 import type { ${a.inputType} } from "./${kebab(action.name)}.input";
 

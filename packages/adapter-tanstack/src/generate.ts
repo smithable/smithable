@@ -9,6 +9,7 @@ import {
   storesFiles,
   translationMap,
   type UxIR,
+  withBusiness,
 } from "@smithable/core";
 import { accessTestSource } from "./access-test.js";
 import {
@@ -98,6 +99,7 @@ import { FOOT_FILE, footFades, LOOK_FILES, looksCss, usedLookPlugins } from "./l
 import { TEMPLATES } from "./templates.gen.js";
 import { themeCss, themeOf } from "./themes.js";
 import { timersModule, timersTestModule } from "./timers.js";
+import { callerModule, recordsModule, useModule } from "./use.js";
 import { rolesModule, usersServerModule, usersTestSource } from "./users.js";
 
 export { favicon } from "./generate/app-files.js";
@@ -159,7 +161,11 @@ function withoutSignIn(files: GeneratedFile[]): void {
 }
 
 /** Generates a complete TanStack Start app from the IR. Pure and deterministic. */
-export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFile[] {
+export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile[] {
+  // The firm's details stand in every section that says none, before anything reads the texts.
+  const options = given.content
+    ? { ...given, content: withBusiness(given.content, spec).content }
+    : given;
   // Push and texts go to people who sign in (notifications.md §4, §5): without sign-in an entry
   // keeps its other channels, and one that only pushed or texted is left out.
   const ir =
@@ -709,6 +715,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         ? [generated("src/generated/site.ts", siteModule(ir, t, auth, ux))]
         : []),
       generated("src/lib/viewer.server.ts", viewerModule(auth)),
+      generated("src/generated/use/caller.server.ts", callerModule()),
       // The activity's lines as people read them, for the Activity page and a dashboard's latest
       // changes: the log is kept wherever people sign in.
       ...(hasSignIn(auth)
@@ -1130,6 +1137,10 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           generated(
             `${base}.server.ts`,
             dataModule(model, t, ir, auth, ux, linkedModels(ir, options.content)),
+          ),
+          generated(
+            `${useModule(model).replace("#/", "src/")}.ts`,
+            recordsModule(model, ir, t, auth),
           ),
           // A record as its document, read by its page and by a mail that sends it (record-documents.md §5).
           ...ir.pages

@@ -131,13 +131,13 @@ test("a custom, signed call: an HMAC of the body, and a stub of the project's ow
   const stub = file("src/custom/incoming/payment-received.ts");
   expect(stub?.zone).toBe("custom");
   expect(stub?.content).toContain(
-    "export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => void): Promise<void> {",
+    "export async function handle(body: unknown, caller: Caller, claim?: (tx: Tx) => void): Promise<void> {",
   );
   // The claim is a third argument a handle written before leaves out; a call taken over is asked back (T2277).
   expect(route).toContain(
-    "const handled = handle as (body: unknown, caller: Viewer, claim: (tx: SeenTx) => void) => Promise<void>;",
+    "const handled = handle as (body: unknown, caller: Caller | null, claim: (tx: SeenTx) => void) => Promise<void>;",
   );
-  expect(route).toContain("await handled(body, caller, claim);");
+  expect(route).toContain("await asCaller(caller, (given) => handled(body, given, claim));");
   expect(route).toContain("if (error instanceof ClaimLost) return pending();");
   // Signed with neither an id nor a signed time: the signature of the body is its id, so a
   // replay is a repeat whatever Idempotency-Key it comes with.
