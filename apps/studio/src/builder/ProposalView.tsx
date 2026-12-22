@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Proposal, TraceEntry } from "../api";
 import { usageReceipt } from "../receipt";
+import { plainFailure } from "../refusal";
 import { Button, Input } from "../ui";
 import { CustomCode, customFile } from "./custom-code";
 
@@ -168,7 +169,9 @@ export function ProposalView({
         </p>
       )}
       {proposal.kind === "none" && <p className="text-sm">{proposal.reason}</p>}
-      {proposal.kind === "failed" && <p className="text-sm text-red-700">{proposal.message}</p>}
+      {proposal.kind === "failed" && (
+        <p className="text-sm text-red-700">{plainFailure(proposal.message)}</p>
+      )}
       {proposal.kind === "paused" && (
         <p className="text-sm" role="status" data-paused={proposal.paused.reason}>
           {pausedWords({ ...proposal.paused, invite: undefined })}
