@@ -368,7 +368,7 @@ ${values.join("\n")}
           }${
             own.image
               ? `
-          image={{ src: ${JSON.stringify(`/${pictureFile(own.image)}`)}, alt: ${JSON.stringify(own.image.alt)}${own.image.generated ? ", generated: true" : ""}${own.image.kind ? `, kind: ${JSON.stringify(own.image.kind)}` : ""}${srcSetOf(own.image) ? `, srcSet: ${JSON.stringify(srcSetOf(own.image))}` : ""} }}${
+          image={{ src: ${JSON.stringify(`/${pictureFile(own.image)}`)}, alt: ${JSON.stringify(own.image.alt)}${own.image.generated ? ", generated: true" : ""}${own.image.kind ? `, kind: ${JSON.stringify(own.image.kind)}` : ""}${srcSetOf(own.image) ? `, srcSet: ${JSON.stringify(srcSetOf(own.image))}` : ""}${own.image.library?.cutout ? ", cutout: true" : ""} }}${
             own.image.film
               ? (imports.add("#/kit/Film", "Film"),
                 `
@@ -395,7 +395,9 @@ ${values.join("\n")}
                       target.pattern.sections.find((s) => s.kind === "hero")?.name ?? "hero",
                     ).image
                   : undefined;
-              const picture = dress?.image ?? borrowed;
+              // Another page's hero picture lent to a tile is no foreground: a cut-out is drawn only by its own
+              // split hero (picture-providers.md §4), never as a tile's picture.
+              const picture = dress?.image ?? (borrowed?.library?.cutout ? undefined : borrowed);
               const shortcut = `{ to: ${JSON.stringify(target.route)}, label: ${dress?.label ? JSON.stringify(dress.label) : t.pageTitleOf(id)}, icon: ${icon}${picture ? `, image: { src: ${JSON.stringify(`/${pictureFile(picture)}`)}, alt: ${JSON.stringify(picture.alt)}${picture.generated ? ", generated: true" : ""}${picture.kind ? `, kind: ${JSON.stringify(picture.kind)}` : ""}${srcSetOf(picture) ? `, srcSet: ${JSON.stringify(srcSetOf(picture))}` : ""} }` : ""} }`;
               // A page behind sign-in is a shortcut only for those who may open it.
               if (!hasSignIn(auth) || auth.public.pages.includes(id)) return shortcut;

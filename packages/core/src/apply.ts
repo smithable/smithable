@@ -1,6 +1,7 @@
 import { validateAuth } from "./auth.js";
 import { COMPANIONS } from "./companion.js";
 import { type Language, validateContent } from "./content.js";
+import { cutoutFindings } from "./cutout.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
 import { EditError, YamlEditor } from "./edit.js";
 import { editAsRename } from "./edit-rename.js";
@@ -25,6 +26,7 @@ import { specOperations } from "./sections/spec-operations.js";
 import { SECTIONS, validateSpec } from "./spec.js";
 import { didYouMean } from "./suggest.js";
 import { type ThemeIR, themeNamed, themeNames } from "./theme.js";
+import { sectionImages, validateUx } from "./ux.js";
 import type { Verification } from "./verification.js";
 
 /**
@@ -380,6 +382,32 @@ export function applyOperation(
     });
     if (hasErrors(problems)) return fail(`${name} would make ${c.file} invalid.`, problems);
     written[c.key] = editor.text;
+  }
+  // A licensed cut-out stands only in a split hero's own picture, which two files and the theme's
+  // defaults say together (the layout is the one the page gets, not only the key written): a hand
+  // edit of either, or a theme, cannot turn it into a backdrop (picture-providers.md §4). Closed on
+  // doubt: a look that cannot be read is no split.
+  if (editors.content?.text.includes("cutout")) {
+    const authNow = editors.auth
+      ? validateAuth({ path: "smithable.auth.yml", text: editors.auth.text }, after.ir).auth
+      : undefined;
+    const picture = validateContent(
+      { path: "smithable.content.yml", text: editors.content.text },
+      after.ir,
+      undefined,
+      authNow,
+    ).content;
+    const looks = validateUx(
+      { path: "smithable.ux.yml", text: editors.ux.text },
+      after.ir,
+      known.themes ?? [],
+      authNow,
+      sectionImages(picture),
+    ).ux;
+    if (!picture || !looks)
+      return fail(`${name} would put a cut-out where it cannot be checked.`, []);
+    const placed = cutoutFindings(after.ir, picture, looks, "smithable.content.yml");
+    if (placed.length) return fail(`${name} would put a cut-out where it cannot be.`, placed);
   }
   // Each language file against the content file as it is now: the same keys, texts only.
   const contentNow = translated.size

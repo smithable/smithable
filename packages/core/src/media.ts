@@ -109,6 +109,31 @@ export function broughtMedia(before: { content?: string }, after: { content?: st
 }
 
 /**
+ * What the content file says of each stored library photograph, by id: whether it is a licensed
+ * cut-out (`library.cutout: true`) or an ordinary photograph (a `library` without it). A file
+ * named both ways is in both. The service's record is the authority; this is only the claim to
+ * compare with it (picture-providers.md §4), so a hand edit adds or removes no marker.
+ */
+export function cutoutClaims(files: { content?: string }): Map<string, Set<boolean>> {
+  const claims = new Map<string, Set<boolean>>();
+  const walk = (value: unknown) => {
+    if (Array.isArray(value)) for (const v of value) walk(v);
+    else if (value && typeof value === "object") {
+      const o = value as Record<string, unknown>;
+      if (typeof o.asset !== "string") {
+        for (const v of Object.values(o)) walk(v);
+        return;
+      }
+      if (!o.library || typeof o.library !== "object") return;
+      const said = (o.library as Record<string, unknown>).cutout === true;
+      claims.set(o.asset, (claims.get(o.asset) ?? new Set<boolean>()).add(said));
+    }
+  };
+  if (files.content) walk(new YamlEditor(files.content).get([]));
+  return claims;
+}
+
+/**
  * A slot in words: "the picture of hero on home", "picture 2 of gallery on home", "the film of
  * hero on home".
  */

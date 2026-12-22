@@ -24,7 +24,13 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { ASSET_ID, type Diagnostic, findOperation, mediaInUse } from "@smithable/core";
+import {
+  ASSET_ID,
+  cutoutClaims,
+  type Diagnostic,
+  findOperation,
+  mediaInUse,
+} from "@smithable/core";
 import { asProject } from "./as-project.js";
 import type { Io } from "./io.js";
 import { treeText } from "./secrets.js";
@@ -53,7 +59,7 @@ export interface MediaSource {
     | {
         width: number;
         widths: number[];
-        library?: { provider: string; style: string; subject: string };
+        library?: { provider: string; style: string; subject: string; cutout?: true };
       }
     | undefined
   >;
@@ -357,7 +363,27 @@ export async function syncMedia(
           done.removed.push(`${asset}/${variant}`);
         }
     }
+  // The service's record is the authority on a licensed cut-out (picture-providers.md §4): a file whose
+  // marker in the content differs from it, added or taken away by a hand edit, is not shown, so the
+  // preview never draws a photograph as a foreground nor a cut-out as a backdrop. A record the
+  // service refuses gives no file at all, so nothing is shown from it either.
+  const claims = cutoutClaims({ content: contentOf(dir) });
+  const unmatched = new Set<string>();
+  for (const [asset, said] of claims) {
+    const truth = ASSET_ID.test(asset) ? await source.sizes?.(asset) : undefined;
+    if (truth && [...said].some((claim) => claim !== (truth.library?.cutout === true)))
+      unmatched.add(asset);
+  }
+  for (const asset of unmatched) {
+    dropMedia(dir, asset);
+    delete cached[asset];
+    done.faults.push(`${asset}: its cut-out marker is not the service's record's`);
+  }
   for (const { asset, variants } of mediaInUse({ content: contentOf(dir) })) {
+    if (unmatched.has(asset)) {
+      done.missing.push(...variants.map((v) => `${asset}/${v}`));
+      continue;
+    }
     const have = new Set(Object.keys(cached[asset] ?? {}));
     const wanted = variants.filter((v) => !have.has(v));
     if (!wanted.length) continue;
@@ -473,13 +499,14 @@ const LIBRARY_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 /** A record's `library`, when it is two lower-case names and a subject; anything else is none. */
 function libraryOf(
   value: unknown,
-): { provider: string; style: string; subject: string } | undefined {
+): { provider: string; style: string; subject: string; cutout?: true } | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const { provider, style, subject } = value as Record<string, unknown>;
+  const { provider, style, subject, cutout } = value as Record<string, unknown>;
   if (typeof provider !== "string" || !LIBRARY_NAME.test(provider)) return undefined;
   if (typeof style !== "string" || !LIBRARY_NAME.test(style)) return undefined;
   if (typeof subject !== "string" || !subject.trim()) return undefined;
-  return { provider, style, subject: subject.trim() };
+  // Only the record's own `true` makes a cut-out (picture-providers.md §4): any other value is a photo's.
+  return { provider, style, subject: subject.trim(), ...(cutout === true ? { cutout: true } : {}) };
 }
 
 /**
@@ -507,6 +534,14 @@ export async function hostRecord(
     if (typeof choice.asset !== "string" || !source?.sizes) return false;
     const sizes = await source.sizes(choice.asset);
     if (!sizes) return false;
+    // A cut-out is placed against the picture the owner saw there (a string, "" for none), and
+    // only as a hero's own picture: the operation checks the section and layout again at apply
+    // (picture-providers.md §4). Without that it is not filled, and the operation refuses the file.
+    if (
+      sizes.library?.cutout &&
+      (typeof choice.was !== "string" || choice.item !== undefined || choice.src !== undefined)
+    )
+      return false;
     choice.rendition = sizes.widths.length
       ? { width: sizes.width, widths: sizes.widths }
       : { width: sizes.width };
