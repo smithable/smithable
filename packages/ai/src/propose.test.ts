@@ -734,3 +734,76 @@ describe("the request answered is the one asked now (T4660)", () => {
     ]);
   });
 });
+
+describe("a change whose text is only a stand-in (T4771)", () => {
+  const request = "Add a contact section to the home page with our address";
+  // The walk's answer: a valid step, and the line read before Apply only this word.
+  const hollow = { ...addPhone, note: "placeholder" };
+  const titled = (description: string) => ({
+    kind: "operations",
+    operations: [{ op: "setMeaning", args: { concept: "Customer", description } }],
+  });
+
+  test("is giving up: the next model gets the request, and its change is the one offered", async () => {
+    const small = scripted([hollow]);
+    const strong = scripted([{ ...addPhone, note: "The number is optional." }], {
+      name: "strong",
+      tier: "frontier",
+    });
+    const result = await propose(request, [small, strong]);
+    expect(small.prompts).toHaveLength(1);
+    expect(strong.prompts).toHaveLength(1);
+    expect(result).toMatchObject({ kind: "change", note: "The number is optional." });
+    expect(result.usage).toHaveLength(2);
+  });
+
+  test("with one address, it is asked again as a repair, which a gateway sends to its stronger model", async () => {
+    const repairs: (boolean | undefined)[] = [];
+    const answers = [hollow, addPhone];
+    const model = scripted([], {
+      async complete({ repair }) {
+        repairs.push(repair);
+        const text = JSON.stringify(answers.shift());
+        return { text, model: "stand-in", inputTokens: 1, outputTokens: 1 };
+      },
+    });
+    expect((await propose(request, [model])).kind).toBe("change");
+    expect(repairs).toEqual([undefined, true]);
+  });
+
+  test("from the last model twice, nothing is offered, and it is not called impossible", async () => {
+    const model = scripted([hollow, hollow, addPhone]);
+    const result = await propose(request, [model]);
+    expect(model.prompts).toHaveLength(2);
+    expect(model.prompts[1]).toContain('the note is only "placeholder"');
+    expect(result).toMatchObject({ kind: "failed" });
+    expect((result as { message: string }).message).toContain("It may still be possible");
+  });
+
+  test("a style rule's note counts too", async () => {
+    const rule = { kind: "style", rule: ".card { border-radius: 0 }", note: "Placeholder." };
+    const model = scripted([rule, addPhone]);
+    await propose(request, [model]);
+    expect(model.prompts).toHaveLength(2);
+  });
+
+  test.each([
+    "placeholder",
+    "Placeholder text",
+    "[Your text here]",
+    "Lorem ipsum dolor sit amet.",
+    "…",
+  ])("a text in the change that is only %s", async (text) => {
+    const model = scripted([titled(text), addPhone]);
+    expect((await propose(request, [model])).kind).toBe("change");
+    expect(model.prompts[1]).toContain("a text in it is only");
+  });
+
+  test("a text that only has the word in it, and one the person asked for, are offered", async () => {
+    const said = scripted([titled("The placeholder shown before a number is typed")]);
+    expect((await propose(request, [said])).kind).toBe("change");
+    const asked = scripted([titled("Lorem ipsum dolor sit amet.")]);
+    expect((await propose(`${request}, with placeholder text`, [asked])).kind).toBe("change");
+    expect(asked.prompts).toHaveLength(1);
+  });
+});

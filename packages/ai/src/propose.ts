@@ -34,6 +34,7 @@ import { lossProblem, lossQuestion, lostAccess } from "./access-loss.js";
 import { answerOf, operationsOf } from "./answer-operations.js";
 import { checkAudience } from "./audience.js";
 import { elsewhere } from "./elsewhere.js";
+import { placeholderIn } from "./placeholder.js";
 import { planWarnings } from "./plan-checks.js";
 import {
   completeJson,
@@ -287,7 +288,8 @@ export const DICTATED =
 /**
  * Asks the allowed models, cheapest tier first, for the operations a request means. A model
  * gets two chances to repair an answer that does not apply; after that, or when it says no
- * operation can do it while a stronger model is allowed, the request goes to the next tier.
+ * operation can do it or fills in a stand-in for a text while a stronger model is allowed, the
+ * request goes to the next tier.
  * Every tier gets the same semantic context.
  */
 export async function proposeChange(options: {
@@ -446,6 +448,8 @@ export async function proposeChange(options: {
     let lossTold = false;
     // Whether this model was told its plan changes nothing the request names (T4660).
     let astrayTold = false;
+    // Whether this model was told a text of its change is only a stand-in (T4771).
+    let hollowTold = false;
     const prompted = promptFor(provider, context, files.plugins, options.kit);
     const { system, operations } = prompted;
     const user = prompted.user + aroundChange;
@@ -479,6 +483,27 @@ export async function proposeChange(options: {
           options: answer.options ?? [],
           usage,
         };
+      // The list as it is or from a JSON string; another shape is said, for the next round (T1718).
+      const read = operationsOf(answer);
+      // A stand-in for a text is giving up: the next model gets the request, and the last one a
+      // second round, which a gateway sends to its stronger model (T4771).
+      const hollow =
+        answer.kind === "none"
+          ? undefined
+          : placeholderIn(
+              answer.note,
+              "problem" in read ? [] : read.operations,
+              [options.request, ...(options.conversation ?? []).map((t) => t.request)].join("\n"),
+            );
+      if (hollow) {
+        problem = hollow;
+        if (index < providers.length - 1) break;
+        if (hollowTold || attempt === REPAIRS)
+          return { kind: "failed", message: UNFINISHED, usage };
+        hollowTold = true;
+        prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.${now}`;
+        continue;
+      }
       if (answer.kind === "style") {
         // Checked as written for any page: a refusal names the part and goes back for repair.
         const checked = checkStyleRule(String(answer.rule ?? ""));
@@ -507,8 +532,6 @@ export async function proposeChange(options: {
         if (index === providers.length - 1) return { kind: "none", reason: none, usage };
         break;
       }
-      // The list as it is or from a JSON string; another shape is said, for the next round (T1718).
-      const read = operationsOf(answer);
       const tried =
         "problem" in read
           ? ({ ok: false, message: `The answer has no operations: ${read.problem}.` } as const)
@@ -592,6 +615,10 @@ export async function proposeChange(options: {
   if (none !== undefined && !problem) return { kind: "none", reason: none, usage };
   return { kind: "failed", message: `No model found a change that applies. ${problem}`, usage };
 }
+
+/** Said when even the last model left a stand-in: he did not manage it, which is not that it cannot be done. */
+const UNFINISHED =
+  "I didn't manage to make this change: my answer was not finished. It may still be possible; ask again, in other words or for one part at a time.";
 
 /** What a question is answered by (T755): the app's parts and the docs, never an operation. */
 const QUESTION = `You are Smith, the assistant in Smithable's Studio, where a person builds a web app by asking for changes. The person asked a question. Answer it in one to three plain sentences, in the language of the question, as JSON {"kind":"answer","text":"…"}:
