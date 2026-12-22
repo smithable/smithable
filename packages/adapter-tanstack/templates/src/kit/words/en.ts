@@ -650,6 +650,7 @@ export const w = {
   alreadyTaken: (booked: string) =>
     `${booked} ${booked === "1" ? "is" : "are"} already taken; the number cannot go below that.`,
   atMostPictures: (max: number) => `At most ${max} pictures; the rest were left out.`,
+  atMostFiles: (max: number) => `At most ${max} files; the rest were left out.`,
   /** The selection bar: "3 orders deleted, 1 skipped." */
   counted: (done: number, one: string, many: string, verb: string, skipped: number) =>
     `${done} ${done === 1 ? one : many} ${verb}${skipped ? `, ${skipped} skipped` : ""}.`,

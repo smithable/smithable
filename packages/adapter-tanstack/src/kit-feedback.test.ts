@@ -286,7 +286,7 @@ test("documents on their way hold the save, join the list as it is by then, and 
       name: "files",
       model: "job",
       field: "files",
-      max: 5,
+      max: 2,
       value,
       working,
       onChange: (next: string) => {
@@ -296,7 +296,10 @@ test("documents on their way hold the save, join the list as it is by then, and 
   const [picker] = childrenMatching(draw(), (e) => e.props.type === "file");
   if (!picker) throw new Error("the file picker is missing");
   (picker.props.onChange as (e: unknown) => void)({
-    target: { files: [{ name: "bad.pdf" }, { name: "new.pdf" }], value: "" },
+    target: {
+      files: [{ name: "bad.pdf" }, { name: "new.pdf" }, { name: "more.pdf" }, { name: "over.pdf" }],
+      value: "",
+    },
   });
   expect(working.mock.calls).toEqual([[true]]);
   // The old one is taken out while the first is on its way: it stays out.
@@ -305,7 +308,14 @@ test("documents on their way hold the save, join the list as it is by then, and 
   answers[0]?.();
   await vi.waitFor(() => expect(answers).toHaveLength(2));
   answers[1]?.();
+  await vi.waitFor(() => expect(answers).toHaveLength(3));
+  answers[2]?.();
   await vi.waitFor(() => expect(working.mock.calls).toEqual([[true], [false]]));
-  expect((JSON.parse(value) as { name: string }[]).map((f) => f.name)).toEqual(["new.pdf"]);
-  expect(byRole(draw(), "alert")[0]?.props.children).toBe("bad.pdf: Not a document.");
+  expect((JSON.parse(value) as { name: string }[]).map((f) => f.name)).toEqual([
+    "new.pdf",
+    "more.pdf",
+  ]);
+  expect(byRole(draw(), "alert")[0]?.props.children).toBe(
+    "bad.pdf: Not a document. At most 2 files; the rest were left out.",
+  );
 });

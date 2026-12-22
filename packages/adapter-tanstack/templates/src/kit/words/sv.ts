@@ -620,6 +620,7 @@ export const w = {
   alreadyTaken: (booked: string) =>
     `${booked} ${booked === "1" ? "plats är redan bokad" : "platser är redan bokade"}; antalet kan inte bli lägre än så.`,
   atMostPictures: (max: number) => `Högst ${max} bilder; resten lämnades utanför.`,
+  atMostFiles: (max: number) => `Högst ${max} filer; resten lämnades utanför.`,
   counted: (done: number, one: string, many: string, verb: string, skipped: number) =>
     `${done} ${done === 1 ? one : many} ${verb}${skipped ? `, ${skipped} hoppades över` : ""}.`,
   found: (total: number, first: string[]) =>

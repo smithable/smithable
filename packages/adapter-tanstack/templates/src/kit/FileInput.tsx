@@ -29,6 +29,10 @@ async function send(model: string, field: string, file: File): Promise<FileValue
       "X-File-Name": encodeURIComponent(file.name),
     },
     body: file,
+    // One that stalls is given up: the form's save waits for it.
+    signal: AbortSignal.timeout(300_000),
+  }).catch(() => {
+    throw new Error(w.fileNotAdded);
   });
   if (!response.ok) throw new Error((await response.text()) || w.fileNotAdded);
   return (await response.json()) as FileValue;
@@ -172,13 +176,20 @@ export function FilesInput({
   // A saved document is served by its place in the saved record, which moving does not change
   // until the record is saved.
   const [stored] = useState(() => new Map(parseList(value).map((f, i) => [f.file, i])));
-  // The list may be changed while a document is on its way: the new one joins the latest.
+  // Every change is made to the latest list, which a document may join before it is drawn.
   const latest = useRef(files);
-  latest.current = files;
+  const seen = useRef(value);
+  if (seen.current !== value) {
+    seen.current = value;
+    latest.current = files;
+  }
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
   const fileInput = useRef<HTMLInputElement>(null);
-  const set = (next: FileValue[]) => onChange(next.length ? JSON.stringify(next) : "");
+  const set = (next: FileValue[]) => {
+    latest.current = next;
+    onChange(next.length ? JSON.stringify(next) : "");
+  };
   async function add(chosen: FileList | null) {
     if (!chosen?.length) return;
     setBusy(true);
@@ -186,11 +197,14 @@ export function FilesInput({
     setFailure(undefined);
     const failed: string[] = [];
     try {
-      for (const file of [...chosen].slice(0, max - files.length)) {
+      for (const file of chosen) {
+        if (latest.current.length >= max) {
+          failed.push(w.atMostFiles(max));
+          break;
+        }
         try {
           const sent = await send(model, field, file);
-          latest.current = [...latest.current, sent];
-          set(latest.current);
+          set([...latest.current, sent]);
         } catch (error) {
           // The others go on; the ones left out are named.
           failed.push(`${file.name}: ${error instanceof Error ? error.message : w.fileNotAdded}`);
@@ -203,7 +217,7 @@ export function FilesInput({
     }
   }
   const move = (from: number, to: number) => {
-    const next = [...files];
+    const next = [...latest.current];
     const [taken] = next.splice(from, 1);
     if (taken) next.splice(to, 0, taken);
     set(next);
@@ -250,7 +264,7 @@ export function FilesInput({
                     variant="ghost"
                     size="icon"
                     aria-label={w.removeIt(f.name)}
-                    onClick={() => set(files.filter((_, j) => j !== i))}
+                    onClick={() => set(latest.current.filter((_, j) => j !== i))}
                   >
                     <X aria-hidden className="size-4" />
                   </Button>

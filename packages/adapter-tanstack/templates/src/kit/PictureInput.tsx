@@ -62,11 +62,15 @@ async function sendPicture(
       Math.round(bitmap.width * scale),
       Math.round(bitmap.height * scale),
     );
+    // One that stalls is given up: the form's save waits for it.
     const send = (body: Blob, query = "") =>
       fetch(`/files/${model}/${field}${query}`, {
         method: "POST",
         headers: { "Content-Type": "image/webp" },
         body,
+        signal: AbortSignal.timeout(query ? 30_000 : 120_000),
+      }).catch(() => {
+        throw new Error(w.pictureNotAdded);
       });
     const response = await send(webp);
     if (!response.ok) throw new Error((await response.text()) || w.pictureRefused);
@@ -258,15 +262,23 @@ export function PicturesInput({
   // until the record is saved; a new one shows from the browser's copy.
   const [stored] = useState(() => new Map(parseList(value).map((p, i) => [p.file, i])));
   const [previews] = useState(() => new Map<string, string>());
+  // Every change is made to the latest list, which a picture may join before it is drawn.
   const latest = useRef(pictures);
-  latest.current = pictures;
+  const seen = useRef(value);
+  if (seen.current !== value) {
+    seen.current = value;
+    latest.current = pictures;
+  }
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
   const [dragged, setDragged] = useState<number>();
   const fileInput = useRef<HTMLInputElement>(null);
-  const set = (next: PictureValue[]) => onChange(next.length ? JSON.stringify(next) : "");
+  const set = (next: PictureValue[]) => {
+    latest.current = next;
+    onChange(next.length ? JSON.stringify(next) : "");
+  };
   const move = (from: number, to: number) => {
-    const next = [...pictures];
+    const next = [...latest.current];
     const [moved] = next.splice(from, 1);
     if (moved) next.splice(to, 0, moved);
     set(next);
@@ -279,12 +291,16 @@ export function PicturesInput({
     setFailure(undefined);
     try {
       const failed: string[] = [];
-      for (const file of [...files].slice(0, max - latest.current.length)) {
+      let full = false;
+      for (const file of files) {
+        if (latest.current.length >= max) {
+          full = true;
+          break;
+        }
         try {
           const { stored: saved, webp } = await sendPicture(model, field, file);
           previews.set(saved.file, URL.createObjectURL(webp));
-          latest.current = [...latest.current, { ...saved, alt: "" }];
-          set(latest.current);
+          set([...latest.current, { ...saved, alt: "" }]);
         } catch (error) {
           // The others go on; the ones left out are named.
           failed.push(
@@ -292,7 +308,7 @@ export function PicturesInput({
           );
         }
       }
-      if (files.length > max - pictures.length) failed.push(w.atMostPictures(max));
+      if (full) failed.push(w.atMostPictures(max));
       if (failed.length) setFailure(failed.join(" "));
     } finally {
       setBusy(false);
@@ -355,7 +371,7 @@ export function PicturesInput({
                 value={p.alt}
                 maxLength={200}
                 onChange={(e) =>
-                  set(pictures.map((q, j) => (j === i ? { ...q, alt: e.target.value } : q)))
+                  set(latest.current.map((q, j) => (j === i ? { ...q, alt: e.target.value } : q)))
                 }
               />
               <div className="flex flex-wrap gap-2">
@@ -382,7 +398,7 @@ export function PicturesInput({
                   variant="ghost"
                   disabled={busy}
                   aria-label={w.removePicture(i + 1)}
-                  onClick={() => set(pictures.filter((_, j) => j !== i))}
+                  onClick={() => set(latest.current.filter((_, j) => j !== i))}
                 >
                   <X aria-hidden className="size-4" /> {w.remove}
                 </Button>
