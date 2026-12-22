@@ -725,6 +725,7 @@ function Value({
             schema["x-suggest"] === "time-zones" ? Intl.supportedValuesOf("timeZone") : undefined
           }
           numeric={control.kind === "number"}
+          lines={schema["x-lines"] === true}
           onCommit={(next, onRead) => write(path, next, onRead)}
         />
       );
