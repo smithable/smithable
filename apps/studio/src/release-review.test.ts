@@ -212,6 +212,6 @@ test("the owner's Review names no migrations", () => {
       const section = reviewSections({ ...review, migrations, comparison }).find(
         (s) => s.id === "migrations",
       );
-      expect(`${section?.title} ${section?.summary}`).not.toMatch(/migration|model|field/i);
+      expect(`${section?.title} ${section?.summary}`).not.toMatch(/migration|model/i);
     }
 });

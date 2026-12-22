@@ -49,7 +49,7 @@ test("a contact form linked to other records is refused with the reason and a ne
     ].join("\n"),
   );
   expect(said).toBe(
-    "The contact form cannot use “Enquiry”: it is linked to “Job”, which a visitor would have to choose. Give the form its own kind of record, such as “Message” with a name, an email and a message.",
+    "The contact form cannot use “Enquiry”: its field “Job” links to another record, which a visitor would have to choose. Give the form its own kind of record, such as “Message” with a name, an email and a message.",
   );
 });
 
@@ -58,12 +58,16 @@ test("Smith's failed request says in the owner's words what to ask instead", () 
     "No model found a change that applies. addSection: A section shows records, or is text, a calculator or custom, or of a kind: one of them.",
   );
   expect(section).toContain("nothing was changed");
-  expect(section).toContain("Ask for one at a time.");
+  expect(section).toContain("a section of its own");
   const key = plainFailure(
     'No model found a change that applies. setText: setText would make smithable.content.yml invalid. Unknown key "paragraph" in "hero".',
   );
   expect(key).toContain("The “Hero” section has no “paragraph” text.");
   expect(key).not.toMatch(/setText|smithable|Unknown key/);
+  // With a second problem beside it the message stays whole, so neither is hidden.
+  const two =
+    'No model found a change that applies. setText: setText would make smithable.content.yml invalid. Unknown key "paragraph" in "hero". "title" is missing.';
+  expect(plainFailure(two)).toBe(two);
   // A reason not known here is left as it is.
   expect(plainFailure("No model answered.")).toBe("No model answered.");
 });

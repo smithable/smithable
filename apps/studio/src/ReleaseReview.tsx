@@ -208,8 +208,8 @@ export function ReleaseReview({
     migrations:
       review.comparison !== "available" ? (
         <p>
-          This version cannot be compared with the published one. Check your changes to records
-          yourself before publishing.
+          This version cannot be compared with the published one. Before publishing, check what you
+          removed or changed: a removed field or kind of record can lose saved values.
         </p>
       ) : review.migrations.length ? (
         <ul className="list-disc pl-5">

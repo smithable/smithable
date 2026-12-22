@@ -13,33 +13,42 @@ const KINDS: Record<string, string> = {
 };
 
 /**
- * A validator's or an operation's reason that names the files' terms, said for the owner with
- * what to do next; undefined for any other. `file` is where the problem is, when the text does
- * not say.
+ * One whole validator or operation message that names the files' terms, said for the owner with
+ * what to do next; undefined for any other, or for one with more in it, so nothing is hidden.
+ * `file` is the file the problem is in.
  */
-export function ownerReason(text: string, file = text): string | undefined {
-  const form = /A contact form's model cannot link to other records \((\w+) has ([\w, ]+)\)/.exec(
-    text,
-  );
+export function ownerReason(message: string, file: string): string | undefined {
+  const form =
+    /^A contact form's model cannot link to other records \((\w+) has ([\w, ]+)\): visitors would have to choose among them\.$/.exec(
+      message,
+    );
   if (form) {
     const [, model = "", links = ""] = form;
-    const to = links
+    const fields = links
       .split(", ")
       .map((l) => `“${humanize(l)}”`)
       .join(" and ");
-    return `The contact form cannot use “${humanize(model)}”: it is linked to ${to}, which a visitor would have to choose. Give the form its own kind of record, such as “Message” with a name, an email and a message.`;
+    return `The contact form cannot use “${humanize(model)}”: its field ${fields} links to another record, which a visitor would have to choose. Give the form its own kind of record, such as “Message” with a name, an email and a message.`;
   }
-  const key = /Unknown key "(\w+)" in "([\w.]+)"/.exec(text);
+  const key = /^Unknown key "([^"]+)" in "([^"]+)"\.$/.exec(message);
   if (key && /smithable\.content/.test(file))
     return `The “${humanize(key[2]?.split(".").at(-1) ?? "")}” section has no “${humanize(key[1] ?? "").toLowerCase()}” text. Quote the words you want changed, or change them under Content.`;
-  if (/A section shows records, or is text/.test(text))
-    return "A new section shows one thing only: your records, a text or a calculator. Ask for one at a time.";
+  if (
+    message ===
+    "A section shows records, or is text, a calculator or custom, or of a kind: one of them."
+  )
+    return "A new section shows one thing only, such as records or a text. Ask for each as a section of its own.";
   return undefined;
 }
 
-/** Smith's "nothing worked" answer, in plain words when the reason is one known here. */
+/** Smith's "nothing worked" answer, in plain words when its whole reason is one known here. */
 export function plainFailure(message: string): string {
-  const reason = ownerReason(message);
+  // propose.ts: the operation's name, its refusal, then the problems, all on one line.
+  const parts =
+    /^No model found a change that applies\. (?:\w+: )?(?:\w+ would make (\S+) invalid\. )?(.*)$/.exec(
+      message,
+    );
+  const reason = parts ? ownerReason(parts[2] ?? "", parts[1] ?? "") : undefined;
   return reason ? `I could not make that change, so nothing was changed. ${reason}` : message;
 }
 
@@ -82,7 +91,10 @@ export function plainRefusal(output: string): string {
     .split("\n")
     .map((text) => {
       if (said && /^\s+hint: /.test(text)) return "";
-      const reason = ownerReason(text, output);
+      const found = /^(\S+):\d+:\d+\s+error\s+(.*)$/.exec(text);
+      const reason = found
+        ? ownerReason(found[2] ?? "", found[1] ?? "")
+        : ownerReason(text.replace(/^\w+: /, ""), "");
       said = Boolean(reason);
       return reason ?? line(text);
     })

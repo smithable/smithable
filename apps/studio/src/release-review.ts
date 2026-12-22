@@ -103,7 +103,7 @@ export function reviewSections(
         ? "comparison unavailable; check what you changed in your records"
         : review.migrations.length
           ? "check what changes for records you already have"
-          : "no change to what your records hold",
+          : "no change to your kinds of record or their fields",
     },
     {
       id: "checks",
