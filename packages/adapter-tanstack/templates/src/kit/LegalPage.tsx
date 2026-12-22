@@ -33,6 +33,8 @@ export interface LegalFacts {
   analytics?: { provider: string; consent: boolean };
   /** Kinds of record something happening to which sends a mail. */
   mailAbout: string[];
+  /** Contact forms on records' pages: the kind of record, and the kind a copy is kept as. */
+  mailContact?: { about: string; keeps?: string }[];
   /** Kinds of record a browser push is about, for those who turn it on (notifications.md §4). */
   pushAbout?: string[];
   /** Kinds of record a text is about (notifications.md §5). */
@@ -61,11 +63,13 @@ export interface LegalFacts {
 
 /**
  * What only the running app knows (legal-page.md §6.1), read when the page is shown: the AI
- * model's provider and region (null: no model is set up), the SMS provider (null: none set).
+ * model's provider and region (null: no model is set up), the SMS provider (null: none set), the
+ * mail server's public name (null: none set, or one only its own network knows).
  */
 export interface RunningFacts {
   ai?: { provider?: string; region?: string } | null;
   sms?: string | null;
+  mail?: string | null;
 }
 
 export function LegalPage({
@@ -190,10 +194,12 @@ export function LegalPage({
           </p>
         )}
       </Part>
-      {(facts.signIn || facts.mailAbout.length > 0) && (
+      {(facts.signIn || facts.mailContact || facts.mailAbout.length > 0) && (
         <Part title={w.legalMailTitle}>
           {facts.signIn && <p>{w.legalMailSignIn}</p>}
+          {facts.mailContact && <p>{w.legalMailContact(facts.mailContact)}</p>}
           {facts.mailAbout.length > 0 && <p>{w.legalMailEvents(facts.mailAbout)}</p>}
+          {running?.mail && <p>{w.legalMailServer(running.mail)}</p>}
         </Part>
       )}
       {facts.payAbout && (

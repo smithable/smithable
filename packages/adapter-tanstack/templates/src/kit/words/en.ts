@@ -851,6 +851,15 @@ export const w = {
     `If you turn notifications on under your name, the app tells your browser of new ${labels.join(", ")} it may show you. The title and a link go, encrypted, through your browser's own push service (Google's, Apple's, Mozilla's or Microsoft's), which cannot read them. Turning them off, or signing out in that browser, ends them.`,
   legalMailTitle: "Mail",
   legalMailSignIn: "The app sends mail for signing in and for invitations.",
+  legalMailContact: (forms: { about: string; keeps?: string }[]) =>
+    forms
+      .map(
+        ({ about, keeps }) =>
+          `When you use the contact form of one of the ${about}, what you write is mailed, with your name and email address, to the person responsible for it.${keeps ? ` A copy is kept among the app's ${keeps}.` : ""}`,
+      )
+      .join(" "),
+  legalMailServer: (host: string) =>
+    `As the app is set up now, mail goes through the mail server ${host}.`,
   legalMailEvents: (labels: string[]) =>
     `It also sends mail when something happens to ${labels.join(", ")}, to the person concerned or to the people who work in the app.`,
   legalLogsTitle: "Logs and backups",

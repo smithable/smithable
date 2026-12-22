@@ -79,6 +79,20 @@ export function mailConfigured(): boolean {
 }
 
 /**
+ * The mail server mail leaves through, for the privacy page to name; never the rest of the
+ * setting. Nothing when mail is held, or for a name or number only its own network knows.
+ */
+export function mailServer(): string | null {
+  const set = smtp();
+  const host = (typeof set === "string" ? URL.parse(set)?.hostname : set?.host)?.toLowerCase();
+  return host &&
+    /^([a-z\d-]+\.)+[a-z][a-z\d-]+$/.test(host) &&
+    !/\.(internal|local|localdomain|lan|home|corp|intranet|private|test|invalid)$/.test(host)
+    ? host
+    : null;
+}
+
+/**
  * The mail mode the app was started with (MAIL_MODE), for whoever imports addresses to see before
  * they go in: "held" (kept in the outbox, nobody mailed), "testers" (only the testers its mail
  * server lets through) or "all". Nothing when MAIL_MODE is not set; outbox, an unknown value, or an

@@ -7,7 +7,7 @@ import {
   validateContent,
   validateSpec,
 } from "@smithable/core";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { generateApp, privacyReviews } from "./generate.js";
 import { TEMPLATES as TEMPLATES_FOR_TEST } from "./templates.gen.js";
 
@@ -279,4 +279,74 @@ pages:
   // A language the kit has no words file for counts English's sentences, as the kit shows them.
   expect(fingerprint("zz")).toBe(fingerprint("en"));
   expect(fingerprint("sv")).not.toBe(fingerprint("en"));
+});
+
+test("a contact form on a record's page is told as mail, with its kept copy; an app without one says nothing of it (T4665)", () => {
+  const app = (contact: string, outgoing = "") => {
+    const ir = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: X }
+models:
+  Boat:
+    fields: { title: string! }
+  Letter:
+    fields: { boat: Boat, name: string!, email: email!, message: text! }
+pages:
+  home: { route: /, landing: { hero: {}, footer: {} } }
+  boats: { crud: Boat${contact} }
+  letters: { crud: Letter }
+  privacy: { route: /privacy, legal: privacy }
+${outgoing}`,
+    }).ir as SpecIR;
+    const auth = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: all, member: { pages: all } }\npublic: { pages: [home, boats, privacy], read: [Boat], create: [Letter] }\n",
+      },
+      ir,
+    ).auth as AuthIR;
+    const options = { smithableVersion: "0.0.0", auth, content: emptyContent() };
+    return {
+      route:
+        generateApp(ir, options).find((f) => f.path === "src/routes/privacy/index.tsx")?.content ??
+        "",
+      facts: privacyReviews(ir, options)[0]?.facts,
+    };
+  };
+  const none = app("");
+  expect(none.route).not.toContain("mailContact");
+  expect(none.route).not.toContain("mailServer");
+  const kept = app(", contact: { to: owner, keep: Letter }");
+  expect(kept.route).toContain('mailContact: [{ about: "boats", keeps: "letters" }]');
+  expect(kept.route).toContain("  mail: mailServer(),\n");
+  expect(kept.facts).not.toBe(none.facts);
+  const sent = app(", contact: owner");
+  expect(sent.route).toContain('mailContact: [{ about: "boats" }]');
+  // Mail about records names the server too, without a contact form.
+  const notice = app(
+    "",
+    "outgoing:\n  told: { when: Letter created, to: mail, recipient: staff }\n",
+  );
+  expect(notice.route).toContain("  mail: mailServer(),\n");
+});
+
+test("the mail server's name is told only when mail leaves through a public one, and nothing else of the setting (T4665)", async () => {
+  const path: string = "../templates/src/kit/mail.ts";
+  vi.doMock("nodemailer", () => ({ createTransport: () => ({}) }));
+  vi.doMock("../templates/src/kit/log.server.ts", () => ({ log: { error() {}, warn() {} } }));
+  vi.doMock("../templates/src/kit/visitor.ts", () => ({ ownDataDir: () => "/nowhere" }));
+  const { mailServer } = (await import(path)) as { mailServer: () => string | null };
+  const told = (env: Record<string, string>) => {
+    for (const key of ["SMTP_URL", "SMTP_HOST", "MAIL_MODE"]) vi.stubEnv(key, env[key]);
+    return mailServer();
+  };
+  expect(told({ SMTP_URL: "smtp://me:secret@SMTP.example.eu:587" })).toBe("smtp.example.eu");
+  expect(told({ SMTP_HOST: "mail.example.com" })).toBe("mail.example.com");
+  expect(told({})).toBeNull();
+  expect(told({ SMTP_HOST: "mail.example.com", MAIL_MODE: "outbox" })).toBeNull();
+  for (const inside of ["relay", "10.0.0.5", "relay.internal", "mail.local", "localhost"])
+    expect(told({ SMTP_HOST: inside }), inside).toBeNull();
+  expect(told({ SMTP_URL: "smtp://[fd00::1]:25" })).toBeNull();
+  vi.unstubAllEnvs();
 });

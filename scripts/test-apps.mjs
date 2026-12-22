@@ -9175,6 +9175,10 @@ async function legalCheck(dir, base) {
   if (parts < 5) problems.push(`only ${parts} parts`);
   for (const word of ["cookie", "sign in", "90 days"])
     if (!html.toLowerCase().includes(word)) problems.push(`nothing about "${word}"`);
+  // A contact form on a record's page mails what is written: said, and not that mail is only for
+  // signing in (T4665).
+  if (/^ {4}contact: (owner|\{ to:)/m.test(spec) !== html.includes("what you write is mailed"))
+    problems.push("a contact form's mail is not told as the app has it");
   const home = await (await fetch(`${base}/`)).text();
   if (!home.includes(`href="${route}"`)) problems.push("the home page does not link to it");
   const ok = problems.length === 0;

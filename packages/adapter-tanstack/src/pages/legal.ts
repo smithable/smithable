@@ -121,6 +121,18 @@ export function legalFacts(
     ir.incoming.some((i) => i.custom) ||
     ir.pages.some((p) => p.pattern.kind === "custom") ||
     own.custom !== undefined;
+  // The contact forms on records' pages: each mails what is written to the record's own person
+  // (or the user a field names), and may keep a copy as a record.
+  const mailContact = ir.pages.flatMap((p) =>
+    p.pattern.kind === "crud" && p.contact
+      ? [
+          {
+            about: plural(p.pattern.model),
+            ...(p.contact.keep ? { keeps: plural(p.contact.keep) } : {}),
+          },
+        ]
+      : [],
+  );
   const payProvider = PAYMENT_NAMES[ctx.options.paymentProvider ?? ""];
   return {
     app: code("app.name"),
@@ -146,6 +158,7 @@ export function legalFacts(
           },
         }
       : {}),
+    ...(mailContact.length ? { mailContact } : {}),
     mailAbout: [
       ...new Set(
         ir.outgoing
@@ -249,6 +262,10 @@ function legalSentences(language: string): string {
   return kept.join("\n");
 }
 
+/** Whether the app mails about its records, beyond signing in: then the page names the mail server. */
+const mailsRecords = (facts: ReturnType<typeof privacyFacts>) =>
+  facts.mailContact !== undefined || facts.mailAbout.length > 0;
+
 /** A value as JSON with its keys sorted, so the same facts always write the same text. */
 const sorted = (value: unknown): unknown =>
   Array.isArray(value)
@@ -295,10 +312,12 @@ export function legalRoute(
   // What only the running app knows (§6.1): read when the page is shown, never frozen in.
   const ai = Boolean(facts.assistant);
   const sms = Boolean(facts.smsAbout);
-  const running = ai || sms;
+  const mail = mailsRecords(facts);
+  const running = ai || sms || mail;
   if (running) imports.add("@tanstack/react-start", "createServerFn");
   if (ai) imports.add("#/kit/assistant.server", "aiFacts");
   if (sms) imports.add("#/kit/sms.server", "smsProvider");
+  if (mail) imports.add("#/kit/mail", "mailServer");
   const page_ = `<LegalPage title={${t.pageTitleOf(page.id)}} facts={facts}${running ? " running={Route.useLoaderData()}" : ""} />`;
   return `${HEADER}${imports.render()}
 /** What the page says, from the app's definition when it was generated. */
@@ -307,8 +326,8 @@ const facts: LegalFacts = ${literal({ ...facts, ...(reviewedOn ? { reviewedOn } 
 ${
   running
     ? `
-/** What the app is set up with now: the AI model's provider and region, the SMS provider. */
-const runningFacts = createServerFn().handler(async () => ({${ai ? "\n  ai: aiFacts()," : ""}${sms ? "\n  sms: smsProvider()," : ""}
+/** What the app is set up with now: the AI model's provider and region, the SMS provider, the mail server. */
+const runningFacts = createServerFn().handler(async () => ({${ai ? "\n  ai: aiFacts()," : ""}${sms ? "\n  sms: smsProvider()," : ""}${mail ? "\n  mail: mailServer()," : ""}
 }));
 `
     : ""
