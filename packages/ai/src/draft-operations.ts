@@ -505,7 +505,7 @@ const ADDS = new Set([
 /**
  * The steps of an answer about a promise that are applied: those that add, with no phone number
  * or email address in them, and what stands in the way of a form the same answer adds: a contact
- * section on its page, and a field that links its record to another.
+ * section without one on its page, and a field that links its record to another.
  */
 function addingSteps(files: ProjectFiles, steps: Step[]): Step[] {
   const forms = steps.filter((s) => s.op === "addSection" && s.args.form).map((s) => s.args);
@@ -524,7 +524,7 @@ function addingSteps(files: ProjectFiles, steps: Step[]): Step[] {
       forms.some((f) => f.page === args.page) &&
       ir?.pages
         .find((p) => p.id === args.page)
-        ?.sections.some((s) => s.name === args.section && s.kind === "contact");
+        ?.sections.some((s) => s.name === args.section && s.kind === "contact" && !s.form);
     if (section) return [step];
     if (!links(step)) return [];
     // Where a mail shows the links that go, they go from it first.

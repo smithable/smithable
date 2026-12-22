@@ -123,7 +123,7 @@ What the model can build goes back to it once, with the operations that add it, 
 
 - Only a short list of operations that add is applied, and none with a phone number or an email address in it. The first answer puts in what the description gives; what is missing after that is the person's to give.
 - A form is built only for a record the draft itself already lets visitors add; a page for visitors only as a section where they already are.
-- It takes away only what stands in the way of the form it adds: a contact section on that page, and a field that links that record to another (a contact form's visitors cannot choose among records), with the link's line in a mail. Both are put back when the form does not come of it.
+- It takes away only what stands in the way of the form it adds: a contact section without a form on that page, and a field that links that record to another (a contact form's visitors cannot choose among records), with the link's line in a mail. Both are put back when the form does not come of it.
 - When the access file comes out changed, or a new flaw does, whose own round might open something, the round's additions are left out and the model is told why.
 
 What would need more is named, and the person says.

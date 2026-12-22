@@ -441,6 +441,35 @@ test("only what stands in the way of the form it adds is taken away", async () =
   expect(again.spec).toContain("form: Enquiry");
   expect(again.spec).toContain("reach");
   expect(again.spec).toContain("photos: pictures");
+  // Nor does a working form go for another one.
+  const ask = { op: "addModel", args: { model: "Ask", fields: { text: "text!" } } };
+  const swapped = await drafted([
+    [
+      ...FIRST,
+      UNLINK,
+      ADD_FORM,
+      ask,
+      { op: "addPage", args: { page: "asks", model: "Ask" } },
+      { op: "addSectionsPage", args: { page: "about" } },
+      {
+        op: "addSection",
+        args: { page: "about", section: "write", kind: "contact", form: "Enquiry" },
+      },
+      {
+        op: "setPublic",
+        args: { ...PUBLIC, pages: [...PUBLIC.pages, "about"], create: ["Enquiry", "Ask"] },
+      },
+    ],
+    [],
+    [
+      { op: "removeSection", args: { page: "home", section: "contact" } },
+      { op: "addSection", args: { page: "home", section: "ask", kind: "contact", form: "Ask" } },
+      ADD_PHOTOS,
+    ],
+  ]);
+  expect(swapped.prompts[2]).toContain("lacks what it promises");
+  expect(swapped.spec.match(/form: Enquiry/g)).toHaveLength(2);
+  expect(swapped.spec).toContain("photos: pictures");
   const reach = { page: "home", section: "reach", kind: "contact" };
   const twice = await drafted([
     [...FIRST, UNLINK, ADD_FORM, { op: "addSection", args: reach }],
