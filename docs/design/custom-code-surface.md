@@ -76,7 +76,7 @@ It has no Drizzle type in it. That is what lets the database under it change wit
 
 - `currentCaller`, an action, a hook, an incoming call and a daily job give a `Caller`: a frozen copy of who it is. `null` is a visitor, as today.
 - The module that makes them remembers each one it made. A use module refuses any other object, at run time: one written by hand, a copy with another role, one from a test helper outside a test.
-- The app's own caller, which a daily job gets, counts only while that job runs. Kept in a variable and used later, it is refused.
+- A caller counts only in the request, the incoming call or the job that it was made for, with the hooks that follow from it. One kept in a variable and used in another is refused, also while the first still runs. So neither an administrator's nor the app's own can be saved for later.
 - In types, `Caller` is a `Viewer` with a mark, so the mistake shows in the type check first. A function that takes a `Viewer` still accepts it: code written before does not change.
 
 **Not on the surface,** with what is used instead:
@@ -103,8 +103,8 @@ Without these, refusing `#/db` would only refuse useful code.
    - The callback is synchronous, as SQLite's transactions are, and its functions are too: `use.orders.update(…)` returns the record and not a promise. A callback that returns a promise is refused, and the transaction undone.
    - Each step makes the same checks as the function outside it, on the records as they are in that transaction. Its line in Activity and what the spec's outgoing entries queue are written *in* the transaction, as each data function does now: they are there if the change is.
    - Hooks run after the commit, in the steps' order. When one throws, the others still run, and then the first error is thrown, marked as one that came after the change was saved. A single change has that mark today for a record made or changed (`committed`, `generated/hooks.ts`) and not for one deleted; it gets it there too.
-   - An incoming call's `claim` is given as an option and runs first in the same transaction, so the call is marked done in the commit of its writes, and the custom code never holds the transaction itself.
-   - `sendMail`, `tell` and `fetch` cannot be taken back, so they belong after it. The check refuses them inside the callback. One called from a helper inside it is not seen; the page about code says so.
+   - An incoming call's `claim` is given as an option and runs first in the same transaction, so the call is marked done in the commit of its writes. Today it is a function that is given the transaction. In `together` it is an object that says nothing: it is recognised as one the generated handler made, as a caller is, and only generated code runs what is behind it. Anything else in its place is refused, a function too, so custom code never holds the transaction. A handler written before keeps the function it has.
+   - `sendMail`, `tell`, `tellMail` and `fetch` cannot be taken back, so they belong after it. The check refuses them inside the callback. One called from a helper inside it is not seen; the page about code says so.
 
    Today each data function opens its own transaction, so the part inside is taken out as a function that is given one, as `eraseIn` is already.
 
@@ -122,11 +122,11 @@ Without these, refusing `#/db` would only refuse useful code.
 - `import *` and `import()` of a module of the app outside `src/custom/`, and an `import()` whose address is not a plain text: what they take cannot be read;
 - `require`, `process.env`, and `import.meta.env` other than `DEV`, `PROD` and `SSR`;
 - a test, or `#/kit/testing`, imported by a file that is not a test;
-- `sendMail`, `tell` or `fetch` in the callback of `together`.
+- `sendMail`, `tell`, `tellMail` or `fetch` in the callback of `together`.
 
 > src/custom/actions/plan.ts:3 uses #/db. Custom code reads and changes records through #/generated/use/order.server, which keeps the access rules.
 
-**What is not on the surface today** is written down once, by the first `generate` or `upgrade` that has the check: `.smithable/custom-code.json`, committed with the app, lists each file with the modules and names it takes from outside. An update therefore turns no app red. The list only gets shorter: what a file no longer uses is taken off it.
+**What is not on the surface today** is written down once, by the first `generate` or `upgrade` that has the check: `.smithable/custom-code.json`, committed with the app, lists each file with everything in it that the check would refuse: the modules and names it takes from outside, and each `process.env`, `require` or address that cannot be read. An update therefore turns no app red. The list only gets shorter: what a file no longer has is taken off it. It is no excuse for a file that Smith changes.
 
 **Who is held to what:**
 
@@ -170,8 +170,8 @@ The owner of a local project may go outside, one file at a time: `smithable own 
 
 Each is one pull request with its tests, and changes what ARCHITECTURE §6.4 says with it.
 
-1. **The caller and the use modules,** the condition by field names, `caller()` for tests. The kiosk's file, the status page's and the restaurant's two that only read go over to them. *Done when* a built, copied, changed and outlived caller is each refused; the access tests pass through a use module for every role; and an app with code from before (a `Viewer` parameter, an incoming handler with two arguments, a daily job with none, a plugin's hooks) type-checks and passes unchanged. **Sensitive:** access.
-2. **`together`, the daily job's caller and `claim` on it.** The CRM's action and the site's page go over. *Done when* a failing third step leaves no record, no line in Activity, nothing queued and no hook run; a hook that fails after the commit leaves the change, runs the others and is marked; a call delivered twice acts once; and a caller without the right is refused at the step that needs it. **Sensitive:** access and what is sent.
+1. **The caller and the use modules,** the condition by field names, `caller()` for tests. The kiosk's file, the status page's and the restaurant's two that only read go over to them. *Done when* a built, a copied and a changed caller is refused, and one used in another request than its own; the access tests pass through a use module for every role; and an app with code from before (a `Viewer` parameter, an incoming handler with two arguments, a daily job with none, a plugin's hooks) type-checks and passes unchanged. **Sensitive:** access.
+2. **`together`, the daily job's caller and `claim` on it.** The CRM's action and the site's page go over. *Done when* a failing third step leaves no record, no line in Activity, nothing queued and no hook run; a hook that fails after the commit leaves the change, runs the others and is marked; a call delivered twice acts once; a function given as `claim` is refused; and a caller without the right is refused at the step that needs it. **Sensitive:** access and what is sent.
 3. **The list and the check,** with what is outside today written down, in the coder's path, `verify`, MCP and the release review. *Done when* a scripted coder's draft that uses `#/db` is refused with the right line and its corrected second one is applied; a second bad one applies nothing; an operation through MCP is refused until the file is right; an app from before stays green; every stub and example passes; and a detached app builds. It can be written beside slice 1, but goes on after slice 2, since code that needs a transaction has nowhere to go before that.
 4. **An owner's own files:** `smithable own`, the words in `verify`, Studio and the release review, the restaurant's file. *Done when* no model or MCP client can reach it, Smith refuses to write in such a file or to start importing it, and undo takes it back.
 
