@@ -277,13 +277,17 @@ test.each([
 
 test.each([
   ["on another trigger", { outgoing: "bookingChanged", when: "Booking changed" }],
+  ["of its name on another trigger", { when: "Booking changed" }],
+  ["of its name over another channel", { to: "push", recipient: "admin" }],
   ["over another channel", { outgoing: "bookingPush", to: "push", recipient: "admin" }],
-])("another mail %s does not stand for the refused one (T4806)", async (_, other) => {
+])("another mail %s does not stand for the refused one (T4806)", async (_, other: object) => {
   const { draft } = await withMail(outgoing({ recipient: "phone" }), [
     [outgoing({ recipient: "email", ...other })],
     [],
   ]);
-  expect(draft.files["smithable.yml"]).toContain(`${other.outgoing}:`);
+  expect(draft.files["smithable.yml"]).toContain(
+    `${"outgoing" in other ? other.outgoing : "bookingMade"}:`,
+  );
   expect(draft.dropped).toEqual([expect.stringMatching(/^addOutgoing bookingMade: /)]);
 });
 
@@ -307,14 +311,24 @@ test("two refused mails on one trigger are both corrected, in any order and unde
   expect(draft.dropped).toBeUndefined();
 });
 
-test("a mail the app has, sent again another way, is not named as missing (T4806)", async () => {
-  const { draft } = await withMail(
-    outgoing({ recipient: "email" }),
+test("a trigger the app does not have is mended under the same name (T4806)", async () => {
+  const { draft } = await withMail(outgoing({ when: "Lesson booked", recipient: "email" }), [
+    [outgoing({ recipient: "email" })],
     [],
-    [outgoing({ recipient: "admin" })],
-  );
+  ]);
   expect(draft.files["smithable.yml"]).toContain("bookingMade:");
   expect(draft.dropped).toBeUndefined();
+});
+
+test("a mail the app has, sent again, is not named as missing; one to someone else is (T4806)", async () => {
+  const has = outgoing({ recipient: "email" });
+  const again = await withMail(has, [], [outgoing({ recipient: "email", show: ["title"] })]);
+  expect(again.draft.files["smithable.yml"]).toContain("bookingMade:");
+  expect(again.draft.dropped).toBeUndefined();
+  for (const other of [{ recipient: "admin" }, { recipient: "email", when: "Booking changed" }]) {
+    const { draft } = await withMail(has, [], [outgoing(other)]);
+    expect(draft.dropped).toHaveLength(1);
+  }
 });
 
 const opened = { op: "setPublic", args: { pages: [], read: ["Booking"] } };

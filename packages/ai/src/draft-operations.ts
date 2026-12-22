@@ -32,6 +32,7 @@ import {
 } from "./draft-access.js";
 import { assumptionsOf } from "./draft-assumptions.js";
 import { completeDraftJson } from "./draft-json.js";
+import { isNotice, missingNotices, type Refusal } from "./draft-notices.js";
 import {
   answerSchema,
   argumentsOf,
@@ -142,23 +143,6 @@ const lastRoundDrops = (step: Step) =>
   step.op === "setCapacity" ||
   (step.op === "addField" &&
     (Boolean(step.args.formula) || String(step.args.type ?? "").includes("=")));
-
-/**
- * Takes the refused mails that these applied ones correct out of `unsent`: each the one of its own
- * name, or else one with its trigger and a channel in common. Any other mail corrects none of them.
- */
-function corrected(unsent: Map<string, { step: Step }>, applied: Step[]): void {
-  const channels = ({ args }: Step) => String(args.to ?? "mail").split(/[\s,]+/);
-  const renamed = applied.filter((s) => !unsent.delete(String(s.args.outgoing)));
-  for (const step of renamed) {
-    const same = [...unsent].find(
-      ([, refused]) =>
-        refused.step.args.when === step.args.when &&
-        channels(refused.step).some((c) => channels(step).includes(c)),
-    );
-    if (same) unsent.delete(same[0]);
-  }
-}
 
 /** The capacity-unique-shared warning on these files, as a refusal's words. */
 function neverFills(files: ProjectFiles): string | undefined {
@@ -636,11 +620,11 @@ export async function draftProjectByOperations(options: {
     // still named.
     const told = new Set<string>();
     let droppedBefore: string[] = [];
-    // Mails refused and not set up since, by name (T4806). The description asked for each, so it goes
-    // back once with the draft's flaws, and is named when it is still missing.
-    const unsent = new Map<string, { step: Step; message: string }>();
+    // Notices refused and not set up since (T4806): each goes back once with the draft's flaws, and
+    // is named when it is still missing.
+    let unsent: Refusal[] = [];
     const unsentNames = () =>
-      [...unsent].map(([name, { message }]) => `addOutgoing ${name}: ${message}`);
+      unsent.map(({ step, message }) => `addOutgoing ${step.args.outgoing}: ${message}`);
     // The best the draft has been, by its flaws: a remedy that makes it worse (personal details
     // closed in one round and opened again in the next) is not what the person gets.
     let best: { files: ProjectFiles; count: number; score: number; unsent: string[] } | undefined;
@@ -715,13 +699,8 @@ export async function draftProjectByOperations(options: {
       const outcome = applyAll(files, done, steps);
       files = outcome.files;
       refused = outcome.refused;
-      const mails = done.slice(before).filter((s) => s.op === "addOutgoing");
-      corrected(unsent, mails);
-      // One refused because the app has it already is not missing.
-      const kept = validateSpec({ path: "smithable.yml", text: files.spec }).ir?.outgoing ?? [];
-      for (const r of refused)
-        if (r.step.op === "addOutgoing" && !kept.some((o) => o.name === r.step.args.outgoing))
-          unsent.set(String(r.step.args.outgoing), r);
+      const { ir } = validateSpec({ path: "smithable.yml", text: files.spec });
+      unsent = missingNotices(unsent, done, before, refused, ir);
       const last = round === MAX_ROUNDS;
       // After the flaws went back, the draft was already valid: a refused remedy is left out.
       // A listed-only operation refused for its arguments (not for what it names) is asked for
@@ -760,7 +739,7 @@ export async function draftProjectByOperations(options: {
           files = mended(files, done);
           const found = [
             ...flawsOf(files, options.fullWebsiteImport, options.requireHeroTarget),
-            ...[...unsent.values()].map(({ step, message }) => ({
+            ...unsent.map(({ step, message }) => ({
               code: "notice-refused",
               message: `A mail or notice you added was refused and is not in the app: ${JSON.stringify(step)}. Reason: ${message}`,
             })),
@@ -770,7 +749,7 @@ export async function draftProjectByOperations(options: {
             !options.fullWebsiteImport ||
             !found.some(({ code }) => code === "missing-landing" || EXPOSES.has(code));
           // No better by its flaws, but with a mail more: that one is not lost without a word either.
-          const more = score === best?.score && mails.length > 0;
+          const more = score === best?.score && done.slice(before).some(isNotice);
           if (eligible && (!best || score < best.score || more))
             best = { files, count: done.length, score, unsent: unsentNames() };
           const flaws = last ? [] : found.map((f) => f.message);
