@@ -722,7 +722,9 @@ export function explainSpec(
     if (page.pattern.kind !== "landing") continue;
     const hero = page.pattern.sections.find((s) => s.kind === "hero");
     if (!hero) continue;
-    const other = page.pattern.sections.find((s) => s !== hero && s.button)?.button;
+    const other = page.pattern.sections.find(
+      (s) => s !== hero && s.button && !s.buttonSection,
+    )?.button;
     const first = ir.navigation
       .flatMap((m) => m.pages)
       .find((id) => ir.pages.find((p) => p.id === id)?.pattern.kind !== "landing");
@@ -734,13 +736,16 @@ export function explainSpec(
       start !== undefined &&
       !auth.public.pages.includes(start) &&
       page.pattern.sections.find((s) => s.kind === "contact" && s.form);
+    // A button names a page, or a part of one, which it then leads to.
+    const to = (target: string, part: string | undefined) =>
+      part ? `leads to ${part} on ${target}` : `opens ${target}`;
     const opens = hero.button
-      ? `opens ${hero.button}`
+      ? to(hero.button, hero.buttonSection)
       : form
         ? `leads to the form in ${form.name} (by rule: visitors may not open ${start}, and the page has a form they can send; say another page with button)`
         : `opens ${other ?? first ?? "nothing"} (by rule: ${other ? "the page's other section's button" : "the app's first page"}; say it with button)`;
     lines.push(
-      `${page.id} hero: ${hero.hideButton ? "no first button (button: false)" : `button ${opens}`}; ${hero.secondButton ? `second button opens ${hero.secondButton}` : "no second button (secondButton)"}`,
+      `${page.id} hero: ${hero.hideButton ? "no first button (button: false)" : `button ${opens}`}; ${hero.secondButton ? `second button ${to(hero.secondButton, hero.secondButtonSection)}` : "no second button (secondButton)"}`,
     );
   }
   // A landing's records sections (T1945): in their list page's order, and the card's second line.

@@ -12,7 +12,7 @@ const ssrOptions = createIsomorphicFn().server(() => ({
 }));
 
 export function getRouter() {
-  return createRouter({
+  const router = createRouter({
     routeTree,
     scrollRestoration: true,
     defaultPreload: "intent",
@@ -25,6 +25,18 @@ export function getRouter() {
     defaultViewTransition: true,
     ssr: ssrOptions(),
   });
+  // A button or link to a part of a page puts the keyboard there too, so Tab goes on from it.
+  router.subscribe("onRendered", ({ toLocation, hrefChanged }) => {
+    if (typeof document === "undefined" || !toLocation.hash) return;
+    // The same place loaded again (fresh data) leaves the keyboard be; its link pressed again
+    // does not.
+    if (!hrefChanged && !document.activeElement?.closest("a[href*='#']")) return;
+    const part = document.getElementById(toLocation.hash);
+    if (!part) return;
+    part.tabIndex = -1;
+    part.focus({ preventScroll: true });
+  });
+  return router;
 }
 
 declare module "@tanstack/react-router" {

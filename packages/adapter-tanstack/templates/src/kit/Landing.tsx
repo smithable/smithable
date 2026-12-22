@@ -1338,6 +1338,7 @@ export interface LandingImage {
 }
 
 function HeroView({
+  id,
   texts,
   eyebrow,
   title,
@@ -1417,6 +1418,8 @@ function HeroView({
    * (split, inset), across the section otherwise. Only an app with a film fills it.
    */
   film?: (framed: boolean) => React.ReactNode;
+  /** Where a button that leads to the hero points. */
+  id?: string;
   texts?: string;
   /** A short line over the title, e.g. who the app is for ("For small studios"). */
   eyebrow?: string;
@@ -1499,6 +1502,7 @@ function HeroView({
   const second = secondLink && (
     <Link
       to={secondLink.to}
+      hash={secondLink.hash}
       data-part="second-button"
       className={cn(
         buttonVariants({ variant: "outline" }),
@@ -1589,6 +1593,7 @@ function HeroView({
       <section
         {...sectionHooks(texts)}
         data-hero=""
+        id={id}
         data-height={height}
         data-layout="plain"
         data-field-tone={onField ? (washed ? "wash" : "light") : undefined}
@@ -1626,6 +1631,7 @@ function HeroView({
         <section
           {...sectionHooks(texts)}
           data-hero=""
+          id={id}
           data-height={height}
           data-layout="cover"
           data-clear={clear}
@@ -1699,6 +1705,7 @@ function HeroView({
       <section
         {...sectionHooks(texts)}
         data-hero=""
+        id={id}
         data-height={height}
         data-layout="tiles"
         data-clear={clear}
@@ -1798,6 +1805,7 @@ function HeroView({
       <section
         {...sectionHooks(texts)}
         data-hero=""
+        id={id}
         data-height={height}
         data-layout="photo"
         data-clear={clear}
@@ -1853,6 +1861,7 @@ function HeroView({
       <section
         {...sectionHooks(texts)}
         data-hero=""
+        id={id}
         data-height={height}
         data-layout="centered"
         data-shortcuts={shortcutList ? "" : undefined}
@@ -1890,6 +1899,7 @@ function HeroView({
       <section
         {...sectionHooks(texts)}
         data-hero=""
+        id={id}
         data-height={height}
         data-layout="stage"
         data-cards={cardLook}
@@ -1933,6 +1943,7 @@ function HeroView({
       <section
         {...sectionHooks(texts)}
         data-hero=""
+        id={id}
         data-height={height}
         data-layout="inset"
         className={cn(
@@ -1984,6 +1995,7 @@ function HeroView({
       <section
         {...sectionHooks(texts)}
         data-hero=""
+        id={id}
         data-height={height}
         data-layout="split"
         data-cutout=""
@@ -2022,6 +2034,7 @@ function HeroView({
     <section
       {...sectionHooks(texts)}
       data-hero=""
+      id={id}
       data-height={height}
       data-layout="split"
       className={cn(
@@ -2099,6 +2112,7 @@ const GALLERY_COLUMNS = {
 };
 
 function FeaturesView({
+  id,
   texts,
   background,
   band = "none",
@@ -2114,6 +2128,8 @@ function FeaturesView({
   items: { title?: string; text?: string; image?: LandingImage }[];
   /** Items side by side on wide screens: 2 to 6. */
   columns?: 2 | 3 | 4 | 5 | 6;
+  /** Where a button that leads to this part points. */
+  id?: string;
   texts?: string;
   background?: LandingImage;
   /** A short line over the title, e.g. what the section is ("Why us"). */
@@ -2121,7 +2137,7 @@ function FeaturesView({
 }) {
   return (
     <Section
-      id="features"
+      id={id ?? "features"}
       texts={texts}
       band={band}
       // On a background picture the cards are its own dark scrim, never glass.
@@ -2464,6 +2480,7 @@ function RecordCardsView({
 }
 
 function PricingView({
+  id,
   texts,
   band = "none",
   cardLook,
@@ -2487,6 +2504,8 @@ function PricingView({
     button?: string;
   }[];
   link?: LandingLink;
+  /** Where a button that leads to this part points. */
+  id?: string;
   texts?: string;
   /** A short line over the title, e.g. what the section is ("Plans"). */
   eyebrow?: string;
@@ -2495,7 +2514,7 @@ function PricingView({
     Boolean(highlight && name && name.trim().toLowerCase() === highlight.trim().toLowerCase());
   return (
     <Section
-      id="pricing"
+      id={id ?? "pricing"}
       texts={texts}
       band={band}
       cardLook={cardLook}
@@ -2565,6 +2584,7 @@ function PricingView({
 }
 
 function TestimonialsView({
+  id,
   texts,
   band = "none",
   cardLook,
@@ -2577,6 +2597,8 @@ function TestimonialsView({
   items: { quote?: string; name?: string; role?: string }[];
   /** cards: side by side; carousel: a row that scrolls sideways; one: the first quote, large. */
   layout?: "cards" | "carousel" | "one";
+  /** Where a button that leads to this part points. */
+  id?: string;
   texts?: string;
   /** A short line over the title, e.g. what the section is ("Reviews"). */
   eyebrow?: string;
@@ -2601,7 +2623,7 @@ function TestimonialsView({
   const first = items[0];
   return (
     <Section
-      id="testimonials"
+      id={id ?? "testimonials"}
       texts={texts}
       band={band}
       cardLook={cardLook}
@@ -2641,6 +2663,7 @@ function TestimonialsView({
 
 /** Questions that open in place; the browser handles the keyboard and the expanded state. */
 function FaqView({
+  id,
   texts,
   band = "none",
   eyebrow,
@@ -2655,13 +2678,22 @@ function FaqView({
   layout?: "accordion" | "list";
   /** The list's questions side by side on wide screens: 1 or 2. */
   columns?: 1 | 2;
+  /** Where a button that leads to this part points. */
+  id?: string;
   texts?: string;
   /** A short line over the title, e.g. what the section is ("Questions"). */
   eyebrow?: string;
 }) {
   if (layout === "list")
     return (
-      <Section id="faq" texts={texts} band={band} eyebrow={eyebrow} title={title} layout="list">
+      <Section
+        id={id ?? "faq"}
+        texts={texts}
+        band={band}
+        eyebrow={eyebrow}
+        title={title}
+        layout="list"
+      >
         <dl
           className={
             columns === 2
@@ -2683,7 +2715,14 @@ function FaqView({
       </Section>
     );
   return (
-    <Section id="faq" texts={texts} band={band} eyebrow={eyebrow} title={title} layout="accordion">
+    <Section
+      id={id ?? "faq"}
+      texts={texts}
+      band={band}
+      eyebrow={eyebrow}
+      title={title}
+      layout="accordion"
+    >
       <div className={cn("max-w-3xl divide-y border-y", INLINE)}>
         {items.map((item, i) => (
           <details key={item.question} className="group py-1">
@@ -2705,6 +2744,7 @@ function FaqView({
 }
 
 function CallToActionView({
+  id,
   texts,
   background,
   band: givenBand = "none",
@@ -2716,6 +2756,8 @@ function CallToActionView({
   title: string;
   text?: string;
   link?: LandingLink;
+  /** Where a button that leads to this part points. */
+  id?: string;
   texts?: string;
   background?: LandingImage;
   /** The light field in place of the primary box, a field look by name: the page's text on it. */
@@ -2726,6 +2768,7 @@ function CallToActionView({
   return (
     <section
       {...sectionHooks(texts)}
+      id={id}
       {...frame(band, field ? "py-16" : "py-12")}
       {...pictureFrame(background)}
       data-field-tone={field ? "light" : undefined}
@@ -2779,6 +2822,7 @@ function CallToActionView({
  * when the app has one, a form visitors send; `thanks` replaces it once sent.
  */
 function ContactView({
+  id,
   texts,
   band = "none",
   cardLook,
@@ -2804,6 +2848,8 @@ function ContactView({
    * a field people never see stays empty, while form-filling bots fill it.
    */
   form?: (sent: () => void, human: () => boolean) => React.ReactNode;
+  /** Where a button that leads to this part points. */
+  id?: string;
   texts?: string;
   /** A short line over the title, e.g. what the section is ("Visit us"). */
   eyebrow?: string;
@@ -2898,7 +2944,7 @@ function ContactView({
   return (
     // A form without a heading of its own still says what it is.
     <Section
-      id="contact"
+      id={id ?? "contact"}
       texts={texts}
       band={band}
       cardLook={cardLook}
@@ -2949,6 +2995,7 @@ function ContactView({
 
 /** Pictures in a grid; one opens large in a lightbox, with the arrow keys to move on. */
 function GalleryView({
+  id,
   texts,
   band = "none",
   eyebrow,
@@ -2966,6 +3013,8 @@ function GalleryView({
     items: { image?: LandingImage; caption?: string }[];
     /** Pictures side by side on wide screens: 2 to 6. */
     columns?: 2 | 3 | 4 | 5 | 6;
+    /** Where a button that leads to this part points. */
+    id?: string;
     texts?: string;
     /** A short line over the title, e.g. what the section is ("Our rooms"). */
     eyebrow?: string;
@@ -2977,7 +3026,14 @@ function GalleryView({
   const [open, setOpen] = useState(0);
   const show = (i: number) => setOpen((i + pictures.length) % pictures.length);
   return (
-    <Section id="gallery" texts={texts} band={band} eyebrow={eyebrow} title={title} text={text}>
+    <Section
+      id={id ?? "gallery"}
+      texts={texts}
+      band={band}
+      eyebrow={eyebrow}
+      title={title}
+      text={text}
+    >
       <ul className={cn("grid grid-cols-2 gap-3", GALLERY_COLUMNS[columns])}>
         {pictures.map((item, i) => (
           <li key={item.image.src}>
@@ -3166,7 +3222,12 @@ function MediaTextView({
             </div>
           )}
           {link && (
-            <Link to={link.to} className={cn(buttonVariants(), "mt-5")} {...mark(texts, "button")}>
+            <Link
+              to={link.to}
+              hash={link.hash}
+              className={cn(buttonVariants(), "mt-5")}
+              {...mark(texts, "button")}
+            >
               {link.label}
             </Link>
           )}

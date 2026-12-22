@@ -5092,11 +5092,23 @@ async function painterFlow(dir, base) {
     // Asking without choosing a job, and from a job's page (T4662): both are kept in one list and
     // told to whoever runs the app; only the second names a job.
     await open(page, base);
-    await page
+    const ask = page
       .locator("[data-hero]")
-      .getByRole("link", { name: "Ask for a quote", exact: true })
-      .click();
-    await page.waitForURL(`${base}/#contact`);
+      .getByRole("link", { name: "Ask for a quote", exact: true });
+    // By keyboard: the button leads to the part, and the next Tab is inside it (T4775). Pressed
+    // again from there, it goes back to it.
+    for (const press of ["once", "again"]) {
+      await ask.focus();
+      await page.keyboard.press("Enter");
+      await page.waitForURL(`${base}/#contact`);
+      await page.waitForFunction(() => document.activeElement?.id === "contact", null, {
+        timeout: 5000,
+      });
+      await page.keyboard.press("Tab");
+      const inside = () => document.querySelector("#contact")?.contains(document.activeElement);
+      if (!(await page.evaluate(inside)))
+        throw new Error(`pressed ${press}, Tab does not go on inside the part the button leads to`);
+    }
     const [chosen] = query(dir, "SELECT id FROM jobs WHERE surface = 'facade' ORDER BY id");
     for (const [path, name] of [
       ["", "Front Page"],

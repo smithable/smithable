@@ -1,4 +1,4 @@
-import { humanize, SECTION_LOOKS } from "@smithable/core";
+import { humanize, partSections, SECTION_LOOKS } from "@smithable/core";
 import {
   type CSSProperties,
   type RefObject,
@@ -25,6 +25,8 @@ export function selectedButton(selection: Selection | undefined, spec: Spec) {
   const hero = page?.sections.find((section) => section.kind === "hero");
   if (!page || hero?.name !== sectionName || hero.kind !== "hero") return;
   const second = key === "secondButton";
+  const to = second ? hero.secondButton : hero.button;
+  const part = second ? hero.secondButtonSection : hero.buttonSection;
   const label =
     (typeof selection.label === "string" && selection.label.trim()) ||
     (second ? "Second button" : "Button");
@@ -33,11 +35,20 @@ export function selectedButton(selection: Selection | undefined, spec: Spec) {
     page: pageId,
     section: sectionName,
     key,
-    target: (second ? hero.secondButton : hero.button) ?? "none",
-    destinations: spec.ir.pages.map(({ id }): [string, string] => [
-      id,
-      spec.content?.pages[id]?.title ?? humanize(id),
-    ]),
+    target: to ? (part ? `${to}#${part}` : to) : "none",
+    // Each page, then the parts of it the button can lead to ("page#section").
+    destinations: spec.ir.pages.flatMap((to): [string, string][] => {
+      const title = spec.content?.pages[to.id]?.title ?? humanize(to.id);
+      return [
+        [to.id, title],
+        ...partSections(to)
+          .filter((s) => s.kind !== "footer" && !(to.id === pageId && s.kind === "hero"))
+          .map((s): [string, string] => [
+            `${to.id}#${s.name}`,
+            `${title}: ${spec.content?.pages[to.id]?.sections?.[s.name]?.title ?? humanize(s.name)}`,
+          ]),
+      ];
+    }),
     // Destinations a visitor who presses the button here would be sent to sign in by.
     closed: spec.auth?.public.pages.includes(pageId)
       ? spec.ir.pages.map(({ id }) => id).filter((id) => !spec.auth?.public.pages.includes(id))
@@ -135,7 +146,13 @@ export function SelectedButton({
                     path: ["pages", button.page, button.section, button.key],
                     text: text.trim(),
                   })
-                : await run("setHeroButtons", { page: button.page, [button.key]: target });
+                : await run("setHeroButtons", {
+                    page: button.page,
+                    [button.key]: target.split("#")[0],
+                    ...(target.includes("#")
+                      ? { [`${button.key}Section`]: target.split("#")[1] }
+                      : {}),
+                  });
           if (
             ok &&
             (tab === "look" || !layoutChanged) &&
@@ -214,7 +231,7 @@ export function SelectedButton({
             />
           </label>
         )}
-        {tab === "behavior" && button.closed.includes(target) && (
+        {tab === "behavior" && button.closed.includes(target.split("#")[0] as string) && (
           <p role="note" className="text-sm text-muted">
             Visitors must sign in to open this page.
           </p>
