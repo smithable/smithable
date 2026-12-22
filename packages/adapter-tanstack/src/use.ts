@@ -127,7 +127,7 @@ interface Ask {
   order?: ${model.name}Sort;
   limit?: number;
 }
-const asked = (viewer: ReturnType<typeof accepted>, ask: Ask) =>
+const asked = (${own ? "viewer" : "_viewer"}: ReturnType<typeof accepted>, ask: Ask) =>
   [conditionOf(COLUMNS, ask.where${own ? `, viewer ? ${own} : sql\`false\`` : ""}), ${args}] as const;
 
 export const ${n.tableKey} = {
