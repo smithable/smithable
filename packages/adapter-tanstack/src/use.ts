@@ -98,15 +98,16 @@ export function recordsModule(model: ModelIR, ir: SpecIR, t: Texts, auth: AuthIR
 // checks access, writes the activity line and runs the hooks, as the app's own pages do.
 ${own ? `import { ${own.startsWith("eq(") ? "eq, " : ""}sql } from "drizzle-orm";\n` : ""}import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf${ranged ? ", type Within" : ""} } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf${ranged ? ", type Within" : ""} } from "#/kit/condition";
+import { reads, type Run, writes } from "#/kit/together.server";
 import type { ${n.settableValues} } from "../${kebab(model.name)}.schema";
 import { ${n.data} } from "../${kebab(model.name)}.server";
 
 /** One of the ${many}, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type ${model.name}Record = Awaited<ReturnType<typeof ${n.data}.list>>[number];
 
-/** What one is made of. */
-export type ${model.name}Values = ${n.settableValues};
+/** What one is made of; what may be empty may be left out. */
+export type ${model.name}Values = Given<${n.settableValues}>;
 
 /** Which ${many}: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface ${model.name}Where {
@@ -120,12 +121,20 @@ const COLUMNS = {
 ${["id: id", ...stored.map((f) => `${f.name}: ${dataKey(f)}`), "createdAt: createdAt"].map((line) => `  ${line.replace(": ", `: ${n.table}.`)},`).join("\n")}
 };
 
+/** What is asked for, as the data functions take it. */
+interface Ask {
+  where?: ${model.name}Where;
+  order?: ${model.name}Sort;
+  limit?: number;
+}
+const asked = (${own ? "viewer" : "_viewer"}: ReturnType<typeof accepted>, ask: Ask) =>
+  [conditionOf(COLUMNS, ask.where${own ? `, viewer ? ${own} : sql\`false\`` : ""}), ${args}] as const;
+
 export const ${n.tableKey} = {
   /** The ${many} the caller may read, newest first unless \`order\` says otherwise; all of them without \`limit\`. */
-  async list(caller: Caller | null, ask: { where?: ${model.name}Where; order?: ${model.name}Sort; limit?: number } = {}) {
+  async list(caller: Caller | null, ask: Ask = {}) {
     const viewer = accepted(caller);
-    const where = conditionOf(COLUMNS, ask.where${own ? `, viewer ? ${own} : sql\`false\`` : ""});
-    return ${n.data}.list(viewer, where, ${args});
+    return ${n.data}.list(viewer, ...asked(viewer, ask));
   },
 ${
   single
@@ -144,7 +153,7 @@ ${
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: ${model.name}Values) {
-    return ${n.data}.create(accepted(caller), values);
+    return ${n.data}.create(accepted(caller), values as ${n.settableValues});
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -171,5 +180,68 @@ ${
 `
     : ""
 }};
+
+/** The same as a part of \`together\` (together.server.ts), which gives them: at once, as its caller. */
+export const ${stepsOf(n)} = (run: Run) => ({
+  /** The ${many} the caller may read, as they are by now. */
+  list: (ask: Ask = {}) => reads(run, (viewer, tx) => ${n.data}.listIn(tx, viewer, ...asked(viewer, ask))),
+  /** The ${one} as it is by now, or null when there is none the caller may read. */
+  get: (id: number) => reads(run, (viewer, tx) => ${n.data}.getIn(tx, viewer, id)),
+  /** Adds one. */
+  create: (values: ${model.name}Values) => writes(run, (viewer) => ${n.data}.createNow(viewer, values as ${n.settableValues})),
+  /** Changes the values given; the others stay as they are. */
+  update: (id: number, values: Partial<${model.name}Values>) => writes(run, (viewer) => ${n.data}.updateNow(viewer, id, values)),
+  /** Deletes it, to the trash where the ${many} have one. */
+  remove: (id: number): void => writes(run, (viewer) => ${n.data}.removeNow(viewer, id)),
+});
+`;
+}
+
+/** What a model's use module calls its part of \`together\`. */
+const stepsOf = (n: ReturnType<typeof names>) => `${n.tableKey}Together`;
+
+/** src/generated/use/together.server.ts: several changes, all or nothing, for the app's own code. */
+export function togetherModule(ir: SpecIR, t: Texts): string {
+  const models = ir.models.map((model) => ({ model, n: names(model, t) }));
+  const [first] = models;
+  const example = first
+    ? ` *
+ *   await together(caller, (use) => {
+ *     const one = use.${first.n.tableKey}.create({ … });
+ *     use.${first.n.tableKey}.update(one.id, { … });
+ *   });
+`
+    : "";
+  return `${HEADER}// Several changes for your own code (src/custom/), all or nothing.
+import type { Caller } from "#/kit/caller.server";
+import { allOrNothing, type Claim, type Run } from "#/kit/together.server";
+${models.map(({ model, n }) => `import { ${stepsOf(n)} } from "${useModule(model)}";`).join("\n")}
+
+export type { Claim };
+
+const uses = (${first ? "run" : "_run"}: Run) => ({
+${models.map(({ n }) => `  ${n.tableKey}: ${stepsOf(n)}(run),`).join("\n")}
+});
+
+/** What the function given to \`together\` changes and reads records with, as the caller. */
+export type Use = ReturnType<typeof uses>;
+
+/**
+ * Makes several changes, all or none: when one is refused or your function throws, nothing is
+ * changed, nobody is told and no hook runs. It resolves to what your function returns.
+${example} *
+ * Each step checks access as the functions beside this file do, on the records as they are by
+ * then, and gives its record at once: your function is not async. The hooks run after all of it
+ * is saved, in the steps' order; when one throws the others still run, and then this throws. A
+ * mail or a call cannot be taken back: send it after this, not inside. An incoming call passes on
+ * its \`claim\`, and is then done with these changes.
+ */
+export async function together<T>(
+  caller: Caller | null,
+  steps: (use: Use) => T extends PromiseLike<unknown> ? never : T,
+  { claim }: { claim?: Claim } = {},
+): Promise<T> {
+  return allOrNothing<Use, T>(caller, uses, steps, claim);
+}
 `;
 }
