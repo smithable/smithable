@@ -146,7 +146,7 @@ export function dashboardParts(
         .add("#/kit/ModelTable", "ModelTable");
       values.push(
         item.query
-          ? `${item.name}: (await ${refusable(item.model) ? `Promise.resolve(${item.query}(viewer)).catch(unlessRefused))?` : `${item.query}(viewer))`}.slice(0, ${item.limit ?? 5})`
+          ? `${item.name}: (await ${refusable(item.model) ? `Promise.resolve().then(() => ${item.query}(viewer)).catch(unlessRefused))?` : `${item.query}(viewer))`}.slice(0, ${item.limit ?? 5})`
           : `${item.name}: latest(${filtered}, ${item.limit ?? 5})`,
       );
       const target = ir.pages.find((p) => pageModel(p) === model.name);
@@ -236,7 +236,7 @@ ${models.map((name) => `  const ${rowsOf(name)} = await ${names(modelNamed(ir, n
   })
   .join("")}
   return {
-${values.map((v) => `    ${v},`).join("\n")}${models.length ? `\n    empty: ${models.map((name) => (refusable(name) ? `!${rowsOf(name)}?.length` : `${rowsOf(name)}.length === 0`)).join(" && ")},` : ""}
+${values.map((v) => `    ${v},`).join("\n")}${models.length ? `\n    empty: ${models.map((name) => (refusable(name) ? `${rowsOf(name)}?.length === 0` : `${rowsOf(name)}.length === 0`)).join(" && ")},` : ""}
   };
 });`;
 
@@ -251,7 +251,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`, closed)}${t.head(page)}${
   component: ${component},
 });`;
 
-  // Over no records at all, a quiet page: a sentence and the way to the first list (look-gap §4).
+  // Over no records at all (records a visitor may not read are not none), a quiet page: a sentence and the way to the first list (look-gap §4).
   const first = ir.pages.find(
     (p) => p.pattern.kind === "crud" && ir.navigation.some((m) => m.pages.includes(p.id)),
   );

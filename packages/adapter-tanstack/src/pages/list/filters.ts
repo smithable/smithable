@@ -98,15 +98,14 @@ export function filterCode(
   auth?: AuthIR,
 ) {
   const n = names(model, t);
-  // A filter by records visitors may not read is not there for them; the page itself refuses
-  // them when its own records are such.
-  let refusing = false;
-  const listOf = (target: ModelIR, data: string) => {
-    if (closedToVisitors(page, model, auth) || !closedToVisitors(page, target, auth))
-      return { rows: `(await ${data}.list(viewer))`, unread: undefined };
-    refusing = true;
-    return { rows: `(await ${data}.list(viewer).catch(unlessRefused))?`, unread: true };
-  };
+  // A filter by records visitors may not read has no choices for them, and is not drawn; the page
+  // itself refuses them when its own records are such.
+  const unreadBy = (target: ModelIR) =>
+    !closedToVisitors(page, model, auth) && closedToVisitors(page, target, auth);
+  const forReaders = (target: ModelIR, choices: string) =>
+    unreadBy(target) ? `viewer ? ${choices} : undefined` : choices;
+  const hiddenFor = (target: ModelIR, option: string) =>
+    unreadBy(target) ? { hidden: code(`!${option}`) } : {};
   const chips = look === "chips" ? { chips: true } : {};
   const conditions: string[] = [];
   // What the server function works out before its query (a filter's count and its chosen records),
@@ -217,9 +216,8 @@ export function filterCode(
           through(`inArray(${far}, ${value}.split(",").map(Number).filter(Number.isInteger))`),
         );
         const option = `"${name}"`;
-        const choices = listOf(related, rn.data);
         options.push(
-          `${option}: ${choices.rows}.map((r) => ({ value: String(r.id), label: ${shownTitle(related, `r.${title}`)} }))`,
+          `${option}: ${forReaders(related, `(await ${rn.data}.list(viewer)).map((r) => ({ value: String(r.id), label: ${shownTitle(related, `r.${title}`)} }))`)}`,
         );
         controls.push({
           name,
@@ -227,7 +225,7 @@ export function filterCode(
           kind: "chips",
           ...chips,
           options: code(`options[${option}]`),
-          ...(choices.unread ? { hidden: code(`!options[${option}]`) } : {}),
+          ...hiddenFor(related, `options[${option}]`),
           ...fold(name),
         });
       } else if (type.kind === "scalar" && type.name === "bool") {
@@ -322,15 +320,14 @@ export function filterCode(
       // The related records the viewer may read, by their names.
       // With chips, a related record's picture on its chip when its model has one.
       const picture = look === "chips" ? scalarField(target, "picture") : undefined;
-      const choices = listOf(target, tn.data);
-      const hidden = choices.unread ? { hidden: code(`!options.${name}`) } : {};
-      const all = `${choices.rows}.map((r) => ({ value: String(r.id), label: ${shownTitle(target, "r." + title)}${picture ? `, picture: r.${dataKey(picture)} ? \`/files/${kebab(target.name)}/\${r.id}/${picture.name}?v=\${r.${dataKey(picture)}.file.slice(-29, -5)}\` : undefined, generated: r.${dataKey(picture)}?.generated === true, kind: r.${dataKey(picture)}?.kind` : ""} }))`;
+      const hidden = hiddenFor(target, `options.${name}`);
+      const all = `(await ${tn.data}.list(viewer)).map((r) => ({ value: String(r.id), label: ${shownTitle(target, "r." + title)}${picture ? `, picture: r.${dataKey(picture)} ? \`/files/${kebab(target.name)}/\${r.id}/${picture.name}?v=\${r.${dataKey(picture)}.file.slice(-29, -5)}\` : undefined, generated: r.${dataKey(picture)}?.generated === true, kind: r.${dataKey(picture)}?.kind` : ""} }))`;
       const how = pick?.[name];
       if (how === "list" || titleField(target) === "id") {
         // Said to be a list (the ux file's filters.pick), or titled by number: every related
         // record the viewer may read, as chips.
         conditions.push(`${value} ? inArray(${column}, ${ids}) : undefined`);
-        options.push(`${name}: ${all}`);
+        options.push(`${name}: ${forReaders(target, all)}`);
         controls.push({
           name,
           label,
@@ -351,7 +348,10 @@ export function filterCode(
         conditions.push(
           `${v}Many ? (${v}Chosen.length ? inArray(${column}, ${v}Chosen.map((r) => Number(r.value))) : undefined) : ${value} ? inArray(${column}, ${ids}) : undefined`,
         );
-        options.push(`${name}: ${v}Many ? ${v}Chosen : ${all}`, `${name}Search: ${v}Many`);
+        options.push(
+          `${name}: ${forReaders(target, `${unreadBy(target) ? "(" : ""}${v}Many ? ${v}Chosen : ${all}${unreadBy(target) ? ")" : ""}`)}`,
+          `${name}Search: ${v}Many`,
+        );
         picks.push(`
 /** The ${inert(tn.pluralLabel.toLowerCase())} the viewer may read whose name has the text, for the ${name} filter (a few). */
 const ${v} = createServerFn()
@@ -483,7 +483,6 @@ const ${v} = createServerFn()
       people,
       toggles: toggles || mine,
       own,
-      refusing,
     },
   };
 }

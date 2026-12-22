@@ -1,7 +1,14 @@
 // A page visitors may open whose records, or some of them, they may not read (T4676): its own
 // records refused is the page's refusal; another model's is left out, and the rest shows.
 
-import { type AuthIR, type SpecIR, validateAuth, validateSpec } from "@smithable/core";
+import {
+  type AuthIR,
+  type SpecIR,
+  type UxIR,
+  validateAuth,
+  validateSpec,
+  validateUx,
+} from "@smithable/core";
 import { expect, test } from "vitest";
 import { generateApp } from "./generate.js";
 
@@ -38,7 +45,11 @@ queries:
   openBills: { custom: true, returns: "Bill[]", description: Bills not yet paid. }
 `;
 
-const app = (read: string, signIn = "signIn: { providers: [email] }\ndefaultAccess: private") => {
+const app = (
+  read: string,
+  signIn = "signIn: { providers: [email] }\ndefaultAccess: private",
+  looks = "",
+) => {
   const ir = validateSpec({ path: "smithable.yml", text: SPEC }).ir as SpecIR;
   const auth = validateAuth(
     {
@@ -47,7 +58,9 @@ const app = (read: string, signIn = "signIn: { providers: [email] }\ndefaultAcce
     },
     ir,
   ).auth as AuthIR;
-  const files = generateApp(ir, { smithableVersion: "0.0.0", auth });
+  const ux = validateUx({ path: "smithable.ux.yml", text: `smithableUx: 0.1\n${looks}` }, ir)
+    .ux as UxIR;
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth, ux });
   return (path: string) => files.find((f) => f.path === path)?.content ?? "";
 };
 const page = (id: string) => `src/routes/${id}/index.tsx`;
@@ -78,14 +91,14 @@ test("a dashboard leaves out what visitors may not read, and never shows it as n
   for (const tile of ["billed", "latestBills", "perMonth"])
     expect(figures).toContain(`{data.${tile} !== undefined && (`);
   expect(figures).not.toContain("data.visits !== undefined");
-  expect(figures).toContain("empty: visits.length === 0 && !bills?.length,");
+  expect(figures).toContain("empty: visits.length === 0 && bills?.length === 0,");
 });
 
 test("a query over such records may still give visitors something, and its refusal leaves its tile out", () => {
   const asked = app("Visit")(page("asked"));
   expect(asked).not.toContain('"closed"');
   expect(asked).toContain(
-    "open: (await Promise.resolve(openBills(viewer)).catch(unlessRefused))?.slice(0, 5),",
+    "open: (await Promise.resolve().then(() => openBills(viewer)).catch(unlessRefused))?.slice(0, 5),",
   );
   expect(asked).toContain("{data.open !== undefined && (");
   expect(app("Visit, Bill")(page("asked"))).toContain(
@@ -99,8 +112,20 @@ test("a calendar's lanes and lengths, and a filter by records visitors may not r
   expect(week).toContain("lanes: (await personData.list(viewer).catch(unlessRefused))?.map(");
   for (const id of ["week", "visits"]) {
     const text = app("Visit")(page(id));
-    expect(text, id).toContain("(await workData.list(viewer).catch(unlessRefused))?.map(");
+    // For who signs in the choices are as they were; a visitor gets none, so no filter is drawn.
+    expect(text, id).toMatch(
+      /work: viewer \? \(pickWorkMany \? pickWorkChosen : \(await workData\.list\(viewer\)\)\.map\(.*\)\) : undefined, workSearch/,
+    );
     expect(text, id).toContain("hidden: !options.work,");
+  }
+});
+
+test("a filter always found by typing, or always listed, is not drawn for visitors either", () => {
+  for (const pick of ["search", "list"]) {
+    const looks = `pages:\n  visits: { filters: { pick: { work: ${pick} } } }\n`;
+    const visits = app("Visit", undefined, looks)(page("visits"));
+    expect(visits, pick).toMatch(/options: \{ work: viewer \? .* : undefined/);
+    expect(visits, pick).toContain("hidden: !options.work,");
   }
 });
 
