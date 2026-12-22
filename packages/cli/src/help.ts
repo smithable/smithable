@@ -285,9 +285,10 @@ export const COMMANDS: Command[] = [
     usage: 'ask "<request>"',
     text: [
       "A model proposes the change in plain language; it is applied after you",
-      "confirm (--yes applies it directly). Setting up models: docs/ai.md",
+      "confirm (--yes applies it directly). When only a part of it can be done it says so;",
+      "--part does that part. Setting up models: docs/ai.md",
     ],
-    options: ["yes", "dir"],
+    options: ["yes", "part", "dir"],
   },
   {
     name: "code",

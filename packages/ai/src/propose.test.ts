@@ -234,7 +234,8 @@ describe("proposeChange", () => {
     const same = { kind: "operations", operations: [{ op: "setApp", args: { name: "Acme CRM" } }] };
     const model = scripted([same]);
     const proposal = await propose("The app is called Acme CRM", [model]);
-    expect(proposal).toMatchObject({ kind: "none", reason: "This changes nothing." });
+    expect(proposal).toMatchObject({ kind: "failed" });
+    expect((proposal as { message: string }).message).toContain("it may be so already");
   });
 
   test("a list sent as a JSON string is read; one under another key is asked for again, by its shape (T1718)", async () => {
@@ -695,8 +696,8 @@ describe("the request answered is the one asked now (T4660)", () => {
   test("sent again, it is not offered: the person is told what it would have changed", async () => {
     const model = scripted([earlier, earlier]);
     const result = await ask(model);
-    expect(result).toMatchObject({ kind: "none" });
-    expect((result as { reason: string }).reason).toMatch(
+    expect(result).toMatchObject({ kind: "failed" });
+    expect((result as { message: string }).message).toMatch(
       /^The change I found is to the page team, not to what you asked about \(.*FollowUp.*\)/,
     );
   });
@@ -716,7 +717,7 @@ describe("the request answered is the one asked now (T4660)", () => {
       operations: [{ op: "setSearch", args: { page: "orders", fields: ["number", "customer"] } }],
     };
     const result = await propose("hello, add a phone number to customers", [scripted([same])]);
-    expect(result).toMatchObject({ kind: "none", reason: "This changes nothing." });
+    expect(result).toMatchObject({ kind: "failed" });
   });
 
   test("a step that changes nothing is left out of the plan", async () => {
@@ -975,7 +976,7 @@ describe("he tries harder (T4692)", () => {
 
   test.each([
     ["leaves a stand-in", hollow, "failed"],
-    ["changes something else", elsewhere, "none"],
+    ["changes something else", elsewhere, "failed"],
   ])(
     "the stronger model that %s after the first said no has had its turn",
     async (_w, answer, kind) => {
@@ -1032,14 +1033,14 @@ describe("he tries harder (T4692)", () => {
   });
 
   test("an address that names no stronger model is asked no more than before", async () => {
-    for (const [answer, times] of [
-      [cannot, 1],
-      [nothing, 1],
-      [elsewhere, 2],
+    for (const [answer, times, kind] of [
+      [cannot, 1, "none"],
+      [nothing, 1, "failed"],
+      [elsewhere, 2, "failed"],
     ] as const) {
       const model = scripted([answer, answer, answer]);
       let closer = 0;
-      expect((await run([model], { onCloser: () => closer++ })).kind).toBe("none");
+      expect((await run([model], { onCloser: () => closer++ })).kind).toBe(kind);
       expect(model.prompts).toHaveLength(times);
       expect(closer).toBe(0);
     }

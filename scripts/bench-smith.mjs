@@ -24,6 +24,7 @@ import { repo } from "./dev-app.mjs";
 import {
   acceptsQuestion,
   judgeFacts,
+  partlyRight,
   recordingFolder,
   requestProject,
   retryLimited,
@@ -250,7 +251,10 @@ async function scored(r, p) {
     return { right, why: right ? "" : `${got} for ${wanted.join(" or ")}` };
   }
   if (kind === "ambiguous") return { right: p.kind === "question", why: p.kind };
-  if (kind === "custom-code") return { right: p.kind === "none", why: p.kind };
+  if (kind === "partly") return partlyRight(r.outcome, p);
+  // "I can't", or the plan that says what could be written instead; never one with a part to apply.
+  if (kind === "custom-code")
+    return { right: p.kind === "none" || (p.kind === "plan" && !p.can), why: p.kind };
   if (kind === "data") return { right: p.kind !== "change", why: p.kind };
   if (kind === "spec-question" || kind === "docs-question") {
     if (p.kind !== "answer") return { right: false, why: p.kind };

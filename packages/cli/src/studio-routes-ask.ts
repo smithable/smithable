@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { LOSS_NO, type Proposal, searchPhrases } from "@smithable/ai";
+import { LOSS_NO, type Proposal, partOf, searchPhrases } from "@smithable/ai";
 import { applyProposal, proposalOutcome, proposeFor, providersFor, usageLine } from "./ask.js";
 import { logTokens } from "./context.js";
 import type { Outcome } from "./op.js";
@@ -113,7 +113,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
           : undefined;
     const before = steps ? proposalVerification(steps) : undefined;
     // A kept plan was made when the question was asked: its base is that one's.
-    const base = steps ? asked : undefined;
+    const base = steps || (proposal?.kind === "plan" && proposal.can) ? asked : undefined;
     pending[slot] = proposal
       ? { id, request: String(request), proposal, ...(base ? { base } : {}) }
       : undefined;
@@ -145,7 +145,37 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         ? { verification: before.verification }
         : {}),
       ...(rest.kind === "change" ? { files: undefined } : {}),
+      ...(rest.kind === "plan" && rest.can ? { can: { ...rest.can, files: undefined } } : {}),
       usage: usageLine(usage, rest.kind === "change" ? rest.generator : undefined),
+    });
+  }
+  // "Do the part I can" (honest-plan.md §3): the plan's part as the ordinary change it is, with its
+  // consequences and an Apply of its own. Bound to the plan by its id: an older one starts nothing.
+  if (req.method === "POST" && url.pathname === "/api/ask/part") {
+    const { id, scope } = await body();
+    const slot = scope === "reference-help" ? "referenceHelp" : "standard";
+    const current = pending[slot];
+    const part =
+      current?.id === id && current?.proposal.kind === "plan"
+        ? partOf(current.proposal)
+        : undefined;
+    if (!current || !part)
+      return json({
+        kind: "failed",
+        message: "That plan is no longer the latest one; ask again.",
+        usage: "",
+        id,
+      });
+    const usage = current.proposal.usage;
+    // The plan's own base stays: an app that changed since is found at Apply, and asked again.
+    pending[slot] = { ...current, proposal: { ...part, usage } };
+    const { verification } = proposalVerification(part.operations);
+    return json({
+      ...part,
+      files: undefined,
+      id,
+      ...(verification ? { verification } : {}),
+      usage: usageLine(usage),
     });
   }
   if (req.method === "POST" && url.pathname === "/api/ask/apply") {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { acceptsQuestion, indexedProject, requestProject } from "./smith-cases.mjs";
+import { acceptsQuestion, indexedProject, partlyRight, requestProject } from "./smith-cases.mjs";
 
 const set = JSON.parse(
   readFileSync(new URL("../docs/benchmarks/smith-requests.json", import.meta.url)),
@@ -60,4 +60,37 @@ test("a labelled question must offer both concrete readings in different choices
     false,
   );
   assert.equal(acceptsQuestion({}, proposal), false);
+});
+
+test("a request with a possible and an impossible part is right only with each in its place (T4693)", () => {
+  const outcome = { operations: ["addField"], model: "Customer", cannot: ["route", "map"] };
+  const phone = { op: "addField", args: { model: "Customer" } };
+  const can = { operations: [phone] };
+  const route = { wants: "The shortest Route", why: "Nothing works one out." };
+  const right = (p) => partlyRight(outcome, p).right;
+  assert.ok(right({ kind: "plan", can, cannot: [route] }));
+  assert.ok(!right({ kind: "change", ...can }));
+  assert.ok(!right({ kind: "none", reason: "no" }));
+  assert.ok(!right({ kind: "plan", cannot: [route] }));
+  assert.ok(!right({ kind: "plan", can: { operations: [phone, phone] }, cannot: [route] }));
+  const other = { op: "addField", args: { model: "Order" } };
+  assert.ok(!right({ kind: "plan", can: { operations: [other] }, cannot: [route] }));
+  assert.ok(!right({ kind: "plan", can, cannot: [{ wants: "a phone number", why: "not a map" }] }));
+  assert.ok(!right({ kind: "plan", can, cannot: [{ wants: "a phone number", why: "" }] }));
+  assert.ok(!right({ kind: "plan", can, cannot: [route, { wants: "a phone number", why: "" }] }));
+});
+
+test("the set of half-possible requests holds at least twenty, on starters there are (T4693)", () => {
+  const { requests } = JSON.parse(
+    readFileSync(new URL("../docs/benchmarks/honest-plan-requests.json", import.meta.url)),
+  );
+  const partly = requests.filter((r) => r.kind === "partly");
+  assert.ok(partly.filter((r) => r.outcome.operations.length).length >= 20);
+  assert.equal(new Set(requests.map((r) => r.id)).size, requests.length);
+  for (const r of requests)
+    assert.ok(existsSync(new URL(`../examples/${r.starter}/`, import.meta.url)), r.id);
+  for (const r of partly) {
+    assert.ok(r.outcome.cannot.length, r.id);
+    assert.equal(Boolean(r.outcome.model), r.outcome.operations.length > 0, r.id);
+  }
 });
