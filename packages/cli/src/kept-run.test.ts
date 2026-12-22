@@ -143,6 +143,18 @@ test("a run that is cut off, or leaves an example out, is inconclusive", async (
   });
   await checkKept(dir, "local", { run: async () => ({ read: undefined, why: "No copy." }) });
   expect(kept(dir)).toMatchObject({ state: "inconclusive", says: "No copy." });
+  // Also where the spec's own check fails, which blocks the checks that need it.
+  writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\nmodels: 3\n");
+  commit(dir, "a spec that cannot be read");
+  await checkKept(dir, "local", { run: async () => ({ read: undefined, why: "No copy." }) });
+  let v: Verification | undefined;
+  verify(dir, captureIo(), {
+    onResult: (one) => {
+      v = one;
+    },
+  });
+  expect(checkOf(v as Verification, "spec").state).toBe("failed");
+  expect(checkOf(v as Verification, "kept").says).toBe("No copy.");
 });
 
 test("a run overtaken by a newer change leaves the newer one not run", async () => {

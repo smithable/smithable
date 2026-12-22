@@ -667,6 +667,7 @@ export function verify(
   const kept = readKept(dir, revision, env.where);
   const v = kept ?? resultFor(dir, revision, env, depth);
   if (!kept) {
+    const rules = checkOf(v, "kept");
     const { ir, auth } = loadSpec(dir, quiet);
     setCheck(
       v,
@@ -679,6 +680,8 @@ export function verify(
         setCheck(v, id, "not-run", "Not run.", {
           reason: "It runs with a change (smithable op); this revision has no result from one.",
         });
+    // The rules have a run of their own: what it said stands, whatever the spec's check says.
+    v.checks = v.checks.map((c) => (c.id === "kept" ? rules : c));
   }
   // A browser report is recorded at depth browser, over the checks of the depths before it.
   deepen(v, flags.record ? "browser" : depth);

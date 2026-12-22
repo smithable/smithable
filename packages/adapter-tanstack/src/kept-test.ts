@@ -153,6 +153,7 @@ const GUARD_SOURCE = `// Nothing goes out of a kept rule's run: a connection, a 
 import childProcess from "node:child_process";
 import dgram from "node:dgram";
 import dns from "node:dns";
+import { writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import net from "node:net";
 import workers from "node:worker_threads";
@@ -161,6 +162,10 @@ const attempts: string[] = [];
 (globalThis as { keptAttempts?: string[] }).keptAttempts = attempts;
 const refused = (what: string) => {
   attempts.push(what);
+  // A report already written is none any more: this may come after the last example.
+  try {
+    writeFileSync(process.env.${KEPT_REPORT} as string, "");
+  } catch {}
   return new Error("Nothing goes out while a kept rule is checked.");
 };
 const throws = (what: string) =>
