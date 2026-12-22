@@ -353,11 +353,16 @@ done
 
 # T2817: the checks start on a machine that is not busier than its cores. Three gates on 2026-12-10 failed only on
 # app and Studio start-up timeouts at a load near 14 on 8 cores. The gate reads the first figure of /proc/loadavg
-# (GATE_LOADAVG names another file, for the tests) every GATE_LOAD_POLL seconds (30) while it is at or above the
+# (GATE_LOADAVG names another file, for the tests) every GATE_LOAD_POLL seconds (10) while it is at or above the
 # cores, for GATE_LOAD_WAIT seconds at most (900; 0 turns the wait off), then goes on as before:
 # TEST_PATIENCE below is set from the load at that moment.
+# A job of its own (GATE_RUN) waits a minute at most (T4792): it holds the turn meanwhile, and on 2026-12-22 such
+# jobs held it for 143 minutes, most of them to run for less than two. One that is long and sensitive to load,
+# such as Studio's whole walk, asks for more with GATE_LOAD_WAIT.
 . "$(dirname "${BASH_SOURCE[0]}")/load-wait.sh"
-wait_for_load gate.sh "${GATE_LOAD_WAIT:-900}" GATE_LOAD_WAIT
+load_wait=900
+[ -z "${GATE_RUN:-}" ] || load_wait=60
+wait_for_load gate.sh "${GATE_LOAD_WAIT:-$load_wait}" GATE_LOAD_WAIT
 
 # How patient the checks are: their waits (a minute for a page in Studio's check, the apps'
 # health) are multiplied by TEST_PATIENCE, set here unless given: 2 as a rule, since the gate's
