@@ -1,6 +1,6 @@
 # When Smith cannot do it: try harder, then an honest plan (design)
 
-Status: proposed 2026-12-22 (T4649). Nothing is built. Johan's decision the same day: "If Smith interprets the message as a change request, but can't figure it out, he should try harder, according to the model escalation pattern. If the model still thinks that this is not doable with core smithable, then it will suggest custom work and estimate build time and cost and what might not work still. On failure or if Smith gives up, the user gets the option to report the issue/feature request."
+Status: proposed 2026-12-22 (T4649). Nothing is built but the check for a stand-in text (§2, T4771). Johan's decision the same day: "If Smith interprets the message as a change request, but can't figure it out, he should try harder, according to the model escalation pattern. If the model still thinks that this is not doable with core smithable, then it will suggest custom work and estimate build time and cost and what might not work still. On failure or if Smith gives up, the user gets the option to report the issue/feature request."
 
 No spec construct is added: this is what Smith answers, not what an app is. Builds on ARCHITECTURE §9.1 and §9.2 and on [change-verified.md](change-verified.md) §4.1 (a plan is tied to its base).
 
@@ -23,7 +23,7 @@ Read at `80b824d9f`. All lines are in `packages/ai/src/propose.ts` unless named.
 
 ## 2. He tries harder
 
-A model has **given up** when it says "cannot", when its plan changes nothing or something else, when its answers keep failing the checks, or when it says that its plan leaves out a part of the request (§3). Whichever it is, the next step gets the request, until the strongest allowed one has answered.
+A model has **given up** when it says "cannot", when its plan changes nothing or something else, when a text in it is only a stand-in such as "placeholder" (built: `packages/ai/src/placeholder.ts`), when its answers keep failing the checks, or when it says that its plan leaves out a part of the request (§3). Whichever it is, the next step gets the request, until the strongest allowed one has answered.
 
 - **A step is a model, not an address.** A provider may name the stronger model behind it: `stronger: { model, location }`, set by the host beside the address. When that step is allowed, the address is asked again with the mark it already understands. A provider that names none is not asked again: the same model would only be paid twice.
 - **Every step passes the AI policy by itself,** the one behind an address too. `route` (`provider.ts:522`) checks a provider's own location today; the same check is made of `stronger.location` before the mark is ever sent, the repair rounds of today included. A location that is not said is not allowed under any policy but `best-available`. The host answers for what it says, as it does for a provider's location now.
