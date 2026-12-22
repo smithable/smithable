@@ -127,6 +127,28 @@ test("a kept message is kept before its mail is sent, once however often it is p
   expect(m.did).toHaveLength(4);
 });
 
+test("with keep alone the message is only kept, once, and the app's outgoing entries tell of it", async () => {
+  const told = "outgoing:\n  asked: { when: Enquiry created, to: mail, recipient: admin }\n";
+  const files = app("{ keep: Enquiry }", told);
+  const contact = await contactOf(pageOf(files));
+  await Promise.all([contact({ data }), contact({ data })]);
+  expect(m.did).toEqual(["kept"]);
+  // No recipient is looked up, and the block says "Contact us" where the app has no words for it.
+  expect(pageOf(files)).not.toMatch(/mailOwner|ownerOf|queueContact|cannot be reached/);
+  expect(pageOf(files)).toContain("title={w.contactUs}");
+  // The kept record is made as any other: its creation is what the entry waits for.
+  const file = (path: string) => files.find((f) => f.path === path)?.content;
+  expect(file("src/generated/enquiry.server.ts")).toMatch(/outgoing\(tx, viewer, "Enquiry"/);
+  expect(file("src/generated/outgoing.server.ts")).toContain("asked");
+});
+
+test("a landing form leaves out the reference a record's page fills", () => {
+  const home = "  home: { route: /, landing: { contact: { form: Enquiry } } }\n";
+  const route = app("{ keep: Enquiry }", home).find((f) => f.path === "src/routes/index.tsx");
+  expect(route?.content).toContain("options={{ projectId: null }}");
+  expect(route?.content).toContain("await createEnquiry({ data: values })");
+});
+
 test("two submissions of the same words are both kept and mailed, and so is one without an id", async () => {
   const contact = await contactOf(pageOf(app("{ to: owner, keep: Enquiry }")));
   await Promise.all([contact({ data }), contact({ data: { ...data, _once: "two" } })]);

@@ -14,7 +14,7 @@ pages:
       latest: { layout: grid, columns: 3, band: muted }
       gallery: { columns: 2 }
   jobs:
-    table: { view: cards, sort: year, open: picture }
+    table: { view: cards, open: picture }        # the newest first
     record: { pictures: top }
   enquiries:
     table:

@@ -183,6 +183,14 @@ export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFi
       zone: SCAFFOLD.has(path) ? "scaffold" : "kit",
     }));
   if (ctx.auth && !hasSignIn(ctx.auth)) withoutSignIn(files);
+  // Likewise the outbox's, for apps where no mail says where a reply goes.
+  if (!ctx.ir.outgoing.some((o) => o.replyTo))
+    for (const file of files)
+      if (file.path === "src/kit/outgoing.server.ts")
+        file.content = file.content.replace(
+          /^ *\/\* reply-to \*\/[\s\S]*?\/\* end-reply-to \*\/\n/gm,
+          "",
+        );
   // Keep the shared kit byte-identical for apps without an inverse band.
   if (
     !Object.values(ctx.ux.pages).some((page) =>
@@ -854,6 +862,11 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           "src/kit/tell.server.ts",
         ],
         used: ({ ir }) => ir.outgoing.length > 0,
+      },
+      {
+        // Where a reply to a mail goes, from the record (the entry's replyTo).
+        files: ["src/kit/reply-to.ts", "src/kit/reply-to.test.ts"],
+        used: ({ ir }) => ir.outgoing.some((o) => o.replyTo),
       },
       {
         // A sent document's link (record-documents.md §5) and a pay link (payments.md §4.1).

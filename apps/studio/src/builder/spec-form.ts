@@ -782,11 +782,11 @@ export function operationFor(
         if (path.length === 3 && value === undefined) return op("setContact", {});
         const next = setIn(at(whole, path.slice(0, 3)), path.slice(3), value) as unknown;
         const contact = typeof next === "string" ? { to: next } : (next as Record<string, unknown>);
-        if (typeof contact?.to === "string")
-          return op("setContact", {
-            to: contact.to,
-            ...(typeof contact.keep === "string" ? { keep: contact.keep } : {}),
-          });
+        const said = {
+          ...(typeof contact?.to === "string" ? { to: contact.to } : {}),
+          ...(typeof contact?.keep === "string" ? { keep: contact.keep } : {}),
+        };
+        if (Object.keys(said).length) return op("setContact", said);
       }
       // A landing page's or a page of sections' parts: one taken away, and which records one shows.
       // (The hero's buttons and shortcuts stay with editSpec: their keys are every section's.)

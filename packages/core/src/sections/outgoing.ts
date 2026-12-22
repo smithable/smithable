@@ -43,6 +43,7 @@ import {
   readToNode,
   recipientText,
   renameHint,
+  replyToProblem,
 } from "./outgoing/recipients.js";
 import {
   fieldsSchema,
@@ -92,6 +93,12 @@ export const outgoingSection: SpecSection<"outgoing"> = {
           maximum: 365,
           description:
             "How many days the {view} link to the sent copy opens, counted from the send (1 to 365; 60 unsaid).",
+        },
+        replyTo: {
+          type: "string",
+          pattern: FIELD_NAME_PATTERN.source,
+          description:
+            "For a mail about a record: an email field of it, where a reply goes (the visitor who sent an enquiry). The mail is still from the app and goes to its recipient alone; empty or no single address, a reply goes to the app's own.",
         },
         to: {
           anyOf: [
@@ -177,6 +184,7 @@ export const outgoingSection: SpecSection<"outgoing"> = {
           "list",
           "empty",
           "viewDays",
+          "replyTo",
         ],
       });
       const byKey = new Map(known.map((e) => [e.key, e]));
@@ -323,6 +331,20 @@ export const outgoingSection: SpecSection<"outgoing"> = {
         }
         entry.viewDays = days;
       }
+      const replyToEntry = byKey.get("replyTo");
+      if (replyToEntry) {
+        const replyTo = readString(ctx, replyToEntry.value, `"replyTo" of ${where}`);
+        if (replyTo === undefined) continue;
+        const problem = replyToProblem(replyTo, {
+          model,
+          channels: "channels" in t ? t.channels : undefined,
+        });
+        if (problem) {
+          ctx.error(replyToEntry.value, "invalid-outgoing", `${capital(where)}: ${problem}`);
+          continue;
+        }
+        entry.replyTo = replyTo;
+      }
       const recipientEntry = byKey.get("recipient");
       const recipientText = recipientEntry
         ? readString(ctx, recipientEntry.value, `"recipient" of ${where}`)
@@ -420,6 +442,8 @@ export const outgoingSection: SpecSection<"outgoing"> = {
             [...at, "recipient"],
             recipientText({ ...list, each: { ...list.each, field: effect.to } }),
           );
+        if (o.replyTo === effect.from && o.when.model === effect.model)
+          spec.set([...at, "replyTo"], effect.to);
         if (path[0] === effect.from && o.when.model === effect.model)
           spec.set([...at, "recipient"], [effect.to, ...path.slice(1)].join("."));
         if (path.length === 2 && path[1] === effect.from) {
@@ -445,7 +469,10 @@ export const outgoingSection: SpecSection<"outgoing"> = {
               refusal: `"${o.name}" under outgoing wants a value ${effect.model}.${effect.field} no longer has; change or remove it first.`,
             };
         }
-        if (o.when.model === effect.model && path[0] === effect.field)
+        if (
+          o.when.model === effect.model &&
+          (path[0] === effect.field || o.replyTo === effect.field)
+        )
           return { refusal: uses(effect.model, effect.field) };
         if (
           effect.kind === "remove-field" &&

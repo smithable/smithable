@@ -5009,6 +5009,47 @@ async function painterFlow(dir, base) {
     console.log(
       "  ✓ painter: the landing grid covers link to pictured projects, and text-only jobs still work",
     );
+    // Asking without choosing a job, and from a job's page (T4662): both are kept in one list and
+    // told to whoever runs the app; only the second names a job.
+    await open(page, base);
+    await page
+      .locator("[data-hero]")
+      .getByRole("link", { name: "Ask for a quote", exact: true })
+      .click();
+    await page.waitForURL(`${base}/#contact`);
+    const [chosen] = query(dir, "SELECT id FROM jobs WHERE surface = 'facade' ORDER BY id");
+    for (const [path, name] of [
+      ["", "Front Page"],
+      [`/jobs/${chosen.id}`, "From A Job"],
+    ]) {
+      if (path) await open(page, `${base}${path}`);
+      const asking = page.locator("form").filter({ has: page.getByLabel(/^(Your )?message/i) });
+      if (!path && (await asking.getByLabel("Job", { exact: true }).count()))
+        throw new Error("the front page's form asks for a job");
+      await asking.getByLabel(/^(Your )?name/i).fill(name);
+      await asking.getByLabel(/^(Your )?email/i).fill("visitor@example.ax");
+      await asking.getByLabel(/^(Your )?message/i).fill("Please paint our porch.");
+      await asking.getByRole("button", { name: "Send enquiry", exact: true }).click();
+      await page.getByText(/^Thank you\./).waitFor();
+    }
+    const received = query(
+      dir,
+      `SELECT e.name, e.job_id AS job, m.subject, m."to", m.reply_to AS reply FROM enquiries e
+       LEFT JOIN outgoing_mail m ON m.model = 'Enquiry' AND m.record_id = e.id
+       WHERE e.email = 'visitor@example.ax' ORDER BY e.id`,
+    );
+    if (
+      JSON.stringify(received.map((r) => [r.name, r.job, r.subject])) !==
+        JSON.stringify([
+          ["Front Page", null, "Enquiry from Front Page"],
+          ["From A Job", chosen.id, "Enquiry from From A Job"],
+        ]) ||
+      received.some((r) => !r.to || r.to === r.reply || r.reply !== "visitor@example.ax")
+    )
+      throw new Error(`the enquiries were kept and mailed as ${JSON.stringify(received)}`);
+    console.log(
+      "  ✓ painter: the first button leads to the form; an enquiry with or without a job is kept in one list, and each is mailed once",
+    );
     await signInAs(page, base, "admin");
     await open(page, `${base}/enquiries/1`);
     await page.getByRole("button", { name: "Mark contacted", exact: true }).click();

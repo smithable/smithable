@@ -74,6 +74,17 @@ test("validate --explain says what a hero's buttons open, by rule or as written"
   expect(invoicing.stdout).toContain("home hero: button opens overview; no second button");
 });
 
+test("validate --explain says where a form's message goes, and that a hero leads to its page's form", async () => {
+  const io = captureIo();
+  expect(await run(["validate", join(examples, "painter"), "--explain"], io)).toBe(0);
+  expect(io.stdout).toContain(
+    "home hero: button leads to the form in contact (by rule: visitors may not open start, and the page has a form they can send; say another page with button); second button opens jobs",
+  );
+  expect(io.stdout).toContain(
+    "jobs contact: mails nobody itself (outgoing enquiryReceived tells of it), keeps a copy in Enquiry, its job filled with the record by the server",
+  );
+});
+
 test("validate --explain says what each articles page reads, none for a part left out (T2721)", async () => {
   const io = captureIo();
   expect(await run(["validate", join(examples, "status"), "--explain"], io)).toBe(0);

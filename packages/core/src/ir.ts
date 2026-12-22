@@ -490,8 +490,8 @@ export interface PageIR extends SemanticText {
   import?: boolean;
   /** The page lists only the viewer's own records (my items, my orders); it needs sign-in. */
   mine?: true;
-  /** A "contact" block on the record page that mails the record's owner, or the user a field of the model names; `keep` names a model a copy of each message is stored in, and `link` its reference to this page's model, which the server fills from the record. */
-  contact?: { to: string; keep?: string; link?: string };
+  /** A "contact" block on the record page that mails the record's owner, or the user a field of the model names; `keep` names a model a copy of each message is stored in (alone, without `to`, nobody is mailed here: the app's own `outgoing` entry tells whom it says), and `link` its reference to this page's model, which the server fills from the record. */
+  contact?: { to?: string; keep?: string; link?: string };
   /** A crud page's record as a document (record-documents.md §4): each block names its fields. */
   document?: DocumentIR;
 }
@@ -948,6 +948,8 @@ export interface OutgoingIR {
   empty?: "skip" | "send";
   /** How many days a `{view}` link opens, from the send (record-documents.md §5); 60 unsaid. */
   viewDays?: number;
+  /** The record's email field a reply to the mail goes to; unsaid, the app's own address. */
+  replyTo?: string;
 }
 
 /**
