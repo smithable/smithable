@@ -733,6 +733,8 @@ if (typeof window !== "undefined" && window.parent !== window) {
   // The page the preview is on, for Studio's address bar: after every navigation, including
   // the app's own (the router uses the History API) and Back.
   let pageNow = location.pathname;
+  // How often the page has gone to another page: an answer asked for before that is old.
+  let pageMoves = 0;
   // Loaded on the sign-in page and not left since: the first sign-in below is for that alone.
   let loadedThere = pageNow === "/sign-in";
   const report = () => {
@@ -747,6 +749,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
     post({ type: "navigated", path, documentId, navigationId, followContext });
     const from = pageNow;
     pageNow = location.pathname;
+    if (pageNow !== from) pageMoves++;
     if (pageNow !== "/sign-in") loadedThere = false;
     if (from !== "/sign-in" && pageNow === "/sign-in") signInAgain();
   };
@@ -844,13 +847,14 @@ if (typeof window !== "undefined" && window.parent !== window) {
     try {
       sessionStorage.setItem(SIGNING_OUT, "");
     } catch {}
-    // An answer that comes after the page moved on (a sign-in goes by the sign-in page) is old.
-    const asked = location.pathname;
+    // An answer that comes after the page went anywhere (a sign-in goes by the sign-in page,
+    // also there and back) is old.
+    const asked = pageMoves;
     if (midway && window.fetch)
       window
         .fetch("/api/auth/get-session", { cache: "no-store", credentials: "same-origin" })
         .then((answer) => (answer.ok ? answer.json() : { failed: true }))
-        .then((session) => session === null && location.pathname === asked && signedOut())
+        .then((session) => session === null && pageMoves === asked && signedOut())
         .catch(() => {});
   }
   document.addEventListener(

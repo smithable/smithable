@@ -463,6 +463,18 @@ test("a page loaded in the middle of a sign-out tells Studio once the session is
   await flush();
   moved.send({ type: "smithable:select-mode", on: false });
   expect(moved.posted.map((m) => m.type)).not.toContain("signed-out");
+  // Also there and back, on the same page as it asked from.
+  const round: Record<string, string> = {};
+  const first = page("/home", round);
+  first.send({ type: "smithable:select-mode", on: false });
+  first.signOut();
+  const back = page("/home", round);
+  back.session(null);
+  back.navigate("/sign-in?redirect=/home");
+  back.navigate("/home");
+  await flush();
+  back.send({ type: "smithable:select-mode", on: false });
+  expect(back.posted.map((m) => m.type)).not.toContain("signed-out");
 });
 
 test("Follow's sign-in page (?as=) is left to sign in as the sample user, never as admin (T1752)", () => {
