@@ -96,7 +96,7 @@ test("validate --explain says where a form's message goes, and that a hero leads
   const io = captureIo();
   expect(await run(["validate", join(examples, "painter"), "--explain"], io)).toBe(0);
   expect(io.stdout).toContain(
-    "home hero: button leads to the form in contact (by rule: visitors may not open start, and the page has a form they can send; say another page with button); second button opens jobs",
+    "home hero: button leads to the form in contact (by rule: visitors may not open start, and the page has a form they can send; say another page with button); second button leads to gallery on home",
   );
   expect(io.stdout).toContain(
     "jobs contact: mails nobody itself (outgoing enquiryReceived tells of it), keeps a copy in Enquiry, its job filled with the record by the server",
