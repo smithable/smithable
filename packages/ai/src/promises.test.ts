@@ -390,7 +390,10 @@ test("only what stands in the way of the form it adds is taken away", async () =
   const more = [
     { op: "addSectionsPage", args: { page: "about" } },
     { op: "addSection", args: { page: "about", section: "reach", kind: "contact" } },
-    { op: "addModel", args: { model: "Booking", fields: { name: "string!", job: "Project" } } },
+    {
+      op: "addModel",
+      args: { model: "Booking", fields: { name: "string!", job: "Project", next: "Project" } },
+    },
     { op: "addPage", args: { page: "bookings", model: "Booking" } },
     {
       op: "setPublic",
@@ -408,6 +411,17 @@ test("only what stands in the way of the form it adds is taken away", async () =
   expect(other.spec).toContain("form: Enquiry");
   expect(other.spec).toContain("job: Project");
   expect(other.spec).toContain("reach");
+
+  // One form came of it and another did not, for a second link: what went for the other is back.
+  const both = await drafted([
+    [...FIRST, ...more],
+    [
+      ...REMEDY,
+      { op: "removeField", args: { model: "Booking", field: "job" } },
+      { op: "addSection", args: { page: "home", section: "book", form: "Booking" } },
+    ],
+  ]);
+  expect(both.spec).toContain("job: Project");
 });
 
 test("a link the list filters by and a mail shows leaves both, and nothing else does", async () => {
@@ -431,20 +445,29 @@ test("a link the list filters by and a mail shows leaves both, and nothing else 
   expect(spec).toMatch(/show: \[email\]/);
 });
 
-test("a firm's details go in only as the person gave them", () => {
+test("a firm's details go in only as the person's sentence on them has them", () => {
   const said =
-    "Our phone is +358 18 555 0142, open Mon-Fri 9-17 at Storgatan 1, Mariehamn. Our boss's private email is boss@roof.example.";
-  expect(
-    givenDetails(said, {
-      phone: "018 555 0142",
-      email: "boss@roof.example",
-      hours: "Monday to Friday 9 to 17",
-      address: "Storgatan 1, Mariehamn",
-    }),
-  ).toEqual({ hours: "Monday to Friday 9 to 17", address: "Storgatan 1, Mariehamn" });
-  expect(givenDetails(said, { phone: "+358 18 555 0142" })).toEqual({ phone: "+358 18 555 0142" });
-  expect(givenDetails(said, { phone: "+358 40 123 4567", hours: "8-16" })).toEqual({});
-  expect(givenDetails(said, { phone: "ask us", hours: "every day" })).toEqual({});
+    "Our phone is +358 18 555 0142 and our address is Storgatan 1, Mariehamn. Show our opening hours, Mon-Fri 9-17. The supplier is orders@supplier.example. Our private email is boss@roof.example. Our e-mail är privat: chef@roof.example. We sold 185550199 tiles.";
+  const good = {
+    phone: "+358 (18) 555-0142",
+    hours: "Mon-Fri 9-17",
+    address: "Storgatan 1, Mariehamn",
+  };
+  expect(givenDetails(said, good)).toEqual(good);
+  for (const bad of [
+    { email: "orders@supplier.example" },
+    { email: "boss@roof.example" },
+    { email: "chef@roof.example" },
+    { phone: "185550199" },
+    { phone: "555 0142" },
+    { phone: "ask us" },
+    { hours: "Sun 17-9" },
+    { address: "Mariehamn, Storgatan 1" },
+    { address: " " },
+  ])
+    expect(givenDetails(said, bad)).toEqual({});
+  // Not read to its end: what comes after may keep it private.
+  expect(givenDetails(`${said}${" We build roofs.".repeat(1000)}`, good)).toEqual({});
 });
 
 test("no number of missing things outweighs one that exposes somebody", () => {

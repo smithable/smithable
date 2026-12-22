@@ -136,7 +136,7 @@ const NEGATED =
   /(?<!\p{L})(?:no|not|never|without|cannot|inte|inga|ingen|inget|ej|utan)(?!\p{L})|n['’]t(?!\p{L})/iu;
 /** Kept to some: a detail or a page in such a sentence is not for visitors. */
 const KEPT =
-  /(?<!\p{L})(?:only|private|internal|registered|restricted|confidential|(?:for|to) (?:our |the )?(?:staff|team|admins?|administrators?|members?|employees?|colleagues?|subscribers?)|endast|bara|internt?|interna)(?!\p{L})/iu;
+  /(?<!\p{L})(?:only|private|internal|registered|restricted|confidential|privata?|konfidentiell\p{L}*|(?:for|to) (?:our |the )?(?:staff|team|admins?|administrators?|members?|employees?|colleagues?|subscribers?)|endast|bara|internt?|interna)(?!\p{L})/iu;
 /** A phone number or an email address the text gives. */
 const GIVEN: Partial<Record<Detail, RegExp>> = {
   phone: /\+?\d[\d ()-]{5,}\d/,
@@ -243,6 +243,39 @@ const openPages = ({ ir, auth }: App) =>
  */
 const NO_ACCESS = "Leave who may see, read or add anything as it is.";
 
+/**
+ * The person's sentences about the firm's own details: not a supplier's or a customer's, and not
+ * what they keep private or do not want.
+ */
+const ownSaid = (own: string) =>
+  own
+    .split(/(?<=[!?\n]|\.(?=\s|$))/)
+    .filter(
+      (one) =>
+        !KEPT.test(one) &&
+        !NEGATED.test(one) &&
+        !/(?<!\p{L})(?:supplier|customer|client|partner|leverantör|kund)/iu.test(one) &&
+        (OUR_DETAILS.some(([re]) => re.test(one)) ||
+          [...one.matchAll(CONTACT)].some((m) => !OTHERS.test(one.slice(0, m.index)))),
+    );
+
+/** Of a firm's details, those one of these sentences gives word for word, a phone by its digits. */
+export function givenDetails(description: string, details: Record<string, unknown>) {
+  const plain = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
+  const said = description.length <= READ ? ownSaid(asked(description)) : [];
+  const gives = (detail: string, value: string) => {
+    if (detail !== "phone") return said.some((one) => plain(one).includes(plain(value)));
+    const digits = value.replace(/\D/g, "");
+    const numbers = said.flatMap((one) => one.match(/\+?\d[\d ()-]{5,}\d/g) ?? []);
+    return numbers.some((n) => n.replace(/\D/g, "") === digits);
+  };
+  return Object.fromEntries(
+    Object.entries(details).filter(
+      ([detail, v]) => typeof v === "string" && v.trim() && gives(detail, v),
+    ),
+  );
+}
+
 function contactMissing(app: App, all: string, own: string): Unkept | undefined {
   const text = all
     .split(/(?<=[!?\n]|\.(?=\s|$))/)
@@ -283,50 +316,13 @@ function contactMissing(app: App, all: string, own: string): Unkept | undefined 
     };
   const unsaid = asked.filter((any) => !any.some((d) => places.some((p) => p[d])));
   if (!unsaid.length) return undefined;
-  // Given by the person beside the words for it, not anybody's number anywhere.
-  const sentences = own.split(/(?<=[!?\n]|\.(?=\s|$))/);
-  const beside = sentences
-    .filter(
-      (one) =>
-        !KEPT.test(one) &&
-        !NEGATED.test(one) &&
-        !/(?<!\p{L})(?:supplier|customer|client|partner|leverantör|kund)/iu.test(one) &&
-        (OUR_DETAILS.some(([re]) => re.test(one)) ||
-          [...one.matchAll(CONTACT)].some((m) => !OTHERS.test(one.slice(0, m.index)))),
-    )
-    .join("");
-  if (unsaid.some((any) => any.some((d) => GIVEN[d]?.test(beside))))
+  if (unsaid.some((any) => any.some((d) => ownSaid(own).some((one) => GIVEN[d]?.test(one)))))
     return {
       what,
       fix: `The contact section is there and empty: give the details the description says with setBusiness (e.g. { "phone": "…" }). Never make one up, and leave out one it keeps private. ${NO_ACCESS}`,
     };
   const need = unsaid.map((any) => any.map((d) => DETAILS[d]).join(" or "));
   return { what, needs: `there is a place for them, and I need your ${need.join(", your ")}` };
-}
-
-/**
- * Of a firm's details, those the person's own words give and do not keep private: a phone number
- * by its digits, hours by their numbers, anything else word for word.
- */
-export function givenDetails(description: string, details: Record<string, unknown>) {
-  const said = asked(description)
-    .split(/(?<=[!?\n]|\.(?=\s|$))/)
-    .filter((one) => !KEPT.test(one) && !NEGATED.test(one))
-    .join("")
-    .toLowerCase();
-  const words = new Set(said.match(/[\p{L}\p{N}]+/gu));
-  const gives = (detail: string, value: string) => {
-    if (detail === "phone") {
-      const digits = value.replace(/\D/g, "");
-      return digits.length > 4 && said.replace(/\D/g, "").includes(digits);
-    }
-    if (detail === "email") return said.includes(value.toLowerCase());
-    const parts = value.toLowerCase().match(detail === "hours" ? /\d+/g : /[\p{L}\p{N}]+/gu);
-    return !!parts?.every((part) => words.has(part));
-  };
-  return Object.fromEntries(
-    Object.entries(details).filter(([detail, v]) => typeof v === "string" && v && gives(detail, v)),
-  );
 }
 
 /** What a missing form is called. */

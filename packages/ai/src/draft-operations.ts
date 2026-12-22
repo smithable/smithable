@@ -546,6 +546,19 @@ function addingSteps(files: ProjectFiles, steps: Step[], description: string): S
     ];
   });
 }
+/** Whether each thing an answer takes away made room for a form that is there now. */
+function formsCame(files: ProjectFiles, steps: Step[]): boolean {
+  const { ir } = validateSpec({ path: "smithable.yml", text: files.spec });
+  const came = steps
+    .filter(({ op, args }) => op === "addSection" && args.form)
+    .map(({ args }) => args)
+    .filter((f) => ir?.pages.find((p) => p.id === f.page)?.sections.some((s) => s.form === f.form));
+  return steps.every(({ op, args }) =>
+    op === "removeSection"
+      ? came.some((f) => f.page === args.page)
+      : op !== "removeField" || came.some((f) => f.form === args.model),
+  );
+}
 /** What the app promises and does not have: more than one small flaw its remedy may bring. */
 const UNKEPT = "promise-unkept";
 export const weigh = (flaws: { code: string }[]) => {
@@ -780,11 +793,7 @@ export async function draftProjectByOperations(options: {
       const before = { files, count: done.length };
       let outcome = applyAll(files, done, steps);
       // What was taken away for a form that did not come of it is put back.
-      if (
-        adding &&
-        steps.some((step) => !ADDS.has(step.op)) &&
-        unkeptPromises(toFiles(outcome.files), options.description).some((u) => u.what === A_FORM)
-      ) {
+      if (adding && steps.some((step) => !ADDS.has(step.op)) && !formsCame(outcome.files, steps)) {
         done.length = before.count;
         outcome = applyAll(
           before.files,
@@ -840,7 +849,10 @@ export async function draftProjectByOperations(options: {
           if (adding && (brought.length || files.auth !== before.files.auth)) {
             files = before.files;
             done.length = before.count;
-            held.push(...brought.map((f) => `What you added was left out: ${f.message}`));
+            const why = brought.length
+              ? brought.map((f) => f.message)
+              : ["it changed who may see, read or add something."];
+            held.push(...why.map((reason) => `What you added was left out: ${reason}`));
           }
           // A site's own words are no request: its import has checks of its own.
           // The bench's critique judges a draft by its flaws, as before.
