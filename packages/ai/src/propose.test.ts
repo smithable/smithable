@@ -1110,3 +1110,43 @@ describe("he tries harder (T4692)", () => {
     expect(heldBack([local, provider], "local-only")).toContain("on this machine");
   });
 });
+
+describe("a change that brings a visitor form's stage (T4776)", () => {
+  const auth =
+    "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles: { admin: {} }\npublic: { pages: [home], create: [Message] }\n";
+  const shop = (status: string, actions = "") => `smithable: 0.1
+app: { name: Florist }
+models:
+  Message:
+    fields: { name: string!, email: email!, status: ${status} }
+pages:
+  home: { landing: { contact: { form: Message } } }
+  messages: { crud: Message }
+${actions}`;
+  const planned = async (before: string, operations: unknown[]) => {
+    const result = await proposeChange({
+      request: "keep track of the status of messages",
+      files: { spec: before, auth },
+      context: buildContext(index, "keep track of the status of messages"),
+      providers: [scripted([{ kind: "operations", operations }])],
+    });
+    if (result.kind !== "change") throw new Error(JSON.stringify(result));
+    return result.operations.map((o) => o.op);
+  };
+
+  test("gets the action that sets it", async () => {
+    const ops = await planned(shop("{ type: new | answered, default: new }"), [
+      { op: "setFieldRules", args: { model: "Message", field: "status", by: "app" } },
+    ]);
+    expect(ops).toEqual(["setFieldRules", "addAction"]);
+  });
+
+  test("that takes the only setter away is left as asked", async () => {
+    const before = shop(
+      "{ type: new | answered, default: new, by: app }",
+      "actions:\n  answer: { on: Message, set: { status: answered } }\n",
+    );
+    const ops = await planned(before, [{ op: "removeAction", args: { action: "answer" } }]);
+    expect(ops).toEqual(["removeAction"]);
+  });
+});

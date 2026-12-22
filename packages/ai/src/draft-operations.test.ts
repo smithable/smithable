@@ -1489,6 +1489,8 @@ pages:
   if (!added.ok) throw new Error(added.message);
   // Set once, it is left alone.
   expect(stageActions(added.files)).toEqual([]);
+  // The button is on the list's page, so there is a control.
+  expect(added.files.spec).toMatch(/messages:[^\n]*setMessageStatus/);
   // A choice the app already held before the change gets none: taking its setter away stays.
   expect(stageActions(files, added.files)).toEqual([]);
   // One that decides what visitors read is not opened to a new action.

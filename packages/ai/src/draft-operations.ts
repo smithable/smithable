@@ -400,6 +400,14 @@ export function appStages(files: ProjectFiles, done: Step[]): ProjectFiles {
   return next;
 }
 
+/** The choices the app holds, on any model: what the app had before a change. */
+function appChoices(files: ProjectFiles): string[] {
+  const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir;
+  return (ir?.models ?? []).flatMap((m) =>
+    m.fields.filter((f) => f.type.kind === "choice" && f.byApp).map((f) => `${m.name}.${f.name}`),
+  );
+}
+
 /** The choices the app holds on records visitors may create, with what reading them needs. */
 function heldChoices(files: ProjectFiles) {
   const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir;
@@ -421,7 +429,7 @@ function heldChoices(files: ProjectFiles) {
  * record without exactly one list page, where the button would be nowhere.
  */
 export function stageActions(files: ProjectFiles, before?: ProjectFiles): Step[] {
-  const had = new Set((before ? heldChoices(before) : []).map((c) => `${c.model}.${c.field}`));
+  const had = new Set(before ? appChoices(before) : []);
   return heldChoices(files).flatMap(({ ir, auth, model, field }) => {
     const action = `set${model}${field[0]?.toUpperCase()}${field.slice(1)}`;
     // As core reads a visitor's own pick: what would make it the app's makes it protected here.
@@ -435,6 +443,8 @@ export function stageActions(files: ProjectFiles, before?: ProjectFiles): Step[]
     const skip =
       had.has(`${model}.${field}`) ||
       visitorChoiceReads(asked, auth, model).get(field) === "decides" ||
+      // Custom code that takes an incoming call may own the field (a payment's state).
+      ir.incoming.some((i) => i.custom) ||
       ir.actions.some(
         (a) =>
           a.name === action ||
