@@ -379,11 +379,86 @@ test("Review and Publish use current evidence and preserve the release destinati
     const publish = page.getByRole("button", { name: "Publish", exact: true });
     await publish.click();
     dialog = page.getByRole("dialog", { name: "Review", exact: true });
-    await dialog.getByText("Look at the open items before publishing.", { exact: true }).waitFor();
+    // Hosted: the open items are shown and none holds publishing; Review itself leads on.
+    const lookThrough = "Look through the open items, then continue below them.";
+    const onward = dialog.getByRole("button", { name: /^Continue to publishing/ });
+    const past = /^Continue to publishing, \d+ items? open$/;
+    await dialog.getByText(lookThrough, { exact: true }).waitFor();
     assert.equal(
       await dialog.getByRole("link", { name: "Publish on your own server", exact: true }).count(),
       0,
     );
+    const asked = page.getByRole("dialog", { name: /^Publish / });
+    await page.route(url, (route) => route.fulfill({ body: "Existing release destination" }));
+    for (const [width, height] of [
+      [390, 844],
+      [1440, 900],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await onward.scrollIntoViewIfNeeded();
+      if (screenshots)
+        await page.screenshot({ path: join(screenshots, `05-review-open-${width}.png`) });
+      assert.match(await onward.innerText(), past);
+      await onward.click();
+      await asked.getByText(/^\d+ open items? in Review$/).waitFor();
+      await asked
+        .locator("[data-open-items]")
+        .getByText("Privacy page:", { exact: true })
+        .waitFor();
+      await asked
+        .locator("[data-open-items]")
+        .getByText("Removed field Customer.releaseMemo; its saved values may be lost.", {
+          exact: true,
+        })
+        .waitFor();
+      if (screenshots)
+        await page.screenshot({ path: join(screenshots, `06-confirm-open-${width}.png`) });
+      await asked.getByRole("button", { name: past }).click();
+      await page.waitForURL(url);
+      await page.goto(`${base}/?guide=off`);
+      await publish.click();
+      await dialog.getByText(lookThrough, { exact: true }).waitFor();
+    }
+    await page.unroute(url);
+    // An item that opens after the confirmation was shown is not passed: back to Review.
+    await onward.click();
+    await asked.waitFor();
+    await page.route("**/api/release-review", async (route) => {
+      const read = await (await route.fetch()).json();
+      await route.fulfill({
+        json: { ...read, warnings: [...(read.warnings ?? []), "Synthetic later warning."] },
+      });
+    });
+    await asked.getByRole("button", { name: past }).click();
+    await dialog
+      .getByText("The open items changed. Look through them, then continue.", { exact: true })
+      .waitFor();
+    assert.equal(page.url(), `${base}/?guide=off`);
+    await page.unroute("**/api/release-review");
+    // Items read at another version pass neither the confirmation nor Review's own button.
+    const changed = dialog.getByText(
+      "The app changed during review. Check the current version before publishing.",
+      { exact: true },
+    );
+    await close(dialog);
+    await publish.click();
+    await dialog.getByText(lookThrough, { exact: true }).waitFor();
+    await onward.click();
+    await asked.waitFor();
+    await page.route("**/api/release-review", async (route) => {
+      const read = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...read, revision: "read-at-an-earlier-version" } });
+    });
+    await asked.getByRole("button", { name: past }).click();
+    await changed.waitFor();
+    assert.equal(page.url(), `${base}/?guide=off`);
+    await close(dialog);
+    await publish.click();
+    await changed.waitFor();
+    await onward.click();
+    await page.waitForTimeout(1000);
+    assert.equal(await asked.count(), 0);
+    await page.unroute("**/api/release-review");
     await close(dialog);
     await page.route("**/api/release-review", (route) =>
       route.fulfill({ status: 500, body: "fixture unavailable" }),
@@ -391,11 +466,14 @@ test("Review and Publish use current evidence and preserve the release destinati
     await publish.click();
     await dialog.getByRole("button", { name: "Retry review", exact: true }).waitFor();
     assert.equal(await page.getByRole("dialog", { name: /^Publish / }).count(), 0);
+    assert.equal(await onward.count(), 0, "an unreadable review leads nowhere");
     await page.unroute("**/api/release-review");
-    await page.route("**/api/release-review", (route) =>
+    // Read at the version the app says it has, real or the one faked above.
+    await page.route("**/api/release-review", async (route) =>
       route.fulfill({
         json: {
           ...evidence,
+          revision: revision ?? (await (await fetch(`${base}/api/project`)).json()).revision,
           baselineState: "none",
           comparison: "available",
           accessUnchanged: true,

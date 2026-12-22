@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { api, type ReleaseReview } from "./api";
 import { fileRefusal, PICTURE_TYPES, pictureName } from "./builder/SectionPicture";
+import { shrinkPicture } from "./builder/shrink-picture";
 
 type Picture = NonNullable<ReleaseReview["pictures"]>[number];
 
@@ -56,13 +57,17 @@ export function ReviewPictures({
       setBusy(false);
     }
   };
-  const replace = (picture: Picture, file: File | undefined) => {
+  const replace = async (picture: Picture, chosen: File | undefined) => {
     setRefused(undefined);
-    if (!file) return;
-    const why = fileRefusal(file);
-    if (why) return setRefused(why);
-    const reader = new FileReader();
+    if (!chosen) return;
     setBusy(true);
+    const file = await shrinkPicture(chosen);
+    const why = fileRefusal(file);
+    if (why) {
+      setBusy(false);
+      return setRefused(why);
+    }
+    const reader = new FileReader();
     reader.onerror = () => {
       setBusy(false);
       setRefused("This file could not be read.");

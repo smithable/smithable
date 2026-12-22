@@ -99,7 +99,7 @@ import { FOOT_FILE, footFades, LOOK_FILES, looksCss, usedLookPlugins } from "./l
 import { TEMPLATES } from "./templates.gen.js";
 import { themeCss, themeOf } from "./themes.js";
 import { timersModule, timersTestModule } from "./timers.js";
-import { callerModule, recordsModule, useModule } from "./use.js";
+import { callerModule, recordsModule, togetherModule, useModule } from "./use.js";
 import { rolesModule, usersServerModule, usersTestSource } from "./users.js";
 
 export { favicon } from "./generate/app-files.js";
@@ -716,6 +716,10 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         : []),
       generated("src/lib/viewer.server.ts", viewerModule(auth)),
       generated("src/generated/use/caller.server.ts", callerModule()),
+      // A custom incoming call's stub names it, also before there is a model to change.
+      ...(ir.models.length || ir.incoming.some((i) => i.custom)
+        ? [generated("src/generated/use/together.server.ts", togetherModule(ir, t))]
+        : []),
       // The activity's lines as people read them, for the Activity page and a dashboard's latest
       // changes: the log is kept wherever people sign in.
       ...(hasSignIn(auth)

@@ -126,7 +126,7 @@ try {
   passed = true;
 } catch (error) {
   await page
-    ?.screenshot({ path: join(dirname(dir), "studio-look-failure.png"), fullPage: true })
+    ?.screenshot({ path: join(dirname(dir), "failure.png"), fullPage: true })
     .catch(() => {});
   if (process.env.DEBUG_LOOK)
     for (const frame of page?.frames() ?? [])

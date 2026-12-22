@@ -24,10 +24,11 @@ export function hooksModule(ir: SpecIR, t: Texts, plugins: readonly SpecPlugin[]
 // day. Your reactions go in src/custom/hooks.ts (send an email, update another record, call a
 // service); a plugin's in its own hooks file. A hook runs on the server, in the request that
 // made the change and with the viewer who made it, after the change is saved; a hook that
-// throws fails that request. Daily jobs run in production, a day after the server started.
+// throws fails that request, though the others still run. Daily jobs run in production, a day
+// after the server started, as the app itself.
 import type * as schema from "#/db/schema";
 import type { Viewer } from "#/kit/access";
-import { asCaller, type Caller } from "#/kit/caller.server";
+import { asApp, asCaller, type Caller } from "#/kit/caller.server";
 import { log } from "#/kit/log.server";
 import * as custom from "#/custom/hooks";
 ${withHooks.map((p) => `import * as ${p.key.replace(/[^A-Za-z0-9_$]/g, "_")} from "./plugins/${p.key}/hooks";`).join("\n")}${withHooks.length ? "\n" : ""}
@@ -45,8 +46,8 @@ export interface Hooks {
   afterUpdate?: { [M in keyof Rows]?: Hook<Rows[M]> };
   /** After a record is deleted; only its id is left. */
   afterDelete?: { [M in keyof Rows]?: Hook<{ id: number }> };
-  /** Once a day. */
-  daily?: (() => void | Promise<void>)[];
+  /** Once a day, as the app itself: it may read and change every record, and owns none. */
+  daily?: ((caller: Caller) => void | Promise<void>)[];
 }
 
 // Read when a hook runs, not when this module loads: custom code may import the data functions,
@@ -70,33 +71,45 @@ export function committed(error: unknown): { id: unknown } | undefined {
   return { id };
 }
 
+/**
+ * Runs what follows a change to the record: each source's hook, also after another one failed.
+ * The first failure is then thrown, marked as one that came after the change was saved.
+ */
+async function follow(id: unknown, viewer: Viewer | null, run: (source: Hooks, caller: Caller | null) => void | Promise<void>): Promise<void> {
+  let failed: { error: unknown } | undefined;
+  await asCaller(viewer, async (caller) => {
+    for (const source of sources())
+      try {
+        await run(source, caller);
+      } catch (error) {
+        failed ??= { error };
+      }
+  });
+  if (!failed) return;
+  const { error } = failed;
+  // A hook may throw anything. What is not an object, or an object another call already marked
+  // (one error thrown by overlapping calls), is wrapped: each failure carries its own mark. The
+  // wrapper's message is fixed, so a thrown string is never shown to a caller (Astra on #1595).
+  const thrown =
+    error !== null && typeof error === "object" && !afterCommit.has(error)
+      ? error
+      : new Error("The change was saved, but what follows it failed.", { cause: error });
+  afterCommit.set(thrown, id);
+  throw thrown;
+}
+
 export async function afterChange<M extends keyof Rows>(
   event: "afterCreate" | "afterUpdate",
   model: M,
   row: Rows[M],
   viewer: Viewer | null,
 ): Promise<void> {
-  // Taken before any hook runs: a hook cannot change which record the mark names.
-  const id = (row as { id?: unknown }).id;
-  try {
-    await asCaller(viewer, async (caller) => {
-      for (const source of sources()) {
-        // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
-        const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
-        await hook?.(row, caller);
-      }
-    });
-  } catch (error) {
-    // A hook may throw anything. What is not an object, or an object another call already marked
-    // (one error thrown by overlapping calls), is wrapped: each failure carries its own mark. The
-    // wrapper's message is fixed, so a thrown string is never shown to a caller (Astra on #1595).
-    const thrown =
-      error !== null && typeof error === "object" && !afterCommit.has(error)
-        ? error
-        : new Error("The change was saved, but what follows it failed.", { cause: error });
-    afterCommit.set(thrown, id);
-    throw thrown;
-  }
+  // The id is taken before any hook runs: a hook cannot change which record the mark names.
+  await follow((row as { id?: unknown }).id, viewer, (source, caller) => {
+    // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
+    const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
+    return hook?.(row, caller);
+  });
 }
 
 export async function afterDelete<M extends keyof Rows>(
@@ -104,11 +117,9 @@ export async function afterDelete<M extends keyof Rows>(
   id: number,
   viewer: Viewer | null,
 ): Promise<void> {
-  await asCaller(viewer, async (caller) => {
-    for (const source of sources()) {
-      const hook = source.afterDelete?.[model] as Hook<{ id: number }> | undefined;
-      await hook?.({ id }, caller);
-    }
+  await follow(id, viewer, (source, caller) => {
+    const hook = source.afterDelete?.[model] as Hook<{ id: number }> | undefined;
+    return hook?.({ id }, caller);
   });
 }
 
@@ -117,7 +128,7 @@ export async function runDaily(): Promise<void> {
   for (const source of sources())
     for (const job of source.daily ?? []) {
       try {
-        await job();
+        await asApp("daily", async (caller) => job(caller));
       } catch (error) {
         log.error("A daily job failed", { error });
       }
