@@ -1489,4 +1489,17 @@ pages:
   if (!added.ok) throw new Error(added.message);
   // Set once, it is left alone.
   expect(stageActions(added.files)).toEqual([]);
+  // A choice the app already held before the change gets none: taking its setter away stays.
+  expect(stageActions(files, added.files)).toEqual([]);
+  // One that decides what visitors read is not opened to a new action.
+  const approval: ProjectFiles = {
+    ...files,
+    auth: files.auth?.replace(
+      "create: [Message] }",
+      "create: [Message], read: [{ Message: { where: { status: answered } } }] }",
+    ),
+  };
+  expect(stageActions(approval)).toEqual([]);
+  const twoLists = { ...files, spec: `${files.spec}  inbox: { crud: Message }\n` };
+  expect(stageActions(twoLists)).toEqual([]);
 });

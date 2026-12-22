@@ -820,9 +820,7 @@ function settled(
   if (!checked.ok) return { checked };
   const moved = (now: Checked): Checked => {
     if (!now.ok) return now;
-    // Only what this plan brings: a stage the app already had without an action stays as it is.
-    const had = new Set(stageActions(files).map((s) => s.args.action));
-    const add = stageActions(now.files).filter((s) => !had.has(s.args.action));
+    const add = stageActions(now.files, files);
     if (!add.length) return now;
     const more = dryRun(files, [...now.operations, ...add]);
     return more.ok ? more : now;

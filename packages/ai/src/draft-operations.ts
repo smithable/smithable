@@ -400,31 +400,49 @@ export function appStages(files: ProjectFiles, done: Step[]): ProjectFiles {
   return next;
 }
 
-/**
- * A choice the app holds on a model visitors may create (a new enquiry's stage) that no action
- * sets can never move: these are the actions that ask for its new value, for whoever may change
- * the record (T4776). A custom action that writes the model may set it, so none is added then.
- */
-export function stageActions(files: ProjectFiles): Step[] {
+/** The choices the app holds on records visitors may create, with what reading them needs. */
+function heldChoices(files: ProjectFiles) {
   const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir;
   const auth = ir && validateAuth({ path: "smithable.auth.yml", text: files.auth ?? "" }, ir).auth;
   if (!ir || !auth) return [];
-  const taken = new Set(ir.actions.map((a) => a.name));
-  return auth.public.create.flatMap((model) => {
-    const written = ir.actions.some(
-      (a) => a.custom && (!a.touches || a.touches.writes.some((w) => w.model === model)),
-    );
-    if (written) return [];
-    return (ir.models.find((m) => m.name === model)?.fields ?? []).flatMap((field) => {
-      if (field.type.kind !== "choice" || !field.byApp || field.formula) return [];
-      const set = ir.actions.some(
-        (a) => !a.custom && a.on === model && a.set.some((v) => v.field === field.name),
-      );
-      const action = `set${model}${field.name[0]?.toUpperCase()}${field.name.slice(1)}`;
-      return set || taken.has(action)
-        ? []
-        : [{ op: "addAction", args: { action, on: model, set: { [field.name]: "" } } }];
-    });
+  return auth.public.create.flatMap((model) =>
+    (ir.models.find((m) => m.name === model)?.fields ?? [])
+      .filter((f) => f.type.kind === "choice" && f.byApp && !f.formula)
+      .map((f) => ({ ir, auth, model, field: f.name })),
+  );
+}
+
+/**
+ * A choice the app holds on a model visitors may create (a new enquiry's stage) that nothing sets
+ * can never move: these are the actions that ask for its new value, for whoever may change the
+ * record (T4776). Only for a choice the change itself brings (`before` had none such), so a way
+ * to set it that was taken away stays away; never one that anything decides by (an action, a
+ * lock, what visitors may read, a timer that acts), one that custom code may write, or one on a
+ * record without exactly one list page, where the button would be nowhere.
+ */
+export function stageActions(files: ProjectFiles, before?: ProjectFiles): Step[] {
+  const had = new Set((before ? heldChoices(before) : []).map((c) => `${c.model}.${c.field}`));
+  return heldChoices(files).flatMap(({ ir, auth, model, field }) => {
+    const action = `set${model}${field[0]?.toUpperCase()}${field.slice(1)}`;
+    // As core reads a visitor's own pick: what would make it the app's makes it protected here.
+    const asked = {
+      ...ir,
+      models: ir.models.map((m) => ({
+        ...m,
+        fields: m.fields.map(({ byApp: _, ...f }) => f),
+      })),
+    };
+    const skip =
+      had.has(`${model}.${field}`) ||
+      visitorChoiceReads(asked, auth, model).get(field) === "decides" ||
+      ir.actions.some(
+        (a) =>
+          a.name === action ||
+          (a.custom && (!a.touches || a.touches.writes.some((w) => w.model === model))),
+      ) ||
+      // addAction offers it on the record's page only where there is just one.
+      ir.pages.filter((p) => p.pattern.kind === "crud" && p.pattern.model === model).length !== 1;
+    return skip ? [] : [{ op: "addAction", args: { action, on: model, set: { [field]: "" } } }];
   });
 }
 
