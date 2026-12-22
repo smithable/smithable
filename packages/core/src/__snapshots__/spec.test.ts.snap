@@ -2649,6 +2649,18 @@ exports[`valid specs > ../../../examples/business/smithable.yml 1`] = `
         "status": "new",
       },
     },
+    {
+      "custom": false,
+      "input": [],
+      "name": "writeNote",
+      "on": "Message",
+      "set": [
+        {
+          "asked": true,
+          "field": "note",
+        },
+      ],
+    },
   ],
   "app": {
     "currency": "EUR",
@@ -2714,6 +2726,7 @@ exports[`valid specs > ../../../examples/business/smithable.yml 1`] = `
       "description": "What a visitor wrote from the contact form.",
       "fields": [
         {
+          "locked": true,
           "name": "name",
           "required": true,
           "type": {
@@ -2723,6 +2736,7 @@ exports[`valid specs > ../../../examples/business/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "email",
           "required": true,
           "type": {
@@ -2732,6 +2746,7 @@ exports[`valid specs > ../../../examples/business/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "phone",
           "required": false,
           "type": {
@@ -2741,6 +2756,7 @@ exports[`valid specs > ../../../examples/business/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "message",
           "required": true,
           "type": {
@@ -2760,6 +2776,16 @@ exports[`valid specs > ../../../examples/business/smithable.yml 1`] = `
               "new",
               "answered",
             ],
+          },
+          "unique": false,
+        },
+        {
+          "byApp": true,
+          "name": "note",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "text",
           },
           "unique": false,
         },
@@ -2908,6 +2934,7 @@ exports[`valid specs > ../../../examples/business/smithable.yml 1`] = `
     {
       "actions": [
         "answered",
+        "writeNote",
       ],
       "defaultFilter": {
         "status": "new",
@@ -5894,6 +5921,18 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
         ],
       },
     },
+    {
+      "custom": false,
+      "input": [],
+      "name": "writeNote",
+      "on": "Enquiry",
+      "set": [
+        {
+          "asked": true,
+          "field": "note",
+        },
+      ],
+    },
   ],
   "app": {
     "currency": "EUR",
@@ -5998,6 +6037,7 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
       "description": "A visitor's request for a quote.",
       "fields": [
         {
+          "locked": true,
           "name": "job",
           "required": false,
           "type": {
@@ -6008,6 +6048,7 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "name",
           "required": true,
           "type": {
@@ -6017,6 +6058,7 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "email",
           "required": true,
           "type": {
@@ -6026,6 +6068,7 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "phone",
           "required": false,
           "type": {
@@ -6035,6 +6078,7 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "message",
           "required": true,
           "type": {
@@ -6073,6 +6117,16 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
           "type": {
             "kind": "scalar",
             "name": "date",
+          },
+          "unique": false,
+        },
+        {
+          "byApp": true,
+          "name": "note",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "text",
           },
           "unique": false,
         },
@@ -6275,6 +6329,7 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
         "quoted",
         "won",
         "lost",
+        "writeNote",
       ],
       "defaultFilter": {
         "status": "new,contacted,visited,quoted",
