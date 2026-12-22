@@ -3,7 +3,7 @@ import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 import { api, type Project } from "./api";
 import { keepWaiting } from "./keep-waiting";
 import { useReleaseReview } from "./ReleaseReview";
-import { needsLook, trustedRelease } from "./release-review";
+import { type OpenItem, openItems, trustedRelease } from "./release-review";
 import type { Hint } from "./StudioHints";
 
 export function usePublishCheck({
@@ -18,7 +18,7 @@ export function usePublishCheck({
   setProject: Dispatch<SetStateAction<Project | undefined>>;
 }) {
   const [releaseView, setReleaseView] = useState<
-    "review" | { revision: string; projectId?: string; open: number }
+    "review" | { revision: string; projectId?: string; open: OpenItem[] }
   >();
   const [releaseNotice, setReleaseNotice] = useState<string>();
   const [checkingPublish, setCheckingPublish] = useState(false);
@@ -31,7 +31,11 @@ export function usePublishCheck({
     setReleaseView(undefined);
     setReleaseNotice(undefined);
   };
-  const checkPublish = async (confirmed?: { revision: string; projectId?: string }) => {
+  const checkPublish = async (confirmed?: {
+    revision: string;
+    projectId?: string;
+    open: OpenItem[];
+  }) => {
     if (checkingPublish) return;
     const mine = ++publishCheck.current;
     setCheckingPublish(true);
@@ -66,10 +70,15 @@ export function usePublishCheck({
         );
       // On the hosted service open items are shown, never a hold: its release page keeps the
       // steps, and several items have nothing here that closes them. A self-hosted app waits.
-      const open = needsLook(evidence, { hosted: Boolean(after.home) });
-      if (open > 0 && !after.home) return backToReview("Look at the open items before publishing.");
+      const open = openItems(evidence, { hosted: Boolean(after.home) });
+      if (open.length && !after.home)
+        return backToReview("Look at the open items before publishing.");
+      // Nothing is passed that the confirmation did not show.
+      if (confirmed && JSON.stringify(open) !== JSON.stringify(confirmed.open))
+        return backToReview("The open items changed. Look through them, then continue.");
       if (!confirmed) {
-        if (open > 0) return backToReview("Look through the open items, then continue below them.");
+        if (open.length)
+          return backToReview("Look through the open items, then continue below them.");
         setReleaseNotice(undefined);
         setReleaseView({ revision: before.revision, projectId: before.lookProject, open });
         reveal("publish-opened");
@@ -93,7 +102,7 @@ export function usePublishCheck({
     setReleaseView({
       revision: shown.revision,
       projectId: shown.lookProject,
-      open: needsLook(release.review, { hosted: true }),
+      open: openItems(release.review, { hosted: true }),
     });
     reveal("publish-opened");
   };

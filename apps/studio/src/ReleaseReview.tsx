@@ -2,7 +2,13 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { AppName } from "./AppName";
 import { api, type Project, type ReleaseReview as Review } from "./api";
 import { ReviewPictures } from "./ReviewPictures";
-import { checksPassed, needsLook, reviewSections } from "./release-review";
+import {
+  checksPassed,
+  needsLook,
+  type OpenItem,
+  publishLabel,
+  reviewSections,
+} from "./release-review";
 import { Button, Tabs } from "./ui";
 
 /** One current read shared by the top-bar count and the open review. Older replies cannot win. */
@@ -421,7 +427,7 @@ export function ReleaseReview({
               ))}
               {onContinue && (
                 <Button disabled={loading} onClick={onContinue}>
-                  Continue to publishing
+                  {publishLabel(openItems ?? 0)}
                 </Button>
               )}
               {!hosted && (
@@ -459,8 +465,8 @@ export function PublishConfirmation({
   onClose,
 }: {
   project: string;
-  /** The review's open items, shown as they are. */
-  open: number;
+  /** The review's open items, listed here so that none is passed unseen. */
+  open: OpenItem[];
   /** On the hosted service: the app's address on a shared domain (T771). */
   hosted?: boolean;
   testHosting?: boolean;
@@ -484,11 +490,25 @@ export function PublishConfirmation({
         Publish {project}?
       </h2>
       <div data-studio-hint-anchor>
-        <p className="rounded-md bg-subtle p-3 text-sm" tabIndex={-1} data-studio-hint-target>
-          {open === 0
-            ? "Review complete · 0 open items"
-            : `${open} open ${open === 1 ? "item" : "items"} in Review`}
-        </p>
+        <div className="rounded-md bg-subtle p-3 text-sm" tabIndex={-1} data-studio-hint-target>
+          {open.length === 0 ? (
+            "Review complete · 0 open items"
+          ) : (
+            <div data-open-items>
+              <p>{`${open.length} open ${open.length === 1 ? "item" : "items"} in Review`}</p>
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                {open.map((item) => (
+                  <li key={item.title}>
+                    <span className="font-semibold">{item.title}:</span> {item.summary}
+                    {item.lines.map((line) => (
+                      <p key={line}>{line}</p>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
         {publishHint}
       </div>
       {hosted && <AppName />}
@@ -504,7 +524,7 @@ export function PublishConfirmation({
           Cancel
         </Button>
         <Button disabled={busy} onClick={onConfirm}>
-          {busy ? "Checking review…" : "Continue to publishing"}
+          {busy ? "Checking review…" : publishLabel(open.length)}
         </Button>
       </div>
     </dialog>

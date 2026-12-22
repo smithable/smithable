@@ -381,7 +381,8 @@ test("Review and Publish use current evidence and preserve the release destinati
     dialog = page.getByRole("dialog", { name: "Review", exact: true });
     // Hosted: the open items are shown and none holds publishing; Review itself leads on.
     const lookThrough = "Look through the open items, then continue below them.";
-    const onward = dialog.getByRole("button", { name: "Continue to publishing", exact: true });
+    const onward = dialog.getByRole("button", { name: /^Continue to publishing/ });
+    const past = /^Continue to publishing, \d+ items? open$/;
     await dialog.getByText(lookThrough, { exact: true }).waitFor();
     assert.equal(
       await dialog.getByRole("link", { name: "Publish on your own server", exact: true }).count(),
@@ -397,17 +398,37 @@ test("Review and Publish use current evidence and preserve the release destinati
       await onward.scrollIntoViewIfNeeded();
       if (screenshots)
         await page.screenshot({ path: join(screenshots, `05-review-open-${width}.png`) });
+      assert.match(await onward.innerText(), past);
       await onward.click();
       await asked.getByText(/^\d+ open items? in Review$/).waitFor();
+      await asked
+        .locator("[data-open-items]")
+        .getByText("Privacy page:", { exact: true })
+        .waitFor();
       if (screenshots)
         await page.screenshot({ path: join(screenshots, `06-confirm-open-${width}.png`) });
-      await asked.getByRole("button", { name: "Continue to publishing", exact: true }).click();
+      await asked.getByRole("button", { name: past }).click();
       await page.waitForURL(url);
       await page.goto(`${base}/?guide=off`);
       await publish.click();
       await dialog.getByText(lookThrough, { exact: true }).waitFor();
     }
     await page.unroute(url);
+    // An item that opens after the confirmation was shown is not passed: back to Review.
+    await onward.click();
+    await asked.waitFor();
+    await page.route("**/api/release-review", async (route) => {
+      const read = await (await route.fetch()).json();
+      await route.fulfill({
+        json: { ...read, warnings: [...(read.warnings ?? []), "Synthetic later warning."] },
+      });
+    });
+    await asked.getByRole("button", { name: past }).click();
+    await dialog
+      .getByText("The open items changed. Look through them, then continue.", { exact: true })
+      .waitFor();
+    assert.equal(page.url(), `${base}/?guide=off`);
+    await page.unroute("**/api/release-review");
     await close(dialog);
     await page.route("**/api/release-review", (route) =>
       route.fulfill({ status: 500, body: "fixture unavailable" }),

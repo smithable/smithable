@@ -145,6 +145,23 @@ export function reviewSections(
 export const needsLook = (review: Review, options: { hosted?: boolean } = {}) =>
   reviewSections(review, options).filter((s) => s.state === "needs-look").length;
 
+/** An open item as the way to publishing says it, with its own lines where it has them. */
+export type OpenItem = { title: string; summary: string; lines: string[] };
+export const openItems = (review: Review, options: { hosted?: boolean } = {}): OpenItem[] =>
+  reviewSections(review, options)
+    .filter((s) => s.state === "needs-look")
+    .map(({ id, title, summary }) => ({
+      title,
+      summary,
+      lines: id === "noting" ? (review.warnings ?? []) : id === "access" ? review.access : [],
+    }));
+
+/** Going on past open items is never silent: the button says how many there are. */
+export const publishLabel = (open: number) =>
+  open
+    ? `Continue to publishing, ${open} ${open === 1 ? "item" : "items"} open`
+    : "Continue to publishing";
+
 /** The hosted release flow's saved progress, as the service writes it (T879 S2). */
 export type ReleaseProgress = NonNullable<NonNullable<import("./api").Project["beta"]>["release"]>;
 
