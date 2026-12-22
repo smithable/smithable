@@ -811,18 +811,22 @@ test("a version follows the live date when the other answers' date is gone", asy
 });
 
 test("undoing an earlier rename keeps the yes, under the name it goes back to", async () => {
-  const dir = project();
-  commitEdit(dir, "smithable.yml", booking("      cancelUntil: lesson.startsAt\n"));
-  await keep(dir);
-  const operations = [
-    { op: "renameModel", args: { from: "Lesson", to: "Class" } },
-    { op: "renameField", args: { model: "Class", from: "startsAt", to: "beginsAt" } },
-  ];
-  const renamed = await op(dir, "batch", { operations });
-  expect(keptRule(dir).examples[1]?.at).toBe("lesson.beginsAt");
-  await op(dir, "editSpec", { path: ["app", "name"], value: "Classes" });
-  const io = captureIo();
-  expect(await undoChange(dir, io, renamed, { yes: true }), io.stderr).toBe(0);
-  expect(keptRule(dir).examples[1]?.at).toBe("lesson.startsAt");
-  expect(isConfirmed(keptRule(dir))).toBe(true);
+  for (const since of [false, true]) {
+    const dir = project();
+    commitEdit(dir, "smithable.yml", booking("      cancelUntil: lesson.startsAt\n"));
+    if (!since) await keep(dir);
+    const operations = [
+      { op: "renameModel", args: { from: "Lesson", to: "Class" } },
+      { op: "renameField", args: { model: "Class", from: "startsAt", to: "beginsAt" } },
+    ];
+    const renamed = await op(dir, "batch", { operations });
+    // A rule made since the rename is in no commit the undo takes back, and follows all the same.
+    if (since) await keep(dir, "lesson.beginsAt");
+    expect(keptRule(dir).examples[1]?.at).toBe("lesson.beginsAt");
+    await op(dir, "editSpec", { path: ["app", "name"], value: "Classes" });
+    const io = captureIo();
+    expect(await undoChange(dir, io, renamed, { yes: true }), io.stderr).toBe(0);
+    expect(keptRule(dir).examples[1]?.at).toBe("lesson.startsAt");
+    expect(isConfirmed(keptRule(dir))).toBe(true);
+  }
 });

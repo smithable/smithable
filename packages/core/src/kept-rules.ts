@@ -482,10 +482,15 @@ function renamedMoment(
  * The rules with their models and fields under new names (§6), `ir` being the app under the old
  * ones. A confirmed rule stays confirmed: its fingerprint is made again. One that was not confirmed
  * as it stood, or whose name goes to something else, loses its yes, so no later name can make an
- * old fingerprint right.
+ * old fingerprint right. `which` leaves a rule as it is.
  */
-export function renameKept(editor: YamlEditor, names: KeptNames, ir: SpecIR): void {
-  for (const rule of rulesOf(editor.text)) {
+export function renameKept(
+  editor: YamlEditor,
+  names: KeptNames,
+  ir: SpecIR,
+  which: (rule: KeptRule) => boolean = () => true,
+): void {
+  for (const rule of rulesOf(editor.text).filter(which)) {
     const path = ["rules", rule.name];
     const model = names.model(keptModel(rule.about));
     const dates = rule.examples.map((example) => {
@@ -560,15 +565,23 @@ export function settleKept(editor: YamlEditor, after: KeptApp, before: KeptBefor
 
 /**
  * The kept rules after the undo of an earlier change, `today` being the app before it and the names
- * the undo gives. A yes the undo brings back is an old one, given to an app that has changed since:
- * only one that stands today stays, under the new names.
+ * the undo gives. A rule the undo did not touch follows those names, one made since the change too.
+ * A yes the undo brings back is an old one, given to an app that has changed since: only one that
+ * stands today stays, under the new names.
  */
 export function keptAfterUndo(text: string, after: KeptApp, today: KeptBefore): string {
   const editor = new YamlEditor(text);
+  const asToday = new Map(rulesOf(today.text).map((rule) => [rule.name, keptFingerprint(rule)]));
+  renameKept(
+    editor,
+    today.names,
+    today.ir,
+    (rule) => keptFingerprint(rule) === asToday.get(rule.name),
+  );
   const renamed = new YamlEditor(today.text ?? KEPT_EMPTY);
   renameKept(renamed, today.names, today.ir);
   const now = new Map(rulesOf(renamed.text).map((rule) => [rule.name, rule.confirmed]));
-  for (const { name, confirmed } of rulesOf(text)) {
+  for (const { name, confirmed } of rulesOf(editor.text)) {
     const stands = now.get(name);
     if (confirmed && (stands?.of !== confirmed.of || stands.on !== confirmed.on))
       editor.remove(["rules", name, "confirmed"]);
