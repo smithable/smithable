@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { RELEASE_AGE_EXCEPTIONS, STACK_PROFILE } from "../packages/adapter-tanstack/src/stack.ts";
 import { compareVersions, exceptionProblems } from "../packages/cli/src/advisories.ts";
@@ -26,7 +26,7 @@ const { parseAllDocuments } = createRequire(
 
 /** Groups of a lockfile's or the profile's dependencies that no server runs: tools, and pnpm itself. */
 const TOOLS = ["devDependencies", "packageManagerDependencies"];
-/** Workspace packages whose dependencies are bundled for a browser. Any other one runs in Node. */
+/** Workspace packages whose dependencies are bundled for a browser. Any other one runs in Node, with what it links to. */
 const BROWSER = ["apps/studio", "apps/theme-lab", "packages/look-editor"];
 /** Dependencies of a generated app that only its build runs, or that hold no code. */
 const BUILD_ONLY = /^(@tailwindcss\/vite|tailwindcss|@fontsource(-variable)?\/.+)$/;
@@ -40,10 +40,10 @@ const SENSITIVE = ["drizzle-kit"];
  */
 const SCANNERS = {};
 
-const runsInServer = (importer, group, name) =>
+const runsInServer = (bundled, group, name) =>
   group === "overrides" ||
   SENSITIVE.includes(name) ||
-  (!TOOLS.includes(group) && !BROWSER.includes(importer) && !BUILD_ONLY.test(name));
+  (!TOOLS.includes(group) && !bundled && !BUILD_ONLY.test(name));
 
 /** A lockfile key without its peers. A patch of ours is dropped too: it is this repository's code, reviewed there. */
 const bare = (key) => key.replace(/\(.*$/, "");
@@ -52,9 +52,21 @@ const idOf = (key) => {
   return { name: key.slice(0, at), version: key.slice(at + 1) };
 };
 
+/** The workspace packages that run in Node: all but the browser's, and each one that such a package links to. */
+function nodePackages(importers) {
+  const found = new Set(Object.keys(importers).filter((path) => !BROWSER.includes(path)));
+  // The set grows while it is read, so links are followed to their end.
+  for (const path of found)
+    for (const [group, entries] of Object.entries(importers[path] ?? {}))
+      for (const { version } of TOOLS.includes(group) ? [] : Object.values(entries))
+        if (version.startsWith("link:")) found.add(posix.join(path, version.slice(5)));
+  return found;
+}
+
 /**
- * The packages one override touches, every release of them (one read too many rather than too few): "parent@1>name@>=2" names the last one, split where pnpm splits
- * it (a ">" after a space, "|" or "@" belongs to a range), and "npm:other@3" puts another in its place.
+ * The packages one override touches, every release of them (one read too many rather than too few):
+ * "parent@1>name@>=2" names the last one, split where pnpm splits it (a ">" after a space, "|" or "@"
+ * belongs to a range), and "npm:other@3" puts another in its place.
  */
 function overriddenNames([selector, value]) {
   const name = (text) => text.replace(/(?<=.)@.*$/, "");
@@ -72,19 +84,20 @@ export function lockedReleases(text) {
     const overridden = Object.entries(overrides).flatMap(overriddenNames);
     const key = (name, version) =>
       `${name}@${version}` in snapshots ? `${name}@${version}` : version;
+    const inNode = nodePackages(importers);
     const queue = Object.entries(importers).flatMap(([importer, groups]) =>
       Object.entries(groups).flatMap(([group, entries]) =>
         Object.entries(entries)
           .map(([name, { version }]) => key(name, version))
           // By the package itself: an alias (npm:) carries another name.
-          .filter((at) => runsInServer(importer, group, idOf(bare(at)).name)),
+          .filter((at) => runsInServer(!inNode.has(importer), group, idOf(bare(at)).name)),
       ),
     );
     // A sensitive package counts wherever it is, also where only a tool pulls it in.
     queue.push(...Object.keys(snapshots).filter((at) => SENSITIVE.includes(idOf(bare(at)).name)));
     const server = new Set();
     for (const at of queue) {
-      if (server.has(at) || at.startsWith("link:")) continue; // link: is a package of this repository
+      if (server.has(at) || at.startsWith("link:")) continue; // link: see nodePackages
       if (!(at in snapshots)) throw new Error(`the lockfile cannot be read: it has no ${at}`);
       server.add(at);
       const { dependencies, optionalDependencies } = snapshots[at] ?? {};
@@ -136,7 +149,7 @@ export const pinnedReleases = (profile) =>
     ...["dependencies", "markdown", "fonts", "devDependencies", "overrides"].map((group) =>
       Object.entries(profile[group] ?? {}).map(([name, version]) => [
         `${name}@${version}`,
-        { server: runsInServer("a generated app", group, name) },
+        { server: runsInServer(false, group, name) },
       ]),
     ),
   );
@@ -149,9 +162,10 @@ export function newReleases(base, head, exceptions) {
   return [...head].flatMap(([id, { integrity, server }]) => {
     const old = base.get(id);
     // A pin alone has no hash to compare, but it means the registry's file.
-    const replaced = old?.integrity
-      ? Boolean(integrity) && old.integrity !== integrity
-      : Boolean(old && integrity?.startsWith("{"));
+    const replaced =
+      old?.integrity && integrity
+        ? old.integrity !== integrity
+        : Boolean(old && (old.integrity ?? integrity)?.startsWith("{"));
     if (old && !replaced && (old.server || !server)) return [];
     const { name, version } = idOf(id);
     const early = exceptions.some((e) => e.name === name && e.version === version);

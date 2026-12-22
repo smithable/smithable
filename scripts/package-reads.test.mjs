@@ -113,6 +113,20 @@ test("what a server runs only now is read whole, and an upgrade from what a serv
   assert.deepEqual(newReleases(of([["zod@4.0.0", true]]), of([["zod@4.0.0", false]]), []), []);
 });
 
+test("a browser package that a server's package links to, however far, counts as run by a server", () => {
+  const linked = (group) =>
+    lock()
+      .replace("version: link:../core}", "version: link:../look-editor}")
+      .replace(
+        "  apps/studio:\n",
+        `  packages/look-editor:\n    ${group}:\n      s: {specifier: 'workspace:*', version: link:../../apps/studio}\n  apps/studio:\n`,
+      );
+  const view = (text) => lockedReleases(text).get("view@1.0.0").server;
+  assert.equal(view(linked("dependencies")), true);
+  assert.equal(view(linked("devDependencies")), false);
+  assert.equal(view(lock()), false);
+});
+
 test("a lockfile's other forms: an alias by its own name, a release in two documents, and one that cannot be read", () => {
   const alias = lock()
     .replace(
@@ -308,6 +322,13 @@ test("a release in both the pins and the lockfile is one release, with the lockf
     [],
   ).find((r) => r.name === "api");
   assert.deepEqual([api.id, api.replaced], ["api@1.0.0", true]);
+  // Nor is the pin's file the one the engine took from another address.
+  const [back] = newReleases(
+    lockedReleases(lock().replace("{integrity: sha512-api@1.0.0}", mirror)),
+    pinnedReleases({ dependencies: { api: "1.0.0" } }),
+    [],
+  );
+  assert.deepEqual([back.id, back.replaced], ["api@1.0.0", true]);
   // Taking into the engine what the apps' servers already run brings nothing new.
   assert.deepEqual(newReleases(base, merged(pins("4.6.7"), of([["zod@4.6.7", true]])), []), []);
 });
