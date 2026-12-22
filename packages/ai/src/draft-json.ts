@@ -68,6 +68,7 @@ export function repairDraftJson(text: string): string | undefined {
 export function operationsInText(text: string): unknown {
   let depth = 0;
   let start = 0;
+  let only: unknown;
   // Brackets inside a string do not count. A JSON string stays on its line, so a lone quote in the
   // text before the answer reaches no further than the end of its own.
   for (const { 0: token, index } of text.matchAll(/[{}[\]]|"(?:[^"\\\n]|\\.)*"?/g)) {
@@ -77,12 +78,13 @@ export function operationsInText(text: string): unknown {
       const answer = answerOf(JSON.parse(text.slice(start, index + 1)));
       if (!answer || typeof answer !== "object" || !("operations" in answer)) continue;
       const rest = text.slice(0, start) + text.slice(index + 1);
-      return /"operations\\?"/.test(rest) ? undefined : answer;
+      if (/"operations\\?"/.test(rest)) return undefined;
+      only = answer;
     } catch {
       // Brackets in the text around the answer.
     }
   }
-  return undefined;
+  return only;
 }
 
 /** What can be read of an answer that is not plain JSON, otherwise one fresh request naming the error. */

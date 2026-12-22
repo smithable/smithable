@@ -220,6 +220,7 @@ test.each([
   ["no operations", 'Nothing to add. { "form": "Enquiry" }'],
   ["two answers", `${JSON_ANSWER}\nOr rather:\n${JSON_ANSWER}`],
   ["a second one in a wrapper", `${JSON_ANSWER}\n${JSON.stringify({ arguments: JSON_ANSWER })}`],
+  ["a second one spelled with an escape", `${JSON_ANSWER} or {"operati\\u006fns":[]}`],
   ["a broken one beside it", `{"operations": [{"op": }]}\nI mean:\n${JSON_ANSWER}`],
   ["one that stops short", `Here it is:\n${JSON_ANSWER.slice(0, -2)}`],
   ["one in a list that stops short", `Here:\n[${JSON_ANSWER}`],

@@ -20,6 +20,7 @@ import {
   validateSpec,
   validateUx,
   visitorChoiceReads,
+  YamlEditor,
 } from "@smithable/core";
 import { answerOf, operationsOf } from "./answer-operations.js";
 import { type Assumption, type Draft, type SpecFiles, themeGuidance } from "./draft.js";
@@ -492,7 +493,7 @@ function flawsOf(
 const EXPOSES = new Set(["public-personal-data", "visitors-read-drafts"]);
 /** What an answer about a promise may do: add. */
 const ADDS = new Set(["addModel", "addField", "addPage", "addSectionsPage", "addSection"]);
-/** What words or rules a part: only one the same answer adds, for it replaces what is there. */
+/** What replaces what is there: applied only where nothing is yet. */
 const SETS = new Set(["setItems", "setText", "setTexts", "setFieldRules", "setFieldDefault"]);
 /** What makes room for a form, applied only with one. */
 const TAKES = new Set(["removeSection", "removeField", "setOutgoingBody"]);
@@ -510,31 +511,31 @@ function addingSteps(files: ProjectFiles, steps: Step[]): Step[] {
     op === "removeField" &&
     forms.some((f) => f.form === args.model) &&
     field({ op, args })?.type.kind === "relation";
-  /** Whether a place in the content file, or a field's, is a part that this answer adds. */
-  const isNew = ([kind, name, part, key]: unknown[]) => {
-    if (!ir) return false;
-    if (kind === "models") {
-      const model = ir.models.find((m) => m.name === name);
-      return !model || (part === "fields" && !!key && !model.fields.some((f) => f.name === key));
+  const content = new YamlEditor(files.content ?? "");
+  /** Whether the content file has no text of a page or a model at this place yet. */
+  const isEmpty = (path: unknown) => {
+    if (!Array.isArray(path) || !/^(?:pages|models)$/.test(path[0])) return false;
+    if (!path.every((key) => typeof key === "string")) return false;
+    for (let depth = 1; depth <= path.length; depth++) {
+      const there = content.get(path.slice(0, depth));
+      if (there === undefined || there === null) return true;
+      // A text where the path goes on would be replaced by what goes below it.
+      if (typeof there !== "object") return false;
     }
-    const page = kind === "pages" && ir.pages.find((p) => p.id === name);
-    if (!page) return kind === "pages";
-    return (
-      !page.sections.some((s) => s.name === part) &&
-      steps.some((s) => s.op === "addSection" && s.args.page === name && s.args.section === part)
-    );
+    return false;
   };
-  const placesOf = ({ op, args }: Step): unknown[][] =>
-    op === "setText"
-      ? [Array.isArray(args.path) ? args.path : []]
-      : op === "setTexts"
-        ? Object.keys(args.texts ?? {}).map((path) => path.split("."))
-        : op === "setItems"
-          ? [["pages", args.page, args.section]]
-          : [["models", args.model, "fields", args.field]];
+  const replacesNothing = (step: Step) => {
+    const { op, args } = step;
+    if (op === "setFieldRules" || op === "setFieldDefault") return !!ir && !field(step);
+    // Another language's texts are in a file of their own, not looked at here.
+    if (args.language) return false;
+    if (op === "setText") return isEmpty(args.path);
+    if (op === "setItems") return isEmpty(["pages", args.page, args.section, "items"]);
+    return Object.keys(args.texts ?? {}).every((path) => isEmpty(path.split(".")));
+  };
   return steps.flatMap((step) => {
     const { op, args } = step;
-    if (ADDS.has(op) || (SETS.has(op) && placesOf(step).every(isNew)))
+    if (ADDS.has(op) || (SETS.has(op) && replacesNothing(step)))
       return REACHES.test(JSON.stringify(args)) ? [] : [step];
     const section =
       op === "removeSection" &&

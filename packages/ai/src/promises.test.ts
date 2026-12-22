@@ -251,6 +251,7 @@ async function drafted(answers: Answer[], description = ROOFER) {
     spec: draft.files["smithable.yml"] ?? "",
     auth: draft.files["smithable.auth.yml"] ?? "",
     content: draft.files["smithable.content.yml"] ?? "",
+    swedish: draft.files["smithable.content.sv.yml" as keyof typeof draft.files] ?? "",
     ops: (draft.operations ?? []).map((step) => step.op),
     missing: names(draft.files as Record<string, string>, description),
   };
@@ -383,7 +384,7 @@ test("a flaw that an answer about a promise brings is left out, and the model to
   expect(auth).not.toContain("Payroll");
 });
 
-test("an answer about a promise words what it adds and replaces nothing that was there", async () => {
+test("an answer about a promise words what has no words and replaces nothing that was there", async () => {
   const faq = { page: "home", section: "faq" };
   const before = [
     ...FIRST,
@@ -393,9 +394,18 @@ test("an answer about a promise words what it adds and replaces nothing that was
       args: { ...faq, items: [{ question: "Do you do slate?", answer: "We do." }] },
     },
     { op: "setText", args: { path: ["pages", "home", "faq", "title"], text: "Asked before" } },
+    { op: "setText", args: { path: ["pages", "home", "title"], text: "Roofs in town" } },
+    { op: "setText", args: { path: ["models", "Project", "label"], text: "Roof job" } },
+    { op: "addPrivacyPage", args: {} },
+    { op: "addLanguage", args: { language: "sv" } },
+    {
+      op: "setText",
+      args: { path: ["pages", "home", "subtitle"], text: "Tak i stan", language: "sv" },
+    },
+    { op: "setText", args: { path: ["pages", "privacy", "custom"], text: "Kept a year." } },
   ];
   const more = { page: "home", section: "more" };
-  const { content, spec } = await drafted([
+  const { content, spec, swedish } = await drafted([
     before,
     [
       ...REMEDY,
@@ -406,7 +416,19 @@ test("an answer about a promise words what it adds and replaces nothing that was
       { op: "setTexts", args: { texts: { "pages.home.faq.title": "Replaced" } } },
       { op: "setText", args: { path: ["models", "Project", "label"], text: "Replaced" } },
       { op: "setText", args: { path: ["business", "name"], text: "Replaced" } },
+      // A section named as one of the page's own texts gives no leave to replace that.
+      { op: "addSection", args: { page: "home", section: "title", kind: "text" } },
       { op: "setText", args: { path: ["pages", "home", "title"], text: "Replaced" } },
+      { op: "setTexts", args: { texts: { "pages.home.title": "Replaced" } } },
+      { op: "addSection", args: { page: "privacy", section: "custom", kind: "text" } },
+      { op: "setText", args: { path: ["pages", "privacy", "custom"], text: "Replaced" } },
+      { op: "setText", args: { path: ["pages", "privacy", "custom", "title"], text: "Replaced" } },
+      { op: "setTexts", args: { texts: { "pages.privacy.custom": "Replaced" } } },
+      { op: "setText", args: { path: ["pages", "home", "faq"], text: "Replaced" } },
+      {
+        op: "setText",
+        args: { path: ["pages", "home", "subtitle"], text: "Replaced", language: "sv" },
+      },
       { op: "addSection", args: { ...more, kind: "faq" } },
       { op: "setItems", args: { ...more, items: [{ question: "And tin?", answer: "Also." }] } },
       { op: "setText", args: { path: ["pages", "home", "contact", "title"], text: "Ask us" } },
@@ -414,8 +436,10 @@ test("an answer about a promise words what it adds and replaces nothing that was
     ],
   ]);
   expect(spec).toContain("photos: pictures");
-  expect(content).not.toContain("Replaced");
-  for (const kept of ["Do you do slate?", "Asked before"]) expect(content).toContain(kept);
+  expect(content + swedish).not.toContain("Replaced");
+  expect(swedish).toContain("Tak i stan");
+  for (const kept of ["slate?", "Asked before", "Roofs in town", "Roof job", "Kept a year."])
+    expect(content).toContain(kept);
   for (const added of ["And tin?", "Ask us", "More answers"]) expect(content).toContain(added);
 });
 
