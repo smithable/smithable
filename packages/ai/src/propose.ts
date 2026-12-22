@@ -34,6 +34,7 @@ import { lossProblem, lossQuestion, lostAccess } from "./access-loss.js";
 import { answerOf, operationsOf } from "./answer-operations.js";
 import { checkAudience } from "./audience.js";
 import { elsewhere } from "./elsewhere.js";
+import { planWarnings } from "./plan-checks.js";
 import {
   completeJson,
   type Paused,
@@ -53,6 +54,14 @@ export interface ProposedOperation {
   destructive: boolean;
 }
 
+/** A plan without the steps that take access away, kept with the question about them (T4661). */
+export type Kept = {
+  operations: ProposedOperation[];
+  files: ProjectFiles;
+  note: string;
+  warnings?: string[];
+};
+
 export type Proposal =
   | {
       kind: "change";
@@ -66,7 +75,17 @@ export type Proposal =
       /** What it would leave wrong for visitors, by the validator: said before Apply and after. */
       warnings?: string[];
     }
-  | { kind: "question"; question: string; options: string[]; usage: Usage[] }
+  | {
+      kind: "question";
+      question: string;
+      options: string[];
+      usage: Usage[];
+      /**
+       * For a question about access the plan takes away: the plan without the steps that take it,
+       * offered on "No, keep it" with no second model call (T4661).
+       */
+      keep?: Kept;
+    }
   /** A question about the app, answered rather than applied (docs/design/studio-v2.md §4). */
   | { kind: "answer"; text: string; concepts: string[]; usage: Usage[]; generator?: string }
   | { kind: "none"; reason: string; usage: Usage[] }
@@ -344,6 +363,12 @@ export async function proposeChange(options: {
       return { kind: "answer", text: audience.answer, concepts: [], usage, generator: "same page" };
     if (checked.ok && !refused && !(audience && "problem" in audience)) {
       if (ask) return { kind: "question", ...ask, usage };
+      const note = [
+        audience && "note" in audience ? audience.note : undefined,
+        ...planWarnings(files, checked.files, bare, checked.operations),
+      ]
+        .filter(Boolean)
+        .join("\n\n");
       return {
         kind: "change",
         operations: checked.operations,
@@ -351,7 +376,7 @@ export async function proposeChange(options: {
         usage,
         generator: phrased.rule,
         ...warned(files, checked.files),
-        ...(audience && "note" in audience ? { note: audience.note } : {}),
+        ...(note ? { note } : {}),
       };
     }
   }
@@ -515,8 +540,17 @@ export async function proposeChange(options: {
         checked.ok && !refused && !shut
           ? lostAccess(files, checked.files, bare, checked.operations)
           : [];
-      if (lost.length && (lossTold || attempt === REPAIRS))
-        return { kind: "question", ...lossQuestion(lost), usage };
+      if (lost.length && (lossTold || attempt === REPAIRS)) {
+        // The plan without the steps that take access away, for "No, keep it" (T4661).
+        const keep = checked.ok
+          ? keptPlan(files, checked.operations, {
+              ...options,
+              request: bare,
+              astray: (steps) => elsewhere(ir, context, steps) !== undefined,
+            })
+          : undefined;
+        return { kind: "question", ...lossQuestion(lost), usage, ...(keep ? { keep } : {}) };
+      }
       if (lost.length) lossTold = true;
       // A plan that changes none of what the request names: back to the model once, then not
       // offered at all (T4660).
@@ -533,6 +567,7 @@ export async function proposeChange(options: {
       const note = [
         typeof answer.note === "string" && !access ? answer.note.trim() : undefined,
         audience && "note" in audience ? audience.note : undefined,
+        ...(checked.ok ? planWarnings(files, checked.files, bare, checked.operations) : []),
       ]
         .filter(Boolean)
         .join("\n\n");
@@ -644,6 +679,58 @@ const NOTHING = "This changes nothing.";
 function unchanged(before: ProjectFiles, after: ProjectFiles): boolean {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)] as (keyof ProjectFiles)[]);
   return [...keys].every((k) => JSON.stringify(before[k]) === JSON.stringify(after[k]));
+}
+
+/**
+ * The plan with the steps that take access away left out, one at a time, while that loses less
+ * (T4661): what "No, keep it" is answered with, by rule. Undefined when no such plan is left: none
+ * of it remains, it still takes access away, or it no longer passes the host's check.
+ */
+function keptPlan(
+  files: ProjectFiles,
+  operations: ProposedOperation[],
+  options: {
+    request: string;
+    check?: Parameters<typeof proposeChange>[0]["check"];
+    /** Whether the steps change none of what the request names (T4660). */
+    astray: (steps: ProposedOperation[]) => boolean;
+  },
+): Kept | undefined {
+  // Each try goes through settled as any plan does (T4654): one that would still ask about the
+  // records of a page opened to visitors, or goes beyond what may be done, is not kept.
+  const losses = (plan: ProposedOperation[]) => {
+    const { checked: run, ask, beyond } = settled(files, dryRun(files, plan), options.request);
+    return run.ok && !ask && !beyond
+      ? { run, lost: lostAccess(files, run.files, options.request, run.operations) }
+      : undefined;
+  };
+  let plan = operations;
+  let now = losses(plan);
+  for (const step of operations) {
+    if (!now?.lost.length) break;
+    const without = plan.filter((s) => s !== step);
+    const then = without.length ? losses(without) : undefined;
+    if (then && then.lost.length < now.lost.length) [plan, now] = [without, then];
+  }
+  if (!now || now.lost.length || unchanged(files, now.run.files)) return undefined;
+  if (options.check?.(files, now.run.files, now.run.effects)) return undefined;
+  if (options.astray(now.run.operations)) return undefined;
+  // What is left is checked as any plan is: who its new pages are for, and what it brings.
+  const audience = checkAudience(files, now.run.files, options.request, now.run.operations);
+  if (audience && ("problem" in audience || "answer" in audience)) return undefined;
+  const left = operations.filter((s) => !plan.includes(s)).map((s) => s.description);
+  return {
+    operations: now.run.operations,
+    files: now.run.files,
+    note: [
+      `Nobody loses access now. Left out of the plan: ${left.join("; ")}.`,
+      audience?.note,
+      ...planWarnings(files, now.run.files, options.request, now.run.operations),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+    ...warned(files, now.run.files),
+  };
 }
 
 const warned = (before: ProjectFiles, after: ProjectFiles) => {
