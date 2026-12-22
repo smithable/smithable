@@ -65,6 +65,8 @@ The pins of generated apps are in `packages/adapter-tanstack/src/stack.ts`, the 
 
 **Right before the merge** of either kind, look whether `pnpm-lock.yaml` or `stack.ts` changed on main since CI ran: CI does not run again when main moves, and two such changes can together put a package in a server that neither did alone. If one changed, merge main in and let CI run again.
 
+The script also checks that every hash new in the lockfile is the one npm publishes, so that what was read is what is installed. A patch of our own (`patchedDependencies`) is our code and is reviewed with the pull request.
+
 The read of a package is not the review of the pull request. A change to sign-in, mail, migrations or another sensitive part gets its own review as well.
 
 What a pin pulls into a generated app is in no lockfile of ours, so no record is bound to it: for a fix taken early, make an app before and one after the change (`node packages/cli/dist/bin.js new <folder> --starter booking --admin owner@acme.dev`, after `pnpm build`) and read the difference between their `pnpm-lock.yaml`, the second from the final commit. `scripts/typecheck-app.sh` checks its age, and `smithable security` its advisories; nobody reads it release by release. A record can go once its change is merged: the script names those that are no longer needed.

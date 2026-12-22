@@ -7,6 +7,7 @@ import {
   lockedReleases,
   merged,
   newReleases,
+  otherFiles,
   pinnedReleases,
   readReport,
   recordProblem,
@@ -309,6 +310,45 @@ test("a release in both the pins and the lockfile is one release, with the lockf
   assert.deepEqual([api.id, api.replaced], ["api@1.0.0", true]);
   // Taking into the engine what the apps' servers already run brings nothing new.
   assert.deepEqual(newReleases(base, merged(pins("4.6.7"), of([["zod@4.6.7", true]])), []), []);
+});
+
+test("a hash new in the lockfile is the registry's, also where the base had only the pin", async () => {
+  const base = merged(
+    pinnedReleases({ dependencies: { zod: "4.0.0" } }),
+    of([["old@1.0.0", true]]),
+  );
+  const head = merged(
+    base,
+    of([
+      ["zod@4.0.0", true],
+      ["new@1.0.0", false],
+    ]),
+  );
+  const asked = [];
+  const published = (answer) => async (r) => {
+    asked.push(`${r.name}@${r.version}`);
+    return answer(r);
+  };
+  assert.deepEqual(
+    await otherFiles(
+      base,
+      head,
+      published((r) => `sha512-${r.name}@${r.version}`),
+    ),
+    [],
+  );
+  assert.deepEqual(asked, ["zod@4.0.0", "new@1.0.0"]);
+  assert.deepEqual(
+    await otherFiles(
+      base,
+      head,
+      published((r) => (r.name === "zod" ? "sha512-x" : undefined)),
+    ),
+    [
+      "zod@4.0.0: the lockfile has another file than the registry",
+      "new@1.0.0: the registry's hash of its file could not be read",
+    ],
+  );
 });
 
 test("too young fails whatever is recorded, and a record of nothing new is named, not failed", async () => {

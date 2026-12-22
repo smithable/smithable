@@ -45,6 +45,7 @@ const runsInServer = (importer, group, name) =>
   SENSITIVE.includes(name) ||
   (!TOOLS.includes(group) && !BROWSER.includes(importer) && !BUILD_ONLY.test(name));
 
+/** A lockfile key without its peers. A patch of ours is dropped too: it is this repository's code, reviewed there. */
 const bare = (key) => key.replace(/\(.*$/, "");
 const idOf = (key) => {
   const at = key.lastIndexOf("@");
@@ -52,7 +53,7 @@ const idOf = (key) => {
 };
 
 /**
- * The packages one override touches: "parent@1>name@>=2" names the last one, split where pnpm splits
+ * The packages one override touches, every release of them (one read too many rather than too few): "parent@1>name@>=2" names the last one, split where pnpm splits
  * it (a ">" after a space, "|" or "@" belongs to a range), and "npm:other@3" puts another in its place.
  */
 function overriddenNames([selector, value]) {
@@ -160,6 +161,23 @@ export function newReleases(base, head, exceptions) {
 }
 
 /**
+ * The releases whose hash is new in the lockfile and not the one the registry publishes, a line each:
+ * what is read is the registry's file, so it must be what is installed. `published` reads that hash.
+ */
+export async function otherFiles(base, head, published) {
+  const lines = [];
+  for (const [id, { integrity }] of head) {
+    if (!integrity || base.get(id)?.integrity === integrity) continue;
+    const known = await published(idOf(id));
+    if (known !== integrity)
+      lines.push(
+        `${id}: ${known ? "the lockfile has another file than the registry" : "the registry's hash of its file could not be read"}`,
+      );
+  }
+  return lines;
+}
+
+/**
  * What the read of a fix taken early covers besides its package: both whole lockfiles and every release
  * new in the change. When any of them changes, so does this value, and the read is due again.
  */
@@ -254,14 +272,13 @@ async function main(args) {
   const unsound = exceptionProblems(RELEASE_AGE_EXCEPTIONS, pins);
   const lockfiles = [git("show", `${base}:pnpm-lock.yaml`), readFileSync("pnpm-lock.yaml", "utf8")];
   const [then, now] = lockfiles.map(lockedReleases);
-  const releases = newReleases(
-    merged(pinnedReleases(profile), then),
-    merged(pinnedReleases(STACK_PROFILE), now),
-    unsound.length ? [] : RELEASE_AGE_EXCEPTIONS,
-  );
+  const old = merged(pinnedReleases(profile), then);
+  const head = merged(pinnedReleases(STACK_PROFILE), now);
+  const releases = newReleases(old, head, unsound.length ? [] : RELEASE_AGE_EXCEPTIONS);
   const registry = process.env.NPM_REGISTRY ?? "https://registry.npmjs.org";
   for (const r of releases)
     if (r.server || r.early) r.integrity ??= await registryIntegrity(r, registry);
+  const other = await otherFiles(old, head, (r) => registryIntegrity(r, registry));
   const ages = await ageFailures(
     releases.map(({ name, version }) => [name, version]),
     {
@@ -272,7 +289,9 @@ async function main(args) {
   );
   const records = JSON.parse(readFileSync(new URL("package-reads.json", import.meta.url), "utf8"));
   const change = changeHash(releases, ...lockfiles);
-  const { lines, failed } = await readReport(releases, records, [...unsound, ...ages], { change });
+  const { lines, failed } = await readReport(releases, records, [...unsound, ...other, ...ages], {
+    change,
+  });
   console.log(
     [
       `Releases new since ${base.slice(0, 12)}: ${releases.length}`,
