@@ -1369,7 +1369,9 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
     const set = (values: string[]) => (values.length ? `{ ${values.join(", ")} }` : "{}");
     const key = `${c.per}Id`;
     const table = tableRef(target);
-    const where = modelAccess(target, auth).read.where;
+    // Only who reads them as anyone does is bound to the ones that are public.
+    const { roles: given, where: shown } = modelAccess(target, auth).read;
+    const where = given.includes(role) ? undefined : shown;
     const open = fit(where);
     // A compound key may leave no room for a second one that is public: then only the deletion is tested.
     const scarce = open.length > 0 && Boolean(target.unique?.length);

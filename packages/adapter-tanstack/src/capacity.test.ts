@@ -289,6 +289,10 @@ test("the access test covers the cancelling deadline also when the referenced re
   const pair = tested("", rooms, "", paired);
   expect(pair).toContain('+ year) }, { room: ["a", "b"] })?.id;');
   expect(pair).toContain("if (other !== undefined) await bookingData.update(viewer, row.id");
+  // A role that is given all of them is not held to the public ones: no move is left out.
+  const all = tested("read: [Session], ", rooms, "", paired);
+  expect(all).toBe(tested("read: [Session], ", "", "", paired));
+  expect(all).not.toContain("if (other");
   // A role that is given the sessions comes before one that reads them as anyone does.
   const guest = "guest: { pages: [bookings], create: [Booking] }, ";
   expect(
