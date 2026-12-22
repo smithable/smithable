@@ -101,6 +101,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
           conversation: turns,
           docs: parts,
           dictated: dictated === true,
+          onCloser: () => ctx.lookingCloser?.(),
         });
     const steps =
       proposal?.kind === "change"

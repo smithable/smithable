@@ -19,8 +19,9 @@ export interface CompletionRequest {
    */
   fallbackSchema?: object;
   /**
-   * A second try after an answer that could not be applied: sent with `X-Smithable-Repair: 1`,
-   * so a gateway that cascades to a stronger model knows without reading the prompt.
+   * A second try after an answer that could not be applied, or a model that gave up: sent with
+   * `X-Smithable-Repair: 1`, so a gateway that cascades to a stronger model knows without reading
+   * the prompt. `route` takes it off where the policy does not allow that model.
    */
   repair?: boolean;
   /** Output allowance for a first draft, which can contain many operations. */
@@ -287,6 +288,12 @@ export interface Provider {
   currency?: Currency;
   /** The model asked, when the provider names one: a response cache keys on it. */
   model?: string;
+  /**
+   * The stronger model behind the same address, which a call marked `repair` goes to, and where it
+   * runs, as the host says (docs/design/honest-plan.md §2). Not named: the address is not asked
+   * again when its model gives up, since the same one would answer.
+   */
+  stronger?: { model: string; location?: Location };
   complete(request: CompletionRequest): Promise<Completion>;
 }
 
@@ -318,6 +325,7 @@ export interface OpenAICompatibleOptions {
   tier: Tier;
   location: Location;
   price?: { input: number; output: number };
+  stronger?: Provider["stronger"];
 }
 
 /**
@@ -480,6 +488,7 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
     model: options.model,
     price: options.price ?? listed ?? { input: 0, output: 0 },
     currency: listed ? "USD" : "EUR",
+    ...(options.stronger ? { stronger: options.stronger } : {}),
     async complete(request) {
       const attempt: { clock?: Clock } = {};
       try {
@@ -518,12 +527,55 @@ export function allowedBy(policy: Policy, provider: Provider): boolean {
   return policy.allow.includes(provider.name);
 }
 
-/** The providers a policy allows, cheapest tier first: the order requests escalate in. */
-export function route(providers: Provider[], policy: Policy): Provider[] {
+/**
+ * Whether the policy allows the stronger model behind a provider's address. One whose location is
+ * not said, or that is not named at all, is allowed only where any model is.
+ */
+function strongerAllowed(policy: Policy, provider: Provider): boolean {
+  if (policy === "best-available") return true;
+  const location = provider.stronger?.location;
+  return location !== undefined && allowedBy(policy, { ...provider, location });
+}
+
+const cheapestFirst = (providers: Provider[]) => {
   const order: Tier[] = ["local", "smithable", "frontier"];
-  return providers
-    .filter((p) => allowedBy(policy, p))
-    .sort((a, b) => order.indexOf(a.tier) - order.indexOf(b.tier));
+  return [...providers].sort((a, b) => order.indexOf(a.tier) - order.indexOf(b.tier));
+};
+
+/**
+ * The providers a policy allows, cheapest tier first: the order requests escalate in. Where the
+ * stronger model behind an address is not allowed, the address no longer names it and no call to
+ * it carries the mark that asks for it, whoever makes the call.
+ */
+export function route(providers: Provider[], policy: Policy): Provider[] {
+  return cheapestFirst(providers.filter((p) => allowedBy(policy, p))).map((provider) => {
+    if (strongerAllowed(policy, provider)) return provider;
+    const { stronger: _, ...rest } = provider;
+    return {
+      ...rest,
+      complete: ({ repair: _mark, ...request }) => provider.complete(request),
+    };
+  });
+}
+
+/**
+ * What the policy kept from a request that no model managed, as a fact to add to the answer:
+ * nothing when every stronger model set up was allowed.
+ */
+export function heldBack(providers: Provider[], policy: Policy): string | undefined {
+  const all = cheapestFirst(providers);
+  const last = all.findLastIndex((p) => allowedBy(policy, p));
+  const strongest = all[last];
+  if (!strongest) return undefined;
+  if (last === all.length - 1 && (!strongest.stronger || strongerAllowed(policy, strongest)))
+    return undefined;
+  const setting =
+    policy === "eu-only"
+      ? "keeps this app's AI in the EU"
+      : policy === "local-only"
+        ? "keeps this app's AI on this machine"
+        : "names the AI this app may use";
+  return `Your setting ${setting}; I used the strongest model it allows.`;
 }
 
 export function parsePolicy(text: string | undefined): Policy {

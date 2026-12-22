@@ -91,3 +91,14 @@ test("a plan's base is the revision from before the model made it: an edit meanw
   await call("/api/ask", { request: "Add a place to projects" });
   expect(ctx.pending.standard?.base).toBe("r3");
 });
+
+test("Studio is told when a stronger model gets the request (T4692)", async () => {
+  const { ctx, call } = studio();
+  ctx.lookingCloser = vi.fn();
+  vi.mocked(proposeFor).mockImplementationOnce(async (_dir, _io, _request, _id, around) => {
+    around?.onCloser?.();
+    return { kind: "none", reason: "No operation does it.", usage: [] };
+  });
+  expect((await call("/api/ask", { request: "Add a map" })).kind).toBe("none");
+  expect(ctx.lookingCloser).toHaveBeenCalledTimes(1);
+});

@@ -6,6 +6,7 @@ import { kitSummary } from "@smithable/adapter-tanstack";
 import {
   type Completion,
   cached,
+  heldBack,
   openAICompatible,
   type Paused,
   type Proposal,
@@ -41,6 +42,12 @@ export function providersFor(env: NodeJS.ProcessEnv = process.env): Provider[] {
   return route(aiProviders(env), parsePolicy(env.SMITHABLE_AI_POLICY));
 }
 
+/** The stronger model the same address has, and where it runs when that is said and known. */
+function strongerModel(model: string, env: NodeJS.ProcessEnv): Provider["stronger"] {
+  const location = env.SMITHABLE_MODEL_STRONGER_LOCATION;
+  return { model, ...(location === "eu" || location === "elsewhere" ? { location } : {}) };
+}
+
 export function aiProviders(env: NodeJS.ProcessEnv = process.env): Provider[] {
   const providers: Provider[] = [];
   if (env.SMITHABLE_LOCAL_MODEL)
@@ -68,6 +75,9 @@ export function aiProviders(env: NodeJS.ProcessEnv = process.env): Provider[] {
         tier: "smithable",
         location: env.SMITHABLE_MODEL_LOCATION === "elsewhere" ? "elsewhere" : "eu",
         ...(env.SMITHABLE_MODEL_PRICE ? { price: { input, output } } : {}),
+        ...(env.SMITHABLE_MODEL_STRONGER
+          ? { stronger: strongerModel(env.SMITHABLE_MODEL_STRONGER, env) }
+          : {}),
       }),
     );
   }
@@ -306,7 +316,10 @@ export async function proposeFor(
   io: Io,
   request: string,
   id: string = randomUUID(),
-  around: Pick<Parameters<typeof proposeChange>[0], "conversation" | "docs" | "dictated"> = {},
+  around: Pick<
+    Parameters<typeof proposeChange>[0],
+    "conversation" | "docs" | "dictated" | "onCloser"
+  > = {},
 ): Promise<Proposal | undefined> {
   const { ir, auth, content, ux } = loadSpec(dir, io);
   if (!ir || !auth) return undefined;
@@ -327,6 +340,7 @@ export async function proposeFor(
   const lines = specLines(files.spec, request);
   const app = `${appParts(summarize(ir, auth, content, files.plugins, ux), request)}${lines ? `\n\nIts lines in smithable.yml:\n${lines}` : ""}`;
   const providers = providersFor();
+  const configured = aiProviders();
   const irOf = (text: string) =>
     validateSpec({ path: "smithable.yml", text }, { plugins: files.plugins }).ir;
   const proposal = await proposeChange({
@@ -334,7 +348,8 @@ export async function proposeFor(
     files,
     context,
     providers,
-    anyConfigured: aiProviders().length > 0,
+    anyConfigured: configured.length > 0,
+    heldBack: heldBack(configured, parsePolicy(process.env.SMITHABLE_AI_POLICY)),
     kit: kitSummary(),
     app,
     ...around,
@@ -493,7 +508,9 @@ export async function ask(
   }
   const id = randomUUID();
   const base = projectRevision(dir);
-  const proposal = await proposeFor(dir, io, request, id);
+  const proposal = await proposeFor(dir, io, request, id, {
+    onCloser: () => io.out("Looking closer…\n"),
+  });
   if (!proposal) return 1;
   io.out(
     `${usageLine(proposal.usage, proposal.kind === "change" || proposal.kind === "answer" ? proposal.generator : undefined)}\n`,

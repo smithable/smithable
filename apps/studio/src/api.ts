@@ -811,7 +811,8 @@ export const api = {
         | "beta"
         | "people"
         | "runtime"
-        | "runtime-progress",
+        | "runtime-progress"
+        | "closer",
       data: unknown,
     ) => void,
   ): () => void {
@@ -828,6 +829,7 @@ export const api = {
     source.addEventListener("runtime-progress", (e) =>
       onEvent("runtime-progress", JSON.parse((e as MessageEvent).data)),
     );
+    source.addEventListener("closer", () => onEvent("closer", null));
     source.addEventListener("log", (e) => onEvent("log", JSON.parse((e as MessageEvent).data)));
     source.addEventListener("making", (e) =>
       onEvent("making", JSON.parse((e as MessageEvent).data)),

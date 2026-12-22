@@ -12,6 +12,7 @@ import {
   type TraceEntry,
 } from "../api";
 import { ChatLog } from "../chat/Chat";
+import { closerStore, useCloser } from "../closer";
 import type { GuideChip, GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
 import { usageReceipt } from "../receipt";
@@ -309,6 +310,7 @@ export function Ask({
     if (helpRequest === undefined) void api.dismissQuestion(id).catch(() => undefined);
   };
   const [busy, setBusy] = useState(false);
+  const closer = useCloser();
   const [output, setOutput] = useState("");
   // The next waiting request, once the app is in place and the box is free: out of the list
   // first, so another page does not take it too.
@@ -404,6 +406,7 @@ export function Ask({
       return;
     }
     setBusy(true);
+    closerStore.set(false);
     setOutput("");
     setLocal(undefined);
     setDocs(undefined);
@@ -1047,8 +1050,8 @@ export function Ask({
           ? last.current && <p className={MINE}>{last.current.text}</p>
           : (busy || proposal) && request.trim() && <p className={MINE}>{request.trim()}</p>}
         {busy && !proposal && (
-          <p className={cx(SMITHS, "animate-pulse text-quiet")} aria-hidden="true">
-            …
+          <p className={cx(SMITHS, "animate-pulse text-quiet")} aria-hidden={!closer}>
+            {closer ? "Looking closer…" : "…"}
           </p>
         )}
         {proposal && (
