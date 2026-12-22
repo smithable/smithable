@@ -177,7 +177,7 @@ const keepRule: Operation<{
     old?.examples.forEach((example, at) => {
       const turned = kept.find((k) => k.at === example.at);
       if (turned && turned.answer !== example.answer)
-        editor.setItem(list, at, writtenExample(turned));
+        editor.set([...list, String(at), "then"], turned.answer);
     });
     for (const { example } of added) editor.appendItem(list, writtenExample(example));
     for (let at = (old?.examples.length ?? 0) - 1; at >= 0; at--)

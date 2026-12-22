@@ -609,3 +609,28 @@ test("a moment is read, written and said", () => {
   ])
     expect(readMoment(text), text).toBeUndefined();
 });
+
+test("a date that takes the name of one that is gone does not stop the rename", () => {
+  const both = run(kept(), "keepRule", {
+    ...LATE,
+    examples: [...LATE.examples, ex("session.endsAt", "refused")],
+  }).files;
+  const moved = run(both, "editSpec", deadline("session.endsAt")).files;
+  const noted = {
+    ...moved,
+    kept: moved.kept?.replace("at: session.endsAt", "at: session.endsAt # the end") as string,
+  };
+  const gone = run(noted, "removeField", { model: "Session", field: "startsAt" }).files;
+  const taken = run(gone, "renameField", { model: "Session", from: "endsAt", to: "startsAt" });
+  // The live answer stays, its comment with it; the others wait for the owner's yes.
+  expect(taken.files.kept).toContain("at: session.startsAt # the end");
+  expect(rule(taken.files).examples.filter((e) => e.at === "session.startsAt")).toHaveLength(1);
+  expect(rule(taken.files).confirmed).toBeUndefined();
+  expect(codes(taken.files)).not.toContain("duplicate-example");
+  // Turning an answer keeps the comment on its line too.
+  const turned = run(taken.files, "keepRule", {
+    ...LATE,
+    examples: [ex("session.startsAt", "allowed")],
+  }).files;
+  expect(turned.kept).toContain("at: session.startsAt # the end");
+});

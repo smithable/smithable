@@ -734,3 +734,55 @@ test("undoing an earlier change takes the yes with what it takes away, and bring
   expect(keptRule(other).says).toBe("Until the lesson starts.");
   expect(keptRule(other).confirmed).toBeUndefined();
 });
+
+test("a yes does not pass to what one batch took away and made again", async () => {
+  const roles = { sales: "Works with customers." };
+  const field = ["models", "Lesson", "fields", "startsAt"];
+  const batches = [
+    [
+      { op: "setRoles", args: { roles: { other: "Someone else." } } },
+      { op: "setRoles", args: { roles } },
+    ],
+    [
+      {
+        op: "editSpec",
+        args: { path: ["models", "Booking", "capacity", "cancelUntil"], value: null },
+      },
+      { op: "editSpec", args: { path: field, value: null } },
+      { op: "editSpec", args: { path: field, value: "datetime!" } },
+      {
+        op: "editSpec",
+        args: { path: ["models", "Booking", "capacity", "cancelUntil"], value: "lesson.startsAt" },
+      },
+    ],
+  ];
+  for (const operations of batches) {
+    const dir = project();
+    const old = commitEdit(dir, "smithable.yml", booking("      cancelUntil: lesson.startsAt\n"));
+    await op(dir, "batch", { operations });
+    await keep(dir);
+    expect(isConfirmed(keptRule(dir))).toBe(true);
+    await op(dir, "addField", { model: "Lesson", field: "room", type: "string" });
+    const plan = restorePlan(dir, old);
+    if (typeof plan === "string") throw new Error(plan);
+    expect(plan.kept[0]).toContain("It must be confirmed again.");
+    const io = captureIo();
+    expect(await restore(dir, io, old, { yes: true })).toBe(0);
+    expect(io.stdout).toContain("Rules you keep:\n  You asked to keep:");
+    expect(keptRule(dir).confirmed).toBeUndefined();
+  }
+});
+
+test("what a version does to a kept rule is said before the answer is asked for", async () => {
+  const dir = project();
+  const wide = `public:\n  read: [Lesson]\n`;
+  commitEdit(dir, "smithable.yml", booking(""));
+  const old = commitEdit(dir, "smithable.auth.yml", auth(wide));
+  commitEdit(dir, "smithable.auth.yml", auth());
+  await until(dir, "lesson.startsAt");
+  await keep(dir);
+  const asked = captureIo();
+  expect(await restore(dir, asked, old)).toBe(1);
+  expect(asked.stderr).toContain("This version lets more in:");
+  expect(asked.stderr).toContain("Rules you keep:\n  You asked to keep:");
+});

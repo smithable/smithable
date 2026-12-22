@@ -142,6 +142,12 @@ function dateModel(rule: KeptRule, moment: KeptMoment, ir: SpecIR): string | und
   return type?.kind === "relation" && !type.many ? type.model : undefined;
 }
 
+/** Whether the moment's date is still a field of the record it is on. */
+function hasDate(rule: KeptRule, moment: KeptMoment, ir: SpecIR): boolean {
+  const on = ir.models.find((m) => m.name === dateModel(rule, moment, ir));
+  return on?.fields.some((f) => f.name === moment.field) ?? false;
+}
+
 /** What a rule needs to be tried and the app no longer has. The rule itself (`cancelUntil`) is not among it. */
 export function keptMissing(rule: KeptRule, app: KeptApp): KeptNeed[] {
   const out: KeptNeed[] = [];
@@ -481,6 +487,16 @@ export function renameKept(editor: YamlEditor, names: KeptNames, ir: SpecIR): vo
       renamedMoment(rule, readMoment(example.at) as KeptMoment, names, ir),
     );
     const goes = model === undefined || moments.some((moment) => moment === undefined);
+    // An answer about a date that is gone gives way to one whose date takes its name: two at one
+    // moment would make the file wrong, and a kept rule never stops a change.
+    const live = rule.examples.map(({ at }) => hasDate(rule, readMoment(at) as KeptMoment, ir));
+    const crowded = rule.examples.flatMap((_, i) =>
+      !goes &&
+      !live[i] &&
+      moments.some((m, j) => live[j] && m && sameMoment(m, moments[i] as KeptMoment))
+        ? [i]
+        : [],
+    );
     const about = goes ? rule.about : `${model}.capacity.cancelUntil`;
     // Only the date is written again: the span stays as the person wrote it.
     const examples = rule.examples.map((example, i) => {
@@ -488,16 +504,18 @@ export function renameKept(editor: YamlEditor, names: KeptNames, ir: SpecIR): vo
       const at = `${example.at.slice(0, example.at.lastIndexOf(" ") + 1)}${ref}.${field}`;
       return goes || at === example.at ? example : { ...example, at };
     });
-    if (rule.confirmed && (goes || !isConfirmed(rule))) editor.remove([...path, "confirmed"]);
+    const lapsed = goes || crowded.length > 0 || !isConfirmed(rule);
+    if (rule.confirmed && lapsed) editor.remove([...path, "confirmed"]);
     if (goes) continue;
     const next = { ...rule, about, examples };
-    if (keptFingerprint(next) === keptFingerprint(rule)) continue;
+    if (!crowded.length && keptFingerprint(next) === keptFingerprint(rule)) continue;
     if (about !== rule.about) editor.set([...path, "about"], about);
     examples.forEach((example, i) => {
       if (example !== rule.examples[i])
-        editor.setItem([...path, "examples"], i, writtenExample(example));
+        editor.set([...path, "examples", String(i), "at"], example.at);
     });
-    if (isConfirmed(rule)) editor.set([...path, "confirmed", "of"], keptFingerprint(next));
+    for (const i of crowded.reverse()) editor.removeItem([...path, "examples"], i);
+    if (!lapsed) editor.set([...path, "confirmed", "of"], keptFingerprint(next));
   }
 }
 
