@@ -92,8 +92,9 @@ export function lockedReleases(text) {
     }
     const names = new Set([...server].map(bare));
     for (const [id, { resolution }] of Object.entries(packages)) {
-      // Without a hash (a file from elsewhere) its source stands in, which no record can match.
-      const integrity = resolution?.integrity ?? JSON.stringify(resolution);
+      // A file from elsewhere than the registry: its source stands in for the hash, and no record matches it.
+      const elsewhere = !resolution?.integrity || Object.keys(resolution).length > 1;
+      const integrity = elsewhere ? JSON.stringify(resolution) : resolution.integrity;
       const known = releases.get(id);
       if (known && known.integrity !== integrity)
         throw new Error(`the lockfile has two files for ${id}`);
@@ -146,8 +147,10 @@ export const pinnedReleases = (profile) =>
 export function newReleases(base, head, exceptions) {
   return [...head].flatMap(([id, { integrity, server }]) => {
     const old = base.get(id);
-    // A pin alone has no hash to compare.
-    const replaced = Boolean(old?.integrity && integrity && old.integrity !== integrity);
+    // A pin alone has no hash to compare, but it means the registry's file.
+    const replaced = old?.integrity
+      ? Boolean(integrity) && old.integrity !== integrity
+      : Boolean(old && integrity?.startsWith("{"));
     if (old && !replaced && (old.server || !server)) return [];
     const { name, version } = idOf(id);
     const early = exceptions.some((e) => e.name === name && e.version === version);

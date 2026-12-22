@@ -299,6 +299,14 @@ test("a release in both the pins and the lockfile is one release, with the lockf
   const [zod, ...more] = newReleases(base, merged(pins("4.6.8"), of([["zod@4.6.8", false]])), []);
   assert.deepEqual([zod.from, zod.integrity, zod.server], ["4.6.7", "sha512-zod@4.6.8", true]);
   assert.equal(more.length, 0);
+  // The pinned release from another address is not the one the apps' servers run.
+  const mirror = `{integrity: sha512-m, tarball: 'https://mirror.example/api.tgz'}`;
+  const api = newReleases(
+    pinnedReleases({ dependencies: { api: "1.0.0" } }),
+    lockedReleases(lock().replace("{integrity: sha512-api@1.0.0}", mirror)),
+    [],
+  ).find((r) => r.name === "api");
+  assert.deepEqual([api.id, api.replaced], ["api@1.0.0", true]);
   // Taking into the engine what the apps' servers already run brings nothing new.
   assert.deepEqual(newReleases(base, merged(pins("4.6.7"), of([["zod@4.6.7", true]])), []), []);
 });
