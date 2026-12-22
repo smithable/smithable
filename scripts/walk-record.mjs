@@ -85,9 +85,27 @@ export function walkRecord(entry, repo = fileURLToPath(new URL("..", import.meta
   };
 }
 
+/** A commit's files by path. */
+function readerAt(commit, cwd) {
+  // Only a file that is not in the commit is passed over; one that cannot be read throws. The whole
+  // tree, also from a folder of the clone.
+  const tree = git(cwd, "ls-tree", "-r", "-z", "--full-tree", "--name-only", commit);
+  const there = new Set(tree.split("\0"));
+  return (path) => (there.has(path) ? git(cwd, "show", `${commit}:${path}`) : undefined);
+}
+
+/** The walks each walk file is part of at a commit. */
+export function walksAt(commit, cwd = process.cwd()) {
+  const read = readerAt(commit, cwd);
+  const walks = new Map();
+  for (const [entry, walk] of Object.entries(WALKS))
+    for (const file of walkFiles(entry, read)) walks.set(file, [...(walks.get(file) ?? []), walk]);
+  return walks;
+}
+
 /**
  * Each walk file the commits from `base` to `head` add or change: whether a run passed with it
- * here (`ran`), or a commit with the trailer has the same content (`reason`), or neither. `walks`
+ * here (`ran`, the last time `at`), or a commit with the trailer has the same content (`reason`), or neither. `walks`
  * are the walks it is part of. It sees a walk's own files only: a change to the product that breaks
  * an unchanged step is CI's to find.
  */
@@ -106,11 +124,7 @@ export function checkWalks(base, head, cwd = process.cwd()) {
   const changed = git(cwd, ...names)
     .split("\0")
     .filter(Boolean);
-  // Only a file that is not in the commit is passed over; one that cannot be read throws. The whole
-  // tree, also from a folder of the clone.
-  const tree = git(cwd, "ls-tree", "-r", "-z", "--full-tree", "--name-only", head);
-  const there = new Set(tree.split("\0"));
-  const read = (path) => (there.has(path) ? git(cwd, "show", `${head}:${path}`) : undefined);
+  const read = readerAt(head, cwd);
   const excused = git(
     cwd,
     "log",
@@ -139,18 +153,16 @@ export function checkWalks(base, head, cwd = process.cwd()) {
       }
       const blob = blobAt(head, file);
       const record = join(records(cwd), blob);
-      const ran = existsSync(record)
-        ? [
-            ...new Set(
-              readFileSync(record, "utf8")
-                .split("\n")
-                .filter(Boolean)
-                .map((line) => line.split("\t")[0]),
-            ),
-          ].join(", ")
-        : undefined;
+      const passes = existsSync(record)
+        ? readFileSync(record, "utf8")
+            .split("\n")
+            .filter(Boolean)
+            .map((line) => line.split("\t"))
+        : [];
+      const ran = [...new Set(passes.map(([name]) => name))].join(", ") || undefined;
+      const at = ran && passes.at(-1)[1];
       const reason = ran ? undefined : excused.find(([c]) => blobAt(c, file) === blob)?.[1];
-      found.push({ file, blob, walks: [walk], ran, reason });
+      found.push({ file, blob, walks: [walk], ran, at, reason });
     }
   }
   return found;

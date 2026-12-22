@@ -8,7 +8,7 @@
 // with the reason; also whenever GitHub's answer or the commits cannot be read.
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { checkWalks, WAY_OUT } from "./walk-record.mjs";
+import { checkWalks, WAY_OUT, walksAt } from "./walk-record.mjs";
 
 const ONE = ".github/workflows/one.yml";
 const CI = ".github/workflows/ci.yml";
@@ -19,13 +19,14 @@ export function walkOf(job) {
 }
 
 /**
- * The verdict for the changed files no run here passed with: `missing` as checkWalks gives them,
- * `runs` the branch's workflow runs, `jobsOf` a run's jobs and `blobAt` a file's content at a commit
- * (undefined: not there; null: the commit cannot be had, so its run can count against the file, not
- * for it). A run that is going is waited for also when
+ * The verdict for the changed files: `files` as checkWalks gives them, `runs` the branch's workflow
+ * runs, `jobsOf` a run's jobs, `blobAt` a file's content at a commit (undefined: not there; null: the
+ * commit cannot be had, so its run can count against the file, not for it) and `partOf` the walks the
+ * file was part of there: one that did not import it yet says nothing of it. A pass noted here counts
+ * until a run asked for by name fails after it. A run that is going is waited for also when
  * an earlier one passed: it can fail.
  */
-export function walksPassed(missing, runs, jobsOf, blobAt) {
+export function walksPassed(files, runs, jobsOf, blobAt, partOf) {
   const jobs = new Map();
   const jobsIn = (run) => {
     if (!jobs.has(run.id)) jobs.set(run.id, jobsOf(run.id));
@@ -34,7 +35,7 @@ export function walksPassed(missing, runs, jobsOf, blobAt) {
   const lacks = [];
   const said = [];
   let going;
-  for (const { file, blob, walks } of missing) {
+  for (const { file, blob, walks, ran, at } of files) {
     let passed;
     let gone;
     // The newest answer of each job asked for by itself: a walk that failed after it passed is red.
@@ -45,8 +46,10 @@ export function walksPassed(missing, runs, jobsOf, blobAt) {
       const unread = tested === null;
       if (unread) gone ??= run;
       else if (tested !== blob) continue;
+      const able = unread ? walks : walks.filter((w) => partOf(run.head_sha, file).includes(w));
+      if (!able.length) continue;
       const listed = jobsIn(run);
-      const mine = listed.filter((job) => walks.includes(walkOf(job.name)));
+      const mine = listed.filter((job) => able.includes(walkOf(job.name)));
       for (const job of mine) {
         if (unread && job.conclusion === "success") continue;
         if (job.conclusion === "success") passed ??= { job, run };
@@ -58,8 +61,12 @@ export function walksPassed(missing, runs, jobsOf, blobAt) {
       }
       if (run.status !== "completed" && mayRun(run, listed, mine)) going ??= run;
     }
-    const red = [...newest.values()].find(({ job }) => job.conclusion !== "success");
+    const red = [...newest.values()].find(
+      ({ job }) =>
+        job.conclusion !== "success" && !(ran && Date.parse(at) > Date.parse(job.completed_at)),
+    );
     if (red) lacks.push(`${file}: "${red.job.name}" failed with it (run ${red.run.id})`);
+    else if (ran) said.push(`${file} passed here (${ran})`);
     else if (passed) said.push(`${file} passed "${passed.job.name}" (run ${passed.run.id})`);
     else
       lacks.push(
@@ -123,22 +130,27 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     git("fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main", head);
     const base = git("merge-base", "refs/remotes/origin/main", head);
-    const missing = checkWalks(base, head).filter((f) => !f.ran && !f.reason);
-    if (!missing.length) return { verdict: "pass" };
+    const files = checkWalks(base, head).filter((f) => !f.reason);
+    if (!files.length) return { verdict: "pass" };
     const pull = api(`repos/${repo}/pulls/${pr}`);
     const branch = encodeURIComponent(pull.head.ref);
     const runs = pages(`repos/${repo}/actions/runs?branch=${branch}&per_page=100`)
       .flatMap((page) => page.workflow_runs)
       // Another repository's branch can have the same name.
       .filter((run) => run.head_repository?.full_name === pull.head.repo?.full_name);
+    const parts = new Map();
     const verdict = walksPassed(
-      missing,
+      files,
       runs,
       (id) =>
         pages(`repos/${repo}/actions/runs/${id}/jobs?per_page=100`).flatMap((page) => page.jobs),
       (commit, file) => {
         if (!have(commit)) return null;
         return git("ls-tree", "--full-tree", commit, "--", file).split(/\s/)[2];
+      },
+      (commit, file) => {
+        if (!parts.has(commit)) parts.set(commit, walksAt(commit));
+        return parts.get(commit).get(file) ?? [];
       },
     );
     if (verdict.verdict === "refuse")

@@ -3,10 +3,11 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { one } from "./full-groups.mjs";
 import { walkOf, walksPassed } from "./walk-merge.mjs";
-import { WALKS } from "./walk-record.mjs";
+import { WALKS, walksAt } from "./walk-record.mjs";
 
 const APP = WALKS["scripts/test-apps.mjs"];
 const missing = [{ file: "scripts/x.mjs", blob: "b2", walks: ["studio:walk", "studio:look"] }];
+const both = () => missing[0].walks;
 const blobAt = (commit) => ({ old: "b1", new: "b2" })[commit];
 const ONE = ".github/workflows/one.yml";
 const CI = ".github/workflows/ci.yml";
@@ -30,6 +31,7 @@ const verdict = (runs, jobs) =>
     runs,
     (id) => jobs[id],
     (commit) => blobAt(commit),
+    both,
   ).verdict;
 
 test("the names the two workflows give their jobs are the walks they run", () => {
@@ -142,6 +144,7 @@ test("only a run that can still say is waited for", () => {
       [run(1, { path: CI, ...more })],
       () => half,
       () => "b2",
+      () => shared[0].walks,
     ).verdict;
   assert.equal(at(going), "wait");
   assert.equal(at({}), "refuse");
@@ -155,6 +158,7 @@ test("a run whose commit cannot be had is no pass, and is named", () => {
     [run(7)],
     () => [job("one studio walk", "success")],
     () => null,
+    both,
   );
   assert.equal(verdict, "refuse");
   assert.match(why, /the commit run 7 tested is gone/);
@@ -170,8 +174,42 @@ test("a run whose commit cannot be had is no pass, and is named", () => {
       [run(7, { head_sha: "gone" }), run(1)],
       (id) => jobs[id],
       (commit) => (commit === "gone" ? null : blobAt(commit)),
+      both,
     ).verdict;
   };
   assert.equal(said(1), "refuse");
   assert.equal(said(3), "pass");
+});
+
+test("a pass noted here counts until a run asked for by name fails after it", () => {
+  const here = [{ ...missing[0], ran: "Look", at: "2026-12-22T09:05:00.000Z" }];
+  const judged = (runs, jobs) =>
+    walksPassed(
+      here,
+      runs,
+      (id) => jobs[id],
+      (commit) => blobAt(commit),
+      both,
+    );
+  assert.match(judged([], {}).why, /scripts\/x\.mjs passed here \(Look\)/);
+  assert.equal(judged([], {}).verdict, "pass");
+  assert.equal(judged([run(1)], { 1: [job("one studio look", "failure", 4)] }).verdict, "pass");
+  assert.equal(judged([run(1)], { 1: [job("one studio look", "failure", 6)] }).verdict, "refuse");
+});
+
+test("a run says nothing of a file its walk did not import at that commit yet", () => {
+  const parts = (at) =>
+    walksPassed(
+      missing,
+      [run(1)],
+      () => [job("one studio look", "success")],
+      () => "b2",
+      () => at,
+    ).verdict;
+  assert.equal(parts([]), "refuse");
+  assert.equal(parts(["studio:walk"]), "refuse");
+  assert.equal(parts(["studio:look"]), "pass");
+  const now = walksAt("HEAD");
+  for (const [entry, walk] of Object.entries(WALKS)) assert.ok(now.get(entry).includes(walk));
+  assert.equal(now.get("package.json"), undefined);
 });
