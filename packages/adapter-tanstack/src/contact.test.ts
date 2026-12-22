@@ -12,6 +12,7 @@ import { generateApp } from "./generate.js";
 
 const m = vi.hoisted(() => ({
   did: [] as string[],
+  kept: [] as Record<string, unknown>[],
   audited: [] as unknown[],
   logged: [] as unknown[],
   refuse: false,
@@ -89,8 +90,9 @@ async function contactOf(page: string, viewer: object | null = null) {
     },
     projectData: { get: async () => row, ownerOf: () => "u1" },
     enquiryData: {
-      create: async () => {
+      create: async (_viewer: unknown, values: Record<string, unknown>) => {
         m.did.push("kept");
+        m.kept.push(values);
         return { id: 40 };
       },
     },
@@ -110,7 +112,7 @@ const data = {
 
 beforeEach(() => {
   vi.resetModules();
-  Object.assign(m, { did: [], audited: [], logged: [], refuse: false });
+  Object.assign(m, { did: [], kept: [], audited: [], logged: [], refuse: false });
 });
 
 test("a kept message is kept before its mail is sent, once however often it is pressed", async () => {
@@ -125,6 +127,35 @@ test("a kept message is kept before its mail is sent, once however often it is p
   // Changed and sent again, it is another message.
   await contact({ data: { ...data, message: "And the door?" } });
   expect(m.did).toHaveLength(4);
+});
+
+test("with keep alone the message is only kept, once, and the app's outgoing entries tell of it", async () => {
+  const told = "outgoing:\n  asked: { when: Enquiry created, to: mail, recipient: admin }\n";
+  const files = app("{ keep: Enquiry }", told);
+  const contact = await contactOf(pageOf(files));
+  await Promise.all([contact({ data }), contact({ data })]);
+  expect(m.did).toEqual(["kept"]);
+  // Everything the sender wrote, and the record they wrote about.
+  const { name, email, message } = data;
+  expect(m.kept).toEqual([{ name, email, message, projectId: 3 }]);
+  // No recipient is looked up, and the block says "Contact us" where the app has no words for it.
+  expect(pageOf(files)).not.toMatch(/mailOwner|ownerOf|queueContact|cannot be reached/);
+  expect(pageOf(files)).toContain("title={w.contactUs}");
+  expect(pageOf(files)).toMatch(/import \{[^}]*\bw\b[^}]*\} from "#\/kit\/words"/);
+  // The page's history reads the database itself, and each name is imported once.
+  for (const from of ["drizzle-orm", "#/db", "@tanstack/react-start"])
+    expect(pageOf(files).split(`from "${from}";`), from).toHaveLength(2);
+  // The kept record is made as any other: its creation is what the entry waits for.
+  const file = (path: string) => files.find((f) => f.path === path)?.content;
+  expect(file("src/generated/enquiry.server.ts")).toMatch(/outgoing\(tx, viewer, "Enquiry"/);
+  expect(file("src/generated/outgoing.server.ts")).toContain("asked");
+});
+
+test("a landing form leaves out the reference a record's page fills", () => {
+  const home = "  home: { route: /, landing: { contact: { form: Enquiry } } }\n";
+  const route = app("{ keep: Enquiry }", home).find((f) => f.path === "src/routes/index.tsx");
+  expect(route?.content).toContain("options={{ projectId: null }}");
+  expect(route?.content).toContain("await createEnquiry({ data: values })");
 });
 
 test("two submissions of the same words are both kept and mailed, and so is one without an id", async () => {

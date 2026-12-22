@@ -137,6 +137,21 @@ const REACHES: Record<Channel, string> = {
   push: "a person with an account: owner, a role or a field that refers to User",
   sms: "owner, a role, a phone field or a field that refers to User",
 };
+/** Why a mail's `replyTo` cannot be used: it names an email field of the entry's own record. */
+export function replyToProblem(
+  replyTo: string,
+  o: { model?: ModelIR; channels?: readonly Channel[] },
+): string | undefined {
+  if (!o.model) return `"replyTo" names a field of a record, and a custom action has none.`;
+  if (!o.channels?.includes("mail"))
+    return `"replyTo" is where a reply to a mail goes, and this goes by no mail.`;
+  const field = o.model.fields.find((f) => f.name === replyTo);
+  if (!field) return `"replyTo" names "${replyTo}", which ${o.model.name} does not have.`;
+  if (field.type.kind !== "scalar" || field.type.name !== "email" || field.formula)
+    return `"replyTo" is an email field of ${o.model.name}, and "${replyTo}" is not one.`;
+  return undefined;
+}
+
 export function reachProblem(r: RecipientIR, channels: Channel[]): string | undefined {
   const via =
     r.kind === "field" ? r.via : r.kind === "list" && r.each.kind === "field" ? r.each.via : "user";

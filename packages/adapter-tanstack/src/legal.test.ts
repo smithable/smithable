@@ -321,6 +321,15 @@ ${outgoing}`,
   expect(kept.route).toContain('mailContact: [{ about: "boats", keeps: "letters" }]');
   expect(kept.route).toContain("  mail: mailServer(),\n");
   expect(kept.facts).not.toBe(none.facts);
+  // One that names nobody only keeps: the mail is the outgoing entry's, and said as that.
+  const only = app(", contact: { keep: Letter }");
+  expect(only.route).not.toContain("mailContact");
+  const told = app(
+    ", contact: { keep: Letter }",
+    "outgoing: { written: { when: Letter created, to: mail, recipient: admin } }\n",
+  );
+  expect(told.route).not.toContain("mailContact");
+  expect(told.route).toContain('mailAbout: ["letters"]');
   const sent = app(", contact: owner");
   expect(sent.route).toContain('mailContact: [{ about: "boats" }]');
   // Mail about records names the server too, without a contact form.

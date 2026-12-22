@@ -348,7 +348,7 @@ const setContact: Operation<{ page: string; to?: string; keep?: string }> = {
     "smithable.yml:pages.*.contact.keep",
   ],
   summary:
-    "Give a page's record page a contact block that mails the record's owner (or the user a field names), optionally keeping a copy in a model; no recipient removes it.",
+    "Give a page's record page a contact block that mails the record's owner (or the user a field names), optionally keeping a copy in a model; with keep alone it only keeps the message, for an outgoing entry to tell; with neither it is removed.",
   schema: {
     type: "object",
     required: ["page"],
@@ -369,18 +369,19 @@ const setContact: Operation<{ page: string; to?: string; keep?: string }> = {
   describe: ({ page, to, keep }) =>
     to
       ? `Let people contact the ${to} of a record on ${page}${keep ? `, keeping each message in ${keep}` : ""}`
-      : `Remove the contact block from ${page}`,
+      : keep
+        ? `Let people write about a record on ${page}, keeping each message in ${keep}`
+        : `Remove the contact block from ${page}`,
   destructive: () => false,
   apply({ spec }, { page, to, keep }, ir) {
     if (!ir.pages.some((p) => p.id === page))
       throw new OperationError(`There is no page named "${page}".`);
     const path = ["pages", page, "contact"];
-    if (!to) {
+    if (!to && !keep) {
       if (spec.has(path)) spec.remove(path);
       return [];
     }
-    const value = keep ? { to, keep } : to;
-    spec.put(path, value);
+    spec.put(path, keep ? { ...(to ? { to } : {}), keep } : to);
     return [];
   },
 };

@@ -310,6 +310,58 @@ pages:
   expect(linked.diagnostics.map((d) => d.message).join()).toContain("cannot link to other records");
 });
 
+test("a contact form may use the model a record page's block keeps: the reference that page fills is left out", () => {
+  const errors = (project: string, contact: string) =>
+    validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Joinery }
+models:
+  Project:
+    fields: { title: string! }
+  Ask:
+    fields: { project: ${project}, name: string!, email: email!, message: text! }
+pages:
+  home: { route: /, landing: { contact: { form: Ask } } }
+  projects: { crud: Project${contact} }
+`,
+    })
+      .diagnostics.filter((d) => d.severity === "error")
+      .map((d) => d.message)
+      .join();
+  expect(errors("Project", ", contact: { keep: Ask }")).toBe("");
+  expect(errors("Project", ", contact: { to: owner, keep: Ask }")).toBe("");
+  // One that must be filled, and one no page fills: visitors would have to choose.
+  expect(errors("Project!", ", contact: { keep: Ask }")).toContain("cannot link to other records");
+  expect(errors("Project", "")).toContain("cannot link to other records");
+  // Kept only: a word the model has no field for would be lost, so each must have one.
+  const fields = (list: string) =>
+    validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Joinery }
+models:
+  Project:
+    fields: { title: string! }
+  Ask:
+    fields: { project: Project, ${list} }
+pages:
+  projects: { crud: Project, contact: { keep: Ask } }
+`,
+    })
+      .diagnostics.filter((d) => d.severity === "error")
+      .map((d) => d.message)
+      .join();
+  expect(fields("name: string!, email: email!, message: text!")).toBe("");
+  expect(fields("email: email!")).toContain("it has no name, message");
+  expect(fields("name: string!, email: email!")).toContain("would be lost");
+  expect(fields("name: string!, message: text!, phone: phone")).toContain("it has no email");
+  // Mailed to someone too, the mail carries them.
+  expect(errors("Project", ", contact: { to: owner, keep: Ask }")).toBe("");
+  // Neither told nor kept is no contact block.
+  expect(errors("Project", ", contact: {}")).toContain('needs "to"');
+});
+
 // The contact block on a record (marketplace.md §2.4): its kept model may have one reference to
 // the page's own model, which the server fills from the record; any other is refused.
 test("the contact block's kept model: one reference to the page's model, and its texts", () => {

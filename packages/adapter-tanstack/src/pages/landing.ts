@@ -41,6 +41,7 @@ import {
   closedToVisitors,
   code,
   composedName,
+  dataKey,
   guard,
   HEADER,
   importList,
@@ -646,6 +647,13 @@ ${values.join("\n")}
         // The model's own form; visitors send it, and the thanks replace it.
         const model = modelNamed(ir, section.form);
         const n = names(model, t);
+        // Nor a reference that the form on a record's page fills (core refuses any other).
+        const unasked = [
+          ...model.fields
+            .filter((f) => f.type.kind === "relation" && !f.type.many && !f.formula)
+            .map(dataKey),
+          ...(model.window ? ["windowFrom", "windowUntil"] : []),
+        ];
         imports.add(n.module, n.create).add(`${n.module}.schema`, n.schema).add(n.module, n.ui);
         imports.add("#/generated/app", "app").add("#/kit/ModelForm", "ModelForm");
         return [
@@ -656,8 +664,8 @@ ${values.join("\n")}
               app={app}
               schema={${n.schema}}${
                 // A visitor's form never sets when it is on show (show-window.md §4).
-                model.window
-                  ? "\n              options={{ windowFrom: null, windowUntil: null }}"
+                unasked.length
+                  ? `\n              options={{ ${unasked.map((key) => `${key}: null`).join(", ")} }}`
                   : ""
               }
               stickyActions={false}

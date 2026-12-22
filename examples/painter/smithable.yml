@@ -23,7 +23,7 @@ models:
   Enquiry:
     description: A visitor's request for a quote.
     fields:
-      job: { type: Job, locked: true }  # the job the visitor asked from, filled from its page
+      job: { type: Job, locked: true }  # the job the visitor asked from, filled from its page; none from the front page
       # The visitor's words stay as they wrote them.
       name: { type: string!, locked: true }
       email: { type: email!, locked: true }
@@ -59,23 +59,29 @@ actions:
     on: Enquiry
     set: { note: }
 
+outgoing:
+  enquiryReceived:                      # from either form, to whoever runs the app
+    when: Enquiry created
+    to: mail
+    recipient: admin
+    replyTo: email                      # Reply answers the visitor
+
 pages:
   home:
     route: /
     landing:
-      hero: { button: jobs }
+      hero: { secondButton: jobs }      # the first button leads to the form below
       latest: { records: Job, filters: [surface, setting], limit: 6 }
       features:                         # what is painted and how, as text
       gallery: { pictures: work }
-      testimonials:                     # what clients said, as text: no photos needed
       faq:
-      contact:
+      contact: { form: Enquiry }        # ask for a quote without choosing a job
       footer:
   jobs:                                 # public: each job with "Ask for a quote"
     crud: Job
     filters: [surface, setting]
     sortable: [year]
-    contact: { to: owner, keep: Enquiry }
+    contact: { keep: Enquiry }          # kept with the job; the mail is under outgoing
   start:                                # the painter's morning: what is new, what is due
     dashboard:
       new: { count: Enquiry, where: { status: new } }

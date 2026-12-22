@@ -455,6 +455,20 @@ test("setFavorites and setContact add, change and remove a page's favorites and 
     added: [],
     removed: ["    contact: accountManager"],
   });
+  // Kept only: the app's outgoing entry tells of it.
+  const kept = applyOperation(
+    {
+      ...files,
+      spec: files.spec.replace(
+        "\nmodels:\n",
+        "\nmodels:\n  Ask:\n    fields: { name: string!, email: email!, message: text! }\n",
+      ),
+    },
+    "setContact",
+    { page: "customers", keep: "Ask" },
+  );
+  if (!kept.ok) throw new Error(kept.message);
+  expect(kept.files.spec).toMatch(/contact: \{ keep: Ask \}|contact:\n {6}keep: Ask/);
   // Not a user field; no such page.
   expect(apply("setContact", ["customers", "name"])).toMatchObject({ ok: false });
   expect(apply("setFavorites", ["nowhere"])).toMatchObject({ ok: false });

@@ -92579,6 +92579,57 @@ export const uploads = sqliteTable(
   (t) => [index("uploads_receipt").on(t.receipt), index("uploads_at").on(t.at)],
 );
 
+export const outgoingMail = sqliteTable(
+  "outgoing_mail",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+    /** The outgoing entry's name in smithable.yml. */
+    entry: text().notNull(),
+    /** The record told about; none for a custom action's or custom code's (integrations.md §4.3). */
+    model: text(),
+    recordId: integer(),
+    to: text().notNull(),
+    subject: text().notNull(),
+    text: text().notNull(),
+    /** A thread mail's headers (docs/design/mail-threads.md §4): its own id, what it answers, the thread. */
+    messageId: text(),
+    inReplyTo: text(),
+    references: text(),
+    replyTo: text(),
+    tries: integer().notNull().default(0),
+    nextAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+    sentAt: integer({ mode: "timestamp_ms" }),
+    /** Given up after a day of tries; "Send again" in Activity clears it. */
+    failedAt: integer({ mode: "timestamp_ms" }),
+    error: text(),
+  },
+  (t) => [index("outgoing_mail_due").on(t.sentAt, t.failedAt, t.nextAt)],
+);
+
+export const outgoingCall = sqliteTable(
+  "outgoing_call",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+    entry: text().notNull(),
+    /** The record told about; none for a custom action's or custom code's (integrations.md §4.3). */
+    model: text(),
+    recordId: integer(),
+    /** The target's name; its address and secret are OUTGOING_<TARGET>_URL and _SECRET. */
+    target: text().notNull(),
+    body: text().notNull(),
+    tries: integer().notNull().default(0),
+    nextAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+    sentAt: integer({ mode: "timestamp_ms" }),
+    failedAt: integer({ mode: "timestamp_ms" }),
+    /** The answer's status, or why there was none. */
+    status: integer(),
+    error: text(),
+  },
+  (t) => [index("outgoing_call_due").on(t.sentAt, t.failedAt, t.nextAt)],
+);
+
 export const jobs = sqliteTable(
   "jobs",
   {
@@ -93261,6 +93312,7 @@ import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
+import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { enquirySettable } from "#/generated/enquiry.schema";
 import { enquiryData } from "#/generated/enquiry.server";
@@ -93335,6 +93387,7 @@ export async function runContactedMany(viewer: Viewer | null, ids: number[], ask
       const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "contacted", ["status","followUpOn"]);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "contacted", model: "Enquiry", record: changed.id, fields: ["status","followUpOn"] });
+      outgoing(tx, viewer, "Enquiry", "contacted", changed, before);
       const inserted = [
 
       ] as const;
@@ -93415,6 +93468,7 @@ import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
+import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { enquirySettable } from "#/generated/enquiry.schema";
 import { enquiryData } from "#/generated/enquiry.server";
@@ -93487,6 +93541,7 @@ export async function runLostMany(viewer: Viewer | null, ids: number[]) {
       const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "lost", ["status"]);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "lost", model: "Enquiry", record: changed.id, fields: ["status"] });
+      outgoing(tx, viewer, "Enquiry", "lost", changed, before);
       const inserted = [
 
       ] as const;
@@ -93547,6 +93602,7 @@ import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
+import { outgoing } from "#/generated/outgoing.server";
 import { F } from "#/kit/formula";
 import { afterChange } from "#/generated/hooks";
 import { enquirySettable } from "#/generated/enquiry.schema";
@@ -93621,6 +93677,7 @@ export async function runQuotedMany(viewer: Viewer | null, ids: number[]) {
       const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "quoted", ["status","followUpOn"]);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "quoted", model: "Enquiry", record: changed.id, fields: ["status","followUpOn"] });
+      outgoing(tx, viewer, "Enquiry", "quoted", changed, before);
       const inserted = [
 
       ] as const;
@@ -93681,6 +93738,7 @@ import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
+import { outgoing } from "#/generated/outgoing.server";
 import { F } from "#/kit/formula";
 import { afterChange } from "#/generated/hooks";
 import { enquirySettable } from "#/generated/enquiry.schema";
@@ -93755,6 +93813,7 @@ export async function runVisitedMany(viewer: Viewer | null, ids: number[]) {
       const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "visited", ["status","followUpOn"]);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "visited", model: "Enquiry", record: changed.id, fields: ["status","followUpOn"] });
+      outgoing(tx, viewer, "Enquiry", "visited", changed, before);
       const inserted = [
 
       ] as const;
@@ -93815,6 +93874,7 @@ import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
+import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { enquirySettable } from "#/generated/enquiry.schema";
 import { enquiryData } from "#/generated/enquiry.server";
@@ -93887,6 +93947,7 @@ export async function runWonMany(viewer: Viewer | null, ids: number[]) {
       const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "won", ["status"]);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "won", model: "Enquiry", record: changed.id, fields: ["status"] });
+      outgoing(tx, viewer, "Enquiry", "won", changed, before);
       const inserted = [
 
       ] as const;
@@ -93947,6 +94008,7 @@ import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
+import { outgoing } from "#/generated/outgoing.server";
 import { afterChange } from "#/generated/hooks";
 import { enquirySettable } from "#/generated/enquiry.schema";
 import { enquiryData } from "#/generated/enquiry.server";
@@ -94020,6 +94082,7 @@ export async function runWriteNoteMany(viewer: Viewer | null, ids: number[], ask
       const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "writeNote", ["note"]);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "writeNote", model: "Enquiry", record: changed.id, fields: ["note"] });
+      outgoing(tx, viewer, "Enquiry", "writeNote", changed, before);
       const inserted = [
 
       ] as const;
@@ -94173,6 +94236,13 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
           ? { model: r.model, record: r.recordId as number }
           : removed && !named.has(removed)
             ? { user: removed }
+            : undefined,
+      // A mail or call given up after a day of tries can be sent again.
+      resend:
+        r.action === "mail not sent" && typeof r.details?.mail === "number"
+          ? { mail: r.details.mail }
+          : r.action === "call not made" && typeof r.details?.call === "number"
+            ? { call: r.details.call }
             : undefined,
     };
   });
@@ -94860,6 +94930,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
+import { outgoing } from "#/generated/outgoing.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -95059,6 +95130,7 @@ export const enquiryData = {
         values = enquiryData.checkCreate(tx, viewer, values);
         const made = tx.insert(schema.enquiries).values({ ...values, ownerId: personOf(viewer) }).returning().get();
         audit(tx, viewer, { action: "created", model: "Enquiry", record: made.id });
+        outgoing(tx, viewer, "Enquiry", "created", made);
         return made;
       });
     } catch (error) {
@@ -95110,6 +95182,7 @@ export const enquiryData = {
         const checked = enquiryData.checkUpdate(tx, viewer, id, updated, before, what, frees);
         const after = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Enquiry", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
+        outgoing(tx, viewer, "Enquiry", what, after, before);
         return after;
       });
     } catch (error) {
@@ -95139,6 +95212,7 @@ export const enquiryData = {
         const gone = tx.delete(schema.enquiries).where(eq(schema.enquiries.id, id)).returning().get();
         if (gone) {
           audit(tx, viewer, { action: "deleted", model: "Enquiry", record: id, title: gone.name });
+          outgoing(tx, viewer, "Enquiry", "deleted", gone);
         }
       });
     } catch (error) {
@@ -95169,6 +95243,7 @@ export const enquiryData = {
           const gone = tx.delete(schema.enquiries).where(eq(schema.enquiries.id, row.id)).returning().get();
           if (gone) {
             audit(tx, viewer, { action: "deleted", model: "Enquiry", record: row.id, title: gone.name });
+            outgoing(tx, viewer, "Enquiry", "deleted", gone);
           }
         } catch (error) {
           const refused = refusal(error);
@@ -95747,17 +95822,6 @@ export const jobData = {
     return row ? row : null;
   },
 
-  /** Who owns a job the viewer may read, for the server only (a message to its owner). */
-  ownerOf(viewer: Viewer | null, id: number): string | null {
-    return (
-      db
-        .select({ ownerId: schema.jobs.ownerId })
-        .from(schema.jobs)
-        .where(and(eq(schema.jobs.id, id), jobData.readable(viewer)))
-        .get()?.ownerId ?? null
-    );
-  },
-
   /** guard runs first in the insert's own transaction and refuses by throwing (a reply's thread, T2244). */
   async create(viewer: Viewer | null, values: JobSettable, guard?: (tx: Tx) => void) {
     check(jobAccess.create, viewer);
@@ -96119,6 +96183,146 @@ export const saveMyTime = createServerFn({ method: "POST" })
       .where(eq(user.id, viewer.id))
       .run();
   });
+"
+`;
+
+exports[`../../../examples/painter/smithable.yml > file list and generated code > src/generated/outgoing.server.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { eq, type SQL } from "drizzle-orm";
+import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
+import type { db } from "#/db";
+import * as schema from "#/db/schema";
+import { app } from "#/generated/app";
+import type { Viewer } from "#/kit/access";
+import { formatValue } from "#/kit/format";
+import { blank, counts, fillText } from "#/kit/outgoing";
+import { type Happening, linkTo, queueMail, type Recipient, shownFields } from "#/kit/outgoing.server";
+import { oneAddress } from "#/kit/reply-to";
+
+type Tx = Pick<typeof db, "select" | "insert">;
+type Row = Record<string, unknown>;
+
+/** The targets the outgoing section calls: the only ones src/kit/tell.server.ts may call too. */
+export const TARGETS = [] as const;
+export type Target = (typeof TARGETS)[number];
+
+/** One column of the record with the id, inside the transaction. */
+function one(tx: Tx, table: SQLiteTable, id: SQLiteColumn, column: SQLiteColumn, value: unknown): unknown {
+  if (value == null) return undefined;
+  return tx.select({ v: column }).from(table).where(eq(id, value)).get()?.v;
+}
+
+/** The users that fit, with their addresses. */
+function people(tx: Tx, where: SQL): Recipient[] {
+  return tx.select({ id: schema.user.id, email: schema.user.email }).from(schema.user).where(where).all();
+}
+
+/** A record as a mail shows it: its subject and title, each field's label and value by its name, its page. */
+type Shown = Omit<Happening, "entry" | "model" | "record" | "fields"> & {
+  title: string;
+  labels: [string, string][];
+  values: Record<string, string>;
+};
+
+/** Each model's record as a mail shows it. */
+const SHOWN: Record<string, (tx: Tx, r: Row) => Shown> = {
+  "Enquiry": (tx, r) => {
+    const title = String(String(r.name ?? r.id));
+    return {
+      subject: \`Enquiry: \${title}\`,
+      title,
+      labels: [
+  ["job", "Job"],
+  ["name", "Name"],
+  ["email", "Email"],
+  ["phone", "Phone"],
+  ["message", "Message"],
+  ["status", "Status"],
+  ["followUpOn", "Follow up on"],
+  ["note", "Note"],
+],
+      values: {
+        "job": String(one(tx, schema.jobs, schema.jobs.id, schema.jobs.title, r.jobId) ?? "—"),
+        "name": formatValue({ name: "name", label: "Name", kind: "string", required: false }, r.name, app),
+        "email": formatValue({ name: "email", label: "Email", kind: "email", required: false }, r.email, app),
+        "phone": formatValue({ name: "phone", label: "Phone", kind: "phone", required: false }, r.phone, app),
+        "message": formatValue({ name: "message", label: "Message", kind: "text", required: false }, r.message, app),
+        "status": formatValue({
+  name: "status",
+  label: "Status",
+  kind: "choice",
+  required: false,
+  choices: [
+    { value: "new", label: "New" },
+    { value: "contacted", label: "Contacted" },
+    { value: "visited", label: "Visited" },
+    { value: "quoted", label: "Quoted" },
+    { value: "won", label: "Won" },
+    { value: "lost", label: "Lost" },
+  ],
+}, r.status, app),
+        "followUpOn": formatValue({ name: "followUpOn", label: "Follow up on", kind: "date", required: false }, r.followUpOn, app),
+        "note": formatValue({ name: "note", label: "Note", kind: "text", required: false }, r.note, app),
+      },
+      link: \`/enquiries/\${r.id}\`,
+    };
+  },
+};
+
+
+/** The entries of smithable.yml's outgoing section, with their texts. */
+const ENTRIES: {
+  name: string;
+  model: string;
+  when: string;
+  fits?: (r: Row) => boolean;
+  /** For a change: only one of these fields changing counts. */
+  fields?: string[];
+  subject?: string;
+  text?: string;
+  /** The fields the mail lists and a call's record carries (outgoing-templates.md §2); none for the text alone. */
+  show?: string[] | "none";
+  /** For a change: what the listed fields were before, too. */
+  previous?: true;
+  /** Where a reply to the mail goes: the record's own address. */
+  replyTo?: (r: Row) => string | undefined;
+  /** The texts use {before.<field>}: the record before the change is read too. */
+  before?: true;
+  /** The texts' placeholders one reference away, read with the record. */
+  more?: (tx: Tx, r: Row) => Record<string, string>;
+  to?: (tx: Tx, r: Row) => Recipient[];
+}[] = [
+  {
+    name: "enquiryReceived",
+    model: "Enquiry",
+    when: "created",
+    replyTo: (r) => oneAddress(r.email),
+    to: (tx, _r) => people(tx, eq(schema.user.role, "admin")),
+  },
+];
+
+/**
+ * Queues what a change asks for, in its transaction: \`what\` is created, changed, deleted or the
+ * action's name; \`record\` the record after (a deleted one as it was), \`before\` before a change.
+ */
+export function outgoing(tx: Tx, viewer: Viewer | null, model: string, what: string, record: Row, before?: Row): void {
+  for (const entry of ENTRIES) {
+    if (entry.model !== model || !counts(entry.when, what, entry.fits, record, before, entry.fields)) continue;
+    const shown = SHOWN[model]?.(tx, record);
+    if (!shown || !entry.to) continue;
+    // Whom it goes to, first: with nobody to send to, a value that cannot be worked out refuses nothing.
+    const to = entry.to(tx, record);
+    if (!to.length) continue;
+    const { title, labels, values, ...rest } = shown;
+    const prior = before && (entry.previous || entry.before) ? SHOWN[model]?.(tx, before) : undefined;
+    const more = entry.more?.(tx, record);
+    // The texts' placeholders (outgoing-templates.md §3): the record's values as its page shows them, its title and address, who made the change, and what a field was.
+    const fill = (text: string, oneLine = false) =>
+      fillText(text, (path) => path === "title" ? title : path === "link" ? linkTo(rest.link) : path === "by" ? (viewer && !viewer.system ? viewer.name : "") : path.startsWith("before.") ? blank(prior?.values[path.slice(7)]) : blank(more?.[path] ?? values[path]), oneLine);
+    const happening: Happening = { ...rest, subject: entry.subject ? fill(entry.subject, true) : rest.subject, ...(entry.text ? { text: fill(entry.text) } : {}), fields: shownFields(labels, values, prior?.values, entry.show, entry.previous), entry: entry.name, model, record: record.id as number, ...(entry.replyTo ? { replyTo: entry.replyTo(record) } : {}) };
+    queueMail(tx, viewer, happening, to, entry.when === "created");
+  }
+}
 "
 `;
 
@@ -96905,7 +97109,14 @@ export const CARDS: Record<string, CardFacts> = {
     },
     outside: {
       signInCodes: true,
-      mail: [],
+      mail: [
+        {
+          name: "enquiryReceived",
+          to: "mail",
+          fields: "all",
+          text: "When an enquiry is added: mails every admin.",
+        },
+      ],
       push: [],
       sms: [],
       calls: [],
@@ -97350,6 +97561,7 @@ import { LandingLayout } from "#/kit/Landing";
 import { site } from "#/generated/site";
 import { isRefusal } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
+import { Live, NoticeSound } from "#/kit/Live";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
 import { pageHeaders } from "#/kit/security";
@@ -97410,6 +97622,9 @@ const menus: MenuUi[] = [
 const landingRoutes = ["/"];
 /** Public pages that visitors see in the site's frame (signed in, the app's). */
 const visitorRoutes = ["/jobs", "/privacy", "/sign-in"];
+
+/** The kind of record each page shows: its lists load again when a notice is about one. */
+const pageModels: Record<string, string> = { jobs: "Job", enquiries: "Enquiry" };
 
 /** Each page's route and name, longest route first. */
 const pageRoutes: [string, string][] = [
@@ -97510,6 +97725,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             This is a demo: sign in as anyone and try things; the data is reset every hour.
           </p>
         )}
+        {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}
         {landingRoutes.includes(pathname) ? (
           children
         ) : !viewer && visitorRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`)) ? (
@@ -97517,7 +97733,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             <div className="mx-auto max-w-6xl px-5 py-10">{children}</div>
           </LandingLayout>
         ) : (
-          <AppShell appName={app.name} home={{ to: "/", access: pageAccess["home"] }} menus={menus} viewer={viewer} onSignOut={signOut} onRename={rename} onTime={saveTime}>
+          <AppShell appName={app.name} home={{ to: "/", access: pageAccess["home"] }} menus={menus} viewer={viewer} onSignOut={signOut} onRename={rename} onTime={saveTime} settings={<NoticeSound />}>
             {children}
           </AppShell>
         )}
@@ -98043,10 +98259,42 @@ function NewEnquiryPage() {
 "
 `;
 
+exports[`../../../examples/painter/smithable.yml > file list and generated code > src/routes/events.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+// Live in the app (notifications.md §3): the signed-in person's events, while the session is on.
+import { createFileRoute } from "@tanstack/react-router";
+import { enquiryData } from "#/generated/enquiry.server";
+import { liveReaders, openStream } from "#/kit/live.server";
+import { auth } from "#/lib/auth";
+
+// Whether a person may read a record, by model: the read rule its page applies.
+liveReaders({
+  "Enquiry": (viewer, id) => enquiryData.canRead(viewer, id),
+});
+
+export const Route = createFileRoute("/events")({
+  server: {
+    handlers: {
+      GET: async ({ request }) => {
+        const headers = request.headers;
+        const session = await auth.api.getSession({ headers });
+        if (!session) return new Response("Sign in first.", { status: 401 });
+        const id = session.session.id;
+        // Read from the database each time, without lengthening the session: an open tab is not use.
+        const alive = async () =>
+          (await auth.api.getSession({ headers, query: { disableCookieCache: true, disableRefresh: true } }))?.session.id === id;
+        return openStream(session.user.id, alive, request.signal);
+      },
+    },
+  },
+});
+"
+`;
+
 exports[`../../../examples/painter/smithable.yml > file list and generated code > src/routes/index.tsx 1`] = `
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { pageAccess, pageHead } from "#/generated/pages";
+import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { guardPage } from "#/kit/page-guard";
 import { authClient } from "#/lib/auth-client";
 import { rememberPerson } from "#/kit/time-text";
@@ -98055,7 +98303,10 @@ import { w } from "#/kit/words";
 import { site } from "#/generated/site";
 import { listJobs, jobUi } from "#/generated/job";
 import { List } from "lucide-react";
+import { createEnquiry, enquiryUi } from "#/generated/enquiry";
+import { enquirySchema } from "#/generated/enquiry.schema";
 import { app } from "#/generated/app";
+import { ModelForm } from "#/kit/ModelForm";
 
 export const Route = createFileRoute("/")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["home"], context.viewer, location.href),
@@ -98082,7 +98333,8 @@ function HomePage() {
           texts="pages.home.hero"
           title="Fairweather Painters"
           subtitle="A painter's jobs by surface, and the enquiries followed up."
-          link={{ to: "/jobs", label: "Get started" }}
+          link={{ to: "/", hash: "contact", label: w.contactUs }}
+          secondLink={{ to: "/jobs", label: pageUi["jobs"].title }}
           more
         />
       <RecordCards
@@ -98123,6 +98375,20 @@ function HomePage() {
         />
       <Contact
           texts="pages.home.contact"
+          form={(sent, human) => (
+            <ModelForm
+              ui={enquiryUi}
+              app={app}
+              schema={enquirySchema}
+              options={{ jobId: null }}
+              stickyActions={false}
+              submitLabel="Send"
+              onSubmit={async (values) => {
+                if (human()) await createEnquiry({ data: values });
+                sent();
+              }}
+            />
+          )}
         />
     </LandingLayout>
   );
@@ -98133,8 +98399,9 @@ function HomePage() {
 exports[`../../../examples/painter/smithable.yml > file list and generated code > src/routes/jobs/$id.tsx 1`] = `
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 import { createFileRoute, notFound, useNavigate, useRouterState } from "@tanstack/react-router";
-import { and, desc } from "drizzle-orm";
-import { auditLog } from "#/db/schema";
+import { and, desc, eq } from "drizzle-orm";
+import { db } from "#/db";
+import { auditLog, user } from "#/db/schema";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteJob, getJob, jobUi, updateJob } from "#/generated/job";
@@ -98146,22 +98413,18 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
-import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "#/db";
-import { user } from "#/db/schema";
 import { jobData } from "#/generated/job.server";
 import { enquiryData } from "#/generated/enquiry.server";
 import { enquiryUi as keptUi } from "#/generated/enquiry";
 import { enquirySchema as keptSchema } from "#/generated/enquiry.schema";
 import { ContactOwner } from "#/kit/ContactOwner";
-import { mailOwner, sendOnce } from "#/kit/contact.server";
+import { sendOnce } from "#/kit/contact.server";
 import { writeAllowed } from "#/kit/limit";
-import { mailConfigured } from "#/kit/mail";
 import { currentViewer } from "#/lib/viewer.server";
 
 
-/** A message about this job to its owner, by mail; their address stays here. */
+/** A message about this job kept by the app. */
 const contactJob = createServerFn({ method: "POST" })
   .validator(keptSchema.omit({ jobId: true }).extend({ id: z.int(), _once: z.string().max(64).optional(), name: z.string().trim().min(1).max(200), email: z.email().max(200), message: z.string().trim().min(1).max(2000) }))
   .handler(async ({ data }) => {
@@ -98169,24 +98432,12 @@ const contactJob = createServerFn({ method: "POST" })
     writeAllowed(viewer, getRequestHeaders());
     const row = await jobData.get(viewer, data.id);
     if (!row) throw new Error("This job is not there any more.");
-    const recipient = jobData.ownerOf(viewer, row.id);
-    const to = recipient ? db.select({ email: user.email }).from(user).where(eq(user.id, recipient)).get() : undefined;
-    if (!to?.email) throw new Error("The owner cannot be reached.");
     const { id: _id, _once, ...fields } = data;
     const sender = viewer ? { name: viewer.name, email: viewer.email, message: data.message } : data;
-    const name = String(row.title);
-    const link = \`\${process.env.BETTER_AUTH_URL ?? ""}/jobs/\${row.id}\`;
-    const mail = {
-      to: to.email,
-      replyTo: \`"\${sender.name.replace(/["\\\\<>\\r\\n]/g, "")}" <\${sender.email}>\`,
-      subject: \`About “\${name}”\`,
-      text: \`\${sender.name} (\${sender.email}) wrote about “\${name}”:\\n\\n\${sender.message}\\n\\n\${link}\\n\`,
-    };
     await sendOnce(data._once, ["jobs", row.id, viewer?.id, { ...fields, ...sender }], async () => {
-      const kept = await enquiryData.create(viewer, { ...fields, name: sender.name, email: sender.email, message: sender.message, jobId: row.id });
-      await mailOwner(viewer, mail, { model: "Enquiry", record: kept.id });
+      await enquiryData.create(viewer, { ...fields, name: sender.name, email: sender.email, message: sender.message, jobId: row.id });
     });
-    return { sent: true, kept: !mailConfigured() };
+    return { sent: true, kept: false };
   });
 
 /** The record's lines in the audit log, newest first: administrators only, nobody else. */
@@ -98268,6 +98519,7 @@ function JobPage() {
       <ContactOwner
         recipient="owner"
         viewer={viewer}
+        title={w.contactUs}
         form={(sent, button, once) => (
           <ModelForm
             ui={keptUi}
@@ -98510,8 +98762,7 @@ const facts: LegalFacts = {
     },
   ],
   uploads: true,
-  mailContact: [{ about: "jobs", keeps: "enquiries" }],
-  mailAbout: [],
+  mailAbout: ["enquiries"],
 };
 
 
@@ -98793,6 +99044,7 @@ import { ActivityLog } from "#/kit/ActivityLog";
 import { PageHeader } from "#/kit/AppShell";
 import { forgetInLog } from "#/kit/audit.server";
 import { count, optional, type Search, text } from "#/kit/params";
+import { sendAgain } from "#/kit/outgoing.server";
 import { undoJobsImport } from "#/generated/job.import.server";
 import { undoEnquiriesImport } from "#/generated/enquiry.import.server";
 import { getRequestHeaders } from "@tanstack/react-start/server";
@@ -98849,6 +99101,10 @@ const forget = createServerFn({ method: "POST" })
   .validator(z.union([z.object({ model: z.string(), record: z.number().int() }), z.object({ user: z.string() })]))
   .handler(async ({ data }) => forgetInLog(await currentViewer(), data));
 
+const resend = createServerFn({ method: "POST" })
+  .validator(z.union([z.object({ mail: z.number().int() }), z.object({ call: z.number().int() })]))
+  .handler(async ({ data }) => sendAgain(await currentViewer(), data));
+
 
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
@@ -98897,6 +99153,10 @@ function ActivityPage() {
           const done = await undoImport({ data: line });
           await router.invalidate();
           return w.importUndone(done.undone, done.kept);
+        }}
+        onResend={async (again) => {
+          await resend({ data: again });
+          await router.invalidate();
         }}
       />
     </>
@@ -99421,6 +99681,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   "generated: src/generated/job.server.ts",
   "generated: src/generated/job.ts",
   "generated: src/generated/my-time.ts",
+  "generated: src/generated/outgoing.server.ts",
   "generated: src/generated/pages.ts",
   "generated: src/generated/roles.ts",
   "generated: src/generated/site.ts",
@@ -99445,6 +99706,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   "kit: src/kit/InlineRows.tsx",
   "kit: src/kit/Landing.tsx",
   "kit: src/kit/LegalPage.tsx",
+  "kit: src/kit/Live.tsx",
   "kit: src/kit/ModelForm.tsx",
   "kit: src/kit/ModelTable.tsx",
   "kit: src/kit/MoreOnScroll.tsx",
@@ -99464,6 +99726,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   "kit: src/kit/appearance.ts",
   "kit: src/kit/audit.server.ts",
   "kit: src/kit/bounded-body.ts",
+  "kit: src/kit/call.server.ts",
   "kit: src/kit/chat.css",
   "kit: src/kit/consent.ts",
   "kit: src/kit/contact-href.ts",
@@ -99481,20 +99744,26 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   "kit: src/kit/import.server.ts",
   "kit: src/kit/import.ts",
   "kit: src/kit/limit.ts",
+  "kit: src/kit/live.server.ts",
   "kit: src/kit/log.server.ts",
   "kit: src/kit/mail.ts",
   "kit: src/kit/model.ts",
   "kit: src/kit/now.ts",
   "kit: src/kit/origin.ts",
+  "kit: src/kit/outgoing.server.ts",
+  "kit: src/kit/outgoing.ts",
   "kit: src/kit/page-guard.ts",
   "kit: src/kit/params.ts",
   "kit: src/kit/people-match.ts",
   "kit: src/kit/person-time.server.ts",
   "kit: src/kit/receipts.server.ts",
   "kit: src/kit/refusal.ts",
+  "kit: src/kit/reply-to.test.ts",
+  "kit: src/kit/reply-to.ts",
   "kit: src/kit/search.ts",
   "kit: src/kit/security.ts",
   "kit: src/kit/show-window.ts",
+  "kit: src/kit/tell.server.ts",
   "kit: src/kit/time-text.ts",
   "kit: src/kit/trace.server.ts",
   "kit: src/kit/unused-samples.ts",
@@ -99520,6 +99789,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   "generated: src/routes/enquiries/$id.tsx",
   "generated: src/routes/enquiries/index.tsx",
   "generated: src/routes/enquiries/new.tsx",
+  "generated: src/routes/events.ts",
   "kit: src/routes/files/$model.$field.ts",
   "kit: src/routes/files/$model.$id.$field.$n.ts",
   "kit: src/routes/files/$model.$id.$field.ts",
@@ -99574,22 +99844,22 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "ce15dcf9 kit",
-  "src/db/schema.ts": "9e27e5f0 generated",
+  "src/db/schema.ts": "59836a15 generated",
   "src/db/seed.ts": "4984c031 generated",
   "src/generated/access.test.ts": "1ea74e2d generated",
-  "src/generated/actions/contacted.server.ts": "4079a1b8 generated",
+  "src/generated/actions/contacted.server.ts": "4fce33d4 generated",
   "src/generated/actions/contacted.ts": "a1620500 generated",
-  "src/generated/actions/lost.server.ts": "a13d7a46 generated",
+  "src/generated/actions/lost.server.ts": "5ad0c6e5 generated",
   "src/generated/actions/lost.ts": "130b807e generated",
-  "src/generated/actions/quoted.server.ts": "e83172a4 generated",
+  "src/generated/actions/quoted.server.ts": "4ad26199 generated",
   "src/generated/actions/quoted.ts": "46dd9fb0 generated",
-  "src/generated/actions/visited.server.ts": "b3d5b0a3 generated",
+  "src/generated/actions/visited.server.ts": "c03ac7a8 generated",
   "src/generated/actions/visited.ts": "15b11a8d generated",
-  "src/generated/actions/won.server.ts": "cdd4ce9e generated",
+  "src/generated/actions/won.server.ts": "59dbb4ed generated",
   "src/generated/actions/won.ts": "27ec39e2 generated",
-  "src/generated/actions/write-note.server.ts": "6dbaf3f1 generated",
+  "src/generated/actions/write-note.server.ts": "495e72d7 generated",
   "src/generated/actions/write-note.ts": "d983567c generated",
-  "src/generated/activity.server.ts": "41dbf537 generated",
+  "src/generated/activity.server.ts": "73501bf0 generated",
   "src/generated/app.ts": "4ee03e5c generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "58f2c061 generated",
@@ -99597,15 +99867,16 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/enquiry.import.server.ts": "d8694334 generated",
   "src/generated/enquiry.import.ts": "f07dd5b3 generated",
   "src/generated/enquiry.schema.ts": "6f9d158b generated",
-  "src/generated/enquiry.server.ts": "ac5ec1e2 generated",
+  "src/generated/enquiry.server.ts": "fb8b85c7 generated",
   "src/generated/enquiry.ts": "2206cd79 generated",
   "src/generated/hooks.ts": "ce6afbc5 generated",
   "src/generated/job.import.server.ts": "29c50380 generated",
   "src/generated/job.import.ts": "ac8b8693 generated",
   "src/generated/job.schema.ts": "4fde69c0 generated",
-  "src/generated/job.server.ts": "12109446 generated",
+  "src/generated/job.server.ts": "5ba635e6 generated",
   "src/generated/job.ts": "ad3ec017 generated",
   "src/generated/my-time.ts": "c315432b generated",
+  "src/generated/outgoing.server.ts": "317dcccd generated",
   "src/generated/pages.ts": "8c045975 generated",
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/site.ts": "a270f1db generated",
@@ -99630,6 +99901,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "4e729f10 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
+  "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "b29e446c kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -99649,6 +99921,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
+  "src/kit/call.server.ts": "5cd3432b kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
@@ -99666,20 +99939,26 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/import.server.ts": "e9e1c9e3 kit",
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
+  "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
   "src/kit/model.ts": "d2a65a7f kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
+  "src/kit/outgoing.server.ts": "9160c26a kit",
+  "src/kit/outgoing.ts": "7018c495 kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "78a1bc4e kit",
   "src/kit/refusal.ts": "e7a22bdc kit",
+  "src/kit/reply-to.test.ts": "9a55dda8 kit",
+  "src/kit/reply-to.ts": "0a272d05 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
+  "src/kit/tell.server.ts": "e70cc335 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/trace.server.ts": "968a1260 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
@@ -99688,7 +99967,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "b06eeba3 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "2f73f930 generated",
+  "src/lib/app-card.server.ts": "99098064 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "629809c9 generated",
@@ -99699,26 +99978,27 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "b6d05d9c generated",
+  "src/routes/__root.tsx": "eab882ec generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/enquiries/$id.tsx": "38a61ae4 generated",
   "src/routes/enquiries/index.tsx": "0e8fefb1 generated",
   "src/routes/enquiries/new.tsx": "6dbd7a5c generated",
+  "src/routes/events.ts": "0b35c3f8 generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/index.tsx": "6d135f0c generated",
-  "src/routes/jobs/$id.tsx": "46eb7c48 generated",
+  "src/routes/index.tsx": "442299db generated",
+  "src/routes/jobs/$id.tsx": "36efc2c9 generated",
   "src/routes/jobs/index.tsx": "f572964f generated",
   "src/routes/jobs/new.tsx": "2bba833f generated",
-  "src/routes/privacy/index.tsx": "96ae2465 generated",
+  "src/routes/privacy/index.tsx": "a6f55d13 generated",
   "src/routes/robots[.]txt.ts": "e65ef773 generated",
   "src/routes/sign-in.tsx": "fc26205e generated",
   "src/routes/sitemap[.]xml.ts": "57c0d780 generated",
   "src/routes/start/index.tsx": "973769b9 generated",
-  "src/routes/team/activity.tsx": "5a20d270 generated",
+  "src/routes/team/activity.tsx": "92da8a85 generated",
   "src/routes/team/index.tsx": "a6bc2c30 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
