@@ -308,8 +308,8 @@ test("every argument a draft may give is either the app's structure, a value, or
   // put here, or in STRUCTURE or VALUES; until then it is text, the private side.
   const text = new Set(
     (
-      "about admins alt asset challenge description domains expected facts given greeting header id " +
-      "initials input intent items keep library map name now one output persona placeholder " +
+      "about admins alt asset challenge description domains email expected facts given greeting header id " +
+      "initials input intent items keep library map name now one output persona phone placeholder " +
       "providers record rendition resets roles rule several signedPrefix signedText src text texts " +
       "timestamp was"
     ).split(" "),
@@ -331,6 +331,16 @@ test("every argument a draft may give is either the app's structure, a value, or
       answerContext({ operations: [{ op }] }, ["operations", 0, "args", "name"], "Anna"),
     ),
   ).toEqual(["code", "code", "text", "text"]);
+  // The firm's details are people's words also where another operation has a name there.
+  expect(
+    ["name", "address", "phone", "email", "hours"].map((key) =>
+      answerContext(
+        { operations: [{ op: "setBusiness" }] },
+        ["operations", 0, "args", key],
+        "Anna",
+      ),
+    ),
+  ).toEqual(["text", "text", "text", "text", "text"]);
 });
 
 test("every list in the spec's files is either of its own names or of visible text", () => {

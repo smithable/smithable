@@ -1479,6 +1479,7 @@ export function App() {
     app: project?.name,
     spec: project?.files.spec,
     auth: project?.files.auth,
+    content: project?.files.content,
     ready:
       !project?.making &&
       !welcome.pending &&
@@ -1495,6 +1496,11 @@ export function App() {
       else workIn("nocode");
     },
     onSetAdmins: async (admins) => (await run("setAdmins", { admins })) !== false,
+    onOpenFirm: () => {
+      setPartToOpen({ file: "smithable.content.yml", path: ["business"] });
+      if (narrow) showWindow("nocode");
+      else workIn("nocode");
+    },
   });
   const questionWaiting =
     Boolean(studioQuestion) &&

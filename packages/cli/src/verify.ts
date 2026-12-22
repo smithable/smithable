@@ -172,19 +172,40 @@ export function keptNow(dir: string, hosted = false): Check {
   return now.state === "not-run" ? rulesCheck(dir, revision, "local") : now;
 }
 
-/** The kept result of a revision, or the one it starts with. */
+/** The kept result of a revision, as this engine may go on from it, or the one it starts with. */
 export function resultFor(
   dir: string,
   revision: string,
   env: Verification["environment"],
   depth: Depth,
+  kept = readKept(dir, revision, env.where),
 ): Verification {
-  const kept = readKept(dir, revision, env.where);
-  if (kept) return kept;
+  if (kept) return ofThisEngine(kept, env, depth);
   const v = { ...unverified(projectRevision(dir), env, depth), revision };
   const rules = rulesCheck(dir, revision, env.where);
   v.checks = v.checks.map((c) => (c.id === "kept" ? rules : c));
   return v;
+}
+
+/**
+ * A kept result as this engine may go on from (change-verified.md §3.2). What the change did
+ * happened once and stands: generated, migrated, its data kept. What can be run again counts only
+ * for the engine that ran it, so of another's it is not run, and neither is what such a check
+ * blocked there.
+ */
+function ofThisEngine(
+  v: Verification,
+  env: Verification["environment"],
+  depth: Depth,
+): Verification {
+  if (v.environment.engine === env.engine) return v;
+  const once: readonly CheckId[] = ["generate", "migrate", "data", "outside", "kept"];
+  const checks = unverified(v.base, env, depth).checks.map((c) =>
+    once.includes(c.id) && !checkOf(v, c.id).reason?.startsWith("blocked by")
+      ? checkOf(v, c.id)
+      : c,
+  );
+  return { ...v, environment: env, depth, checks };
 }
 
 /** The custom files that use a concept ("field:Customer.phone"), from the project's index. */
@@ -586,7 +607,8 @@ function allLines(v: Verification): string {
 }
 
 /**
- * A sampleusers report as the browser check (§5.4): refused for another revision; passed is
+ * A sampleusers report as the browser check (§5.4): refused for another revision, place or (when
+ * it names one) engine; passed is
  * passed, failed failed, blocked not run with the blocking step as reason, anything else
  * inconclusive.
  */
@@ -594,7 +616,7 @@ export function browserFromReport(
   v: Verification,
   report: {
     revision?: string;
-    environment?: { where?: string };
+    environment?: { where?: string; engine?: string };
     target?: { revision?: string; where?: string };
     status?: string;
     summary?: string;
@@ -609,6 +631,9 @@ export function browserFromReport(
   const where = report.environment?.where ?? report.target?.where;
   if (where && where !== v.environment.where)
     return `The report is for the ${where} environment, not ${v.environment.where}.`;
+  const engine = report.environment?.engine;
+  if (engine && engine !== v.environment.engine)
+    return `The report was made with Smithable ${engine}, not ${v.environment.engine}.`;
   const steps = report.steps ?? [];
   const failed = steps.filter((s) => s.status === "failed").length;
   const blocking = steps.find((s) => s.status === "blocked" || s.status === "failed");
@@ -684,9 +709,11 @@ export function verify(
   }
   const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
   const kept = readKept(dir, revision, env.where);
-  const v = kept ?? resultFor(dir, revision, env, depth);
-  if (!kept) {
-    const rules = checkOf(v, "kept");
+  const v = resultFor(dir, revision, env, depth, kept);
+  if (v !== kept) {
+    // The rules have a run of their own, and what the change did was told when it did it: both
+    // stand, whatever the spec's check says now.
+    const stands = v.checks.filter((c) => c.id === "kept" || kept?.checks.includes(c));
     const { ir, auth } = loadSpec(dir, quiet);
     setCheck(
       v,
@@ -699,15 +726,15 @@ export function verify(
         setCheck(v, id, "not-run", "Not run.", {
           reason: "It runs with a change (smithable op); this revision has no result from one.",
         });
-    // The rules have a run of their own: what it said stands, whatever the spec's check says.
-    v.checks = v.checks.map((c) => (c.id === "kept" ? rules : c));
+    v.checks = v.checks.map((c) => stands.find((s) => s.id === c.id) ?? c);
   }
   // A browser report is recorded at depth browser, over the checks of the depths before it.
   deepen(v, flags.record ? "browser" : depth);
   if (flags.record) {
     // The lower checks of a kept result for this revision are reused when they passed (or had
-    // nothing to run); otherwise they run first.
+    // nothing to run); otherwise they run first, unless the spec has errors.
     if (
+      checkOf(v, "spec").state !== "failed" &&
       !(["typecheck", "tests"] as const).every((id) =>
         ["passed", "not-configured"].includes(checkOf(v, id).state),
       )

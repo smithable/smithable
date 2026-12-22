@@ -127,7 +127,7 @@ export async function op(base, name, args) {
 /** Every page load counts the project's guide, presentation and first questions as seen. */
 export function seenPage(page, name) {
   return page.addInitScript((name) => {
-    for (const key of ["guideDone", "presented", "zoneAsked", "ownerAsked"])
+    for (const key of ["guideDone", "presented", "zoneAsked", "ownerAsked", "firmAsked"])
       localStorage.setItem(`${key}:${name}`, "1");
   }, name);
 }
