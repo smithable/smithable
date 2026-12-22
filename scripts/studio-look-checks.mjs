@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { projectRevision } from "../packages/cli/dist/project-revision.js";
+import { heldRoute } from "./held-route.mjs";
 import { P } from "./patience.mjs";
 import { openSettings, toolbarAction } from "./studio-form-checks.mjs";
 
@@ -20,12 +21,12 @@ export async function checkLookToolbarCloseRefusal(page) {
   let writes = 0;
   const save = (request) =>
     request.method() === "POST" && request.postDataJSON()?.name === "setTheme";
-  const intercept = async (route) => {
+  const intercept = heldRoute(async (route) => {
     if (!save(route.request())) return route.continue();
     writes++;
     await held.promise;
     await route.fulfill({ json: { ok: false, output: "Toolbar Look save refused" } });
-  };
+  });
   await page.route("**/api/op", intercept);
   try {
     const sent = page.waitForRequest(
@@ -42,7 +43,7 @@ export async function checkLookToolbarCloseRefusal(page) {
     await panel.getByText(/^Only the preview shows/).waitFor();
   } finally {
     held.resolve();
-    await page.unroute("**/api/op", intercept);
+    await intercept.remove(page, "**/api/op");
   }
 }
 

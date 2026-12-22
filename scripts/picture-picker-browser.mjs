@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { YamlEditor } from "../packages/core/dist/index.js";
 import { pastOverlay, skipVoiceWelcome } from "./first-look-checks.mjs";
+import { P } from "./patience.mjs";
 import { checkPorts } from "./ports.mjs";
 import { stop, studioEnv } from "./studio-fixture.mjs";
 
@@ -140,7 +141,7 @@ export async function checkPicturePicker(port = 5840) {
     execFileSync(
       process.execPath,
       [cli, "new", dir, "--starter", "marketplace", "--admin", "style-test@example.invalid"],
-      { cwd: repo, env, stdio: "pipe", timeout: 120000 },
+      { cwd: repo, env, stdio: "pipe", timeout: 120000 * P },
     );
     rmSync(images, { recursive: true, force: true });
     mkdirSync(join(images, "samples"), { recursive: true });
@@ -180,7 +181,7 @@ export async function checkPicturePicker(port = 5840) {
       });
     const base = `http://localhost:${port}`;
     let ready = false;
-    const until = Date.now() + 120000;
+    const until = Date.now() + 120000 * P;
     while (Date.now() < until) {
       try {
         if ((await fetch(`${base}/api/project`, { signal: AbortSignal.timeout(1000) })).ok) {

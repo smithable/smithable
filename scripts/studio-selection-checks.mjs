@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { failureNotes } from "./failure-notes.mjs";
+import { heldRoute } from "./held-route.mjs";
 import { openSmith } from "./studio-form-checks.mjs";
 
 // Studio's answers to changes, kept in the page: each POST to /api/op or /api/undo, numbered as it
@@ -89,7 +91,7 @@ export async function checkBackgroundPreview(page, frame, form) {
       ? args.operations.find(({ args }) => args.key === "field")?.args.value
       : undefined;
   };
-  const intercept = async (route) => {
+  const intercept = heldRoute(async (route) => {
     const value = fieldValue(route.request());
     if (value !== "shapes-slopes" && value !== "shapes-fan") return route.continue();
     sent.push(value);
@@ -99,7 +101,7 @@ export async function checkBackgroundPreview(page, frame, form) {
     }
     await first.promise;
     return route.continue();
-  };
+  });
   await page.route("**/api/op", intercept);
   try {
     const firstStarted = performance.now();
@@ -139,7 +141,7 @@ export async function checkBackgroundPreview(page, frame, form) {
   } finally {
     first.resolve();
     second.resolve();
-    await page.unroute("**/api/op", intercept);
+    await intercept.remove(page, "**/api/op");
   }
 }
 
@@ -809,6 +811,7 @@ export async function checkStudioSelection(browser, base, shot) {
     await hero.waitFor({ state: "hidden" });
   } catch (error) {
     if (shot) await wide.page.screenshot({ path: shot }).catch(() => {});
+    for (const note of await failureNotes(wide.page, base)) console.error(note);
     throw error;
   } finally {
     await wide.context.close();
@@ -840,6 +843,7 @@ export async function checkStudioSelection(browser, base, shot) {
     await renamed.waitFor();
   } catch (error) {
     if (shot) await phone.page.screenshot({ path: shot }).catch(() => {});
+    for (const note of await failureNotes(phone.page, base)) console.error(note);
     throw error;
   } finally {
     await phone.context.close();
