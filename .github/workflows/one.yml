@@ -1,6 +1,9 @@
 # One example app's test, or one Studio step, on GitHub's hosted Linux at a pushed revision (T2450),
 # in place of `pnpm test:apps:one <example>` or a Studio run on the machine. Never part of `check`,
-# never required. Not for interactive diagnosis, site content, or a walk the rules ask to run here.
+# never a required check. But a pull request that changes a walk's own files is merged only when that
+# walk passed with them: here, in the full check or on the machine, unless a commit's Walk-not-run
+# excuses it (T4790; scripts/walk-merge.mjs reads the jobs' names below). Not for interactive
+# diagnosis or site content.
 #
 # Started by scripts/ci-one.sh, which prints the run's id for scripts' gh-wait.sh:
 #   - a pull request label `one:<example>` or `studio:<part>` (same repository only); the label is

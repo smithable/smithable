@@ -867,7 +867,9 @@ describe("a change whose text is only a stand-in (T4771)", () => {
     "Write our address as the customers subtitle and avoid using placeholder text",
     "Write our address as the customers subtitle and stop using placeholder text",
     "Write our address as the customers subtitle instead of using placeholder text",
+    "Write our address as the customers subtitle rather than using placeholder text",
     "Write our address in the customers subtitle, don't use placeholder text",
+    "Write our address in the customers subtitle, don't ever use placeholder text",
   ])("a request that speaks of one lets none through: %s", async (words) => {
     const model = scripted([titled("Placeholder"), titled("Storagatan 1, Mariehamn")]);
     expect((await propose(words, [model])).kind).toBe("change");

@@ -431,6 +431,9 @@ export function PicturesInput({
                 >
                   <ChevronRight aria-hidden className="size-4" />
                 </Button>
+              </div>
+              {/* Their own row: on a phone, beside the arrows, the form's sticky buttons lie over Replace. */}
+              <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
                   variant="outline"
