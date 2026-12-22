@@ -704,7 +704,7 @@ export async function checkStudioSelection(browser, base, shot) {
     const stood = await sectionForm.evaluateHandle((form) => {
       const lefts = new Set();
       const look = () => {
-        if (!form.isConnected) return;
+        if (!form.isConnected) return lefts.add("replaced");
         lefts.add(Math.round(form.getBoundingClientRect().left));
         requestAnimationFrame(look);
       };
@@ -731,8 +731,16 @@ export async function checkStudioSelection(browser, base, shot) {
     await frame
       .locator(`${UNCLICKED} [data-section="gallery"][data-sm-selected]`)
       .waitFor({ timeout: 60000 });
-    // The scroll back comes with the page's next frames.
-    await page.waitForTimeout(1000);
+    // Scrolled back: the section shows. The form hears of it in the page's next frames.
+    await frame.locator('[data-section="gallery"][data-sm-selected]').evaluate(async (section) => {
+      const shows = () => {
+        const { top, bottom } = section.getBoundingClientRect();
+        return bottom > 0 && top < innerHeight;
+      };
+      for (let i = 0; i < 100 && !shows(); i++) await new Promise((r) => setTimeout(r, 100));
+      if (!shows()) throw new Error("the page loaded again did not scroll back to the gallery");
+    });
+    await page.waitForTimeout(500);
     const lefts = await stood.evaluate((seen) => [...seen]);
     assert.equal(lefts.length, 1, `the form moved across the screen: ${lefts.join(", ")}`);
     await cancelForm();

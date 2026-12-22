@@ -10,16 +10,26 @@ const DEADLINE = 5000;
  */
 export async function failureNotes(page, studio, deadline = DEADLINE) {
   const notes = [];
-  const folded = await page
-    .locator("details", { has: page.locator("summary", { hasText: "Technical details" }) })
-    .locator("pre")
-    .allTextContents()
-    .catch(() => []);
+  // What the page says, or `none` when it fails or does not answer in time.
+  const within = (asked, none) => {
+    let timer;
+    const late = new Promise((resolve) => {
+      timer = setTimeout(resolve, deadline, none);
+    });
+    return Promise.race([asked.catch(() => none), late]).finally(() => clearTimeout(timer));
+  };
+  const folded = await within(
+    page
+      .locator("details", { has: page.locator("summary", { hasText: "Technical details" }) })
+      .locator("pre")
+      .allTextContents(),
+    [],
+  );
   for (const text of folded) notes.push(`Technical details: ${text.trim()}`);
-  const starting = await page
-    .getByText(/^(Starting…|The preview is not answering\.)$/)
-    .count()
-    .catch(() => 0);
+  const starting = await within(
+    page.getByText(/^(Starting…|The preview is not answering\.)$/).count(),
+    0,
+  );
   if (!starting) return notes;
   const read = async (path) => {
     const since = Date.now();

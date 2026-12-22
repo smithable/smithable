@@ -22,6 +22,31 @@ test("a held request is answered before its route is removed (T4719)", async () 
   assert.deepEqual(order, ["answered first", "answered second", "removed **/api/op true"]);
 });
 
+test("a request that comes while another is waited for is answered first too", async () => {
+  const order = [];
+  const holds = [Promise.withResolvers(), Promise.withResolvers()];
+  const handler = heldRoute(async (i) => {
+    await holds[i].promise;
+    order.push(i);
+  });
+  handler(0);
+  const removal = handler.remove({ unroute: async () => order.push("removed") }, "**/x");
+  handler(1);
+  holds[0].resolve();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(order, [0]);
+  holds[1].resolve();
+  await removal;
+  assert.deepEqual(order, [0, 1, "removed"]);
+});
+
+test("a removal that fails, on a page that is gone, is no failure of its own", async () => {
+  const gone = async () => {
+    throw new Error("Target closed");
+  };
+  await heldRoute(async () => {}).remove({ unroute: gone }, "**/x");
+});
+
 test("an answer that fails still lets the route go, and its error stays the handler's", async () => {
   const removed = [];
   const handler = heldRoute(async () => {

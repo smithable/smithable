@@ -133,12 +133,13 @@ if (typeof window !== "undefined" && window.parent !== window) {
     const control = controlAt(target);
     return !control || control.contains(mark);
   };
-  // Where the selection is, for Studio's form beside it. Not said while none of it shows: a page
-  // loaded again is at its top until it has scrolled back, and the form went across the screen and
-  // back, from under a click on its Cancel (T4715).
+  // A page loaded again is at its top until its scroll is put back (below).
+  let restoring = false;
+  // Where the selection is, for Studio's form beside it. Not said before the scroll is back: the form
+  // went across the screen and back, from under a click on its Cancel (T4715).
   const tellPlace = () => {
+    if (restoring) return;
     const { left, right, top, bottom } = selected.getBoundingClientRect();
-    if (bottom <= 0 || top >= window.innerHeight) return;
     post({ type: "selection-moved", anchor: { left, right, top, bottom } });
   };
   // Quiet: the same selection marked again (its page loaded anew), so Studio hears only where it is.
@@ -727,11 +728,14 @@ if (typeof window !== "undefined" && window.parent !== window) {
     const kept = JSON.parse(sessionStorage.getItem(PLACE) ?? "null");
     if (kept?.y > 0 && kept.path === here()) {
       const until = Date.now() + 5000;
+      restoring = true;
       const restore = () => {
         const fits = document.documentElement.scrollHeight - window.innerHeight >= kept.y;
-        if ((document.body.dataset.hydrated === "true" && fits) || Date.now() > until)
+        if ((document.body.dataset.hydrated === "true" && fits) || Date.now() > until) {
           window.scrollTo(0, kept.y);
-        else setTimeout(restore, 100);
+          restoring = false;
+          followSelection();
+        } else setTimeout(restore, 100);
       };
       restore();
     }

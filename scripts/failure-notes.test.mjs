@@ -52,4 +52,10 @@ test("a Studio that never answers, and a page that is gone, hold nothing up", as
     getByText: () => ({ count: gone }),
   };
   assert.deepEqual(await failureNotes(closed, base, 50), []);
+  const never = () => new Promise(() => {});
+  const stalled = {
+    locator: () => ({ locator: () => ({ allTextContents: never }) }),
+    getByText: () => ({ count: never }),
+  };
+  assert.deepEqual(await failureNotes(stalled, base, 50), []);
 });

@@ -15,8 +15,10 @@ export function heldRoute(answer) {
     return answering;
   };
   handler.remove = async (page, url) => {
-    await Promise.allSettled(going);
-    await page.unroute(url, handler);
+    // One that comes while the others are waited for is waited for too.
+    while (going.size) await Promise.allSettled(going);
+    // A page that is gone has no route left, and this must not take the place of the step's failure.
+    await page.unroute(url, handler).catch(() => {});
   };
   return handler;
 }
