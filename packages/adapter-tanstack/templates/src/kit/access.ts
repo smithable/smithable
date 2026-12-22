@@ -62,6 +62,11 @@ export const isRefusal = (error: unknown): boolean =>
       error.message === w.notAllowed ||
       error.message === w.signInFirst));
 
+/** For a page that leaves out what its viewer may not read: a refusal is nothing, any other error stands. */
+export const unlessRefused = (error: unknown): undefined => {
+  if (!isRefusal(error)) throw error;
+};
+
 /** A change the database refused, as a code the form turns into words: "taken:<column>" or "in-use". */
 export class Conflict extends Error {}
 
