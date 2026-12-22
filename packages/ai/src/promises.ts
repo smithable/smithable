@@ -1,0 +1,341 @@
+// What a first build promises and does not have (docs/design/first-build.md §2.11): its description,
+// its own one-sentence description and its privacy page name a form, contact details, photos or a
+// page, and the finished spec is checked for each by rule, with no model. English and Swedish, the
+// languages the app kit has words in; a promise in other words is not seen, never guessed at.
+import {
+  type AuthIR,
+  type ContentIR,
+  emptyContent,
+  humanize,
+  type ModelIR,
+  type PageIR,
+  pageAccess,
+  pageModel,
+  plural,
+  type SpecIR,
+  storesPictures,
+  validateAuth,
+  validateContent,
+  validateSpec,
+  withBusiness,
+} from "@smithable/core";
+import { PAGE_START } from "./language.js";
+import { readDescription, stem } from "./read-description.js";
+
+/** A promise the app does not keep. */
+export interface Unkept {
+  /** What is missing, as a person would say it: "your contact details". */
+  what: string;
+  /** Why no change to the app alone can add it: only the owner knows it. */
+  needs?: string;
+  /** For the model: the operations that build it. None when there is nothing it could build. */
+  fix?: string;
+}
+
+interface App {
+  ir: SpecIR;
+  auth?: AuthIR;
+  content: ContentIR;
+}
+
+/** The answers folded into a description (describedWith): a question answered yes is its words. */
+function asked(description: string): string {
+  if (description.startsWith(PAGE_START)) return "";
+  const [own = "", answers = ""] = description.split("\n\nAnswers:\n");
+  const said = answers.split("\n").map((line) => {
+    const [, question = "", answer = ""] = /^- (.*?[?)]) (.*)$/.exec(line) ?? [];
+    return /^(yes|ja)\b/i.test(answer) ? `${question} ${answer}` : answer;
+  });
+  return [own, ...said].join("\n");
+}
+
+/** The text without what it says is not wanted, or not yet. */
+const wanted = (text: string) =>
+  text
+    .replace(/\bnot only\b/gi, "")
+    .replace(
+      /(?<!\p{L})(?:no|not|don['’]t|doesn['’]t|without|never|inga|ingen|inget|inte|utan)(?!\p{L})[^.,;!?\n]*?(?=[.,;!?\n]|\b(?:but|and|with|men|och|med)\b|$)/giu,
+      " ",
+    )
+    .replace(
+      /[^.,;!?\n]*(?<!\p{L})(?:later on|later|eventually|senare)(?!\p{L})[^.,;!?\n]*/giu,
+      " ",
+    );
+
+/**
+ * The firm's own details in words that can mean nobody else's, each with what keeps the promise:
+ * one of these. A town alone is no way to reach anyone, so an address keeps only an address's.
+ */
+type Detail = "phone" | "email" | "address" | "hours";
+const DETAILS: Record<Detail, string> = {
+  phone: "phone number",
+  email: "email address",
+  address: "address",
+  hours: "opening hours",
+};
+const REACH: Detail[] = ["phone", "email"];
+const OUR = String.raw`(?<!\p{L})(?:our|vår|vårt|våra) (?:street |postal )?`;
+const OUR_DETAILS: [RegExp, Detail[]][] = [
+  [
+    new RegExp(
+      String.raw`${OUR}(?:contact (?:details|information|info)|kontaktuppgifter)(?!\p{L})|(?<!\p{L})how to (?:reach|contact) us|(?<!\p{L})hur man når oss`,
+      "iu",
+    ),
+    REACH,
+  ],
+  [
+    new RegExp(
+      String.raw`${OUR}(?:phone|telephone|telefon|telefonnummer)(?!\p{L})|(?<!\p{L})(?:call|phone|ringa?) (?:or (?:e-?mail|text) )?(?:us|oss)(?!\p{L})`,
+      "iu",
+    ),
+    ["phone"],
+  ],
+  [new RegExp(String.raw`${OUR}(?:e-?mail|e-?post|e-?postadress)(?!\p{L})`, "iu"), ["email"]],
+  [
+    new RegExp(
+      String.raw`${OUR}(?:address|adress)(?!\p{L})|(?<!\p{L})(?:(?:how|where) to find us|(?:hur|var) man hittar oss)`,
+      "iu",
+    ),
+    ["address"],
+  ],
+  [/(?<!\p{L})(?:opening hours|öppettider)(?!\p{L})/iu, ["hours"]],
+];
+const CONTACT =
+  /(?<!\p{L})(?:contact (?:details|information|info)|kontaktuppgifter|kontaktinformation)(?!\p{L})/giu;
+/** What comes before somebody else's: "customers with contact details", "their contact details". */
+const OTHERS =
+  /(?:(?<!\p{L})(?:their|his|her|whose|emergency|deras|hans|hennes|vars)|['’]s|s['’]|(?<!\p{L})(?:customers?|clients?|members?|suppliers?|guests?|people|leads?|owners?|kund(?:er)?|medlem(?:mar)?|leverantör(?:er)?)(?: \p{L}+)? (?:with|and|med|och)[\p{L}, ]*)\s*$/iu;
+
+const FORM_NAMED =
+  /(?<!\p{L})(?:contact|enquiry|inquiry|quote|estimate|feedback)[ -]form(?!\p{L})|(?<!\p{L})(?:contact|reach|message|write to|get in touch)[^.;,\n]* form(?!\p{L})|(?<!\p{L})(?:kontakt|offert|förfrågnings)formulär/iu;
+const FORM_SENT =
+  /(?<!\p{L})(?:send|sends|make|makes|submit)(?: us)? (?:an? |their )?(?:enquir|inquir)|(?<!\p{L})(?:ask|asks|asking|request|requests)(?: us)?(?: for)? an? (?:free )?(?:quote|estimate)(?!\p{L})|(?<!\p{L})(?:skicka|skickar) (?:in )?(?:en )?förfråg|(?<!\p{L})be(?:r|gär|gära)? (?:om )?(?:en )?offert(?!\p{L})/iu;
+
+const PHOTOS =
+  /(?<!\p{L})(?:photos?|photographs?|pictures|images|foton?|bilder|(?:with|and|has|its) an? (?:picture|image))(?!\p{L})/iu;
+
+/** Words before "page" that name no page of their own: the site itself, or any page. */
+const PLAIN = new Set(
+  `a an the our my your their its and or with for of on in to one own each every all any this that
+   these other another same new separate single simple first front home main start landing web
+   public private open whole full nice small sign-in login sign-up signin signup log-in
+   en ett den det vår vårt min egen och med för varje alla start hem webb landnings
+   inloggnings framsida första enkel publik`.split(/\s+/),
+);
+
+/** The pages the text promises, each by the words that name it. */
+function pagesNamed(text: string): { words: string[]; said: string }[] {
+  const named: { words: string[]; said: string }[] = [];
+  const add = (said: string, phrase: string) => {
+    const words = phrase
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}-]+/u)
+      .filter((w) => w.length > 1 && !PLAIN.has(w));
+    if (words.length) named.push({ words, said: said || `the ${words.join(" ")} page` });
+  };
+  // "a page for each project", "a page about the team"
+  for (const m of text.matchAll(
+    /(?<!\p{L})(?:an? |own |en |egen )?(?:page|sida) (?:(?:for|per|för) (?:each|every|varje)|per|about|om) ((?:the |our |vår |vårt |våra )?[\p{L}-]+)/giu,
+  ))
+    add(m[0].replace(/^(?:own|egen) /i, "").trim(), m[1] ?? "");
+  // "an about page", "a price list page": never the app itself ("A status page for …").
+  for (const m of text.matchAll(
+    /(?<=(?:^|[^\p{L}])(?:an?|and|och|en) )([\p{L}-]+(?: [\p{L}-]+)?) page(?!\p{L})/giu,
+  ))
+    if (/\p{L}{2,}\s+(?:an?|and)\s*$/iu.test(text.slice(0, m.index))) add("", m[1] ?? "");
+  // "services, about and contact pages"
+  for (const m of text.matchAll(
+    /((?:[\p{L}-]+, )*[\p{L}-]+,? (?:and|och) [\p{L}-]+) (?:pages|sidor)(?!\p{L})/giu,
+  ))
+    for (const one of (m[1] ?? "").split(/, |,? (?:and|och) /)) add("", one);
+  for (const m of text.matchAll(/(?<!\p{L})([\p{L}]{4,}?)(?:s|-)?sida(?!\p{L})/giu))
+    add(m[0], m[1] ?? "");
+  for (const [re, words] of KNOWN_PARTS) {
+    const said = re.exec(text)?.[0];
+    if (said) named.push({ words, said });
+  }
+  return named;
+}
+
+/** Parts with a name of their own, "page" or not, and the words the app may have for them. */
+const KNOWN_PARTS: [RegExp, string[]][] = [
+  [
+    /(?<!\p{L})(?:an? )?(?:FAQ|frequently asked questions|vanliga frågor)(?!\p{L})/iu,
+    ["faq", "question", "fråga"],
+  ],
+  [
+    /(?<!\p{L})(?:testimonials|customer reviews|kundomdömen)(?!\p{L})/iu,
+    ["testimonial", "review", "omdöme"],
+  ],
+  [/(?<!\p{L})(?:an? |en )?blogg?(?!\p{L})/iu, ["blog", "blogg", "article", "post", "news"]],
+  [/(?<!\p{L})(?:an? )?privacy (?:page|policy)(?!\p{L})/iu, ["privacy", "legal"]],
+];
+
+const near = (a: string, b: string) =>
+  a === b || (a.length > 3 && b.length > 3 && stem(a) === stem(b));
+
+/** Every word the app itself has for a page: its name, title, kind, records and sections. */
+function wordsOf(page: PageIR, { ir, content }: App): string[] {
+  const texts = content.pages[page.id];
+  const models = [pageModel(page), ...page.sections.map((s) => s.model)].flatMap((name) => {
+    const model = ir.models.find((m) => m.name === name);
+    const said = name === undefined ? undefined : content.models[name];
+    return model ? [humanize(model.name), model.description, said?.label, said?.pluralLabel] : [];
+  });
+  return [
+    humanize(page.id),
+    page.pattern.kind,
+    texts?.title,
+    ...models,
+    ...page.sections.flatMap((s) => [humanize(s.name), s.kind, texts?.sections?.[s.name]?.title]),
+  ]
+    .filter((t): t is string => typeof t === "string")
+    .flatMap((t) => t.toLowerCase().split(/[^\p{L}\p{N}]+/u))
+    .filter(Boolean);
+}
+
+/** The pages a visitor may open. */
+const openPages = ({ ir, auth }: App) =>
+  ir.pages.filter((p) => auth && (auth.signIn === "none" || pageAccess(p, auth).public));
+
+function contactMissing(app: App, text: string): Unkept | undefined {
+  const asked = OUR_DETAILS.flatMap(([re, any]) => (re.test(text) ? [any] : []));
+  if (
+    !asked.includes(REACH) &&
+    [...text.matchAll(CONTACT)].some((m) => !OTHERS.test(text.slice(0, m.index)))
+  )
+    asked.unshift(REACH);
+  if (!asked.length) return undefined;
+  const shown = withBusiness(app.content, app.ir).content;
+  const places = openPages(app).flatMap((page) =>
+    page.sections
+      .filter((s) => s.kind === "contact")
+      .map((s) => shown.pages[page.id]?.sections?.[s.name] ?? {}),
+  );
+  const what = "your contact details";
+  if (!places.length)
+    return {
+      what,
+      fix: 'Add a section of kind contact to a page visitors open (addSection, e.g. { "page": "home", "section": "contact" }), and give what the description says of the address, phone, email and hours with setBusiness (e.g. { "phone": "…" }). Never make one up.',
+    };
+  const unsaid = asked.filter((any) => !any.some((d) => places.some((p) => p[d])));
+  if (!unsaid.length) return undefined;
+  const need = unsaid.map((any) => any.map((d) => DETAILS[d]).join(" or "));
+  return { what, needs: `there is a place for them, and I need your ${need.join(", your ")}` };
+}
+
+/** Whether visitors can add this model's records somewhere they may open. */
+const takesForm = (model: string, open: PageIR[]) =>
+  open.some(
+    (p) =>
+      pageModel(p) === model ||
+      p.contact?.keep === model ||
+      p.sections.some((s) => s.form === model),
+  );
+
+function formMissing(app: App, text: string): Unkept | undefined {
+  // Where people make their own account, what they send may be theirs once signed in, unless the
+  // sentence says visitors send it.
+  const signsUp = app.auth?.signIn !== "none" && app.auth?.signIn.selfSignUp;
+  const sent = text
+    .split(/[.!?\n]/)
+    .some((s) => FORM_SENT.test(s) && (!signsUp || /visitor|besökare/i.test(s)));
+  if (!sent && !FORM_NAMED.test(text)) return undefined;
+  const open = openPages(app);
+  if (app.auth?.public.create.some((m) => takesForm(m, open))) return undefined;
+  if (open.some((p) => p.contact?.to)) return undefined;
+  return {
+    what: "a form for visitors to write to you",
+    fix: 'Visitors need a form they can send: a model for what they write, with no field that refers to another record (addModel, or removeField), with a page for the team (addPage), a contact section with it on a page visitors open (addSection, e.g. { "page": "home", "section": "contact", "form": "Enquiry" }; removeSection first when the page has one without a form), and the model in setPublic\'s create, never in its read.',
+  };
+}
+
+/** The kinds of record with pictures: those visitors read, or in an app without visitors all. */
+function pictured({ ir, auth }: App, open: PageIR[]): ModelIR[] {
+  const all = ir.models.filter((m) => m.fields.some(storesPictures));
+  return open.length
+    ? all.filter((m) => auth?.signIn === "none" || auth?.public.read.includes(m.name))
+    : all;
+}
+
+function photosMissing(app: App, text: string): Unkept | undefined {
+  if (!PHOTOS.test(text)) return undefined;
+  const open = openPages(app);
+  if (pictured(app, open).length) return undefined;
+  if (open.some((p) => p.sections.some((s) => s.kind === "gallery"))) return undefined;
+  return {
+    what: "a place for photos",
+    fix: 'Give the records the description shows with photos a field of type "pictures" (addField), and let visitors read them when they are for visitors.',
+  };
+}
+
+function pagesMissing(app: App, text: string): Unkept[] {
+  const has = app.ir.pages.map((p) => wordsOf(p, app));
+  return pagesNamed(text)
+    .filter(({ words }) => !has.some((own) => words.some((w) => own.some((o) => near(w, o)))))
+    .map(({ said }) => ({
+      what: said,
+      fix: `The app has nothing that is "${said}": add the page or the section for it (addPage or addSection), under a name that says so.`,
+    }));
+}
+
+function read(files: Record<string, string | undefined>): App | undefined {
+  const { ir } = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" });
+  if (!ir) return undefined;
+  const auth = files["smithable.auth.yml"];
+  const content = files["smithable.content.yml"];
+  return {
+    ir,
+    ...(auth ? { auth: validateAuth({ path: "smithable.auth.yml", text: auth }, ir).auth } : {}),
+    content:
+      (content && validateContent({ path: "smithable.content.yml", text: content }, ir).content) ||
+      emptyContent(),
+  };
+}
+
+/** What the description and the app's own words promise, as one text; the app's own last. */
+function promised({ ir, content }: App, description: string): string {
+  const privacy = ir.pages
+    .filter((p) => p.pattern.kind === "legal")
+    .map((p) => content.pages[p.id]?.privacy?.custom ?? "");
+  return wanted([asked(description), ir.app.description ?? "", ...privacy].join("\n"));
+}
+
+/**
+ * What the app promises and does not have. `description` is the person's own, with the answers
+ * folded in; the app's description, which its privacy page repeats as its purpose, counts too.
+ */
+export function unkeptPromises(
+  files: Record<string, string | undefined>,
+  description: string,
+): Unkept[] {
+  const app = read(files);
+  if (!app) return [];
+  const text = promised(app, description);
+  // Contact details and a form are for visitors: in an app for a team alone the words are about
+  // its records.
+  const visited =
+    openPages(app).length > 0 || readDescription(asked(description)).visitors === "read";
+  const found = [
+    ...(visited ? [contactMissing(app, text), formMissing(app, text)] : []),
+    photosMissing(app, text),
+    ...pagesMissing(app, text),
+  ].filter((u): u is Unkept => u !== undefined);
+  return found.filter((u, i) => found.findIndex((o) => o.what === u.what) === i);
+}
+
+/**
+ * The kinds of record that promised photos and have none to show, by their plural names:
+ * `withPictures` are the models whose example records got pictures.
+ */
+export function photosToAdd(
+  files: Record<string, string | undefined>,
+  description: string,
+  withPictures: ReadonlySet<string>,
+): string[] {
+  const app = read(files);
+  if (!app || !PHOTOS.test(promised(app, description))) return [];
+  return pictured(app, openPages(app))
+    .filter((m) => !withPictures.has(m.name))
+    .map((m) => app.content.models[m.name]?.pluralLabel ?? plural(humanize(m.name)));
+}

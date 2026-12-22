@@ -1,0 +1,264 @@
+import { expect, test } from "vitest";
+import { draftProjectByOperations } from "./draft-operations.js";
+import { photosToAdd, unkeptPromises } from "./promises.js";
+import type { Provider } from "./provider.js";
+import { STARTER_TEXTS } from "./starter-descriptions.js";
+
+const SPEC = `smithable: 0.1
+app:
+  name: Bare
+pages:
+  first:
+    route: /
+    landing:
+      hero:
+  crew:
+    users: manage
+`;
+const AUTH = `smithableAuth: 0.1
+signIn:
+  providers: [email]
+  selfSignUp: false
+defaultAccess: shared
+roles:
+  admin:
+  member:
+defaultRole: member
+admins: [owner@bare.example]
+public:
+  pages: [first]
+`;
+/** A site with nothing on it, so whatever a text promises is missing. */
+const bare = { "smithable.yml": SPEC, "smithable.auth.yml": AUTH };
+const names = (files: Record<string, string>, text: string) =>
+  unkeptPromises(files, text).map((u) => u.what);
+
+const CONTACT = "your contact details";
+const FORM = "a form for visitors to write to you";
+const PHOTOS = "a place for photos";
+
+const ROOFER =
+  "A website for a roofing firm called Fairweather Roofing. Visitors see our services, a gallery of finished projects with photos and a page for each project, our contact details, and send an enquiry asking for a quote.";
+
+test.each([
+  [ROOFER, [CONTACT, FORM, PHOTOS, "a page for each project"]],
+  ["A site for my bakery with our address, opening hours and a contact form.", [CONTACT, FORM]],
+  ["A plumber's site. People can request a quote and see how to reach us.", [CONTACT, FORM]],
+  ["Visitors can contact us through a form, and call or email us.", [CONTACT, FORM]],
+  [
+    "A cafe site with menu, about and contact pages, plus a FAQ.",
+    ["the menu page", "the about page", "the contact page", "a FAQ"],
+  ],
+  ["A portfolio with an about page and a contact page.", ["the about page", "the contact page"]],
+  [
+    "Vår firmas webbplats med en sida om oss, bilder, öppettider och ett kontaktformulär.",
+    [CONTACT, FORM, PHOTOS, "en sida om oss"],
+  ],
+  // Answers folded in: a question answered yes is a promise, with any other answer only the answer is.
+  [
+    "A kennel's site.\n\nAnswers:\n- Should visitors get a contact form? Yes\n- Should it show photos? No, only drawings",
+    [FORM],
+  ],
+])("seen as promised: %s", (text, missing) => {
+  expect(names(bare, text)).toEqual(missing);
+});
+
+test.each([
+  "A public list of tools. We keep members with their contact details and phone.",
+  "A public catalogue. Staff keep customers with contact details, and owner emergency contacts.",
+  "A site without photos or a contact form.",
+  "We don't need a blog or a contact form.",
+  "Photos can come later. For now only a list of boats.",
+  "A status page for our services.",
+  "Build a one page site for my band, with a sign-up page and a login page.",
+  "A page for customers to book a table, and a home page.",
+  "I picture a simple site for boats, 20 to a page.",
+  "A public site for our boats: our details and drawings are for members.",
+  "En hemsida för min hund utan bilder.",
+])("not a promise: %s", (text) => {
+  expect(names(bare, text)).toEqual([]);
+});
+
+test("in an app for a team alone, contact details are its records'", () => {
+  const closed = { ...bare, "smithable.auth.yml": AUTH.replace(/public:[\s\S]*$/, "") };
+  expect(names(closed, "A CRM: contact details, address and phone of each customer.")).toEqual([]);
+});
+
+test("where people make their own account, an enquiry may be theirs once signed in", () => {
+  const open = {
+    ...bare,
+    "smithable.auth.yml": AUTH.replace("selfSignUp: false", "selfSignUp: true"),
+  };
+  expect(names(open, "Neighbours sell things, and send an enquiry to the seller.")).toEqual([]);
+  expect(names(open, "Neighbours sell things. There is a contact form.")).toEqual([FORM]);
+  expect(names(open, "Neighbours sell things. Visitors send us an enquiry.")).toEqual([FORM]);
+});
+
+test("the app's own description is a promise too, whatever was asked", () => {
+  const says = SPEC.replace(
+    "  name: Bare",
+    "  name: Bare\n  description: Our work, with a contact form.",
+  );
+  expect(names({ ...bare, "smithable.yml": says }, "A site for boats.")).toEqual([FORM]);
+});
+
+/** The starters as they are, each against the description that makes it. */
+const examples = import.meta.glob("../../../examples/*/smithable*.yml", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+const starter = (name: string) =>
+  Object.fromEntries(
+    ["smithable.yml", "smithable.auth.yml", "smithable.content.yml"].map((file) => [
+      file,
+      examples[`../../../examples/${name}/${file}`] ?? "",
+    ]),
+  );
+
+test("the starters keep what their descriptions promise", () => {
+  const unkept = Object.entries(STARTER_TEXTS).flatMap(([name, { text }]) =>
+    names(starter(name), text).map((what) => `${name}: ${what}`),
+  );
+  // The records starter's items hold no picture yet, though its text says so.
+  expect(unkept).toEqual([`records: ${PHOTOS}`]);
+});
+
+test("a finished site with the roofer's parts keeps them, and each one taken out is named", () => {
+  const text = ROOFER.replace("page for each project", "page for each job");
+  const files = starter("painter");
+  expect(names(files, text)).toEqual([]);
+  const without = (file: string, from: string | RegExp, to: string) => {
+    const changed = (files[file] ?? "").replace(from, to);
+    expect(changed).not.toBe(files[file]);
+    return names({ ...files, [file]: changed }, text);
+  };
+  // A form nobody may send is no form.
+  expect(without("smithable.auth.yml", "create: [Enquiry]", "create: []")).toEqual([FORM]);
+  // A place for the details with nothing in it: nothing to build, only the owner knows them.
+  const [details, ...rest] = unkeptPromises(
+    {
+      ...files,
+      "smithable.content.yml": (files["smithable.content.yml"] ?? "").replace(
+        /^ {2}(address|phone|email): .*\n/gm,
+        "",
+      ),
+    },
+    text,
+  );
+  expect(rest).toEqual([]);
+  expect(details).toEqual({
+    what: CONTACT,
+    needs: "there is a place for them, and I need your phone number or email address",
+  });
+});
+
+test("each detail promised is asked for by itself: a town is no way to reach anyone", () => {
+  const files = starter("painter");
+  const content = files["smithable.content.yml"] ?? "";
+  const town = {
+    ...files,
+    "smithable.content.yml": content.replace(/^ {2}(phone|email): .*\n/gm, ""),
+  };
+  const needs = (of: Record<string, string>, text: string) => unkeptPromises(of, text)[0]?.needs;
+  expect(needs(town, "A painter's site with our address.")).toBeUndefined();
+  expect(needs(town, "A painter's site with our contact details.")).toContain(
+    "phone number or email",
+  );
+  expect(needs(files, "A painter's site with our phone, email and opening hours.")).toBe(
+    "there is a place for them, and I need your opening hours",
+  );
+});
+
+test("photos with a place and no picture are named by their records", () => {
+  const files = starter("painter");
+  expect(photosToAdd(files, ROOFER, new Set())).toEqual(["Jobs"]);
+  expect(photosToAdd(files, ROOFER, new Set(["Job"]))).toEqual([]);
+  expect(photosToAdd(files, "A painter's site.", new Set())).toEqual([]);
+});
+
+test("what a draft promises and lacks goes back to the model once, and what it adds is kept", async () => {
+  const prompts: string[] = [];
+  const model = (answers: object[]): Provider => ({
+    name: "fixture",
+    tier: "local",
+    location: "local",
+    price: { input: 0, output: 0 },
+    complete: async ({ user }) => {
+      prompts.push(user);
+      const text = JSON.stringify(answers[prompts.length - 1] ?? { operations: [] });
+      return { text, model: "fixture", inputTokens: 1, outputTokens: 1 };
+    },
+  });
+  const first = [
+    { op: "setApp", args: { name: "Fairweather", description: "A roofing firm's work." } },
+    { op: "addModel", args: { model: "Project", fields: { name: "string!", about: "text" } } },
+    { op: "addPage", args: { page: "projects", model: "Project" } },
+    { op: "addLandingPage", args: { page: "home" } },
+    { op: "setPublic", args: { pages: ["home", "projects"], read: ["Project"] } },
+  ];
+  const remedy = [
+    { op: "addField", args: { model: "Project", field: "photos", type: "pictures" } },
+    { op: "addModel", args: { model: "Enquiry", fields: { email: "email!", message: "text!" } } },
+    { op: "addPage", args: { page: "enquiries", model: "Enquiry" } },
+    { op: "addSection", args: { page: "home", section: "contact", form: "Enquiry" } },
+    {
+      op: "setPublic",
+      args: { pages: ["home", "projects"], read: ["Project"], create: ["Enquiry"] },
+    },
+  ];
+  const draft = await draftProjectByOperations({
+    description: ROOFER,
+    providers: [model([{ operations: first }, { operations: remedy }])],
+  });
+  if (draft.kind !== "draft") throw new Error(draft.message);
+  for (const what of [CONTACT, FORM, PHOTOS])
+    expect(prompts[1]).toContain(`not in the app: ${what}`);
+  expect(prompts[1]).not.toContain("not in the app: a page");
+  // The section is there now; the details themselves are the owner's to give, and no round asks.
+  expect(prompts).toHaveLength(2);
+  expect(unkeptPromises(draft.files, ROOFER)).toEqual([
+    { what: CONTACT, needs: expect.any(String) },
+  ]);
+
+  // A model that adds nothing leaves the valid draft, and each thing is still named.
+  prompts.length = 0;
+  const kept = await draftProjectByOperations({
+    description: ROOFER,
+    providers: [model([{ operations: first }])],
+  });
+  if (kept.kind !== "draft") throw new Error(kept.message);
+  expect(prompts).toHaveLength(2);
+  expect(names(kept.files as Record<string, string>, ROOFER)).toEqual([CONTACT, FORM, PHOTOS]);
+
+  // A remedy that is refused goes back with the reason (a contact form may ask for no other
+  // record), so the model can put it right; what it then adds is in the app.
+  prompts.length = 0;
+  const linked = remedy.map((step) =>
+    step.op === "addModel"
+      ? {
+          op: "addModel",
+          args: { model: "Enquiry", fields: { email: "email!", about: "Project" } },
+        }
+      : step,
+  );
+  const mended = await draftProjectByOperations({
+    description: ROOFER,
+    providers: [
+      model([
+        { operations: first },
+        { operations: linked },
+        {
+          operations: [
+            { op: "removeField", args: { model: "Enquiry", field: "about" } },
+            { op: "addSection", args: { page: "home", section: "contact", form: "Enquiry" } },
+          ],
+        },
+      ]),
+    ],
+  });
+  if (mended.kind !== "draft") throw new Error(mended.message);
+  expect(prompts[2]).toContain("Refused: addSection");
+  expect(prompts[2]).toContain("cannot link to other records");
+  expect(names(mended.files as Record<string, string>, ROOFER)).toEqual([CONTACT]);
+});

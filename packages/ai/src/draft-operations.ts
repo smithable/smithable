@@ -53,6 +53,7 @@ import {
 } from "./draft-repairs.js";
 import { untranslated } from "./draft-translations.js";
 import { languageNote, otherLanguages, textLanguage } from "./language.js";
+import { unkeptPromises } from "./promises.js";
 import { type Provider, REPAIRS, type Usage } from "./provider.js";
 
 export {
@@ -488,8 +489,10 @@ function flawsOf(
 
 /** Flaws that expose someone weigh far more than flaws that only look broken. */
 const EXPOSES = new Set(["public-personal-data", "visitors-read-drafts"]);
+/** What the app promises and does not have: more than one small flaw its remedy may bring. */
+const UNKEPT = "promise-unkept";
 const weigh = (flaws: { code: string }[]) =>
-  flaws.reduce((n, f) => n + (EXPOSES.has(f.code) ? 100 : 1), 0);
+  flaws.reduce((n, f) => n + (EXPOSES.has(f.code) ? 100 : f.code === UNKEPT ? 2 : 1), 0);
 
 /** Requirements shared by the two drafting modes for a full website import. */
 export function websiteDraftProblem(
@@ -727,7 +730,25 @@ export async function draftProjectByOperations(options: {
         ];
         if (done.length > seeded) {
           files = mended(files, done);
-          const found = flawsOf(files, options.fullWebsiteImport, options.requireHeroTarget);
+          // A promise's remedy that was refused goes back with the reason, unlike a flaw's: left
+          // out unsaid, what was asked for would be missing though the model had answered it.
+          const why = told.size
+            ? refused.map((r) => ` Refused: ${r.step.op}: ${r.message}`).join("")
+            : "";
+          const found = [
+            ...flawsOf(files, options.fullWebsiteImport, options.requireHeroTarget),
+            // A site's own words are no request: its import has checks of its own.
+            ...(imported ? [] : unkeptPromises(toFiles(files), options.description)).flatMap((u) =>
+              u.fix
+                ? [
+                    {
+                      code: UNKEPT,
+                      message: `Promised, and not in the app: ${u.what}. ${u.fix}${why}`,
+                    },
+                  ]
+                : [],
+            ),
+          ];
           const score = weigh(found);
           const eligible =
             !options.fullWebsiteImport ||

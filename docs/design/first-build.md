@@ -106,6 +106,21 @@ Whether the brief also makes better drafts is a measurement, not an assumption: 
 
 Order: (a) first; then (b), since it is what the models change needs; (c) after the bench, as an experiment under the benchmark rule.
 
+### 2.11 What it says it has, it has
+
+A first version is checked against its own words before it is shown (`packages/ai/src/promises.ts`): the person's description with the answers folded in, the app's one-sentence description, which its privacy page repeats as its purpose, and the privacy page's own text. By rule, with no model:
+
+| Promised | Kept when |
+| - | - |
+| Contact details | A page visitors open has a contact section with a phone number or an email; an address or opening hours when those are named |
+| A form (a contact form, an enquiry, a quote asked for) | Visitors may add the record, and a page they open has its form |
+| Photos | Records they read have a picture field, or there is a gallery |
+| A page ("a page for each project", "an about page", a FAQ, a blog, testimonials) | A page or section has that word in its name, title, kind or records |
+
+What the model can build goes back to it once, beside the flaws for visitors (§2.10), with the operations that add it. An operation it answers with that is refused goes back with the reason, since leaving it out unsaid would lose what was asked for. What is still missing is said by Smith with the draft's assumptions ("A first version without …"), by name, with one press to add what can be added. What only the owner knows is asked for, never made up: a phone number that the description does not give. Photos that have a place and no picture are said once the library's pictures are chosen.
+
+The words are read in English and Swedish, the languages the app kit has words in. Other words are not seen, and nothing is guessed: a wrong "this is missing" is worse than a silence. In an app with nothing for visitors, contact details are its records' and are not checked. A site brought in with `--from` has checks of its own.
+
 ## 3. What is built
 
 Built: `clarify` (the questions, `--answers`, `--yes`, the hosted two-step form), the records starter, the draft as a batch of operations, the visible fallback and the demo allowance fix, and the docs (ARCHITECTURE §9, `docs/ai.md`, the README). Since 2026-10-03 the draft by operations starts from the chosen starter's access default and gets the starter's spec as its example of shape (the first M12 run with the status starter showed the model drafting from scratch, private by default, with no operation to make a team's app shared; `setDefaultAccess` now exists). Open: the benchmark run with scripted answers and a starter column, the evaluation in 2.7, and 2.8's hosted form (the CLI's `new --from <url> [--with-pictures]` is built, 2026-10-02: robots.txt, the named agent, three same-site redirects, 2 MB and 15 s, a JavaScript-only page refused; pictures kept as the site serves them, JPEG, PNG or WebP up to 1 MB, since scaling and WebP encoding in Node would need a native library).
