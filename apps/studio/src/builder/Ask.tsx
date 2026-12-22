@@ -15,6 +15,7 @@ import { ChatLog } from "../chat/Chat";
 import type { GuideChip, GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
 import { usageReceipt } from "../receipt";
+import { plainFailure } from "../refusal";
 import { afterEdit, type Heard } from "../speech/heard";
 import {
   afterTypedEdit,
@@ -461,7 +462,7 @@ export function Ask({
           : next.kind === "none"
             ? next.reason
             : next.kind === "failed"
-              ? next.message
+              ? plainFailure(next.message)
               : next.kind === "paused"
                 ? pausedWords(next.paused)
                 : undefined;
@@ -742,7 +743,7 @@ export function Ask({
               onStyle?.(placed, asked);
             } else {
               dismissQuestion(proposal.id);
-              say(asked, placed.kind === "none" ? placed.reason : placed.message);
+              say(asked, placed.kind === "none" ? placed.reason : plainFailure(placed.message));
             }
           },
           (error: Error) => setOutput(error.message),

@@ -204,3 +204,14 @@ test("pictures an AI made are a suggestion: shown, never counted, publishing sta
   expect(needsLook(review, { hosted: true })).toBe(0);
   expect(reviewSections(fixture()).find((s) => s.id === "pictures")).toBeUndefined();
 });
+
+test("the owner's Review names no migrations", () => {
+  const review = fixture();
+  for (const migrations of [[], ["New kind of record: Note."]])
+    for (const comparison of ["available", "unavailable"] as const) {
+      const section = reviewSections({ ...review, migrations, comparison }).find(
+        (s) => s.id === "migrations",
+      );
+      expect(`${section?.title} ${section?.summary}`).not.toMatch(/migration|model|field/i);
+    }
+});

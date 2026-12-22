@@ -97,13 +97,13 @@ export function reviewSections(
     },
     {
       id: "migrations",
-      title: "Migration impact",
+      title: "Your saved records",
       state: !compared || review.migrations.length ? "needs-look" : "unchanged",
       summary: !compared
-        ? "comparison unavailable; review model and field changes"
+        ? "comparison unavailable; check what you changed in your records"
         : review.migrations.length
-          ? "review model and field changes"
-          : "no model or field changes detected",
+          ? "check what changes for records you already have"
+          : "no change to what your records hold",
     },
     {
       id: "checks",
