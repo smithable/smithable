@@ -306,7 +306,7 @@ test("Review and Publish use current evidence and preserve the release destinati
     }
     await dialog.getByText("Customer read: public access added", { exact: true }).waitFor();
     await dialog
-      .getByText("Removed stored field Customer.releaseMemo; its values may be lost.", {
+      .getByText("Removed field Customer.releaseMemo; its saved values may be lost.", {
         exact: true,
       })
       .waitFor();

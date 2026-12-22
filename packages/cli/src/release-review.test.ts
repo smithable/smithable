@@ -95,7 +95,7 @@ test("core access comparison exposes public widening and removed stored values",
   expect(review.comparison).toBe("available");
   expect(review.access).toContain("Note read: public access added");
   expect(review.access).toContain("Page notes: public access added");
-  expect(review.migrations).toContain("Removed stored field Note.body; its values may be lost.");
+  expect(review.migrations).toContain("Removed field Note.body; its saved values may be lost.");
   expect(review.verifiedRestore).toBeUndefined();
 });
 test("an old or unknown source revision cannot be relabelled as a checked current revision", () => {

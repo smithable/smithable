@@ -221,6 +221,16 @@ export function nameScale(font: string, upper: boolean): number {
 const wordmarkScale = (style: ThemeIR["style"], bodyFont: string) =>
   nameScale(style.brandFont ?? style.headingFont ?? bodyFont, style.headings.case === "upper");
 
+/**
+ * The display titles' line height: regular is Tailwind's leading-tight, what they had before;
+ * tight is clear of a descender above in every hosted face, except over a capital with a mark
+ * (Å, É), so the kit keeps regular for a title that has one (Landing.tsx, leading).
+ */
+const LEADING: Record<ThemeIR["style"]["headings"]["leading"], string> = {
+  regular: "1.25",
+  tight: "1.1",
+};
+
 function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string> {
   const { style } = theme;
   const s = style.surfaces;
@@ -248,6 +258,11 @@ function styleVariables(theme: ThemeIR, bodyFont: string): Record<string, string
     "heading-case": style.headings.case === "upper" ? "uppercase" : "none",
     // A section's heading block: at the start, or centered with its lead under it (headings.align).
     "heading-align": style.headings.align === "center" ? "center" : "start",
+    // The landing page's display titles, apart from body text (headings.leading).
+    "heading-leading": LEADING[style.headings.leading],
+    // A title whose marked letters are small (å, é): in capitals they are Å and É, over a Q or Ç.
+    "heading-leading-marks":
+      style.headings.case === "upper" ? LEADING.regular : LEADING[style.headings.leading],
     "heading-inline": style.headings.align === "center" ? "auto" : "0",
     // A card: a border (bordered), the theme's shadow alone (raised), neither (flat), or glass:
     // the card's colour at GLASS over what is behind, blurred, under a hairline edge, with a

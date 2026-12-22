@@ -1142,10 +1142,7 @@ function ReferenceDraft({
               setBusy(true);
               try {
                 if (await write(path, draft)) setBaseline(JSON.stringify(draft));
-                else
-                  setProblem(
-                    "These settings were not applied. Check the selected references and required values.",
-                  );
+                else setProblem("Not saved yet. See the message at the top.");
               } catch (error) {
                 setProblem(error instanceof Error ? error.message : String(error));
               } finally {
