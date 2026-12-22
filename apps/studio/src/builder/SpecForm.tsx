@@ -31,6 +31,7 @@ import { ConditionRows } from "./ConditionRows";
 import { conditionContext, conditionTreeReady } from "./condition-paths";
 import { DateSetting } from "./DateExpression";
 import { dateControl, dateTreeReady } from "./date-expression";
+import { KeepRule } from "./KeepRule";
 import { NumberBox } from "./NumberBox";
 import { openWhen, settleOpen } from "./open-when";
 import { usePendingEdit } from "./pending-edit";
@@ -97,6 +98,8 @@ const Writer = createContext<
   (path: Path, value: unknown, onRead?: (read: number) => void) => Promise<boolean>
 >(async () => false);
 const InDraft = createContext(false);
+/** What is said below a saved part's own draft: a deadline's rule to keep (keep-checking.md §2). */
+const Below = createContext<(path: Path) => React.ReactNode>(() => undefined);
 /**
  * A field's type (its short form, or type: in its long form) as the field's own control: the
  * kind, required, unique, a choice's values, through changeField. Undefined for any other key,
@@ -290,6 +293,7 @@ export function SpecForm({
   files,
   run,
   ir,
+  hosted = false,
   parts = ["spec"],
   open,
   scope = "",
@@ -302,6 +306,8 @@ export function SpecForm({
   files: Project["files"];
   run: Run;
   ir?: SpecIR;
+  /** On the hosted service. */
+  hosted?: boolean | undefined;
   parts?: Exclude<keyof Project["files"], "translations">[];
   open?: Path;
   /** The project, so an entry's state is never carried into another one. */
@@ -367,7 +373,9 @@ export function SpecForm({
                                   }
                                 >
                                   <OmitEntry.Provider value={omitEntry ?? (() => false)}>
-                                    <Value schema={schema} value={read(files[key])} path={[]} />
+                                    <Below.Provider value={belowOf(run, files, ir, hosted)}>
+                                      <Value schema={schema} value={read(files[key])} path={[]} />
+                                    </Below.Provider>
                                   </OmitEntry.Provider>
                                 </References.Provider>
                               </Omitted.Provider>
@@ -386,6 +394,25 @@ export function SpecForm({
     </div>
   );
 }
+
+/** A kind of record's cancelling deadline, once saved, can be kept checked. */
+const belowOf =
+  (run: Run, files: Project["files"], ir: SpecIR | undefined, hosted: boolean) => (path: Path) => {
+    const [area, model, key] = path;
+    if (!ir || area !== "models" || key !== "capacity" || path.length !== 3) return undefined;
+    const { auth } = validateAuth({ path: "smithable.auth.yml", text: files.auth ?? "" }, ir);
+    return (
+      auth && (
+        <KeepRule
+          model={String(model)}
+          kept={files.kept}
+          app={{ ir, auth }}
+          hosted={hosted}
+          run={run}
+        />
+      )
+    );
+  };
 
 /** The spec's areas by a short name and an icon (A 167); the description stays the tooltip. */
 export const AREAS: Record<string, { label: string; icon: string }> = {
@@ -430,6 +457,7 @@ function Value({
   const tools = useContext(Tools);
   const adder = useContext(Adder);
   const omitted = useContext(Omitted);
+  const below = useContext(Below);
   const omitEntry = useContext(OmitEntry);
   const shaped = useContext(Shape)(path, value);
   const references = useContext(References);
@@ -465,14 +493,17 @@ function Value({
   const date = references && dateControl(path, references.document, references.ir);
   if (references && !drafted && !inDraft && (referenceGroup(path) || condition || rules || date))
     return (
-      <ReferenceDraft
-        schema={schema}
-        value={value}
-        path={path}
-        condition={Boolean(condition)}
-        rules={rules}
-        label={label}
-      />
+      <>
+        <ReferenceDraft
+          schema={schema}
+          value={value}
+          path={path}
+          condition={Boolean(condition)}
+          rules={rules}
+          label={label}
+        />
+        {below(path)}
+      </>
     );
   if (date) return <DateSetting value={value} control={date} write={(next) => write(path, next)} />;
   if (condition)

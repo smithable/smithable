@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -23,6 +23,7 @@ import { loadSpec } from "./validate.js";
 import {
   environment,
   keep,
+  keptNow,
   type RulesFile,
   readKept,
   readRules,
@@ -114,6 +115,24 @@ test("a run's answers are kept for its revision, and a later change starts with 
   });
   const next = commit(dir, "another change");
   expect(kept(dir, next).state).toBe("not-run");
+});
+
+test("the release review reads the app as it is now, and for the hosted service says not checked", async () => {
+  const dir = project();
+  await checkKept(dir, "local", { run: ran(dir, { found: found("allowed", "refused") }) });
+  expect(keptNow(dir).state).toBe("passed");
+  expect(keptNow(dir, true)).toMatchObject({
+    state: "not-run",
+    says: "Rules are not checked on the hosted service yet.",
+  });
+  // Studio's own run has the word where there is one.
+  await checkKept(dir, "studio", { run: ran(dir, { found: found("allowed", "allowed") }) });
+  expect(keptNow(dir).state).toBe("failed");
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    `${readFileSync(join(dir, "smithable.yml"), "utf8")}\n`,
+  );
+  expect(keptNow(dir)).toMatchObject({ state: "not-run", says: expect.stringContaining("edits") });
 });
 
 test("a run that is cut off, or leaves an example out, is inconclusive", async () => {

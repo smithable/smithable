@@ -153,6 +153,25 @@ function rulesCheck(dir: string, revision: string, where: Where, noted?: Check):
     : check("not-run", "Not checked since your last change.", again);
 }
 
+/**
+ * What the kept rules say of the app as it is now, for the release review (keep-checking.md §5):
+ * nothing of edits not committed, and no answer of this computer's for the hosted service.
+ */
+export function keptNow(dir: string, hosted = false): Check {
+  const where = hosted ? "hosted" : environment("studio").where;
+  const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
+  const now = rulesCheck(dir, revision, where);
+  if (where === "hosted" || now.state === "not-configured") return now;
+  if (uncommittedRefusal(dir, "since a rule is checked on a committed revision"))
+    return {
+      id: "kept",
+      kind: "unit",
+      state: "not-run",
+      says: "Not checked: the app has edits that are not committed.",
+    };
+  return now.state === "not-run" ? rulesCheck(dir, revision, "local") : now;
+}
+
 /** The kept result of a revision, as this engine may go on from it, or the one it starts with. */
 export function resultFor(
   dir: string,
