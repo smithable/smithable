@@ -14538,7 +14538,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "eb5d24ea kit",
+  "src/kit/words/en.ts": "0455f227 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -22768,7 +22768,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "14d20b55 kit",
+  "src/kit/outgoing.server.ts": "5df2b561 kit",
   "src/kit/outgoing.ts": "7018c495 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
@@ -22787,7 +22787,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "eb5d24ea kit",
+  "src/kit/words/en.ts": "0455f227 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "5ed656f4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -38746,7 +38746,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "14d20b55 kit",
+  "src/kit/outgoing.server.ts": "5df2b561 kit",
   "src/kit/outgoing.ts": "7018c495 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
@@ -38770,7 +38770,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "eb5d24ea kit",
+  "src/kit/words/en.ts": "0455f227 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -45641,8 +45641,9 @@ import { enquiryData } from "#/generated/enquiry.server";
 import { enquiryUi as keptUi } from "#/generated/enquiry";
 import { enquirySchema as keptSchema } from "#/generated/enquiry.schema";
 import { ContactOwner } from "#/kit/ContactOwner";
+import { mailOwner, sendOnce } from "#/kit/contact.server";
 import { writeAllowed } from "#/kit/limit";
-import { mailConfigured, sendMail } from "#/kit/mail";
+import { mailConfigured } from "#/kit/mail";
 import { currentViewer } from "#/lib/viewer.server";
 
 
@@ -45661,13 +45662,16 @@ const contactProject = createServerFn({ method: "POST" })
     const sender = viewer ? { name: viewer.name, email: viewer.email, message: data.message } : data;
     const name = String(row.title);
     const link = \`\${process.env.BETTER_AUTH_URL ?? ""}/projects/\${row.id}\`;
-    await sendMail({
+    const mail = {
       to: to.email,
       replyTo: \`"\${sender.name.replace(/["\\\\<>\\r\\n]/g, "")}" <\${sender.email}>\`,
       subject: \`About “\${name}”\`,
       text: \`\${sender.name} (\${sender.email}) wrote about “\${name}”:\\n\\n\${sender.message}\\n\\n\${link}\\n\`,
+    };
+    await sendOnce(["projects", viewer?.id, data], async () => {
+      const kept = await enquiryData.create(viewer, { ...fields, name: sender.name, email: sender.email, message: sender.message, projectId: row.id });
+      await mailOwner(viewer, mail, { model: "Enquiry", record: kept.id });
     });
-    await enquiryData.create(viewer, { ...fields, name: sender.name, email: sender.email, message: sender.message, projectId: row.id });
     return { sent: true, kept: !mailConfigured() };
   });
 
@@ -47222,6 +47226,8 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   "kit: src/kit/chat.css",
   "kit: src/kit/consent.ts",
   "kit: src/kit/contact-href.ts",
+  "kit: src/kit/contact.server.ts",
+  "kit: src/kit/contact.test.ts",
   "kit: src/kit/csv-read.ts",
   "kit: src/kit/csv.ts",
   "kit: src/kit/date-range.ts",
@@ -47413,6 +47419,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
+  "src/kit/contact.server.ts": "45aa11ad kit",
+  "src/kit/contact.test.ts": "e07d4573 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
@@ -47445,7 +47453,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "eb5d24ea kit",
+  "src/kit/words/en.ts": "0455f227 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -47470,7 +47478,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "9b0e63e8 generated",
   "src/routes/privacy/index.tsx": "66a357d1 generated",
-  "src/routes/projects/$id.tsx": "8ac2988b generated",
+  "src/routes/projects/$id.tsx": "b0544458 generated",
   "src/routes/projects/index.tsx": "6a1457ce generated",
   "src/routes/projects/new.tsx": "3bbf2923 generated",
   "src/routes/robots[.]txt.ts": "11965935 generated",
@@ -53198,7 +53206,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "eb5d24ea kit",
+  "src/kit/words/en.ts": "0455f227 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f0288b9b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -63445,7 +63453,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "eb5d24ea kit",
+  "src/kit/words/en.ts": "0455f227 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -74138,7 +74146,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "14d20b55 kit",
+  "src/kit/outgoing.server.ts": "5df2b561 kit",
   "src/kit/outgoing.ts": "7018c495 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
@@ -74162,7 +74170,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "eb5d24ea kit",
+  "src/kit/words/en.ts": "0455f227 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "b135197f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -86243,7 +86251,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "14d20b55 kit",
+  "src/kit/outgoing.server.ts": "5df2b561 kit",
   "src/kit/outgoing.ts": "7018c495 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
@@ -86266,7 +86274,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "eb5d24ea kit",
+  "src/kit/words/en.ts": "0455f227 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "75666ed2 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -89667,8 +89675,9 @@ import { db } from "#/db";
 import { user } from "#/db/schema";
 import { itemData } from "#/generated/item.server";
 import { ContactOwner } from "#/kit/ContactOwner";
+import { mailOwner, sendOnce } from "#/kit/contact.server";
 import { writeAllowed } from "#/kit/limit";
-import { mailConfigured, sendMail } from "#/kit/mail";
+import { mailConfigured } from "#/kit/mail";
 import { currentViewer } from "#/lib/viewer.server";
 
 
@@ -89686,11 +89695,14 @@ const contactItem = createServerFn({ method: "POST" })
     const sender = viewer ? { name: viewer.name, email: viewer.email, message: data.message } : data;
     const name = String(row.title);
     const link = \`\${process.env.BETTER_AUTH_URL ?? ""}/\${row.id}\`;
-    await sendMail({
+    const mail = {
       to: to.email,
       replyTo: \`"\${sender.name.replace(/["\\\\<>\\r\\n]/g, "")}" <\${sender.email}>\`,
       subject: \`About “\${name}”\`,
       text: \`\${sender.name} (\${sender.email}) wrote about “\${name}”:\\n\\n\${sender.message}\\n\\n\${link}\\n\`,
+    };
+    await sendOnce(["catalog", viewer?.id, data], async () => {
+      await mailOwner(viewer, mail);
     });
     return { sent: true, kept: !mailConfigured() };
   });
@@ -91696,6 +91708,8 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   "kit: src/kit/chat.css",
   "kit: src/kit/consent.ts",
   "kit: src/kit/contact-href.ts",
+  "kit: src/kit/contact.server.ts",
+  "kit: src/kit/contact.test.ts",
   "kit: src/kit/csv-read.ts",
   "kit: src/kit/csv.ts",
   "kit: src/kit/date-range.ts",
@@ -91877,6 +91891,8 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
+  "src/kit/contact.server.ts": "45aa11ad kit",
+  "src/kit/contact.test.ts": "e07d4573 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
@@ -91918,7 +91934,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "eb5d24ea kit",
+  "src/kit/words/en.ts": "0455f227 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -91928,7 +91944,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
   "src/router.tsx": "1da2e059 kit",
-  "src/routes/$id.tsx": "b915fd17 generated",
+  "src/routes/$id.tsx": "a99f692b generated",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
@@ -97596,8 +97612,9 @@ import { enquiryData } from "#/generated/enquiry.server";
 import { enquiryUi as keptUi } from "#/generated/enquiry";
 import { enquirySchema as keptSchema } from "#/generated/enquiry.schema";
 import { ContactOwner } from "#/kit/ContactOwner";
+import { mailOwner, sendOnce } from "#/kit/contact.server";
 import { writeAllowed } from "#/kit/limit";
-import { mailConfigured, sendMail } from "#/kit/mail";
+import { mailConfigured } from "#/kit/mail";
 import { currentViewer } from "#/lib/viewer.server";
 
 
@@ -97616,13 +97633,16 @@ const contactJob = createServerFn({ method: "POST" })
     const sender = viewer ? { name: viewer.name, email: viewer.email, message: data.message } : data;
     const name = String(row.title);
     const link = \`\${process.env.BETTER_AUTH_URL ?? ""}/jobs/\${row.id}\`;
-    await sendMail({
+    const mail = {
       to: to.email,
       replyTo: \`"\${sender.name.replace(/["\\\\<>\\r\\n]/g, "")}" <\${sender.email}>\`,
       subject: \`About “\${name}”\`,
       text: \`\${sender.name} (\${sender.email}) wrote about “\${name}”:\\n\\n\${sender.message}\\n\\n\${link}\\n\`,
+    };
+    await sendOnce(["jobs", viewer?.id, data], async () => {
+      const kept = await enquiryData.create(viewer, { ...fields, name: sender.name, email: sender.email, message: sender.message, jobId: row.id });
+      await mailOwner(viewer, mail, { model: "Enquiry", record: kept.id });
     });
-    await enquiryData.create(viewer, { ...fields, name: sender.name, email: sender.email, message: sender.message, jobId: row.id });
     return { sent: true, kept: !mailConfigured() };
   });
 
@@ -98893,6 +98913,8 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   "kit: src/kit/chat.css",
   "kit: src/kit/consent.ts",
   "kit: src/kit/contact-href.ts",
+  "kit: src/kit/contact.server.ts",
+  "kit: src/kit/contact.test.ts",
   "kit: src/kit/csv-read.ts",
   "kit: src/kit/csv.ts",
   "kit: src/kit/date-range.ts",
@@ -99074,6 +99096,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
+  "src/kit/contact.server.ts": "45aa11ad kit",
+  "src/kit/contact.test.ts": "e07d4573 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
@@ -99106,7 +99130,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "273ce993 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "eb5d24ea kit",
+  "src/kit/words/en.ts": "0455f227 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "fa86ab68 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -99130,7 +99154,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "6d135f0c generated",
-  "src/routes/jobs/$id.tsx": "9d421cd4 generated",
+  "src/routes/jobs/$id.tsx": "d7f928e5 generated",
   "src/routes/jobs/index.tsx": "f572964f generated",
   "src/routes/jobs/new.tsx": "2bba833f generated",
   "src/routes/privacy/index.tsx": "d583618f generated",
@@ -100326,7 +100350,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "eb5d24ea kit",
+  "src/kit/words/en.ts": "0455f227 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -104596,7 +104620,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "eb5d24ea kit",
+  "src/kit/words/en.ts": "0455f227 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "57b7eaca generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -112217,7 +112241,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "eb5d24ea kit",
+  "src/kit/words/en.ts": "0455f227 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -127188,7 +127212,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "eb5d24ea kit",
+  "src/kit/words/en.ts": "0455f227 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -135696,7 +135720,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "14d20b55 kit",
+  "src/kit/outgoing.server.ts": "5df2b561 kit",
   "src/kit/outgoing.ts": "7018c495 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
@@ -135720,7 +135744,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "eb5d24ea kit",
+  "src/kit/words/en.ts": "0455f227 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -174824,7 +174848,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "14d20b55 kit",
+  "src/kit/outgoing.server.ts": "5df2b561 kit",
   "src/kit/outgoing.ts": "7018c495 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
@@ -174853,7 +174877,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "7d021c19 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "eb5d24ea kit",
+  "src/kit/words/en.ts": "0455f227 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "0e591211 generated",
   "src/lib/app-card.ts": "93f0b476 generated",

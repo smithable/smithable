@@ -14,7 +14,7 @@ import { audit } from "./audit.server";
 import { post, proxied, proxyRefusal } from "./call.server";
 import { dayText } from "./format";
 import { log } from "./log.server";
-import { mailConfigured, sendMail } from "./mail";
+import { type Mail, mailConfigured, sendMail } from "./mail";
 import { pauseAfter, privateAddress, targetSettings, withoutTokens } from "./outgoing";
 import { outsideTrace } from "./trace.server";
 import { w } from "./words";
@@ -295,6 +295,25 @@ export function queueMail(
     if (thread && id) thread.keep(id);
   }
   if (sent.size) sendSoon();
+}
+
+/**
+ * Queues a contact form's mail about the record it was kept as (contact.server.ts), so it is tried
+ * again and shown in Activity like any other. Its recipient is the owner of the page's record.
+ */
+export function queueContact(mail: Mail, kept?: { model: string; record: number }): void {
+  db.insert(outgoingMail)
+    .values({
+      entry: "contact",
+      model: kept?.model ?? null,
+      recordId: kept?.record ?? null,
+      to: String(mail.to),
+      subject: mail.subject,
+      text: mail.text,
+      replyTo: mail.replyTo ?? null,
+    })
+    .run();
+  sendSoon();
 }
 
 /** A call to a named target: the record as the API gives it, with what happened and when. */

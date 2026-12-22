@@ -64,6 +64,8 @@ pages:
 - Who may send follows the page: public pages let visitors send; others, signed-in viewers. Limited like other writes (the existing per-address limits), and refused when the owner is gone or has no email.
 - Differs from a landing page's `contact: { form: Message }`, which is a message to the site stored as a record; this one goes to the record's owner.
 
+**When the mail cannot go (2026-12-22, T4652).** The kept copy is made first, in its own committed write, and the mail is sent after it (`src/kit/contact.server.ts`). A mail that is refused or not answered never undoes the copy: the sender gets the same thanks, the log has the mail server's codes (never its words, the sender's address or the message), and Activity has "mail not sent" on the kept record. In an app with an outbox (one whose spec has `outgoing`) a kept message's mail goes through it, with its tries for a day and Send again; other apps have no retry. A message kept nowhere is never put in the outbox, which would keep it: when its mail fails the sender is asked, in one sentence, to try again later. The same message from the same sender within ten minutes is one record and one mail.
+
 **A kept copy that names the record (2026-11-21).** A request about a record (an estimate asked from a builder's past project, a question about an item) is worth keeping with the record it came from. So the kept model may have exactly one reference to the page's own model:
 
 ```yaml

@@ -966,12 +966,6 @@ ${
 }
 
 /**
- * "Contact the owner" (marketplace.md §2.4): a server function that mails the record's owner (or
- * the user a field names) through the kit's sendMail, with the record's title and link in the
- * subject and the sender as reply-to, limited like other writes; the recipient's address never
- * leaves the server. With `keep`, a copy is stored through that model's create rule.
- */
-/**
  * Who a change tells, for the form to ask first (A 134): each mail on a change (of its `fields`;
  * without them, of any field) that goes to the records of one of the record's lists, with that
  * list's label. An empty `fields` tells the form any changed field counts.
@@ -993,6 +987,13 @@ function changeTells(model: ModelIR, t: Texts, ir: SpecIR) {
   });
 }
 
+/**
+ * "Contact the owner" (marketplace.md §2.4): a server function that mails the record's owner (or
+ * the user a field names), with the record's title and link in the subject and the sender as
+ * reply-to, limited like other writes; the recipient's address never leaves the server. With
+ * `keep`, a copy is stored through that model's create rule before the mail is sent
+ * (src/kit/contact.server.ts), and an app with an outbox sends it from there.
+ */
 function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR) {
   const contact = page.contact as { to: string; keep?: string; link?: string };
   const n = names(model, t);
@@ -1008,6 +1009,8 @@ function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR) {
   // A kept copy: the keep model's name, email and message fields, and its one reference to this
   // page's model, which the server fills with the record (never from the request).
   const linkKey = contact.link ? `${contact.link}Id` : undefined;
+  // Only a kept message: the outbox would keep one the app says it does not.
+  const queued = keep !== undefined && ir.outgoing.length > 0;
   const sent = ["name", "email", "message"];
   // Fields of its own the sender fills: then the block asks the kept model's form, the landing
   // contact form's (ModelForm, by its rule), with the reference left out.
@@ -1040,9 +1043,10 @@ import { db } from "#/db";
 import { user } from "#/db/schema";
 import { ${n.data} } from "#/generated/${kebab(model.name)}.server";
 ${kn && keep ? `import { ${kn.data} } from "#/generated/${kebab(keep.name)}.server";\n` : ""}${asks && kn ? `import { ${kn.ui} as keptUi } from "${kn.module}";\nimport { ${kn.schema} as keptSchema } from "${kn.module}.schema";\n` : ""}import { ContactOwner } from "#/kit/ContactOwner";
+import { mailOwner, sendOnce } from "#/kit/contact.server";
 import { writeAllowed } from "#/kit/limit";
-import { mailConfigured, sendMail } from "#/kit/mail";
-import { currentViewer } from "#/lib/viewer.server";
+import { mailConfigured } from "#/kit/mail";
+${queued ? 'import { queueContact } from "#/kit/outgoing.server";\n' : ""}import { currentViewer } from "#/lib/viewer.server";
 `,
     fn: `
 /** A message about this ${inert(n.label.toLowerCase())} to its ${inert(recipient)}, by mail; their address stays here. */
@@ -1064,12 +1068,21 @@ ${
 ${asks ? "    const { id: _id, ...fields } = data;\n" : ""}    const sender = viewer ? { name: viewer.name, email: viewer.email, message: data.message } : data;
     const name = ${title === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : `String(row.${title})`};
     const link = \`\${process.env.BETTER_AUTH_URL ?? ""}${page.route === "/" ? "" : page.route}/\${row.id}\`;
-    await sendMail({
+    const mail = {
       to: to.email,
       replyTo: \`"\${sender.name.replace(/["\\\\<>\\r\\n]/g, "")}" <\${sender.email}>\`,
       subject: \`About “\${name}”\`,
       text: \`\${sender.name} (\${sender.email}) wrote about “\${name}”:\\n\\n\${sender.message}\\n\\n\${link}\\n\`,
-    });${kn ? `\n    await ${kn.data}.create(viewer, { ${kept.join(", ")} });` : ""}
+    };
+    await sendOnce([${JSON.stringify(page.id)}, viewer?.id, data], async () => {${
+      kn && keep
+        ? `
+      const kept = await ${kn.data}.create(viewer, { ${kept.join(", ")} });
+      await mailOwner(viewer, mail, { model: ${JSON.stringify(keep.name)}, record: kept.id }${queued ? ", queueContact" : ""});`
+        : `
+      await mailOwner(viewer, mail);`
+    }
+    });
     return { sent: true, kept: !mailConfigured() };
   });
 
