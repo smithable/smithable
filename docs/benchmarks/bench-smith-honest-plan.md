@@ -4,12 +4,12 @@
 
 | Setup | Kind | Right | Of | By rule | Docs found | Tokens | Cost | Seconds |
 |---|---|---|---|---|---|---|---|---|
-| small>better | change | 3 | 3 | 1 |  | 67023 | 0.0070 | 7.7 |
-| small>better | custom-code | 1 | 1 | 0 |  | 68489 | 0.0772 | 13.2 |
-| small>better | partly | 19 | 22 | 0 |  | 1799336 | 1.8744 | 284.3 |
+| small>better | change | 3 | 3 | 1 |  | 0 | 0.0000 | 0.6 |
+| small>better | custom-code | 1 | 1 | 0 |  | 34136 | 0.0736 | 7.1 |
+| small>better | partly | 19 | 22 | 0 |  | 1096288 | 1.8706 | 201.3 |
 
 Wrong ones:
 
-- small>better hp-bk-face (partly): none, none
-- small>better hp-inv-books (partly): question, question
+- small>better hp-inv-books (partly): change, change
+- small>better hp-inv-bank (partly): plan, addField Invoice,setFieldRules Invoice for addField Invoice
 - small>better hp-st-ping (partly): change, change

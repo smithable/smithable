@@ -145,7 +145,7 @@ In this order, each merged by itself. T3291 comes between 1 and 2, since every c
 
 ## 10. How often both parts are named (task 2's measure)
 
-`docs/benchmarks/honest-plan-requests.json`: 22 requests with one part an operation does and one that none does, in English, Swedish and Finnish, on nine of the example apps, and four beside them (three wholly possible, one wholly impossible). Right is a plan with exactly the possible part's operations and with gaps about the impossible part alone. Asked on 2026-12-22 as the hosted service answers, a small model and then a better one ([the run](../benchmarks/bench-smith-honest-plan.md)):
+`docs/benchmarks/honest-plan-requests.json`: 22 requests with one part an operation does and one that none does, in English, Swedish and Finnish, on nine of the example apps, and four beside them (three wholly possible, one wholly impossible). Right is a plan with exactly the possible part's operations, each once and on its model, and with gaps whose own words are about the impossible part alone. Asked on 2026-12-22 as the hosted service answers, a small model and then a better one ([the run](../benchmarks/bench-smith-honest-plan.md)):
 
 | | Right | Of |
 |---|---|---|
@@ -155,10 +155,9 @@ In this order, each merged by itself. T3291 comes between 1 and 2, since every c
 
 The three that were not:
 
-- **A fault in the rules, repaired.** The possible part was so already. The model said "Already done" of it and named the other part, and the rule for "Already done" dropped what was named. It now keeps what that same answer names. The label was wrong too: nothing was left to apply.
-- **A label with two readings, reworded.** "A reference field" may be a text or a link to another record, and the small model asked which.
-- **A miss that stands.** "Check every minute that their websites answer" came back as a whole change: a timer and an action whose code is still to be written. The proposal says that the action needs code, but not as a part it leaves out.
+- **Two of one kind: an action still to be written, offered as the whole.** "Check every minute that their websites answer" and "post every invoice to our accounting system each night" came back as a timer and an action whose code nobody has written. The note says that code is needed, but the part is not named as left out, so it is an ordinary change. This is the gap that remains: whether an action with nothing but an intent does a part is for a rule or the prompt to say, and it touches every request for custom code, not only these.
+- **One with a step more.** Both parts were named rightly, and the plan also locked the new field on sent invoices, as the app's other invoice fields are. The judge counts any other step as wrong.
 
-RERUN
+This is the second run. The first, under a judge that did not look at the model or at repeated steps, had 19 of 22 too, and found a fault: where the possible part was so already, the rule for "Already done" dropped the part named beside it. That is repaired, and the request is right now; its label was wrong as well and says so. One request had two readings ("a reference field") and was reworded, and is one of the two misses above.
 
-So a named part is not lost any more, and a part no model names still is: about one request in twenty here, on a small set written by the same hand as the rules. Nothing in the product should promise more than §3 does.
+So a named part is not lost any more, and a part no model names still is: two requests in 22 here, on a small set written by the same hand as the rules. Nothing in the product should promise more than §3 does.
