@@ -120,6 +120,14 @@ const SCAFFOLD = new Set([
   ".mcp.json",
 ]);
 
+/**
+ * The kit's outbox (src/kit/outgoing.server.ts) as an app has it where no mail says where a reply
+ * goes. The website build knows a kit file by its text, so it asks this too.
+ */
+export function withoutReplyTo(content: string): string {
+  return content.replace(/^ *\/\* reply-to \*\/[\s\S]*?\/\* end-reply-to \*\/\n/gm, "");
+}
+
 /** An app without sign-in has no page to send a visitor to: its guard refuses them instead (T3780). */
 function withoutSignIn(files: GeneratedFile[]): void {
   const file = files.find((f) => f.path === "src/kit/page-guard.ts");
@@ -190,11 +198,7 @@ export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFi
   // Likewise the outbox's, for apps where no mail says where a reply goes.
   if (!ctx.ir.outgoing.some((o) => o.replyTo))
     for (const file of files)
-      if (file.path === "src/kit/outgoing.server.ts")
-        file.content = file.content.replace(
-          /^ *\/\* reply-to \*\/[\s\S]*?\/\* end-reply-to \*\/\n/gm,
-          "",
-        );
+      if (file.path === "src/kit/outgoing.server.ts") file.content = withoutReplyTo(file.content);
   // Keep the shared kit byte-identical for apps without an inverse band.
   if (
     !Object.values(ctx.ux.pages).some((page) =>

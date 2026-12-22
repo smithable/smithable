@@ -2,7 +2,12 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseExpression, parse as parseProgram } from "@babel/parser";
-import { generateApp, kitSources, starterSources } from "@smithable/adapter-tanstack";
+import {
+  generateApp,
+  kitSources,
+  starterSources,
+  withoutReplyTo,
+} from "@smithable/adapter-tanstack";
 import { cardFiles } from "./card.js";
 import { templateKitRevision } from "./maintenance.js";
 import { taggedContent } from "./picture-style.js";
@@ -530,6 +535,7 @@ export function replaceWebsitePersonalArtifacts(
           // A kit file written exactly as the engine ships it is the engine's own text, never the
           // source's: its fixed words are not people (T2561, server.mjs).
           (kitSources as Record<string, string>)[name] !== source &&
+          withoutReplyTo((kitSources as Record<string, string>)[name] ?? "") !== source &&
           // So is a starter in src/custom/ still as Smithable wrote it (the hooks stub's example).
           starterSources()[name] !== source
         ) {
