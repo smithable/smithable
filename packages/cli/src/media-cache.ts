@@ -462,12 +462,20 @@ export function mediaSyncer(dir: string, source: MediaSource, say: (line: string
  * `smithable media in-use --json`: the stored files the project's content file uses, as core's
  * `mediaInUse` gives them, and nothing else on standard output. For the service's download and
  * publish staging, which run it on a checkout of the revision: no network, no writes, no model.
+ * A picture the content marks a licensed cut-out also says `cutout: true`, or `"mixed"` when
+ * another place shows the same file without the marker: the service compares it with its record
+ * (picture-providers.md §4). Any other file's entry says nothing of it.
  */
 export function mediaInUseCommand(dir: string, io: Io): number {
   // The folder's content file only: the service runs it on that one file taken from a revision.
-  let list: ReturnType<typeof mediaInUse>;
+  let list: (ReturnType<typeof mediaInUse>[number] & { cutout?: true | "mixed" })[];
   try {
-    list = mediaInUse({ content: contentOf(dir) });
+    const content = contentOf(dir);
+    const claims = cutoutClaims({ content });
+    list = mediaInUse({ content }).map((use) => {
+      const said = claims.get(use.asset);
+      return said?.has(true) ? { ...use, cutout: said.has(false) ? "mixed" : true } : use;
+    });
   } catch (error) {
     io.err(
       `${join(dir, "smithable.content.yml")} could not be read: ${(error as Error).message}\n`,
