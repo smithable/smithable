@@ -53,7 +53,9 @@ function asked(description: string): string {
     .split("\n")
     .map((line) => {
       const [, question = "", answer = ""] = /^- (.*?[?)]) (.*)$/.exec(line) ?? [];
-      return /^(yes|ja)\b/i.test(answer) ? `${question} ${answer}` : answer;
+      if (/^(yes|ja)\b/i.test(answer)) return `${question} ${answer}`;
+      // Declined: said as not wanted, so nothing else brings it back.
+      return /^(no|nej)\b/i.test(answer) ? `not ${question} ${answer}` : answer;
     });
   return [own.slice(0, READ), said.join("\n")].join("\n");
 }
@@ -129,7 +131,7 @@ const FORM_SENT =
 
 /** People with an account, or a form kept to some. */
 const CLOSED =
-  /(?<!\p{L})(?:staff|team|crew|employees?|colleagues?|members?|admins?|administrators?|editors?|managers?|moderators?|authors?|subscribers?|subscription|paying|users?|sign(?:s|ed|ing)?[- ]in|log(?:s|ged|ging)?[- ]in|accounts?|internal|private|restricted|invit(?:e|es|ed|ation)|only|personal(?:en)?|medlem(?:mar|marna)?|anställda|inloggade?|loggar in|konto|intern|interna|inbjudna|endast|bara)(?!\p{L})/iu;
+  /(?<!\p{L})(?:staff|team|crew|employees?|colleagues?|members?|admins?|administrators?|editors?|managers?|moderators?|authors?|subscribers?|subscription|paying|registered|users?|sign(?:s|ed|ing)?[- ]in|log(?:s|ged|ging)?[- ]in|accounts?|internal|private|restricted|invit(?:e|es|ed|ation)|only|personal(?:en)?|medlem(?:mar|marna)?|anställda|inloggade?|loggar in|konto|intern|interna|inbjudna|endast|bara)(?!\p{L})/iu;
 const NEGATED =
   /(?<!\p{L})(?:no|not|never|without|cannot|inte|inga|ingen|inget|ej|utan)(?!\p{L})|n['’]t(?!\p{L})/iu;
 /** Somebody without an account, named as the one who writes. */
@@ -235,7 +237,7 @@ function wordsOf(page: PageIR, { ir, content }: App): string[] {
 const openPages = ({ ir, auth }: App) =>
   ir.pages.filter((p) => auth && (auth.signIn === "none" || pageAccess(p, auth).public));
 
-function contactMissing(app: App, all: string): Unkept | undefined {
+function contactMissing(app: App, all: string, own: string): Unkept | undefined {
   const text = all
     .split(/(?<=[!?\n]|\.(?=\s|$))/)
     .filter((sentence) => !KEPT.test(sentence))
@@ -275,7 +277,16 @@ function contactMissing(app: App, all: string): Unkept | undefined {
     };
   const unsaid = asked.filter((any) => !any.some((d) => places.some((p) => p[d])));
   if (!unsaid.length) return undefined;
-  if (unsaid.some((any) => any.some((d) => GIVEN[d]?.test(text))))
+  // Given by the person beside the words for it, not anybody's number anywhere.
+  const sentences = own.split(/(?<=[!?\n]|\.(?=\s|$))/);
+  const beside = sentences
+    .filter(
+      (one) =>
+        OUR_DETAILS.some(([re]) => re.test(one)) ||
+        [...one.matchAll(CONTACT)].some((m) => !OTHERS.test(one.slice(0, m.index))),
+    )
+    .join("");
+  if (unsaid.some((any) => any.some((d) => GIVEN[d]?.test(beside))))
     return {
       what,
       fix: 'The contact section is there and empty: give the details the description says with setBusiness (e.g. { "phone": "…" }). Never make one up.',
@@ -293,7 +304,7 @@ const takesForm = (model: string, open: PageIR[]) =>
       p.sections.some((s) => s.form === model),
   );
 
-function formMissing(app: App, said: string, whole: boolean): Unkept | undefined {
+function formMissing(app: App, said: string, own: string): Unkept | undefined {
   // Where people make their own account, what they send may be theirs once signed in, unless the
   // sentence says visitors do.
   const signsUp = app.auth?.signIn !== "none" && app.auth?.signIn.selfSignUp;
@@ -313,9 +324,13 @@ function formMissing(app: App, said: string, whole: boolean): Unkept | undefined
   const promises =
     forms.length > 0 && !forms.some((f) => CLOSED.test(f) || NEGATED.test(f) || LATER.test(f));
   if (!promises) return undefined;
-  // The model is told to open one only where the text says who writes it is not signed in, and
-  // was read to its end. Otherwise it is named, and the person says.
-  const outside = whole && forms.some((f) => OUTSIDE.test(f));
+  // The model is told to open one only where the person's own words, not the draft's, say in that
+  // very sentence that somebody without an account writes it. Otherwise it is named, and the
+  // person says.
+  const outside = own.split(/[.!?\n]+/).some((sentence) => {
+    const form = FORM_NAMED.exec(sentence) ?? new RegExp(FORM_SENT.source, "iu").exec(sentence);
+    return form && OUTSIDE.test(sentence.slice(0, form.index));
+  });
   const open = openPages(app);
   if (app.auth?.public.create.some((m) => takesForm(m, open))) return undefined;
   if (open.some((p) => p.contact?.to)) return undefined;
@@ -353,7 +368,7 @@ function pagesMissing(app: App, said: string): Unkept[] {
     const sentence = wanted(whole);
     // What a sentence gives visitors is there only on a page they may open.
     const visitors = /visitor|besökare/i.test(whole);
-    if (visitors && (NEGATED.test(whole) || KEPT.test(whole))) return [];
+    if (KEPT.test(whole) || (visitors && NEGATED.test(whole))) return [];
     const has = (visitors ? open : app.ir.pages).map((p) => wordsOf(p, app));
     return pagesNamed(sentence)
       .filter(({ words }) => !has.some((own) => words.some((w) => own.some((o) => near(w, o)))))
@@ -397,15 +412,15 @@ export function unkeptPromises(
   const app = read(files);
   if (!app) return [];
   const said = promised(app, description);
+  // What only the person may authorize or give; nothing from a description not read to its end.
+  const own = description.length <= READ ? asked(description) : "";
   const text = wanted(said);
   // Contact details and a form are for visitors: in an app for a team alone the words are about
   // its records.
   const visited =
     openPages(app).length > 0 || readDescription(asked(description)).visitors === "read";
   const found = [
-    ...(visited
-      ? [contactMissing(app, text), formMissing(app, said, description.length <= READ)]
-      : []),
+    ...(visited ? [contactMissing(app, text, own), formMissing(app, said, own)] : []),
     photosMissing(app, text),
     ...pagesMissing(app, said),
   ].filter((u): u is Unkept => u !== undefined);

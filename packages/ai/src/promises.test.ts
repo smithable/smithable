@@ -88,6 +88,9 @@ test.each([
   "Visitors can't read the FAQ.",
   "A public site for a paper. The contact form is for paying subscribers.",
   "Visitors can browse the catalogue, but the FAQ is members only.",
+  "A public site for a shop. Registered customers can submit the contact form.",
+  "A public site for a club, with a FAQ for staff only.",
+  "Visitors send us an enquiry.\n\nAnswers:\n- Should visitors get a contact form? No",
   "Visitors can browse our catalogue. Our phone number is for staff only.",
   "Our catalogue lists each supplier's address and opening hours.",
   "A public site for a club. Visitors can't use the contact form.",
@@ -321,6 +324,15 @@ test("the model opens a form only where the text says who writes is a visitor", 
   const form = (text: string) => unkeptPromises(bare, text).find((u) => u.what === FORM);
   expect(form("Visitors send us an enquiry.")?.fix).toContain("setPublic");
   expect(form("Customers write to us in a contact form.")?.fix).toContain("setPublic");
+  // A visitor who only reads, or who the draft's own words name, opens nothing.
+  expect(form("Add a contact form. Visitors can see our boats.")).toEqual({ what: FORM });
+  const says = SPEC.replace(
+    "  name: Bare",
+    "  name: Bare\n  description: Visitors send us an enquiry.",
+  );
+  expect(unkeptPromises({ ...bare, "smithable.yml": says }, "A site for boats.")).toEqual([
+    { what: FORM },
+  ]);
   // Named, and the person's to say.
   expect(form("A site for boats, with a contact form.")).toEqual({ what: FORM });
   // Not read to its end: what comes after may keep the form to some.
@@ -341,6 +353,9 @@ test("a detail the description gives is the model's to put in, one it does not i
   const [given] = unkeptPromises(empty, "A site with our contact details: +358 18 555 0142.");
   expect(given?.fix).toContain("setBusiness");
   expect(given?.needs).toBeUndefined();
+  // Somebody else's address is not the firm's.
+  const other = "A site with our contact details. The supplier is info@supplier.example.";
+  expect(unkeptPromises(empty, other)[0]?.fix).toBeUndefined();
   const [asked] = unkeptPromises(empty, "A site with our contact details.");
   expect(asked?.fix).toBeUndefined();
   expect(asked?.needs).toContain("phone number");
