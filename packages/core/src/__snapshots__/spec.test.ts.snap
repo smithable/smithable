@@ -6145,7 +6145,24 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
       ],
     },
   ],
-  "outgoing": [],
+  "outgoing": [
+    {
+      "channels": [
+        "mail",
+      ],
+      "name": "enquiryReceived",
+      "recipient": {
+        "kind": "role",
+        "role": "admin",
+      },
+      "replyTo": "email",
+      "to": "mail",
+      "when": {
+        "event": "created",
+        "model": "Enquiry",
+      },
+    },
+  ],
   "pages": [
     {
       "id": "home",
@@ -6153,9 +6170,9 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
         "kind": "landing",
         "sections": [
           {
-            "button": "jobs",
             "kind": "hero",
             "name": "hero",
+            "secondButton": "jobs",
           },
           {
             "filters": [
@@ -6177,14 +6194,11 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
             "pictures": "work",
           },
           {
-            "kind": "testimonials",
-            "name": "testimonials",
-          },
-          {
             "kind": "faq",
             "name": "faq",
           },
           {
+            "form": "Enquiry",
             "kind": "contact",
             "name": "contact",
           },
@@ -6197,9 +6211,9 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
       "route": "/",
       "sections": [
         {
-          "button": "jobs",
           "kind": "hero",
           "name": "hero",
+          "secondButton": "jobs",
         },
         {
           "filters": [
@@ -6221,14 +6235,11 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
           "pictures": "work",
         },
         {
-          "kind": "testimonials",
-          "name": "testimonials",
-        },
-        {
           "kind": "faq",
           "name": "faq",
         },
         {
+          "form": "Enquiry",
           "kind": "contact",
           "name": "contact",
         },
@@ -6242,7 +6253,6 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
       "contact": {
         "keep": "Enquiry",
         "link": "job",
-        "to": "owner",
       },
       "filters": [
         "surface",
