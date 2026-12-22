@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, rmdirSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { KEPT_CONFIG, KEPT_REPORT, keptRunFiles } from "@smithable/adapter-tanstack";
@@ -90,7 +90,7 @@ export async function checkKept(
   // The rules of that revision, never of the folder: a later change has its own run.
   if (!at || !git(root, ["cat-file", "-e", `${at}:${KEPT_PATH}`]).ok) return undefined;
   const folder = join(root, "data/.smithable/verified");
-  mkdirSync(folder, { recursive: true });
+  changeTree([{ path: folder, folder: true }]);
   const mine = { run: randomUUID(), started: Date.now(), engine: env.engine };
   await withProjectMutation(folder, async () =>
     writeRules(root, at, env.where, { ...mine, check: running("Being checked now.") }),
@@ -256,7 +256,7 @@ function vitest(copy: string, report: string, most: number): Promise<number | un
       late = true;
       try {
         if (process.platform === "win32")
-          spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"]);
+          spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { ...childOptions(base) });
         else process.kill(-(child.pid as number), "SIGKILL");
       } catch {}
     }, most);
