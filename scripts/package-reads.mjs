@@ -4,12 +4,13 @@
 // pnpm-lock.yaml with a base commit. Every release that is new in the change must be a day old, but
 // for stack.ts's RELEASE_AGE_EXCEPTIONS. Of those releases, a package that runs in a server or is
 // sensitive needs a read of its diff, recorded in scripts/package-reads.json for exactly that release;
-// an exception needs the lockfile's diff read too. The others need none.
+// an exception needs the change's other releases and lockfile read too. The others need none.
 // What a pin pulls into a generated app is in no lockfile here: scripts/typecheck-app.sh reads its age.
 //   node scripts/package-reads.mjs [--base <commit>]   the base is where the branch left origin/main
 // NPM_REGISTRY names another registry (the test's). The clock is always Date.now().
 // Exit 1 names each release that is too young, unread or wrongly recorded (fail closed); 2 is usage.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -32,13 +33,15 @@ const BUILD_ONLY = /^(@tailwindcss\/vite|tailwindcss|@fontsource(-variable)?\/.+
 /** Development dependencies that are sensitive: drizzle-kit makes the migrations and is in the image. */
 const SENSITIVE = ["drizzle-kit"];
 /**
- * Scanners whose result for one exact release anyone can confirm, by name, each with the address of
- * that result. None yet: npm scans packages when they are published and says nothing of a single
- * release (2026-12-22), and a green check of ours, a signature or a build's provenance is no scan.
+ * Scanners whose result for one exact release can be looked up, by name: each is asked for the release
+ * ({ name, version, integrity }) and answers why it does not clear it, or nothing when it does. None
+ * yet: npm scans what is published and shows nothing for a single release (2026-12-22). A green check
+ * of ours, a signature or a build's provenance is no scan.
  */
 const SCANNERS = {};
 
 const runsInServer = (importer, group, name) =>
+  group === "overrides" ||
   SENSITIVE.includes(name) ||
   (!TOOLS.includes(group) && !BROWSER.includes(importer) && !BUILD_ONLY.test(name));
 
@@ -60,13 +63,15 @@ export function lockedReleases(text) {
     const queue = Object.entries(importers).flatMap(([importer, groups]) =>
       Object.entries(groups).flatMap(([group, entries]) =>
         Object.entries(entries)
-          .filter(([name]) => runsInServer(importer, group, name))
-          .map(([name, { version }]) => key(name, version)),
+          .map(([name, { version }]) => key(name, version))
+          // By the package itself: an alias (npm:) carries another name.
+          .filter((at) => runsInServer(importer, group, idOf(bare(at)).name)),
       ),
     );
     const server = new Set();
     for (const at of queue) {
-      if (server.has(at) || !(at in snapshots)) continue;
+      if (server.has(at) || at.startsWith("link:")) continue; // link: is a package of this repository
+      if (!(at in snapshots)) throw new Error(`the lockfile cannot be read: it has no ${at}`);
       server.add(at);
       const { dependencies, optionalDependencies } = snapshots[at] ?? {};
       for (const [name, version] of Object.entries({ ...dependencies, ...optionalDependencies }))
@@ -74,7 +79,11 @@ export function lockedReleases(text) {
     }
     const names = new Set([...server].map(bare));
     for (const [id, { resolution }] of Object.entries(packages))
-      releases.set(id, { integrity: resolution?.integrity, server: names.has(id) });
+      releases.set(id, {
+        // Without a hash (a file from elsewhere) its source stands in, which no record can match.
+        integrity: resolution?.integrity ?? JSON.stringify(resolution),
+        server: names.has(id) || Boolean(releases.get(id)?.server),
+      });
   }
   return releases;
 }
@@ -90,69 +99,86 @@ export const pinnedReleases = (profile) =>
     ),
   );
 
-/** The release a new one follows in `releases`: the nearest older one, else the newest, else none. */
-function before(releases, { name, version }) {
-  const known = [...releases.keys()]
-    .map(idOf)
-    .filter((r) => r.name === name)
+/**
+ * The release a new one follows in `releases`: the nearest older one, else the newest, else none. For
+ * one a server runs, only what a server ran before counts: the rest was never read.
+ */
+function before(releases, { name, version }, server) {
+  const known = [...releases]
+    .filter(([, release]) => release.server || !server)
+    .map(([id]) => idOf(id))
+    .filter((r) => r.name === name && r.version !== version)
     .map((r) => r.version)
     .sort((a, b) => compareVersions(b, a) ?? 0);
   return known.find((v) => (compareVersions(v, version) ?? 0) < 0) ?? known[0] ?? null;
 }
 
-/**
- * The releases that `head` has and `base` has not, over the same sources (the pins, the lockfile):
- * where each comes from (the oldest, when the sources differ), and why it needs a read, if it does.
- */
-export function newReleases(base, head, exceptions) {
-  const found = new Map();
-  head.forEach((releases, source) => {
-    for (const [id, { integrity, server }] of releases) {
-      const old = base[source].get(id);
-      if (old && old.integrity === integrity) continue;
-      const release = idOf(id);
-      const known = found.get(id) ?? { id, ...release, from: null, server: false };
-      const from = before(base[source], release);
-      if (from && (!known.from || (compareVersions(from, known.from) ?? 0) < 0)) known.from = from;
-      known.integrity ??= integrity;
-      known.server ||= server;
-      known.replaced ||= Boolean(old);
-      known.early = exceptions.some(
-        (e) => e.name === release.name && e.version === release.version,
-      );
-      found.set(id, known);
-    }
-  });
-  return [...found.values()];
+/** Several sources as one (the pins, the lockfile): a release in two of them is one release. */
+export function merged(...sources) {
+  const all = new Map();
+  for (const [id, { integrity, server }] of sources.flatMap((source) => [...source])) {
+    const known = all.get(id);
+    all.set(id, { integrity: known?.integrity ?? integrity, server: known?.server || server });
+  }
+  return all;
 }
 
+/**
+ * The releases that `head` has and `base` has not, that a server runs only now, or whose file changed:
+ * each with the release it follows and whether it is one of the fixes taken early (`exceptions`).
+ */
+export function newReleases(base, head, exceptions) {
+  return [...head].flatMap(([id, { integrity, server }]) => {
+    const old = base.get(id);
+    // A pin alone has no hash to compare.
+    const replaced = Boolean(old?.integrity && integrity && old.integrity !== integrity);
+    if (old && !replaced && (old.server || !server)) return [];
+    const { name, version } = idOf(id);
+    const early = exceptions.some((e) => e.name === name && e.version === version);
+    const from = before(base, { name, version }, server);
+    return [{ id, name, version, from, integrity, server, replaced, early }];
+  });
+}
+
+/**
+ * What the read of a fix taken early covers besides its package: the lockfile's changed lines and every
+ * release new in the change. A change to either makes another value, and the read is due again.
+ */
+export const changeHash = (releases, lockDiff) =>
+  `sha256-${createHash("sha256")
+    .update(
+      [
+        ...lockDiff.split("\n").filter((line) => /^[-+](?!-- |\+\+ )/.test(line)),
+        ...releases.map((r) => `${r.id} ${r.integrity ?? ""}`).sort(),
+      ].join("\n"),
+    )
+    .digest("base64")}`;
+
 /** Why `record` does not stand for the read of `release`, or nothing when it does. */
-export function recordProblem(release, record, { scanners = SCANNERS, now = Date.now() } = {}) {
+export async function recordProblem(release, record, { scanners = SCANNERS, change } = {}) {
   if (!record) return "no read of this release is recorded";
-  if (!release.integrity) return "the hash of its file could not be read";
+  if (!/^sha\d+-/.test(release.integrity ?? "")) return "the hash of its file could not be read";
   if (record.integrity !== release.integrity) return "its record is of a file with another hash";
-  if (record.scan) {
-    const { scanner, url, finished } = record.scan;
+  if (record.scan !== undefined) {
     if (release.early) return "a security fix taken early is read, whatever scanned it";
-    if (!Object.hasOwn(scanners, scanner))
-      return `${scanner} is no scanner whose result can be confirmed`;
-    if (url !== scanners[scanner](release.name, release.version))
-      return `its scan is not ${scanner}'s result for this release`;
-    if (!(Date.parse(finished) <= now)) return "its scan names no time at which it finished";
-    return undefined;
+    if (!Object.hasOwn(scanners, record.scan))
+      return `${record.scan} is no scanner whose result can be looked up`;
+    try {
+      const { name, version, integrity } = release;
+      return await scanners[record.scan]({ name, version, integrity });
+    } catch {
+      return `${record.scan}'s result for it could not be read`;
+    }
   }
   if (record.from !== release.from)
     return `its record is of the diff from ${record.from ?? "nothing"}, and this change comes from ${release.from ?? "nothing"}`;
   if (!/^T\d+$/.test(record.task ?? "")) return "its record names no task";
-  const wanted = release.early ? ["package", "lockfile"] : ["package"];
-  const missing = wanted.filter((what) => !record.read?.includes(what));
-  return missing.length
-    ? `its record does not say the ${missing.join(" and the ")} diff was read`
-    : undefined;
+  if (release.early && record.change !== change)
+    return "its record is not of this change's lockfile and releases";
 }
 
 /** The report's lines and how many of them fail. `ages` are the lines of releases that are too young or unread. */
-export function readReport(releases, records, ages, options) {
+export async function readReport(releases, records, ages, options) {
   const lines = ages.map((line) => `✗ ${line}`);
   for (const r of releases) {
     const step = `${r.id} (${r.from ? `from ${r.from}` : "new"})`;
@@ -164,11 +190,11 @@ export function readReport(releases, records, ages, options) {
     const why = r.early ? "a security fix taken early" : "runs in a server or is sensitive";
     const same = records.filter((record) => record.name === r.name && record.version === r.version);
     const problem =
-      same.length > 1 ? "it is recorded more than once" : recordProblem(r, same[0], options);
+      same.length > 1 ? "it is recorded more than once" : await recordProblem(r, same[0], options);
     lines.push(
       problem
-        ? `✗ ${step}: ${why}, and ${problem}. File: ${r.integrity ?? "unknown"}`
-        : `- ${step}: ${why}, ${same[0].scan ? `scanned by ${same[0].scan.scanner}` : `read (${same[0].task})`}`,
+        ? `✗ ${step}: ${why}, and ${problem}. File: ${r.integrity ?? "unknown"}${r.early ? ` Change: ${options?.change}` : ""}`
+        : `- ${step}: ${why}, ${same[0].scan ? `scanned by ${same[0].scan}` : `read (${same[0].task})`}`,
     );
   }
   for (const { name, version } of records)
@@ -213,8 +239,8 @@ async function main(args) {
   );
   const unsound = exceptionProblems(RELEASE_AGE_EXCEPTIONS, pins);
   const releases = newReleases(
-    [pinnedReleases(profile), lockedReleases(git("show", `${base}:pnpm-lock.yaml`))],
-    [pinnedReleases(STACK_PROFILE), lockedReleases(readFileSync("pnpm-lock.yaml", "utf8"))],
+    merged(pinnedReleases(profile), lockedReleases(git("show", `${base}:pnpm-lock.yaml`))),
+    merged(pinnedReleases(STACK_PROFILE), lockedReleases(readFileSync("pnpm-lock.yaml", "utf8"))),
     unsound.length ? [] : RELEASE_AGE_EXCEPTIONS,
   );
   const registry = process.env.NPM_REGISTRY ?? "https://registry.npmjs.org";
@@ -229,7 +255,8 @@ async function main(args) {
     },
   );
   const records = JSON.parse(readFileSync(new URL("package-reads.json", import.meta.url), "utf8"));
-  const { lines, failed } = readReport(releases, records, [...unsound, ...ages]);
+  const change = changeHash(releases, git("diff", "-U0", base, "--", "pnpm-lock.yaml"));
+  const { lines, failed } = await readReport(releases, records, [...unsound, ...ages], { change });
   console.log(
     [
       `Releases new since ${base.slice(0, 12)}: ${releases.length}`,

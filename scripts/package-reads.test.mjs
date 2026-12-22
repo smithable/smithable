@@ -3,14 +3,15 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
+  changeHash,
   lockedReleases,
+  merged,
   newReleases,
   pinnedReleases,
   readReport,
   recordProblem,
 } from "./package-reads.mjs";
 
-const NOW = Date.parse("2026-12-22T12:00:00.000Z");
 const FIX = { name: "deep", version: "2.0.1", advisories: ["GHSA-88gx-fmgj-xx9h"], task: "T1" };
 
 /**
@@ -64,17 +65,17 @@ snapshots:
 `;
 };
 const changed = (head, base = {}, exceptions = []) =>
-  newReleases([lockedReleases(lock(base))], [lockedReleases(lock(head))], exceptions);
-const record = (id, from, more = { read: ["package"], task: "T4540" }) => {
+  newReleases(lockedReleases(lock(base)), lockedReleases(lock(head)), exceptions);
+const record = (id, from, more = { task: "T4540" }) => {
   const [name, version] = id.split("@");
   return { name, from, version, integrity: `sha512-${id}`, ...more };
 };
-const failures = (releases, records = [], ages = [], options = {}) =>
-  readReport(releases, records, ages, { now: NOW, ...options }).lines.filter((l) =>
-    l.startsWith("✗"),
-  );
+const failures = async (releases, records = [], options = {}) =>
+  (await readReport(releases, records, [], options)).lines
+    .filter((line) => line.startsWith("✗"))
+    .join("\n");
 
-test("a mixed lockfile: what a server runs, however deep, needs a read; Studio's packages and tools need none", () => {
+test("a mixed lockfile: what a server runs, however deep, needs a read; Studio's packages and tools need none", async () => {
   const releases = changed({ api: "1.0.1", deep: "2.0.2", view: "1.0.1", lint: "1.1.0" });
   assert.deepEqual(
     releases.map((r) => [r.id, r.from, r.server]),
@@ -85,154 +86,196 @@ test("a mixed lockfile: what a server runs, however deep, needs a read; Studio's
       ["lint@1.1.0", "1.0.0", false],
     ],
   );
-  const { lines } = readReport(releases, [record("api@1.0.1", "1.0.0")], [], { now: NOW });
-  assert.match(
-    lines[0],
-    /^- api@1\.0\.1 \(from 1\.0\.0\): runs in a server or is sensitive, read \(T4540\)$/,
-  );
-  assert.match(
-    lines[1],
-    /^✗ deep@2\.0\.2 .* no read of this release is recorded\. File: sha512-deep@2\.0\.2$/,
-  );
-  assert.deepEqual(lines.slice(2), [
+  const { lines } = await readReport(releases, [record("api@1.0.1", "1.0.0")], []);
+  assert.deepEqual(lines, [
+    "- api@1.0.1 (from 1.0.0): runs in a server or is sensitive, read (T4540)",
+    "✗ deep@2.0.2 (from 2.0.0): runs in a server or is sensitive, and no read of this release is recorded. File: sha512-deep@2.0.2",
     "- view@1.0.1 (from 1.0.0): needs no read",
     "- lint@1.1.0 (from 1.0.0): needs no read",
   ]);
   assert.deepEqual(changed({}), []);
 });
 
-test("a read counts for exactly one release, from the release this change leaves, and for its very file", () => {
+const of = (entries) =>
+  new Map(entries.map(([id, server]) => [id, { integrity: `sha512-${id}`, server }]));
+
+test("what a server runs only now is read whole, and an upgrade from what a server ran, not from Studio's or a tool's", () => {
+  const [moved] = newReleases(of([["zod@4.0.0", false]]), of([["zod@4.0.0", true]]), []);
+  assert.deepEqual([moved.id, moved.from, moved.replaced], ["zod@4.0.0", null, false]);
+  const base = of([
+    ["foo@1.0.0", true],
+    ["foo@1.9.0", false],
+  ]);
+  assert.equal(newReleases(base, of([["foo@2.0.0", true]]), [])[0].from, "1.0.0");
+  assert.equal(newReleases(base, of([["foo@2.0.0", false]]), [])[0].from, "1.9.0");
+  // The other way round, a server no longer running it, is nothing to read.
+  assert.deepEqual(newReleases(of([["zod@4.0.0", true]]), of([["zod@4.0.0", false]]), []), []);
+});
+
+test("a lockfile's other forms: an alias by its own name, a release in two documents, and one that cannot be read", () => {
+  const alias = lock()
+    .replace(
+      "      lint: {specifier: 1.0.0, version: 1.0.0}",
+      "      lint: {specifier: 'npm:drizzle-kit@0.31.1', version: drizzle-kit@0.31.1}",
+    )
+    .replaceAll("  lint@1.0.0:", "  drizzle-kit@0.31.1:");
+  assert.equal(lockedReleases(alias).get("drizzle-kit@0.31.1").server, true);
+  const tool = lock()
+    .split("\n---\n")[1]
+    .replace("  packages/cli:\n    dependencies:", "  packages/cli:\n    devDependencies:");
+  assert.equal(lockedReleases(tool).get("api@1.0.0").server, false);
+  assert.equal(lockedReleases(`${lock()}---\n${tool}`).get("api@1.0.0").server, true);
+  assert.throws(
+    () =>
+      lockedReleases(
+        lock().replace("  middle@1.0.0:\n    optional", "  other@1.0.0:\n    optional"),
+      ),
+    /it has no 1\.0\.0/,
+  );
+});
+
+test("a read counts for exactly one release, from the release this change leaves, and for its very file", async () => {
   const releases = changed({ api: "1.0.2" });
-  assert.deepEqual(failures(releases, [record("api@1.0.2", "1.0.0")]), []);
+  assert.equal(await failures(releases, [record("api@1.0.2", "1.0.0")]), "");
   for (const [records, why] of [
     [[record("api@1.0.1", "1.0.0")], /no read of this release/],
     [[record("api@1.0.2", "1.0.1")], /diff from 1\.0\.1, and this change comes from 1\.0\.0/],
     [[{ ...record("api@1.0.2", "1.0.0"), integrity: "sha512-other" }], /another hash/],
-    [[record("api@1.0.2", "1.0.0", { read: ["package"] })], /names no task/],
-    [
-      [record("api@1.0.2", "1.0.0", { read: [], task: "T1" })],
-      /does not say the package diff was read/,
-    ],
+    [[record("api@1.0.2", "1.0.0", {})], /names no task/],
     [[record("api@1.0.2", "1.0.0"), record("api@1.0.2", "1.0.0")], /more than once/],
   ])
-    assert.match(failures(releases, records).join("\n"), why);
-  const same = changed({ hash: { "lint@1.0.0": "sha512-swapped" } });
+    assert.match(await failures(releases, records), why);
+  const swapped = changed({ hash: { "lint@1.0.0": "sha512-swapped" } });
   assert.match(
-    failures(same).join("\n"),
-    /lint@1\.0\.0 .*: the same release now has a file with another hash/,
+    await failures(swapped),
+    /^✗ lint@1\.0\.0 .*: the same release now has a file with another hash$/,
+  );
+  // A file from elsewhere has no hash, so nothing can be recorded for it.
+  const [elsewhere] = newReleases(
+    new Map(),
+    lockedReleases(
+      lock().replace("{integrity: sha512-api@1.0.0}", "{tarball: 'https://example.com/a.tgz'}"),
+    ),
+    [],
+  ).filter((r) => r.name === "api");
+  assert.match(
+    await recordProblem(elsewhere, {
+      ...record("api@1.0.0", null),
+      integrity: elsewhere.integrity,
+    }),
+    /hash of its file could not be read/,
   );
 });
 
-test("a scan stands for the read only as an accepted scanner's finished result for that release", () => {
+test("a scan stands for the read only when an accepted scanner itself clears that very release", async () => {
   const [release] = changed({ api: "1.0.1" });
-  const scanners = { example: (name, version) => `https://scans.example/${name}/${version}` };
-  const scan = (more) =>
-    record("api@1.0.1", "1.0.0", {
-      scan: {
-        scanner: "example",
-        url: "https://scans.example/api/1.0.1",
-        finished: "2026-12-22T08:00:00.000Z",
-        ...more,
-      },
-    });
-  const problem = (made, options = { scanners, now: NOW }) => recordProblem(release, made, options);
-  assert.equal(problem(scan()), undefined);
+  const asked = [];
+  const scanners = {
+    example: async (r) => {
+      asked.push(r);
+      return r.version === "1.0.1" ? undefined : "it has no result for this release";
+    },
+    down: async () => {
+      throw new Error("503");
+    },
+  };
+  const scan = (name, more) => record("api@1.0.1", "1.0.0", { scan: name, ...more });
+  assert.equal(await recordProblem(release, scan("example"), { scanners }), undefined);
+  assert.deepEqual(asked, [{ name: "api", version: "1.0.1", integrity: "sha512-api@1.0.1" }]);
+  const [next] = changed({ api: "1.0.2" });
   assert.match(
-    problem(scan({ url: "https://scans.example/api/1.0.0" })),
-    /not example's result for this release/,
+    await recordProblem(next, record("api@1.0.2", "1.0.0", { scan: "example" }), { scanners }),
+    /no result for this release/,
   );
   assert.match(
-    problem(scan({ url: "https://github.com/smithable/smithable/actions/runs/1" })),
-    /not example's result/,
+    await recordProblem(release, scan("down"), { scanners }),
+    /down's result for it could not be read/,
   );
-  assert.match(problem(scan({ finished: undefined })), /no time at which it finished/);
   assert.match(
-    problem(scan({ finished: "2026-12-23T08:00:00.000Z" })),
-    /no time at which it finished/,
+    await recordProblem(release, scan("example", { integrity: "sha512-other" }), { scanners }),
+    /another hash/,
   );
-  assert.match(problem({ ...scan(), integrity: "sha512-other" }), /another hash/);
-  for (const scanner of ["ci", "npm", "toString"])
-    assert.match(problem(scan({ scanner })), /no scanner whose result can be confirmed/);
+  for (const name of ["ci", "toString", "", null])
+    assert.match(
+      await recordProblem(release, scan(name), { scanners }),
+      /is no scanner whose result can be looked up/,
+    );
   // None is accepted as the check runs today.
-  assert.match(problem(scan(), { now: NOW }), /no scanner whose result can be confirmed/);
+  assert.match(await recordProblem(release, scan("npm")), /is no scanner/);
 });
 
-test("a security fix taken early, deep in the tree: read with the lockfile, never waived, and only that release", () => {
+test("a security fix taken early, deep in the tree: bound to its lockfile change, never waived, and only that release", async () => {
   const releases = changed({ deep: "2.0.1", middle: "1.0.1" }, {}, [FIX]);
   const [middle, deep] = releases;
-  assert.deepEqual(
-    [middle.id, middle.early, deep.id, deep.early],
-    ["middle@1.0.1", false, "deep@2.0.1", true],
-  );
+  assert.deepEqual([middle.id, middle.early], ["middle@1.0.1", false]);
+  assert.deepEqual([deep.id, deep.early], ["deep@2.0.1", true]);
+  const diff =
+    "--- a/pnpm-lock.yaml\n+++ b/pnpm-lock.yaml\n@@ -3 +3 @@\n-  deep@2.0.0:\n+  deep@2.0.1:";
+  const change = changeHash(releases, diff);
+  const fix = record("deep@2.0.1", "2.0.0", { task: "T1", change });
+  assert.equal(await recordProblem(deep, fix, { change }), undefined);
   assert.match(
-    recordProblem(deep, record("deep@2.0.1", "2.0.0")),
-    /does not say the lockfile diff was read/,
+    await recordProblem(deep, record("deep@2.0.1", "2.0.0"), { change }),
+    /not of this change's lockfile/,
   );
-  const scanners = { example: () => "u" };
-  const scanned = record("deep@2.0.1", "2.0.0", {
-    scan: { scanner: "example", url: "u", finished: "2026-12-22T08:00:00Z" },
-  });
+  // Where main's own changes move the lines, the read stands; another line or release and it does not.
+  assert.equal(changeHash(releases, diff.replace("-3 +3", "-9 +9")), change);
+  assert.notEqual(changeHash(releases, `${diff}\n+  more@1.0.0:`), change);
+  assert.notEqual(changeHash([deep], diff), change);
+  const scanners = { example: async () => undefined };
   assert.match(
-    recordProblem(deep, scanned, { scanners, now: NOW }),
+    await recordProblem(deep, { ...fix, scan: "example" }, { scanners, change }),
     /is read, whatever scanned it/,
   );
-  const whole = record("deep@2.0.1", "2.0.0", { read: ["package", "lockfile"], task: "T1" });
-  assert.equal(recordProblem(deep, whole), undefined);
-  assert.match(failures(releases, [whole]).join("\n"), /^✗ middle@1\.0\.1 [^\n]*$/);
-  // The next release of the same package is no exception.
+  assert.match(await failures(releases, [fix], { change }), /^✗ middle@1\.0\.1 [^\n]*$/);
+  // The next release of the same package is no exception, and a tool's early fix is read too.
   assert.equal(changed({ deep: "2.0.2" }, {}, [FIX])[0].early, false);
-  // It is read even where no server runs it.
   const [tool] = changed({ lint: "1.0.1" }, {}, [{ ...FIX, name: "lint", version: "1.0.1" }]);
-  assert.match(failures([tool]).join("\n"), /security fix taken early, and no read/);
+  assert.match(
+    await failures([tool], [], { change: "sha256-x" }),
+    /security fix taken early, and no read[^\n]* Change: sha256-x$/,
+  );
 });
 
-test("the app's pins: runtime packages, drizzle-kit and overrides need a read; fonts, types and the build do not", () => {
+test("the app's pins: runtime packages, drizzle-kit and every override need a read; fonts, types and the build do not", async () => {
   const base = {
     dependencies: { zod: "4.0.0", tailwindcss: "4.0.0" },
     markdown: { "react-markdown": "10.0.0" },
     fonts: { "@fontsource/bungee": "5.0.0" },
     devDependencies: { "drizzle-kit": "0.31.0", vite: "8.0.0" },
-    overrides: { esbuild: "0.28.0" },
+    overrides: { esbuild: "0.28.0", "@tailwindcss/vite": "4.0.0" },
   };
   const head = JSON.parse(JSON.stringify(base).replaceAll(/\.0"/g, '.1"'));
-  const releases = newReleases([pinnedReleases(base)], [pinnedReleases(head)], []);
+  const releases = newReleases(pinnedReleases(base), pinnedReleases(head), []);
   assert.deepEqual(
     releases.filter((r) => r.server).map((r) => r.name),
-    ["zod", "react-markdown", "drizzle-kit", "esbuild"],
+    ["zod", "react-markdown", "drizzle-kit", "esbuild", "@tailwindcss/vite"],
   );
-  assert.equal(releases.length, 7);
-  // A pin has no hash of its own: one that could not be read is no match for a record.
+  assert.equal(releases.length, 8);
   assert.match(
-    failures([releases[0]], [record("zod@4.0.1", "4.0.0")]).join("\n"),
+    await failures([releases[0]], [record("zod@4.0.1", "4.0.0")]),
     /hash of its file could not be read/,
   );
 });
 
-test("a release new in both the pins and the lockfile is read once, from the older of the two", () => {
+test("a release in both the pins and the lockfile is one release, with the lockfile's hash", () => {
   const pins = (zod) => pinnedReleases({ dependencies: { zod } });
-  const locked = (version) =>
-    new Map([[`zod@${version}`, { integrity: "sha512-z", server: false }]]);
-  const [zod, ...more] = newReleases(
-    [pins("4.6.7"), locked("4.6.5")],
-    [pins("4.6.8"), locked("4.6.8")],
-    [],
-  );
-  assert.deepEqual(
-    [zod.from, zod.integrity, zod.server, more.length],
-    ["4.6.5", "sha512-z", true, 0],
-  );
+  const base = merged(pins("4.6.7"), of([["zod@4.6.5", false]]));
+  const [zod, ...more] = newReleases(base, merged(pins("4.6.8"), of([["zod@4.6.8", false]])), []);
+  assert.deepEqual([zod.from, zod.integrity, zod.server], ["4.6.7", "sha512-zod@4.6.8", true]);
+  assert.equal(more.length, 0);
+  // Taking into the engine what the apps' servers already run brings nothing new.
+  assert.deepEqual(newReleases(base, merged(pins("4.6.7"), of([["zod@4.6.7", true]])), []), []);
 });
 
-test("too young fails whatever is recorded, and a record of nothing new is named, not failed", () => {
-  const releases = changed({ api: "1.0.1" });
-  const { lines, failed } = readReport(
-    releases,
+test("too young fails whatever is recorded, and a record of nothing new is named, not failed", async () => {
+  const { lines, failed } = await readReport(
+    changed({ api: "1.0.1" }),
     [record("api@1.0.1", "1.0.0"), record("gone@1.0.0", null)],
     ["api@1.0.1: released an hour ago (too young)"],
-    { now: NOW },
   );
   assert.equal(failed, 1);
-  assert.match(lines.at(-1), /^- gone@1\.0\.0: not new in this change, so its record can go$/);
+  assert.equal(lines.at(-1), "- gone@1.0.0: not new in this change, so its record can go");
 });
 
 test("the script refuses wrong use and a commit it cannot read, and CI runs it", () => {
