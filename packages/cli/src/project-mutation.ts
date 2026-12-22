@@ -4,8 +4,15 @@ import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { git } from "./git.js";
 
 const turns = new Map<string, Promise<void>>();
+/** Told of each new commit a writer of this process made, once it has let the project go. */
+let committed: ((root: string) => void) | undefined;
+export function afterProjectChange(tell: ((root: string) => void) | undefined): void {
+  committed = tell;
+}
+const headOf = (root: string) => (committed ? git(root, ["rev-parse", "HEAD"]).out : "");
 /** Another writer holds the project: this change is refused for now, and may be asked again. */
 export class ProjectBusyError extends Error {}
 /**
@@ -72,8 +79,10 @@ export async function withProjectMutation<T>(
   turns.set(root, tail);
   await prior;
   let database: DatabaseSync | undefined;
+  let head: string | undefined;
   try {
     database = lock(root, 10000);
+    head = headOf(root);
     try {
       const result = await work(root);
       database.exec("COMMIT");
@@ -86,6 +95,7 @@ export async function withProjectMutation<T>(
     database?.close();
     release();
     if (turns.get(root) === tail) turns.delete(root);
+    if (head !== undefined && headOf(root) !== head) committed?.(root);
   }
 }
 
@@ -96,6 +106,7 @@ export function withProjectMutationSync<T>(dir: string, work: (root: string) => 
   if (turns.has(root))
     throw new ProjectBusyError("Another request is changing this project. Retry when it finishes.");
   const database = lock(root, 0);
+  const head = headOf(root);
   try {
     const result = work(root);
     database.exec("COMMIT");
@@ -105,5 +116,6 @@ export function withProjectMutationSync<T>(dir: string, work: (root: string) => 
     throw error;
   } finally {
     database.close();
+    if (headOf(root) !== head) committed?.(root);
   }
 }

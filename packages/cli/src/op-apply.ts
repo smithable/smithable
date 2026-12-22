@@ -49,6 +49,7 @@ import {
 } from "./import.js";
 import type { InkWashColours } from "./ink-wash-raster.js";
 import { type Io, lap, lapFrom } from "./io.js";
+import { keptAtFirst } from "./kept-run.js";
 import {
   choicesInUse,
   dataImpact,
@@ -844,6 +845,7 @@ export async function applyAndCheckpoint(
       });
     }
     if (depth === "browser") browserNotRun(v);
+    keptAtFirst(dir, v);
     try {
       keep(dir, v);
     } catch (error) {

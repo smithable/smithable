@@ -233,6 +233,7 @@ export {
   keptAfterUndo,
   keptConsequences,
   keptFingerprint,
+  keptModel,
   momentPhrase,
   momentText,
   namesAfter,

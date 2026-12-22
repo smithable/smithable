@@ -74,6 +74,11 @@ test("an example that comes out the other way fails, in the owner's terms", () =
   expect(early.says).toBe(
     "10 minutes before the session starts, a member could not cancel. You said they may.",
   );
+  // Yes without doing it fails, whichever answer was expected.
+  for (const index of [0, 1] as const) {
+    const none = held.map((f, i) => (i === index ? { ...f, found: "nothing" as const } : f));
+    expect(keptResult(rule, app(), none).says).toMatch(/their place was still taken/);
+  }
   // What failed is said, whatever else could not be told.
   expect(keptResult(rule, app(), found("unclear", "allowed")).state).toBe("failed");
 });

@@ -20,6 +20,7 @@ import {
   type Depth,
   deepen,
   type Effect,
+  KEPT_PATH,
   type SpecIR,
   setCheck,
   storageOf,
@@ -61,8 +62,12 @@ export function keptPath(dir: string, revision: string, where: Where): string {
  * Keeps a result for its revision; one without a revision (a failure before the commit) is not
  * kept. `out`: another folder to write it to (a project mounted read-only, the hosted runner).
  */
-export function keep(dir: string, v: Verification, out?: string): void {
+export function keep(dir: string, v: Verification, out?: string, kept = false): void {
   if (!v.revision) return;
+  // The kept rules are checked beside whatever else runs on the revision, and only their own run
+  // (`kept`) writes what it found: a result read before it ended does not put it back.
+  const there = kept || out ? undefined : readKept(dir, v.revision, v.environment.where);
+  if (there) v.checks = v.checks.map((c) => (c.id === "kept" ? checkOf(there, "kept") : c));
   const file = out
     ? join(out, `${v.revision}-${v.environment.where}.json`)
     : keptPath(dir, v.revision, v.environment.where);
@@ -82,10 +87,40 @@ export function readKept(dir: string, revision: string, where: Where): Verificat
       const initial = unverified(v.base, v.environment, v.depth);
       v.checks.splice(position, 0, checkOf(initial, "dependencies"));
     }
+    // A result from before the check, or of another engine: a rule holds for the one it ran on.
+    const at = v.checks.findIndex((check) => check.id === "kept");
+    if (at < 0 || (v.environment.engine !== VERSION && v.checks[at]?.state !== "not-configured"))
+      v.checks.splice(
+        at < 0 ? v.checks.findIndex((check) => check.id === "browser") : at,
+        at < 0 ? 0 : 1,
+        checkOf(withoutKept(dir, unverified(v.base, v.environment, v.depth)), "kept"),
+      );
     return v;
   } catch {
     return undefined;
   }
+}
+
+/** A revision nothing of has run yet, as far as its kept rules go: none, or not run. */
+function withoutKept(dir: string, v: Verification): Verification {
+  return existsSync(join(dir, KEPT_PATH))
+    ? setCheck(v, "kept", "not-run", "Not checked since your last change.", {
+        reason: "Run smithable verify --kept.",
+      })
+    : setCheck(v, "kept", "not-configured", "The app has no rule you asked to keep checked.");
+}
+
+/** The kept result of a revision, or the one it starts with. */
+export function resultFor(
+  dir: string,
+  revision: string,
+  env: Verification["environment"],
+  depth: Depth,
+): Verification {
+  return (
+    readKept(dir, revision, env.where) ??
+    withoutKept(dir, { ...unverified(projectRevision(dir), env, depth), revision })
+  );
 }
 
 /** The custom files that use a concept ("field:Customer.phone"), from the project's index. */
@@ -571,7 +606,7 @@ export function verify(
   }
   const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
   const kept = readKept(dir, revision, env.where);
-  const v = kept ?? { ...unverified(projectRevision(dir), env, depth), revision };
+  const v = kept ?? resultFor(dir, revision, env, depth);
   if (!kept) {
     const { ir, auth } = loadSpec(dir, quiet);
     setCheck(

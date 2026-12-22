@@ -23,8 +23,8 @@ export interface KeptFound {
   rule: string;
   /** The example's place in its rule. */
   index: number;
-  /** `unclear`: neither happened as it should, `says` why. */
-  found: KeptAnswer | "unclear";
+  /** `nothing`: the app said yes and did nothing. `unclear`: it cannot be told, `says` why. */
+  found: KeptAnswer | "nothing" | "unclear";
   says?: string;
 }
 
@@ -48,7 +48,11 @@ export function keptResult(
   rule: KeptRule,
   app: KeptApp,
   found: readonly KeptFound[] | undefined,
-  why = "Not checked since your last change.",
+  /** What is said when nothing was found: not run yet, or a run that told nothing. */
+  none: { state: "not-run" | "inconclusive"; says: string } = {
+    state: "not-run",
+    says: "Not checked since your last change.",
+  },
 ): KeptResult {
   const is = (state: CheckState, says: string): KeptResult => ({
     rule: rule.name,
@@ -64,7 +68,7 @@ export function keptResult(
     );
   if (!isConfirmed(rule))
     return is("inconclusive", "You have not confirmed this rule as it stands now.");
-  if (!found) return is("not-run", why);
+  if (!found) return is(none.state, none.says);
   const mine = found.filter((f) => f.rule === rule.name);
   const answers = rule.examples.map((example, index) => {
     const all = mine.filter((f) => f.index === index);
@@ -79,10 +83,12 @@ export function keptResult(
     return is(
       "failed",
       other
-        .map(({ example }) =>
-          example.answer === "refused"
-            ? `${when(example.at)}, ${who} could cancel. You said they may not.`
-            : `${when(example.at)}, ${who} could not cancel. You said they may.`,
+        .map(({ example, one }) =>
+          one?.found === "nothing"
+            ? `${when(example.at)}, the app told ${who} that they had cancelled, and their place was still taken.`
+            : example.answer === "refused"
+              ? `${when(example.at)}, ${who} could cancel. You said they may not.`
+              : `${when(example.at)}, ${who} could not cancel. You said they may.`,
         )
         .join(" "),
     );
