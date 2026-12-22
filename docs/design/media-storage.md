@@ -115,7 +115,9 @@ construct in both: a name for fixed files the service made):
   the root beside them: `{"<asset>": {"<variant>": "<sha256 hex>"}}`, keys sorted. The downloaded
   app builds and runs offline as it is. The engine has no export of its own to change; the service
   reads the list from `smithable media in-use --json` run on a checkout of the revision, as names
-  only.
+  and one claim: a picture the content marks a licensed cut-out also carries `cutout: true`, or
+  `"mixed"` when another place shows the same file without the marker, for the service to compare
+  with its own record.
 
 ## 4 Fetching renditions: the host's call
 

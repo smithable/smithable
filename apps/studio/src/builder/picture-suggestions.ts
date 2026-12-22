@@ -96,6 +96,8 @@ const REFUSED: Record<string, string> = {
   "not-offered": "That picture is no longer offered.",
   "account-full": "Your library is full: delete a file first.",
   busy: "The library is busy: try again in a moment.",
+  stale: "That picture changed since you saw it. Look at it again before keeping it.",
+  conflict: "Your library holds another copy under this picture's name.",
 };
 const COULD_NOT = "The picture could not be kept: try again.";
 
@@ -114,20 +116,32 @@ export async function keepPictures(
   ids: string[],
   fetcher: Fetch = fetch,
 ): Promise<{ assets: Record<string, string> } | { why: string }> {
+  return keep(style, ids, undefined, fetcher);
+}
+
+async function keep(
+  style: string,
+  ids: string[],
+  revision: string | undefined,
+  fetcher: Fetch,
+): Promise<{ assets: Record<string, string> } | { why: string; stale?: true }> {
   if (!NAME.test(style) || !ids.length || !ids.every((id) => PICTURE.test(id)))
     return { why: COULD_NOT };
   try {
     const response = await fetcher(`${PICTURE_LIBRARY_PATH}/${style}/keep`, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ pictures: ids }),
+      body: JSON.stringify({ pictures: ids, ...(revision ? { revision } : {}) }),
     });
     const body = (await response.json().catch(() => undefined)) as
       | Record<string, unknown>
       | undefined;
     if (!response.ok) {
       const reason = typeof body?.reason === "string" ? body.reason : undefined;
-      return { why: (reason && Object.hasOwn(REFUSED, reason) && REFUSED[reason]) || COULD_NOT };
+      return {
+        why: (reason && Object.hasOwn(REFUSED, reason) && REFUSED[reason]) || COULD_NOT,
+        ...(reason === "stale" ? { stale: true as const } : {}),
+      };
     }
     const pictures = Array.isArray(body?.pictures) ? body.pictures : [];
     const assets: Record<string, string> = Object.create(null);
@@ -139,6 +153,116 @@ export async function keepPictures(
     return ids.every((id) => Object.hasOwn(assets, id)) ? { assets } : { why: COULD_NOT };
   } catch {
     return { why: COULD_NOT };
+  }
+}
+
+/**
+ * The licensed cut-outs (picture-providers.md §4) are asked for apart: never in the suggestions or
+ * a style above, only where the owner chooses one for a split hero. A service without them answers
+ * with nothing this reads, so none are offered.
+ */
+export const CUTOUTS_PATH = `${PICTURE_LIBRARY_PATH}/_cutouts`;
+const REVISION = /^[0-9a-f]{64}$/;
+const PREVIEWS = ["w480.webp", "w960.webp"];
+
+export interface CreditLine {
+  text: string;
+  url?: string;
+}
+
+/** Who to credit for a picture: each record's line, then its author and source page. */
+export interface Credits {
+  credits: CreditLine[];
+  author?: string;
+  sourceUrl?: string;
+}
+
+export interface Cutout extends Credits {
+  style: string;
+  id: string;
+  alt: string;
+  /** What the owner keeps: the service refuses the Keep once anything it covers has changed. */
+  revision: string;
+  /** What the copy takes of the owner's storage. */
+  bytes: number;
+  preview: string;
+  large: string;
+}
+
+function creditsOf(value: Record<string, unknown>): Credits | undefined {
+  const credits: CreditLine[] = [];
+  for (const line of Array.isArray(value.credits) ? value.credits : []) {
+    const words = text((line as Record<string, unknown> | null)?.text);
+    const url = link((line as Record<string, unknown> | null)?.url);
+    // A credit that cannot be shown whole is not shown at all, and nor is the picture.
+    if (!words) return undefined;
+    credits.push({ text: words, ...(url ? { url } : {}) });
+  }
+  if (!credits.length) return undefined;
+  const author = text(value.author);
+  const sourceUrl = link(value.sourceUrl);
+  return { credits, ...(author ? { author } : {}), ...(sourceUrl ? { sourceUrl } : {}) };
+}
+
+/** The cut-outs of `subject`, at most twelve; none locally or when anything fails. */
+export async function readCutouts(subject: string, fetcher: Fetch = fetch): Promise<Cutout[]> {
+  const wanted = subject.trim().toLowerCase();
+  if (!wanted) return [];
+  try {
+    const list = await json(fetcher, CUTOUTS_PATH);
+    const found: Cutout[] = [];
+    for (const value of Array.isArray(list?.cutouts) ? list.cutouts : []) {
+      if (found.length >= MOST_SUGGESTED) break;
+      const p = value as Record<string, unknown>;
+      if (typeof p.style !== "string" || !NAME.test(p.style)) continue;
+      if (typeof p.id !== "string" || !PICTURE.test(p.id)) continue;
+      if (typeof p.revision !== "string" || !REVISION.test(p.revision)) continue;
+      if (text(p.subject)?.toLowerCase() !== wanted) continue;
+      if (!Number.isSafeInteger(p.bytes) || (p.bytes as number) <= 0) continue;
+      const credit = creditsOf(p);
+      const previews = PREVIEWS.filter((v) => Array.isArray(p.previews) && p.previews.includes(v));
+      if (!credit || !previews.length) continue;
+      // The revision is in the address, so a picture that changed is never shown from a cache.
+      const at = (variant: string) =>
+        `${CUTOUTS_PATH}/${p.style}/${p.id}/${variant}?rev=${p.revision}`;
+      found.push({
+        style: p.style,
+        id: p.id,
+        alt: text(p.alt) ?? wanted,
+        revision: p.revision,
+        bytes: p.bytes as number,
+        preview: at(previews[0] as string),
+        large: at(previews.at(-1) as string),
+        ...credit,
+      });
+    }
+    return found;
+  } catch {
+    return [];
+  }
+}
+
+/** Copies the cut-out the owner confirmed, as they saw it: its asset, or why not. */
+export async function keepCutout(
+  picked: Pick<Cutout, "style" | "id" | "revision">,
+  fetcher: Fetch = fetch,
+): Promise<{ asset: string } | { why: string; stale?: true }> {
+  if (!REVISION.test(picked.revision)) return { why: COULD_NOT };
+  const kept = await keep(picked.style, [picked.id], picked.revision, fetcher);
+  return "why" in kept ? kept : { asset: kept.assets[picked.id] as string };
+}
+
+/** The credit a kept cut-out carries, delisted since or not; undefined when it cannot be read. */
+export async function readKeptCredits(
+  asset: string,
+  fetcher: Fetch = fetch,
+): Promise<Credits | undefined> {
+  if (!ASSET_ID.test(asset)) return undefined;
+  try {
+    const body = await json(fetcher, `${PICTURE_LIBRARY_PATH}/_kept/${asset}`);
+    return body && creditsOf(body);
+  } catch {
+    return undefined;
   }
 }
 
