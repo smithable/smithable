@@ -10,7 +10,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
-- Smith makes a year a text field, so it is not shown as 2,026.
+- Smith is told to make a year a text field, so it is not shown as 2,026.
 - A firm's own details are written once: `business` in the content file (name, address, phone, email, hours) is shown by contact sections, the footer's line and the privacy page wherever they say none of their own. `setBusiness` and Studio's Content tab change them, `validate --explain` says where each is shown, and Smith asks for them when an app still names a starter's made-up firm. The Business and Painter starters use it. An app without it is generated as before.
 - The rules kept in `smithable.kept.yml` are now tried after every change, in the background: in a copy of the app that is thrown away, with an empty database and nothing going out, at each moment the owner answered for. `smithable verify` says whether each still holds, and `smithable verify --kept` runs them now. A change is never slowed or rolled back by it. On the hosted service they are not run yet, and it says so.
 - Studio says why in your words, and what to do next, when a contact form is linked to other records, a text does not exist, or one section is asked to show two things. Review speaks of your saved records instead of migrations, with build details folded away.
