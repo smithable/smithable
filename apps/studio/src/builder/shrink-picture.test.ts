@@ -38,3 +38,15 @@ test("a small photo, another kind of file and a browser without webp keep the fi
   const jpeg = big("image/jpeg");
   expect(await shrinkPicture(jpeg)).toBe(jpeg);
 });
+
+test("an animation is not turned into a still picture", async () => {
+  browser("image/webp");
+  for (const [type, mark] of [
+    ["image/webp", "RIFF....WEBPVP8X....ANIM"],
+    ["image/png", "....IHDR....acTL"],
+    ["image/avif", "....ftypavis"],
+  ] as const) {
+    const file = new File([mark, new Uint8Array(MAX_BYTES)], "a", { type });
+    expect(await shrinkPicture(file)).toBe(file);
+  }
+});
