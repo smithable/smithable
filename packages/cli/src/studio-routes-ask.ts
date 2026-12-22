@@ -92,6 +92,9 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       String(request) === `${previous.request} (${LOSS_NO})`
         ? previous.proposal.keep
         : undefined;
+    // The revision the plan is made against, taken before it is made: an edit while the model
+    // answers moves it, and Apply then checks the plan again (change-verified.md §4.1).
+    const asked = kept ? previous?.base : projectRevision(dir);
     const proposal: Proposal | undefined = kept
       ? { kind: "change", ...kept, usage: [], generator: "kept access" }
       : await proposeFor(dir, quiet, String(request ?? ""), id, {
@@ -106,9 +109,8 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
           ? proposal.keep?.operations
           : undefined;
     const before = steps ? proposalVerification(steps) : undefined;
-    // A kept plan was made against the project as it was when the question was asked: Apply
-    // checks that revision, so an edit since is caught, never taken for the plan's base.
-    const base = kept ? previous?.base : before?.base;
+    // A kept plan was made when the question was asked: its base is that one's.
+    const base = steps ? asked : undefined;
     pending[slot] = proposal
       ? { id, request: String(request), proposal, ...(base ? { base } : {}) }
       : undefined;

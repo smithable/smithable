@@ -115,8 +115,9 @@ function titleForHeading(
   request: string,
   operations: readonly { op: string; args: Record<string, unknown> }[],
 ): string[] {
-  // A request that names the title too knows which it asks for.
-  if (!/\b(heading|headline)\b/i.test(request) || /\btitle\b/i.test(request)) return [];
+  // A request to change the title too knows which it asks for; "leave the title" does not.
+  const title = /\btitle\b/i.test(request) && !/\b(keep|leave)\b[^.,;]*\btitle\b/i.test(request);
+  if (!/\b(heading|headline)\b/i.test(request) || title) return [];
   const pageTitle = (args: Record<string, unknown>) =>
     Array.isArray(args.path) &&
     args.path.length === 3 &&

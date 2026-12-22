@@ -519,7 +519,12 @@ export async function proposeChange(options: {
           : [];
       if (lost.length && (lossTold || attempt === REPAIRS)) {
         // The plan without the steps that take access away, for "No, keep it" (T4661).
-        const keep = checked.ok ? keptPlan(files, checked.operations, options) : undefined;
+        const keep = checked.ok
+          ? keptPlan(files, checked.operations, {
+              ...options,
+              astray: (steps) => elsewhere(ir, context, steps) !== undefined,
+            })
+          : undefined;
         return { kind: "question", ...lossQuestion(lost), usage, ...(keep ? { keep } : {}) };
       }
       if (lost.length) lossTold = true;
@@ -655,7 +660,12 @@ function unchanged(before: ProjectFiles, after: ProjectFiles): boolean {
 function keptPlan(
   files: ProjectFiles,
   operations: ProposedOperation[],
-  options: { request: string; check?: Parameters<typeof proposeChange>[0]["check"] },
+  options: {
+    request: string;
+    check?: Parameters<typeof proposeChange>[0]["check"];
+    /** Whether the steps change none of what the request names (T4660). */
+    astray: (steps: ProposedOperation[]) => boolean;
+  },
 ): { operations: ProposedOperation[]; files: ProjectFiles; note: string } | undefined {
   const losses = (plan: ProposedOperation[]) => {
     const run = dryRun(files, plan);
@@ -673,6 +683,7 @@ function keptPlan(
   }
   if (!now || now.lost.length || unchanged(files, now.run.files)) return undefined;
   if (options.check?.(files, now.run.files, now.run.effects)) return undefined;
+  if (options.astray(now.run.operations)) return undefined;
   // What is left is checked as any plan is: who its new pages are for, and what it brings.
   const audience = checkAudience(files, now.run.files, options.request, now.run.operations);
   if (audience && ("problem" in audience || "answer" in audience)) return undefined;
