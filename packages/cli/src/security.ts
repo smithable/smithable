@@ -537,6 +537,20 @@ function ownCode(dir: string): Result {
 }
 
 /**
+ * `smithable custom-code`: that check alone, for a commit hook or a build. It installs
+ * nothing and starts no process. 0: nothing new; 1: something is, a line each; 2: the spec could not be read.
+ */
+export function customCodeCommand(dir: string, io: Io): number {
+  const { checked, findings } = ownCode(dir);
+  if (checked === false) {
+    io.err("The app's own code was not checked: its spec has errors. Run smithable validate.\n");
+    return 2;
+  }
+  for (const line of new Set(findings)) io.out(`${line}\n`);
+  return findings?.length ? 1 : 0;
+}
+
+/**
  * The checks of a level. Release also needs the built image and the app running: `release`
  * gives their name and address. `say` hears each check's name as it starts (they take
  * minutes together, and the report comes at the end).

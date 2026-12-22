@@ -402,6 +402,8 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       );
     case "record-kinds":
       return (await import("./record-kinds.js")).recordKinds(dir, io);
+    case "custom-code":
+      return (await import("./security.js")).customCodeCommand(dir, io);
     case "review-assets":
       return values.approve
         ? approveAssetReviewCommand(dir, values.approve, io)

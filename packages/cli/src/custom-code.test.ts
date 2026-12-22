@@ -4,6 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { checkOf, type Verification } from "@smithable/core";
 import { expect, test } from "vitest";
+import { run } from "./cli.js";
 import { type Coder, writeCode } from "./code.js";
 import { CUSTOM_CODE, customNew, customOutside } from "./custom-code.js";
 import { generate } from "./generate.js";
@@ -137,6 +138,28 @@ test("verify fails the check, validate warns, and the release review says why it
   put(dir, PLAN, GOOD);
   commit(dir);
   expect(releaseReview(dir).ownCode).toEqual([]);
+});
+
+test("smithable custom-code is the check alone, with an exit code for a hook", async () => {
+  const dir = await app();
+  const call = async () => {
+    const io = captureIo();
+    return { code: await run(["custom-code", dir], io), out: io.stdout, err: io.stderr };
+  };
+  expect(await call()).toEqual({ code: 0, out: "", err: "" });
+  put(dir, PLAN, BAD);
+  expect(await call()).toEqual({ code: 1, out: `${LINE}\n`, err: "" });
+  // What was there before the check is no reason to stop, and neither is an app without the list.
+  put(dir, CUSTOM_CODE, JSON.stringify({ version: 1, outside: { [PLAN]: ["#/db db"] } }));
+  expect((await call()).code).toBe(0);
+  rmSync(join(dir, CUSTOM_CODE));
+  expect((await call()).code).toBe(0);
+  writeFileSync(join(dir, "smithable.yml"), "smithable: [\n");
+  expect(await call()).toMatchObject({
+    code: 2,
+    out: "",
+    err: expect.stringContaining("not checked"),
+  });
 });
 
 test("no operation is made through MCP until the file is right", async () => {

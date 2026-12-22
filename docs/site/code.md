@@ -125,6 +125,8 @@ Code in `src/custom/` imports from an approved list: the functions in `src/gener
 Your own code: failed. src/custom/actions/plan.ts:3 uses #/db. Custom code reads and changes records through #/generated/use/order.server, which keeps the access rules.
 ```
 
+`smithable custom-code` is that check alone. It takes a second, installs nothing, and exits with 1 when there is something to put right, so it fits a commit hook or your own build.
+
 - **Code Smithable writes for you** (`smithable code`, or Smith) is held to the list before any of it reaches your app. If a second try still uses something else, nothing is applied and you are told why.
 - **An agent that works through MCP** cannot change the app while its code uses something new that is not on the list.
 - **Publishing** stops until it is put right: `smithable deploy` and Studio's release review say which line.
