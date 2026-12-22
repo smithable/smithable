@@ -1,0 +1,8 @@
+id: pnpm-store-path
+title: The package manager pnpm, which installs an app's packages, had a published security fix the app did not have yet.
+severity: security
+exposure: With a pnpm setting that Smithable does not turn on, installing a harmful package could have written files outside the package folder. Apps that did not turn that setting on were not exposed, but their dependency scan reports it.
+introduced: unknown
+affects:
+  stack: [pnpm]
+migration: none

@@ -3,9 +3,11 @@ import { type Advisory, inRange } from "./advisories.js";
 import {
   commentsOnly,
   declaredReason,
+  fixesAdvisory,
   fixFileRule,
   harmlessStep,
   pinBumps,
+  pinsChanged,
   type RuleInput,
   STACK_FILE,
 } from "./fix-file-rule.js";
@@ -109,6 +111,20 @@ test("the parts", () => {
     { name: "srvx", from: "1.0.7", to: "1.0.8" },
   ]);
   expect(pinBumps(`-  id: "2026-09",\n+  id: "2026-10",\n`)).toBeUndefined();
+  // pnpm's own pin has its name inside the value (T4821).
+  const pnpm = `-  packageManager: "pnpm@12.6.0",\n+  packageManager: "pnpm@12.30.1",\n`;
+  const bump = { name: "pnpm", from: "12.6.0", to: "12.30.1" };
+  expect(pinBumps(pnpm)).toEqual([bump]);
+  expect(pinsChanged(pnpm)).toEqual([{ name: "pnpm", version: "12.6.0" }]);
+  const advisory = {
+    id: "GHSA-jg5c-8mvg-5wph",
+    severity: "critical",
+    summary: "",
+    repository: "pnpm/pnpm",
+    affects: [{ name: "pnpm", range: ">= 12.0.0, < 12.10.0", patched: "12.10.0" }],
+  };
+  expect(fixesAdvisory(bump, [advisory], inRange)).toBe(true);
+  expect(fixesAdvisory({ ...bump, from: "12.10.0" }, [advisory], inRange)).toBe(false);
   expect(commentsOnly(KIT, kitBefore, kitAfter)).toBe(false);
   // Code that looks like a comment line is code: a product split over two lines.
   expect(commentsOnly(KIT, "const t = a\n  * b;\n", "const t = a\n  * c;\n")).toBe(false);

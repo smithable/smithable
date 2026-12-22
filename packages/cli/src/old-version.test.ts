@@ -161,6 +161,14 @@ test("the copy's packages come from the project's store", () => {
   expect(env.pnpm_config_store_dir).toBe("/store");
 });
 
+test("a machine that runs every app with its own pnpm does so for an old version too (T4821)", () => {
+  const own = { home: "/h", dataDir: "/d", url: "http://x", doorSecret: "s" };
+  expect(oldEnvironment({ pnpm_config_pm_on_fail: "ignore" }, own).pnpm_config_pm_on_fail).toBe(
+    "ignore",
+  );
+  expect(oldEnvironment({}, own)).not.toHaveProperty("pnpm_config_pm_on_fail");
+});
+
 test("the old version's frozen install is asked for no publication time; the environment of the other steps is not changed (T4151)", () => {
   const env = oldEnvironment(
     { PATH: "/bin" },
