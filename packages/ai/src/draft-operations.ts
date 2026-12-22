@@ -490,13 +490,21 @@ function flawsOf(
 
 /** Flaws that expose someone weigh far more than flaws that only look broken. */
 const EXPOSES = new Set(["public-personal-data", "visitors-read-drafts"]);
-/** Who may see or do what: never changed, or asked for again, for a promise's sake. */
-const ACCESS = new Set<string>([
-  "setPublic",
-  "setPublicWhere",
-  "setDefaultAccess",
-  "setRoles",
-  "setOwner",
+/** What an answer about a promise may do: add, and take away what stands in the way of adding. */
+const ADDS = new Set([
+  "addModel",
+  "addField",
+  "removeField",
+  "addPage",
+  "addLandingPage",
+  "addSectionsPage",
+  "addSection",
+  "removeSection",
+  "setSectionPictures",
+  "setItems",
+  "setText",
+  "setTexts",
+  "setBusiness",
 ]);
 /** What the app promises and does not have: more than one small flaw its remedy may bring. */
 const UNKEPT = "promise-unkept";
@@ -690,7 +698,7 @@ export async function draftProjectByOperations(options: {
         continue;
       }
       const steps = ("problem" in read ? [] : (read.operations as Step[]))
-        .filter((step) => !(adding && ACCESS.has(step.op)))
+        .filter((step) => !adding || ADDS.has(step.op))
         .slice(0, MAX_OPERATIONS - done.length);
       if (steps.length === 0) {
         // In a correction round an empty answer drops what was refused; a first answer with
@@ -706,6 +714,7 @@ export async function draftProjectByOperations(options: {
       }
       // Everything that can be applied is; what cannot goes back together, with its reasons.
       // The model's correction is the authority: what it leaves out is dropped.
+      const before = { files, count: done.length };
       const outcome = applyAll(files, done, steps);
       files = outcome.files;
       refused = outcome.refused;
@@ -745,8 +754,17 @@ export async function draftProjectByOperations(options: {
         ];
         if (done.length > seeded) {
           files = mended(files, done);
+          // Whatever the steps and the mends did: a promise is never kept by changing access.
+          if (adding && files.auth !== before.files.auth) {
+            files = before.files;
+            done.length = before.count;
+          }
           // A site's own words are no request: its import has checks of its own.
-          const unkept = imported ? [] : unkeptPromises(toFiles(files), options.description);
+          // The bench's critique judges a draft by its flaws, as before.
+          const unkept =
+            imported || (critique && round === 1)
+              ? []
+              : unkeptPromises(toFiles(files), options.description);
           const found = [
             ...flawsOf(files, options.fullWebsiteImport, options.requireHeroTarget),
             ...unkept.flatMap((u) =>
@@ -762,7 +780,7 @@ export async function draftProjectByOperations(options: {
           const refusals =
             explained < 2 && unkept.length
               ? refused
-                  .filter((r) => (buildable ? !ACCESS.has(r.step.op) : r.step.op === "setBusiness"))
+                  .filter((r) => (buildable ? ADDS.has(r.step.op) : r.step.op === "setBusiness"))
                   .map((r) => `Your last answer's ${r.step.op} was refused: ${r.message}`)
               : [];
           if (refusals.length) explained += 1;

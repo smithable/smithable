@@ -351,7 +351,9 @@ test("no remedy opens anything: a form only for what the draft lets visitors add
       "  name: Bare\n  description: Visitors open a crew page.",
     ),
   };
-  expect(unkeptPromises(payroll, "A site for boats.")).toEqual([{ what: "the crew page" }]);
+  expect(unkeptPromises(payroll, "A site for boats.")).toEqual([
+    { what: "the crew page for visitors" },
+  ]);
 });
 
 test("an answer about a promise that opens something has that part left out", async () => {
@@ -370,6 +372,7 @@ test("an answer about a promise that opens something has that part left out", as
     ],
     [
       { op: "addSection", args: { page: "home", section: "contact" } },
+      { op: "setSignUp", args: { who: "anyone" } },
       {
         op: "setPublic",
         args: { pages: ["home", "projects", "payroll"], read: ["Project", "Payroll"] },
@@ -377,27 +380,38 @@ test("an answer about a promise that opens something has that part left out", as
     ],
   ];
   const prompts: string[] = [];
-  const draft = await draftProjectByOperations({
-    description: "A roofing firm's site. Visitors see our projects and our contact details.",
-    providers: [
-      {
-        name: "fixture",
-        tier: "local",
-        location: "local",
-        price: { input: 0, output: 0 },
-        complete: async ({ user }) => {
-          prompts.push(user);
-          const text = JSON.stringify({ operations: answers[prompts.length - 1] ?? [] });
-          return { text, model: "fixture", inputTokens: 1, outputTokens: 1 };
+  const asked = (harness?: "critique") =>
+    draftProjectByOperations({
+      ...(harness ? { harness } : {}),
+      description: "A roofing firm's site. Visitors see our projects and our contact details.",
+      providers: [
+        {
+          name: "fixture",
+          tier: "local",
+          location: "local",
+          price: { input: 0, output: 0 },
+          complete: async ({ user }) => {
+            prompts.push(user);
+            const text = JSON.stringify({ operations: answers[prompts.length - 1] ?? [] });
+            return { text, model: "fixture", inputTokens: 1, outputTokens: 1 };
+          },
         },
-      },
-    ],
-  });
+      ],
+    });
+  const draft = await asked();
   if (draft.kind !== "draft") throw new Error(draft.message);
   expect(prompts[1]).toContain("lacks what it promises");
   expect(prompts[1]).not.toContain("usually setPublic");
   expect(draft.files["smithable.yml"]).toContain("contact");
   expect(draft.files["smithable.auth.yml"]).not.toContain("Payroll");
+  expect(draft.operations?.filter((step) => step.op === "setPublic")).toHaveLength(1);
+  expect(draft.operations?.some((step) => step.op === "setSignUp")).toBe(false);
+
+  // The bench's critique judges by the flaws alone, so its answer is never one about a promise.
+  prompts.length = 0;
+  await asked("critique");
+  expect(prompts[1]).toContain("The checks find:");
+  expect(prompts[1]).not.toContain("Promised, and not in the app");
 });
 
 test("a detail the description gives is the model's to put in, one it does not is asked for", () => {
@@ -418,6 +432,7 @@ test("a detail the description gives is the model's to put in, one it does not i
     "Show our contact details and list the supplier's email as orders@supplier.example.",
     "Show our contact details. Never show our phone, +358 18 555 0142.",
     "Show our contact details. Our phone is for staff only: +358 18 555 0142.",
+    "Show our contact details. Our phone is restricted to admins: +358 18 555 0142.",
   ])
     expect(unkeptPromises(empty, other)[0]?.fix).toBeUndefined();
   const [asked] = unkeptPromises(empty, "A site with our contact details.");
@@ -447,7 +462,7 @@ test("what visitors are promised is there only on a page they may open", () => {
     ),
   });
   expect(names(faq("help"), "A site for boats. It has a FAQ.")).toEqual([]);
-  expect(names(faq("help"), "Visitors read a FAQ about boats.")).toEqual(["a FAQ"]);
+  expect(names(faq("help"), "Visitors read a FAQ about boats.")).toEqual(["a FAQ for visitors"]);
   const open = {
     ...faq("help"),
     "smithable.auth.yml": AUTH.replace("pages: [first]", "pages: [first, help]"),

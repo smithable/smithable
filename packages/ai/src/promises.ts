@@ -136,7 +136,7 @@ const NEGATED =
   /(?<!\p{L})(?:no|not|never|without|cannot|inte|inga|ingen|inget|ej|utan)(?!\p{L})|n['’]t(?!\p{L})/iu;
 /** Kept to some: a detail or a page in such a sentence is not for visitors. */
 const KEPT =
-  /(?<!\p{L})(?:only|private|internal|registered|(?:for|to) (?:our |the )?(?:staff|team|members?|employees?|colleagues?|subscribers?)|endast|bara|internt?|interna)(?!\p{L})/iu;
+  /(?<!\p{L})(?:only|private|internal|registered|restricted|confidential|(?:for|to) (?:our |the )?(?:staff|team|admins?|administrators?|members?|employees?|colleagues?|subscribers?)|endast|bara|internt?|interna)(?!\p{L})/iu;
 /** A phone number or an email address the text gives. */
 const GIVEN: Partial<Record<Detail, RegExp>> = {
   phone: /\+?\d[\d ()-]{5,}\d/,
@@ -298,7 +298,7 @@ function contactMissing(app: App, all: string, own: string): Unkept | undefined 
   if (unsaid.some((any) => any.some((d) => GIVEN[d]?.test(beside))))
     return {
       what,
-      fix: 'The contact section is there and empty: give the details the description says with setBusiness (e.g. { "phone": "…" }). Never make one up, and leave out one it keeps private.',
+      fix: `The contact section is there and empty: give the details the description says with setBusiness (e.g. { "phone": "…" }). Never make one up, and leave out one it keeps private. ${NO_ACCESS}`,
     };
   const need = unsaid.map((any) => any.map((d) => DETAILS[d]).join(" or "));
   return { what, needs: `there is a place for them, and I need your ${need.join(", your ")}` };
@@ -338,11 +338,11 @@ function formMissing(app: App, said: string): Unkept | undefined {
   if (open.some((p) => p.contact?.to)) return undefined;
   const what = "a form for visitors to write to you";
   // Only for records the draft itself already lets visitors add. Opening one is the person's to say.
-  const [model] = app.auth?.public.create ?? [];
-  if (!model || !open.length) return { what };
+  const may = app.auth?.public.create ?? [];
+  if (!may.length || !open.length) return { what };
   return {
     what,
-    fix: `Visitors may already add ${model} and have no form for it: add a contact section with it to a page they open (addSection, e.g. { "page": "${open[0]?.id}", "section": "contact", "form": "${model}" }; removeSection first when the page has one without a form). A form's model has no field that refers to another record: take such a field away first (removeField). ${NO_ACCESS}`,
+    fix: `Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${open[0]?.id}", "section": "contact", "form": "${may[0]}" }; removeSection first when the page has one without a form). A form's model has no field that refers to another record: take such a field away first (removeField), only when the message makes sense without it. ${NO_ACCESS}`,
   };
 }
 
@@ -381,7 +381,7 @@ function pagesMissing(app: App, said: string): Unkept[] {
       .filter(({ words }) => !inside(visitors ? open : app.ir.pages, words))
       .map(({ said, words }) => {
         // There, and closed to visitors: only the person may open it.
-        if (visitors && inside(app.ir.pages, words)) return { what: said };
+        if (visitors && inside(app.ir.pages, words)) return { what: `${said} for visitors` };
         const how = visitors
           ? "add a section for it to a page they already open (addSection)"
           : "add the page or the section for it (addPage or addSection)";
