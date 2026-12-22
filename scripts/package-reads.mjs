@@ -57,7 +57,14 @@ export function lockedReleases(text) {
   for (const document of parseAllDocuments(text)) {
     if (document.errors.length)
       throw new Error(`the lockfile cannot be read: ${document.errors[0]}`);
-    const { importers = {}, packages = {}, snapshots = {} } = document.toJS() ?? {};
+    const { importers = {}, packages = {}, snapshots = {}, overrides = {} } = document.toJS() ?? {};
+    // "parent@1>name@2" overrides name: every release of it needs a read, wherever it is used.
+    const overridden = Object.keys(overrides).map((key) =>
+      key
+        .split(">")
+        .at(-1)
+        .replace(/(?<=.)@.*$/, ""),
+    );
     const key = (name, version) =>
       `${name}@${version}` in snapshots ? `${name}@${version}` : version;
     const queue = Object.entries(importers).flatMap(([importer, groups]) =>
@@ -78,26 +85,18 @@ export function lockedReleases(text) {
         queue.push(key(name, version));
     }
     const names = new Set([...server].map(bare));
-    for (const [id, { resolution }] of Object.entries(packages))
-      releases.set(id, {
-        // Without a hash (a file from elsewhere) its source stands in, which no record can match.
-        integrity: resolution?.integrity ?? JSON.stringify(resolution),
-        server: names.has(id) || Boolean(releases.get(id)?.server),
-      });
+    for (const [id, { resolution }] of Object.entries(packages)) {
+      // Without a hash (a file from elsewhere) its source stands in, which no record can match.
+      const integrity = resolution?.integrity ?? JSON.stringify(resolution);
+      const known = releases.get(id);
+      if (known && known.integrity !== integrity)
+        throw new Error(`the lockfile has two files for ${id}`);
+      const server = names.has(id) || overridden.includes(idOf(id).name) || known?.server === true;
+      releases.set(id, { integrity, server });
+    }
   }
   return releases;
 }
-
-/** The profile's exact pins, each with whether a server runs it. The overrides are security fixes: always read. */
-export const pinnedReleases = (profile) =>
-  new Map(
-    ["dependencies", "markdown", "fonts", "devDependencies", "overrides"].flatMap((group) =>
-      Object.entries(profile[group] ?? {}).map(([name, version]) => [
-        `${name}@${version}`,
-        { server: runsInServer("a generated app", group, name) },
-      ]),
-    ),
-  );
 
 /**
  * The release a new one follows in `releases`: the nearest older one, else the newest, else none. For
@@ -123,6 +122,17 @@ export function merged(...sources) {
   return all;
 }
 
+/** The profile's exact pins, each with whether a server runs it. The overrides are security fixes: always read. */
+export const pinnedReleases = (profile) =>
+  merged(
+    ...["dependencies", "markdown", "fonts", "devDependencies", "overrides"].map((group) =>
+      Object.entries(profile[group] ?? {}).map(([name, version]) => [
+        `${name}@${version}`,
+        { server: runsInServer("a generated app", group, name) },
+      ]),
+    ),
+  );
+
 /**
  * The releases that `head` has and `base` has not, that a server runs only now, or whose file changed:
  * each with the release it follows and whether it is one of the fixes taken early (`exceptions`).
@@ -141,17 +151,12 @@ export function newReleases(base, head, exceptions) {
 }
 
 /**
- * What the read of a fix taken early covers besides its package: the lockfile's changed lines and every
- * release new in the change. A change to either makes another value, and the read is due again.
+ * What the read of a fix taken early covers besides its package: both whole lockfiles and every release
+ * new in the change. When any of them changes, so does this value, and the read is due again.
  */
-export const changeHash = (releases, lockDiff) =>
+export const changeHash = (releases, ...lockfiles) =>
   `sha256-${createHash("sha256")
-    .update(
-      [
-        ...lockDiff.split("\n").filter((line) => /^[-+](?!-- |\+\+ )/.test(line)),
-        ...releases.map((r) => `${r.id} ${r.integrity ?? ""}`).sort(),
-      ].join("\n"),
-    )
+    .update(JSON.stringify([lockfiles, releases.map((r) => [r.id, r.integrity ?? null]).sort()]))
     .digest("base64")}`;
 
 /** Why `record` does not stand for the read of `release`, or nothing when it does. */
@@ -238,9 +243,11 @@ async function main(args) {
     [...pinnedReleases(STACK_PROFILE).keys()].map((id) => Object.values(idOf(id))),
   );
   const unsound = exceptionProblems(RELEASE_AGE_EXCEPTIONS, pins);
+  const lockfiles = [git("show", `${base}:pnpm-lock.yaml`), readFileSync("pnpm-lock.yaml", "utf8")];
+  const [then, now] = lockfiles.map(lockedReleases);
   const releases = newReleases(
-    merged(pinnedReleases(profile), lockedReleases(git("show", `${base}:pnpm-lock.yaml`))),
-    merged(pinnedReleases(STACK_PROFILE), lockedReleases(readFileSync("pnpm-lock.yaml", "utf8"))),
+    merged(pinnedReleases(profile), then),
+    merged(pinnedReleases(STACK_PROFILE), now),
     unsound.length ? [] : RELEASE_AGE_EXCEPTIONS,
   );
   const registry = process.env.NPM_REGISTRY ?? "https://registry.npmjs.org";
@@ -255,7 +262,7 @@ async function main(args) {
     },
   );
   const records = JSON.parse(readFileSync(new URL("package-reads.json", import.meta.url), "utf8"));
-  const change = changeHash(releases, git("diff", "-U0", base, "--", "pnpm-lock.yaml"));
+  const change = changeHash(releases, ...lockfiles);
   const { lines, failed } = await readReport(releases, records, [...unsound, ...ages], { change });
   console.log(
     [

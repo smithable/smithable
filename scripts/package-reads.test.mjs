@@ -134,6 +134,22 @@ test("a lockfile's other forms: an alias by its own name, a release in two docum
   );
 });
 
+test("an override in the lockfile and a pin in two groups need a read; two files for one release stop the check", () => {
+  for (const key of ["lint", "view>lint", "lint@1", "'@s/view@1>lint@^1.0.0'"]) {
+    const overridden = `${lock()}overrides:\n  ${key}: 1.0.0\n`;
+    const releases = lockedReleases(overridden);
+    assert.equal(releases.get("lint@1.0.0").server, true, key);
+    assert.equal(releases.get("view@1.0.0").server, false, key);
+  }
+  const both = pinnedReleases({
+    dependencies: { zod: "4.0.0" },
+    devDependencies: { zod: "4.0.0" },
+  });
+  assert.equal(both.get("zod@4.0.0").server, true);
+  const [, second] = lock({ hash: { "api@1.0.0": "sha512-other" } }).split("\n---\n");
+  assert.throws(() => lockedReleases(`${lock()}---\n${second}`), /two files for api@1\.0\.0/);
+});
+
 test("a read counts for exactly one release, from the release this change leaves, and for its very file", async () => {
   const releases = changed({ api: "1.0.2" });
   assert.equal(await failures(releases, [record("api@1.0.2", "1.0.0")]), "");
@@ -209,19 +225,19 @@ test("a security fix taken early, deep in the tree: bound to its lockfile change
   const [middle, deep] = releases;
   assert.deepEqual([middle.id, middle.early], ["middle@1.0.1", false]);
   assert.deepEqual([deep.id, deep.early], ["deep@2.0.1", true]);
-  const diff =
-    "--- a/pnpm-lock.yaml\n+++ b/pnpm-lock.yaml\n@@ -3 +3 @@\n-  deep@2.0.0:\n+  deep@2.0.1:";
-  const change = changeHash(releases, diff);
+  const locks = [lock(), lock({ deep: "2.0.1", middle: "1.0.1" })];
+  const change = changeHash(releases, ...locks);
   const fix = record("deep@2.0.1", "2.0.0", { task: "T1", change });
   assert.equal(await recordProblem(deep, fix, { change }), undefined);
   assert.match(
     await recordProblem(deep, record("deep@2.0.1", "2.0.0"), { change }),
     /not of this change's lockfile/,
   );
-  // Where main's own changes move the lines, the read stands; another line or release and it does not.
-  assert.equal(changeHash(releases, diff.replace("-3 +3", "-9 +9")), change);
-  assert.notEqual(changeHash(releases, `${diff}\n+  more@1.0.0:`), change);
-  assert.notEqual(changeHash([deep], diff), change);
+  // Another lockfile before or after, or another release beside it, and the read is due again.
+  assert.equal(changeHash([deep, middle], ...locks), change);
+  assert.notEqual(changeHash(releases, locks[0], `${locks[1]}\n`), change);
+  assert.notEqual(changeHash(releases, locks[1], locks[1]), change);
+  assert.notEqual(changeHash([deep], ...locks), change);
   const scanners = { example: async () => undefined };
   assert.match(
     await recordProblem(deep, { ...fix, scan: "example" }, { scanners, change }),
