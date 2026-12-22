@@ -1645,6 +1645,15 @@ export function App() {
     stay.current = here;
     return here.stop;
   }, [walkAt, previewUp, walkReady]);
+  // Its line's time starts once the preview shows its page, not
+  // while that is still loading: a slow page was passed before it showed (T4520).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each stop, and each page the preview reports
+  useEffect(() => {
+    const stop = walkAt === undefined ? undefined : walkStops[walkAt];
+    if (!stop || previewIs.path === undefined) return;
+    const pathOf = (path: string) => new URL(path, "http://preview").pathname;
+    if (pathOf(previewIs.path) === pathOf(stop.path)) stay.current?.shown();
+  }, [walkAt, previewUp, walkReady, previewIs]);
   // A stop that starts hears too of a voice that is speaking already.
   // biome-ignore lint/correctness/useExhaustiveDependencies: each stop, and each change of the voice
   useEffect(

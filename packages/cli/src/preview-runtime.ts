@@ -58,18 +58,22 @@ if (typeof window !== "undefined" && window.parent !== window) {
     const target = studio ?? (message.type === "ready" || message.type === "errored" ? "*" : null);
     if (target) window.parent.postMessage({ source: "smithable-preview", ...message }, target);
   };
-  window.addEventListener("message", (event) => {
-    if (designOnly() || event.source !== window.parent || event.data?.type !== "smithable:follow-context") return;
-    if (!trusted(event.origin) || !Number.isSafeInteger(event.data.context) || event.data.context < followContext) return;
-    studio = event.origin;
-    followContext = event.data.context;
-    // A sign-out seen before Studio first wrote (on the sign-in page it loaded) is told now.
+  // A sign-out seen before Studio first wrote (on the sign-in page it loaded, or a page loaded
+  // in the middle of it) is told as soon as Studio does: its select mode comes after every load.
+  const tellOwed = () => {
     try {
       if (sessionStorage.getItem("smithable:signed-out-owed")) {
         sessionStorage.setItem("smithable:signed-out-owed", "");
         post({ type: "signed-out" });
       }
     } catch {}
+  };
+  window.addEventListener("message", (event) => {
+    if (designOnly() || event.source !== window.parent || event.data?.type !== "smithable:follow-context") return;
+    if (!trusted(event.origin) || !Number.isSafeInteger(event.data.context) || event.data.context < followContext) return;
+    studio = event.origin;
+    followContext = event.data.context;
+    tellOwed();
   });
   // "Show AI badges here" (picture-kinds.md §3): the stylesheet hides the badge (BADGES_HIDDEN);
   // shown, the page keeps the published rule, so the maker sees what will be published.
@@ -501,6 +505,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
     if (!trusted(event.origin)) return;
     studio = event.origin;
     if (Number.isSafeInteger(event.data.followContext) && event.data.followContext >= followContext) followContext = event.data.followContext;
+    tellOwed();
     report();
     selecting = Boolean(event.data.on);
     studioShift = Boolean(event.data.shift);
@@ -728,6 +733,8 @@ if (typeof window !== "undefined" && window.parent !== window) {
   // The page the preview is on, for Studio's address bar: after every navigation, including
   // the app's own (the router uses the History API) and Back.
   let pageNow = location.pathname;
+  // How often the page has gone to another page: an answer asked for before that is old.
+  let pageMoves = 0;
   // Loaded on the sign-in page and not left since: the first sign-in below is for that alone.
   let loadedThere = pageNow === "/sign-in";
   const report = () => {
@@ -742,6 +749,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
     post({ type: "navigated", path, documentId, navigationId, followContext });
     const from = pageNow;
     pageNow = location.pathname;
+    if (pageNow !== from) pageMoves++;
     if (pageNow !== "/sign-in") loadedThere = false;
     if (from !== "/sign-in" && pageNow === "/sign-in") signInAgain();
   };
@@ -831,11 +839,24 @@ if (typeof window !== "undefined" && window.parent !== window) {
       sessionStorage.setItem(SIGNED_OUT, "");
     } catch {}
   // Only the first page loaded after the click may count it; any other page uses the mark up.
+  // Loaded in the middle of the sign-out (the app's files changed, the page was loaded again),
+  // that page asks too: the click's own page, gone, can no longer tell Studio (T4613).
   if (location.pathname === "/sign-in" && signingOut()) signedOut();
-  else
+  else {
+    const midway = signingOut();
     try {
       sessionStorage.setItem(SIGNING_OUT, "");
     } catch {}
+    // An answer that comes after the page went anywhere (a sign-in goes by the sign-in page,
+    // also there and back) is old.
+    const asked = pageMoves;
+    if (midway && window.fetch)
+      window
+        .fetch("/api/auth/get-session", { cache: "no-store", credentials: "same-origin" })
+        .then((answer) => (answer.ok ? answer.json() : { failed: true }))
+        .then((session) => session === null && pageMoves === asked && signedOut())
+        .catch(() => {});
+  }
   document.addEventListener(
     "click",
     (event) => {

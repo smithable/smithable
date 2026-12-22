@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readingTime, stayAt, VOICE_MS } from "./walk-time";
+import { readingTime, SHOW_MS, stayAt, VOICE_MS } from "./walk-time";
 
 const line = "This is the bookings page, for admins.";
 
 describe("a stop of Smith's walk", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
+  // The preview shows the stop's page at once, unless a test says otherwise.
   const at = () => {
     const next = vi.fn();
-    return { next, ...stayAt(line, next) };
+    const here = stayAt(line, next);
+    here.shown();
+    return { next, ...here };
   };
 
   it("goes on when its line has been read, with no voice or one that was quicker", () => {
@@ -66,5 +69,37 @@ describe("a stop of Smith's walk", () => {
     expect(next).not.toHaveBeenCalled();
     voice(false);
     expect(next).toHaveBeenCalledTimes(1);
+  });
+  it("starts its line's time once the preview shows its page, and only once (T4520)", () => {
+    const next = vi.fn();
+    const here = stayAt(line, next);
+    vi.advanceTimersByTime(SHOW_MS - 1000);
+    expect(next).not.toHaveBeenCalled();
+    here.shown();
+    vi.advanceTimersByTime(readingTime(line) - 1);
+    here.shown();
+    expect(next).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+  it("is not held for ever by a page that never shows", () => {
+    const next = vi.fn();
+    const here = stayAt(line, next);
+    vi.advanceTimersByTime(SHOW_MS + readingTime(line) - 1);
+    expect(next).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(next).toHaveBeenCalledTimes(1);
+    // Shown late, it is no second step.
+    here.shown();
+    vi.advanceTimersByTime(SHOW_MS + readingTime(line));
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+  it("left before its page showed, goes nowhere", () => {
+    const next = vi.fn();
+    const here = stayAt(line, next);
+    here.stop();
+    here.shown();
+    vi.advanceTimersByTime(SHOW_MS + readingTime(line) + VOICE_MS);
+    expect(next).not.toHaveBeenCalled();
   });
 });
