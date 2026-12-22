@@ -1,0 +1,8 @@
+id: picture-replace-keeps-place
+title: Replacing a picture kept the old description, and a gallery picture could not be replaced in its place.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/PictureInput.tsx]
+migration: none

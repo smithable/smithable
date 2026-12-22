@@ -29,6 +29,15 @@ incoming:
   paymentReceived:
     custom: true
     as: sales
+  orderReceived:
+    custom: true
+    as: sales
+# Told in the change's own transaction: nothing is queued for one that is undone.
+outgoing:
+  orderMade:
+    when: Order created
+    to: mail
+    recipient: admin
 pages:
   overview:
     dashboard:

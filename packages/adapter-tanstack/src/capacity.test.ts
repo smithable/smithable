@@ -248,7 +248,7 @@ test("closesChanges: a counted place is kept by the stored session's deadline; w
   expect(unsaid("src/generated/booking.server.ts")).not.toContain("> cancelUntilAt.getTime()");
 });
 
-test("the access test covers the cancelling deadline also when the referenced record is public", () => {
+test("the access test covers the cancelling deadline whoever may read the referenced record", () => {
   const text = spec
     .replace(
       "max: session.capacity,",
@@ -298,8 +298,8 @@ test("the access test covers the cancelling deadline also when the referenced re
   expect(
     tested("read: [Session], ", "public: { read: [Session] }\ndefaultRole: member\n", guest),
   ).toBe(byRole);
-  // Nobody but the administrators reads the sessions: no one to test it as.
-  expect(tested("", "")).toBeUndefined();
+  // Members read their own sessions only: the test's are theirs.
+  expect(tested("", "")).toBe(byRole);
 });
 
 test("a counted field sent as undefined stays as stored: it frees no place and skips no check", () => {
