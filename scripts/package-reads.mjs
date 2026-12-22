@@ -153,7 +153,10 @@ export function merged(...sources) {
 export const pinnedReleases = (profile) =>
   merged(
     ...Object.entries(profile)
-      .filter(([group, pins]) => group !== "advisories" && pins?.constructor === Object)
+      .filter(
+        ([group, pins]) =>
+          group !== "advisories" && typeof pins === "object" && !Array.isArray(pins),
+      )
       .map(([group, pins]) =>
         Object.entries(pins).map(([name, version]) => [
           `${name}@${version}`,
