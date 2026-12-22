@@ -701,11 +701,12 @@ export function detailRoute(
 ${
   // The contact block imports some of the same: each name once.
   history
-    ? contact
+    ? contact && page.contact?.to
       ? 'import { and, desc } from "drizzle-orm";\nimport { ' +
         (keys ? "apiKey, auditLog" : "auditLog") +
         ' } from "#/db/schema";\n'
-      : 'import { createServerFn } from "@tanstack/react-start";\nimport { and, desc, eq } from "drizzle-orm";\nimport { db } from "#/db";\nimport { ' +
+      : `${contact ? "" : 'import { createServerFn } from "@tanstack/react-start";\n'}` +
+        'import { and, desc, eq } from "drizzle-orm";\nimport { db } from "#/db";\nimport { ' +
         (keys ? "apiKey, auditLog, user" : "auditLog, user") +
         ' } from "#/db/schema";\n'
     : ""
@@ -994,9 +995,12 @@ function changeTells(model: ModelIR, t: Texts, ir: SpecIR) {
  * reply-to, limited like other writes; the recipient's address never leaves the server. With
  * `keep`, a copy is stored through that model's create rule, also when nobody can be mailed; the
  * mail follows it (src/kit/contact.server.ts) by the outbox, with the copy's own fields and link.
+ * With `keep` alone it mails nobody: the kept record is made as any other, so the app's own
+ * outgoing entries tell of it.
  */
 function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR) {
-  const contact = page.contact as { to: string; keep?: string; link?: string };
+  const contact = page.contact as { to?: string; keep?: string; link?: string };
+  const mails = contact.to !== undefined;
   const n = names(model, t);
   const own = t.section(page.id, "contact");
   const field = model.fields.find((f) => f.name === contact.to);
@@ -1016,7 +1020,8 @@ function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR) {
   const asks = keep ? keepAsks(keep, contact.link) : false;
   // What the mail says beside the message: the fields the sender filled in. Its link is the copy's
   // page, where it has one.
-  const more = keep && asks ? sendable(keep).filter((f) => asked(keep, contact.link)(f)) : [];
+  const more =
+    mails && keep && asks ? sendable(keep).filter((f) => asked(keep, contact.link)(f)) : [];
   const keptRoute = keep && ir.pages.find((p) => pageModel(p) === keep.name)?.route;
   const kept = keep
     ? [
@@ -1035,42 +1040,25 @@ function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR) {
     asks && kn
       ? `keptSchema${linkKey ? `.omit({ ${linkKey}: true })` : ""}.extend({ id: z.int(), ${once}, ${limits} })`
       : `z.object({ id: z.int(), ${once}, ${limits} })`;
+  // Nobody in particular is written to: the block's own title says so.
+  const titled = mails || own.title ? "" : "\n        title={w.contactUs}";
   const texts = (["title", "text", "button", "thanks"] as const)
     .filter((k) => own[k])
     .map((k) => `\n        ${k}=${attr(own[k] as string)}`)
     .join("");
-  return {
-    imports: `import { createServerFn } from "@tanstack/react-start";
-import { getRequestHeaders } from "@tanstack/react-start/server";
-import { eq } from "drizzle-orm";
-import { z } from "zod";
-import { db } from "#/db";
-import { user } from "#/db/schema";
-import { ${n.data} } from "#/generated/${kebab(model.name)}.server";
-${kn && keep ? `import { ${kn.data} } from "#/generated/${kebab(keep.name)}.server";\n` : ""}${asks && kn ? `import { ${kn.ui} as keptUi } from "${kn.module}";\nimport { ${kn.schema} as keptSchema } from "${kn.module}.schema";\n` : ""}import { ContactOwner } from "#/kit/ContactOwner";
-import { ${more.length ? "fieldLines, " : ""}mailOwner, sendOnce } from "#/kit/contact.server";
-import { writeAllowed } from "#/kit/limit";
-import { mailConfigured } from "#/kit/mail";
-${keep ? 'import { queueContact } from "#/kit/outgoing.server";\n' : ""}import { currentViewer } from "#/lib/viewer.server";
-`,
-    fn: `
-/** A message about this ${inert(n.label.toLowerCase())} to its ${inert(recipient)}, by mail; their address stays here. */
-const contact${model.name} = createServerFn({ method: "POST" })
-  .validator(${validator})
-  .handler(async ({ data }) => {
-    const viewer = await currentViewer();
-    writeAllowed(viewer, getRequestHeaders());
-    const row = await ${n.data}.get(viewer, data.id);
-    if (!row) throw new Error("This ${quotedText(n.label.toLowerCase())} is not there any more.");
-${
-  contact.to === "owner" && model.ownerKind === "address"
-    ? `    // The owner is the address itself (support-portal-path.md §2).
+  // Whom it mails, and the mail; with `keep` alone the outgoing entries do both.
+  const reaches = mails
+    ? `${
+        contact.to === "owner" && model.ownerKind === "address"
+          ? `    // The owner is the address itself (support-portal-path.md §2).
     const to = row.${key} ? { email: row.${key} } : undefined;`
-    : `    const recipient = ${contact.to === "owner" && creatorOwned(model) ? `${n.data}.ownerOf(viewer, row.id)` : `row.${key}`};
+          : `    const recipient = ${contact.to === "owner" && creatorOwned(model) ? `${n.data}.ownerOf(viewer, row.id)` : `row.${key}`};
     const to = recipient ? db.select({ email: user.email }).from(user).where(eq(user.id, recipient)).get() : undefined;`
-}
-${keep ? "" : `    if (!to?.email) throw new Error("The ${quotedText(recipient)} cannot be reached.");\n`}${asks ? "    const { id: _id, _once, ...fields } = data;\n" : ""}    const sender = viewer ? { name: viewer.name, email: viewer.email, message: data.message } : data;
-    const name = ${title === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : `String(row.${title})`};
+      }
+${keep ? "" : `    if (!to?.email) throw new Error("The ${quotedText(recipient)} cannot be reached.");\n`}`
+    : "";
+  const mail = mails
+    ? `    const name = ${title === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : `String(row.${title})`};
     // The record's address, or that of the copy that is kept.
     const mail = (path: string${more.length ? ", more: string" : ""}) => ({
       to: to?.email,
@@ -1078,23 +1066,49 @@ ${keep ? "" : `    if (!to?.email) throw new Error("The ${quotedText(recipient)}
       subject: \`About “\${name}”\`,
       text: \`\${sender.name} (\${sender.email}) wrote about “\${name}”:\\n\\n\${sender.message}\\n\\n${more.length ? "${more}" : ""}\${process.env.BETTER_AUTH_URL ?? ""}\${path}\\n\`,
     });
-    await sendOnce(data._once, [${JSON.stringify(page.id)}, row.id, viewer?.id, ${asks ? "{ ...fields, ...sender }" : "sender"}], async () => {${
+`
+    : "";
+  return {
+    imports: `import { createServerFn } from "@tanstack/react-start";
+import { getRequestHeaders } from "@tanstack/react-start/server";
+${mails ? 'import { eq } from "drizzle-orm";\n' : ""}import { z } from "zod";
+${mails ? 'import { db } from "#/db";\nimport { user } from "#/db/schema";\n' : ""}import { ${n.data} } from "#/generated/${kebab(model.name)}.server";
+${kn && keep ? `import { ${kn.data} } from "#/generated/${kebab(keep.name)}.server";\n` : ""}${asks && kn ? `import { ${kn.ui} as keptUi } from "${kn.module}";\nimport { ${kn.schema} as keptSchema } from "${kn.module}.schema";\n` : ""}import { ContactOwner } from "#/kit/ContactOwner";
+import { ${more.length ? "fieldLines, " : ""}${mails ? "mailOwner, " : ""}sendOnce } from "#/kit/contact.server";
+import { writeAllowed } from "#/kit/limit";
+${mails ? 'import { mailConfigured } from "#/kit/mail";\n' : ""}${mails && keep ? 'import { queueContact } from "#/kit/outgoing.server";\n' : ""}import { currentViewer } from "#/lib/viewer.server";
+`,
+    fn: `
+/** A message about this ${inert(n.label.toLowerCase())} ${mails ? `to its ${inert(recipient)}, by mail; their address stays here` : "kept by the app"}. */
+const contact${model.name} = createServerFn({ method: "POST" })
+  .validator(${validator})
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    writeAllowed(viewer, getRequestHeaders());
+    const row = await ${n.data}.get(viewer, data.id);
+    if (!row) throw new Error("This ${quotedText(n.label.toLowerCase())} is not there any more.");
+${reaches}${asks ? "    const { id: _id, _once, ...fields } = data;\n" : ""}    const sender = viewer ? { name: viewer.name, email: viewer.email, message: data.message } : data;
+${mail}    await sendOnce(data._once, [${JSON.stringify(page.id)}, row.id, viewer?.id, ${asks ? "{ ...fields, ...sender }" : "sender"}], async () => {${
       kn && keep
         ? `
-      const kept = await ${kn.data}.create(viewer, { ${kept.join(", ")} });
+      ${mails ? "const kept = " : ""}await ${kn.data}.create(viewer, { ${kept.join(", ")} });${
+        mails
+          ? `
       const about = { model: ${JSON.stringify(keep.name)}, record: kept.id };
       await mailOwner(viewer, mail(${keptRoute ? pathTo(keptRoute, "kept") : pathTo(page.route, "row")}${more.length ? `, fieldLines(keptUi, ${JSON.stringify(more.map((f) => f.name))}, kept, app)` : ""}), about, queueContact);`
+          : ""
+      }`
         : `
       await mailOwner(viewer, mail(${pathTo(page.route, "row")}));`
     }
     });
-    return { sent: true, kept: !mailConfigured() };
+    return { sent: true, kept: ${mails ? "!mailConfigured()" : "false"} };
   });
 
 `,
     element: `<ContactOwner
         recipient=${JSON.stringify(recipient)}
-        viewer={viewer}${texts}${
+        viewer={viewer}${titled}${texts}${
           asks
             ? `
         form={(sent, button, once) => (

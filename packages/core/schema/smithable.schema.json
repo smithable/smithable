@@ -1446,6 +1446,11 @@
             "maximum": 365,
             "description": "How many days the {view} link to the sent copy opens, counted from the send (1 to 365; 60 unsaid)."
           },
+          "replyTo": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "description": "For a mail about a record: an email field of it, where a reply goes (the visitor who sent an enquiry). The mail is still from the app and goes to its recipient alone; empty or no single address, a reply goes to the app's own."
+          },
           "to": {
             "anyOf": [
               {
@@ -2864,14 +2869,12 @@
               },
               {
                 "type": "object",
-                "required": [
-                  "to"
-                ],
+                "minProperties": 1,
                 "additionalProperties": false,
                 "properties": {
                   "to": {
                     "type": "string",
-                    "description": "owner, or a user field of the model."
+                    "description": "owner, or a user field of the model. Unsaid, with keep: the message is only kept, and an outgoing entry tells whom it says."
                   },
                   "keep": {
                     "type": "string",
@@ -2880,7 +2883,7 @@
                 }
               }
             ],
-            "description": "A contact block on the record page that mails the record's owner (or the user a field names): owner, a field, or { to, keep }."
+            "description": "A contact block on the record page that mails the record's owner (or the user a field names) or keeps the message: owner, a field, { to, keep } or { keep }."
           },
           "document": {
             "type": "object",

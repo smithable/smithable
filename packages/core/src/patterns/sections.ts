@@ -15,6 +15,7 @@ import {
 import type { YamlEditor } from "../edit.js";
 import {
   type Condition,
+  type ModelIR,
   type PageIR,
   type PageSection,
   SECTION_KINDS,
@@ -268,6 +269,41 @@ export function followSections(
   return undefined;
 }
 
+/** Where each section names its form's model, for the check once every page is read. */
+const formNodes = new WeakMap<PageSection, ParsedNode>();
+
+/**
+ * Visitors fill in a contact section's form: they cannot pick other records, which would show
+ * them. A reference that may stay empty and that a record page's contact block fills (`contact:
+ * { keep }` on a page of the records it refers to) is left out of this form instead.
+ */
+export function checkForms(ctx: ParseContext, pages: PageIR[], models: ModelIR[]): void {
+  for (const page of pages)
+    for (const section of new Set([
+      ...page.sections,
+      ...("sections" in page.pattern ? page.pattern.sections : []),
+    ])) {
+      const at = formNodes.get(section);
+      const links = models
+        .find((m) => m.name === section.form)
+        ?.fields.filter(
+          (f) =>
+            f.type.kind === "relation" &&
+            !f.type.many &&
+            !f.formula &&
+            (f.required ||
+              !pages.some((p) => p.contact?.keep === section.form && p.contact?.link === f.name)),
+        );
+      if (at && links?.length)
+        ctx.error(
+          at,
+          "invalid-value",
+          `A contact form's model cannot link to other records (${section.form} has ${links.map((f) => f.name).join(", ")}): visitors would have to choose among them.`,
+          "Use a model of its own for messages, e.g. Message with name, email and message.",
+        );
+    }
+}
+
 /**
  * A page's sections (docs/design/page-sections.md §2): a section named like its kind (hero, faq,
  * …), or any name with `records`, `text`, `calculator` or `custom`. With `own`, the page's
@@ -475,17 +511,7 @@ export function readSections(
         } else if (model !== undefined) {
           ctx.reference("model", model, option);
           section.form = model;
-          // Visitors fill it in: they cannot pick other records, which would show them.
-          const links = parsed.models
-            ?.find((m) => m.name === model)
-            ?.fields.filter((f) => f.type.kind === "relation" && !f.type.many && !f.formula);
-          if (links?.length)
-            ctx.error(
-              option,
-              "invalid-value",
-              `A contact form's model cannot link to other records (${model} has ${links.map((f) => f.name).join(", ")}): visitors would have to choose among them.`,
-              "Use a model of its own for messages, e.g. Message with name, email and message.",
-            );
+          if (option) formNodes.set(section, option);
         }
       } else if (key === "shortcuts") {
         if (!allows.shortcuts) {

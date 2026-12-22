@@ -159,6 +159,7 @@ export {
   validateContext,
 } from "./context-file.js";
 export { THREE_DECIMAL_CURRENCIES } from "./currencies.js";
+export { cutoutFindings, cutoutLayout } from "./cutout.js";
 export { type DiffTable, dataDiffSql, restoreOrder } from "./data-diff.js";
 export type { Diagnostic, Fix, Severity } from "./diagnostics.js";
 export { fixCommand, formatDiagnostic, hasErrors } from "./diagnostics.js";
@@ -252,6 +253,7 @@ export {
 export * from "./look-protocol.js";
 export {
   broughtMedia,
+  cutoutClaims,
   lostMedia,
   type MediaPlace,
   type MediaSlot,

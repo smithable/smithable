@@ -41,6 +41,7 @@ import {
   closedToVisitors,
   code,
   composedName,
+  dataKey,
   guard,
   HEADER,
   importList,
@@ -382,7 +383,7 @@ ${values.join("\n")}
           }${
             own.image
               ? `
-          image={{ src: ${JSON.stringify(`/${pictureFile(own.image)}`)}, alt: ${JSON.stringify(own.image.alt)}${own.image.generated ? ", generated: true" : ""}${own.image.kind ? `, kind: ${JSON.stringify(own.image.kind)}` : ""}${srcSetOf(own.image) ? `, srcSet: ${JSON.stringify(srcSetOf(own.image))}` : ""} }}${
+          image={{ src: ${JSON.stringify(`/${pictureFile(own.image)}`)}, alt: ${JSON.stringify(own.image.alt)}${own.image.generated ? ", generated: true" : ""}${own.image.kind ? `, kind: ${JSON.stringify(own.image.kind)}` : ""}${srcSetOf(own.image) ? `, srcSet: ${JSON.stringify(srcSetOf(own.image))}` : ""}${own.image.library?.cutout ? ", cutout: true" : ""} }}${
             own.image.film
               ? (imports.add("#/kit/Film", "Film"),
                 `
@@ -409,7 +410,9 @@ ${values.join("\n")}
                       target.pattern.sections.find((s) => s.kind === "hero")?.name ?? "hero",
                     ).image
                   : undefined;
-              const picture = dress?.image ?? borrowed;
+              // Another page's hero picture lent to a tile is no foreground: a cut-out is drawn only by its own
+              // split hero (picture-providers.md §4), never as a tile's picture.
+              const picture = dress?.image ?? (borrowed?.library?.cutout ? undefined : borrowed);
               const shortcut = `{ to: ${JSON.stringify(target.route)}, label: ${dress?.label ? JSON.stringify(dress.label) : t.pageTitleOf(id)}, icon: ${icon}${picture ? `, image: { src: ${JSON.stringify(`/${pictureFile(picture)}`)}, alt: ${JSON.stringify(picture.alt)}${picture.generated ? ", generated: true" : ""}${picture.kind ? `, kind: ${JSON.stringify(picture.kind)}` : ""}${srcSetOf(picture) ? `, srcSet: ${JSON.stringify(srcSetOf(picture))}` : ""} }` : ""} }`;
               // A page behind sign-in is a shortcut only for those who may open it.
               if (!hasSignIn(auth) || auth.public.pages.includes(id)) return shortcut;
@@ -644,6 +647,13 @@ ${values.join("\n")}
         // The model's own form; visitors send it, and the thanks replace it.
         const model = modelNamed(ir, section.form);
         const n = names(model, t);
+        // Nor a reference that the form on a record's page fills (core refuses any other).
+        const unasked = [
+          ...model.fields
+            .filter((f) => f.type.kind === "relation" && !f.type.many && !f.formula)
+            .map(dataKey),
+          ...(model.window ? ["windowFrom", "windowUntil"] : []),
+        ];
         imports.add(n.module, n.create).add(`${n.module}.schema`, n.schema).add(n.module, n.ui);
         imports.add("#/generated/app", "app").add("#/kit/ModelForm", "ModelForm");
         return [
@@ -654,8 +664,8 @@ ${values.join("\n")}
               app={app}
               schema={${n.schema}}${
                 // A visitor's form never sets when it is on show (show-window.md §4).
-                model.window
-                  ? "\n              options={{ windowFrom: null, windowUntil: null }}"
+                unasked.length
+                  ? `\n              options={{ ${unasked.map((key) => `${key}: null`).join(", ")} }}`
                   : ""
               }
               stickyActions={false}

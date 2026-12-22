@@ -403,6 +403,8 @@ export function librarySlots(dir: string, version: LibraryVersion, content: stri
       continue;
     }
     const from = doc.get([...at, "library", "subject"]);
+    // A cut-out is a deliberate foreground, never a photo slot: a style leaves it as it is.
+    if (doc.get([...at, "library", "cutout"]) === true) continue;
     if (typeof from === "string" && from.trim() && doc.get([...at, "asset"]) === file) {
       const before = fileOfSubject(from.trim());
       const style = doc.get([...at, "library", "style"]);

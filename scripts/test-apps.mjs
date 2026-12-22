@@ -4892,7 +4892,7 @@ async function marketplaceFlow(dir, base) {
 }
 
 /**
- * The painter as an engine before T4667 made it, without the outbox's tables, then upgraded: the
+ * The builder as an engine before T4667 made it, without the outbox's tables, then upgraded: the
  * migration it had stays as it is, and the one added only creates those tables and their indexes.
  * Applied to a database that has a message in it, it leaves the message and makes an outbox that
  * takes a row and finds the due ones by its index.
@@ -4932,7 +4932,7 @@ ${code}`,
       /export const outgoing(?:Mail|Call) = sqliteTable\([\s\S]*?\n\);\n/g,
       "",
     );
-    if (before === schema) throw new Error("the painter's schema has no outbox");
+    if (before === schema) throw new Error("the builder's schema has no outbox");
     put("src/db/schema.ts", before);
     run("node_modules/.bin/drizzle-kit", ["generate"], older);
     const had = migrations();
@@ -5088,6 +5088,57 @@ async function painterFlow(dir, base) {
     }
     console.log(
       "  ✓ painter: the landing grid covers link to pictured projects, and text-only jobs still work",
+    );
+    // Asking without choosing a job, and from a job's page (T4662): both are kept in one list and
+    // told to whoever runs the app; only the second names a job.
+    await open(page, base);
+    await page
+      .locator("[data-hero]")
+      .getByRole("link", { name: "Ask for a quote", exact: true })
+      .click();
+    await page.waitForURL(`${base}/#contact`);
+    const [chosen] = query(dir, "SELECT id FROM jobs WHERE surface = 'facade' ORDER BY id");
+    for (const [path, name] of [
+      ["", "Front Page"],
+      [`/jobs/${chosen.id}`, "From A Job"],
+    ]) {
+      if (path) await open(page, `${base}${path}`);
+      const asking = page
+        .locator("form")
+        .filter({ has: page.getByLabel(/^What you would like painted/) });
+      if (!path && (await asking.getByLabel(/^About the job/).count()))
+        throw new Error("the front page's form asks for a job");
+      await asking.getByLabel(/^Name/).fill(name);
+      await asking.getByLabel(/^Email/).fill("visitor@example.ax");
+      await asking.getByLabel(/^Phone/).fill("+358 40 512 3301");
+      await asking.getByLabel(/^What you would like painted/).fill("Please paint our porch.");
+      await asking.getByRole("button", { name: "Send enquiry", exact: true }).click();
+      await page.getByText(/^Thank you\./).waitFor();
+    }
+    const [runs] = query(dir, "SELECT email FROM user WHERE role = 'admin'");
+    const received = query(
+      dir,
+      `SELECT e.name, e.job_id AS job, m.subject, m."to", m.text, m.reply_to AS reply FROM enquiries e
+       LEFT JOIN outgoing_mail m ON m.model = 'Enquiry' AND m.record_id = e.id
+       WHERE e.email = 'visitor@example.ax' ORDER BY e.id`,
+    );
+    if (
+      JSON.stringify(received.map((r) => [r.name, r.job, r.subject])) !==
+        JSON.stringify([
+          ["Front Page", null, "Enquiry from Front Page"],
+          ["From A Job", chosen.id, "Enquiry from From A Job"],
+        ]) ||
+      received.some(
+        (r) =>
+          r.to !== runs.email ||
+          r.reply !== "visitor@example.ax" ||
+          !r.text.replace(/\s/g, "").includes("+358405123301") ||
+          !r.text.includes("Please paint our porch."),
+      )
+    )
+      throw new Error(`the enquiries were kept and mailed as ${JSON.stringify(received)}`);
+    console.log(
+      "  ✓ painter: the first button leads to the form; an enquiry with or without a job is kept in one list, and each is mailed once",
     );
     await signInAs(page, base, "admin");
     await open(page, `${base}/enquiries/1`);
@@ -9298,6 +9349,10 @@ async function legalCheck(dir, base) {
   if (parts < 5) problems.push(`only ${parts} parts`);
   for (const word of ["cookie", "sign in", "90 days"])
     if (!html.toLowerCase().includes(word)) problems.push(`nothing about "${word}"`);
+  // A contact form on a record's page mails what is written: said, and not that mail is only for
+  // signing in (T4665).
+  if (/^ {4}contact: (owner|\{ to:)/m.test(spec) !== html.includes("what you write is mailed"))
+    problems.push("a contact form's mail is not told as the app has it");
   const home = await (await fetch(`${base}/`)).text();
   if (!home.includes(`href="${route}"`)) problems.push("the home page does not link to it");
   const ok = problems.length === 0;
@@ -12819,13 +12874,12 @@ test("the session cookie's name and attributes", async () => {
         await cardWordsFlow(base);
       }
       if (example === "restaurant") await restaurantFlow(base);
-      if (example === "painter") {
+      if (example === "painter") await painterFlow(dir, base);
+      if (example === "builder")
         step(
           "an app made before its contact form had an outbox gets it by one added migration",
           () => contactOutboxMigration(dir),
         );
-        await painterFlow(dir, base);
-      }
       if (example === "crm") {
         await importFlow(dir, base);
         const browser = await chromium.launch();

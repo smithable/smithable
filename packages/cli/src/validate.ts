@@ -8,6 +8,7 @@ import {
   actionAccess,
   type ContentIR,
   cardCover,
+  cutoutFindings,
   type Diagnostic,
   DUE_WITHIN,
   deadlineText,
@@ -199,6 +200,12 @@ export function loadSpec(
     print(result.diagnostics);
     if (!result.ux) return failed(uxPath, result.diagnostics);
     ux = result.ux;
+  }
+  // A licensed cut-out stands only in a split hero's own picture, which the two files say together.
+  const placed = cutoutFindings(ir, content, ux, contentPath);
+  if (placed.length) {
+    print(placed);
+    return failed(contentPath, placed);
   }
   const sampleFiles = projectFiles(dirname(path), "samples");
   // The sample users, people of the sample data who act in a development build.
@@ -651,8 +658,18 @@ export function explainSpec(
   for (const page of ir.pages) {
     const c = page.contact;
     if (!c?.keep) continue;
+    // Without `to` the block mails nobody: the outgoing entries of the kept model's creation do.
+    const told = ir.outgoing.filter(
+      ({ when }) => "event" in when && when.model === c.keep && when.event === "created",
+    );
+    const mails =
+      c.to === "owner"
+        ? "mails the record's owner"
+        : c.to
+          ? `mails the user in ${c.to}`
+          : `mails nobody itself (${told.length ? `outgoing ${told.map((o) => o.name).join(", ")} tells of it` : `no outgoing entry tells of a new ${c.keep}; say to, or add one`})`;
     lines.push(
-      `${page.id} contact: mails ${c.to === "owner" ? "the record's owner" : `the user in ${c.to}`}, keeps a copy in ${c.keep}${c.link ? `, its ${c.link} filled with the record by the server (never from the message)` : ""}`,
+      `${page.id} contact: ${mails}, keeps a copy in ${c.keep}${c.link ? `, its ${c.link} filled with the record by the server (never from the message)` : ""}`,
     );
   }
   // A landing page's hero: the page its button opens when the spec names none, and its second.
@@ -664,9 +681,19 @@ export function explainSpec(
     const first = ir.navigation
       .flatMap((m) => m.pages)
       .find((id) => ir.pages.find((p) => p.id === id)?.pattern.kind !== "landing");
+    // A visitor led to a page only signed-in people open gets this page's own form (T2093).
+    const start = other ?? first;
+    const form =
+      auth.signIn !== "none" &&
+      auth.public.pages.includes(page.id) &&
+      start !== undefined &&
+      !auth.public.pages.includes(start) &&
+      page.pattern.sections.find((s) => s.kind === "contact" && s.form);
     const opens = hero.button
       ? `opens ${hero.button}`
-      : `opens ${other ?? first ?? "nothing"} (by rule: ${other ? "the page's other section's button" : "the app's first page"}; say it with button)`;
+      : form
+        ? `leads to the form in ${form.name} (by rule: visitors may not open ${start}, and the page has a form they can send; say another page with button)`
+        : `opens ${other ?? first ?? "nothing"} (by rule: ${other ? "the page's other section's button" : "the app's first page"}; say it with button)`;
     lines.push(
       `${page.id} hero: ${hero.hideButton ? "no first button (button: false)" : `button ${opens}`}; ${hero.secondButton ? `second button opens ${hero.secondButton}` : "no second button (secondButton)"}`,
     );

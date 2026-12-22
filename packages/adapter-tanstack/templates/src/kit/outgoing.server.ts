@@ -64,6 +64,10 @@ export interface Happening {
   view?: (email: string) => string;
   /** The link to pay for the record (payments.md §4.1), one per recipient, where the texts say {pay}. */
   pay?: (email: string) => string;
+  /* reply-to */
+  /** Where a reply goes: one address from the record (reply-to.ts); without it, the app's own. */
+  replyTo?: string;
+  /* end-reply-to */
 }
 
 /** Where a mail's text says {view}, until each recipient's own address is put in its place. */
@@ -284,6 +288,9 @@ export function queueMail(
               replyTo: thread.replyTo ?? null,
             }
           : {}),
+        /* reply-to */
+        ...(happening.replyTo ? { replyTo: happening.replyTo } : {}),
+        /* end-reply-to */
       })
       .run() as { lastInsertRowid?: number | bigint } | undefined;
     if (queued?.lastInsertRowid !== undefined)
