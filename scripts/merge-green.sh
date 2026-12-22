@@ -37,6 +37,8 @@
 # time in verdict-since beside the records, written when verdicts began) and every medium, high or
 # reject has the author's own `weighed` line naming it and why it is not applied (read-record.sh --weighed). A later
 # clean read does not clear one.
+# A head whose run was CI's fast lane (T4627, docs/ci.md) has a green `check` that covers less, so it is merged only as a
+# member of an open batch (scripts/fast-lane.mjs batch), after its run has ended, and auto-merge is never armed for it.
 # Usage: scripts/merge-green.sh <pr-number> [--repo owner/name] [--deferred-review DR<number>]
 set -euo pipefail
 usage() { echo "usage: merge-green.sh <pr-number> [--repo owner/name] [--deferred-review DR<number>]" >&2; exit 2; }
@@ -400,6 +402,17 @@ sensitive_read() {
   if [ "$why" != "ok" ]; then rm -rf "$d"; refuse "head $read_head: ${why:-the sensitive-list check printed nothing}"; fi
   rm -rf "$d"
 }
+# 0 when a run on the read head asked for the fast lane: ci.yml names such a run so from its start, before it has a job.
+# An answer that cannot be had refuses: a fast `check` must not pass for the broad one.
+fast_run() {
+  local says
+  for _ in 1 2 3; do
+    says=$(gh api "repos/$nwo/actions/runs?head_sha=$read_head&event=pull_request&per_page=100" --jq 'any(.workflow_runs[]; .display_title | startswith("Fast lane: "))' 2>/dev/null) || says=
+    case "$says" in true) return 0 ;; false) return 1 ;; esac
+    sleep 5
+  done
+  refuse "whether its checks were the fast lane's could not be read."
+}
 for attempt in 1 2 3 4 5 6 7 8; do
   # Every round asks again: a push or an update of the branch since the last look is a head nobody has read.
   need_read
@@ -452,8 +465,15 @@ for attempt in 1 2 3 4 5 6 7 8; do
   # cloud #201 on 2026-10-14); that one is merged below by the script itself, once the required
   # check is confirmed green, which is what branch protection asks.
   armed=1
-  to_disarm=1
-  gh pr merge "$pr" "${repo[@]}" --auto --merge --match-head-commit "$read_head" >/dev/null 2>&1 || armed=0
+  if fast_run; then
+    lane=$(node "$(dirname "$0")/fast-lane.mjs" admit "$pr" "$read_head" 2>&1) || refuse "$lane"
+    # A later broad run on this head (full-ci) makes it an ordinary merge.
+    case "$lane" in broad) ;; fast) armed=0 ;; *) refuse "the fast lane's answer was not understood: $lane" ;; esac
+  fi
+  if [ "$armed" = 1 ]; then
+    to_disarm=1
+    gh pr merge "$pr" "${repo[@]}" --auto --merge --match-head-commit "$read_head" >/dev/null 2>&1 || armed=0
+  fi
   # The checks branch protection requires, as GitHub's own merge goes by (here `check`, which
   # reports on every job of its run). Others are not asked: a run that a newer one cancelled
   # (a pull request opened with the full-ci label starts two) leaves jobs that read as failed.
