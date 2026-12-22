@@ -43,10 +43,16 @@ test("a test per example, a guard and a config of its own, the same each time", 
   const files = keptRunFiles(ir, auth, [rule]);
   expect(files).toEqual(keptRunFiles(ir, auth, [rule]));
   expect(files.map((f) => f.path)).toContain(KEPT_CONFIG);
-  const [source] = files;
-  expect(source?.content.match(/^test\("lateCancel \d"/gm)).toHaveLength(2);
-  // A place counts only where the capacity says so.
-  expect(source?.content).toContain('["booked"].includes(r.status as never)');
+  const of = (path: string) => files.find((f) => f.path.endsWith(path))?.content ?? "";
+  const source = of("kept.test.ts");
+  expect(source.match(/^test\("example \d"/gm)).toHaveLength(2);
+  // What the rule and the capacity say is data beside the test, never code in it.
+  expect(source).not.toContain("lateCancel");
+  expect(source.slice(source.indexOf('test("example 0"'))).not.toContain("booked");
+  expect(JSON.parse(of("kept-cases.json"))).toEqual([
+    { rule: "lateCancel", index: 0, as: "member", minutes: -10, where: { status: ["booked"] } },
+    { rule: "lateCancel", index: 1, as: "member", minutes: 0, where: { status: ["booked"] } },
+  ]);
 });
 
 test("the guard refuses what goes out, and takes back a report already written", () => {

@@ -353,6 +353,23 @@ export function ownerExpr(model: ModelIR, n: Names, values: string, from?: strin
   return `${n.data}.ownerFor(viewer, ${values}.${ownerKey(model)})`;
 }
 
+/** Code without its block comments and the lines that are only a comment, read once from start to end. */
+export function withoutComments(text: string): string {
+  let out = "";
+  let at = 0;
+  for (;;) {
+    const open = text.indexOf("/*", at);
+    const close = open < 0 ? -1 : text.indexOf("*/", open + 2);
+    if (close < 0) break;
+    out += text.slice(at, open);
+    at = close + 2;
+  }
+  return (out + text.slice(at))
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("//"))
+    .join("\n");
+}
+
 /**
  * `text` without the named imports it never uses: a generated module imports what its owner's
  * kind may need (kit/access's personOf, addressOf, addressOwner; kit/model's fits) and what a
@@ -366,7 +383,7 @@ export function dropUnused(text: string, names: string[]): string {
   let code: string | undefined;
   for (const name of names) {
     if (!out.includes(name)) continue;
-    code ??= text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    code ??= withoutComments(text);
     if ((code.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0) !== 1) continue;
     out = out
       .replace(
