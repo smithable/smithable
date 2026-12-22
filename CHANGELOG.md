@@ -11,6 +11,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 ## Unreleased
 
 - A button may lead to a section of a page, of its own or another: `button: { section: contact }` or `{ page: about, section: team }`, set in Studio or by `setHeroButtons`. The keyboard goes there with the view, and the button to a page's own contact form now reaches it (fix `part-link-goes-there`). A picture-and-text button with no words shows the page's name (fix `media-button-label`).
+- A gallery picture's Replace and Remove buttons have their own row, so a phone's Save bar does not lie over Replace (fix `gallery-replace-own-row`).
 - In Studio, hours and addresses keep their lines: their boxes, and their translations', take several.
 - `smithable record-kinds` names the kinds of records a project's own database holds.
 - In an app's picture field a picture can be replaced in its place, and a replaced picture no longer keeps the old description (fix `picture-replace-keeps-place`).
