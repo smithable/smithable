@@ -1,4 +1,11 @@
-import { forecastKept, humanize, isConfirmed, keptRoles, missingWords } from "@smithable/core";
+import {
+  forecastKept,
+  humanize,
+  isConfirmed,
+  keptFingerprint,
+  keptRoles,
+  missingWords,
+} from "@smithable/core";
 import { useState } from "react";
 import { Button, Input, Select } from "../ui";
 import type { Run } from "./ChangeForms";
@@ -9,6 +16,7 @@ import {
   firstQuestions,
   keepChange,
   keptRules,
+  leaving,
   notKeepable,
   type Question,
   questionText,
@@ -27,12 +35,15 @@ export function KeepRule({
   model,
   kept,
   app,
+  hosted = false,
   run,
 }: {
   model: string;
   /** smithable.kept.yml as it is. */
   kept: string | undefined;
   app: App;
+  /** On the hosted service, where no rule is tried yet (§8). */
+  hosted?: boolean;
   run: Run;
 }) {
   const rules = keptRules(kept);
@@ -62,6 +73,7 @@ export function KeepRule({
         key={form.as}
         form={form}
         roles={rule ? [form.as] : roles}
+        going={rule ? leaving(rule, app) : []}
         busy={busy}
         onRole={(as) => start(as, firstQuestions(model, as, app))}
         onCancel={() => setForm(undefined)}
@@ -89,7 +101,9 @@ export function KeepRule({
           Keep checking this
         </Button>
         <p className="text-xs text-muted">
-          Say what you expect of this deadline, and it is tried after every change.
+          {hosted
+            ? `Say what you expect of this deadline. ${NOT_HERE}`
+            : "Say what you expect of this deadline, and it is tried after every change."}
         </p>
       </Card>
     );
@@ -110,7 +124,7 @@ export function KeepRule({
             : moved
               ? "The deadline now says otherwise than your answers, or nobody has answered for its own moment. Change the rule, or put the deadline back."
               : isConfirmed(rule)
-                ? `You confirmed it on ${rule.confirmed?.on}. It is tried after every change.`
+                ? `You confirmed it on ${rule.confirmed?.on}. ${hosted ? NOT_HERE : "It is tried after every change."}`
                 : "It waits for your answers."}
       </p>
       <div className="flex flex-wrap gap-2">
@@ -133,7 +147,7 @@ export function KeepRule({
         <Button
           variant="ghost"
           disabled={busy}
-          onClick={() => void send("dropRule", { name: rule.name })}
+          onClick={() => void send("dropRule", { name: rule.name, of: keptFingerprint(rule) })}
         >
           Stop checking it
         </Button>
@@ -141,6 +155,8 @@ export function KeepRule({
     </Card>
   );
 }
+
+const NOT_HERE = "Rules are not checked on the hosted service yet.";
 
 const Card = ({ children }: { children: React.ReactNode }) => (
   <section
@@ -154,6 +170,7 @@ const Card = ({ children }: { children: React.ReactNode }) => (
 function Questions({
   form,
   roles,
+  going,
   busy,
   onRole,
   onCancel,
@@ -161,6 +178,8 @@ function Questions({
 }: {
   form: { as: string; questions: Question[] };
   roles: string[];
+  /** Answers the rule loses when it is kept again. */
+  going: string[];
   busy: boolean;
   onRole: (as: string) => void;
   onCancel: () => void;
@@ -217,6 +236,19 @@ function Questions({
           </li>
         ))}
       </ol>
+      {going.length > 0 && (
+        <div role="note" className="text-xs text-muted">
+          <p>
+            The deadline counts from another date now. These answers go when you keep the rule
+            again:
+          </p>
+          <ul className="list-disc pl-4">
+            {going.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {answered && (
         <div className="block space-y-1">
           <p>The rule in your words</p>

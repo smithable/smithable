@@ -32,10 +32,15 @@ export function checksPassed(review: Review): boolean {
 export function brokenRules(review: Review | undefined): string[] {
   const kept = review?.kept;
   if (kept?.state !== "failed") return [];
-  return (kept.evidence?.rules ?? [])
+  const broken = (kept.evidence?.rules ?? [])
     .filter((rule) => rule.state === "failed")
     .map((rule) => `“${rule.asked}” ${rule.says}`);
+  return broken.length ? broken : [kept.says];
 }
+
+/** Whether a rule does not hold that the yes was not about: its run may have ended since. */
+export const newlyBroken = (review: Review, agreed: string[]): boolean =>
+  brokenRules(review).some((line) => !agreed.includes(line));
 
 const KEPT_WORDS = {
   failed: "one does not hold",

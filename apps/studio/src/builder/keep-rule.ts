@@ -85,6 +85,17 @@ function comparable(rule: KeptRule, app: App): { index: number; moment: KeptMome
   });
 }
 
+/** The answers that count from another date than the deadline's now: kept again, the rule loses them. */
+export function leaving(rule: KeptRule, app: App): string[] {
+  const stay = new Set(comparable(rule, app).map(({ index }) => index));
+  return rule.examples.flatMap((e, index) => {
+    const moment = readMoment(e.at);
+    return moment && !stay.has(index)
+      ? [`${questionText(moment, rule.as)} You said ${e.answer === "allowed" ? "yes" : "no"}.`]
+      : [];
+  });
+}
+
 /** The rule's own moments asked afresh, and those its deadline needs. */
 export function againQuestions(rule: KeptRule, app: App): Question[] {
   const given = comparable(rule, app).map(({ moment }) => ({ moment }));
@@ -112,7 +123,7 @@ export function sentenceOf(questions: Question[], as: string): string {
   const no = questions.findIndex((q) => q.answer === "refused");
   const person = upper(who(as));
   const last = questions.at(-1)?.moment;
-  if (no < 0) return last ? `${person} can cancel at any time, also ${momentPhrase(last)}.` : "";
+  if (no < 0) return last ? `${person} can still cancel ${momentPhrase(last)}.` : "";
   // A yes after a no, or no yes at all, is nothing a deadline can say.
   if (no === 0 || questions.slice(no).some((q) => q.answer === "allowed")) return "";
   const until = (questions[no] as Question).moment;
@@ -124,6 +135,9 @@ export function notKeepable(questions: Question[]): string | undefined {
   if (questions.some((q) => !q.answer)) return "Answer each question first.";
   if (!questions.some((q) => q.answer === "allowed"))
     return "By your answers nobody may cancel at any of these moments. Set the deadline you want first, then keep it.";
+  const no = questions.findIndex((q) => q.answer === "refused");
+  if (no >= 0 && questions.slice(no).some((q) => q.answer === "allowed"))
+    return "You answered no for one moment and yes for a later one. A deadline for cancelling cannot say that.";
   return undefined;
 }
 
@@ -152,8 +166,9 @@ export function keepChange(
   const of = keptFingerprint(rule);
   return {
     operations: [
-      // Made anew, so that what is confirmed is what was on the screen, all of it and no more.
-      ...(old ? [{ op: "dropRule", args: { name: old.name } }] : []),
+      // Made anew, so that what is confirmed is what was on the screen, all of it and no more; and
+      // only over the rule that was shown, not one another window has changed since.
+      ...(old ? [{ op: "dropRule", args: { name: old.name, of: keptFingerprint(old) } }] : []),
       { op: "keepRule", args: { ...rule, name, examples: examples.map(writtenExample) } },
       { op: "confirmRule", args: { name, of, on: today.toISOString().slice(0, 10) } },
     ],

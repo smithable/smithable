@@ -221,20 +221,31 @@ const confirmRule: Operation<{ name: string; of: string; on: string }> = {
   },
 };
 
-const dropRule: Operation<{ name: string }> = {
+const dropRule: Operation<{ name: string; of?: string }> = {
   name: "dropRule",
   summary: "Stop keeping a rule: its sentence and answers leave smithable.kept.yml. The app stays.",
   schema: {
     type: "object",
     required: ["name"],
     additionalProperties: false,
-    properties: { name: nameSchema },
+    properties: {
+      name: nameSchema,
+      of: {
+        type: "string",
+        pattern: FINGERPRINT.source,
+        description: "The fingerprint of the rule as it was shown: one changed since stays.",
+      },
+    },
   },
   positional: ["name"],
   describe: ({ name }) => `Stop checking the kept rule “${humanize(name)}”`,
   destructive: () => false,
-  apply(editors, { name }) {
-    ruleNamed(editors, name);
+  apply(editors, { name, of }) {
+    const rule = ruleNamed(editors, name);
+    if (of !== undefined && of !== keptFingerprint(rule))
+      throw new OperationError(
+        `The kept rule "${name}" is not as it was shown. Read it again, then drop it.`,
+      );
     editorOf(editors).removeAndPrune(["rules", name], 0);
     return [];
   },

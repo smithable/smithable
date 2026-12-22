@@ -3,7 +3,7 @@ import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 import { api, type Project } from "./api";
 import { keepWaiting } from "./keep-waiting";
 import { useReleaseReview } from "./ReleaseReview";
-import { needsLook, trustedRelease } from "./release-review";
+import { needsLook, newlyBroken, trustedRelease } from "./release-review";
 import type { Hint } from "./StudioHints";
 
 export function usePublishCheck({
@@ -31,7 +31,10 @@ export function usePublishCheck({
     setReleaseView(undefined);
     setReleaseNotice(undefined);
   };
-  const checkPublish = async (confirmed?: { revision: string; projectId?: string }) => {
+  const checkPublish = async (
+    confirmed?: { revision: string; projectId?: string },
+    agreed: string[] = [],
+  ) => {
     if (checkingPublish) return;
     const mine = ++publishCheck.current;
     setCheckingPublish(true);
@@ -72,6 +75,8 @@ export function usePublishCheck({
         reveal("publish-opened");
         return;
       }
+      // The dialog stays, and names the rule that was found broken after the yes.
+      if (newlyBroken(evidence, agreed)) return;
       const saved = trustedRelease(after.beta?.release, after.home);
       const destination = saved?.url ?? after.home;
       if (destination) window.location.assign(destination);

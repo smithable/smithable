@@ -4,6 +4,7 @@ import {
   brokenRules,
   checksPassed,
   needsLook,
+  newlyBroken,
   releaseProgress,
   reviewSections,
   trustedRelease,
@@ -56,6 +57,14 @@ test("a kept rule is told as it stands, and never holds up publishing", () => {
   for (const state of ["passed", "inconclusive", "not-run"])
     expect(brokenRules(at(state))).toEqual([]);
   expect(brokenRules(fixture())).toEqual([]);
+  // A failure whose rules cannot be read still asks, in the check's own words.
+  const bare = at("failed");
+  if (bare.kept) bare.kept.evidence = undefined as never;
+  expect(brokenRules(bare)).toEqual(["It could."]);
+  // A yes is only to what it was shown with.
+  expect(newlyBroken(at("failed"), [])).toBe(true);
+  expect(newlyBroken(at("failed"), ["“Not after.” It could."])).toBe(false);
+  expect(newlyBroken(at("not-run"), [])).toBe(false);
 });
 
 test("current evidence keeps fine and unchanged sections quiet, with zero attention count", () => {

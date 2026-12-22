@@ -293,6 +293,7 @@ export function SpecForm({
   files,
   run,
   ir,
+  hosted = false,
   parts = ["spec"],
   open,
   scope = "",
@@ -305,6 +306,8 @@ export function SpecForm({
   files: Project["files"];
   run: Run;
   ir?: SpecIR;
+  /** On the hosted service. */
+  hosted?: boolean;
   parts?: Exclude<keyof Project["files"], "translations">[];
   open?: Path;
   /** The project, so an entry's state is never carried into another one. */
@@ -370,7 +373,7 @@ export function SpecForm({
                                   }
                                 >
                                   <OmitEntry.Provider value={omitEntry ?? (() => false)}>
-                                    <Below.Provider value={belowOf(run, files, ir)}>
+                                    <Below.Provider value={belowOf(run, files, ir, hosted)}>
                                       <Value schema={schema} value={read(files[key])} path={[]} />
                                     </Below.Provider>
                                   </OmitEntry.Provider>
@@ -393,12 +396,23 @@ export function SpecForm({
 }
 
 /** A kind of record's cancelling deadline, once saved, can be kept checked. */
-const belowOf = (run: Run, files: Project["files"], ir: SpecIR | undefined) => (path: Path) => {
-  const [area, model, key] = path;
-  if (!ir || area !== "models" || key !== "capacity" || path.length !== 3) return undefined;
-  const { auth } = validateAuth({ path: "smithable.auth.yml", text: files.auth ?? "" }, ir);
-  return auth && <KeepRule model={String(model)} kept={files.kept} app={{ ir, auth }} run={run} />;
-};
+const belowOf =
+  (run: Run, files: Project["files"], ir: SpecIR | undefined, hosted: boolean) => (path: Path) => {
+    const [area, model, key] = path;
+    if (!ir || area !== "models" || key !== "capacity" || path.length !== 3) return undefined;
+    const { auth } = validateAuth({ path: "smithable.auth.yml", text: files.auth ?? "" }, ir);
+    return (
+      auth && (
+        <KeepRule
+          model={String(model)}
+          kept={files.kept}
+          app={{ ir, auth }}
+          hosted={hosted}
+          run={run}
+        />
+      )
+    );
+  };
 
 /** The spec's areas by a short name and an icon (A 167); the description stays the tooltip. */
 export const AREAS: Record<string, { label: string; icon: string }> = {

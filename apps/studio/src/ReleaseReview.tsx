@@ -467,11 +467,15 @@ export function PublishConfirmation({
   busy: boolean;
   progress?: string;
   publishHint?: ReactNode;
-  onConfirm: () => void;
+  /** With the broken rules the yes was about. */
+  onConfirm: (agreed: string[]) => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [anyway, setAnyway] = useState(false);
+  // A yes is to the rules it was shown with, and to no other that is found broken meanwhile.
+  const asked = broken.join("\n");
+  const [agreed, setAgreed] = useState<string>();
+  const anyway = agreed === asked;
   useEffect(() => dialog.current?.showModal(), []);
   return (
     <dialog
@@ -506,7 +510,11 @@ export function PublishConfirmation({
             ))}
           </ul>
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={anyway}
+              onChange={(e) => setAgreed(e.target.checked ? asked : undefined)}
+            />
             Publish it all the same
           </label>
         </div>
@@ -516,7 +524,7 @@ export function PublishConfirmation({
         <Button variant="ghost" onClick={() => dialog.current?.close()}>
           Cancel
         </Button>
-        <Button disabled={busy || (broken.length > 0 && !anyway)} onClick={onConfirm}>
+        <Button disabled={busy || (broken.length > 0 && !anyway)} onClick={() => onConfirm(broken)}>
           {busy ? "Checking review…" : "Continue to publishing"}
         </Button>
       </div>

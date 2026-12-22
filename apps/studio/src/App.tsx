@@ -3031,7 +3031,7 @@ export function App() {
             progress={releaseStep ? releaseProgress(releaseStep).line : undefined}
             publishHint={publishHint}
             broken={brokenRules(release.review)}
-            onConfirm={() => void checkPublish(releaseView)}
+            onConfirm={(agreed) => void checkPublish(releaseView, agreed)}
             onClose={closeRelease}
           />
         )}

@@ -30,9 +30,9 @@ const appOf = (f: ProjectFiles) => {
   if (!ir || !auth) throw new Error("the app is not valid");
   return { ir, auth };
 };
-const shown = (f: ProjectFiles, kept = f.kept) =>
+const shown = (f: ProjectFiles, kept = f.kept, hosted = false) =>
   renderToStaticMarkup(
-    <KeepRule model="Booking" kept={kept} app={appOf(f)} run={async () => true} />,
+    <KeepRule model="Booking" kept={kept} app={appOf(f)} hosted={hosted} run={async () => true} />,
   );
 const kept = () => {
   const start = files();
@@ -62,6 +62,12 @@ test("a kept rule says how it stands, and never that it holds: that is the run's
   expect(fine).toContain("A member can cancel until the class starts.");
   expect(fine).toContain("You confirmed it on");
   expect(fine).toContain("Answer again");
+  expect(fine).toContain("It is tried after every change.");
+  // Nothing is promised where no rule is tried.
+  for (const there of [shown(files(), rule, true), shown(files(), undefined, true)]) {
+    expect(there).toContain("Rules are not checked on the hosted service yet.");
+    expect(there).not.toContain("tried after every change");
+  }
   const moved = shown(files("1 day before session.startsAt"), rule);
   expect(moved).toContain("says otherwise than your answers");
   expect(moved).toContain("Change the rule");

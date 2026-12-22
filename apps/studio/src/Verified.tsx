@@ -34,14 +34,28 @@ export function useVerified(
   useEffect(() => {
     if (!waiting) return;
     const since = Date.now();
+    // One question at a time, and none answered after the wait is over: an older answer never
+    // comes in the place of a newer one.
+    let asking = false;
+    let current = true;
     const timer = setInterval(() => {
       if (Date.now() - since > KEPT_WAIT) return clearInterval(timer);
-      api.verified([newest]).then(
-        (v) => setFound((f) => (v[newest] && f[newest] ? { ...f, ...v } : f)),
-        () => undefined,
-      );
+      if (asking) return;
+      asking = true;
+      api
+        .verified([newest])
+        .then(
+          (v) => current && setFound((f) => (v[newest] && f[newest] ? { ...f, ...v } : f)),
+          () => undefined,
+        )
+        .finally(() => {
+          asking = false;
+        });
     }, 2000);
-    return () => clearInterval(timer);
+    return () => {
+      current = false;
+      clearInterval(timer);
+    };
   }, [waiting, newest]);
   return [found, (id, v) => setFound((f) => ({ ...f, [id]: v }))];
 }
