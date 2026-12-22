@@ -113,6 +113,9 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     readOnly || settled || all.fields.every(left)
       ? all
       : { ...all, fields: all.fields.filter(left) };
+  // The app's own fields a saved record's form leaves out, still on its page (record-rules.md §1).
+  const kept =
+    ui !== all && typeof initial?.id === "number" ? all.fields.filter((f) => f.byApp) : [];
   const [inputs, setInputs] = useState(() =>
     initialInputs(ui, initial ?? props.preset, app.timeZone, !initial),
   );
@@ -391,7 +394,11 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
             </Button>
           </div>
         ) : (
-          input
+          <>
+            {input}
+            {/* A saved address or number is also the link it is used through. */}
+            {typeof initial?.id === "number" && contactLink(field, initial[field.name])}
+          </>
         )}
         {inline && (
           <Label htmlFor={id} id={`${id}-label`} data-part="label">
@@ -608,6 +615,14 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
                   )}
                 </p>
               )}
+            </div>
+          ))}
+          {kept.map((field) => (
+            <div key={field.name} data-kit="field" data-field={field.name} className="space-y-2">
+              <p className="text-sm font-medium" data-part="label">
+                {field.label}
+              </p>
+              <div>{shown(all, field, { ...initial, ...computed }, app)}</div>
             </div>
           ))}
         </fieldset>

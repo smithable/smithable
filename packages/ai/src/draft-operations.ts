@@ -400,11 +400,54 @@ export function appStages(files: ProjectFiles, done: Step[]): ProjectFiles {
   return next;
 }
 
+/**
+ * A choice the app holds on a model visitors may create (a new enquiry's stage) that no action
+ * sets can never move: these are the actions that ask for its new value, for whoever may change
+ * the record (T4776). A custom action that writes the model may set it, so none is added then.
+ */
+export function stageActions(files: ProjectFiles): Step[] {
+  const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir;
+  const auth = ir && validateAuth({ path: "smithable.auth.yml", text: files.auth ?? "" }, ir).auth;
+  if (!ir || !auth) return [];
+  const taken = new Set(ir.actions.map((a) => a.name));
+  return auth.public.create.flatMap((model) => {
+    const written = ir.actions.some(
+      (a) => a.custom && (!a.touches || a.touches.writes.some((w) => w.model === model)),
+    );
+    if (written) return [];
+    return (ir.models.find((m) => m.name === model)?.fields ?? []).flatMap((field) => {
+      if (field.type.kind !== "choice" || !field.byApp || field.formula) return [];
+      const set = ir.actions.some(
+        (a) => !a.custom && a.on === model && a.set.some((v) => v.field === field.name),
+      );
+      const action = `set${model}${field.name[0]?.toUpperCase()}${field.name.slice(1)}`;
+      return set || taken.has(action)
+        ? []
+        : [{ op: "addAction", args: { action, on: model, set: { [field.name]: "" } } }];
+    });
+  });
+}
+
+/** `files` with each of those actions, the applied ones added to `done`. */
+function movedStages(files: ProjectFiles, done: Step[]): ProjectFiles {
+  let next = files;
+  for (const step of stageActions(files)) {
+    const result = applyOperation(next, step.op, step.args);
+    if (!result.ok) continue;
+    next = result.files;
+    done.push(step);
+  }
+  return next;
+}
+
 /** The mends every draft gets, in order, each adding the operations it applied to `done`. */
 const mended = (files: ProjectFiles, done: Step[]) =>
-  appStages(
-    footerLast(
-      dropForbidden(dropClosedShortcuts(openLinked(closeShared(files, done), done), done), done),
+  movedStages(
+    appStages(
+      footerLast(
+        dropForbidden(dropClosedShortcuts(openLinked(closeShared(files, done), done), done), done),
+        done,
+      ),
       done,
     ),
     done,

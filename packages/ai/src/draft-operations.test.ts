@@ -14,6 +14,7 @@ import {
   repaired,
   repairFieldShorthand,
   repairLongField,
+  stageActions,
   untranslated,
   visitorFlaws,
 } from "./draft-operations.js";
@@ -1463,4 +1464,29 @@ test("a listed-only operation's arguments go to the next model too when the firs
   });
   expect(prompts.a?.[1]).toMatch(/Their arguments:\n- addTimer: \{/);
   expect(prompts.b?.[1]).toMatch(/Their arguments:\n- addTimer: \{/);
+});
+
+test("a stage the app holds on a visitor's record that no action sets gets one that asks for it, for those who may change the record (T4776)", () => {
+  const files: ProjectFiles = {
+    spec: `smithable: 0.1
+app: { name: Florist }
+models:
+  Message:
+    fields: { name: string!, email: email!, message: text!, status: { type: new | answered, default: new, by: app } }
+pages:
+  home: { landing: { contact: { form: Message } } }
+  messages: { crud: Message }
+`,
+    auth: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles: { admin: {} }\npublic: { pages: [home], create: [Message] }\n",
+  };
+  const [step, ...more] = stageActions(files);
+  expect(more).toEqual([]);
+  expect(step).toEqual({
+    op: "addAction",
+    args: { action: "setMessageStatus", on: "Message", set: { status: "" } },
+  });
+  const added = applyOperation(files, step?.op ?? "", step?.args ?? {});
+  if (!added.ok) throw new Error(added.message);
+  // Set once, it is left alone.
+  expect(stageActions(added.files)).toEqual([]);
 });
