@@ -49,11 +49,22 @@ const NO_REASON = "Smithable has nothing that does it.";
 /** Said when a model names custom work and no risk: a plan never says there is none. */
 const UNKNOWN_RISK = "I can't say beforehand what may not work.";
 
-/** Whether two wordings share a word that says something: else a number was put on another part. */
-const sameThing = (a: string, b: string) => {
-  const words = (said: string) => said.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [];
-  const known = new Set(words(b));
-  return words(a).some((word) => known.has(word));
+/** Words that only point, so a new wording may put what they stand for in their place. */
+const POINTING = new Set("the them those these that they this one let dem den det dom".split(" "));
+
+/**
+ * Whether a new wording says all that the earlier one did ("mark them paid", "mark invoices paid"),
+ * so that it can stand for it. In doubt it cannot, and both stand: the same part said twice is
+ * better than one lost.
+ */
+const saysAllOf = (said: string, earlier: string) => {
+  const words = (text: string) =>
+    (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(
+      (word) => word.length > 2 && !POINTING.has(word),
+    );
+  const known = new Set(words(said));
+  const needed = words(earlier);
+  return needed.length > 0 && needed.every((word) => known.has(word));
 };
 
 /**
@@ -66,8 +77,8 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
     const { wants, why, part } = fields(item);
     const said = text(wants) || text(item);
     const numbered = typeof part === "number" ? before.gaps[part - 1] : undefined;
-    // Another part under an earlier one's number is one more, and the earlier one stands.
-    const old = numbered && (!said || sameThing(said, numbered.wants)) ? numbered : undefined;
+    // Other words under an earlier part's number are one part more, and the earlier one stands.
+    const old = numbered && (!said || saysAllOf(said, numbered.wants)) ? numbered : undefined;
     if (!said && !old) return [];
     return [{ part: old && part, wants: said || (old?.wants ?? ""), why: text(why) || old?.why }];
   });
@@ -97,6 +108,10 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
     ? { gaps, work: [], risks: [] }
     : { gaps, work: before.work, risks: before.risks };
 }
+
+/** What is left, in lines beside an answer that is no plan: nothing of it is dropped in silence. */
+export const leftLines = ({ gaps }: Named): string[] =>
+  gaps.map(({ wants, why }) => `I can't do this part: ${wants}. ${why}`);
 
 /** What the next model is told of them: claims to check, each to be accounted for by its number. */
 export function gapClaim({ gaps }: Named): string {

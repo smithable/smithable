@@ -12,6 +12,12 @@ const spec = Object.values(
     eager: true,
   }),
 )[0] as string;
+const bookings = import.meta.glob("../../../examples/booking/smithable*.yml", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+const booking = (name: string) => bookings[`../../../examples/booking/${name}`] as string;
 const index = buildIndex({
   ir: validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR,
   generated: {},
@@ -41,12 +47,12 @@ describe("a part once named is not dropped in silence", () => {
     const answer = {
       settled: [{ part: 1, by: ["addField"] }],
       leaves: [
-        { part: 1, wants: "the shortest route", why: "" },
+        { part: 1, wants: "the shortest route between the customers", why: "" },
         { wants: "A fax to each customer" },
       ],
     };
     expect(namedAfter(before, answer, ["addField"]).gaps).toEqual([
-      { wants: "the shortest route", why: route.why },
+      { wants: "the shortest route between the customers", why: route.why },
       { wants: "A fax to each customer", why: "Smithable has nothing that does it." },
     ]);
   });
@@ -54,6 +60,33 @@ describe("a part once named is not dropped in silence", () => {
   test("another part under an earlier one's number does not take its place", () => {
     const answer = { leaves: [{ part: 1, ...fax }] };
     expect(namedAfter({ ...before, gaps: [route] }, answer, []).gaps).toEqual([fax, route]);
+    // Shared words do not make them one: only a wording that says all of the earlier one does.
+    const under = (earlier: string, said: string) =>
+      namedAfter(
+        { ...before, gaps: [{ wants: earlier, why: "No." }] },
+        { leaves: [{ part: 1, wants: said }] },
+        [],
+      ).gaps.map(({ wants }) => wants);
+    for (const [earlier, said] of [
+      ["a fax to each customer", "a map for each delivery"],
+      ["a fax to each customer", "a map to each customer"],
+      ["send new orders to customers by fax", "send new orders to customers by post"],
+      ["sync with it", "a fax"],
+    ] as const)
+      expect(under(earlier, said).sort()).toEqual([earlier, said].sort());
+    for (const [earlier, said] of [
+      [
+        "mark them paid by reading our bank account",
+        "mark invoices paid by reading our bank account",
+      ],
+      [
+        "cancel those automatically when rain is forecast",
+        "cancel outdoor classes automatically when rain is forecast",
+      ],
+      ["räkna ut kortaste körvägen mellan dem", "räkna ut kortaste körvägen mellan kunderna"],
+      ["a fax to each customer", "a fax and a map to each customer"],
+    ] as const)
+      expect(under(earlier, said)).toEqual([said]);
   });
 
   test("what is not a part is none, and a line of its own is one", () => {
@@ -173,6 +206,21 @@ describe("a request with a part that cannot be done", () => {
     expect(await run(model([partly]), model([so]))).not.toHaveProperty("can");
   });
 
+  test("is said beside an answer in words, which offers nothing to apply", async () => {
+    const words = { kind: "answer", text: "Customers have a phone.", leaves: [] };
+    const said =
+      "I can't do this part: the route between the customers. Nothing works out a route.";
+    for (const models of [
+      [model([partly]), model([words])],
+      [model([{ ...words, leaves: [route] }])],
+    ])
+      expect(await run(...models)).toEqual(
+        expect.objectContaining({ kind: "answer", text: `${words.text}\n\n${said}` }),
+      );
+    const by = { ...words, settled: [{ part: 1, by: ["already"] }] };
+    expect(await run(model([partly]), model([by]))).toMatchObject({ text: words.text });
+  });
+
   test("is a change when the stronger model says which of its steps does the part", async () => {
     const settled = { ...whole, settled: [{ part: 1, by: ["addField"] }] };
     expect((await run(model([partly]), model([settled]))).kind).toBe("change");
@@ -244,6 +292,46 @@ describe("a request with a part that cannot be done", () => {
     expect((await run(model([half, settled]))).kind).toBe("change");
     const never = await run(model(Array(1 + REPAIRS).fill(half)));
     expect(never).toMatchObject({ kind: "plan", cannot: [route], unsettled: true });
+  });
+
+  test("is said beside the page the app has already, when a second one was proposed", async () => {
+    const files = { spec: booking("smithable.yml"), auth: booking("smithable.auth.yml") };
+    const asked = "a page of today's bookings for staff, read aloud at the door";
+    const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir as SpecIR;
+    const aloud = { wants: "read aloud at the door", why: "Nothing speaks." };
+    const twin = {
+      kind: "operations",
+      operations: [
+        { op: "addPage", args: { page: "today", model: "Booking" } },
+        {
+          op: "setFilters",
+          args: { page: "today", fields: ["session.startsAt", "session.classType"] },
+        },
+        {
+          op: "setDefaultFilter",
+          args: { page: "today", field: "session.startsAt", value: "today" },
+        },
+        {
+          op: "grant",
+          args: {
+            role: "staff",
+            what: "pages",
+            names: ["sessions", "bookings", "messages", "today"],
+          },
+        },
+      ],
+      leaves: [aloud],
+    };
+    const result = await proposeChange({
+      request: asked,
+      files,
+      context: buildContext(buildIndex({ ir, generated: {}, custom: [] }), asked),
+      providers: [model([twin]).provider],
+    });
+    expect(result).toMatchObject({ kind: "answer", generator: "same page" });
+    expect((result as { text: string }).text).toMatch(
+      /has that page already[\s\S]*I can't do this part: read aloud at the door\. Nothing speaks\./,
+    );
   });
 
   test("a stronger model that cannot be reached leaves it failed, not impossible", async () => {

@@ -38,6 +38,7 @@ import {
   ALREADY,
   gapClaim,
   type HonestPlan,
+  leftLines,
   type Named,
   NOTHING_NAMED,
   namedAfter,
@@ -578,8 +579,13 @@ export async function proposeChange(options: {
       }
       held = options.heldBack ? ` ${options.heldBack}` : "";
       reached = true;
+      // Words are no plan, so what is left out is said beside them.
+      const beside = (text: string, steps: string[] = []) =>
+        [text, ...leftLines(namedAfter(named, answer, [ALREADY, ...steps]))]
+          .filter(Boolean)
+          .join("\n\n");
       if (answer.kind === "answer" && answer.text)
-        return { kind: "answer", text: answer.text, concepts: [], usage };
+        return { kind: "answer", text: beside(answer.text), concepts: [], usage };
       if (answer.kind === "question" && answer.question)
         return {
           kind: "question",
@@ -627,14 +633,7 @@ export async function proposeChange(options: {
             : undefined;
         if (!wrong) {
           // A look is one rule with one yes, so a part it leaves out is said in its note.
-          const note = [
-            typeof answer.note === "string" ? answer.note.trim() : "",
-            ...namedAfter(named, answer, [ALREADY, "style"]).gaps.map(
-              ({ wants, why }) => `I can't do this part: ${wants}. ${why}`,
-            ),
-          ]
-            .filter(Boolean)
-            .join("\n\n");
+          const note = beside(typeof answer.note === "string" ? answer.note.trim() : "", ["style"]);
           return {
             kind: "style",
             rule: String(answer.rule).trim(),
@@ -697,7 +696,7 @@ export async function proposeChange(options: {
       if (audience && "answer" in audience)
         return {
           kind: "answer",
-          text: audience.answer,
+          text: beside(audience.answer),
           concepts: [],
           usage,
           generator: "same page",
