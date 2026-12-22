@@ -411,8 +411,10 @@ changes_dependencies() {
   return 1
 }
 current_dependencies() {
-  local base moved
-  git fetch -q origin "+refs/heads/main:refs/remotes/origin/main" "$read_head" 2>/dev/null &&
+  local base moved origin
+  # A fork's clone has the fork as its origin, whose main can be behind.
+  origin=$(git remote get-url origin 2>/dev/null) || origin=""
+  [[ ${origin%.git} == *[/:]"$nwo" ]] && git fetch -q origin "+refs/heads/main:refs/remotes/origin/main" "$read_head" 2>/dev/null &&
     base=$(git merge-base refs/remotes/origin/main "$read_head" 2>/dev/null) &&
     moved=$(git diff --name-only --no-renames "$base" refs/remotes/origin/main -- "${dependency_files[@]/#/:(top)}" 2>/dev/null) ||
     refuse "it changes the dependencies, and whether main changed them too could not be read. Run this in a clone of $nwo."

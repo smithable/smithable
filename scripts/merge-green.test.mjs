@@ -1018,18 +1018,19 @@ function dependencies({
   late = false,
   merged = false,
   cwd = ".",
+  origin = "o/r.git",
   env = {},
 }) {
   const { dir } = mergeGreen({ NOT_RUN: "1" });
   const move = `cd "$FAKE_GH/m" && ${main} && git add -A && git commit -q --allow-empty -m moved && git push -q origin main`;
   const setup = `set -e
 cd "$FAKE_GH"
-git init -q --bare -b main origin.git
-git clone -q origin.git m 2>/dev/null
+git init -q --bare -b main ${origin}
+git clone -q ${origin} m 2>/dev/null
 cd m; git config user.email t@example.invalid; git config user.name t
 mkdir -p ${dirname(STACK)}; echo 1 > ${LOCK}; echo 1 > ${STACK}; echo 1 > notes.md
 git add -A; git commit -q -m base; git push -q origin HEAD:main
-cd ..; git clone -q origin.git w; cd w; git config user.email t@example.invalid; git config user.name t
+cd ..; git clone -q ${origin} w; cd w; git config user.email t@example.invalid; git config user.name t
 git checkout -q -b new; ${mine}; git add -A; git commit -q -m branch
 git diff --name-only --no-renames origin/main new > ../changed
 ${late ? "" : `(${move})`}
@@ -1113,6 +1114,10 @@ test("what cannot be read of the dependencies refuses (T4712)", () => {
   assert.match(files.run.stdout, /files could not be listed/);
   // Outside a clone of the repository there is no history to look in.
   const { run, dir } = mergeGreen({ CHANGED: LOCK });
+  // A fork's clone: its main says nothing of the repository's.
+  const fork = dependencies({ origin: "fork/r.git" });
+  assert.match(fork.run.stdout, /could not be read\. Run this in a clone of o\/r/);
+  assert.ok(!fork.landed);
   assert.match(run.stdout, /could not be read\. Run this in a clone of o\/r/);
   for (const landed of [files.landed, existsSync(join(dir, "merging"))]) assert.ok(!landed);
 });
