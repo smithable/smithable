@@ -138,7 +138,7 @@ const NEGATED =
 const KEPT =
   /(?<!\p{L})(?:only|private|internal|registered|restricted|confidential|privata?|konfidentiell\p{L}*|(?:for|to) (?:our |the )?(?:staff|team|admins?|administrators?|members?|employees?|colleagues?|subscribers?)|endast|bara|internt?|interna)(?!\p{L})/iu;
 /** A phone number or an email address. An answer about a promise brings none: the person does. */
-export const REACHES = /\+?\d[\d ()-]{5,}\d|[^\s@"]+@[^\s@"]+\.\p{L}{2,}/u;
+export const REACHES = /\+?\d[\d ()./\u2010-\u2015\u00a0-]{5,}\d|[^\s@"]+@[^\s@"]+\.\p{L}{2,}/u;
 /** Asked for another way: "call us to request a quote", "a quote by phone". */
 const BY_PHONE = /(?<!\p{L})(?:call|phone|ring|visit|e-?mail)(?!\p{L})[^.,\n]* to\s*$/iu;
 const THEN_BY_PHONE =

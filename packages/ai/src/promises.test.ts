@@ -345,6 +345,7 @@ test("an answer about a promise only adds: access and what is there stay", async
       { op: "setBusiness", args: { phone: "+358 18 555 0199" } },
       { op: "setText", args: { path: ["pages", "home", "title"], text: "Call 018 555 0199" } },
       { op: "setText", args: { path: ["pages", "home", "title"], text: "Ask bo@roof.example" } },
+      { op: "setText", args: { path: ["pages", "home", "title"], text: "Call 018.555.0199" } },
       ...REMEDY,
     ],
   ]);
@@ -352,7 +353,7 @@ test("an answer about a promise only adds: access and what is there stay", async
   expect(ops.filter((op) => op === "setPublic")).toHaveLength(1);
   expect(ops).not.toContain("setSignUp");
   expect(ops).not.toContain("setBusiness");
-  expect(content).not.toMatch(/555 0199|bo@roof/);
+  expect(content).not.toMatch(/555.0199|bo@roof/);
   expect(spec).not.toContain("welcome");
   expect(spec).toMatch(/Project:[\s\S]*about: text[\s\S]*sister: Project/);
   expect(spec).toContain("email: email!");
@@ -459,15 +460,21 @@ test("a link the list filters by and a mail shows leaves both, and nothing else 
         outgoing: "asked",
         when: "Enquiry created",
         recipient: "admin",
-        show: ["email", "about"],
+        show: ["email", "about", "wanted"],
       },
     },
   ];
-  const { spec, ops } = await drafted([[...FIRST, ...used], REMEDY]);
+  // A field that is no link stays in both, though the answer would take it.
+  const plain = { op: "removeField", args: { model: "Enquiry", field: "wanted" } };
+  const { spec, ops } = await drafted([
+    [...FIRST, ...used],
+    [plain, ...REMEDY],
+  ]);
   expect(ops).toContain("addOutgoing");
   expect(spec).toContain("form: Enquiry");
   expect(spec).toMatch(/filters: \[wanted\]/);
-  expect(spec).toMatch(/show: \[email\]/);
+  expect(spec).toMatch(/show: \[email, wanted\]/);
+  expect(spec).toContain("wanted: date");
 
   // Two links in one mail leave it together.
   const second = { op: "addField", args: { model: "Enquiry", field: "like", type: "Project" } };

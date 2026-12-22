@@ -510,6 +510,12 @@ const ADDS = new Set([
 function addingSteps(files: ProjectFiles, steps: Step[]): Step[] {
   const forms = steps.filter((s) => s.op === "addSection" && s.args.form).map((s) => s.args);
   const { ir } = validateSpec({ path: "smithable.yml", text: files.spec });
+  const links = ({ op, args }: Step) =>
+    op === "removeField" &&
+    forms.some((f) => f.form === args.model) &&
+    ir?.models
+      .find((m) => m.name === args.model)
+      ?.fields.some((f) => f.name === args.field && f.type.kind === "relation");
   return steps.flatMap((step) => {
     const { op, args } = step;
     if (ADDS.has(op)) return REACHES.test(JSON.stringify(args)) ? [] : [step];
@@ -519,17 +525,11 @@ function addingSteps(files: ProjectFiles, steps: Step[]): Step[] {
       ir?.pages
         .find((p) => p.id === args.page)
         ?.sections.some((s) => s.name === args.section && s.kind === "contact");
-    const link =
-      op === "removeField" &&
-      forms.some((f) => f.form === args.model) &&
-      ir?.models
-        .find((m) => m.name === args.model)
-        ?.fields.some((f) => f.name === args.field && f.type.kind === "relation");
     if (section) return [step];
-    if (!link) return [];
-    // Where a mail shows the link, that one field goes from it first.
+    if (!links(step)) return [];
+    // Where a mail shows the links that go, they go from it first.
     const gone = steps
-      .filter((s) => s.op === "removeField" && s.args.model === args.model)
+      .filter((s) => s.args.model === args.model && links(s))
       .map((s) => s.args.field);
     const but = (fields: string[]) => fields.filter((f) => !gone.includes(f));
     return [
