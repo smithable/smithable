@@ -374,6 +374,24 @@ test("a flaw that an answer about a promise brings is left out, and the model to
   expect(auth).not.toContain("Payroll");
 });
 
+test("a field that comes with the form may say who fills it, one that was there keeps its rules", async () => {
+  const kind = { model: "Enquiry", field: "kind" };
+  const { spec, missing } = await drafted([
+    FIRST,
+    [
+      { op: "addField", args: { ...kind, type: "roof | repair" } },
+      { op: "setFieldRules", args: { ...kind, by: "person" } },
+      { op: "setFieldRules", args: { model: "Enquiry", field: "email", by: "app" } },
+      { op: "setFieldDefault", args: { model: "Project", field: "name", value: "Roof" } },
+      ...REMEDY,
+    ],
+  ]);
+  expect(missing).toEqual([CONTACT]);
+  expect(spec).toContain("form: Enquiry");
+  expect(spec).toContain("by: person");
+  expect(spec).not.toMatch(/by: app|Roof/);
+});
+
 test("only what stands in the way of the form it adds is taken away", async () => {
   // Nothing without the form: put back, and what was added stays.
   const half = await drafted([FIRST, [ADD_PHOTOS, UNLINK, { ...ADD_FORM, args: { page: "no" } }]]);

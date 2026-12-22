@@ -502,6 +502,10 @@ const ADDS = new Set([
   "setText",
   "setTexts",
 ]);
+/** What says who fills a field and what it starts with: only for a field the same answer adds. */
+const FIELD_RULES = new Set(["setFieldRules", "setFieldDefault"]);
+/** What makes room for a form, applied only with one. */
+const TAKES = new Set(["removeSection", "removeField", "setOutgoingBody"]);
 /**
  * The steps of an answer about a promise that are applied: those that add, with no phone number
  * or email address in them, and what stands in the way of a form the same answer adds: a contact
@@ -510,15 +514,16 @@ const ADDS = new Set([
 function addingSteps(files: ProjectFiles, steps: Step[]): Step[] {
   const forms = steps.filter((s) => s.op === "addSection" && s.args.form).map((s) => s.args);
   const { ir } = validateSpec({ path: "smithable.yml", text: files.spec });
+  const field = ({ args }: Step) =>
+    ir?.models.find((m) => m.name === args.model)?.fields.find((f) => f.name === args.field);
   const links = ({ op, args }: Step) =>
     op === "removeField" &&
     forms.some((f) => f.form === args.model) &&
-    ir?.models
-      .find((m) => m.name === args.model)
-      ?.fields.some((f) => f.name === args.field && f.type.kind === "relation");
+    field({ op, args })?.type.kind === "relation";
   return steps.flatMap((step) => {
     const { op, args } = step;
-    if (ADDS.has(op)) return REACHES.test(JSON.stringify(args)) ? [] : [step];
+    if (ADDS.has(op) || (FIELD_RULES.has(op) && !field(step)))
+      return REACHES.test(JSON.stringify(args)) ? [] : [step];
     const section =
       op === "removeSection" &&
       forms.some((f) => f.page === args.page) &&
@@ -775,7 +780,7 @@ export async function draftProjectByOperations(options: {
       const wanted = adding ? addingSteps(files, answered) : answered;
       // With no room for all of them, what goes and what it makes room for could be parted.
       const steps = (
-        adding && wanted.length > room ? wanted.filter((step) => ADDS.has(step.op)) : wanted
+        adding && wanted.length > room ? wanted.filter((step) => !TAKES.has(step.op)) : wanted
       ).slice(0, room);
       // The flaws are as intended: what the app lacks is still to be added.
       if (steps.length === 0 && nextWaiting()) continue;
@@ -798,14 +803,14 @@ export async function draftProjectByOperations(options: {
       // What was taken away for a form that did not come of it is put back.
       if (
         adding &&
-        steps.some((step) => !ADDS.has(step.op)) &&
+        steps.some((step) => TAKES.has(step.op)) &&
         !formsCame(before.files, outcome.files, steps)
       ) {
         done.length = before.count;
         outcome = applyAll(
           before.files,
           done,
-          steps.filter((step) => ADDS.has(step.op)),
+          steps.filter((step) => !TAKES.has(step.op)),
         );
       }
       files = outcome.files;
