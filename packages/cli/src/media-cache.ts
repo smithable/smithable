@@ -363,23 +363,26 @@ export async function syncMedia(
           done.removed.push(`${asset}/${variant}`);
         }
     }
-  // The service's record is the authority on a licensed cut-out (picture-providers.md §4): a file whose
-  // marker in the content differs from it, added or taken away by a hand edit, is not shown, so the
-  // preview never draws a photograph as a foreground nor a cut-out as a backdrop. A record the
-  // service refuses gives no file at all, so nothing is shown from it either.
-  const claims = cutoutClaims({ content: contentOf(dir) });
+  // The service's record is the authority on a licensed cut-out (picture-providers.md §4): a file
+  // whose marker in the content differs from it, added or taken away by a hand edit, is not shown,
+  // so the preview never draws a photograph as a foreground nor a cut-out as a backdrop. With a
+  // hosted source, a record that cannot be read now (refused, not ready) verifies nothing, so the
+  // file is withheld and any cached copy goes too; a source that gives no sizes is no authority here.
+  // One reading of the content serves the claims and the files in use across every await.
+  const content = contentOf(dir);
   const unmatched = new Set<string>();
-  for (const [asset, said] of claims) {
-    const truth = ASSET_ID.test(asset) ? await source.sizes?.(asset) : undefined;
-    if (truth && [...said].some((claim) => claim !== (truth.library?.cutout === true)))
-      unmatched.add(asset);
-  }
+  if (source.sizes)
+    for (const [asset, said] of cutoutClaims({ content })) {
+      const truth = ASSET_ID.test(asset) ? await source.sizes(asset) : undefined;
+      if (!truth || [...said].some((claim) => claim !== (truth.library?.cutout === true)))
+        unmatched.add(asset);
+    }
   for (const asset of unmatched) {
-    dropMedia(dir, asset);
+    if (ASSET_ID.test(asset)) dropMedia(dir, asset);
     delete cached[asset];
-    done.faults.push(`${asset}: its cut-out marker is not the service's record's`);
+    done.faults.push(`${asset}: its cut-out marker is not the service's record's, or unverified`);
   }
-  for (const { asset, variants } of mediaInUse({ content: contentOf(dir) })) {
+  for (const { asset, variants } of mediaInUse({ content })) {
     if (unmatched.has(asset)) {
       done.missing.push(...variants.map((v) => `${asset}/${v}`));
       continue;

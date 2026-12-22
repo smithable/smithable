@@ -109,10 +109,11 @@ export function broughtMedia(before: { content?: string }, after: { content?: st
 }
 
 /**
- * What the content file says of each stored library photograph, by id: whether it is a licensed
- * cut-out (`library.cutout: true`) or an ordinary photograph (a `library` without it). A file
- * named both ways is in both. The service's record is the authority; this is only the claim to
- * compare with it (picture-providers.md §4), so a hand edit adds or removes no marker.
+ * What the content file says of each stored picture, by id: whether it is a licensed cut-out
+ * (`library.cutout: true`) or not (any other picture, with or without a `library`). A file named
+ * both ways is in both. A film is no picture and is left out. The service's record is the
+ * authority; this is only the claim to compare with it (picture-providers.md §4), so a hand edit
+ * adds or removes no marker, and leaving the whole `library` out claims "not a cut-out".
  */
 export function cutoutClaims(files: { content?: string }): Map<string, Set<boolean>> {
   const claims = new Map<string, Set<boolean>>();
@@ -124,8 +125,9 @@ export function cutoutClaims(files: { content?: string }): Map<string, Set<boole
         for (const v of Object.values(o)) walk(v);
         return;
       }
-      if (!o.library || typeof o.library !== "object") return;
-      const said = (o.library as Record<string, unknown>).cutout === true;
+      if (Array.isArray(o.heights)) return;
+      const library = o.library && typeof o.library === "object" ? o.library : undefined;
+      const said = (library as Record<string, unknown> | undefined)?.cutout === true;
       claims.set(o.asset, (claims.get(o.asset) ?? new Set<boolean>()).add(said));
     }
   };

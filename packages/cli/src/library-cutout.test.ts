@@ -259,3 +259,51 @@ test("the preview shows a stored picture only when its marker is the service's r
     expect(shown(dir), said).toBe(false);
   }
 });
+
+test("a stored picture with no library at all is compared too, mixed references and a record that cannot be read withhold it", async () => {
+  const bytes = new TextEncoder().encode("synthetic webp");
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const live = (sizes: MediaSource["sizes"]): MediaSource => ({
+    record: async () => ({ "w1600.webp": hash }),
+    fetch: async () => ({ bytes, sha256: hash }),
+    sizes,
+  });
+  const record = (cutout: boolean) => async () => ({
+    width: 1600,
+    widths: [],
+    library: { ...library, ...(cutout ? { cutout: true as const } : {}) },
+  });
+  const hero = (image: string) =>
+    `      image: { asset: ${CUT}, alt: A jug, width: 1600${image} }\n`;
+  const page = (...pictures: string[]) =>
+    `smithableContent: 0.1\npages:\n  home:\n    hero:\n      title: Pots\n${pictures.join("")}`;
+  const shown = (dir: string) => existsSync(join(dir, "public/media", CUT, "w1600.webp"));
+  const trial = async (text: string, sizes: MediaSource["sizes"], cached = false) => {
+    const dir = project();
+    writeFileSync(join(dir, "smithable.content.yml"), text);
+    if (cached) {
+      mkdirSync(join(dir, "public/media", CUT), { recursive: true });
+      writeFileSync(join(dir, "public/media", CUT, "w1600.webp"), bytes);
+    }
+    const done = await syncMedia(dir, live(sizes));
+    return { shown: shown(dir), faults: done.faults.length };
+  };
+  // The whole library left out claims "not a cut-out": a real cut-out is withheld, a photo shown.
+  expect((await trial(page(hero("")), record(true))).shown).toBe(false);
+  expect((await trial(page(hero("")), record(false))).shown).toBe(true);
+  // Two references to one id that disagree.
+  const mixed = page(
+    hero(
+      ", kind: photograph, library: { provider: example, style: vessels, subject: pottery, cutout: true }",
+    ),
+    "    about:\n      title: About\n      items:\n        - image: { asset: " +
+      CUT +
+      ", alt: A jug, width: 1600 }\n",
+  );
+  expect((await trial(mixed, record(true))).shown).toBe(false);
+  // A record that cannot be read now verifies nothing: withheld, and a cached copy is taken out.
+  expect((await trial(page(hero("")), async () => undefined)).shown).toBe(false);
+  const cached = await trial(page(hero("")), async () => undefined, true);
+  expect(cached.shown).toBe(false);
+  expect(cached.faults).toBe(1);
+});
