@@ -97,6 +97,8 @@ export interface ReleaseReview {
   currentAccess?: string[];
   /** What an owner may not expect: powerful roles, data shown more widely than usual (T879). */
   warnings?: string[];
+  /** What the app's own code uses that it may not, a line each: it stops a release. */
+  ownCode?: string[];
   maintenance: {
     generatedEngine?: string;
     generatedProfile?: string;

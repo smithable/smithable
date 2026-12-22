@@ -42,5 +42,14 @@ export {
   STACK_PROFILE,
 } from "./stack.js";
 export { STACK_PINS_HASH } from "./stack-pins.js";
+export {
+  modelOfFile,
+  modelOfTable,
+  SURFACE,
+  type SurfaceEntry,
+  type SurfaceModule,
+  surfaceOf,
+  surfaceText,
+} from "./surface.js";
 export { TEMPLATES as kitSources } from "./templates.gen.js";
 export { themeCss, themeOf } from "./themes.js";

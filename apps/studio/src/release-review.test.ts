@@ -41,6 +41,23 @@ function fixture(): ReleaseReview {
   };
 }
 
+test("own code that uses what it may not is an open item, first in the list", () => {
+  const stopped = { ...fixture(), ownCode: ["src/custom/a.ts:1 uses #/db."] };
+  expect(reviewSections(stopped)[0]).toMatchObject({
+    id: "own-code",
+    title: "Your own code",
+    state: "needs-look",
+  });
+  expect(needsLook(stopped)).toBe(needsLook(fixture()) + 1);
+  expect(openItems(stopped)[0]?.lines).toEqual(stopped.ownCode);
+  for (const ownCode of [[], undefined])
+    expect(
+      reviewSections({ ...fixture(), ...(ownCode ? { ownCode } : {}) }).some(
+        (s) => s.id === "own-code",
+      ),
+    ).toBe(false);
+});
+
 test("a kept rule is told as it stands, and never holds up publishing", () => {
   const at = (state: string) => {
     const rules = [{ rule: "late", asked: "Not after.", state, says: "It could." }];

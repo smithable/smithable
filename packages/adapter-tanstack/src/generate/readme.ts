@@ -3,6 +3,7 @@
 import type { AuthIR, SpecIR } from "@smithable/core";
 import { hasInvitations, hasSignIn, signInReadme } from "../auth.js";
 import { pushEntries, smsEntries } from "../outgoing.js";
+import { surfaceText } from "../surface.js";
 import { usersReadme } from "../users.js";
 import { appSlug } from "./app-files.js";
 
@@ -10,7 +11,12 @@ import { appSlug } from "./app-files.js";
  * The app's README. After \`smithable detach\` the project is an ordinary one, and its README
  * says nothing about Smithable.
  */
-export function readme(ir: SpecIR, detached = false, auth?: AuthIR): string {
+export function readme(
+  ir: SpecIR,
+  detached = false,
+  auth?: AuthIR,
+  packages: readonly string[] = [],
+): string {
   // A command line the reader copies: letters, digits and hyphens only, as the package name is.
   const name = appSlug(ir);
   const origin = detached
@@ -60,7 +66,17 @@ docker run -p 3000:3000 -v ${name}-data:/data ${name}
 ${auth ? signInReadme(ir, auth) : ""}${auth && hasInvitations(ir, auth) ? usersReadme(ir, auth, detached) : ""}${mailReadme(ir, auth)}${limitsReadme(ir, auth)}${stylesReadme(detached)}${licensesReadme()}
 ## Project structure
 
-${structure}`;
+${structure}${detached ? "" : customReadme(packages)}`;
+}
+
+/** What the app's own code may import (custom-code-surface.md §4), for whoever writes there. */
+function customReadme(packages: readonly string[]): string {
+  return `
+## What your own code may use
+
+Code in \`src/custom/\` imports from this list, and from its own other files. The rest of \`src/generated/\` and \`src/kit/\`, and the database, may change with any version of Smithable. \`smithable verify --depth tests\` checks it, and an app whose code uses something else is not published; what a file used before there was a check is in \`.smithable/custom-code.json\`. A page made with \`smithable customize\` may also use what its file started with. \`<model>\`, \`<action>\` and \`<query>\` stand for one of the app's own (\`order\`, \`customer-note\`), \`<records>\` for its records (\`orders\`).
+
+${surfaceText(packages)}`;
 }
 
 /** What the app owner may do with the app, and the notices it carries, for the README. */

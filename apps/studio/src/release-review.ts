@@ -4,6 +4,7 @@ import type { ReleaseReview as Review } from "./api";
 export type ReviewState = "needs-look" | "suggestion" | "fine" | "unchanged" | "not-applicable";
 export type ReviewPart =
   | "noting"
+  | "own-code"
   | "kept"
   | "pictures"
   | "access"
@@ -78,6 +79,16 @@ export function reviewSections(
   const warnings = review.warnings ?? [];
   const { kept } = review;
   const sections: ReviewSection[] = [
+    ...(review.ownCode?.length
+      ? [
+          {
+            id: "own-code" as const,
+            title: "Your own code",
+            state: "needs-look" as const,
+            summary: "uses what it may not; this stops publishing",
+          },
+        ]
+      : []),
     // Never an open item: a rule that does not hold asks at Publish and does not stop it.
     ...(kept && kept.state !== "not-configured"
       ? [
@@ -189,6 +200,7 @@ export const needsLook = (review: Review, options: { hosted?: boolean } = {}) =>
 export type OpenItem = { title: string; summary: string; lines: string[] };
 export const openItems = (review: Review, options: { hosted?: boolean } = {}): OpenItem[] => {
   const lines: Partial<Record<ReviewSection["id"], string[]>> = {
+    "own-code": review.ownCode ?? [],
     noting: review.warnings ?? [],
     access: [...(review.noSignIn ? [review.noSignIn] : []), ...review.access],
     privacy: (review.privacy ?? []).flatMap((p) => p.changed ?? []),
