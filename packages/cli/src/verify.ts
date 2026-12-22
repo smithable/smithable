@@ -436,6 +436,7 @@ const LABEL: Record<CheckId, string> = {
   dependencies: "Dependency setup",
   typecheck: "Type check",
   tests: "Tests",
+  kept: "Rules you keep",
   browser: "Browser flow",
   outside: "Outside the app",
 };
