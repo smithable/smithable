@@ -129,3 +129,11 @@ export function planOf(
     ...(more.note?.trim() ? { note: more.note.trim() } : {}),
   };
 }
+
+/** The part of a plan that can be done, as the ordinary change it is: it says what it leaves. */
+export function partOf(plan: HonestPlan) {
+  if (!plan.can) return undefined;
+  const { note, ...can } = plan.can;
+  const left = plan.cannot.map(({ wants }) => `Not in it: ${wants}.`).join("\n");
+  return { kind: "change" as const, ...can, note: [note, left].filter(Boolean).join("\n\n") };
+}

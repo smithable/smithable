@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { proposeFor } from "./ask.js";
+import { applyProposal, proposeFor } from "./ask.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
 import { askRoutes } from "./studio-routes-ask.js";
 
@@ -104,4 +104,42 @@ test("Studio is told when a stronger model gets the request (T4692)", async () =
   // A page that names no turn is told nothing: it could not tell whose it is.
   await call("/api/ask", { request: "Add a map" });
   expect(ctx.lookingCloser).toHaveBeenCalledTimes(1);
+});
+
+test("the part of a plan becomes a change with its own Apply, bound to that plan (T4693)", async () => {
+  const { ctx, call } = studio();
+  const planned = {
+    kind: "plan" as const,
+    can: keep,
+    cannot: [{ wants: "the route", why: "Nothing works out a route." }],
+    work: [],
+    risks: [],
+    usage: [],
+  };
+  revision.now = "r5";
+  vi.mocked(proposeFor).mockImplementation(async () => planned);
+  const first = await call("/api/ask", { request: "Add a place and a route" });
+  expect(first).toMatchObject({ kind: "plan", cannot: planned.cannot });
+  expect(JSON.stringify(first)).not.toContain("files");
+  // The plan itself is nothing to apply.
+  vi.mocked(applyProposal).mockClear();
+  expect(await call("/api/ask/apply", { id: first.id })).toMatchObject({ ok: false });
+  expect(applyProposal).not.toHaveBeenCalled();
+
+  const plan = await call("/api/ask", { request: "Add a place and a route" });
+  // An older plan's button starts nothing, and leaves the latest one as it is.
+  expect((await call("/api/ask/part", { id: first.id })).kind).toBe("failed");
+  expect(ctx.pending.standard?.proposal.kind).toBe("plan");
+  const part = await call("/api/ask/part", { id: plan.id });
+  expect(part).toMatchObject({ kind: "change", id: plan.id, operations: keep.operations });
+  expect(part.note).toContain("Not in it: the route.");
+  expect(JSON.stringify(part)).not.toContain("files");
+  expect(applyProposal).not.toHaveBeenCalled();
+  // Its base is the one the plan was made on, so an edit since is caught at Apply.
+  expect(ctx.pending.standard).toMatchObject({ base: "r5", proposal: { kind: "change" } });
+
+  // A plan with nothing that can be done has no part to give.
+  vi.mocked(proposeFor).mockImplementation(async () => ({ ...planned, can: undefined }));
+  const none = await call("/api/ask", { request: "Show a route" });
+  expect((await call("/api/ask/part", { id: none.id })).kind).toBe("failed");
 });

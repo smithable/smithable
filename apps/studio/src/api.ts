@@ -298,6 +298,19 @@ export type Proposal = { usage: string; id: string } & (
   /** A question about the app, answered (docs/design/studio-v2.md §4). */
   | { kind: "answer"; text: string; concepts: string[] }
   | { kind: "none"; reason: string }
+  /** A part of the request that cannot be done, named (docs/design/honest-plan.md §3). */
+  | {
+      kind: "plan";
+      can?: {
+        operations: { op: string; args: Record<string, unknown>; description: string }[];
+        note?: string;
+      };
+      cannot: { wants: string; why: string }[];
+      work: { does: string; place: "query" | "action" | "page" | "hooks" }[];
+      risks: string[];
+      unsettled?: true;
+      note?: string;
+    }
   | { kind: "failed"; message: string }
   /** Free building paused on the hosted service (B's T745): why, until when, where to invite. */
   | {
@@ -786,6 +799,9 @@ export const api = {
   /** Smith's thread lines that left no change, kept by Studio while it runs; one more with `line`. */
   said: (line?: { request: string; reply: string }) =>
     call<{ said: { at: string; request: string; reply: string }[] }>("/api/said", line),
+  /** The part of a plan that can be done, as an ordinary proposal with its own Apply. */
+  partOfPlan: (id: string, scope?: "reference-help") =>
+    call<Proposal>("/api/ask/part", { id, scope }),
   applyProposal: (id: string, scope?: "reference-help") =>
     changing(call<Result>("/api/ask/apply", { id, scope })),
   /** Each change's verification kept for its revision, by id; one with none is left out. */

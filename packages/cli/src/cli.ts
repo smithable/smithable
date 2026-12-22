@@ -305,7 +305,10 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
   if (command === "code")
     return writeCode(values.dir ?? ".", io, args[0] ?? "", args.slice(1).join(" "));
   if (command === "ask")
-    return ask(values.dir ?? ".", io, args.join(" ") || undefined, { yes: values.yes === true });
+    return ask(values.dir ?? ".", io, args.join(" ") || undefined, {
+      yes: values.yes === true,
+      part: values.part === true,
+    });
   if (command === "translate") return translate(values.dir ?? ".", io, args[0]);
   if (command === "timers") return timers(values.dir ?? ".", io, args, values.at);
   if (command === "inspect") return inspect(values.dir ?? ".", io, args[0], values.json === true);
@@ -718,6 +721,7 @@ const CONFIG = {
     container: { type: "string" },
     url: { type: "string" },
     yes: { type: "boolean" },
+    part: { type: "boolean" },
     setup: { type: "boolean" },
     change: { type: "string" },
     plan: { type: "string" },

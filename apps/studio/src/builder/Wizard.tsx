@@ -15,6 +15,7 @@ import type { Words } from "./Ask";
 import { ProposedActionRows } from "./action-rows";
 import type { Run } from "./ChangeForms";
 import { type DraftClose, useDraftClose } from "./draft-close";
+import { PlanView } from "./ProposalView";
 import { createdReferenceNames } from "./reference-creation";
 
 export type WizardKind = "model" | "page" | "action";
@@ -150,6 +151,20 @@ export function Wizard({
     setOperations(next.kind === "change" ? next.operations : []);
     setBusy(false);
   };
+  const takePart = async (id: string) => {
+    const n = asking.current;
+    setBusy(true);
+    let next: Proposal;
+    try {
+      next = await api.partOfPlan(id);
+    } catch (error) {
+      next = { kind: "failed", message: (error as Error).message, usage: "", id: "" };
+    }
+    if (n !== asking.current) return;
+    setProposal(next);
+    setOperations(next.kind === "change" ? next.operations : []);
+    setBusy(false);
+  };
   const create = async () => {
     if (proposal?.kind !== "change" || problem || busy || (onCreated && !returned)) return;
     committing.current = true;
@@ -230,7 +245,15 @@ export function Wizard({
             }}
             className="block w-full rounded-md border border-line-strong bg-panel px-2 py-1.5 text-sm"
           />
-          {proposal && (
+          {proposal?.kind === "plan" && (
+            <PlanView
+              plan={proposal}
+              busy={busy}
+              onPart={() => void takePart(proposal.id)}
+              onCancel={() => setProposal(undefined)}
+            />
+          )}
+          {proposal && proposal.kind !== "plan" && (
             <p role="status" className="text-sm text-muted">
               {proposal.kind === "question"
                 ? proposal.question

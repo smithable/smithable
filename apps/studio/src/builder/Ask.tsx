@@ -54,7 +54,7 @@ import {
   Presentation,
   type Showing,
 } from "./Presentation";
-import { ProposalView, pausedWords, type ShowMe, type Words } from "./ProposalView";
+import { leftOut, ProposalView, pausedWords, type ShowMe, type Words } from "./ProposalView";
 import { accessWords, type Ready, ReadyAnswer, ReadyChips } from "./Ready";
 import { type Mood, SmithFace } from "./SmithFace";
 import { StudioQuestionCard } from "./StudioQuestionCard";
@@ -636,6 +636,21 @@ export function Ask({
     }
   };
 
+  // "Do the part you can": the plan's part takes its place as a change with its own Apply.
+  const takePart = async () => {
+    if (proposal?.kind !== "plan") return;
+    setBusy(true);
+    try {
+      setProposal(
+        await api.partOfPlan(proposal.id, helpRequest !== undefined ? "reference-help" : undefined),
+      );
+    } catch (error) {
+      setOutput((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // A chat (A 162): the conversation fills the window top down, the greeting first and the
   // newest last, in view; the person's words on the right and Smith's on the left; one box at
   // the foot sends, with the ready prompts under it (Johan, 2026-10-27).
@@ -711,7 +726,7 @@ export function Ask({
                 ? "working"
                 : proposal?.kind === "question"
                   ? "confused"
-                  : proposal?.kind === "change"
+                  : proposal?.kind === "change" || proposal?.kind === "plan"
                     ? "pointing"
                     : output
                       ? output.startsWith("Done")
@@ -918,7 +933,9 @@ export function Ask({
       );
     else if (proposal?.kind === "question")
       speech.speak([proposal.question, ...proposal.options].join(". "));
-  }, [proposal?.id]);
+    else if (proposal?.kind === "plan")
+      speech.speak(`${proposal.can ? "I can do a part of this. " : ""}${leftOut(proposal)}`);
+  }, [proposal?.id, proposal?.kind]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new answer is the signal
   useEffect(() => {
     if (output) speech.speak(output);
@@ -1072,9 +1089,11 @@ export function Ask({
                   speech.stopSpeaking();
                   last.current = undefined;
                   setRequest("");
-                } else if (trace) say(request.trim(), "Discarded.");
+                } else if (trace)
+                  say(request.trim(), proposal.kind === "plan" ? leftOut(proposal) : "Discarded.");
                 setProposal(undefined);
               }}
+              onPart={() => void takePart()}
               onOption={answerQuestion}
               onRefine={(more) => {
                 const detailed = `${request.trim()} (${more})`;

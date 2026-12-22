@@ -21,6 +21,7 @@ export function ProposalView({
   onCancel,
   onOption,
   onRefine,
+  onPart,
 }: {
   proposal: Proposal;
   words?: Words;
@@ -30,6 +31,8 @@ export function ProposalView({
   onOption?: (option: string) => void;
   /** The proposal asked again with a few more words, as the model's question does. */
   onRefine?: (more: string) => void;
+  /** The part of a plan that can be done, shown as a proposal of its own. */
+  onPart?: () => void;
 }) {
   const [more, setMore] = useState("");
   const custom =
@@ -196,6 +199,9 @@ export function ProposalView({
           {proposal.text}
         </p>
       )}
+      {proposal.kind === "plan" && (
+        <PlanView plan={proposal} words={words} busy={busy} onPart={onPart} onCancel={onCancel} />
+      )}
       {proposal.kind === "none" && <p className="text-sm">{proposal.reason}</p>}
       {proposal.kind === "failed" && (
         <p className="text-sm text-red-700">{plainFailure(proposal.message)}</p>
@@ -219,6 +225,90 @@ export function ProposalView({
         </p>
       )}
     </section>
+  );
+}
+
+type Plan = Extract<Proposal, { kind: "plan" }>;
+
+/** What a plan leaves out, in a line for the thread and for the voice. */
+export const leftOut = (plan: Plan) =>
+  plan.cannot.map(({ wants, why }) => `I can't do this part: ${wants}. ${why}`).join(" ");
+
+/** What he can and cannot do of a request, and what would (docs/design/honest-plan.md §3). */
+export function PlanView({
+  plan,
+  words,
+  busy,
+  onPart,
+  onCancel,
+}: {
+  plan: Plan;
+  words?: Words;
+  busy: boolean;
+  onPart?: () => void;
+  onCancel: () => void;
+}) {
+  const list = "list-disc space-y-1 pl-5";
+  return (
+    <div className="space-y-3 text-sm">
+      {!plan.can && plan.note && <p>{plan.note}</p>}
+      {plan.can && (
+        <div>
+          <p className="font-medium">I can do a part of this</p>
+          <ul className={list}>
+            {plan.can.operations.map((o) => (
+              <li key={JSON.stringify([o.op, o.args])}>{words?.(o.op, o.args) ?? o.description}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div>
+        <p className="font-medium">I can't do this part</p>
+        <ul className={list}>
+          {plan.cannot.map(({ wants, why }) => (
+            <li key={wants}>
+              {wants}: {why}
+            </li>
+          ))}
+        </ul>
+      </div>
+      {plan.unsettled && (
+        <p>I didn't manage the rest of it. That may still be possible: ask for it by itself.</p>
+      )}
+      {plan.work.length ? (
+        <>
+          <div>
+            <p className="font-medium">It could be built as custom code</p>
+            <ul className={list}>
+              {plan.work.map(({ does, place }) => (
+                <li key={`${place} ${does}`}>{does}</li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <p className="font-medium">What may still not work</p>
+            <ul className={list}>
+              {plan.risks.map((risk) => (
+                <li key={risk}>{risk}</li>
+              ))}
+            </ul>
+          </div>
+        </>
+      ) : (
+        <p>I don't know a way to build that in this app.</p>
+      )}
+      {plan.can && plan.note && <p>{plan.note}</p>}
+      <div className="flex flex-wrap gap-2">
+        {plan.can && onPart && (
+          <Button disabled={busy} onClick={onPart}>
+            Do the part you can
+          </Button>
+        )}
+        <Button variant="ghost" disabled={busy} onClick={onCancel}>
+          Leave it
+        </Button>
+      </div>
+    </div>
   );
 }
 

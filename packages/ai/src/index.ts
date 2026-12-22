@@ -22,7 +22,7 @@ export {
   visitorFlaws,
   websiteDraftProblem,
 } from "./draft-operations.js";
-export { type Gap, type HonestPlan, PLACES, type Work } from "./honest-plan.js";
+export { type Gap, type HonestPlan, PLACES, partOf, type Work } from "./honest-plan.js";
 export {
   LANGUAGE_NAMES,
   languageQuestion,
