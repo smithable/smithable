@@ -5020,6 +5020,43 @@ async function painterFlow(dir, base) {
     if (enquiry?.follow_up_on !== "2026-12-11" || enquiry.status !== "contacted")
       throw new Error("Mark contacted did not save the status and the date asked in the action");
     console.log("  ✓ painter: the follow-up action asks for and saves an app-filled date");
+    // Answering it (T4659): the visitor's words are read, not edited; a note is the team's own.
+    await open(page, `${base}/enquiries/1`);
+    // The record's own form, not those in its actions' dialogs.
+    const asked = page.locator('[data-kit="model-form"]:not(dialog *)');
+    const answerBy = await asked
+      .locator('a[data-part="contact"]')
+      .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+    if (JSON.stringify(answerBy) !== '["mailto:maria@example.ax","tel:+358405123301"]')
+      throw new Error(`the enquiry's address and number link to ${JSON.stringify(answerBy)}`);
+    if (await asked.locator("input, textarea, select, button[type=submit]").count())
+      throw new Error("the enquiry's own words can still be edited");
+    await asked
+      .getByRole("button", { name: /^Delete/ })
+      .first()
+      .waitFor();
+    for (const [note, before] of [
+      ["Visit on Friday.", ""],
+      ["Visit on Friday. Bring the tall ladder.", "Visit on Friday."],
+    ]) {
+      await page.getByRole("button", { name: "Write a note", exact: true }).click();
+      const writing = page.getByRole("dialog", { name: "Write a note", exact: true });
+      const box = writing.getByLabel("Our note", { exact: true });
+      if ((await box.inputValue()) !== before) throw new Error("the note does not start as it was");
+      await box.fill(note);
+      await writing.getByRole("button", { name: "Write a note", exact: true }).click();
+      await writing.waitFor({ state: "hidden" });
+      await asked.locator('[data-field="note"]').getByText(note, { exact: true }).waitFor();
+    }
+    const [answered] = query(dir, "SELECT name, email, note FROM enquiries WHERE id = 1");
+    if (
+      answered?.note !== "Visit on Friday. Bring the tall ladder." ||
+      answered.email !== "maria@example.ax"
+    )
+      throw new Error(`the enquiry is kept as ${JSON.stringify(answered)}`);
+    console.log(
+      "  ✓ painter: an enquiry is answered from its page: its address and number are links, the visitor's words are not editable, and the team's note is added to",
+    );
     // Pictures on their way when the rest of the form is filled in (T4658): the uploads are slowed,
     // and one is refused.
     const uploads = [];

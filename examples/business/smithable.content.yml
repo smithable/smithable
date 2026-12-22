@@ -12,10 +12,12 @@ models:
   Message:
     fields:
       message: { label: Your message }
+      note: { label: Our note }
       status: { values: { new: New, answered: Answered } }
 
 actions:
   answered: { label: Mark answered }
+  writeNote: { label: Write a note, help: Only your team sees it. }
 
 pages:
   privacy:

@@ -20,18 +20,23 @@ models:
   Message:
     description: What a visitor wrote from the contact form.
     fields:
-      name: string!
-      email: email!
-      phone: phone
-      message: text!
+      # The visitor's words stay as they wrote them.
+      name: { type: string!, locked: true }
+      email: { type: email!, locked: true }
+      phone: { type: phone, locked: true }
+      message: { type: text!, locked: true }
       # The business's own: never asked of the visitor.
       status: { type: new | answered, default: new, by: app }
+      note: { type: text, by: app }   # only the team reads it
 
 actions:
   answered:
     on: Message
     when: { status: new }
     set: { status: answered }
+  writeNote:
+    on: Message
+    set: { note: }
 
 pages:
   home:
@@ -65,7 +70,7 @@ pages:
     filters: [status]
     defaultFilter: { status: new }
     sortable: [createdAt]
-    actions: [answered]
+    actions: [answered, writeNote]
   team:
     users: manage
   privacy:
