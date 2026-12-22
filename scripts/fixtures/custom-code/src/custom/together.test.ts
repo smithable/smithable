@@ -3,7 +3,12 @@
 import { count, desc, eq } from "drizzle-orm";
 import { beforeEach, expect, test, vi } from "vitest";
 import { db } from "#/db";
-import { auditLog, customers as customerTable, orders as orderTable, outgoingMail } from "#/db/schema";
+import {
+  auditLog,
+  customers as customerTable,
+  orders as orderTable,
+  outgoingMail,
+} from "#/db/schema";
 import { committed, runDaily } from "#/generated/hooks";
 import { ledger } from "#/generated/plugins/ledger/hooks";
 import type { Caller } from "#/generated/use/caller.server";

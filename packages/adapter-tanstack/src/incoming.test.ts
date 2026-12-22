@@ -137,7 +137,9 @@ test("a custom, signed call: an HMAC of the body, and a stub of the project's ow
   expect(route).toContain(
     "const handled = handle as (body: unknown, caller: Caller | null, claim: Claim & ((tx: SeenTx) => void)) => Promise<void>;",
   );
-  expect(route).toContain("await asCaller(caller, (given) => handled(body, given, claimOf(claim)));");
+  expect(route).toContain(
+    "await asCaller(caller, (given) => handled(body, given, claimOf(claim)));",
+  );
   // One saved with its changes is kept, also when a hook failed after them (T4721).
   expect(route).toContain(
     "else if (mine) db.delete(incomingSeen).where(and(mine, eq(incomingSeen.done, false))).run();",

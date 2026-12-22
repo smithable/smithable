@@ -2943,7 +2943,10 @@ ${dropPictures(
   (k) => `changed.${k}?.file`,
   (k) => `(changed.${k} ?? []).map((p) => p.file)`,
   (k) => (pictureLists.includes(k) ? `(changed.${k} ?? [])` : `changed.${k}`),
-).replace(/^ {4}/gm, "        ")}        await afterChange("afterUpdate", "${model.name}", changed, viewer);
+).replace(
+  /^ {4}/gm,
+  "        ",
+)}        await afterChange("afterUpdate", "${model.name}", changed, viewer);
       },
     };
   },

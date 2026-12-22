@@ -55,7 +55,9 @@ function step<T>(run: Run, work: (now: Running) => T): T {
   const now = running.get(run);
   if (!now) throw new Error("Only together gives the functions that make its steps.");
   if (now.steps.ended)
-    throw new Error("This together has ended: its functions work only inside the function it runs.");
+    throw new Error(
+      "This together has ended: its functions work only inside the function it runs.",
+    );
   if (now.steps.wrong) throw now.steps.wrong.error;
   try {
     return work(now);
@@ -89,7 +91,9 @@ export async function allOrNothing<Use, T>(
   const viewer = accepted(caller);
   const claimed = claim === undefined ? undefined : claims.get(Object(claim));
   if (claim !== undefined && (!claimed || claimed.within !== current()))
-    throw new Error("This claim is not the one this incoming call was given. Pass that on as it is.");
+    throw new Error(
+      "This claim is not the one this incoming call was given. Pass that on as it is.",
+    );
   const after: Running["after"] = [];
 
   const result = db.transaction((tx) => {
