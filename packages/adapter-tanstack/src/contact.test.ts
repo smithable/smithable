@@ -180,7 +180,7 @@ test("a mail that cannot be queued leaves the message kept, the sender thanked a
       action: "mail not sent",
       model: "Enquiry",
       record: 40,
-      details: { outgoing: "contact", error: "SQLITE_FULL" },
+      details: { outgoing: ":contact", error: "SQLITE_FULL" },
     },
   ]);
   expect(JSON.stringify(m.logged)).not.toMatch(/@|porch|disk/i);
@@ -220,7 +220,7 @@ test("a kept message is mailed with its own fields and page, and one nobody can 
       action: "mail not sent",
       model: "Enquiry",
       record: 40,
-      details: { outgoing: "contact", error: "NO_ADDRESS" },
+      details: { outgoing: ":contact", error: "NO_ADDRESS" },
     },
   ]);
   // One the app keeps nowhere is refused, as before.

@@ -85,7 +85,7 @@ export async function mailOwner(
       audit(db, viewer, {
         action: "mail not sent",
         ...kept,
-        details: { outgoing: "contact", error: why },
+        details: { outgoing: ":contact", error: why },
       });
     } catch (unwritten) {
       log.error("Activity could not say so", { ...kept, error: unwritten });
