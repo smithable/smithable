@@ -197,8 +197,8 @@ export function LegalPage({
       {(facts.signIn || facts.mailContact || facts.mailAbout.length > 0) && (
         <Part title={w.legalMailTitle}>
           {facts.signIn && <p>{w.legalMailSignIn}</p>}
-          {facts.mailContact && <p>{w.legalMailContact(facts.mailContact)}</p>}
           {facts.mailAbout.length > 0 && <p>{w.legalMailEvents(facts.mailAbout)}</p>}
+          {facts.mailContact && <p>{w.legalMailContact(facts.mailContact)}</p>}
           {running?.mail && <p>{w.legalMailServer(running.mail)}</p>}
         </Part>
       )}
