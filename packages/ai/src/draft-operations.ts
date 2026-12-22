@@ -771,10 +771,12 @@ export async function draftProjectByOperations(options: {
         continue;
       }
       const answered = "problem" in read ? [] : (read.operations as Step[]);
-      const steps = (adding ? addingSteps(files, answered) : answered).slice(
-        0,
-        MAX_OPERATIONS - done.length,
-      );
+      const room = MAX_OPERATIONS - done.length;
+      const wanted = adding ? addingSteps(files, answered) : answered;
+      // With no room for all of them, what goes and what it makes room for could be parted.
+      const steps = (
+        adding && wanted.length > room ? wanted.filter((step) => ADDS.has(step.op)) : wanted
+      ).slice(0, room);
       // The flaws are as intended: what the app lacks is still to be added.
       if (steps.length === 0 && nextWaiting()) continue;
       if (steps.length === 0) {

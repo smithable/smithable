@@ -476,6 +476,19 @@ test("a link the list filters by and a mail shows leaves both, and nothing else 
   expect(spec).toMatch(/show: \[email, wanted\]/);
   expect(spec).toContain("wanted: date");
 
+  // With room for two more operations (of 160), the mail does not lose a link that stays.
+  const texts = Array.from(
+    { length: 158 - (await drafted([[...FIRST, ...used]])).ops.length },
+    (_, i) => ({
+      op: "setText",
+      args: { path: ["pages", "home", "title"], text: `Roofs ${i}` },
+    }),
+  );
+  const full = await drafted([[...FIRST, ...used, ...texts], REMEDY]);
+  expect(full.spec).toContain("photos: pictures");
+  expect(full.spec).toContain("about: Project");
+  expect(full.spec).toMatch(/show: \[email, about, wanted\]/);
+
   // Two links in one mail leave it together.
   const second = { op: "addField", args: { model: "Enquiry", field: "like", type: "Project" } };
   const [wanted, filters, mail] = used;
