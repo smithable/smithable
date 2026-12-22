@@ -4,8 +4,33 @@ import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { git } from "./git.js";
 
 const turns = new Map<string, Promise<void>>();
+/** Told of each new commit a writer of this process made, once it has let the project go. */
+type Tell = (root: string, revision: string) => void;
+let committed: Tell | undefined;
+export function afterProjectChange(told: Tell | undefined): void {
+  committed = told;
+}
+/**
+ * The current commit; nothing when nobody is told. Read while the project is held, so before
+ * COMMIT or ROLLBACK: another writer may commit right after either.
+ */
+function headOf(root: string): string | undefined {
+  try {
+    return committed && (git(root, ["rev-parse", "--verify", "HEAD"]).out.trim() || undefined);
+  } catch {
+    return undefined;
+  }
+}
+/** The change stands whatever comes of telling it. */
+function tell(root: string, before: string | undefined, now: string | undefined): void {
+  if (!now || now === before) return;
+  try {
+    committed?.(root, now);
+  } catch {}
+}
 /** Another writer holds the project: this change is refused for now, and may be asked again. */
 export class ProjectBusyError extends Error {}
 /**
@@ -72,13 +97,18 @@ export async function withProjectMutation<T>(
   turns.set(root, tail);
   await prior;
   let database: DatabaseSync | undefined;
+  let before: string | undefined;
+  let now: string | undefined;
   try {
     database = lock(root, 10000);
+    before = headOf(root);
     try {
       const result = await work(root);
+      now = headOf(root);
       database.exec("COMMIT");
       return result;
     } catch (error) {
+      now = headOf(root);
       database.exec("ROLLBACK");
       throw error;
     }
@@ -86,6 +116,7 @@ export async function withProjectMutation<T>(
     database?.close();
     release();
     if (turns.get(root) === tail) turns.delete(root);
+    tell(root, before, now);
   }
 }
 
@@ -96,14 +127,19 @@ export function withProjectMutationSync<T>(dir: string, work: (root: string) => 
   if (turns.has(root))
     throw new ProjectBusyError("Another request is changing this project. Retry when it finishes.");
   const database = lock(root, 0);
+  const before = headOf(root);
+  let now: string | undefined;
   try {
     const result = work(root);
+    now = headOf(root);
     database.exec("COMMIT");
     return result;
   } catch (error) {
+    now = headOf(root);
     database.exec("ROLLBACK");
     throw error;
   } finally {
     database.close();
+    tell(root, before, now);
   }
 }

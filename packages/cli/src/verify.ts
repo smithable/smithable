@@ -20,6 +20,8 @@ import {
   type Depth,
   deepen,
   type Effect,
+  KEPT_PATH,
+  noKeptRule,
   type SpecIR,
   setCheck,
   storageOf,
@@ -82,10 +84,88 @@ export function readKept(dir: string, revision: string, where: Where): Verificat
       const initial = unverified(v.base, v.environment, v.depth);
       v.checks.splice(position, 0, checkOf(initial, "dependencies"));
     }
+    const at = v.checks.findIndex((check) => check.id === "kept");
+    v.checks.splice(
+      at < 0 ? v.checks.findIndex((check) => check.id === "browser") : at,
+      at < 0 ? 0 : 1,
+      rulesCheck(dir, revision, where, v.checks[at]),
+    );
     return v;
   } catch {
     return undefined;
   }
+}
+
+/**
+ * What the run of the kept rules (kept-run.ts) said of a revision, in a file only that run writes:
+ * whatever else is verified meanwhile neither waits for it nor puts an older answer back.
+ */
+export interface RulesFile {
+  /** The run that started last has the word. */
+  run: string;
+  /** When it started; a run that never ended is told from one that is going on. */
+  started: number;
+  ended?: boolean;
+  engine: string;
+  check: Check;
+}
+const rulesPath = (dir: string, revision: string, where: Where) =>
+  join(dir, KEPT, `${revision}-${where}.rules.json`);
+export function readRules(dir: string, revision: string, where: Where): RulesFile | undefined {
+  try {
+    const file = JSON.parse(treeText(rulesPath(dir, revision, where))) as RulesFile;
+    return file.check?.id === "kept" ? file : undefined;
+  } catch {
+    return undefined;
+  }
+}
+export function writeRules(dir: string, revision: string, where: Where, file: RulesFile): void {
+  writeTreeFile(rulesPath(dir, revision, where), `${JSON.stringify(file, null, 2)}\n`);
+}
+/** The longest a run may take; one that has not ended well after it was cut off. */
+export const RULES_MOST = 3 * 60_000;
+
+/**
+ * The `kept` check of a revision: its own run's answer, or why there is none. `noted` is the check
+ * as the revision's other result has it: whether there was a rule then.
+ */
+function rulesCheck(dir: string, revision: string, where: Where, noted?: Check): Check {
+  const check = (state: Check["state"], says: string, reason?: string): Check => ({
+    id: "kept",
+    kind: "unit",
+    state,
+    says,
+    ...(reason ? { reason } : {}),
+  });
+  const again = "Run smithable verify --kept.";
+  const file = readRules(dir, revision, where);
+  // A rule holds for the engine it ran on.
+  if (file?.engine === VERSION)
+    return file.ended || Date.now() - file.started < 2 * RULES_MOST
+      ? file.check
+      : check("inconclusive", "The check was cut off before it ended.", again);
+  const had = noted
+    ? noted.state !== "not-configured"
+    : git(dir, ["cat-file", "-e", `${revision}:${KEPT_PATH}`]).ok;
+  if (!had) return check("not-configured", "The app has no rule you asked to keep checked.");
+  return where === "hosted"
+    ? check("not-run", "Rules are not checked on the hosted service yet.")
+    : check("not-run", "Not checked since your last change.", again);
+}
+
+/** The kept result of a revision, or the one it starts with. */
+export function resultFor(
+  dir: string,
+  revision: string,
+  env: Verification["environment"],
+  depth: Depth,
+): Verification {
+  const kept = readKept(dir, revision, env.where);
+  if (kept) return kept;
+  const v = { ...unverified(projectRevision(dir), env, depth), revision };
+  const rules = rulesCheck(dir, revision, env.where);
+  v.checks = v.checks.map((c) => (c.id === "kept" ? rules : c));
+  return v;
 }
 
 /** The custom files that use a concept ("field:Customer.phone"), from the project's index. */
@@ -436,9 +516,13 @@ const LABEL: Record<CheckId, string> = {
   dependencies: "Dependency setup",
   typecheck: "Type check",
   tests: "Tests",
+  kept: "Rules you keep",
   browser: "Browser flow",
   outside: "Outside the app",
 };
+
+/** An app without a kept rule: nothing is said of the check. */
+const nothingKept = (c: Check) => c.id === "kept" && c.state === "not-configured";
 
 /** After a change: a line per check that did not pass, the ones beyond its depth in one. */
 export function notPassedLines(v: Verification): string {
@@ -446,6 +530,7 @@ export function notPassedLines(v: Verification): string {
   const beyond: string[] = [];
   for (const c of v.checks) {
     if (c.state === "passed" || (c.state === "not-configured" && c.id === "outside")) continue;
+    if (nothingKept(c)) continue;
     if (c.state === "not-run" && !DEPTH_CHECKS[v.depth].includes(c.id)) {
       beyond.push(LABEL[c.id].toLowerCase());
       continue;
@@ -463,11 +548,20 @@ export function notPassedLines(v: Verification): string {
 }
 
 /** Every check, for `smithable verify`. */
+/** With more than one kept rule, a line for each. */
+const rulesLines = (c: Check) =>
+  (c.evidence?.rules?.length ?? 0) > 1
+    ? c.evidence?.rules
+        ?.map((r) => `    “${r.asked}” ${r.state.replace("-", " ")}: ${r.says}\n`)
+        .join("")
+    : "";
+
 function allLines(v: Verification): string {
   return `${v.revision.slice(0, 12)} (${v.environment.where}), depth ${v.depth}:\n${v.checks
+    .filter((c) => !nothingKept(c))
     .map(
       (c) =>
-        `  ${LABEL[c.id]}: ${c.state.replace("-", " ")}${c.state === "not-run" ? "" : `. ${c.says}`}${c.reason && c.state !== "passed" ? ` (${c.reason})` : ""}\n`,
+        `  ${LABEL[c.id]}: ${c.state.replace("-", " ")}${c.state === "not-run" && c.id !== "kept" ? "" : `. ${c.says}`}${c.reason && c.state !== "passed" ? ` (${c.reason})` : ""}\n${rulesLines(c)}`,
     )
     .join("")}${v.consequences.map((c) => `  ${c.says}\n`).join("")}`;
 }
@@ -563,6 +657,7 @@ export function verify(
   if (refused) {
     io.err(refused);
     const v = unverified("", env, depth);
+    if (!existsSync(join(dir, KEPT_PATH))) noKeptRule(v);
     for (const c of v.checks) c.reason = "uncommitted edits: nothing was verified";
     if (flags.json) return print(v, 1);
     flags.onResult?.(v);
@@ -570,8 +665,9 @@ export function verify(
   }
   const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
   const kept = readKept(dir, revision, env.where);
-  const v = kept ?? { ...unverified(projectRevision(dir), env, depth), revision };
+  const v = kept ?? resultFor(dir, revision, env, depth);
   if (!kept) {
+    const rules = checkOf(v, "kept");
     const { ir, auth } = loadSpec(dir, quiet);
     setCheck(
       v,
@@ -584,6 +680,8 @@ export function verify(
         setCheck(v, id, "not-run", "Not run.", {
           reason: "It runs with a change (smithable op); this revision has no result from one.",
         });
+    // The rules have a run of their own: what it said stands, whatever the spec's check says.
+    v.checks = v.checks.map((c) => (c.id === "kept" ? rules : c));
   }
   // A browser report is recorded at depth browser, over the checks of the depths before it.
   deepen(v, flags.record ? "browser" : depth);
@@ -596,7 +694,9 @@ export function verify(
       )
     )
       runDeeper(dir, v, true, flags.out);
-    const failed = v.checks.find((c) => c.id !== "browser" && c.state === "failed");
+    const failed = v.checks.find(
+      (c) => c.id !== "browser" && c.id !== "kept" && c.state === "failed",
+    );
     if (failed) {
       io.err(
         `The browser report is not recorded: the ${LABEL[failed.id].toLowerCase()} check failed.\n`,

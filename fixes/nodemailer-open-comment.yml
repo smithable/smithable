@@ -1,0 +1,8 @@
+id: nodemailer-open-comment
+title: The mail library could send to another domain than the one a recipient address ends in, when a bracket and a comment in the address were both left open.
+severity: security
+exposure: A mail the app sends to an address someone typed (a sign-in code, an invitation) could have gone to another domain than the one the app read. No case is known.
+introduced: unknown
+affects:
+  stack: [nodemailer]
+migration: none

@@ -9,13 +9,22 @@ import {
 } from "node:fs";
 import { delimiter, join } from "node:path";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
-import { checkOf, setCheck, unverified } from "@smithable/core";
+import { checkOf, setCheck, unverified, type Verification } from "@smithable/core";
 import { expect, test, vi } from "vitest";
 import { run } from "./cli.js";
 import { git } from "./git.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
-import { browserFromReport, dataCheck, keep, keptPath, readKept, verify } from "./verify.js";
+import {
+  browserFromReport,
+  dataCheck,
+  environment,
+  keep,
+  keptPath,
+  readKept,
+  verify,
+  writeRules,
+} from "./verify.js";
 
 const env = { where: "local" as const, engine: "test" };
 
@@ -312,6 +321,17 @@ test("--record reuses a kept result's passed type check and tests", () => {
   const recorded = JSON.parse(io.stdout);
   expect(checkOf(recorded, "browser").state).toBe("passed");
   expect(checkOf(recorded, "tests").state).toBe("passed");
+
+  // A kept rule that does not hold is said, and keeps no report of the browser out.
+  const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
+  const check = { id: "kept", kind: "unit", state: "failed", says: "It does not hold." } as const;
+  const engine = environment().engine;
+  writeRules(dir, revision, "local", { run: "1", started: Date.now(), ended: true, engine, check });
+  const again = captureIo();
+  expect(verify(dir, again, { json: true, record: report })).toBe(1);
+  const second = JSON.parse(again.stdout) as Verification;
+  expect(checkOf(second, "browser").state).toBe("passed");
+  expect(checkOf(second, "kept").state).toBe("failed");
 });
 
 test("op --json prints the operation's result alone on stdout, its words on stderr", async () => {
