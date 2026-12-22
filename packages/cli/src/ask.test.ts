@@ -4,6 +4,7 @@ import { expect, test, vi } from "vitest";
 import {
   aiProviders,
   applyProposal,
+  ask,
   folderStore,
   proposalOutcome,
   providersFor,
@@ -79,6 +80,75 @@ test("what a request used: tokens in and out, the cost, and the calls the cache 
   ).toBe(
     "Smithable model (m) · 1,200 tokens (1,000 in, 200 out) · $0.0030 · 1 of 2 calls from the cache",
   );
+});
+
+test("a request half of which can be done says both; only --part does the half (T4693)", async () => {
+  const dir = tempDir("smithable-plan-");
+  const example = new URL("../../../examples/crm/", import.meta.url);
+  for (const name of ["smithable.yml", "smithable.auth.yml", "smithable.content.yml"])
+    if (existsSync(new URL(name, example)))
+      writeFileSync(join(dir, name), readFileSync(new URL(name, example)));
+  const wants = "the route between the customers";
+  const partly = {
+    kind: "operations",
+    operations: [{ op: "addField", args: { model: "Customer", field: "mobile", type: "phone" } }],
+    leaves: [{ wants, why: "Nothing works out a route." }],
+    work: [{ does: "asks a map service for the order", place: "action" }],
+    risks: ["Addresses the service does not find."],
+  };
+  const cannot = { kind: "none", reason: "I can't.", leaves: partly.leaves };
+  let answer: object = partly;
+  vi.stubEnv("SMITHABLE_MODEL", "stand-in");
+  vi.stubEnv("SMITHABLE_MODEL_URL", "http://model.invalid/v1");
+  vi.stubEnv("SMITHABLE_MODEL_KEY", "none");
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      model: "stand-in",
+      choices: [{ message: { content: JSON.stringify(answer) }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 1, completion_tokens: 1 },
+    }),
+  );
+  const run = vi.spyOn(operations, "runOperation").mockResolvedValue(0);
+  const request = "Add a mobile number to customers and show the route between them";
+  const tried = async (flags: { yes: boolean; part?: boolean }) => {
+    const io = captureIo();
+    return { code: await ask(dir, io, request, flags), out: io.stdout, err: io.stderr };
+  };
+  try {
+    // A yes to everything is no yes to a half.
+    const yes = await tried({ yes: true });
+    expect(yes.code, yes.err).toBe(1);
+    for (const said of [
+      "I can do a part of this:",
+      `I can't do this part:\n  - ${wants}: Nothing works out a route.`,
+      "It could be built as custom code:\n  - asks a map service for the order",
+      "What may still not work:\n  - Addresses the service does not find.",
+      "Add --part",
+    ])
+      expect(yes.out).toContain(said);
+    expect(run).not.toHaveBeenCalled();
+    const part = await tried({ yes: true, part: true });
+    expect(part.code, part.err).toBe(0);
+    expect(part.out).toContain(`Not in it: ${wants}.`);
+    expect(run.mock.calls.map((call) => call[2])).toEqual(["addField"]);
+    // With no part that can be done, asking for it does nothing: an answer, as any "I can't" is.
+    answer = cannot;
+    for (const flags of [{ yes: true, part: true }, { yes: true }, { yes: false }])
+      expect((await tried(flags)).code).toBe(0);
+    // A rest he did not manage is no answer: a script must not read it as settled.
+    answer = {
+      ...partly,
+      operations: [{ op: "addField", args: { model: "Nobody", field: "mobile", type: "phone" } }],
+    };
+    const unsettled = await tried({ yes: true, part: true });
+    expect(unsettled.out).toContain("I didn't manage the rest of it.");
+    expect(unsettled.code).toBe(1);
+    expect(run).toHaveBeenCalledTimes(1);
+  } finally {
+    run.mockRestore();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
 });
 
 test("a proposal's outcome is logged under its id, for training data", () => {

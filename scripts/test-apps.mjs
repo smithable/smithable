@@ -40,6 +40,7 @@ import {
 import { checkAskDictation } from "./ask-dictation-harness.mjs";
 import { killTree } from "./dev-app.mjs";
 import { startFakeModel } from "./fake-model.mjs";
+import { heldRoute } from "./held-route.mjs";
 import { heroUnreadable } from "./hero-contrast.mjs";
 import { answers, P } from "./patience.mjs";
 import { APP_OFFSETS, APP_PORT, checkPorts, claimPort, devServerArgs } from "./ports.mjs";
@@ -6210,8 +6211,55 @@ async function picturesFlow(dir, base) {
     await page.waitForURL(/\/posts$/);
     if (readdirSync(uploads).length !== before.size + (await files(0)))
       throw new Error("the removed picture's files were not deleted");
+    // Last, and not saved: a picture sent is stored before its record is. A replaced picture's old
+    // description goes; one typed while the new picture is on its way stays (T4793).
+    await open(page, `${base}/posts/1`);
+    const description = page.getByLabel("Description of picture 1");
+    const shown = page.locator('[data-part="picture"] img').first();
+    const replaceWith = async (name, meanwhile) => {
+      const old = await shown.getAttribute("src");
+      let letGo;
+      const wait = new Promise((resolve) => {
+        letGo = resolve;
+      });
+      const hold = heldRoute(async (route) => {
+        await wait;
+        await route.continue();
+      });
+      const sent = "**/files/post/gallery*";
+      await page.route(sent, hold);
+      try {
+        const chooser = page.waitForEvent("filechooser");
+        await page.getByRole("button", { name: "Replace picture 1" }).click();
+        const sending = page.waitForRequest(sent, { timeout: 20000 * P });
+        await (await chooser).setFiles(join(dir, "public", "images", name));
+        await sending;
+        await meanwhile?.();
+      } finally {
+        letGo();
+        await hold.remove(page, sent);
+      }
+      // The browser's own copy of the new picture, in the old one's place.
+      await page.waitForFunction(
+        (before) => {
+          const src = document.querySelector('[data-part="picture"] img')?.getAttribute("src");
+          return src?.startsWith("blob:") && src !== before;
+        },
+        old,
+        { timeout: 20000 * P },
+      );
+      return description.inputValue();
+    };
+    const typed = await replaceWith("hero.webp", () => description.fill("The new studio"));
+    if (typed !== "The new studio")
+      throw new Error(`a description typed while the picture was sent became "${typed}"`);
+    const untouched = await replaceWith("gallery/coast.webp", async () => {
+      if ((await description.inputValue()) !== typed)
+        throw new Error("the kept description was gone before the next picture");
+    });
+    if (untouched !== "") throw new Error(`the old picture's description stayed ("${untouched}")`);
     console.log(
-      "  ✓ browser: several pictures are added at once, described, reordered (the first is the cover) and served in order, with their smaller copies; removing one deletes its files",
+      "  ✓ browser: several pictures are added at once, described, reordered (the first is the cover) and served in order, with their smaller copies; removing one deletes its files; a replaced one drops its description but keeps one typed meanwhile",
     );
   } catch (error) {
     console.log(
@@ -8185,6 +8233,28 @@ async function landingFlow(dir, base) {
     if (await page.locator('[data-section="classes"] [data-part="placeholder"]').count())
       throw new Error("cards of a model without pictures show placeholders");
     console.log("  ✓ browser: cards of a model without pictures stay text cards");
+    // From a page in the site's frame the home page, which has its own, is made once: the frame
+    // changes in the same step as the page (T4813).
+    await open(page, `${base}/about`);
+    await page.locator("body[data-hydrated=true]").waitFor({ timeout: 10000 * P });
+    await page.evaluate(() => {
+      // Each one by itself, also one that is gone again before this is told of it.
+      window.made = new Set();
+      const found = '[data-section="classes"]';
+      new MutationObserver((changes) => {
+        for (const { addedNodes, removedNodes } of changes)
+          for (const node of [...addedNodes, ...removedNodes]) {
+            if (node.matches?.(found)) window.made.add(node);
+            for (const inner of node.querySelectorAll?.(found) ?? []) window.made.add(inner);
+          }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await page.getByRole("banner").getByRole("link", { name: "Stillwater Yoga" }).click();
+    await page.locator('[data-section="classes"]').waitFor({ timeout: 10000 * P });
+    await page.waitForTimeout(1000);
+    const made = await page.evaluate(() => window.made.size);
+    if (made !== 1) throw new Error(`the home page was made ${made} times from the about page`);
+    console.log("  ✓ browser: the home page is made once when it is reached from the about page");
     // The site's frame: the public pages as a menu (a button on a phone), contact details below.
     await page
       .getByRole("banner")
@@ -10476,7 +10546,7 @@ async function askFlow(dir) {
           throw new Error(`the code commit touches more than src/custom: ${files.join(", ")}`);
         if (
           !readFileSync(join(dir, "src/custom/queries/churn-risk.ts"), "utf8").includes(
-            "orderData.list",
+            "orders.list",
           )
         )
           throw new Error("the query's code was not written");

@@ -31,6 +31,7 @@ import {
   visitorWarnings,
 } from "@smithable/core";
 import { noSignIn, summarize } from "@smithable/index";
+import { customNew, outsideLines } from "./custom-code.js";
 import { gitRead } from "./git.js";
 import { maintenanceInfo } from "./maintenance.js";
 import { lostFields } from "./op.js";
@@ -607,6 +608,18 @@ export function releaseReview(dir: string, options: { hosted?: boolean } = {}) {
               .filter((w) => !WORTH_NOTING.has(w.code))
               .map((w) => w.says),
           ]
+        : [],
+    // What the app's own code uses that it may not: it stops the release, whoever wrote it.
+    ownCode:
+      current.ir && current.auth
+        ? outsideLines(
+            customNew(dir, {
+              ir: current.ir,
+              auth: current.auth,
+              content: current.content,
+              ux: current.ux,
+            }) ?? [],
+          )
         : [],
     assets: assetReview(dir),
     // Generated pictures that would present the owner's work, each with a choice (§6 of picture-kinds.md).

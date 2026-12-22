@@ -1,0 +1,8 @@
+id: picture-replace-keeps-typed
+title: A description typed while a gallery picture was being replaced was lost when the new picture arrived.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/PictureInput.tsx]
+migration: none

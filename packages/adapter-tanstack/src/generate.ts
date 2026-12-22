@@ -671,7 +671,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       // The app's own styles, on the kit's data-* hooks (see the README); created once.
       custom("src/custom/styles.css", CUSTOM_STYLES),
       generated("smithable.lock", smithableLock(ir, options)),
-      generated("README.md", readme(ir, false, auth)),
+      generated("README.md", readme(ir, false, auth, Object.keys(options.packages ?? {}))),
       generated("public/favicon.svg", favicon(ir, options)),
       // Browser push (notifications.md §4): the worker, the manifest and the server functions.
       ...(pushEntries(ir, auth).length

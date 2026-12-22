@@ -116,7 +116,7 @@ test("a first build says that a mail the description asks for is not set up, and
       if (error.message !== "drafted") throw error;
     });
     if (!assumed) throw new Error(said.join(""));
-    return assumed.filter((a) => /asks for a mail/.test(a.question));
+    return assumed.filter((a) => /asks for a (mail|notice)/.test(a.question));
   };
   const site =
     "A website for a roofing firm. Visitors see our services and our contact details, and send an enquiry asking for a quote.";
@@ -139,4 +139,14 @@ test("a first build says that a mail the description asks for is not set up, and
   });
   expect(await build(asked, draft([mail("admin")]))).toEqual([]);
   expect(await build(asked, draft([mail("nobody")]))).toHaveLength(1);
+  // In words the rule does not know, the refused step itself says that one was asked for (T4806).
+  const other = `${site} Each enquiry should also land in our inbox.`;
+  expect(await build(other)).toEqual([]);
+  expect(await build(other, draft([mail("nobody")]))).toEqual([
+    expect.objectContaining({
+      question: "Your description asks for a notice. Is it set up?",
+      chosen: expect.stringContaining("not set up yet"),
+    }),
+  ]);
+  expect(await build(other, draft([mail("admin")]))).toEqual([]);
 });

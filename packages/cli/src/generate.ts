@@ -20,6 +20,7 @@ import {
 import { YamlEditor } from "@smithable/core";
 import { cardFiles } from "./card.js";
 import { installing as installBecause } from "./change-timing.js";
+import { CUSTOM_CODE, customCodeText, customOutside } from "./custom-code.js";
 import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
 import { runtimeUpgradeInstruction, templateKitRevision } from "./maintenance.js";
@@ -259,6 +260,11 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     changes.push({ path: join(dir, path), data: null, removeIf: { root: dir, sha256 } });
   }
   changes.push({ path: join(dir, RECORD), data: serializeRecord(next) });
+  // What the app's own code took from outside the approved surface before there was a check
+  // (custom-code-surface.md §4): written down once, then only ever shorter.
+  const customCode = customCodeText(dir, customOutside(dir, { ir, auth, content, ux }));
+  if (!existsSync(join(dir, CUSTOM_CODE)) || treeText(join(dir, CUSTOM_CODE)) !== customCode)
+    changes.push({ path: join(dir, CUSTOM_CODE), data: customCode });
   // One child for all of them where the project has its own user.
   if (flags.writes) flags.writes.change(changes);
   else changeTree(changes);
@@ -609,7 +615,7 @@ function migrate(
  * The libraries smithable.context.yml adds for custom code ("packages: { chart.js: 4.4.1 }"),
  * or why they can't be used: the stack profile's own packages are Smithable's to keep in step.
  */
-function declaredPackages(dir: string): Record<string, string> | string {
+export function declaredPackages(dir: string): Record<string, string> | string {
   const path = join(dir, "smithable.context.yml");
   if (!existsSync(path)) return {};
   const packages = new YamlEditor(treeText(path)).get(["packages"]);
