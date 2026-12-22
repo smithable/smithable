@@ -68,18 +68,18 @@ export function repairDraftJson(text: string): string | undefined {
 export function operationsInText(text: string): unknown {
   let depth = 0;
   let start = 0;
-  // Braces inside a string do not count. A JSON string stays on its line, so a lone quote in the
-  // text before the answer reaches no further than its own.
-  for (const { 0: token, index } of text.matchAll(/[{}]|"(?:[^"\\\n]|\\.)*"/g)) {
-    if (token === "{" && depth++ === 0) start = index;
-    if (token !== "}" || depth === 0 || --depth > 0) continue;
+  // Brackets inside a string do not count. A JSON string stays on its line, so a lone quote in the
+  // text before the answer reaches no further than the end of its own.
+  for (const { 0: token, index } of text.matchAll(/[{}[\]]|"(?:[^"\\\n]|\\.)*"?/g)) {
+    if (/[{[]/.test(token[0] as string) && depth++ === 0) start = index;
+    if (!/[}\]]/.test(token[0] as string) || depth === 0 || --depth > 0) continue;
     try {
       const answer = answerOf(JSON.parse(text.slice(start, index + 1)));
       if (!answer || typeof answer !== "object" || !("operations" in answer)) continue;
       const rest = text.slice(0, start) + text.slice(index + 1);
       return /"operations\\?"/.test(rest) ? undefined : answer;
     } catch {
-      // Braces in the text around the answer.
+      // Brackets in the text around the answer.
     }
   }
   return undefined;

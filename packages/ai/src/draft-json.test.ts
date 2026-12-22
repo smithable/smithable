@@ -207,7 +207,7 @@ test.each([
   ["a code fence", `\`\`\`json\n${JSON.stringify(ANSWER, null, 2)}\n\`\`\``],
   ["a fence that only ends", `${JSON_ANSWER}\n\`\`\``],
   ["a stray tag on both sides", `<invoke name="addSection">\n</invoke>\n${JSON_ANSWER}\n</invoke>`],
-  ["other braces first", `First { "form": "Enquiry" }, then {this}.\n${JSON_ANSWER}`],
+  ["other braces first", `First { "form": "Enquiry" }, then {this} and [that].\n${JSON_ANSWER}`],
   ["a lone quote first", `A 6" pipe.\n${JSON_ANSWER}`],
   ["a function call's wrapper", `Here:\n${JSON.stringify({ arguments: ANSWER })}`],
 ])("an answer with %s is read without a second request (T4808)", async (_, text) => {
@@ -222,10 +222,18 @@ test.each([
   ["a second one in a wrapper", `${JSON_ANSWER}\n${JSON.stringify({ arguments: JSON_ANSWER })}`],
   ["a broken one beside it", `{"operations": [{"op": }]}\nI mean:\n${JSON_ANSWER}`],
   ["one that stops short", `Here it is:\n${JSON_ANSWER.slice(0, -2)}`],
+  ["one in a list that stops short", `Here:\n[${JSON_ANSWER}`],
+  ["one in a list", `Here:\n[${JSON_ANSWER}]`],
   ["one inside another object", `Here:\n{"plan": ${JSON_ANSWER}}`],
 ])("an answer with %s is asked for again (T4808)", async (_, text) => {
   expect(operationsInText(text)).toBeUndefined();
   const { provider, calls } = fake([text, '{"operations":[]}']);
   expect(await completeDraftJson(provider, request, [])).toEqual({ operations: [] });
   expect(calls).toHaveLength(2);
+});
+
+test("a long answer full of quotes is read in one pass (T4808)", () => {
+  const started = performance.now();
+  expect(operationsInText(`"${'\\"'.repeat(200_000)}`)).toBeUndefined();
+  expect(performance.now() - started).toBeLessThan(2000);
 });
