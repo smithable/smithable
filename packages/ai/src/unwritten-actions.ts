@@ -50,10 +50,20 @@ export function withoutUnwritten<
       rest = result.files;
     } else beside.push(said[i] as string);
   }
-  const parts = read.operations.filter(unwritten).map(({ args }) => {
-    const intent = typeof args?.intent === "string" ? args.intent.trim() : "";
-    return intent.replace(/[.\s]+$/, "") || `the action "${String(args?.action)}"`;
+  // A part the answer itself leaves to the action, by its name, is not said a second time.
+  const own = list(answer.leaves).map((leaf) => {
+    const { wants, why } = (leaf ?? {}) as { wants?: unknown; why?: unknown };
+    return `${wants} ${why}`.split(/[^\p{L}\p{N}_]+/u);
   });
+  const parts = read.operations.filter(unwritten).map(({ args }) => {
+    const name = String(args?.action);
+    const intent = typeof args?.intent === "string" ? args.intent.trim() : "";
+    return {
+      wants: intent.replace(/[.\s]+$/, "") || `the action "${name}"`,
+      said: own.some((words) => words.includes(name)),
+    };
+  });
+  const work = list(answer.work);
   return {
     ...answer,
     // Its note speaks of the steps as they were.
@@ -61,11 +71,18 @@ export function withoutUnwritten<
     ...(kept.length ? { operations: kept } : { kind: "none", operations: [] }),
     leaves: [
       ...list(answer.leaves),
-      ...parts.map((wants) => ({
-        wants,
-        why: `It needs code that nobody has written yet: Smithable has no step of its own for it.${beside.length ? ` Left out with it: ${beside.join("; ")}.` : ""}`,
-      })),
+      ...parts
+        .filter(({ said }) => !said)
+        .map(({ wants }) => ({
+          wants,
+          why: `It needs code that nobody has written yet: Smithable has no step of its own for it.${beside.length ? ` Left out with it: ${beside.join("; ")}.` : ""}`,
+        })),
     ],
-    work: [...list(answer.work), ...parts.map((does) => ({ does, place: "action" }))],
+    work: [
+      ...work,
+      ...parts
+        .filter(({ said }) => !said || !work.length)
+        .map(({ wants }) => ({ does: wants, place: "action" })),
+    ],
   };
 }

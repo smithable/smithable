@@ -59,6 +59,31 @@ describe("an action whose code nobody has written", () => {
     });
   });
 
+  test("is not said twice where the answer leaves a part to it by name", () => {
+    const own = {
+      wants: "whether the websites answer",
+      why: "It needs custom code in the checkWebsites action.",
+    };
+    const work = [{ does: "Ask each address.", place: "action" }];
+    const answer = withoutUnwritten(files("status"), {
+      ...operations(owner, check),
+      leaves: [own],
+      work,
+    });
+    expect(answer).toMatchObject({ operations: [owner], leaves: [own], work });
+    expect(answer.leaves).toHaveLength(1);
+    expect(answer.work).toHaveLength(1);
+    // Another part, or one that only looks alike, does not stand for it.
+    const other = { wants: "a fax to each owner", why: "Nothing sends a fax." };
+    const both = withoutUnwritten(files("status"), {
+      ...operations(owner, check),
+      leaves: [other],
+      work,
+    });
+    expect(both.leaves).toEqual([other, expect.objectContaining({ wants })]);
+    expect(both.work).toHaveLength(2);
+  });
+
   test("is not one that sets fields, merges or splits: Smithable does those itself", () => {
     const crm = operations(
       step("addAction", { action: "close", on: "FollowUp", set: { done: true } }),
