@@ -810,10 +810,6 @@ export function dataModule(
       (p.pattern.kind === "settings" || p.pattern.kind === "onboarding") &&
       p.pattern.model === model.name,
   );
-  // A page that lets its viewer sort the list: the order goes into the query (marketplace.md §2.2).
-  const ordered = ir.pages.some(
-    (p) => p.pattern.kind === "crud" && p.pattern.model === model.name && p.sortable?.length,
-  );
   // Related records to include: the title of each referenced record (and user), and for
   // lists the listed records the viewer may read, with the titles of what they refer to.
   const withReferences = (m: ModelIR, except?: string) => [
@@ -1230,7 +1226,7 @@ ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
 ${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
-${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, capped, ordered, ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
+${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
 ${capped ? countFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, capacity, capacityCounted, capacityMax, deadlineOf }) : ""}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner, closes) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, read, getWith, ownedAuto, shownOne, liveList, compute, veils })}
 ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures })}${
@@ -3355,11 +3351,25 @@ function ownerOfFunction(c: NamesBlock): string {
 `;
 }
 
+/**
+ * What list takes after its condition, in the order it does for this model: a data page keeps to
+ * the newest, a page that lets its viewer sort puts the order in the query (marketplace.md §2.2),
+ * and an app's own code may ask for either (custom-code-surface.md §2), added last.
+ */
+export function listArguments(model: ModelIR, ir: SpecIR): ("limit" | "order")[] {
+  const capped = ir.pages.some(
+    (p) => p.pattern.kind === "data" && p.pattern.models.includes(model.name),
+  );
+  const sorted = ir.pages.some(
+    (p) => p.pattern.kind === "crud" && p.pattern.model === model.name && p.sortable?.length,
+  );
+  return sorted && !capped ? ["order", "limit"] : ["limit", "order"];
+}
+
 /** What list reads of the model. */
 interface ListBlock {
   n: ReturnType<typeof names>;
-  capped: boolean;
-  ordered: boolean;
+  args: ("limit" | "order")[];
   ownedAuto: boolean;
   listWith: string[];
   asListed: (given: string, lead: string, tail?: string) => string;
@@ -3367,15 +3377,16 @@ interface ListBlock {
 
 /** list: the records the viewer may read, newest first, narrowed, kept to a limit or sorted as its pages ask. */
 function listFunction(c: ListBlock): string {
-  const { n, capped, ordered, ownedAuto, listWith, asListed } = c;
+  const { n, args, ownedAuto, listWith, asListed } = c;
   const self = n.data;
   return `
-  /** The ${inert(n.pluralLabel.toLowerCase())} the viewer may read; \`where\` narrows them, e.g. to a search${capped ? "; `limit` keeps the newest (a data page)" : ""}${ordered ? "; `order` sorts them before the newest-first rest" : ""}. */
-  async list(viewer: Viewer | null, where?: SQL${capped ? ", limit?: number" : ""}${ordered ? ", order?: SQL" : ""}) {
+  /** The ${inert(n.pluralLabel.toLowerCase())} the viewer may read; \`where\` narrows them, e.g. to a search; \`limit\` keeps the first; \`order\` sorts them before the newest-first rest. */
+  async list(viewer: Viewer | null, where?: SQL, ${args.map((a) => (a === "limit" ? "limit?: number" : "order?: SQL")).join(", ")}) {
     if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
       where: and(${self}.readable(viewer), where),${withClause(listWith, "      ")}
-      orderBy: (t, { desc }) => [${ordered ? "...(order ? [order] : []), " : ""}desc(t.id)],${capped ? "\n      limit," : ""}
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit,
     }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
     ${asListed("rows", "return ")}
   },`;

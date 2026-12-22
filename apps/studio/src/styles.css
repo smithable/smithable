@@ -208,6 +208,17 @@ body {
   display: flex;
   flex-direction: column;
 }
+/* The words beside the folded Smith lie where the header's menus and the dialogs open (T4747):
+   they wait, unspent, while one of those is open. */
+body:has(
+  [data-studio-header] [aria-expanded="true"],
+  [role="dialog"],
+  dialog[open],
+  [data-studio-overlay]
+) [data-smith-hint] {
+  display: none;
+}
+
 .look-editor-dialog::backdrop {
   background: rgb(0 0 0 / 45%);
 }

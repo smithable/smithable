@@ -369,7 +369,13 @@ test("a contact form's mail that is refused, tried again and given up says only 
   await vi.advanceTimersByTimeAsync(0);
   const [row] = f.rows.mail;
   expect(row).toMatchObject({ entry: ":contact", tries: 1, error: "EMESSAGE 554" });
-  expect(f.audited).toEqual([]);
+  const first = {
+    action: "mail not sent yet",
+    model: "Enquiry",
+    record: 40,
+    details: { outgoing: ":contact", email: "owner@shop.example" },
+  };
+  expect(f.audited).toEqual([first]);
   await vi.advanceTimersByTimeAsync(60_000);
   await f.load().sendDue();
   expect(row).toMatchObject({ tries: 2, error: "EMESSAGE 554" });
@@ -377,6 +383,7 @@ test("a contact form's mail that is refused, tried again and given up says only 
   await f.load().sendDue();
   expect(row?.failedAt).toBeInstanceOf(Date);
   expect(f.audited).toEqual([
+    first,
     {
       action: "mail not sent",
       model: "Enquiry",
