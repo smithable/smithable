@@ -123,9 +123,9 @@ export function legalFacts(
     ir.pages.some((p) => p.pattern.kind === "custom") ||
     own.custom !== undefined;
   // The contact forms on records' pages: each mails what is written to the record's own person
-  // (or the user a field names), and may keep a copy as a record.
+  // (or the user a field names), and may keep a copy as a record. One that names nobody only keeps.
   const mailContact = ir.pages.flatMap((p) =>
-    p.pattern.kind === "crud" && p.contact
+    p.pattern.kind === "crud" && p.contact?.to
       ? [
           {
             about: plural(p.pattern.model),
