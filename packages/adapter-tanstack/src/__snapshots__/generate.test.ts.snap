@@ -23449,6 +23449,7 @@ import { auditLog, user } from "#/db/schema";
 import * as schema from "#/db/schema";
 import { AccessDenied, type Viewer } from "#/kit/access";
 import { forgetInLog, pruneAudit } from "#/kit/audit.server";
+import { setClockAt, setClockOffset } from "#/kit/now";
 import { classTypeData } from "./class-type.server";
 import { instructorData } from "./instructor.server";
 import { sessionData } from "./session.server";
@@ -24288,6 +24289,29 @@ describe("the audit log", () => {
     expect(row(recent.id)).toMatchObject({ title: "Old", address: "10.0.0.1" });
     expect(row(older.id)).toMatchObject({ title: null, address: null, browser: null, action: "deleted" });
     expect(row(oldest.id)).toBeUndefined();
+  });
+});
+
+describe("Booking keeps its place from session.startsAt on", () => {
+  test("not moved to another session or deleted by its owner from then on, and who may change everyone's goes on", async () => {
+    const viewer = signedIn("member");
+    const row = insertBooking(viewer.id, {});
+    const other = insertSession(viewer.id).id;
+    const closes = (db.select().from(schema.sessions).all().find((r) => r.id === row.sessionId)?.startsAt as Date).getTime() - 0;
+    try {
+      for (const at of [closes, closes + 1]) {
+        setClockAt(at);
+        await expect(bookingData.update(viewer, row.id, { sessionId: other })).rejects.toThrow("change-closed");
+        await expect(bookingData.remove(viewer, row.id)).rejects.toThrow("cancel-closed");
+      }
+      // The same one sent back moves nothing.
+      await bookingData.update(viewer, row.id, { sessionId: row.sessionId });
+      await bookingData.update(signedIn("admin"), row.id, { sessionId: other });
+      setClockAt(closes - 1);
+      await bookingData.remove(viewer, insertBooking(viewer.id, {}).id);
+    } finally {
+      setClockOffset(0);
+    }
   });
 });
 "
@@ -38636,7 +38660,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "ee00e875 generated",
   "src/db/seed.ts": "64b9d0a4 generated",
-  "src/generated/access.test.ts": "5a6ddbc6 generated",
+  "src/generated/access.test.ts": "7b539ba3 generated",
   "src/generated/actions/publish.server.ts": "921f0c4a generated",
   "src/generated/actions/publish.ts": "21bb5fc0 generated",
   "src/generated/activity.server.ts": "b8ebc789 generated",

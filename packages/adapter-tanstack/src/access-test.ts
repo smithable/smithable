@@ -1337,7 +1337,7 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
     const at = target.fields.find((f) => f.name === c.cancelUntil?.field.split(".")[1]);
     const { write, delete: remove } = modelAccess(m, auth);
     const read = modelAccess(target, auth).read;
-    // Who changes their own only, and may read the record they would move to.
+    // Who changes their own only, and may read the record they would move to: any role, when it is public.
     const role = roles.find(
       (r) =>
         r !== null &&
@@ -1345,7 +1345,7 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
         remove.owner &&
         !write.roles.includes(r) &&
         !remove.roles.includes(r) &&
-        read.roles.includes(r),
+        (read.public || read.roles.includes(r)),
     );
     return role && at?.required ? [{ m, c, target, at, role }] : [];
   });

@@ -248,6 +248,37 @@ test("closesChanges: a counted place is kept by the stored session's deadline; w
   expect(unsaid("src/generated/booking.server.ts")).not.toContain("> cancelUntilAt.getTime()");
 });
 
+test("the access test covers the cancelling deadline also when the referenced record is public", () => {
+  const timed = validateSpec({
+    path: "smithable.yml",
+    text: spec.replace(
+      "max: session.capacity,",
+      "max: session.capacity, cancelUntil: session.startsAt, closesChanges: true,",
+    ),
+  }).ir as SpecIR;
+  const tested = (read: string, open: string) => {
+    const access = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: private\nroles: { member: { pages: [bookings], ${read}create: [Booking] } }\n${open}`,
+      },
+      timed,
+    ).auth as AuthIR;
+    const made = generateApp(timed, {
+      smithableVersion: "0.0.0",
+      auth: access,
+      content: emptyContent(),
+    });
+    const text = made.find((f) => f.path === "src/generated/access.test.ts")?.content ?? "";
+    return text.split('describe("Booking keeps its place from session.startsAt on"')[1];
+  };
+  const byRole = tested("read: [Session], ", "");
+  expect(byRole).toContain('rejects.toThrow("cancel-closed")');
+  expect(tested("", "public: { read: [Session] }\n")).toBe(byRole);
+  // Nobody but the administrators reads the sessions: no one to test it as.
+  expect(tested("", "")).toBeUndefined();
+});
+
 test("a counted field sent as undefined stays as stored: it frees no place and skips no check", () => {
   expect(file("src/generated/booking.server.ts")).toContain("filter(([, v]) => v !== undefined)");
 });
