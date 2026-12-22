@@ -69,14 +69,22 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
       } else if (choice === "never") {
         preferenceSaved = true;
       } else if (result.url !== undefined) {
-        const url = URL.parse(result.url);
+        const issueLinkError = "Studio could not open the GitHub issue link.";
+        let url: URL;
+        try {
+          url = new URL(result.url);
+        } catch {
+          setError(issueLinkError);
+          return;
+        }
         if (
-          url?.origin !== "https://github.com" ||
+          url.origin !== "https://github.com" ||
           url.pathname !== "/smithable/smithable/issues/new" ||
           url.username ||
           url.password
         ) {
-          throw new Error("Studio could not open the GitHub issue link.");
+          setError(issueLinkError);
+          return;
         }
         setIssue(url.href);
         setDone("The issue is ready on GitHub. Attach the app's description there if you can.");
