@@ -1,0 +1,8 @@
+id: part-link-keyboard
+title: A button to a part of a page, such as the contact form, moved the view but left the keyboard where it was.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [page:landing]
+migration: none
