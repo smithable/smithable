@@ -44,6 +44,13 @@ case "$a" in
     i=\${a#*runs/}; awk -v i="\${i%%/*}" '$1 == i { print $4 }' <<<"$RUNS" ;;
   *"--json mergeStateStatus"*) [ -e "$d/updated" ] && echo BLOCKED || echo BEHIND ;;
   *"--json headRefOid"*) head ;;
+  # Whole answers, for full-run.mjs: $FULL holds { labels, events, runs, jobs }; none labelled unless a test says so.
+  "api repos/o/r/pulls/587") node -e 'const f=JSON.parse(process.env.FULL||"{}");console.log(JSON.stringify({head:{sha:process.argv[1]},labels:(f.labels??[]).map((name)=>({name}))}))' "$(head)" ;;
+  "api --paginate --slurp repos/o/r/issues/587/events?per_page=100") node -e 'console.log(JSON.stringify([JSON.parse(process.env.FULL).events]))' ;;
+  "api --paginate --slurp repos/o/r/actions/runs?head_sha=new&per_page=100")
+    n=$(cat "$d/looks" 2>/dev/null || echo 0); echo $((n + 1)) > "$d/looks"
+    N=$n node -e 'const {runs}=JSON.parse(process.env.FULL);console.log(JSON.stringify([{workflow_runs:runs[Math.min(process.env.N,runs.length-1)]}]))' ;;
+  "api --paginate --slurp repos/o/r/actions/runs/"*"/jobs?per_page=100") node -e 'const {jobs}=JSON.parse(process.env.FULL);console.log(JSON.stringify([{total_count:jobs.length,jobs}]))' ;;
   "api repos/o/r/pulls/587 --jq "*.changed_files*)
     n=$(printf '%s\\n' "\${CHANGED:-docs/a.md}" | grep -c ''); echo "\${LISTED_HEAD:-$(head)} \${TOTAL:-1} \${FILES:-$n}" ;;
   "api repos/o/r/pulls/587 --jq "*)
@@ -265,6 +272,58 @@ test("a failed check disarms the auto-merge", () => {
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.match(run.stdout, /a check failed/);
   assert.ok(existsSync(join(dir, "disarmed")));
+});
+
+// T4643: a head with an older green check, then full-ci. Each look at the runs gives the next of `runs`.
+const T = (minute) => `2026-12-22T09:${String(minute).padStart(2, "0")}:00Z`;
+const ciRun = (id, minute, conclusion) => ({
+  id,
+  path: ".github/workflows/ci.yml",
+  event: "pull_request",
+  head_sha: "new",
+  created_at: T(minute),
+  status: conclusion ? "completed" : "in_progress",
+  conclusion: conclusion ?? null,
+});
+const full = (runs, full = "success") =>
+  JSON.stringify({
+    labels: ["full-ci"],
+    events: [{ event: "labeled", label: { name: "full-ci" }, created_at: T(20) }],
+    runs,
+    jobs: [
+      { name: "check", conclusion: "success" },
+      { name: "full-result", conclusion: full },
+    ],
+  });
+
+test("full-ci on a head with an older green check: nothing is armed until the ordered run is green (T4643)", () => {
+  const old = ciRun(1, 10, "success");
+  const { run, dir } = mergeGreen({
+    FULL: full([[old], [old, ciRun(2, 21)], [old, ciRun(2, 21)], [old, ciRun(2, 21, "success")]]),
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /Merged #587\./);
+  const calls = readFileSync(join(dir, "calls"), "utf8");
+  // Every look at the runs came before the merge was armed.
+  assert.equal(
+    calls.slice(0, calls.indexOf("--auto")).split("actions/runs?head_sha=new&per").length - 1,
+    4,
+  );
+});
+
+test("an ordered full run that fails, never starts or makes no full check is refused, unarmed (T4643)", () => {
+  const old = ciRun(1, 10, "success");
+  for (const [state, why] of [
+    [full([[old, ciRun(2, 21, "failure")]]), /full run 2 ended failure/],
+    [full([[old]]), /no run has started since full-ci was added/],
+    [full([[old, ciRun(2, 21, "success")]], "skipped"), /did not make the full check/],
+    ["not json", /could not be read/],
+  ]) {
+    const { run, dir } = mergeGreen({ FULL: state });
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stdout + run.stderr, why);
+    assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--auto|pr merge .*--merge/);
+  }
 });
 
 test("a head whose only checks are commit statuses has checks", () => {

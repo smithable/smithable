@@ -229,10 +229,11 @@ if plain_docs; then
   docker info >/dev/null 2>&1 || refuse "plain documents merge after a scan for secrets, which needs Docker running."
   rules=$(mktemp)
   git show origin/main:.github/gitleaks.toml > "$rules"
-  # The repository's objects are in the main checkout's .git, whichever worktree this runs in.
+  # The repository's objects are in the main checkout's .git, whichever worktree this runs in. -m: without it git
+  # leaves out what a merge commit itself brings in (T4642).
   if ! docker run --rm -v "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)"):/repo:ro" \
     -v "$rules:/cfg.toml:ro" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --no-banner --config /cfg.toml \
-    --log-opts="$base..$head"; then
+    --log-opts="-m $base..$head"; then
     rm -f "$rules"
     refuse "the scan found a secret in its commits (above), or could not run."
   fi
@@ -400,6 +401,25 @@ sensitive_read() {
   if [ "$why" != "ok" ]; then rm -rf "$d"; refuse "head $read_head: ${why:-the sensitive-list check printed nothing}"; fi
   rm -rf "$d"
 }
+# A pull request labelled full-ci or all-apps merges on its full run, not on `check` alone (T4643): a label added to a
+# head whose older check is green orders a new run, and until that one ends the old green stands. Nothing is armed
+# before it is green; one that has not started within five minutes, or not ended within three hours, refuses.
+full_run() {
+  local i why rc
+  for i in $(seq 180); do
+    rc=0; why=$(node "$(dirname "$0")/full-run.mjs" "$nwo" "$pr" "$read_head" 2>&1) || rc=$?
+    case $rc in
+      0) return 0 ;;
+      3) ;;
+      4) [ "$i" -lt 6 ] || refuse "${why:-its full run is missing}. Take the label off and add it again, or push." ;;
+      *) refuse "${why:-the full run could not be judged}." ;;
+    esac
+    [ $((i % 5)) = 1 ] && echo "#$pr: $why"
+    still_read_head
+    sleep 60
+  done
+  refuse "its full run did not end within three hours."
+}
 for attempt in 1 2 3 4 5 6 7 8; do
   # Every round asks again: a push or an update of the branch since the last look is a head nobody has read.
   need_read
@@ -447,6 +467,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
     if [ "$i" -lt 61 ]; then sleep 60; fi
   done
   [ "$started" = 1 ] || refuse "its checks did not start within an hour."
+  full_run
   # GitHub merges by itself the moment the checks pass. It refuses to arm auto-merge on a pull
   # request that is already mergeable ("clean status": its checks finished before this line,
   # cloud #201 on 2026-10-14); that one is merged below by the script itself, once the required
@@ -516,7 +537,11 @@ for attempt in 1 2 3 4 5 6 7 8; do
   fi
   # Green: the merge follows within moments, unless another merge put it behind meanwhile; with
   # auto-merge not armed, the script merges it now.
-  [ "$armed" = 0 ] && gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
+  # Asked again: a label can have been added while it waited.
+  if [ "$armed" = 0 ]; then
+    full_run
+    gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
+  fi
   for _ in $(seq 24); do
     merged && done_merged
     still_read_head
