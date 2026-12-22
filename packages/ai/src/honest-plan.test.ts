@@ -78,6 +78,14 @@ describe("a part once named is not dropped in silence", () => {
     expect(namedAfter(first, { settled: [{ part: 1, by: ["x"] }] }, ["x"])).toEqual(NOTHING_NAMED);
   });
 
+  test("custom work goes with a part that is done now, when nothing says whose it was", () => {
+    const work = [{ does: "asks a map service", place: "action" as const }];
+    const first = { gaps: [route, fax], work, risks: ["Unknown addresses."] };
+    const after = namedAfter(first, { settled: [{ part: 1, by: ["x"] }] }, ["x"]);
+    expect(after).toEqual({ gaps: [fax], work: [], risks: [] });
+    expect(namedAfter(first, {}, []).work).toEqual(work);
+  });
+
   test("the next model is asked for each by its number", () => {
     const claim = gapClaim(before);
     expect(claim).toContain("1. the route between the customers (Nothing works out a route.)");
@@ -177,8 +185,10 @@ describe("a request with a part that cannot be done", () => {
     expect((await run(model([{ ...cannot, leaves: [] }]))).kind).toBe("none");
     const already = { kind: "none", reason: "Already done: they have a phone.", leaves: [] };
     expect((await run(model([already]))).kind).toBe("none");
-    // It answers what a smaller model named, and not what it names itself.
-    expect((await run(model([cannot]), model([already]))).kind).toBe("none");
+    // Said of the one half, it says nothing of the part named before; by its number it does.
+    expect(await run(model([cannot]), model([already]))).toMatchObject({ cannot: [route] });
+    const so = { ...already, settled: [{ part: 1, by: ["already"] }] };
+    expect((await run(model([cannot]), model([so]))).kind).toBe("none");
     const half = await run(model([{ ...already, leaves: [route] }]));
     expect(half).toMatchObject({ kind: "plan", cannot: [route], note: already.reason });
     expect(half).not.toHaveProperty("can");
@@ -207,6 +217,18 @@ describe("a request with a part that cannot be done", () => {
     const none = await run(model([cannot]), model(Array(1 + REPAIRS).fill(half)));
     expect(none).toMatchObject({ kind: "plan", unsettled: true });
     expect(none).not.toHaveProperty("can");
+  });
+
+  test("a part named beside operations the checks refuse is not lost in the repair", async () => {
+    const half = { ...broken, leaves: [route] };
+    const one = model([half, whole]);
+    expect(await run(one)).toMatchObject({ kind: "plan", cannot: [route], can: {} });
+    // It is asked for by its number then, so an operation that does it can still say so.
+    expect(one.prompts[1]).toContain("1. the route between the customers");
+    const settled = { ...whole, settled: [{ part: 1, by: ["addField"] }] };
+    expect((await run(model([half, settled]))).kind).toBe("change");
+    const never = await run(model(Array(1 + REPAIRS).fill(half)));
+    expect(never).toMatchObject({ kind: "plan", cannot: [route], unsettled: true });
   });
 
   test("a stronger model that cannot be reached leaves it failed, not impossible", async () => {

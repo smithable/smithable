@@ -561,16 +561,11 @@ export async function ask(
     if (part && !flags.part && !asks)
       io.out("Nothing was changed. Add --part to do the part I can.\n");
     const chosen: true | number =
-      part && flags.part
-        ? true
-        : part && asks
-          ? await confirm(io, "Do the part I can?", false)
-          : flags.yes || flags.part || part
-            ? 1
-            : 0;
+      part && flags.part ? true : part && asks ? await confirm(io, "Do the part I can?", false) : 1;
     if (!part || chosen !== true) {
       proposalOutcome(dir, id, "declined");
-      return chosen === true ? 1 : chosen;
+      // Nothing that can be done is an answer, as any "I can't" is; a part not taken is not.
+      return part && chosen !== true ? chosen : 0;
     }
     proposal = { ...part, usage: proposal.usage };
   }

@@ -230,6 +230,14 @@ export function ProposalView({
 
 type Plan = Extract<Proposal, { kind: "plan" }>;
 
+/** The places custom code has, as a person would say them. */
+const PLACES = {
+  query: "a list of its own",
+  action: "what a button does",
+  page: "a page of its own",
+  hooks: "what follows when a record changes",
+};
+
 /** What a plan leaves out, in a line for the thread and for the voice. */
 export const leftOut = (plan: Plan) =>
   plan.cannot.map(({ wants, why }) => `I can't do this part: ${wants}. ${why}`).join(" ");
@@ -281,7 +289,9 @@ export function PlanView({
             <p className="font-medium">It could be built as custom code</p>
             <ul className={list}>
               {plan.work.map(({ does, place }) => (
-                <li key={`${place} ${does}`}>{does}</li>
+                <li key={`${place} ${does}`}>
+                  {does} ({PLACES[place]})
+                </li>
               ))}
             </ul>
           </div>

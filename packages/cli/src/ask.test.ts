@@ -131,9 +131,10 @@ test("a request half of which can be done says both; only --part does the half (
     expect(part.code, part.err).toBe(0);
     expect(part.out).toContain(`Not in it: ${wants}.`);
     expect(run.mock.calls.map((call) => call[2])).toEqual(["addField"]);
-    // With no part that can be done, asking for it does nothing.
+    // With no part that can be done, asking for it does nothing: an answer, as any "I can't" is.
     answer = cannot;
-    expect((await tried({ yes: true, part: true })).code).toBe(1);
+    for (const flags of [{ yes: true, part: true }, { yes: true }, { yes: false }])
+      expect((await tried(flags)).code).toBe(0);
     expect(run).toHaveBeenCalledTimes(1);
   } finally {
     run.mockRestore();

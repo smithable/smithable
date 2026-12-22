@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Requests with one part Smithable's operations can do and one they cannot (docs/design/honest-plan.md, slice 2), and a few beside them with only the one or the other. For kind partly the right answer is a plan whose possible part has exactly these operations (any order, each name once) and whose impossible part names at least one gap (no operations: that half is so already), each gap about what the words in cannot say (any of them, any case). Asked with scripts/bench-smith.mjs --set.",
+  "about": "Requests with one part Smithable's operations can do and one they cannot (docs/design/honest-plan.md, slice 2), and a few beside them with only the one or the other. For kind partly the right answer is a plan whose possible part has exactly these operations, each once and on this model, and whose impossible part names at least one gap (no operations: that half is so already), each gap's own words holding one of the words in cannot (any case). Asked with scripts/bench-smith.mjs --set.",
   "requests": [
     {
       "id": "hp-crm-route",
@@ -12,6 +12,7 @@
         "operations": [
           "addField"
         ],
+        "model": "Customer",
         "cannot": [
           "route",
           "map",
@@ -29,6 +30,7 @@
         "operations": [
           "addField"
         ],
+        "model": "Customer",
         "cannot": [
           "regist",
           "detail",
@@ -46,6 +48,7 @@
         "operations": [
           "addField"
         ],
+        "model": "Customer",
         "cannot": [
           "fax"
         ]
@@ -61,6 +64,7 @@
         "operations": [
           "addField"
         ],
+        "model": "Customer",
         "cannot": [
           "ring",
           "call",
@@ -79,6 +83,7 @@
         "operations": [
           "addField"
         ],
+        "model": "Instructor",
         "cannot": [
           "calendar",
           "sync"
@@ -110,6 +115,7 @@
         "operations": [
           "addField"
         ],
+        "model": "Session",
         "cannot": [
           "door",
           "lock"
@@ -126,6 +132,7 @@
         "operations": [
           "addField"
         ],
+        "model": "ClassType",
         "cannot": [
           "rain",
           "weather",
@@ -144,6 +151,7 @@
         "operations": [
           "addField"
         ],
+        "model": "Dish",
         "cannot": [
           "print"
         ]
@@ -159,6 +167,7 @@
         "operations": [
           "addField"
         ],
+        "model": "Order",
         "cannot": [
           "queue",
           "camera",
@@ -177,6 +186,7 @@
         "operations": [
           "addField"
         ],
+        "model": "Stop",
         "cannot": [
           "gps",
           "truck",
@@ -194,6 +204,7 @@
         "operations": [
           "addField"
         ],
+        "model": "SupportCase",
         "cannot": [
           "ai",
           "repl",
@@ -212,6 +223,7 @@
         "operations": [
           "addField"
         ],
+        "model": "SupportCase",
         "cannot": [
           "angr",
           "tone",
@@ -230,6 +242,7 @@
         "operations": [
           "addField"
         ],
+        "model": "Client",
         "cannot": [
           "account",
           "post",
@@ -248,6 +261,7 @@
         "operations": [
           "addField"
         ],
+        "model": "Invoice",
         "cannot": [
           "bank",
           "paid"
@@ -264,6 +278,7 @@
         "operations": [
           "addField"
         ],
+        "model": "Item",
         "cannot": [
           "barcode",
           "scan",
@@ -281,6 +296,7 @@
         "operations": [
           "addField"
         ],
+        "model": "Component",
         "cannot": [
           "minute",
           "check",
@@ -300,6 +316,7 @@
         "operations": [
           "addField"
         ],
+        "model": "Customer",
         "cannot": [
           "väg",
           "rutt",
@@ -319,6 +336,7 @@
         "operations": [
           "addField"
         ],
+        "model": "Dish",
         "cannot": [
           "frakt",
           "leverans",
@@ -338,6 +356,7 @@
         "operations": [
           "addField"
         ],
+        "model": "Instructor",
         "cannot": [
           "sää",
           "ennust",
@@ -356,6 +375,7 @@
         "operations": [
           "addField"
         ],
+        "model": "Item",
         "cannot": [
           "bitcoin",
           "crypto",
@@ -373,6 +393,7 @@
         "operations": [
           "addField"
         ],
+        "model": "Barber",
         "cannot": [
           "selfie",
           "haircut",

@@ -35,6 +35,7 @@ import { answerOf, operationsOf } from "./answer-operations.js";
 import { checkAudience } from "./audience.js";
 import { elsewhere } from "./elsewhere.js";
 import {
+  ALREADY,
   gapClaim,
   type HonestPlan,
   type Named,
@@ -544,6 +545,15 @@ export async function proposeChange(options: {
     const schema = answerSchema(operations);
     const fallbackSchema = answerSchema(operations, false);
     let prompt = user;
+    /** An answer that cannot be applied may still name a part rightly: heard once per answer. */
+    const hear = (answer: Answer) => {
+      named = namedAfter(named, answer, []);
+      if (named.gaps.length) claim = `\n\n${gapClaim(named)}`;
+    };
+    const again = (answer: Answer) => {
+      user = asked();
+      prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.${now}`;
+    };
     for (let attempt = 0; attempt < 1 + REPAIRS; attempt++) {
       let answer: Answer;
       // A stronger model's turn after one that answered: the next provider's, or the marked call's.
@@ -595,6 +605,7 @@ export async function proposeChange(options: {
           : placeholderIn(answer.note, "problem" in read ? [] : read.operations, options.request);
       if (hollow) {
         problem = hollow;
+        hear(answer);
         if (!climbs(attempt)) {
           if (!last) {
             gaveUp("A smaller model left a stand-in where a text belongs.");
@@ -603,7 +614,7 @@ export async function proposeChange(options: {
           if (hollowTold || climbed(attempt) || attempt === REPAIRS) return ended(UNFINISHED);
         }
         hollowTold = true;
-        prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.${now}`;
+        again(answer);
         continue;
       }
       if (answer.kind === "style") {
@@ -618,7 +629,7 @@ export async function proposeChange(options: {
           // A look is one rule with one yes, so a part it leaves out is said in its note.
           const note = [
             typeof answer.note === "string" ? answer.note.trim() : "",
-            ...namedAfter(named, answer, ["style"]).gaps.map(
+            ...namedAfter(named, answer, [ALREADY, "style"]).gaps.map(
               ({ wants, why }) => `I can't do this part: ${wants}. ${why}`,
             ),
           ]
@@ -632,16 +643,17 @@ export async function proposeChange(options: {
           };
         }
         problem = `The style rule is refused: ${wrong}`;
-        prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.${now}`;
+        hear(answer);
+        again(answer);
         continue;
       }
       if (answer.kind === "none") {
         // A small model's "cannot" is not the last word while a stronger one is allowed.
         const none =
           answer.reason ?? "I can't make that change here: none of the changes I can make does it.";
-        // "Already done", as the prompt has it, answers what a smaller model named before; a part
-        // it names itself is still left (the one half is so already, the other cannot be done).
-        named = namedAfter(/^already done\b/i.test(none) ? NOTHING_NAMED : named, answer, []);
+        // "Already done" may be said of the one half only: what was named before it is accounted for
+        // by its number here too.
+        named = namedAfter(named, answer, [ALREADY]);
         if (last && !climbs(attempt))
           return named.gaps.length
             ? { ...planOf(named, { note: `${none}${held}` }), usage }
@@ -659,7 +671,7 @@ export async function proposeChange(options: {
       const { checked, ask, beyond } = settled(files, tried, options.request);
       // Operations that leave every file as it was are no change: nothing to apply or trace.
       if (checked.ok && unchanged(files, checked.files)) {
-        named = namedAfter(named, answer, []);
+        hear(answer);
         if (last && !climbs(attempt)) return ended(NOTHING_FOUND);
         gaveUp("A smaller model proposed operations that leave the app as it is.");
         if (!climbs(attempt)) break;
@@ -717,6 +729,7 @@ export async function proposeChange(options: {
           ? elsewhere(ir, context, checked.operations)
           : undefined;
       if (astray && (astrayTold || climbed(attempt) || attempt === REPAIRS)) {
+        hear(answer);
         if (last) return ended(astray.reason);
         gaveUp("A smaller model changed something else than what the request names.");
         break;
@@ -741,11 +754,7 @@ export async function proposeChange(options: {
           ...(note ? { note } : {}),
           ...warned(files, checked.files),
         };
-        named = namedAfter(
-          named,
-          answer,
-          checked.operations.map(({ op }) => op),
-        );
+        named = namedAfter(named, answer, [ALREADY, ...checked.operations.map(({ op }) => op)]);
         if (!named.gaps.length) return { kind: "change", ...plan, usage };
         // A part left out is giving up too: the stronger model may know an operation for it.
         partial = plan;
@@ -760,7 +769,8 @@ export async function proposeChange(options: {
       problem = checked.ok
         ? ((refused ?? shut ?? (lost.length ? lossProblem(lost) : astray?.problem)) as string)
         : checked.message;
-      prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.${now}`;
+      hear(answer);
+      again(answer);
     }
   }
   const message = `No model found a change that applies. ${problem}`;

@@ -934,7 +934,17 @@ export function Ask({
     else if (proposal?.kind === "question")
       speech.speak([proposal.question, ...proposal.options].join(". "));
     else if (proposal?.kind === "plan")
-      speech.speak(`${proposal.can ? "I can do a part of this. " : ""}${leftOut(proposal)}`);
+      speech.speak(
+        [
+          ...(proposal.can
+            ? [
+                `I can do a part of this: ${proposal.can.operations.map((o) => words?.(o.op, o.args, true) ?? o.description).join(". ")}.`,
+              ]
+            : []),
+          leftOut(proposal),
+          ...(proposal.unsettled ? ["I didn't manage the rest of it."] : []),
+        ].join(" "),
+      );
   }, [proposal?.id, proposal?.kind]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new answer is the signal
   useEffect(() => {

@@ -42,6 +42,8 @@ const text = (value: unknown) => (typeof value === "string" ? value.trim() : "")
 const fields = (value: unknown) =>
   (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
 
+/** What "settles" a part that the app does as it is. */
+export const ALREADY = "already";
 /** Said for a gap whose model gave no reason: a part is not dropped for that. */
 const NO_REASON = "Smithable has nothing that does it.";
 /** Said when a model names custom work and no risk: a plan never says there is none. */
@@ -79,17 +81,21 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
     return known && text(does) ? [{ does: text(does), place: known }] : [];
   });
   const risks = list(answer.risks).map(text).filter(Boolean);
-  // A model that names none has not looked for any; what the one before it found stands.
-  return work.length ? { gaps, work, risks } : { gaps, work: before.work, risks: before.risks };
+  if (work.length) return { gaps, work, risks };
+  // A model that names none has not looked for any: what the one before it found stands, unless a
+  // part is done now, since that may be the part the work was for.
+  return before.gaps.some((_, i) => settled.includes(i + 1))
+    ? { gaps, work: [], risks: [] }
+    : { gaps, work: before.work, risks: before.risks };
 }
 
 /** What the next model is told of them: claims to check, each to be accounted for by its number. */
 export function gapClaim({ gaps }: Named): string {
-  return `A smaller model said that these parts of the request cannot be done:\n${gaps
+  return `An earlier answer said that these parts of the request cannot be done:\n${gaps
     .map(({ wants, why }, i) => `${i + 1}. ${wants} (${why})`)
     .join(
       "\n",
-    )}\nCheck each against the operations. For each number: when your operations do it, put {"part":<number>,"by":["<operation>"]} in "settled"; when they cannot, put it in "leaves" with its "part" number. A style rule that does it is "by":["style"].`;
+    )}\nCheck each against the operations. For each number: when your operations do it, put {"part":<number>,"by":["<operation>"]} in "settled"; when the app does it as it is, "by":["${ALREADY}"]; when they cannot, put it in "leaves" with its "part" number. A style rule that does it is "by":["style"].`;
 }
 
 /** The proposal's plan: what Smithable can do of a request now, and what it cannot. */

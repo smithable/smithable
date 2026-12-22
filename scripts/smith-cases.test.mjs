@@ -63,14 +63,19 @@ test("a labelled question must offer both concrete readings in different choices
 });
 
 test("a request with a possible and an impossible part is right only with each in its place (T4693)", () => {
-  const outcome = { operations: ["addField"], cannot: ["route", "map"] };
-  const can = { operations: [{ op: "addField" }] };
+  const outcome = { operations: ["addField"], model: "Customer", cannot: ["route", "map"] };
+  const phone = { op: "addField", args: { model: "Customer" } };
+  const can = { operations: [phone] };
   const route = { wants: "The shortest Route", why: "Nothing works one out." };
   const right = (p) => partlyRight(outcome, p).right;
   assert.ok(right({ kind: "plan", can, cannot: [route] }));
   assert.ok(!right({ kind: "change", ...can }));
   assert.ok(!right({ kind: "none", reason: "no" }));
   assert.ok(!right({ kind: "plan", cannot: [route] }));
+  assert.ok(!right({ kind: "plan", can: { operations: [phone, phone] }, cannot: [route] }));
+  const other = { op: "addField", args: { model: "Order" } };
+  assert.ok(!right({ kind: "plan", can: { operations: [other] }, cannot: [route] }));
+  assert.ok(!right({ kind: "plan", can, cannot: [{ wants: "a phone number", why: "not a map" }] }));
   assert.ok(!right({ kind: "plan", can, cannot: [{ wants: "a phone number", why: "" }] }));
   assert.ok(!right({ kind: "plan", can, cannot: [route, { wants: "a phone number", why: "" }] }));
 });
@@ -84,5 +89,8 @@ test("the set of half-possible requests holds at least twenty, on starters there
   assert.equal(new Set(requests.map((r) => r.id)).size, requests.length);
   for (const r of requests)
     assert.ok(existsSync(new URL(`../examples/${r.starter}/`, import.meta.url)), r.id);
-  for (const r of partly) assert.ok(r.outcome.cannot.length, r.id);
+  for (const r of partly) {
+    assert.ok(r.outcome.cannot.length, r.id);
+    assert.equal(Boolean(r.outcome.model), r.outcome.operations.length > 0, r.id);
+  }
 });

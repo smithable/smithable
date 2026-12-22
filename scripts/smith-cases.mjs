@@ -179,18 +179,21 @@ export function acceptsQuestion(label, proposal) {
 
 /**
  * Whether a request with one possible and one impossible part (docs/benchmarks/honest-plan-requests.json)
- * got both in their place: the possible part's operations, and gaps about the impossible part only.
+ * got both in their place: the possible part's operations, each once and on its model, and gaps
+ * whose own words are about the impossible part.
  */
 export function partlyRight(outcome, p) {
   if (p.kind !== "plan") return { right: false, why: p.kind };
-  const got = [...new Set((p.can?.operations ?? []).map((o) => o.op))].sort().join();
-  const wanted = [...new Set(outcome.operations)].sort().join();
-  const about = (gap) => {
-    const said = `${gap.wants} ${gap.why}`.toLowerCase();
-    return outcome.cannot.some((word) => said.includes(word.toLowerCase()));
-  };
+  const said = ({ op, args }) => `${op} ${args?.model ?? ""}`.trim();
+  const got = (p.can?.operations ?? []).map(said).sort().join();
+  const wanted = outcome.operations
+    .map((op) => said({ op, args: { model: outcome.model } }))
+    .sort()
+    .join();
+  const about = (gap) =>
+    outcome.cannot.some((word) => gap.wants.toLowerCase().includes(word.toLowerCase()));
   const wrong = [
-    ...(got === wanted ? [] : [`${got || "nothing"} for ${wanted}`]),
+    ...(got === wanted ? [] : [`${got || "nothing"} for ${wanted || "nothing"}`]),
     ...(p.cannot.some(about) ? [] : ["the impossible part is not named"]),
     ...p.cannot.filter((gap) => !about(gap)).map((gap) => `also said impossible: ${gap.wants}`),
   ];
