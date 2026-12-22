@@ -1126,7 +1126,15 @@ function ReferenceDraft({
   return (
     <fieldset
       onKeyDown={(event) => {
-        if (event.key === "Enter" && typedIn(event.target)) setLeaving((n) => n + 1);
+        // Not the Enter that ends an input method's composition.
+        if (event.key === "Enter" && !event.nativeEvent.isComposing && typedIn(event.target))
+          setLeaving((n) => n + 1);
+      }}
+      onMouseDown={(event) => {
+        // Not every browser focuses a clicked button or box (Safari): keep the focus, so that
+        // pressing Cancel in the group is not read as leaving it, which would save first.
+        if ((event.target as Element).closest("button, label, [type=checkbox], [type=radio]"))
+          event.preventDefault();
       }}
       onBlur={(event) => {
         // Moving within the group (to Save, Cancel or a dependent choice) saves nothing.
