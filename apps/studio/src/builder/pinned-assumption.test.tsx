@@ -45,3 +45,18 @@ test("kept, a pinned assumption shows what was chosen once; answered otherwise, 
   expect(other).not.toContain("I went with");
   expect(other).toContain("Everyone who signs in sees all of these");
 });
+
+test("a pinned line with nothing to choose, a mail that is not set up (T4773), only asks to be kept", () => {
+  const unsent: Assumption = {
+    part: "app",
+    question: "Your description asks for a mail. Is it set up?",
+    chosen: "No, that mail is not set up yet.",
+    options: [],
+    pinned: true,
+  };
+  const html = renderToStaticMarkup(
+    <AssumptionLine a={unsent} onKeep={() => {}} onAnswer={() => {}} />,
+  );
+  expect(html).toContain("No, that mail is not set up yet.");
+  expect(html.match(/<button/g)).toHaveLength(1);
+});
