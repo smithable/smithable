@@ -32,6 +32,7 @@ import {
 } from "./draft-access.js";
 import { assumptionsOf } from "./draft-assumptions.js";
 import { completeDraftJson } from "./draft-json.js";
+import { isNotice, missingNotices, type Refusal } from "./draft-notices.js";
 import {
   answerSchema,
   argumentsOf,
@@ -619,13 +620,19 @@ export async function draftProjectByOperations(options: {
     // still named.
     const told = new Set<string>();
     let droppedBefore: string[] = [];
+    // Notices refused and not set up since (T4806): each goes back once with the draft's flaws, and
+    // is named when it is still missing.
+    let unsent: Refusal[] = [];
+    const unsentNames = () =>
+      unsent.map(({ step, message }) => `addOutgoing ${step.args.outgoing}: ${message}`);
     // The best the draft has been, by its flaws: a remedy that makes it worse (personal details
     // closed in one round and opened again in the next) is not what the person gets.
-    let best: { files: ProjectFiles; count: number; score: number } | undefined;
+    let best: { files: ProjectFiles; count: number; score: number; unsent: string[] } | undefined;
     // A description that asks for two languages ("på svenska och engelska") gets the other one
     // added last, when the app has its texts: its file lists every one, to be filled in.
     const others = otherLanguages(options.description, language ?? "en");
-    const draftOf = (dropped: string[]): Draft & { operations?: Step[] } => {
+    const draftOf = (left: string[]): Draft & { operations?: Step[] } => {
+      const dropped = [...left, ...(best?.unsent ?? unsentNames())];
       const selected = best?.files ?? files;
       const failure = options.fullWebsiteImport && websiteDraftProblem(selected);
       if (failure) return { kind: "failed", message: failure, usage };
@@ -688,9 +695,12 @@ export async function draftProjectByOperations(options: {
       }
       // Everything that can be applied is; what cannot goes back together, with its reasons.
       // The model's correction is the authority: what it leaves out is dropped.
+      const before = done.length;
       const outcome = applyAll(files, done, steps);
       files = outcome.files;
       refused = outcome.refused;
+      const { ir } = validateSpec({ path: "smithable.yml", text: files.spec });
+      unsent = missingNotices(unsent, done, before, refused, ir);
       const last = round === MAX_ROUNDS;
       // After the flaws went back, the draft was already valid: a refused remedy is left out.
       // A listed-only operation refused for its arguments (not for what it names) is asked for
@@ -727,13 +737,21 @@ export async function draftProjectByOperations(options: {
         ];
         if (done.length > seeded) {
           files = mended(files, done);
-          const found = flawsOf(files, options.fullWebsiteImport, options.requireHeroTarget);
+          const found = [
+            ...flawsOf(files, options.fullWebsiteImport, options.requireHeroTarget),
+            ...unsent.map(({ step, message }) => ({
+              code: "notice-refused",
+              message: `A mail or notice you added was refused and is not in the app: ${JSON.stringify(step)}. Reason: ${message}`,
+            })),
+          ];
           const score = weigh(found);
           const eligible =
             !options.fullWebsiteImport ||
             !found.some(({ code }) => code === "missing-landing" || EXPOSES.has(code));
-          if (eligible && (!best || score < best.score))
-            best = { files, count: done.length, score };
+          // No better by its flaws, but with a mail more: that one is not lost without a word either.
+          const more = score === best?.score && done.slice(before).some(isNotice);
+          if (eligible && (!best || score < best.score || more))
+            best = { files, count: done.length, score, unsent: unsentNames() };
           const flaws = last ? [] : found.map((f) => f.message);
           if (critique && round === 1) {
             // The critique: the spec the draft became and what the checks find, to mend once.
