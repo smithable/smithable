@@ -218,6 +218,7 @@ export function PictureInput({
         id={id}
         name={name}
         type="file"
+        disabled={busy}
         accept="image/*"
         className="sr-only"
         tabIndex={-1}
@@ -434,6 +435,7 @@ export function PicturesInput({
         id={id}
         name={name}
         type="file"
+        disabled={busy}
         accept="image/*"
         multiple
         className="sr-only"

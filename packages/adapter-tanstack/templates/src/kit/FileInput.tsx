@@ -132,6 +132,7 @@ export function FileInput({
         id={id}
         name={name}
         type="file"
+        disabled={busy}
         accept={ACCEPT}
         className="sr-only"
         tabIndex={-1}
@@ -290,6 +291,7 @@ export function FilesInput({
         id={id}
         name={name}
         type="file"
+        disabled={busy}
         multiple
         accept={ACCEPT}
         className="sr-only"
