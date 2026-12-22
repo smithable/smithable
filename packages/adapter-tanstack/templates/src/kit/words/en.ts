@@ -252,7 +252,7 @@ export const w = {
   menu: "Menu",
   message: "Message",
   messageKept: "Your message is in the preview's outbox, not sent: the preview sends no mail.",
-  messageNotSent: "The message could not be sent.",
+  messageNotSent: "The message could not be sent, please try again later.",
   messageSent: "Your message is sent.",
   modelNotReached: "The model could not be reached.",
   month: "Month",

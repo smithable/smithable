@@ -6328,8 +6328,8 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
         "visited",
         "quoted",
         "won",
-        "lost",
         "writeNote",
+        "lost",
       ],
       "defaultFilter": {
         "status": "new,contacted,visited,quoted",
