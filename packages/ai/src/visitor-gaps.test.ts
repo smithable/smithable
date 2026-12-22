@@ -111,10 +111,47 @@ test("a yes counts only for the records it names, and only as the request's answ
   expect((await ask(`${REQUEST} (${YES}) is what I would not say`, [pageOnly])).result.kind).toBe(
     "question",
   );
-  // Another question's answer may follow it.
+  // The answer to a loss may follow it; other words may take it back, and it is asked again.
   expect((await ask(`${REQUEST} (${YES}) (Yes, take it away: x)`, [pageOnly])).result.kind).toBe(
     "change",
   );
+  expect((await ask(`${REQUEST} (${YES}) (that is what I refuse)`, [pageOnly])).result.kind).toBe(
+    "question",
+  );
+});
+
+test("the model cannot open what the person's answer did not", async () => {
+  const opens = (...read: string[]) => ({
+    kind: "operations",
+    operations: [{ op: "setPublic", args: { pages: ["projects"], read } }],
+  });
+  // After a no, also when more is said after it; the model is told, and does without.
+  for (const request of [`${REQUEST} (${NO})`, `${REQUEST} (${NO}) (with a nice title)`]) {
+    const again = await ask(request, [opens("Project"), opens("Project"), opens("Project")]);
+    expect(again.result.kind).toBe("failed");
+  }
+  const kept = await ask(`${REQUEST} (${NO})`, [opens("Project"), pageOnly]);
+  expect(change(kept.result).files.auth).not.toContain("read:");
+  // A yes for projects is none for tasks.
+  const { result, asked } = await ask(`${REQUEST} (${YES})`, [
+    opens("Project", "Task"),
+    opens("Project"),
+  ]);
+  expect(asked).toBe(2);
+  expect(change(result).files.auth).toContain("read: [Project]");
+  // Never answered, a plan that opens them says so itself.
+  const plan = change((await ask(REQUEST, [opens("Project")])).result);
+  expect(plan.warnings?.join()).toMatch(/Anyone on the internet can read Project.*email/);
+});
+
+test("opening more keeps the limit on records open already", async () => {
+  const limited = `${auth}public: { read: [{ Task: { where: { done: true } } }] }\n`;
+  const files = {
+    spec: spec.replace("fields: { title: string! }", "fields: { title: string!, done: bool }"),
+    auth: limited,
+  };
+  const { result } = await ask(`${REQUEST} (${YES})`, [pageOnly], files);
+  expect(change(result).files.auth).toMatch(/Task: \{ where: \{ done: true \} \} \}, Project\]/);
 });
 
 test("a request the rules read asks the same, and its answer needs no model", async () => {

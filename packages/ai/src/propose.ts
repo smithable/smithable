@@ -324,10 +324,16 @@ export async function proposeChange(options: {
   const why = phrased || !ir ? undefined : refusalTier(files, ir, bare);
   if (why) return { kind: "none", reason: why.refusal, usage };
   if (phrased) {
-    const { checked, ask } = settled(files, dryRun(files, phrased.operations), options.request);
+    const { checked, ask, beyond } = settled(
+      files,
+      dryRun(files, phrased.operations),
+      options.request,
+    );
     if (checked.ok && unchanged(files, checked.files))
       return { kind: "none", reason: NOTHING, usage };
-    const refused = checked.ok ? options.check?.(files, checked.files, checked.effects) : undefined;
+    const refused = checked.ok
+      ? (beyond ?? options.check?.(files, checked.files, checked.effects))
+      : undefined;
     // Who the new pages are for (T760): a missing access goes on to a model, which can add it.
     const audience =
       checked.ok && !refused
@@ -472,12 +478,12 @@ export async function proposeChange(options: {
         "problem" in read
           ? ({ ok: false, message: `The answer has no operations: ${read.problem}.` } as const)
           : dryRun(files, read.operations);
-      const { checked, ask } = settled(files, tried, options.request);
+      const { checked, ask, beyond } = settled(files, tried, options.request);
       // Operations that leave every file as it was are no change: nothing to apply or trace.
       if (checked.ok && unchanged(files, checked.files))
         return { kind: "none", reason: NOTHING, usage };
       const refused = checked.ok
-        ? options.check?.(files, checked.files, checked.effects)
+        ? (beyond ?? options.check?.(files, checked.files, checked.effects))
         : undefined;
       // Who the new pages are for (T760): the app's own page, or the access the request named.
       const audience =
@@ -631,13 +637,14 @@ function settled(
   files: ProjectFiles,
   checked: Checked,
   request: string,
-): { checked: Checked; ask?: { question: string; options: string[] } } {
+): { checked: Checked; ask?: { question: string; options: string[] }; beyond?: string } {
   if (!checked.ok) return { checked };
   const gap = visitorGap(files, checked.files, checked.effects, request, ({ op, args }) => {
     const result = applyOperation(checked.files, op, args);
     return result.ok ? result.files : undefined;
   });
   if (!gap) return { checked };
+  if ("problem" in gap) return { checked, beyond: gap.problem };
   return "add" in gap
     ? { checked: dryRun(files, [...checked.operations, gap.add]) }
     : { checked, ask: gap };
