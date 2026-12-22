@@ -16,10 +16,11 @@ import { P } from "./patience.mjs";
 // now, and a wait whose frame went away is asked again of the new one, a few times at most (T4520).
 async function inLabFrame(page, check) {
   for (let tries = 1; ; tries++) {
-    const frame = await (
-      await page.locator("iframe[data-frame]").first().elementHandle()
-    ).contentFrame();
     try {
+      const frame = await (
+        await page.locator("iframe[data-frame]").first().elementHandle()
+      ).contentFrame();
+      if (!frame) throw new Error("the lab frame was detached before it was asked");
       return await check(frame);
     } catch (error) {
       if (tries >= 3 || !/detached|context was destroyed/i.test(String(error?.message)))
@@ -50,14 +51,6 @@ export async function checkThemeLab(page, context) {
       await page
         .getByRole("button", { name: mode === "light" ? "Light" : "Dark", exact: true })
         .click();
-      await inLabFrame(page, (frame) =>
-        frame.waitForFunction(
-          ({ mode }) =>
-            document.documentElement.dataset.appearance === mode &&
-            document.getElementById("sm-theme")?.textContent.includes("--radius: 19px"),
-          { mode },
-        ),
-      );
       // The independent baseline is generated directly from the original preset, not its YAML.
       let expectedUx = {
         ...emptyUx(),
@@ -84,8 +77,16 @@ export async function checkThemeLab(page, context) {
         ).ux;
       }
       const css = themeCss(expectedUx, expectedThemes);
-      const pairs = await inLabFrame(page, (frame) =>
-        frame.evaluate(
+      // The mode and radius are waited for in the same frame the tokens are read from: one drawn
+      // again in between is asked both again.
+      const pairs = await inLabFrame(page, async (frame) => {
+        await frame.waitForFunction(
+          ({ mode }) =>
+            document.documentElement.dataset.appearance === mode &&
+            document.getElementById("sm-theme")?.textContent.includes("--radius: 19px"),
+          { mode },
+        );
+        return frame.evaluate(
           ({ css, tokens }) => {
             const probe = document.createElement("span");
             (document.querySelector("[data-page]") ?? document.body).append(probe);
@@ -112,8 +113,8 @@ export async function checkThemeLab(page, context) {
             return { edited, generated };
           },
           { css, tokens: TOKEN_NAMES },
-        ),
-      );
+        );
+      });
       assert.deepEqual(
         pairs.edited,
         pairs.generated,
