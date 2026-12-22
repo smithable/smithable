@@ -13,9 +13,11 @@ const ssrOptions = createIsomorphicFn().server(() => ({
 
 /**
  * Puts the keyboard on the part of that id, in view. A page in another frame can be drawn again a
- * moment after it shows, replacing the part: it is followed until the visitor moves the keyboard.
+ * moment after it shows, replacing the part: it is followed until the visitor moves the keyboard
+ * or goes elsewhere.
  */
-function follow(id: string, until: number, held?: HTMLElement) {
+function follow(id: string, at: string, until: number, held?: HTMLElement) {
+  if (location.href !== at) return;
   let part = held;
   // On the part, or on nothing once the part is gone; anywhere else, the visitor has moved on.
   if (part && document.activeElement !== (part.isConnected ? part : document.body)) return;
@@ -29,7 +31,7 @@ function follow(id: string, until: number, held?: HTMLElement) {
       part.focus({ preventScroll: true });
     } else if (!part) return;
   }
-  if (performance.now() < until) requestAnimationFrame(() => follow(id, until, part));
+  if (performance.now() < until) requestAnimationFrame(() => follow(id, at, until, part));
 }
 
 /**
@@ -54,7 +56,7 @@ function followParts(router: AnyRouter) {
     const held = document.activeElement;
     if (!link || decodeURIComponent(link.hash) !== `#${toLocation.hash}`) return;
     if (held !== link && held !== document.body) return;
-    follow(toLocation.hash, performance.now() + 2000);
+    follow(toLocation.hash, location.href, performance.now() + 2000);
   });
 }
 
