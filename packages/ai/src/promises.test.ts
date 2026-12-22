@@ -81,6 +81,12 @@ test.each([
   "Visitors read about our club. The contact form is members only.",
   "Visitors can browse, and staff can submit the contact form.",
   "The contact form is not for visitors.",
+  "A public site for a club. Add a contact form. Only members may use it.",
+  "A public site for a club. The contact form is invite-only.",
+  "A public site for a club, where editors have a contact form.",
+  "A public site without photos and a contact form.",
+  "Visitors can't read the FAQ.",
+  "Our catalogue lists each supplier's address and opening hours.",
   "A public site for a club. Visitors can't use the contact form.",
   "A public site with an internal feedback form.",
   "A public directory with each supplier's address and opening hours.",
@@ -113,6 +119,9 @@ test("the app's own description is a promise too, whatever was asked", () => {
     "  name: Bare\n  description: Our work, with a contact form.",
   );
   expect(names({ ...bare, "smithable.yml": says }, "A site for boats.")).toEqual([FORM]);
+  // Unless the person kept that form to some.
+  const members = "A site for boats. The contact form is for members.";
+  expect(names({ ...bare, "smithable.yml": says }, members)).toEqual([]);
 });
 
 /** The starters as they are, each against the description that makes it. */
@@ -181,6 +190,17 @@ test("each detail promised is asked for by itself: a town is no way to reach any
   expect(needs(files, "A painter's site with our phone, email and opening hours.")).toBe(
     "there is a place for them, and I need your opening hours",
   );
+});
+
+test("photos of what only staff see have a place where staff see them", () => {
+  const files = {
+    ...bare,
+    "smithable.yml": SPEC.replace(
+      "pages:\n",
+      "models:\n  Inspection:\n    fields: { name: string!, photos: pictures }\npages:\n  inspections: { crud: Inspection }\n",
+    ),
+  };
+  expect(names(files, "A public site. Staff attach photos to inspections.")).toEqual([]);
 });
 
 test("photos with a place and no picture are named by their records", () => {
