@@ -16,6 +16,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, request } from "node:http";
@@ -4887,6 +4888,45 @@ async function marketplaceFlow(dir, base) {
     failures.push("marketplace flow");
   } finally {
     await browser.close();
+  }
+}
+
+/**
+ * The painter as an engine before T4667 made it, without the outbox's tables, then upgraded: the
+ * migration it had stays as it is, and the one added only creates those tables and their indexes.
+ */
+function contactOutboxMigration(dir) {
+  const older = `${dir}-older`;
+  const put = (path, text) => writeFileSync(join(older, path), text);
+  const text = (path) => readFileSync(join(dir, path), "utf8");
+  const migrations = () =>
+    readdirSync(join(older, "drizzle"))
+      .filter((f) => f.endsWith(".sql"))
+      .sort()
+      .map((f) => readFileSync(join(older, "drizzle", f), "utf8"));
+  try {
+    mkdirSync(join(older, "src/db"), { recursive: true });
+    for (const file of ["package.json", "drizzle.config.ts"]) put(file, text(file));
+    symlinkSync(join(dir, "node_modules"), join(older, "node_modules"));
+    const schema = text("src/db/schema.ts");
+    const before = schema.replace(
+      /export const outgoing(?:Mail|Call) = sqliteTable\([\s\S]*?\n\);\n/g,
+      "",
+    );
+    if (before === schema) throw new Error("the painter's schema has no outbox");
+    put("src/db/schema.ts", before);
+    run("node_modules/.bin/drizzle-kit", ["generate"], older);
+    const had = migrations();
+    put("src/db/schema.ts", schema);
+    run("node_modules/.bin/drizzle-kit", ["generate"], older);
+    const has = migrations();
+    if (has.length !== had.length + 1 || had.some((sql, i) => sql !== has[i]))
+      throw new Error(`${had.length} migrations became ${has.length}, or one of them changed`);
+    for (const sql of has.at(-1).split("--> statement-breakpoint"))
+      if (!/^\s*CREATE (?:TABLE|INDEX) `outgoing_(?:mail|call)/.test(sql))
+        throw new Error(`the added migration does more than create the outbox: ${sql.trim()}`);
+  } finally {
+    rmSync(older, { recursive: true, force: true });
   }
 }
 
@@ -12652,7 +12692,13 @@ test("the session cookie's name and attributes", async () => {
         await cardWordsFlow(base);
       }
       if (example === "restaurant") await restaurantFlow(base);
-      if (example === "painter") await painterFlow(dir, base);
+      if (example === "painter") {
+        step(
+          "an app made before its contact form had an outbox gets it by one added migration",
+          () => contactOutboxMigration(dir),
+        );
+        await painterFlow(dir, base);
+      }
       if (example === "crm") {
         await importFlow(dir, base);
         const browser = await chromium.launch();
