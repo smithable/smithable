@@ -26,6 +26,7 @@ import { closing } from "../../occupies.js";
 import {
   addressOwned,
   attr,
+  closedToVisitors,
   code,
   DATA_LIMIT,
   dataKey,
@@ -129,6 +130,7 @@ export function listParts(
           ux.pages[page.id]?.filterPick,
           ux.pages[page.id]?.filtersLook,
           sorted?.replace(/^-/, ""),
+          auth,
         )
       : undefined;
   const filtering = search && "filtering" in search ? search.filtering : undefined;
@@ -186,6 +188,7 @@ export function listParts(
     if (search.imports.or) route.add("drizzle-orm", "or");
     if (search.imports.own) route.add("#/kit/search", "contains");
     if (search.imports.relation) route.add("#/kit/search", "relatedContains");
+    if (filtering?.imports.refusing) route.add("#/kit/access", "unlessRefused");
     if (search.imports.titled.length || filtering?.imports.lists)
       route.add("drizzle-orm", "inArray");
     if (filtering) route.add("drizzle-orm", "and");
@@ -341,7 +344,7 @@ export function listParts(
     : searchable
       ? "{ q, all: true }"
       : "{ all: true }";
-  const options = `${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}${
+  const options = `${guard(`pageAccess[${JSON.stringify(page.id)}]`, !within && closedToVisitors(page, model, auth))}${t.head(page)}${
     search
       ? search.options
       : capped

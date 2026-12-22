@@ -17,6 +17,7 @@ import {
 import { hasSignIn } from "../../auth.js";
 import {
   addressOwned,
+  closedToVisitors,
   code,
   dataKey,
   inert,
@@ -94,8 +95,18 @@ export function filterCode(
   pick?: Record<string, "list" | "search">,
   /** Every choice and reference as chips, however many values (the ux file's filters.look). */
   look?: "chips",
+  auth?: AuthIR,
 ) {
   const n = names(model, t);
+  // A filter by records visitors may not read is not there for them; the page itself refuses
+  // them when its own records are such.
+  let refusing = false;
+  const listOf = (target: ModelIR, data: string) => {
+    if (closedToVisitors(page, model, auth) || !closedToVisitors(page, target, auth))
+      return { rows: `(await ${data}.list(viewer))`, unread: undefined };
+    refusing = true;
+    return { rows: `(await ${data}.list(viewer).catch(unlessRefused))?`, unread: true };
+  };
   const chips = look === "chips" ? { chips: true } : {};
   const conditions: string[] = [];
   // What the server function works out before its query (a filter's count and its chosen records),
@@ -206,8 +217,9 @@ export function filterCode(
           through(`inArray(${far}, ${value}.split(",").map(Number).filter(Number.isInteger))`),
         );
         const option = `"${name}"`;
+        const choices = listOf(related, rn.data);
         options.push(
-          `${option}: (await ${rn.data}.list(viewer)).map((r) => ({ value: String(r.id), label: ${shownTitle(related, `r.${title}`)} }))`,
+          `${option}: ${choices.rows}.map((r) => ({ value: String(r.id), label: ${shownTitle(related, `r.${title}`)} }))`,
         );
         controls.push({
           name,
@@ -215,6 +227,7 @@ export function filterCode(
           kind: "chips",
           ...chips,
           options: code(`options[${option}]`),
+          ...(choices.unread ? { hidden: code(`!options[${option}]`) } : {}),
           ...fold(name),
         });
       } else if (type.kind === "scalar" && type.name === "bool") {
@@ -309,7 +322,9 @@ export function filterCode(
       // The related records the viewer may read, by their names.
       // With chips, a related record's picture on its chip when its model has one.
       const picture = look === "chips" ? scalarField(target, "picture") : undefined;
-      const all = `(await ${tn.data}.list(viewer)).map((r) => ({ value: String(r.id), label: ${shownTitle(target, "r." + title)}${picture ? `, picture: r.${dataKey(picture)} ? \`/files/${kebab(target.name)}/\${r.id}/${picture.name}?v=\${r.${dataKey(picture)}.file.slice(-29, -5)}\` : undefined, generated: r.${dataKey(picture)}?.generated === true, kind: r.${dataKey(picture)}?.kind` : ""} }))`;
+      const choices = listOf(target, tn.data);
+      const hidden = choices.unread ? { hidden: code(`!options.${name}`) } : {};
+      const all = `${choices.rows}.map((r) => ({ value: String(r.id), label: ${shownTitle(target, "r." + title)}${picture ? `, picture: r.${dataKey(picture)} ? \`/files/${kebab(target.name)}/\${r.id}/${picture.name}?v=\${r.${dataKey(picture)}.file.slice(-29, -5)}\` : undefined, generated: r.${dataKey(picture)}?.generated === true, kind: r.${dataKey(picture)}?.kind` : ""} }))`;
       const how = pick?.[name];
       if (how === "list" || titleField(target) === "id") {
         // Said to be a list (the ux file's filters.pick), or titled by number: every related
@@ -322,6 +337,7 @@ export function filterCode(
           kind: "chips",
           ...chips,
           options: code(`options.${name}`),
+          ...hidden,
           ...fold(name),
         });
       } else {
@@ -348,6 +364,7 @@ const ${v} = createServerFn()
           kind: "chips",
           ...chips,
           options: code(`options.${name}`),
+          ...hidden,
           search: code(
             `options.${name}Search ? (text: string) => ${v}({ data: { text } }) : undefined`,
           ),
@@ -466,6 +483,7 @@ const ${v} = createServerFn()
       people,
       toggles: toggles || mine,
       own,
+      refusing,
     },
   };
 }

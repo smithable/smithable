@@ -1,5 +1,6 @@
 // Part of the TanStack adapter's generator (generate.ts), split out by concern (C7).
 import {
+  type AuthIR,
   camel,
   type DashboardItem,
   DUE_WITHIN,
@@ -15,6 +16,7 @@ import {
 import {
   adminPage,
   attr,
+  closedToVisitors,
   guard,
   HEADER,
   importList,
@@ -40,6 +42,7 @@ export function dashboardParts(
   ir: SpecIR,
   t: Texts,
   ux: UxIR,
+  auth?: AuthIR,
 ) {
   const component = `${pascal(page.id)}Page`;
   const fn = `get${pascal(page.id)}`;
@@ -65,6 +68,14 @@ export function dashboardParts(
     const n = names(modelNamed(ir, name), t);
     route.add(`#/generated/${kebab(name)}.server`, n.data);
   }
+  // Models visitors may not read on a page they may open: their tiles are left out for them, never
+  // shown as none. When that is every tile, the page refuses them (a query may give visitors what
+  // it chooses, so a page with one stays).
+  const unread = (name: string) => closedToVisitors(page, modelNamed(ir, name), auth);
+  const closed = models.length > 0 && models.every(unread) && !items.some((i) => i.query);
+  const refusable = (name: string) => !closed && unread(name);
+  if (items.some((i) => i.kind !== "activity" && refusable(i.model)))
+    route.add("#/kit/access", "unlessRefused");
   // A period (reports.md §2.4): the rows inside it beside all of them; what is due and whether
   // there is anything at all look at all of them.
   const period = page.period;
@@ -82,7 +93,7 @@ export function dashboardParts(
       .add("#/kit/words", "w")
       .add("@tanstack/react-router", "useNavigate");
   const values: string[] = [];
-  const tiles = items.map((item) => {
+  const tileOf = (item: DashboardItem) => {
     if (item.kind === "activity") {
       // The app's latest changes, described as the Activity page does, for administrators;
       // for anyone else there is no tile at all (look-gap §4).
@@ -135,7 +146,7 @@ export function dashboardParts(
         .add("#/kit/ModelTable", "ModelTable");
       values.push(
         item.query
-          ? `${item.name}: (await ${item.query}(viewer)).slice(0, ${item.limit ?? 5})`
+          ? `${item.name}: (await ${refusable(item.model) ? `Promise.resolve(${item.query}(viewer)).catch(unlessRefused))?` : `${item.query}(viewer))`}.slice(0, ${item.limit ?? 5})`
           : `${item.name}: latest(${filtered}, ${item.limit ?? 5})`,
       );
       const target = ir.pages.find((p) => pageModel(p) === model.name);
@@ -179,6 +190,17 @@ export function dashboardParts(
       block: "stat",
       code: `<StatCard label=${attr(label)} value={formatNumber("${kind}", data.${item.name}, app)} />`,
     };
+  };
+  const tiles = items.map((item) => {
+    const tile = tileOf(item);
+    if (item.kind === "activity" || !refusable(item.model)) return tile;
+    const name = item.name;
+    // The value is the tile's own expression, after its name (a query's says it itself).
+    if (!item.query)
+      values[values.length - 1] =
+        `${name}: ${within(item.model)} && ${(values.at(-1) as string).slice(name.length + 2)}`;
+    const drawn = tile.code.startsWith("{") ? `<>${tile.code}</>` : tile.code;
+    return { ...tile, code: `{data.${name} !== undefined && (${drawn})}` };
   });
   // Numbers side by side (a run of them shares a grid); charts and lists take the full width.
   const groups: { stat: boolean; codes: string[] }[] = [];
@@ -205,21 +227,21 @@ export function dashboardParts(
       : ".handler(async () => {"
   }
   const viewer = await currentViewer();
-${models.map((name) => `  const ${rowsOf(name)} = await ${names(modelNamed(ir, name), t).data}.list(viewer);`).join("\n")}${models
+${models.map((name) => `  const ${rowsOf(name)} = await ${names(modelNamed(ir, name), t).data}.list(viewer)${refusable(name) ? ".catch(unlessRefused)" : ""};`).join("\n")}${models
   .filter((name) => period?.[name])
   .map((name) => {
     const n = names(modelNamed(ir, name), t);
     const field = period?.[name] as string;
-    return `\n  const ${within(name)} = data.period ? await ${n.data}.list(viewer, inRange(${n.table}.${field}, data.period, "${dateKind(name, field)}", 1, personZone(app.timeZone))) : ${rowsOf(name)};`;
+    return `\n  const ${within(name)} = data.period${refusable(name) ? ` && ${rowsOf(name)}` : ""} ? await ${n.data}.list(viewer, inRange(${n.table}.${field}, data.period, "${dateKind(name, field)}", 1, personZone(app.timeZone))) : ${rowsOf(name)};`;
   })
   .join("")}
   return {
-${values.map((v) => `    ${v},`).join("\n")}${models.length ? `\n    empty: ${models.map((name) => `${rowsOf(name)}.length === 0`).join(" && ")},` : ""}
+${values.map((v) => `    ${v},`).join("\n")}${models.length ? `\n    empty: ${models.map((name) => (refusable(name) ? `!${rowsOf(name)}?.length` : `${rowsOf(name)}.length === 0`)).join(" && ")},` : ""}
   };
 });`;
 
   const routeDef = `export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}${
+${guard(`pageAccess[${JSON.stringify(page.id)}]`, closed)}${t.head(page)}${
   period
     ? `  validateSearch: (s: Search) => optional({ period: text(s.period) }),
   loaderDeps: ({ search }) => ({ period: search.period }),
@@ -274,8 +296,9 @@ export function dashboardRoute(
   t: Texts,
   ux: UxIR,
   custom = false,
+  auth?: AuthIR,
 ): string {
-  const p = dashboardParts(page, items, ir, t, ux);
+  const p = dashboardParts(page, items, ir, t, ux, auth);
   if (custom) {
     p.route.add(`#/custom/pages/${page.id}`, p.component);
     return `${HEADER}// The page itself is src/custom/pages/${page.id}.tsx, which is yours.

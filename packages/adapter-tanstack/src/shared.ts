@@ -11,6 +11,7 @@ import {
   modelAccess,
   type PageIR,
   type PersonIR,
+  pageAccess,
   pageModel,
   pascal,
   plural,
@@ -628,9 +629,19 @@ import { titleField } from "@smithable/core";
 
 export { titleField };
 
-/** A route's beforeLoad that checks the page's access. */
-export function guard(rule: string): string {
-  return `  beforeLoad: ({ context, location }) => guardPage(${rule}, context.viewer, location.href),\n`;
+/** A route's beforeLoad that checks the page's access; `closed`: its records are not visitors' to read. */
+export function guard(rule: string, closed = false): string {
+  return `  beforeLoad: ({ context, location }) => guardPage(${rule}, context.viewer, location.href${closed ? ', "closed"' : ""}),\n`;
+}
+
+/**
+ * Whether visitors may open the page but not read the model. Reading its list refuses them, so
+ * the page leaves out what it would show of it; whoever signs in reads at least their own.
+ */
+export function closedToVisitors(page: PageIR, model: ModelIR, auth: AuthIR | undefined): boolean {
+  return (
+    auth !== undefined && pageAccess(page, auth).public && !modelAccess(model, auth).read.public
+  );
 }
 
 /**
