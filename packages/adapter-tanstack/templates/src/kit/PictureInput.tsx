@@ -335,17 +335,22 @@ export function PicturesInput({
     }
   }
 
-  /** A new picture in the old one's place, without the old description. */
+  /** A new picture in the old one's place, without the old description; one typed meanwhile stays. */
   async function replace(file: File | undefined) {
     const old = replacing.current;
     if (!file || !old) return;
     setBusy(true);
     working?.(true);
     setFailure(undefined);
+    const described = latest.current.find((p) => p.file === old)?.alt;
     try {
       const { stored: saved, webp } = await sendPicture(model, field, file);
       previews.set(saved.file, URL.createObjectURL(webp));
-      set(latest.current.map((p) => (p.file === old ? { ...saved, alt: "" } : p)));
+      set(
+        latest.current.map((p) =>
+          p.file === old ? { ...saved, alt: p.alt === described ? "" : p.alt } : p,
+        ),
+      );
     } catch (error) {
       setFailure(error instanceof Error ? error.message : w.pictureNotAdded);
     } finally {
