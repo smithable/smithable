@@ -25,7 +25,8 @@
 # conflict is refused: merge main into it by hand.
 # The lock ~/repos/.merge-lock (or $MERGE_LOCK), shared with every session and smithable-cloud's
 # merge-green, is held only while this script changes something: the plain documents' scan and
-# merge, the merge of main for generated files and its push, bringing a pull request up to date. Waiting
+# merge, the merge of a change of the dependencies, the merge of main for generated files and its
+# push, bringing a pull request up to date. Waiting
 # for checks holds nothing (a full check queued on the one runner held it for an hour,
 # 2026-10-11). The lock names the pull request,
 # repository, session and time; one untouched for 60 minutes is taken as stale. SESSION names
@@ -399,15 +400,21 @@ sensitive_read() {
 }
 # The two files that say which packages are installed (T4712, see the top). Which main commit a green run was merged with
 # is not in GitHub's answers, so the branch's own last commit from main counts: at or before that one, never after it.
-# Asked before the checks are waited for and again just before the merge. What cannot be read refuses.
+# Asked before the checks are waited for and again just before the merge, then with the merge lock, so that of two such
+# merges the second sees the first. What cannot be read refuses.
 dependency_files=(pnpm-lock.yaml packages/adapter-tanstack/src/stack.ts)
-current_dependencies() {
-  local changed base moved
+# Whether the pull request changes one of them, renamed from it included.
+changes_dependencies() {
+  local changed f
   changed=$(gh api --paginate "repos/$nwo/pulls/$pr/files" -q '.[] | .filename, (.previous_filename // empty)' 2>/dev/null) || refuse "the pull request's files could not be listed."
-  printf '%s\n' "$changed" | grep -xF "$(printf '%s\n' "${dependency_files[@]}")" >/dev/null || return 0
+  for f in "${dependency_files[@]}"; do case $'\n'"$changed"$'\n' in *$'\n'"$f"$'\n'*) return 0 ;; esac; done
+  return 1
+}
+current_dependencies() {
+  local base moved
   git fetch -q origin "+refs/heads/main:refs/remotes/origin/main" "$read_head" 2>/dev/null &&
     base=$(git merge-base refs/remotes/origin/main "$read_head" 2>/dev/null) &&
-    moved=$(git diff --name-only --no-renames "$base" refs/remotes/origin/main -- "${dependency_files[@]}" 2>/dev/null) ||
+    moved=$(git diff --name-only --no-renames "$base" refs/remotes/origin/main -- "${dependency_files[@]/#/:(top)}" 2>/dev/null) ||
     refuse "it changes the dependencies, and whether main changed them too could not be read. Run this in a clone of $nwo."
   [ -z "$moved" ] || refuse "it changes the dependencies, and main has changed $(echo $moved) since the commit the branch has from it (${base:0:9}). The two together can install a package neither did alone: merge main into the branch, let CI run again and get a read of the new head."
 }
@@ -479,7 +486,8 @@ for attempt in 1 2 3 4 5 6 7 8; do
     carry_read "$before" "$(head_sha)"
     need_read
   fi
-  current_dependencies
+  dependent=
+  if changes_dependencies; then dependent=1; current_dependencies; fi
   # A head's checks are listed only once a runner takes its job, which can take a long while when
   # other sessions' runs fill the runners; a workflow run for the head means they are coming.
   # No run for the head after fifteen minutes is not green; a queued one is waited for, an hour.
@@ -560,9 +568,10 @@ for attempt in 1 2 3 4 5 6 7 8; do
   for _ in $(seq 24); do
     merged && done_merged
     full_run
-    current_dependencies
+    if [ -n "$dependent" ]; then take_lock; current_dependencies; fi
     gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
     merged && done_merged
+    [ -z "$dependent" ] || drop_lock
     sleep 5
   done
   # A pull request opened with two labels starts several runs on one head, and the newest cancels the

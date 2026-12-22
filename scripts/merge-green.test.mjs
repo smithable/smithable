@@ -114,7 +114,7 @@ case "$a" in
   *"--json autoMergeRequest"*) [ -n "$ARMED" ] && [ ! -e "$d/disarmed" ] && { [ "$ARMED" != late ] || [ -e "$d/looks" ]; } && echo true || echo false ;;
   "pr merge 587 --repo o/r --disable-auto") [ "$ARMED" != stuck ] || exit 1; [ "$ARMED" = stays ] || touch "$d/disarmed" ;;
   # The one merge the script asks for; GitHub refuses it while it blocks the pull request.
-  "pr merge 587 --repo o/r --merge --match-head-commit new") [ -z "$BLOCKED" ] || exit 1; touch "$d/merging" ;;
+  "pr merge 587 --repo o/r --merge --match-head-commit new") [ ! -e "$d/lock" ] || touch "$d/locked"; [ -z "$BLOCKED" ] || exit 1; touch "$d/merging" ;;
   *) echo "fake gh: unexpected: $a" >&2; exit 1 ;;
 esac
 `;
@@ -1010,8 +1010,16 @@ test("a merge is recorded on its tasks once, a failure to record never fails it 
 const LOCK = "pnpm-lock.yaml";
 const STACK = "packages/adapter-tanstack/src/stack.ts";
 // The whole script in a real clone, where the pull request's head is the branch "new" and main moves by `main`, a
-// shell line run on it: before the script starts, or with `late` while the checks are waited for.
-function dependencies({ main = ":", late = false, merged = false, env = {} }) {
+// shell line run on it: before the script starts, or with `late` while the checks are waited for. `mine` is what the
+// branch changes, and what the stand-in says it does.
+function dependencies({
+  main = ":",
+  mine = `echo mine >> ${STACK}`,
+  late = false,
+  merged = false,
+  cwd = ".",
+  env = {},
+}) {
   const { dir } = mergeGreen({ NOT_RUN: "1" });
   const move = `cd "$FAKE_GH/m" && ${main} && git add -A && git commit -q --allow-empty -m moved && git push -q origin main`;
   const setup = `set -e
@@ -1022,7 +1030,8 @@ cd m; git config user.email t@example.invalid; git config user.name t
 mkdir -p ${dirname(STACK)}; echo 1 > ${LOCK}; echo 1 > ${STACK}; echo 1 > notes.md
 git add -A; git commit -q -m base; git push -q origin HEAD:main
 cd ..; git clone -q origin.git w; cd w; git config user.email t@example.invalid; git config user.name t
-git checkout -q -b new; echo branch > own.md; git add -A; git commit -q -m branch
+git checkout -q -b new; ${mine}; git add -A; git commit -q -m branch
+git diff --name-only --no-renames origin/main new > ../changed
 ${late ? "" : `(${move})`}
 ${merged ? "git fetch -q; git merge -q --no-edit origin/main" : ""}
 git push -q origin new`;
@@ -1033,29 +1042,33 @@ git push -q origin new`;
     "bash",
     [join(process.cwd(), "scripts/merge-green.sh"), "587", "--repo", "o/r"],
     {
-      cwd: join(dir, "w"),
+      cwd: join(dir, "w", cwd),
       encoding: "utf8",
       timeout: HANG,
-      env: { ...quiet, CHANGED: LOCK, ...(late ? { ON_WATCH: move } : {}), ...env },
+      env: {
+        ...quiet,
+        CHANGED: readFileSync(join(dir, "changed"), "utf8").trim(),
+        ...(late ? { ON_WATCH: move } : {}),
+        ...env,
+      },
     },
   );
-  return {
-    run,
-    landed: existsSync(join(dir, "merging")),
-    waited: existsSync(join(dir, "waiting")),
-  };
+  const has = (name) => existsSync(join(dir, name));
+  assert.ok(!has("lock"), "the lock is let go");
+  return { run, landed: has("merging"), waited: has("waiting"), locked: has("locked") };
 }
 
 for (const [how, options, moved] of [
-  ["both changed the lockfile", { main: `echo 2 > ${LOCK}` }, LOCK],
-  [
-    "one changed the pins and main the lockfile",
-    { main: `echo 2 > ${LOCK}`, env: { CHANGED: `docs/a.md\n${STACK}` } },
-    LOCK,
-  ],
+  ["both changed the lockfile", { main: `echo 2 > ${LOCK}`, mine: `echo mine >> ${LOCK}` }, LOCK],
+  ["one changed the pins and main the lockfile", { main: `echo 2 > ${LOCK}` }, LOCK],
+  ["run from a folder of the clone", { main: `echo 2 > ${LOCK}`, cwd: "packages" }, LOCK],
   [
     "it renamed the pins away",
-    { main: `echo 2 > ${STACK}`, env: { CHANGED: "packages/x.ts", PREV: STACK } },
+    {
+      main: `echo 2 > ${STACK}`,
+      mine: `git mv ${STACK} packages/x.ts`,
+      env: { CHANGED: "packages/x.ts", PREV: STACK },
+    },
     STACK,
   ],
   ["main removed the lockfile", { main: `rm ${LOCK}` }, LOCK],
@@ -1077,18 +1090,21 @@ test("a change of main's dependencies while the checks are waited for is refused
   assert.ok(waited && !landed);
 });
 
-for (const [how, options] of [
-  ["main changed other files", { main: "echo 2 > notes.md" }],
-  ["main is merged in", { main: `echo 2 > ${LOCK}`, merged: true }],
+for (const [how, options, dependent] of [
+  ["main changed other files", { main: "echo 2 > notes.md" }, true],
+  ["main is merged in", { main: `echo 2 > ${LOCK}`, merged: true }, true],
   [
-    "the pull request changes neither file",
-    { main: `echo 2 > ${LOCK}`, env: { CHANGED: `docs/${LOCK}` } },
+    "neither file is changed",
+    { main: `echo 2 > ${LOCK}`, mine: `mkdir x; echo 1 > x/${LOCK}` },
+    false,
   ],
 ]) {
   test(`the dependencies hold no merge back when ${how} (T4712)`, () => {
-    const { run, landed } = dependencies(options);
+    const { run, landed, locked } = dependencies(options);
     assert.equal(run.status, 0, run.stdout + run.stderr);
     assert.ok(landed);
+    // Of two such merges the second looks at main after the first; any other merge takes no lock.
+    assert.equal(locked, dependent);
   });
 }
 
