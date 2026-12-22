@@ -33,7 +33,7 @@ test("the whole history is scanned unless there is a commit to start from, befor
   assert.equal(steps[PROOF].if, "github.event_name == 'pull_request'");
   assert.match(
     steps[WHOLE].run,
-    /@sha256:[0-9a-f]{64} git \/repo --no-banner --config \/cfg\.toml$/,
+    /@sha256:[0-9a-f]{64} git \/repo --no-banner --config \/cfg\.toml --log-opts="--full-history --all --diff-filter=tuxdb --remerge-diff"$/,
   );
   assert.ok(
     script.includes(`WHOLE="${steps[WHOLE].name}"`),
@@ -44,7 +44,46 @@ test("the whole history is scanned unless there is a commit to start from, befor
 });
 
 const RULES = "[extend]\nuseDefault = true\n";
-/** Main with `scanned` commits, then a pull request from it. `go` runs the job's steps on it merged into main. */
+/** GitHub's answer for a daily run's jobs, whole. `o` changes its parts; a job or step set to null is absent. */
+function jobs(id, sha, o = {}) {
+  const at = new Date(Date.now() - (o.hours ?? 1) * 3_600_000).toISOString();
+  const said = (v, d) => {
+    const c = v === undefined ? d : v;
+    return ["in_progress", "queued"].includes(c)
+      ? { status: c, conclusion: null }
+      : { status: "completed", conclusion: c };
+  };
+  const step = (name, v) => ({ name, ...said(v, "success"), started_at: at });
+  const job = (name, v, steps) => ({
+    run_id: id,
+    head_sha: sha,
+    name,
+    ...said(v, "success"),
+    steps,
+  });
+  const list = [
+    o.scope === null ? [] : job("scope", o.scope, [step("Full check or short run")]),
+    o.job === null
+      ? []
+      : job(
+          "lint-build-units",
+          o.job,
+          o.job === "skipped"
+            ? []
+            : [
+                step("Set up job"),
+                o.scan === null ? [] : step(steps[WHOLE].name, o.scan),
+                step("Run pnpm lint", o.lint),
+              ].flat(),
+        ),
+    job("full-result", o.full ?? "success", []),
+    o.extra ?? [],
+  ].flat();
+  return { total_count: list.length + (o.unlisted ?? 0), jobs: list };
+}
+const REDUNDANT = { job: "skipped", full: "skipped" };
+
+/** Main with its first commit, then a pull request from it, merged into main as GitHub does. */
 function repo() {
   const dir = mkdtempSync(join(tmpdir(), "secret-scan-"));
   made.push(dir);
@@ -74,15 +113,43 @@ function repo() {
     ".github/gitleaks.toml": RULES,
     "scripts/secret-scan.sh": script,
   });
-  /** runs: main's scheduled ones, newest first: { sha, says, hours }; or "fail", an API error. */
+  /** runs: main's daily ones, newest first: { sha, …what `jobs` takes }, or `raw`, the text answered; or "fail", an API error. */
   const proof = (runs, cwd = root) => {
-    const line = (r, i) =>
-      `${i + 1} ${r.sha} ${new Date(Date.now() - (r.hours ?? 1) * 3_600_000).toISOString()}`;
+    const id = (i) => 9000 - i;
+    const answers = join(dir, "answers");
+    rmSync(answers, { recursive: true, force: true });
+    mkdirSync(answers);
+    if (runs !== "fail") {
+      const list = runs.map((r, i) => ({
+        id: id(i),
+        head_sha: r.sha,
+        event: "schedule",
+        head_branch: "main",
+      }));
+      // Not in order: a rerun can move a run in GitHub's list.
+      writeFileSync(
+        join(answers, "runs"),
+        JSON.stringify({ total_count: list.length, workflow_runs: list.reverse() }),
+      );
+      for (const [i, r] of runs.entries()) {
+        if (r.raw !== null)
+          writeFileSync(
+            join(answers, String(id(i))),
+            r.raw ?? JSON.stringify(jobs(id(i), r.sha, r)),
+          );
+      }
+    }
+    // Only the two questions the script asks are answered, and nothing of an answer is worked out here.
     writeFileSync(
       join(dir, "gh"),
-      runs === "fail"
-        ? "#!/bin/bash\nexit 1\n"
-        : `#!/bin/bash\ncase "$2" in\n*"/workflows/ci.yml/runs?branch=main&event=schedule&status=completed&"*) printf '%s\\n' ${runs.map((r, i) => `'${line(r, i)}'`).join(" ")} ;;\n${runs.map((r, i) => `*/runs/${i + 1}/jobs*) ${r.says === "fail" ? "exit 1" : `echo '${r.says ?? "success"}'`} ;;`).join("\n")}\n*) exit 1 ;;\nesac\n`,
+      `#!/bin/bash
+[ $# = 2 ] && [ "$1" = api ] || exit 2
+case "$2" in
+"repos/o/r/actions/workflows/ci.yml/runs?branch=main&event=schedule&per_page=10") cat "${answers}/runs" ;;
+"repos/o/r/actions/runs/"*"/jobs?per_page=100") id=\${2#*/runs/}; cat "${answers}/\${id%%/*}" ;;
+*) exit 2 ;;
+esac
+`,
     );
     chmodSync(join(dir, "gh"), 0o755);
     writeFileSync(join(dir, "out"), "");
@@ -99,14 +166,16 @@ function repo() {
     const commit = /^commit=(.*)$/m.exec(readFileSync(join(dir, "out"), "utf8"))?.[1] ?? "";
     return { commit, why: step.stderr, env };
   };
+  /** The scan the job then makes, by the steps' own conditions. */
   const scan = (runs) => {
     const { commit, env } = proof(runs);
-    assert.notEqual(commit, "");
-    return spawnSync("bash", ["-e", "-c", steps[SHORT].run], {
+    const step = commit === "" ? WHOLE : SHORT;
+    const got = spawnSync("bash", ["-e", "-c", steps[step].run], {
       cwd: root,
       encoding: "utf8",
       env: { ...env, COMMIT: commit },
     });
+    return { step, status: got.status, said: got.stdout + got.stderr };
   };
   const merge = (branch = "pr") => {
     git("checkout", "-q", "main");
@@ -126,33 +195,71 @@ test("it starts from the commit main's last daily scan passed, also when main ha
   r.branch();
   r.merge();
   assert.equal(r.proof([{ sha: second }, { sha: r.first }]).commit, second);
+  // The scan passed: that the run goes on, or failed elsewhere, takes nothing from it.
+  assert.equal(r.proof([{ sha: second, job: "in_progress", lint: "in_progress" }]).commit, second);
   assert.equal(
-    r.proof([
-      { sha: second, says: "skipped" },
-      { sha: r.first, hours: 25 },
-    ]).commit,
+    r.proof([{ sha: second, job: "failure", lint: "failure", full: "failure" }]).commit,
+    second,
+  );
+  const same = { sha: r.first, hours: 25 };
+  assert.equal(
+    r.proof([{ sha: r.first, ...REDUNDANT }, same]).commit,
     r.first,
     "a run that found main unmoved",
   );
+  assert.equal(
+    r.proof([{ sha: r.first, ...REDUNDANT }, { sha: r.first, ...REDUNDANT }, same]).commit,
+    r.first,
+  );
 });
 
-test("each doubt scans the whole history", () => {
+test("each doubt scans the whole history, also with yesterday's scan green", () => {
   const r = repo();
   r.git("checkout", "-q", "-b", "side");
   const side = r.commit({ "s.txt": "s\n" });
   r.git("checkout", "-q", "main");
+  const second = r.commit({ "b.txt": "b\n" });
   r.branch();
   r.merge();
-  const good = { sha: r.first };
+  const good = { sha: r.first, hours: 25 };
+  const now = (o) => [{ sha: r.first, ...o }, good];
+  const twice = {
+    run_id: 9000,
+    head_sha: r.first,
+    name: "lint-build-units",
+    status: "completed",
+    conclusion: "success",
+    steps: [],
+  };
   const cases = [
-    ["fail", /could not be read/],
+    ["fail", /runs could not be read/],
     [[], /no daily scan/],
-    [[{ ...good, says: "skipped" }], /no daily scan/],
-    [[{ ...good, says: "fail" }, good], /run 1 could not be read/],
-    [[{ ...good, says: "failure" }, good], /says: failure/],
-    [[{ ...good, says: "cancelled" }, good], /says: cancelled/],
-    [[{ ...good, says: "no scan" }, good], /says: no scan/],
-    [[{ ...good, hours: 31 }], /over 30 hours old/],
+    [[{ sha: r.first, ...REDUNDANT }], /no daily scan/],
+    [now({ raw: null }), /run 9000 could not be read/],
+    [now({ raw: "<html>" }), /run 9000 could not be read/],
+    [now({ raw: "{}" }), /run 9000 could not be read/],
+    [now({ job: null }), /no scope or lint-build-units job/],
+    [now({ scope: null, job: "skipped" }), /no scope or lint-build-units job/],
+    [now({ extra: twice }), /no scope or lint-build-units job/],
+    [now({ unlisted: 1 }), /does not list all its jobs/],
+    [now({ scope: "failure", job: "skipped" }), /scope job that says failure/],
+    [now({ scope: "cancelled", job: "skipped" }), /scope job that says cancelled/],
+    [now({ scope: "in_progress", job: "queued" }), /scope job that says in_progress/],
+    [now({ job: "queued", scan: null }), /no whole-history scan/],
+    [now({ job: "cancelled", scan: null }), /no whole-history scan/],
+    [now({ scan: null }), /no whole-history scan/],
+    [now({ job: "in_progress", scan: "in_progress" }), /scan that says in_progress/],
+    [now({ job: "in_progress", scan: "failure" }), /scan that says failure/],
+    [now({ job: "failure", scan: "failure" }), /scan that says failure/],
+    [now({ job: "cancelled", scan: "cancelled" }), /scan that says cancelled/],
+    [now({ scan: "skipped" }), /scan that says skipped/],
+    [[{ sha: second, ...REDUNDANT }, good], /run before it was of another commit/],
+    [
+      [{ sha: r.first, ...REDUNDANT }, { sha: r.first, scan: "failure" }, good],
+      /scan that says failure/,
+    ],
+    [[{ sha: r.first, hours: 31 }], /not from the last 30 hours/],
+    [[{ sha: r.first, hours: -2 }], /not from the last 30 hours/],
     [[{ sha: side }, good], /not in this one's history/],
     [[{ sha: "f".repeat(40) }, good], /not in this one's history/],
   ];
@@ -212,10 +319,17 @@ test("a leak is found wherever it was put, and never printed", {
     t.test(name, () => {
       const r = repo();
       change(r);
-      const got = r.scan([{ sha: r.first }]);
-      assert.equal(got.status === 0, clean, got.stdout + got.stderr);
-      assert.match(got.stdout + got.stderr, clean ? /no leaks found/ : /leaks found: [1-9]/);
-      assert.doesNotMatch(got.stdout + got.stderr, /QYLPMN5HHHFPZAM2/);
+      // The short scan, and the whole history's when main's last daily scan failed.
+      for (const [scan, step] of [
+        ["success", SHORT],
+        ["failure", WHOLE],
+      ]) {
+        const got = r.scan([{ sha: r.first, scan }]);
+        assert.equal(got.step, step);
+        assert.equal(got.status === 0, clean, got.said);
+        assert.match(got.said, clean ? /no leaks found/ : /leaks found: [1-9]/);
+        assert.doesNotMatch(got.said, /QYLPMN5HHHFPZAM2/);
+      }
     });
   await it("none", true, (r) => {
     r.branch();

@@ -13,23 +13,53 @@ main=$(git rev-parse --verify "HEAD^1^{commit}")
 scanner() { git show "$1:.github/workflows/ci.yml" | grep -oE 'ghcr\.io/gitleaks/gitleaks:[^ ]+ git .*' | sort -u; }
 none() { echo "secret-scan: the whole history, since $1." >&2; exit 0; }
 
+# What GitHub answers is judged here, whole: `runs` prints main's scheduled runs, newest first, as "<id> <commit>";
+# `run <id> <commit>` prints "scanned" when the scan passed in it no longer ago than MOST_HOURS, "redundant" when its
+# scope job, green, found that commit already checked and skipped the rest, and otherwise why it proves nothing.
+judge() {
+  node -e '
+    const [what, id, sha, whole, hours] = process.argv.slice(1);
+    const answer = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    const say = (s) => { console.log(s); process.exit(0); };
+    if (what === "runs") {
+      const runs = answer.workflow_runs;
+      if (!runs.every((r) => Number.isSafeInteger(r.id) && /^[0-9a-f]{40}$/.test(r.head_sha) && r.event === "schedule" && r.head_branch === "main")) process.exit(1);
+      for (const r of runs.sort((a, b) => b.id - a.id)) console.log(r.id, r.head_sha);
+      process.exit(0);
+    }
+    const jobs = answer.jobs;
+    if (jobs.length !== answer.total_count) say("does not list all its jobs");
+    if (!jobs.every((j) => String(j.run_id) === id && j.head_sha === sha)) say("lists jobs of another run");
+    const only = (name) => { const js = jobs.filter((j) => j.name === name); return js.length === 1 ? js[0] : undefined; };
+    const [scope, job] = [only("scope"), only("lint-build-units")];
+    if (!scope || !job) say("has no scope or lint-build-units job");
+    if (scope.conclusion !== "success") say(`has a scope job that says ${scope.conclusion ?? scope.status}`);
+    if (job.status === "completed" && job.conclusion === "skipped") say("redundant");
+    const steps = (job.steps ?? []).filter((s) => s.name === whole);
+    if (steps.length !== 1) say("has no whole-history scan");
+    if (steps[0].status !== "completed" || steps[0].conclusion !== "success") say(`has a scan that says ${steps[0].conclusion ?? steps[0].status}`);
+    // The scan itself, not the run: a rerun of other jobs starts the run anew.
+    const age = (Date.now() - Date.parse(steps[0].started_at)) / 3600000;
+    say(age >= -0.1 && age <= Number(hours) ? "scanned" : `has a scan that is not from the last ${hours} hours`);
+  ' "$1" "${2:-}" "${3:-}" "$WHOLE" "$MOST_HOURS"
+}
+
 proof() {
-  local runs id sha started said
+  local runs id sha said same=""
   [ "$(git rev-parse --is-shallow-repository)" = false ] || none "this clone is shallow"
   # What decides the scan is as main has it: a change of any of it is scanned the old way.
   git diff --quiet HEAD^1 HEAD -- .github/workflows/ci.yml .github/gitleaks.toml .gitleaksignore scripts/secret-scan.sh ||
     none "the pull request changes the scan or its rules"
-  runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=schedule&status=completed&per_page=10" \
-    --jq '.workflow_runs[] | "\(.id) \(.head_sha) \(.run_started_at)"') || none "main's runs could not be read"
-  while read -r id sha started; do
+  # Every state, not only the finished: a run whose scan has failed while its other jobs go on counts at once.
+  runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=schedule&per_page=10" | judge runs) ||
+    none "main's runs could not be read"
+  # The newest run decides. Only a redundant one is passed over, and only to the run before it on the same commit.
+  while read -r id sha; do
     [ -n "$id" ] || continue
-    said=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" --jq "[.jobs[] | select(.name == \"lint-build-units\")][0]
-      | if . == null or .conclusion == \"skipped\" then \"skipped\" else ([.steps[] | select(.name == \"$WHOLE\") | .conclusion][0] // \"no scan\") end") ||
-      none "main's run $id could not be read"
-    # A scheduled run that found main unmoved scanned nothing. The newest one that did decides: a red one is never passed over.
-    [ "$said" != skipped ] || continue
-    [ "$said" = success ] || none "main's last daily scan (run $id) says: $said"
-    [ $(($(date +%s) - $(date -d "$started" +%s))) -le $((MOST_HOURS * 3600)) ] || none "main's last daily scan is over $MOST_HOURS hours old"
+    [ -z "$same" ] || [ "$sha" = "$same" ] || none "main's last daily run skipped its scan, and the run before it was of another commit"
+    said=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" | judge run "$id" "$sha") || none "main's run $id could not be read"
+    if [ "$said" = redundant ]; then same=$sha; continue; fi
+    [ "$said" = scanned ] || none "main's last daily run, $id, $said"
     git merge-base --is-ancestor "$sha" "$main" 2>/dev/null || none "the commit main's scan passed, $sha, is not in this one's history"
     [ "$(scanner "$sha")" = "$(scanner "$main")" ] && git diff --quiet "$sha" "$main" -- .github/gitleaks.toml .gitleaksignore ||
       none "main's scanner or rules have changed since its scan"
