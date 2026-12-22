@@ -110,7 +110,7 @@ One more check in the change's result, `kept`, of kind `unit`, with the states o
 > You asked to keep: *A member can cancel until the class starts, and not after.*
 > 10 minutes before the class starts: you said a member may cancel. After this change they may not.
 
-There are two answers. **Keep the rule** drops the change. **Change the rule** applies it, and asks for the sentence again, with the conflicting answers turned and named one by one. Accepting is a step of its own, never part of the plan's Apply, and only the answers shown are changed.
+There are two answers. **Keep the rule** drops the change. **Change the rule** applies it, and asks for the sentence again, with the conflicting answers turned and named one by one. Accepting is a step of its own, never part of the plan's Apply, and only the answers shown are changed. When every example is then on the same side of the new deadline (all three refused, after a move to a day before), Studio asks for one more moment on the other side: a rule needs an example each way to be confirmed.
 
 **A change applied without an answer never shows green.** The forecast is made again from the files each time the state is shown, so nothing about an open question has to be stored or can be lost. Where the spec's deadline and a confirmed answer disagree, the rule fails when the app does what the spec says, and is inconclusive when custom code still gives the old outcome: "The app still does as you confirmed, but its deadline now says otherwise. Which one is right?" It stays so until the owner answers.
 
