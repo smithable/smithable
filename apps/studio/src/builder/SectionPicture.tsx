@@ -58,17 +58,21 @@ function Thumbnail({ src, whole }: { src: string; whole?: boolean }) {
   );
 }
 
-/** The credit a kept cut-out carries, shown with it, delisted since or not. */
-function KeptCredit({ asset }: { asset: string }) {
-  const [credit, setCredit] = useState<Credits>();
+/**
+ * The credit a kept cut-out carries, delisted since or not: undefined while it is read, null when
+ * it cannot be.
+ */
+function useKeptCredit(asset: string | undefined): Credits | null | undefined {
+  const [read, setRead] = useState<{ asset: string; credit: Credits | null }>();
   useEffect(() => {
+    if (!asset) return;
     let active = true;
-    readKeptCredits(asset).then((read) => active && setCredit(read));
+    readKeptCredits(asset).then((credit) => active && setRead({ asset, credit: credit ?? null }));
     return () => {
       active = false;
     };
   }, [asset]);
-  return credit ? <PictureCredit of={credit} /> : null;
+  return read && read.asset === asset ? read.credit : undefined;
 }
 
 export function SectionPicture({
@@ -127,9 +131,13 @@ export function SectionPicture({
     };
     reader.readAsDataURL(file);
   };
-  const thumbnail = image
-    ? `/api/${image.asset && image.widths?.length ? pictureAt(image, Math.min(...image.widths)) : pictureFile(image)}`
-    : undefined;
+  const cut = image?.library?.cutout ? image.asset : undefined;
+  const credit = useKeptCredit(cut);
+  // A cut-out is shown here only with its credit (licensed-cutouts.md).
+  const thumbnail =
+    image && !(cut && !credit)
+      ? `/api/${image.asset && image.widths?.length ? pictureAt(image, Math.min(...image.widths)) : pictureFile(image)}`
+      : undefined;
   return (
     <fieldset className="space-y-2" data-section-picture>
       <legend className="text-xs text-muted">{label}</legend>
@@ -137,7 +145,13 @@ export function SectionPicture({
         {thumbnail ? (
           <Thumbnail src={thumbnail} whole={image?.library?.cutout === true} />
         ) : (
-          <span className="text-sm text-quiet">No picture: the section shows its text alone.</span>
+          <span className="text-sm text-quiet">
+            {!image
+              ? "No picture: the section shows its text alone."
+              : credit === null
+                ? "Its credit could not be read, so the picture is not shown here."
+                : "Reading the picture's credit…"}
+          </span>
         )}
         <label className="ml-auto cursor-pointer rounded border border-line px-2 py-1 text-sm hover:bg-subtle focus-within:ring-2 focus-within:ring-accent has-[:disabled]:opacity-60">
           {image ? "Replace" : "Add a picture"}
@@ -210,7 +224,7 @@ export function SectionPicture({
           cutout={
             surfaces && {
               surfaces,
-              replaces: thumbnail,
+              replaces: image && { src: thumbnail, credit: credit ?? undefined },
               choose: (picked) => {
                 setRefused(undefined);
                 setChoosing(false);
@@ -229,7 +243,7 @@ export function SectionPicture({
           {refused}
         </p>
       )}
-      {image?.asset && image.library?.cutout && <KeptCredit asset={image.asset} />}
+      {credit && <PictureCredit of={credit} />}
       <p className="text-xs text-quiet">
         Your own file replaces it: webp, jpg, png or avif, at most 2 MB.
       </p>

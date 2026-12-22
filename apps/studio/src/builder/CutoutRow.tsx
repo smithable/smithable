@@ -5,14 +5,17 @@
 // is refused by the service, and is shown again before it can be kept.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { PictureCredit } from "./PictureCredit";
-import { type Cutout, keepCutout, readCutouts } from "./picture-suggestions";
+import { type Credits, type Cutout, keepCutout, readCutouts } from "./picture-suggestions";
 
 /** Where a cut-out would go, from the section's form. */
 export interface CutoutPlace {
   /** The theme's page colours, light then dark, which show through the picture. */
   surfaces: string[];
-  /** The hero's picture now, as a thumbnail's address; none: the section has no picture. */
-  replaces?: string | undefined;
+  /**
+   * The hero's picture now: its thumbnail's address, and a cut-out's credit, without which it has
+   * no thumbnail; none: the section has no picture.
+   */
+  replaces?: { src?: string | undefined; credit?: Credits | undefined } | undefined;
   choose: (picked: { asset: string; alt: string }) => void;
 }
 
@@ -116,13 +119,20 @@ export function CutoutRow({
           <div className="flex items-center gap-2 text-xs text-muted">
             {place.replaces ? (
               <>
-                <img src={place.replaces} alt="" className="h-10 w-14 rounded object-contain" />
+                {place.replaces.src && (
+                  <img
+                    src={place.replaces.src}
+                    alt=""
+                    className="h-10 w-14 rounded object-contain"
+                  />
+                )}
                 <span>Replaces the picture here now.</span>
               </>
             ) : (
               <span>The section has no picture now: this adds one.</span>
             )}
           </div>
+          {place.replaces?.credit && <PictureCredit of={place.replaces.credit} />}
           <p className="text-xs text-muted">
             Keeping copies it into your library: {storageSize(picked.bytes)} of your storage.
           </p>
