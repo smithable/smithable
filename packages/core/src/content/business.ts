@@ -67,7 +67,7 @@ export function withBusiness(
       if (!text || own?.[key as keyof SectionContent]) continue;
       pages[page] = {
         ...pages[page],
-        sections: { ...pages[page]?.sections, [section]: { [key]: text, ...own } },
+        sections: { ...pages[page]?.sections, [section]: { [key]: text, ...own, [key]: text } },
       };
     }
     return { ...of, pages };

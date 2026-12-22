@@ -94,7 +94,6 @@ pages:
     footer:
       items:
         - { label: Our work, link: /jobs }
-        - { label: Email us, link: "mailto:hello@fairweather.example" }
     contact:
       title: Ask for a quote
       text: Tell us what you would like painted and where. We answer within two working days and book a visit.

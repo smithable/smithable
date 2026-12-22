@@ -108,7 +108,8 @@ test("a language says the details again; what it leaves out stays, and a part's 
   const sv = {
     ...content,
     language: "sv" as const,
-    pages: {},
+    // The contact's own address, left empty: not said yet, so the block's is shown.
+    pages: { home: { sections: { contact: { address: "" } } } },
     business: { address: "Torget 1", phone: "" },
   };
   const { content: shows } = withBusiness({ ...content, translations: { sv } }, ir);

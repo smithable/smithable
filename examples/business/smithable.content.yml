@@ -72,7 +72,6 @@ pages:
     footer:
       items:
         - { label: Our people, link: /people }
-        - { label: Email us, link: "mailto:office@northbay.example" }
   services:
     title: Services
     description: Bookkeeping, payroll, annual accounts and financial advice for owner-run companies, and who each is for.
