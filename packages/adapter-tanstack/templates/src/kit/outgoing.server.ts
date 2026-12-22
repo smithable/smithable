@@ -585,6 +585,14 @@ async function sendMails(now: number): Promise<number> {
                   ...about,
                   details: { outgoing: mail.entry, email: mail.to, mail: mail.id, error: why },
                 });
+              // Said at once, not after a day: it is tried again by itself. No mail server
+              // words, and no `mail` id, which is what offers Send again.
+              else if (tries === 1)
+                audit(tx, null, {
+                  action: "mail not sent yet",
+                  ...about,
+                  details: { outgoing: mail.entry, email: mail.to },
+                });
             }),
           undefined,
           codes,
