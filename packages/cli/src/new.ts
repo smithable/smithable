@@ -88,6 +88,7 @@ import {
   withTimeZone,
 } from "./new-files.js";
 import { previewPaths, readPreview, removePreviews, writePreview } from "./new-preview.js";
+import { missingAssumption, photosAssumption } from "./new-promises.js";
 import { askQuestions, starterSummaries, withLanguage } from "./new-questions.js";
 import { sampleSpec } from "./new-site-samples.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
@@ -842,6 +843,9 @@ export async function create(
       if (made)
         draft.assumptions = [{ ...made, chosen: `${made.chosen} ${exported.said}` }, ...rest];
     }
+    // Last, on the files as they are now: closing the app above may have taken something away.
+    const missing = website ? undefined : missingAssumption(files, description);
+    if (missing) draft.assumptions = [...(draft.assumptions ?? []), missing];
     if (!website) options.onDraft?.(files, draft.assumptions);
     websiteAssumptions = draft.assumptions;
     if (draft.assumptions?.length) options.onAssumptions?.(draft.assumptions);
@@ -960,6 +964,17 @@ export async function create(
         },
       });
     }
+  }
+  // Photos that were asked for and none of the library's fitted: said once the choice is made.
+  const noPhotos =
+    description && !saved && !website && !starterOnly
+      ? photosAssumption(files, description, pictures)
+      : undefined;
+  if (noPhotos) {
+    io.out(`${noPhotos.chosen}\n`);
+    websiteAssumptions = [...(websiteAssumptions ?? []), noPhotos];
+    options.onDraft?.(files, websiteAssumptions);
+    options.onAssumptions?.([noPhotos]);
   }
   const ownName = options.name?.trim();
   if (ownName) {
