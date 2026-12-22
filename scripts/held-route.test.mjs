@@ -57,6 +57,20 @@ test("a request that never gets its answer does not hold the removal for ever", 
   assert.match(said.mock.calls[0].arguments[0], /1 held without an answer/);
 });
 
+test("an answer after the removal gave up on it is no failure, and a removal that stalls ends", async (t) => {
+  const said = t.mock.method(console, "error", () => {});
+  const hold = Promise.withResolvers();
+  const handler = heldRoute(async () => {
+    await hold.promise;
+    throw new Error("Route is already handled!");
+  }, 20);
+  const answering = handler("request");
+  await handler.remove({ unroute: () => new Promise(() => {}) }, "**/x");
+  assert.match(said.mock.calls[1].arguments[0], /removal did not end/);
+  hold.resolve();
+  await answering;
+});
+
 test("an answer that fails still lets the route go, and its error stays the handler's", async () => {
   const removed = [];
   const handler = heldRoute(async () => {

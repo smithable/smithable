@@ -83,7 +83,7 @@ export async function checkBackgroundPreview(page, frame, form) {
   await page.evaluate(async () => {
     const until = Date.now() + 60000;
     for (let still = 0; still < 10; still++) {
-      if (window.document.querySelector('section[aria-busy="true"]')) still = 0;
+      if (window.document.querySelector('section[aria-busy="true"]')) still = -1;
       if (Date.now() > until) throw new Error("the preview was still updating after a minute");
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
