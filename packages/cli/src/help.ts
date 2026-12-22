@@ -387,14 +387,16 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "verify",
-    usage: "verify [--depth change|tests|browser] [--json] [--record <report>] [--out <dir>]",
+    usage:
+      "verify [--depth change|tests|browser] [--json] [--record <report>] [--kept] [--out <dir>]",
     text: [
       "Say what was verified for the current revision: the checks its last change ran, and,",
       "with --depth tests, the app's type check and tests; --record takes a sampleusers report",
-      "for this revision as the browser check; nothing is verified with uncommitted edits;",
+      "for this revision as the browser check; --kept tries the rules in smithable.kept.yml now,",
+      "as every change does by itself; nothing is verified with uncommitted edits;",
       "--out writes the result and the test report to another folder",
     ],
-    options: ["depth", "json", "record", "out", "dir"],
+    options: ["depth", "json", "record", "kept", "out", "dir"],
   },
   {
     name: "timers",
