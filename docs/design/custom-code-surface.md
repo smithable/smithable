@@ -76,8 +76,8 @@ It has no Drizzle type in it. That is what lets the database under it change wit
 
 - `currentCaller`, an action, a hook, an incoming call and a daily job give a `Caller`: a frozen copy of who it is. `null` is a visitor, as today.
 - The module that makes them remembers each one it made. A use module refuses any other object, at run time: one written by hand, a copy with another role, one from a test helper outside a test.
-- A caller counts only in the request, the incoming call or the job that it was made for, with the hooks that follow from it. One kept in a variable and used in another is refused, also while the first still runs. So neither an administrator's nor the app's own can be saved for later.
-- In types, `Caller` is a `Viewer` with a mark, so the mistake shows in the type check first. A function that takes a `Viewer` still accepts it: code written before does not change.
+- A caller counts only in the request, the incoming call or the job that it was made for, with the hooks that follow from it. One kept in a variable and used in another is refused, also while the first still runs. So neither an administrator's nor the app's own can be saved for later. A timer that a request starts still belongs to that request, as what a page streams after its first answer does: such work keeps its caller.
+- In types, `Caller` is a `Viewer` with a mark that a copy loses, so the mistake shows in the type check first. A function that takes a `Viewer` still accepts it: code written before does not change.
 
 **Not on the surface,** with what is used instead:
 
@@ -97,7 +97,9 @@ It has no Drizzle type in it. That is what lets the database under it change wit
 
 Without these, refusing `#/db` would only refuse useful code.
 
-1. **A condition by field names.** The API already turns `{ status: "open", startsAt: { from: … } }` into a condition checked against the model (`whereOf` and `sortOf`, `kit/where.ts`), strict bounds too (`over`, `under`), which the kiosk needs. The use modules take the same object, typed per model.
+1. **A condition by field names.** The API already turns `{ status: "open", startsAt: { from: … } }` into a condition checked against the model (`whereOf` and `sortOf`, `kit/where.ts`), strict bounds too (`over`, `under`), which the kiosk needs. The use modules take an object of the same shape, typed per model.
+
+   As built (`kit/condition.ts`), one thing differs from the API: **a value is the one the record holds.** The API is written for people and programs outside: an amount is `12.50`, a text finds any that contains it, a user is found by a part of their name. In code those are traps: `total: { over: order.total }` would compare 100 times too much, and `email: "a@b.c"` would also find `aa@b.c`. So an amount is in cents, a text is the whole text, a time is a `Date`, a reference is an id, and `null` is an empty field. A field that is not there, a value left `undefined`, an unknown bound and a limit below zero are refused, since leaving one out would quietly give more records.
 
 2. **Several changes, all or nothing:** `together(caller, (use) => { … }, { claim? })`.
    - The callback is synchronous, as SQLite's transactions are, and its functions are too: `use.orders.update(…)` returns the record and not a promise. A callback that returns a promise is refused, and the transaction undone.
@@ -110,7 +112,7 @@ Without these, refusing `#/db` would only refuse useful code.
 
 3. **A daily job has a caller.** `daily` is called with nothing today, so a job can act as a visitor or use the database. It gets the caller the timers have: the app itself, named as such in Activity. This is an access rule and is reviewed as one.
 
-4. **A caller in a test.** `#/kit/testing`: `caller("sales")` gives one with that role. It throws outside a test run. A test then makes its records the way the app does, and not by an insert that skips the rules.
+4. **A caller in a test.** `#/kit/testing`: `caller("sales")` gives someone new with that role, added to the test's database. It throws outside a test run, and counts in every request the test makes. A test then makes its records the way the app does, and not by an insert that skips the rules.
 
 `docs/site/code.md` changes with it: its example becomes the CRM's *Schedule follow-ups*, the custom action the starter has.
 

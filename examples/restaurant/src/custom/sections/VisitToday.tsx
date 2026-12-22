@@ -2,22 +2,19 @@ import { createServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 import { app } from "#/generated/app";
 import type { CustomSectionProps } from "#/generated/custom";
-import { serviceHourData } from "#/generated/service-hour.server";
-import { venueData } from "#/generated/venue.server";
+import { currentCaller } from "#/generated/use/caller.server";
+import { serviceHours } from "#/generated/use/service-hour.server";
+import { venues } from "#/generated/use/venue.server";
 import { AppLink } from "#/kit/AppLink";
 import { dayText } from "#/kit/format";
 import { Section } from "#/kit/Landing";
 import { now } from "#/kit/now";
-import { currentViewer } from "#/lib/viewer.server";
 import { localServiceDay, serviceLabel, servingWeek } from "./service";
 
 const loadVisit = createServerFn().handler(async () => {
   const { date, weekday } = localServiceDay(now(), app.timeZone);
-  const viewer = await currentViewer();
-  const [windows, venue] = await Promise.all([
-    serviceHourData.list(viewer),
-    venueData.first(viewer),
-  ]);
+  const caller = await currentCaller();
+  const [windows, venue] = await Promise.all([serviceHours.list(caller), venues.first(caller)]);
   const week = servingWeek(windows);
   return {
     date,

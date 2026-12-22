@@ -51,6 +51,11 @@ function lookAt(request: Request, now: number): number | undefined {
     : undefined;
 }
 
+/** The current request itself, to tell it from every other; undefined outside a request. */
+export function currentRequest(): object | undefined {
+  return store.getStore();
+}
+
 /** The current request's trace id; undefined outside a request. */
 export function traceId(): string | undefined {
   return store.getStore()?.traceId;

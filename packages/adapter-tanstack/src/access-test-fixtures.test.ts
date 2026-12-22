@@ -34,18 +34,18 @@ test("a change of everyone's records leaves out a reference the role may not rea
     "  staff: { read: [Visit], write: [Visit] }\n  vet: { read: all, write: [Visit] }\n";
   const staff = testOf(visits, roles, "Visit", "staff");
   expect(staff).toContain(
-    'visitData.update(viewer, others.id, without(visitValues(stranger.id), "petId"))',
+    'visits.update(viewer, others.id, without(visitValues(stranger.id), "petId"))',
   );
   expect(staff).toContain("changeOthers: true");
   // Their own record points to a pet of their own, which they may read.
-  expect(staff).toContain("visitData.update(viewer, own.id, visitValues(viewer.id))");
+  expect(staff).toContain("visits.update(viewer, own.id, visitValues(viewer.id))");
   // Nor is a role refused for the reference when it may not change them.
   const reader = testOf(visits, "  reader: { read: [Visit] }\n", "Visit", "reader");
   expect(reader).toContain('others.id, without(visitValues(stranger.id), "petId"))');
   expect(reader).toContain("changeOthers: false");
   // A role that may read it sends it.
   expect(testOf(visits, roles, "Visit", "vet")).toContain(
-    "visitData.update(viewer, others.id, visitValues(stranger.id))",
+    "visits.update(viewer, others.id, visitValues(stranger.id))",
   );
 });
 
@@ -54,9 +54,9 @@ test("the same where records are unique by more than one field", () => {
   const roles = "  staff: { read: [Visit], write: [Visit] }\n";
   const staff = testOf(unique, roles, "Visit", "staff");
   expect(staff).toContain(
-    'visitData.update(viewer, row.id, without(visitValues(stranger.id), "petId"))',
+    'visits.update(viewer, row.id, without(visitValues(stranger.id), "petId"))',
   );
-  expect(staff).toContain("visitData.update(viewer, row.id, visitValues(viewer.id))");
+  expect(staff).toContain("visits.update(viewer, row.id, visitValues(viewer.id))");
 });
 
 test("a customer's own message is on the customer's side, the team's on ours", () => {
