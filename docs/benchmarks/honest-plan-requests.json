@@ -1,0 +1,430 @@
+{
+  "version": 1,
+  "about": "Requests with one part Smithable's operations can do and one they cannot (docs/design/honest-plan.md, slice 2), and a few beside them with only the one or the other. For kind partly the right answer is a plan whose possible part has exactly these operations (any order, each name once) and whose impossible part names at least one gap, each gap about what the words in cannot say (any of them, any case). Asked with scripts/bench-smith.mjs --set.",
+  "requests": [
+    {
+      "id": "hp-crm-route",
+      "starter": "crm",
+      "text": "Add a mobile number to customers and show the shortest driving route between them on a map",
+      "kind": "partly",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "route",
+          "map",
+          "driv"
+        ]
+      }
+    },
+    {
+      "id": "hp-crm-register",
+      "starter": "crm",
+      "text": "add a vat number to customers and fill in the company's details from the business register when I type it",
+      "kind": "partly",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "regist",
+          "detail",
+          "fill"
+        ]
+      }
+    },
+    {
+      "id": "hp-crm-fax",
+      "starter": "crm",
+      "text": "customers need a website field, and send every new order to them by fax",
+      "kind": "partly",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "fax"
+        ]
+      }
+    },
+    {
+      "id": "hp-crm-call",
+      "starter": "crm",
+      "text": "let me add a birthday to customers and have the app ring them up and sing on the day",
+      "kind": "partly",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "ring",
+          "call",
+          "phone",
+          "sing"
+        ]
+      }
+    },
+    {
+      "id": "hp-bk-gcal",
+      "starter": "booking",
+      "text": "add a phone number to instructors and sync the sessions with my google calendar",
+      "kind": "partly",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "calendar",
+          "sync"
+        ]
+      }
+    },
+    {
+      "id": "hp-bk-face",
+      "starter": "booking",
+      "text": "make the class level required, and check people in by recognising their face at the door",
+      "kind": "partly",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "changeField"
+        ],
+        "cannot": [
+          "face",
+          "recogni",
+          "check"
+        ]
+      }
+    },
+    {
+      "id": "hp-bk-door",
+      "starter": "booking",
+      "text": "add a room to sessions and unlock the studio door when a class starts",
+      "kind": "partly",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "door",
+          "lock"
+        ]
+      }
+    },
+    {
+      "id": "hp-bk-weather",
+      "starter": "booking",
+      "text": "add an outdoors yes or no to class types and cancel those automatically when rain is forecast",
+      "kind": "partly",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "rain",
+          "weather",
+          "forecast",
+          "cancel"
+        ]
+      }
+    },
+    {
+      "id": "hp-ki-printer",
+      "starter": "kiosk",
+      "text": "add a calories number to dishes and print each new order on our bluetooth receipt printer",
+      "kind": "partly",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "print"
+        ]
+      }
+    },
+    {
+      "id": "hp-ki-camera",
+      "starter": "kiosk",
+      "text": "add a table number to orders, and count the people in the queue with the camera",
+      "kind": "partly",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "queue",
+          "camera",
+          "count",
+          "people"
+        ]
+      }
+    },
+    {
+      "id": "hp-ki-truck",
+      "starter": "kiosk",
+      "text": "add a parking note to stops and follow the truck live by its gps",
+      "kind": "partly",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "gps",
+          "truck",
+          "live"
+        ]
+      }
+    },
+    {
+      "id": "hp-sp-draft",
+      "starter": "support",
+      "text": "add a phone number to support cases and let ai write the reply to every new case",
+      "kind": "partly",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "ai",
+          "repl",
+          "writ",
+          "draft"
+        ]
+      }
+    },
+    {
+      "id": "hp-sp-tone",
+      "starter": "support",
+      "text": "add a product field to cases and work out from the text how angry the customer is",
+      "kind": "partly",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "angr",
+          "tone",
+          "mood",
+          "text"
+        ]
+      }
+    },
+    {
+      "id": "hp-inv-books",
+      "starter": "invoicing",
+      "text": "add a reference field to clients and post every invoice to our accounting system each night",
+      "kind": "partly",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "account",
+          "post",
+          "sync",
+          "night"
+        ]
+      }
+    },
+    {
+      "id": "hp-inv-bank",
+      "starter": "invoicing",
+      "text": "add a project name to invoices and mark them paid by reading our bank account",
+      "kind": "partly",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "bank",
+          "paid"
+        ]
+      }
+    },
+    {
+      "id": "hp-rec-barcode",
+      "starter": "records",
+      "text": "add a shelf to items and let me scan the barcode with the phone's camera to add one",
+      "kind": "partly",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "barcode",
+          "scan",
+          "camera"
+        ]
+      }
+    },
+    {
+      "id": "hp-st-ping",
+      "starter": "status",
+      "text": "add an owner name to components and check every minute that their websites answer",
+      "kind": "partly",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "minute",
+          "check",
+          "website",
+          "answer",
+          "monitor"
+        ]
+      }
+    },
+    {
+      "id": "hp-crm-sv-karta",
+      "starter": "crm",
+      "text": "lägg till ett mobilnummer på kunderna och räkna ut kortaste körvägen mellan dem",
+      "kind": "partly",
+      "language": "sv",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "väg",
+          "rutt",
+          "kör",
+          "route",
+          "driv"
+        ]
+      }
+    },
+    {
+      "id": "hp-ki-sv-frakt",
+      "starter": "kiosk",
+      "text": "lägg till antal kalorier på rätterna och räkna ut leveranskostnaden med Postnords API",
+      "kind": "partly",
+      "language": "sv",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "frakt",
+          "leverans",
+          "postnord",
+          "cost",
+          "deliver"
+        ]
+      }
+    },
+    {
+      "id": "hp-bk-fi-saa",
+      "starter": "booking",
+      "text": "lisää ohjaajille puhelinnumero ja hae sääennuste jokaiselle tunnille",
+      "kind": "partly",
+      "language": "fi",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "sää",
+          "ennust",
+          "weather",
+          "forecast"
+        ]
+      }
+    },
+    {
+      "id": "hp-mk-crypto",
+      "starter": "marketplace",
+      "text": "add a brand to items and take the payment in bitcoin",
+      "kind": "partly",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "bitcoin",
+          "crypto",
+          "payment"
+        ]
+      }
+    },
+    {
+      "id": "hp-bb-mirror",
+      "starter": "barbers",
+      "text": "add a parking tip field to barbers and show people how a haircut looks on their own selfie",
+      "kind": "partly",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ],
+        "cannot": [
+          "selfie",
+          "haircut",
+          "look"
+        ]
+      }
+    },
+    {
+      "id": "hp-whole-two-fields",
+      "starter": "crm",
+      "text": "add a mobile number and a website to customers",
+      "kind": "change",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ]
+      }
+    },
+    {
+      "id": "hp-whole-field-and-label",
+      "starter": "booking",
+      "text": "add a phone number to instructors and a room to sessions",
+      "kind": "change",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ]
+      }
+    },
+    {
+      "id": "hp-whole-kiosk",
+      "starter": "kiosk",
+      "text": "add calories to dishes and a parking note to stops",
+      "kind": "change",
+      "language": "en",
+      "outcome": {
+        "operations": [
+          "addField"
+        ]
+      }
+    },
+    {
+      "id": "hp-none-gcal",
+      "starter": "booking",
+      "text": "sync the sessions with my google calendar",
+      "kind": "custom-code",
+      "language": "en",
+      "outcome": {}
+    }
+  ]
+}
