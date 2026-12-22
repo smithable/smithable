@@ -140,11 +140,14 @@ export function PictureInput({
     setBusy(true);
     working?.(true);
     setFailure(undefined);
+    const described = parse(latest.current)?.alt;
     try {
       const { stored, webp } = await sendPicture(model, field, file);
       if (preview) URL.revokeObjectURL(preview);
       setPreview(URL.createObjectURL(webp));
-      set(JSON.stringify({ ...stored, alt: parse(latest.current)?.alt ?? "" }));
+      // The old picture's description is not the new one's; one typed meanwhile is.
+      const alt = parse(latest.current)?.alt ?? "";
+      set(JSON.stringify({ ...stored, alt: alt === described ? "" : alt }));
     } catch (error) {
       setFailure(error instanceof Error ? error.message : w.pictureNotAdded);
     } finally {
@@ -285,6 +288,9 @@ export function PicturesInput({
   const [failure, setFailure] = useState<string>();
   const [dragged, setDragged] = useState<number>();
   const fileInput = useRef<HTMLInputElement>(null);
+  // The picture being replaced, by its file: it may move while the new one uploads.
+  const replaceInput = useRef<HTMLInputElement>(null);
+  const replacing = useRef<string>(undefined);
   const set = (next: PictureValue[]) => {
     latest.current = next;
     onChange(next.length ? JSON.stringify(next) : "");
@@ -326,6 +332,26 @@ export function PicturesInput({
       setBusy(false);
       working?.(false);
       if (fileInput.current) fileInput.current.value = "";
+    }
+  }
+
+  /** A new picture in the old one's place, without the old description. */
+  async function replace(file: File | undefined) {
+    const old = replacing.current;
+    if (!file || !old) return;
+    setBusy(true);
+    working?.(true);
+    setFailure(undefined);
+    try {
+      const { stored: saved, webp } = await sendPicture(model, field, file);
+      previews.set(saved.file, URL.createObjectURL(webp));
+      set(latest.current.map((p) => (p.file === old ? { ...saved, alt: "" } : p)));
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : w.pictureNotAdded);
+    } finally {
+      setBusy(false);
+      working?.(false);
+      if (replaceInput.current) replaceInput.current.value = "";
     }
   }
 
@@ -407,6 +433,18 @@ export function PicturesInput({
                 </Button>
                 <Button
                   type="button"
+                  variant="outline"
+                  disabled={busy}
+                  aria-label={w.replacePicture(i + 1)}
+                  onClick={() => {
+                    replacing.current = p.file;
+                    replaceInput.current?.click();
+                  }}
+                >
+                  {w.replace}
+                </Button>
+                <Button
+                  type="button"
                   variant="ghost"
                   disabled={busy}
                   aria-label={w.removePicture(i + 1)}
@@ -441,6 +479,16 @@ export function PicturesInput({
         className="sr-only"
         tabIndex={-1}
         onChange={(e) => add(e.target.files)}
+      />
+      <input
+        ref={replaceInput}
+        type="file"
+        aria-label={w.replace}
+        disabled={busy}
+        accept="image/*"
+        className="sr-only"
+        tabIndex={-1}
+        onChange={(e) => replace(e.target.files?.[0])}
       />
       {failure && (
         <p role="alert" className="text-sm text-destructive">

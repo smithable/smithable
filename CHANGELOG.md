@@ -10,6 +10,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
+- In an app's picture field a picture can be replaced in its place, and a replaced picture no longer keeps the old description (fix `picture-replace-keeps-place`).
 - On a record page visitors open, empty fields are left out and the last change is not shown (fix `visitor-record-blanks`).
 - Smith is told to make a year a text field, so it is not shown as 2,026.
 - A mail an app could not send is shown in Activity and on its record from the first failed try, not after a day (fix `mail-failure-shown-at-once`).
