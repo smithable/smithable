@@ -10,11 +10,12 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
-- In Studio's Languages tab an address or opening hours on one line can be translated on several.
+- A gallery picture's Replace and Remove buttons have their own row, so a phone's Save bar does not lie over Replace (fix `gallery-replace-own-row`).
 - In Studio, hours and addresses keep their lines: their boxes, and their translations', take several.
 - `smithable record-kinds` names the kinds of records a project's own database holds.
 - In an app's picture field a picture can be replaced in its place, and a replaced picture no longer keeps the old description (fix `picture-replace-keeps-place`).
 - In Studio a photo over 2 MB is scaled down instead of refused, settings under Behavior save on Enter, as under Content, and a button that opens a page visitors must sign in for says so.
+- In Studio's Languages tab an address or opening hours on one line can be translated on several.
 - On a record page visitors open, empty fields are left out and the last change is not shown (fix `visitor-record-blanks`).
 - Smith is told to make a year a text field, so it is not shown as 2,026.
 - When a description or a request asks for a mail ("we get an e-mail for each enquiry") and the app gets none, Smith says so: first when a new app is ready, and with the change before Apply.

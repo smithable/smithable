@@ -5209,9 +5209,10 @@ async function painterFlow(dir, base) {
     );
     const file = (name) => ({ name, mimeType: "image/webp", buffer: sample });
     const form = page.locator('[data-kit="model-form"]');
-    const pickers = form.locator('input[type="file"]');
-    await pickers.nth(0).setInputFiles(["one.webp", "two.webp", "three.webp"].map(file));
-    await pickers.nth(1).setInputFiles(file("before.webp"));
+    // By the field's name: each gallery also has a hidden input of its own for Replace.
+    const picker = (field) => form.locator(`input[type="file"][name="${field}"]`);
+    await picker("photos").setInputFiles(["one.webp", "two.webp", "three.webp"].map(file));
+    await picker("before").setInputFiles(file("before.webp"));
     const save = form.locator('[data-part="actions"] button[type="submit"]');
     if (!(await save.isDisabled()) || (await save.innerText()) !== "Adding…")
       throw new Error("the job can be saved while its pictures are on their way");
