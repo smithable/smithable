@@ -1084,12 +1084,12 @@ function ReferenceDraft({
   }
   const stale = dirty && current !== seen;
   usePendingEdit(dirty || busy);
-  // Set when a text box is entered or left, and saved after the render that holds its words.
-  const [leaving, setLeaving] = useState(0);
+  // Set by Enter in a text box, and saved after the render that holds its words.
+  const [entered, setEntered] = useState(0);
   const saveDirty = useRef<() => void>(undefined);
   useEffect(() => {
-    if (leaving) saveDirty.current?.();
-  }, [leaving]);
+    if (entered) saveDirty.current?.();
+  }, [entered]);
   if (!references) return null;
   const document = referenceWith(references.document, path, draft);
   const ready =
@@ -1116,8 +1116,7 @@ function ReferenceDraft({
       setBusy(false);
     }
   };
-  // Enter or leaving a text box saves, as under Content; the box puts its words in the draft
-  // first, so the save waits for that render.
+  // Enter in a text box saves, as under Content.
   saveDirty.current = () => {
     if (dirty) void save();
   };
@@ -1128,18 +1127,7 @@ function ReferenceDraft({
       onKeyDown={(event) => {
         // Not the Enter that ends an input method's composition.
         if (event.key === "Enter" && !event.nativeEvent.isComposing && typedIn(event.target))
-          setLeaving((n) => n + 1);
-      }}
-      onMouseDown={(event) => {
-        // Not every browser focuses a clicked button or box (Safari): keep the focus, so that
-        // pressing Cancel in the group is not read as leaving it, which would save first.
-        if ((event.target as Element).closest("button, label, [type=checkbox], [type=radio]"))
-          event.preventDefault();
-      }}
-      onBlur={(event) => {
-        // Moving within the group (to Save, Cancel or a dependent choice) saves nothing.
-        if (typedIn(event.target) && !event.currentTarget.contains(event.relatedTarget))
-          setLeaving((n) => n + 1);
+          setEntered((n) => n + 1);
       }}
       disabled={busy}
       className="space-y-3"
