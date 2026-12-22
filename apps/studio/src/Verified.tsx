@@ -29,6 +29,7 @@ export function useVerified(
   const [asked, setAsked] = useState("");
   // biome-ignore lint/correctness/useExhaustiveDependencies: the ids' text is the signal
   useEffect(() => {
+    setAsked("");
     if (!key) return;
     let current = true;
     api
@@ -48,21 +49,19 @@ export function useVerified(
   useEffect(() => {
     if (!waiting) return;
     const since = Date.now();
+    const over = () => Date.now() - since > KEPT_WAIT;
     // One question at a time, and none answered after the wait is over: an older answer never
     // comes in the place of a newer one.
     let asking = false;
     let current = true;
     const timer = setInterval(() => {
-      if (Date.now() - since > KEPT_WAIT) {
-        current = false;
-        return clearInterval(timer);
-      }
+      if (over()) return clearInterval(timer);
       if (asking) return;
       asking = true;
       api
         .verified([newest])
         .then(
-          (v) => current && setFound((f) => (v[newest] ? { ...f, ...v } : f)),
+          (v) => current && !over() && setFound((f) => (v[newest] ? { ...f, ...v } : f)),
           () => undefined,
         )
         .finally(() => {
