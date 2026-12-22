@@ -8,7 +8,7 @@
 // record, field or page the app already has, and none of them is among those. A step that makes
 // something new, or names nothing of that kind (a theme, a menu, the app's name), lets the plan
 // through, as does a request that found no part at all (a follow-up like "make it required").
-import { conceptsWithRules, type OperationArgs, type SpecIR } from "@smithable/core";
+import { conceptsWithRules, type OperationArgs, pageModels, type SpecIR } from "@smithable/core";
 import type { ContextSlice } from "@smithable/index";
 
 /** The parts of the app an operation's arguments name: models, their fields and pages. */
@@ -48,11 +48,21 @@ export function elsewhere(
   const existing = new Set(conceptsWithRules(ir).map((c) => c.concept));
   const steps = operations.map((o) => targetsOf(o.args));
   if (steps.some((t) => t.length === 0 || t.some((c) => !existing.has(c)))) return undefined;
-  const named = new Set([...context.concepts, ...(context.near ?? [])]);
-  // A field's model counts as touched with it; the context's near parts hold the rest.
-  const touched = steps
-    .flat()
-    .flatMap((c) => [c, ...(c.startsWith("field:") ? [`model:${c.slice(6).split(".")[0]}`] : [])]);
+  // A changed page stands for the records it shows, and a field for its model: "make it searchable
+  // by customer" names Customer and Order.customer, and its plan the page orders. A named page is
+  // not widened: a dashboard's would be most of the app.
+  const widen = (c: string): string[] => {
+    const [kind, name = ""] = c.split(":");
+    if (kind === "field") return [c, `model:${name.split(".")[0]}`];
+    const page = kind === "page" ? ir.pages.find((p) => p.id === name) : undefined;
+    return [c, ...(page ? pageModels(page).map((m) => `model:${m}`) : [])];
+  };
+  const named = new Set(
+    [...context.concepts, ...(context.near ?? [])].flatMap((c) =>
+      c.startsWith("page:") ? [c] : widen(c),
+    ),
+  );
+  const touched = steps.flat().flatMap(widen);
   if (touched.some((c) => named.has(c))) return undefined;
   const changes = [...new Set(steps.flat())].map(plain);
   const asks = context.concepts.map(plain);

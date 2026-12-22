@@ -457,7 +457,7 @@ export async function proposeChange(options: {
             usage,
           };
         problem = `The style rule is refused: ${wrong}`;
-        prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.`;
+        prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.${now}`;
         continue;
       }
       if (answer.kind === "none") {
@@ -528,7 +528,7 @@ export async function proposeChange(options: {
       problem = checked.ok
         ? ((refused ?? shut ?? (lost.length ? lossProblem(lost) : astray?.problem)) as string)
         : checked.message;
-      prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.`;
+      prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.${now}`;
     }
   }
   if (none !== undefined && !problem) return { kind: "none", reason: none, usage };

@@ -52,6 +52,14 @@ describe("elsewhere", () => {
     ).toBeUndefined();
   });
 
+  test("a page counts as the records it shows: a follow-up's plan on the page passes", () => {
+    // "make it searchable by customer" after a request about orders.
+    const followUp = { concepts: ["model:Customer", "field:Order.customer"] };
+    expect(
+      elsewhere(ir, followUp, [{ args: { page: "orders", fields: ["customer"] } }]),
+    ).toBeUndefined();
+  });
+
   test("where the rule cannot tell, the plan passes", () => {
     // A request that found no part (a follow-up like "make it required").
     expect(elsewhere(ir, { concepts: [] }, [{ args: { page: "orders" } }])).toBeUndefined();

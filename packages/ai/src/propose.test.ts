@@ -618,13 +618,16 @@ describe("a dictated request (T4186)", () => {
 
 describe("the request answered is the one asked now (T4660)", () => {
   const request = "Show the due date of a follow-up as a weekday";
-  // A valid plan for the request before it: the orders page searched by number alone.
+  // A valid plan for the request before it: the team page's icon.
   const earlier = {
     kind: "operations",
-    operations: [{ op: "setSearch", args: { page: "orders", fields: ["number"] } }],
+    operations: [{ op: "setIcon", args: { page: "team", icon: "users" } }],
   };
   const conversation = [
-    { request: "Let the orders be searched by their number only", reply: "Done: search orders" },
+    {
+      request: "Give the team page the users icon",
+      reply: "Done: Show the team page with the users icon",
+    },
   ];
   const ask = (model: Provider, words = request) =>
     proposeChange({
@@ -658,8 +661,12 @@ describe("the request answered is the one asked now (T4660)", () => {
     const model = scripted([earlier, { kind: "none", reason: "No operation shows weekdays." }]);
     const result = await ask(model);
     expect(model.prompts).toHaveLength(2);
-    expect(model.prompts[1]).toContain("the plan changes the page orders");
+    expect(model.prompts[1]).toContain("the plan changes the page team");
     expect(model.prompts[1]).toContain("not one from the conversation");
+    // The repair round, too, ends with the request to answer now.
+    expect(model.prompts[1]?.trimEnd().endsWith(`The request to answer now: ${request}`)).toBe(
+      true,
+    );
     expect(result.kind).toBe("none");
   });
 
@@ -668,7 +675,7 @@ describe("the request answered is the one asked now (T4660)", () => {
     const result = await ask(model);
     expect(result).toMatchObject({ kind: "none" });
     expect((result as { reason: string }).reason).toMatch(
-      /^The change I found is to the page orders, not to what you asked about \(.*FollowUp.*\)/,
+      /^The change I found is to the page team, not to what you asked about \(.*FollowUp.*\)/,
     );
   });
 
@@ -679,6 +686,15 @@ describe("the request answered is the one asked now (T4660)", () => {
     };
     const result = await ask(scripted([plan]));
     expect(result.kind).toBe("change");
+  });
+
+  test("a plan of steps that change nothing is no change", async () => {
+    const same = {
+      kind: "operations",
+      operations: [{ op: "setSearch", args: { page: "orders", fields: ["number", "customer"] } }],
+    };
+    const result = await propose("hello, add a phone number to customers", [scripted([same])]);
+    expect(result).toMatchObject({ kind: "none", reason: "This changes nothing." });
   });
 
   test("a step that changes nothing is left out of the plan", async () => {
