@@ -47,30 +47,39 @@ A companion file of its own, since its concern is one no other file has: what th
 
 - `about` names the rule. In this slice only a capacity's `cancelUntil` is accepted; it decides what is tried (the person cancels their own place) and which refusal counts (`cancel-closed`). Any other value is an error that says so.
 - An example's `at` is written from the record's own date, never from the rule: "10 minutes before the class starts" means the same after the deadline has moved.
-- `confirmed.of` is a fingerprint of the sentence, the role and the examples. The host writes it when the owner confirms. Edited in any other way, the rule is unconfirmed, and says so (§5). It is a guard against mistakes, not a signature.
+- `confirmed.of` is a fingerprint of everything else in the rule: `says`, `about`, `as` and every example, in order. The host writes it when the owner confirms. Changed in any other way, one word or the target, the rule is unconfirmed, and says so (§5). It is a guard against mistakes, not a signature.
 
 **The five questions** (ARCHITECTURE §2.4), for each key:
 
 | Key | Common | Deterministic | Less AI or ambiguity | Neutral | Better than text and custom code |
 |---|---|---|---|---|---|
-| the file and `rules` | every app with a rule that matters | a list, compiled by rule | the owner's intent is said once, not guessed at each change | yes | a custom test needs a developer, and does not show in the change's result |
-| `says` | every rule | shown only, never read by the compiler | none is taken from it | yes | it is free text, and stays that |
+| `smithableKept` | every app that keeps a rule | the format's version, as in each companion | none is added | yes | an old file is told from a new one |
+| `rules` | every app with a rule that matters | a list, compiled by rule | the intent is said once, not guessed at each change | yes | a custom test needs a developer, and does not show in the change's result |
+| `says` | every rule | shown only, never read by the compiler | nothing is concluded from it | yes | it is free text, and stays that |
 | `about` | first deadlines; each later kind must be asked for by a real app | a closed list, one kind now | it fixes what is tried, so nobody has to describe it | names from the spec | a renamed field is followed |
 | `as` | every rule about people | a role of `smithable.auth.yml` | one person, not "users" | yes | a removed role is noticed |
-| `examples` (`at`, `then`) | every deadline | a time from a date field; two outcomes | a moment and an answer leave nothing to read into it | yes | each is one test, with one sentence when it fails |
-| `confirmed` | every rule | a fingerprint and a day | a model's guess is told from the owner's word | yes | nothing else can tell them apart |
+| `examples` | every deadline | a short list, each one test | the rule is shown by cases, not described | yes | a failure is one case, in one sentence |
+| `at` | every rule about time | a span and a date field, the spec's own form for deadlines | a moment leaves nothing to read into it | yes | it does not move with the rule |
+| `then` | every rule that lets or refuses | two values | yes or no | yes | it can be compared with what happened |
+| `confirmed` | every rule | written by the host only | a draft is told from the owner's word | yes | nothing else can tell them apart |
+| `confirmed.of` | every rule | a fingerprint | a later edit is seen, not guessed | yes | text cannot show that it was changed |
+| `confirmed.on` | every rule | a day, UTC | the owner sees how old their answer is | yes | it stands with the answer, also in an exported app |
 
 No given-when-then language: it would be a second spec. A second kind of `about` is added when a second app needs it.
 
 ## 4. How it runs
 
-**Compiled again for each revision.** The generator writes `src/generated/kept.test.ts` from the kept rules and the spec as they are now: one test per example, which inserts a member, a class and a booking, sets the development clock to the example's moment and calls the app's own `bookingData.remove` as that member. So it runs the code that serves the page, custom hooks included. The records are made as the access test makes them; that helper moves to a file both use.
+**Compiled again for each revision.** The generator writes `src/generated/kept.test.ts` from the kept rules and the spec of that revision: one test per example, which inserts a member, a class and a booking, sets the development clock to the example's moment and calls the app's own `bookingData.remove` as that member. So it runs the code that serves the page, custom hooks included. The records are made as the access test makes them; that helper moves to a file both use.
 
-**On a fresh, disposable runner.** The app's own test runner, with its own empty database (`data/test`), never the development data or a running app. No mail leaves it. The app's tests share that database, so a kept run and a test run wait for each other.
+**On a fresh, disposable runner, tied to one revision.** The run gets a copy of the committed revision (never the folder being worked in), as a coder's draft does today, with the installed packages, its own empty database and data folder, and no mail. The files are generated there by the engine that will be named in the result. The copy is thrown away afterwards. Two runs share nothing, and a change made meanwhile is not in it.
+
+- The result is kept for the revision and the engine it ran on, and for no other. When a newer revision was committed meanwhile, the newer one is still *not run*.
+- Each example starts from its own new records, and the clock is put back after it.
+- The run is given the list of examples it must report. One that is missing, skipped or there twice makes its rule inconclusive, as does a report that cannot be read.
 
 **Nothing recorded is replayed.** A recorded scenario belongs to the source it was recorded on and is refused on any other ([sample-scenarios.md](../sample-scenarios.md)); that stays as it is, and this neither reads nor writes one. What lasts here is the example. The test is thrown away and made again.
 
-**When.** After every change, by itself: the kept tests alone, once the change is committed, in the background. They never roll a change back; undo is one step. Until they are done the state is *not run*. `smithable verify --depth tests` runs them too.
+**After every change, by itself:** the kept tests alone, once the change is committed, in the background. They never roll a change back; undo is one step. Until they are done the state is *not run*. `smithable verify --depth tests` runs them too. The first slice measures what this adds to a change and writes it here; if it is slow it is made faster, not left out.
 
 ## 5. What it says
 
@@ -78,9 +87,9 @@ One more check in the change's result, `kept`, of kind `unit`, with the states o
 
 | State | When | What the owner reads |
 |---|---|---|
-| passed | every example of the rule ran on this revision and came out as confirmed | "Late cancelling: still as you confirmed (3 of 3)." |
+| passed | the rule is confirmed, every example ran on this revision and came out as confirmed, and the spec's own deadline gives the same answers | "Late cancelling: still as you confirmed (3 of 3)." |
 | failed | an example ran and came out the other way | "1 minute after the class starts, a member could cancel. You said they may not." |
-| inconclusive | it cannot be told: the records could not be made, the run was cut off, the cancel was refused for another reason than the deadline, the rule is not confirmed, or something it needs is gone | the reason, and what to do: "The role member is gone. Who should this rule be about now?" |
+| inconclusive | it cannot be told: the records could not be made, the run was cut off, the cancel was refused for another reason than the deadline, the rule is not confirmed, something it needs is gone, or the examples came out right while the spec now says otherwise (§6) | the reason, and what to do: "The role member is gone. Who should this rule be about now?" |
 | not run | no run for this revision yet, or an earlier check failed | "Not checked since your last change." |
 | not configured | the app has no kept rule | nothing, or the offer to keep one |
 
@@ -90,9 +99,9 @@ One more check in the change's result, `kept`, of kind `unit`, with the states o
 
 ## 6. When the app changes
 
-**A rename is followed.** `renameModel` and `renameField` rewrite `about` and `at` as they do names in the other files, and a confirmed rule stays confirmed: the operation makes the fingerprint again, and only when it was right before.
+**A rename is followed.** `renameModel` and `renameField` rewrite `about` and `at` as they do names in the other files, and a confirmed rule stays confirmed: the operation makes the fingerprint again, and only when it was right before. This is the only way a confirmation outlives an edit.
 
-**Something it needs is gone.** A removed role, model or date field does not stop the change, and does not remove the rule. The change's consequences say it before Apply ("This rule can no longer be checked: …"), and afterwards the rule is inconclusive and asks for review: name the new role or field, or stop keeping the rule. Both are the owner's to say.
+**Something it needs is gone.** A removed role, model or date field does not stop the change, and does not remove the rule. The change's consequences say it before Apply ("This rule can no longer be checked: …"), and afterwards the rule is inconclusive and asks for review: name the new role or field, or stop keeping the rule. Both are the owner's to say. The operation that removes it also takes `confirmed` out of the rule, so a new role or field under the old name does not bring the old answer back to life: the owner confirms again. (Removed and made again by hand in the files, with no operation between, it cannot be told from the old one; the examples still have to run and hold.)
 
 **The rule itself is gone.** Taking `cancelUntil` out is not that case: a member, a class and a date are still there, so the examples run, and fail. That is what the feature is for.
 
@@ -101,9 +110,11 @@ One more check in the change's result, `kept`, of kind `unit`, with the states o
 > You asked to keep: *A member can cancel until the class starts, and not after.*
 > 10 minutes before the class starts: you said a member may cancel. After this change they may not.
 
-There are two answers. **Keep the rule** drops the change. **Change the rule** applies it, and asks for the sentence again, with the conflicting answers turned and named one by one. Accepting is a step of its own, never part of the plan's Apply, and only the answers shown are changed. When the change is applied without an answer, the check fails until there is one.
+There are two answers. **Keep the rule** drops the change. **Change the rule** applies it, and asks for the sentence again, with the conflicting answers turned and named one by one. Accepting is a step of its own, never part of the plan's Apply, and only the answers shown are changed.
 
-The forecast only decides what to ask. The state afterwards always comes from the run, so custom code that behaves differently is still found.
+**A change applied without an answer never shows green.** The forecast is made again from the files each time the state is shown, so nothing about an open question has to be stored or can be lost. Where the spec's deadline and a confirmed answer disagree, the rule fails when the app does what the spec says, and is inconclusive when custom code still gives the old outcome: "The app still does as you confirmed, but its deadline now says otherwise. Which one is right?" It stays so until the owner answers.
+
+The forecast can only take green away. It never makes a rule pass: that takes the run.
 
 **Only a person confirms.** `keepRule`, `confirmRule` and `dropRule` are not offered to a model or to an MCP client; a plan that would need one stops at the question. A plan is not told to avoid kept rules either: it is shown what it breaks.
 
@@ -117,15 +128,14 @@ The forecast only decides what to ask. The state afterwards always comes from th
 ## 8. Undecided
 
 1. Does a failed kept rule stop Publish? Recommended: no, it asks once more and names the rule. The owner may need to publish something urgent.
-2. Does it run after every change by itself, or only with the tests? Recommended: every change, as it was agreed to, if the first slice measures it at a few seconds; else after changes that touch what the rule needs, and the rest say *not run*.
-3. On the hosted service: in the project's own workspace, where its tests run. Nothing new is needed for this slice.
+2. On the hosted service: in the project's own workspace, where its tests run. Nothing new is needed for this slice.
 
 ## 9. The smallest slice, as proposed tasks
 
 One rule in Booking, one deliberate failure. In this order, each merged by itself:
 
-1. **Core: the file and its operations.** `smithable.kept.yml` as a companion with its schema, `keepRule`, `confirmRule` and `dropRule` kept from models, renames followed, what is gone reported as a warning, the forecast as a pure function with its consequence before Apply. The spec reference and ARCHITECTURE §8 with it. *Done when* unit tests show a rename keeping the rule confirmed, a hand edit making it unconfirmed, a removed role asking for review, and a moved deadline naming exactly the answer that conflicts.
-2. **Adapter and CLI: compile, run, say.** `src/generated/kept.test.ts`, the `kept` check in `verify` and after each operation, one state per rule. *Done when*, on the Booking example, the rule passes; with `cancelUntil` taken out it fails with the sentence of §5 while every other test of the app is green; a run that is cut off is inconclusive; and the time it adds to a change is written in this note.
+1. **Core: the file and its operations.** `smithable.kept.yml` as a companion with its schema, `keepRule`, `confirmRule` and `dropRule` kept from models, renames followed, what is gone reported as a warning, the forecast as a pure function with its consequence before Apply. The spec reference and ARCHITECTURE §8 with it. *Done when* unit tests show a rename keeping the rule confirmed, a hand edit of any part making it unconfirmed, a removed role asking for review and staying unconfirmed when it is made again, and a moved deadline naming exactly the answer that conflicts.
+2. **Adapter and CLI: compile, run, say.** `src/generated/kept.test.ts`, the `kept` check in `verify` and after each operation, one state per rule. *Done when*, on the Booking example, the rule passes; with `cancelUntil` taken out it fails with the sentence of §5 while every other test of the app is green; a run that is cut off, or that leaves an example out, is inconclusive; a run overtaken by a newer change leaves the newer one not run; and the time it adds to a change is written in this note.
 3. **Studio: keep, see, answer.** The three questions, the rule in the change's line and in the release review, the two answers to a conflict. *Done when* a browser walk keeps the rule, takes the deadline out, reads the failure, undoes it and sees the rule pass again, and at no step shows green for a check that has not run.
 
 Afterwards, and only when an app asks: a second kind of rule, then Smith's part.
