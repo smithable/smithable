@@ -104,10 +104,10 @@ export function walksAt(commit, cwd = process.cwd()) {
 }
 
 /**
- * Each walk file the commits from `base` to `head` add or change: whether a run passed with it
- * here (`ran`, the last time `at`), or a commit with the trailer has the same content (`reason`), or neither. `walks`
- * are the walks it is part of. It sees a walk's own files only: a change to the product that breaks
- * an unchanged step is CI's to find.
+ * Each walk file the commits from `base` to `head` add or change, with what is known of its content:
+ * the runs that passed with it here (`ran`, the last at `at`) and a commit's trailer that excuses it
+ * (`reason`). `walks` are the walks it is part of. It sees a walk's own files only: a change to the
+ * product that breaks an unchanged step is CI's to find.
  */
 export function checkWalks(base, head, cwd = process.cwd()) {
   // -z: a name with letters beyond ASCII comes as it is, not quoted.
@@ -161,7 +161,7 @@ export function checkWalks(base, head, cwd = process.cwd()) {
         : [];
       const ran = [...new Set(passes.map(([name]) => name))].join(", ") || undefined;
       const at = ran && passes.at(-1)[1];
-      const reason = ran ? undefined : excused.find(([c]) => blobAt(c, file) === blob)?.[1];
+      const reason = excused.find(([c]) => blobAt(c, file) === blob)?.[1];
       found.push({ file, blob, walks: [walk], ran, at, reason });
     }
   }

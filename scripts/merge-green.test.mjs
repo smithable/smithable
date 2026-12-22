@@ -1241,6 +1241,19 @@ test("a changed walk that a commit excuses is merged, with no question to GitHub
   assert.ok(landed);
 });
 
+test("a trailer holds beside an older pass noted here, also when a run fails later (T4790)", () => {
+  const noted = `mkdir -p .git/verified/walk; printf 'Studio\\t2026-01-01T00:00:00.000Z\\n' > .git/verified/walk/$(git hash-object scripts/test-studio.mjs)`;
+  const step = "mkdir scripts; echo 1 > scripts/test-studio.mjs";
+  const red = { id: 5, jobs: [job("one studio walk", "failure")] };
+  const refused = walk([[red]], { mine: `${step}; ${noted}` });
+  assert.equal(refused.run.status, 1, refused.run.stdout + refused.run.stderr);
+  assert.match(refused.run.stdout, /"one studio walk" failed with it/);
+  const excused = `${step}; ${noted}; git add -A; git commit -q -m walk -m 'Walk-not-run: it needs a microphone'; echo 2 > notes.md`;
+  const { run, landed } = walk([[red]], { mine: excused });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.ok(landed);
+});
+
 test("outside a clone, a repository with walks or one that cannot be asked is refused (T4790)", () => {
   const { run, dir } = mergeGreen({ WALKS_FAIL: "1" });
   assert.equal(run.status, 1);
