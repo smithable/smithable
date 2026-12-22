@@ -90,6 +90,7 @@ test.each([
   "Visitors can browse the catalogue, but the FAQ is members only.",
   "A public site for a shop. Registered customers can submit the contact form.",
   "A public site for a club, with a FAQ for staff only.",
+  "Visitors can browse the catalogue. The FAQ is for registered customers.",
   "Visitors send us an enquiry.\n\nAnswers:\n- Should visitors get a contact form? No",
   "Visitors can browse our catalogue. Our phone number is for staff only.",
   "Our catalogue lists each supplier's address and opening hours.",
@@ -333,6 +334,10 @@ test("the model opens a form only where the text says who writes is a visitor", 
   expect(unkeptPromises({ ...bare, "smithable.yml": says }, "A site for boats.")).toEqual([
     { what: FORM },
   ]);
+  expect(form("Visitors can preview the contact form.")).toEqual({ what: FORM });
+  const no =
+    "Visitors send us an enquiry. We build boats.\n\nAnswers:\n- Is it a site? Yes\n- Should they be able to submit it? No";
+  expect(form(no)?.fix).toBeUndefined();
   // Named, and the person's to say.
   expect(form("A site for boats, with a contact form.")).toEqual({ what: FORM });
   // Not read to its end: what comes after may keep the form to some.
@@ -354,8 +359,11 @@ test("a detail the description gives is the model's to put in, one it does not i
   expect(given?.fix).toContain("setBusiness");
   expect(given?.needs).toBeUndefined();
   // Somebody else's address is not the firm's.
-  const other = "A site with our contact details. The supplier is info@supplier.example.";
-  expect(unkeptPromises(empty, other)[0]?.fix).toBeUndefined();
+  for (const other of [
+    "A site with our contact details. The supplier is info@supplier.example.",
+    "Show our contact details and list the supplier's email as orders@supplier.example.",
+  ])
+    expect(unkeptPromises(empty, other)[0]?.fix).toBeUndefined();
   const [asked] = unkeptPromises(empty, "A site with our contact details.");
   expect(asked?.fix).toBeUndefined();
   expect(asked?.needs).toContain("phone number");

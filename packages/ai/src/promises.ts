@@ -137,9 +137,11 @@ const NEGATED =
 /** Somebody without an account, named as the one who writes. */
 const OUTSIDE =
   /(?<!\p{L})(?:visitors?|anyone|anybody|people|customers?|besökare|kunder|vem som helst)(?!\p{L})/iu;
+/** Looking at a form is not writing in it. */
+const LOOKS = /(?<!\p{L})(?:preview|view|look at)s?(?!\p{L})[^,]*$/iu;
 /** Kept to some: a detail or a page in such a sentence is not for visitors. */
 const KEPT =
-  /(?<!\p{L})(?:only|private|internal|(?:for|to) (?:our |the )?(?:staff|team|members?|employees?|colleagues?|subscribers?)|endast|bara|internt?|interna)(?!\p{L})/iu;
+  /(?<!\p{L})(?:only|private|internal|registered|(?:for|to) (?:our |the )?(?:staff|team|members?|employees?|colleagues?|subscribers?)|endast|bara|internt?|interna)(?!\p{L})/iu;
 /** A phone number or an email address the text gives. */
 const GIVEN: Partial<Record<Detail, RegExp>> = {
   phone: /\+?\d[\d ()-]{5,}\d/,
@@ -282,8 +284,9 @@ function contactMissing(app: App, all: string, own: string): Unkept | undefined 
   const beside = sentences
     .filter(
       (one) =>
-        OUR_DETAILS.some(([re]) => re.test(one)) ||
-        [...one.matchAll(CONTACT)].some((m) => !OTHERS.test(one.slice(0, m.index))),
+        !/(?<!\p{L})(?:supplier|customer|client|partner|leverantör|kund)/iu.test(one) &&
+        (OUR_DETAILS.some(([re]) => re.test(one)) ||
+          [...one.matchAll(CONTACT)].some((m) => !OTHERS.test(one.slice(0, m.index)))),
     )
     .join("");
   if (unsaid.some((any) => any.some((d) => GIVEN[d]?.test(beside))))
@@ -327,10 +330,16 @@ function formMissing(app: App, said: string, own: string): Unkept | undefined {
   // The model is told to open one only where the person's own words, not the draft's, say in that
   // very sentence that somebody without an account writes it. Otherwise it is named, and the
   // person says.
-  const outside = own.split(/[.!?\n]+/).some((sentence) => {
-    const form = FORM_NAMED.exec(sentence) ?? new RegExp(FORM_SENT.source, "iu").exec(sentence);
-    return form && OUTSIDE.test(sentence.slice(0, form.index));
-  });
+  const declined = /^not .*(?:form|send|submit|write|enquir|inquir|formulär|skicka).*\?/im.test(
+    own,
+  );
+  const outside =
+    !declined &&
+    own.split(/[.!?\n]+/).some((sentence) => {
+      const form = FORM_NAMED.exec(sentence) ?? new RegExp(FORM_SENT.source, "iu").exec(sentence);
+      const before = form && sentence.slice(0, form.index);
+      return before && OUTSIDE.test(before) && !LOOKS.test(before);
+    });
   const open = openPages(app);
   if (app.auth?.public.create.some((m) => takesForm(m, open))) return undefined;
   if (open.some((p) => p.contact?.to)) return undefined;
