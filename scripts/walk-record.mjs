@@ -1,19 +1,24 @@
-// A push that changes a browser walk needs a passing local run of that walk with the same file
-// (.githooks/pre-push). A walk that passes calls walkRecord, a single run and the gate's alike, which
-// notes each of its files by content (git's blob), under the clone's common git dir beside the
-// gate's marks, so every worktree shares them. `node scripts/walk-record.mjs check <base> <head>` is
-// the hook's question.
+// A pull request that changes a browser walk is merged only when that walk passed with the same file:
+// on GitHub, or here (scripts/walk-merge.mjs, asked by merge-green). A walk that passes here calls
+// walkRecord, a single run and the gate's alike, which notes each of its files by content (git's
+// blob), under the clone's common git dir beside the gate's marks, so every worktree shares them.
+// `node scripts/walk-record.mjs check <base> <head>` is for the push (.githooks/pre-push): it says
+// which changed files no run has passed with yet, and the command for one on GitHub. It refuses
+// nothing, since the walk runs there on the pushed branch (T4790).
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Each walk by its entry, and how to run it. Its files are the entry and what it imports. */
+/**
+ * Each walk by its entry, and what scripts/ci-one.sh runs it as on GitHub. Its files are the entry
+ * and what it imports.
+ */
 export const WALKS = {
-  "scripts/test-apps.mjs": "pnpm test:apps:one <an example that runs the changed step>",
-  "scripts/test-studio.mjs": "pnpm test:studio",
-  "scripts/test-apps-parallel.mjs": "node scripts/test-apps-parallel.mjs <an example>",
-  "scripts/test-studio-look.mjs": "node scripts/test-studio-look.mjs",
+  "scripts/test-apps.mjs": "<an example that runs the changed step>",
+  "scripts/test-studio.mjs": "studio:walk",
+  "scripts/test-apps-parallel.mjs": "<an example that runs the changed step>",
+  "scripts/test-studio-look.mjs": "studio:look",
 };
 /** What the walks stand on and holds no step: a change here asks for no run. */
 const SUPPORT = [
@@ -26,7 +31,7 @@ const SUPPORT = [
   "walk-guard",
   "walk-record",
 ].map((name) => `scripts/${name}.mjs`);
-const WAY_OUT = "Walk-not-run";
+export const WAY_OUT = "Walk-not-run";
 
 /** A walk's files, from `read(path)`: the source, or undefined for a file that is not there. */
 export function walkFiles(entry, read) {
@@ -36,8 +41,8 @@ export function walkFiles(entry, read) {
     const source = read(path);
     if (source === undefined) return;
     files.add(path);
-    for (const [, name] of source.matchAll(
-      /(?:\bfrom\s+|\bimport\s*\(?\s*)"(\.{1,2}\/[^"]+\.mjs)"/g,
+    for (const [, , name] of source.matchAll(
+      /(?:\bfrom\s*|\bimport\s*\(?\s*)(["'`])(\.{1,2}\/[^"'`]+\.mjs)\1/g,
     ))
       add(posix.join(posix.dirname(path), name));
   };
@@ -82,22 +87,30 @@ export function walkRecord(entry, repo = fileURLToPath(new URL("..", import.meta
 
 /**
  * Each walk file the commits from `base` to `head` add or change: whether a run passed with it
- * (`ran`), or a commit with the trailer has the same content (`reason`), or neither. It sees a
- * walk's own files only: a change to the product that breaks an unchanged step is CI's to find.
+ * here (`ran`), or a commit with the trailer has the same content (`reason`), or neither. `walks`
+ * are the walks it is part of. It sees a walk's own files only: a change to the product that breaks
+ * an unchanged step is CI's to find.
  */
 export function checkWalks(base, head, cwd = process.cwd()) {
   // -z: a name with letters beyond ASCII comes as it is, not quoted.
-  const names = ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", base, head];
+  const names = [
+    "diff",
+    "--no-relative",
+    "--name-only",
+    "-z",
+    "--no-renames",
+    "--diff-filter=d",
+    base,
+    head,
+  ];
   const changed = git(cwd, ...names)
     .split("\0")
     .filter(Boolean);
-  const read = (path) => {
-    try {
-      return git(cwd, "show", `${head}:${path}`);
-    } catch {
-      return undefined;
-    }
-  };
+  // Only a file that is not in the commit is passed over; one that cannot be read throws. The whole
+  // tree, also from a folder of the clone.
+  const tree = git(cwd, "ls-tree", "-r", "-z", "--full-tree", "--name-only", head);
+  const there = new Set(tree.split("\0"));
+  const read = (path) => (there.has(path) ? git(cwd, "show", `${head}:${path}`) : undefined);
   const excused = git(
     cwd,
     "log",
@@ -115,10 +128,15 @@ export function checkWalks(base, head, cwd = process.cwd()) {
     }
   };
   const found = [];
-  for (const [entry, run] of Object.entries(WALKS)) {
+  for (const [entry, walk] of Object.entries(WALKS)) {
     for (const file of walkFiles(entry, read)) {
+      if (!changed.includes(file)) continue;
       // A file two walks share is satisfied by either: records go by content.
-      if (!changed.includes(file) || found.some((f) => f.file === file)) continue;
+      const known = found.find((f) => f.file === file);
+      if (known) {
+        if (!known.walks.includes(walk)) known.walks.push(walk);
+        continue;
+      }
       const blob = blobAt(head, file);
       const record = join(records(cwd), blob);
       const ran = existsSync(record)
@@ -132,7 +150,7 @@ export function checkWalks(base, head, cwd = process.cwd()) {
           ].join(", ")
         : undefined;
       const reason = ran ? undefined : excused.find(([c]) => blobAt(c, file) === blob)?.[1];
-      found.push({ file, run, ran, reason });
+      found.push({ file, blob, walks: [walk], ran, reason });
     }
   }
   return found;
@@ -150,14 +168,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     else if (reason) console.error(`pre-push: ${file}: not run, ${WAY_OUT}: ${reason}`);
   }
   const missing = found.filter((f) => !f.ran && !f.reason);
-  if (!missing.length) process.exit(0);
   for (const { file } of missing)
+    console.error(`pre-push: ${file} has changes no run has passed with yet; the merge needs one.`);
+  for (const walk of new Set(missing.map((f) => f.walks[0])))
+    console.error(`Once pushed: scripts/ci-one.sh "${walk}" --ref <this branch>`);
+  if (missing.length)
     console.error(
-      `pre-push: not pushed: ${file} has changes with no passing run of it as committed.`,
+      `The full-ci label's run counts too. If it cannot run, a commit trailer "${WAY_OUT}: <reason>" lets the merge through.`,
     );
-  for (const run of new Set(missing.map((f) => f.run))) console.error(`Run: ${run}`);
-  console.error(
-    `If it cannot run here, a commit trailer "${WAY_OUT}: <reason>" lets the push through.`,
-  );
-  process.exit(1);
 }
