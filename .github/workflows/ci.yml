@@ -196,7 +196,8 @@ jobs:
       # the script names it, and says nothing when in doubt. Then, and on main, the whole history is scanned:
       # that step is left out only when there is such a commit, and main's proof is this step by its name.
       # All of it before the setup, which runs the pull request's own code. The options are the scanner's own
-      # for a history, and --remerge-diff: without it nothing a merge commit itself brings in is read.
+      # for a history, and --remerge-diff: without it nothing a merge commit itself brings in is read. That
+      # leaves out merges of three or more parents, so those are read by themselves, against each parent.
       - name: What main's daily scan has covered
         id: scanned
         if: github.event_name == 'pull_request'
@@ -211,7 +212,10 @@ jobs:
         run: bash "$RUNNER_TEMP/secret-scan.sh" scan "$COMMIT"
       - name: Secrets in the whole history
         if: steps.scanned.outputs.commit == ''
-        run: docker run --rm -v "$PWD:/repo" -v "$PWD/.github/gitleaks.toml:/cfg.toml" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --no-banner --config /cfg.toml --log-opts="--full-history --all --diff-filter=tuxdb --remerge-diff"
+        run: |
+          scan() { docker run --rm -v "$PWD:/repo" -v "$PWD/.github/gitleaks.toml:/cfg.toml" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --no-banner --config /cfg.toml --log-opts="--full-history --all --diff-filter=tuxdb $1"; }
+          scan --remerge-diff
+          scan "--min-parents=3 -m"
       - uses: ./.github/actions/setup
       - run: pnpm lint
       # A kit, template or generator change says which built apps it reaches (fixes/README.md).

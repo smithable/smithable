@@ -33,7 +33,7 @@ test("the whole history is scanned unless there is a commit to start from, befor
   assert.equal(steps[PROOF].if, "github.event_name == 'pull_request'");
   assert.match(
     steps[WHOLE].run,
-    /@sha256:[0-9a-f]{64} git \/repo --no-banner --config \/cfg\.toml --log-opts="--full-history --all --diff-filter=tuxdb --remerge-diff"$/,
+    /@sha256:[0-9a-f]{64} git \/repo --no-banner --config \/cfg\.toml --log-opts="--full-history --all --diff-filter=tuxdb \$1"; \}\nscan --remerge-diff\nscan "--min-parents=3 -m"\n$/,
   );
   assert.ok(
     script.includes(`WHOLE="${steps[WHOLE].name}"`),
@@ -295,6 +295,8 @@ test("a pull request cannot move the proof, nor main's rules change under it", (
     changes["the rules"],
     changes["an ignore file"],
     { ".github/workflows/ci.yml": ci.replace("gitleaks:v8.30.1", "gitleaks:v8.30.0") },
+    { ".github/workflows/ci.yml": ci.replace('scan "--min-parents=3 -m"', "true") },
+    { ".github/workflows/ci.yml": ci.replace(`name: ${steps[WHOLE].name}`, "name: Another") },
   ]) {
     const r = repo();
     r.commit(files);
@@ -353,6 +355,26 @@ test("a leak is found wherever it was put, and never printed", {
     r.git("checkout", "-q", "pr");
     r.git("merge", "-q", "--no-ff", "--no-commit", "main");
     r.commit({ "k.txt": SECRET });
+    r.commit({ "k.txt": null });
+    r.merge();
+  });
+  await it("brought in by a merge of three branches, and gone after", false, (r) => {
+    r.branch();
+    const heads = ["x", "y"].map((b) => {
+      r.git("checkout", "-q", "-b", b, "main");
+      return r.commit({ [`${b}.txt`]: "a\n" });
+    });
+    r.git("checkout", "-q", "pr");
+    writeFileSync(join(r.root, "k.txt"), SECRET);
+    r.git("add", "-A");
+    const parents = [r.git("rev-parse", "pr"), ...heads].flatMap((p) => ["-p", p]);
+    r.git(
+      "reset",
+      "-q",
+      "--hard",
+      r.git("commit-tree", r.git("write-tree"), ...parents, "-m", "three"),
+    );
+    assert.equal(r.git("rev-list", "--min-parents=3", "--count", "HEAD"), "1");
     r.commit({ "k.txt": null });
     r.merge();
   });

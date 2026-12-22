@@ -10,7 +10,8 @@ set -euo pipefail
 MOST_HOURS=30
 WHOLE="Secrets in the whole history" # ci.yml's name for main's own scan
 main=$(git rev-parse --verify "HEAD^1^{commit}")
-scanner() { git show "$1:.github/workflows/ci.yml" | grep -oE 'ghcr\.io/gitleaks/gitleaks:[^ ]+ git .*' | sort -u; }
+# That step as a commit has it, up to the next one.
+scanner() { git show "$1:.github/workflows/ci.yml" | awk -v name="      - name: $WHOLE" '$0 == name { on = 1; print; next } /^      - / { on = 0 } on'; }
 none() { echo "secret-scan: the whole history, since $1." >&2; exit 0; }
 
 # What GitHub answers is judged here, whole: `runs` prints main's scheduled runs, newest first, as "<id> <commit>";
@@ -61,7 +62,7 @@ proof() {
     if [ "$said" = redundant ]; then same=$sha; continue; fi
     [ "$said" = scanned ] || none "main's last daily run, $id, $said"
     git merge-base --is-ancestor "$sha" "$main" 2>/dev/null || none "the commit main's scan passed, $sha, is not in this one's history"
-    [ "$(scanner "$sha")" = "$(scanner "$main")" ] && git diff --quiet "$sha" "$main" -- .github/gitleaks.toml .gitleaksignore ||
+    [ -n "$(scanner "$main")" ] && [ "$(scanner "$sha")" = "$(scanner "$main")" ] && git diff --quiet "$sha" "$main" -- .github/gitleaks.toml .gitleaksignore ||
       none "main's scanner or rules have changed since its scan"
     echo "$sha"
     return
@@ -73,7 +74,7 @@ scan() {
   local base image work objects
   base=$(git rev-parse --verify "$1^{commit}")
   git merge-base --is-ancestor "$base" "$main" || { echo "secret-scan: $1 is not on main." >&2; exit 1; }
-  image=$(scanner "$main") image=${image%% *}
+  image=$(scanner "$main" | grep -oE 'ghcr\.io/gitleaks/gitleaks:[^ ]+')
   [[ $image =~ ^ghcr\.io/gitleaks/gitleaks:v[0-9.]+@sha256:[0-9a-f]{64}$ ]] || { echo "secret-scan: main's ci.yml names no single pinned scanner." >&2; exit 1; }
   work=$(mktemp -d)
   # shellcheck disable=SC2064
