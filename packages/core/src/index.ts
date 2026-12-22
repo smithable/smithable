@@ -227,12 +227,14 @@ export {
   type KeptNames,
   type KeptNeed,
   type KeptRule,
+  keptAfterUndo,
+  keptConsequences,
   keptFingerprint,
   momentPhrase,
   momentText,
   readMoment,
   renameKept,
-  unconfirmStuck,
+  settleKept,
   validateKept,
 } from "./kept-rules.js";
 export {

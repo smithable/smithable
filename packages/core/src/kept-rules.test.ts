@@ -16,6 +16,7 @@ import {
   momentPhrase,
   momentText,
   readMoment,
+  renameKept,
   validateKept,
 } from "./kept-rules.js";
 import { forModels, refusedArgs } from "./operation.js";
@@ -149,7 +150,11 @@ test("a rule is kept, then confirmed, in a file of its own", () => {
   `);
   expect(isConfirmed(rule(files))).toBe(true);
   expect(codes(files)).toEqual([]);
-  expect(forecastKept(rule(files), app(files))).toEqual({ missing: [], conflicts: [] });
+  expect(forecastKept(rule(files), app(files))).toEqual({
+    missing: [],
+    conflicts: [],
+    unclear: [],
+  });
   // No rule left: the file says so, and is still one.
   const none = run(files, "dropRule", { name: "lateCancel" }).files;
   expect(none.kept).toBe("smithableKept: 0.1\n");
@@ -171,7 +176,7 @@ test("a rename keeps the rule confirmed: the model, the reference, the date", ()
   ]);
   expect(isConfirmed(now)).toBe(true);
   expect(now.confirmed?.on).toBe(ON);
-  expect(forecastKept(now, app(files))).toEqual({ missing: [], conflicts: [] });
+  expect(forecastKept(now, app(files))).toEqual({ missing: [], conflicts: [], unclear: [] });
   // A field of the same name on another model is not the rule's.
   const other = run(kept(), "renameField", { model: "Booking", from: "note", to: "startsAt" });
   expect(rule(other.files)).toEqual(rule(kept()));
@@ -290,8 +295,80 @@ test("a role taken away and made again in one batch is said before Apply", () =>
   if (!result.ok) throw new Error(result.message);
   expect(isConfirmed(rule(result.files))).toBe(false);
   expect(said(files, result)).toEqual([
-    "You asked to keep: “A member can cancel until the class starts, and not after.” Something this rule needs is taken away and made again, so it must be confirmed again.",
+    "You asked to keep: “A member can cancel until the class starts, and not after.” It must be confirmed again.",
   ]);
+});
+
+test("a date now on another kind of record is not the one the yes was about", () => {
+  const two = spec().replace(
+    "  Booking:\n",
+    "  Lesson:\n    fields:\n      title: string!\n      startsAt: datetime!\n      capacity: int!\n  Booking:\n",
+  );
+  const files = kept({ spec: two, auth: auth() });
+  const swap = { path: ["models", "Booking", "fields", "session"], value: "Lesson!" };
+  expect(consequences(files, "editSpec", swap)).toEqual([
+    "You asked to keep: “A member can cancel until the class starts, and not after.” It must be confirmed again.",
+  ]);
+  const swapped = run(files, "editSpec", swap);
+  expect(rule(swapped.files).confirmed).toBeUndefined();
+  expect(swapped.description).toContain("the kept rule lateCancel must be confirmed again");
+  // The same record under a new name is the same.
+  const renamed = run(files, "renameModel", { from: "Session", to: "Class" }).files;
+  expect(isConfirmed(rule(renamed))).toBe(true);
+});
+
+test("an old yes is never made right by a later name", () => {
+  const files = kept();
+  const ir = app(files).ir;
+  const edited = new YamlEditor(files.kept as string);
+  edited.set(["rules", "lateCancel", "about"], "Place.capacity.cancelUntil");
+  renameKept(
+    edited,
+    { model: (n) => (n === "Place" ? "Booking" : n), field: (_, n) => n },
+    { ...ir, models: ir.models.map((m) => (m.name === "Booking" ? { ...m, name: "Place" } : m)) },
+  );
+  expect(edited.get(["rules", "lateCancel", "about"])).toBe("Booking.capacity.cancelUntil");
+  expect(edited.has(["rules", "lateCancel", "confirmed"])).toBe(false);
+  // Nor does it wait in the file: any operation after a hand edit takes it out.
+  const later = run(
+    { ...files, kept: files.kept?.replace("as: member", "as: staff") as string },
+    "addField",
+    { model: "Session", field: "room", type: "string" },
+  );
+  expect(rule(later.files).confirmed).toBeUndefined();
+});
+
+test("an answer counted from another date than the deadline's is not taken for agreement", () => {
+  const start: ProjectFiles = { spec: spec(), auth: auth() };
+  const waiting = run(start, "keepRule", {
+    ...LATE,
+    examples: [...LATE.examples, ex("session.endsAt", "refused")],
+  }).files;
+  const files = run(waiting, "confirmRule", {
+    name: "lateCancel",
+    of: keptFingerprint(rule(waiting)),
+    on: ON,
+  }).files;
+  expect(forecastKept(rule(files), app(files)).unclear.map((c) => c.index)).toEqual([3]);
+  const [says] = consequences(files, "editSpec", deadline("session.endsAt"));
+  expect(says).toContain("counts from another date than your answers");
+  const moved = run(files, "editSpec", deadline("session.endsAt")).files;
+  const forecast = forecastKept(rule(moved), app(moved));
+  expect(forecast.asks).toBeUndefined();
+  expect(forecast.unclear.map((c) => c.index)).toEqual([0, 1, 2]);
+});
+
+test("a deadline moved again asks again, whatever else the change holds", () => {
+  const day = run(kept(), "editSpec", deadline("1 day before session.startsAt")).files;
+  expect(consequences(day, "editSpec", deadline("2 days before session.startsAt"))).toEqual([
+    "You asked to keep: “A member can cancel until the class starts, and not after.” The deadline is now 2 days before the session starts. At that moment, may a member cancel?",
+  ]);
+  const five = run(kept(), "editSpec", deadline("5 minutes before session.startsAt")).files;
+  const batch = applyOperations(five, [
+    { op: "renameField", args: { model: "Booking", from: "note", to: "memo" } },
+    { op: "editSpec", args: deadline("5 minutes before session.endsAt") },
+  ]);
+  expect(said(five, batch)[0]).toContain("The deadline is now 5 minutes before the session ends.");
 });
 
 test("a deadline moved names exactly the answer that conflicts", () => {
@@ -322,6 +399,7 @@ test("a deadline moved between two answers asks for its own instant", () => {
   expect(forecastKept(rule(moved), app(moved))).toEqual({
     missing: [],
     conflicts: [],
+    unclear: [],
     asks: { ref: "session", field: "startsAt", minutes: -5 },
   });
   // A rename beside the open question does not ask it again.
@@ -399,6 +477,7 @@ test("the answers given before stay; one at the same moment is turned in its pla
   expect(forecastKept(rule(changed.files), app(changed.files))).toEqual({
     missing: [],
     conflicts: [],
+    unclear: [],
   });
   expect(
     refusal(changed.files, "confirmRule", {
@@ -407,6 +486,27 @@ test("the answers given before stay; one at the same moment is turned in its pla
       on: ON,
     }),
   ).toBe("applied");
+  // A comment on an answer that stays is kept, also when a stale one goes.
+  const noted = run(kept(), "editSpec", deadline("session.endsAt")).files;
+  const gone = run(
+    {
+      ...noted,
+      kept: noted.kept
+        ?.replace("1 hour after session.startsAt", "session.endsAt")
+        .replace("- at: session.endsAt", "- at: session.endsAt # asked twice") as string,
+    },
+    "removeField",
+    { model: "Session", field: "startsAt" },
+  ).files;
+  const kept2 = run(gone, "keepRule", {
+    ...LATE,
+    examples: [ex("1 hour before session.endsAt", "allowed")],
+  }).files;
+  expect(kept2.kept).toContain("- at: session.endsAt # asked twice");
+  expect(rule(kept2).examples.map((e) => e.at)).toEqual([
+    "session.endsAt",
+    "1 hour before session.endsAt",
+  ]);
   // The same words and answers again change nothing, the owner's yes included.
   expect(run(kept(), "keepRule", LATE).files.kept).toBe(kept().kept);
 });

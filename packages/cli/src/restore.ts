@@ -7,13 +7,15 @@ import {
   type Effect,
   GRANT_KEYS,
   type KeptNames,
+  keptConsequences,
   type ModelIR,
   renameKept,
   type SpecIR,
+  settleKept,
   storageOf,
   typeKey,
-  unconfirmStuck,
   validateAuth,
+  validateKept,
   validateSpec,
   YamlEditor,
   type YamlValue,
@@ -120,6 +122,8 @@ export interface RestorePlan {
   lost: { key: string; says: string }[];
   /** The roles the version lacks that people hold now (§4.6). */
   rolesGone: { role: string; people: number }[];
+  /** What the version does to the rules the owner keeps checked, in words. */
+  kept: string[];
   effects: Effect[];
   /** The renames taken back, for the record. */
   renamed: { model?: string; from: string; to: string }[];
@@ -178,12 +182,18 @@ export function restorePlan(dir: string, change: string): RestorePlan | string {
   // What cannot be counted is never taken as nothing to lose.
   if (shape.unread || !holders) return UNREAD;
   const targetAuth = authOf(wanted[SPEC_FILES.auth], target);
-  if (kept !== undefined) {
-    const editor = new YamlEditor(kept);
-    renameKept(editor, namesThen(renames), today);
-    unconfirmStuck(editor, { ir: target, auth: targetAuth });
-    if (editor.text !== kept) files[SPEC_FILES.kept] = editor.text;
-  }
+  const rules =
+    kept === undefined
+      ? undefined
+      : keptThen(
+          dir,
+          version.sha,
+          kept,
+          renames.names,
+          { ir: today, auth: authOf(auth, today) },
+          { ir: target, auth: targetAuth },
+        );
+  if (rules && rules.text !== kept) files[SPEC_FILES.kept] = rules.text;
   const access = accessBlock(authOf(auth, today), targetAuth, holders);
   const roles = new Set(targetAuth?.roles.map((r) => r.name) ?? []);
   const rolesGone = [...holders]
@@ -197,6 +207,7 @@ export function restorePlan(dir: string, change: string): RestorePlan | string {
     goes: shape.goes,
     lost: shape.lost,
     rolesGone,
+    kept: rules?.says ?? [],
     effects: shape.effects,
     renamed: [
       ...renames.models.map((m) => ({ from: m.now, to: m.was })),
@@ -227,8 +238,8 @@ export function lossRefusal(plan: RestorePlan): string | undefined {
 
 /**
  * A short name for what a plan asks to be agreed to: the version, the files, the access it widens,
- * what comes and goes, the values lost and the roles taken (not their counts, which a running app
- * changes). Given back with the answer (`--plan`), it binds the answer to the plan that was seen.
+ * what comes and goes, the values lost, the roles taken (not their counts, which a running app
+ * changes) and the kept rules it breaks. Given back with the answer (`--plan`), it binds the answer to the plan that was seen.
  */
 export function planDigest(plan: RestorePlan): string {
   const seen = {
@@ -239,6 +250,7 @@ export function planDigest(plan: RestorePlan): string {
     goes: plan.goes,
     lost: plan.lost.map((l) => l.key).sort(),
     rolesGone: plan.rolesGone.map((r) => r.role).sort(),
+    ...(plan.kept.length ? { kept: plan.kept } : {}),
   };
   return createHash("sha256").update(JSON.stringify(seen)).digest("hex").slice(0, 12);
 }
@@ -269,6 +281,7 @@ export function planText(plan: RestorePlan): string {
   if (plan.access.length) lines.push("Access:", ...plan.access.map((a) => `  ${a}`));
   if (plan.comesBack.length) lines.push("Comes back:", ...plan.comesBack.map((a) => `  ${a}`));
   if (plan.goes.length) lines.push("Goes:", ...plan.goes.map((a) => `  ${a}`));
+  if (plan.kept.length) lines.push("Rules you keep:", ...plan.kept.map((a) => `  ${a}`));
   const refusal = lossRefusal(plan);
   lines.push(refusal ?? "Your records stay as they are.");
   return `${lines.join("\n")}\n`;
@@ -409,30 +422,63 @@ export async function restore(
   );
 }
 
-/** Today's names as the version has them; one the version lacks, its name another's then, is gone. */
-function namesThen(renames: Renames): KeptNames {
-  const was = (list: { now: string; was: string }[], name: string) =>
-    list.find((r) => r.now === name)?.was ?? (list.some((r) => r.was === name) ? undefined : name);
-  const model = (name: string) => was(renames.models, name);
-  return {
-    model,
-    field: (owner, name) => {
-      const then = model(owner);
-      return was(
-        renames.fields.filter((f) => f.model === then),
-        name,
-      );
-    },
-  };
+/**
+ * The rules the owner keeps, as they stand after a version is applied: today's, on the version's
+ * names, each with its yes only while what it is about is the same since the version (a field or a
+ * role taken away and made again is another), and what the version does to them, in words.
+ */
+function keptThen(
+  dir: string,
+  version: string,
+  text: string,
+  names: KeptNames,
+  today: { ir: SpecIR; auth: AuthIR | undefined },
+  target: { ir: SpecIR; auth: AuthIR | undefined },
+): { text: string; says: string[] } {
+  const editor = new YamlEditor(text);
+  renameKept(editor, names, today.ir);
+  const { rules } = validateKept({ path: SPEC_FILES.kept, text: editor.text });
+  const lasting = new Set(
+    rolesSince(
+      dir,
+      version,
+      rules.map((r) => r.as),
+    ),
+  );
+  for (const rule of rules)
+    if (rule.confirmed && !lasting.has(rule.as)) editor.remove(["rules", rule.name, "confirmed"]);
+  settleKept(editor, target, { text, ir: today.ir, names });
+  const says = keptConsequences({ ...today, text }, { ...target, text: editor.text }, names);
+  return { text: editor.text, says: says.map((c) => c.says) };
+}
+
+/** Of these roles, the ones every commit from the version to now has; one that cannot be read has none. */
+function rolesSince(dir: string, version: string, roles: string[]): string[] {
+  const range = git(dir, ["rev-list", "--first-parent", `${version}..HEAD`]);
+  if (!range.ok) return [];
+  let left = [...new Set(roles)];
+  for (const sha of [version, ...range.out.split("\n").filter(Boolean)]) {
+    if (!left.length) break;
+    const shown = git(dir, ["show", `${sha}:./${SPEC_FILES.auth}`]);
+    const has = shown.ok
+      ? validateAuth({ path: SPEC_FILES.auth, text: shown.out }).auth?.roles.map((r) => r.name)
+      : undefined;
+    left = left.filter((role) => has?.includes(role));
+  }
+  return left;
 }
 
 /** A model or field as it is now and as the version names it. */
 interface Renames {
   models: { now: string; was: string }[];
   fields: { model: string; now: string; was: string; reference: boolean }[];
+  /** Today's names as the version has them: undefined for what is not the version's, by its history. */
+  names: KeptNames;
   /** The history since the version could not be followed: what was renamed is not known. */
   unresolved?: boolean;
 }
+
+const NO_NAMES: KeptNames = { model: () => undefined, field: () => undefined };
 
 /**
  * The renames between a version and now, read from the recorded operations (each commit's
@@ -553,11 +599,11 @@ function recordedRenames(dir: string, version: string, today: SpecIR, then: Spec
   // Every commit in turn, a revert as its change backwards. A model or field that is not in a
   // commit's spec under the name followed has gone, and one on that name later is another: its
   // identity ends there and no rename brings today's back as the version's.
-  if (!range.ok) return { models: [], fields: [], unresolved: true };
+  if (!range.ok) return { models: [], fields: [], names: NO_NAMES, unresolved: true };
   for (const { sha, message } of entries) {
     const done = effect(message);
     const shape = shapeAt(sha);
-    if (!done || !shape) return { models: [], fields: [], unresolved: true };
+    if (!done || !shape) return { models: [], fields: [], names: NO_NAMES, unresolved: true };
     for (const step of done) rename(step.op, step.args, step.back);
     for (const [name, current] of models)
       if (current !== undefined && !shape.has(current)) models.set(name, undefined);
@@ -568,7 +614,16 @@ function recordedRenames(dir: string, version: string, today: SpecIR, then: Spec
     }
   }
   const model = (ir: SpecIR, name: string) => ir.models.find((m) => m.name === name);
-  const result: Renames = { models: [], fields: [] };
+  const modelThen = (now: string) => [...models].find(([, current]) => current === now)?.[0];
+  const names: KeptNames = {
+    model: modelThen,
+    field: (owner, now) => {
+      const prefix = `${modelThen(owner)}\x1f`;
+      const found = [...fields].find(([key, is]) => is === now && key.startsWith(prefix));
+      return found?.[0].slice(prefix.length);
+    },
+  };
+  const result: Renames = { models: [], fields: [], names };
   // A newer model on the old name goes (shapeChange counts what it holds); the rename stands.
   for (const [name, current] of models)
     if (current !== undefined && current !== name && model(today, current))

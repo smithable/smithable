@@ -8,7 +8,7 @@ import { modelAccess } from "./access.js";
 import type { AuthIR } from "./auth.js";
 import { type At, checkKeys, mapEntries, ParseContext, readString } from "./context.js";
 import type { Diagnostic } from "./diagnostics.js";
-import type { YamlEditor } from "./edit.js";
+import { YamlEditor } from "./edit.js";
 import { textHash } from "./hash.js";
 import type { SpecIR } from "./ir.js";
 import { humanize } from "./naming.js";
@@ -135,6 +135,13 @@ export interface KeptApp {
 
 export type KeptNeed = { kind: "model" | "role" | "date"; name: string };
 
+/** The model whose record a moment's date is on: what `ref` of the rule's model refers to. */
+function dateModel(rule: KeptRule, moment: KeptMoment, ir: SpecIR): string | undefined {
+  const model = ir.models.find((m) => m.name === keptModel(rule.about));
+  const type = model?.fields.find((f) => f.name === moment.ref)?.type;
+  return type?.kind === "relation" && !type.many ? type.model : undefined;
+}
+
 /** What a rule needs to be tried and the app no longer has. The rule itself (`cancelUntil`) is not among it. */
 export function keptMissing(rule: KeptRule, app: KeptApp): KeptNeed[] {
   const out: KeptNeed[] = [];
@@ -146,12 +153,10 @@ export function keptMissing(rule: KeptRule, app: KeptApp): KeptNeed[] {
   for (const { at } of rule.examples) {
     const moment = readMoment(at);
     if (!moment) continue;
-    const type = model.fields.find((f) => f.name === moment.ref)?.type;
-    const target =
-      type?.kind === "relation" && !type.many
-        ? app.ir.models.find((m) => m.name === type.model)
-        : undefined;
-    const date = target?.fields.find((f) => f.name === moment.field);
+    const on = dateModel(rule, moment, app.ir);
+    const date = app.ir.models
+      .find((m) => m.name === on)
+      ?.fields.find((f) => f.name === moment.field);
     if (date?.type.kind !== "scalar" || date.type.name !== "datetime" || date.formula)
       dates.add(`${moment.ref}.${moment.field}`);
   }
@@ -182,30 +187,35 @@ export interface KeptForecast {
   missing: KeptNeed[];
   /** The examples the spec answers the other way, by their place in the rule. */
   conflicts: { index: number; example: KeptExample }[];
+  /** The examples counted from another date than the deadline's: the spec does not tell (never a pass). */
+  unclear: { index: number; example: KeptExample }[];
   /** The spec's deadline, when no example is at its own instant: what to ask the owner. */
   asks?: KeptMoment;
 }
 
 /**
  * What the spec alone says of a rule's examples (§6): made again from the files each time, never
- * stored. It can take a pass away and never gives one: that takes the run. An example counted from
- * another date than the deadline's cannot be told from the spec, so it is no conflict; the
- * deadline's own instant is then without an answer, and is asked for.
+ * stored. It can take a pass away and never gives one: that takes the run.
  */
 export function forecastKept(rule: KeptRule, app: KeptApp): KeptForecast {
   const missing = keptMissing(rule, app);
-  if (missing.length) return { missing, conflicts: [] };
+  const forecast: KeptForecast = { missing, conflicts: [], unclear: [] };
+  if (missing.length) return forecast;
   const deadline = keptDeadline(rule, app);
-  const moments = rule.examples.map((example) => readMoment(example.at));
-  const conflicts = rule.examples.flatMap((example, index) => {
-    const moment = moments[index];
-    if (!moment || (deadline && !sameDate(moment, deadline))) return [];
+  let asked = false;
+  for (const [index, example] of rule.examples.entries()) {
+    const moment = readMoment(example.at) as KeptMoment;
+    if (deadline && !sameDate(moment, deadline)) {
+      forecast.unclear.push({ index, example });
+      continue;
+    }
+    if (deadline && sameMoment(moment, deadline)) asked = true;
     // The deadline's own instant is closed (docs/design/booking.md §6).
     const now: KeptAnswer = !deadline || moment.minutes < deadline.minutes ? "allowed" : "refused";
-    return now === example.answer ? [] : [{ index, example }];
-  });
-  const asked = deadline && moments.some((moment) => moment && sameMoment(moment, deadline));
-  return { missing, conflicts, ...(deadline && !asked ? { asks: deadline } : {}) };
+    if (now !== example.answer) forecast.conflicts.push({ index, example });
+  }
+  if (deadline && !asked) forecast.asks = deadline;
+  return forecast;
 }
 
 /** Why the owner cannot confirm the rule as it stands, or undefined when they can (§6). */
@@ -428,75 +438,123 @@ export interface KeptNames {
   field(model: string, name: string): string | undefined;
 }
 
+/** The names a change's renames give, one after the other. */
+export function namesAfter(effects: readonly Effect[]): KeptNames {
+  const model = (name: string) =>
+    effects.reduce((n, e) => (e.kind === "rename-model" && e.from === n ? e.to : n), name);
+  return {
+    model,
+    field(owner, name) {
+      let [on, field] = [owner, name];
+      for (const e of effects)
+        if (e.kind === "rename-model" && e.from === on) on = e.to;
+        else if (e.kind === "rename-field" && e.model === on && e.from === field) field = e.to;
+      return field;
+    },
+  };
+}
+
+/** A rule's moment under the new names; undefined when its reference or date goes. */
+function renamedMoment(
+  rule: KeptRule,
+  moment: KeptMoment,
+  names: KeptNames,
+  ir: SpecIR,
+): KeptMoment | undefined {
+  const on = dateModel(rule, moment, ir);
+  const ref = names.field(keptModel(rule.about), moment.ref);
+  const field = on === undefined ? moment.field : names.field(on, moment.field);
+  return ref === undefined || field === undefined ? undefined : { ...moment, ref, field };
+}
+
 /**
  * The rules with their models and fields under new names (§6), `ir` being the app under the old
- * ones. A confirmed rule stays confirmed: its fingerprint is made again, and only when it was right
- * before. One whose name goes to something else loses its yes.
+ * ones. A confirmed rule stays confirmed: its fingerprint is made again. One that was not confirmed
+ * as it stood, or whose name goes to something else, loses its yes, so no later name can make an
+ * old fingerprint right.
  */
 export function renameKept(editor: YamlEditor, names: KeptNames, ir: SpecIR): void {
   for (const rule of rulesOf(editor.text)) {
     const path = ["rules", rule.name];
-    const from = keptModel(rule.about);
-    const fields = ir.models.find((m) => m.name === from)?.fields ?? [];
-    const model = names.model(from);
-    const examples = rule.examples.map((example) => {
-      const moment = readMoment(example.at) as KeptMoment;
-      const type = fields.find((f) => f.name === moment.ref)?.type;
-      const ref = names.field(from, moment.ref);
-      const field =
-        type?.kind === "relation" ? names.field(type.model, moment.field) : moment.field;
-      if (ref === undefined || field === undefined) return undefined;
-      // Only the date is written again: the span stays as the person wrote it.
-      const span = example.at.slice(0, example.at.lastIndexOf(" ") + 1);
-      return { ...example, at: `${span}${ref}.${field}` };
+    const model = names.model(keptModel(rule.about));
+    const moments = rule.examples.map((example) =>
+      renamedMoment(rule, readMoment(example.at) as KeptMoment, names, ir),
+    );
+    const goes = model === undefined || moments.some((moment) => moment === undefined);
+    const about = goes ? rule.about : `${model}.capacity.cancelUntil`;
+    // Only the date is written again: the span stays as the person wrote it.
+    const examples = rule.examples.map((example, i) => {
+      const { ref, field } = moments[i] ?? (readMoment(example.at) as KeptMoment);
+      const at = `${example.at.slice(0, example.at.lastIndexOf(" ") + 1)}${ref}.${field}`;
+      return goes || at === example.at ? example : { ...example, at };
     });
-    if (model === undefined || !examples.every((example) => example !== undefined)) {
-      if (rule.confirmed) editor.remove([...path, "confirmed"]);
-      continue;
-    }
-    const next = { ...rule, about: `${model}.capacity.cancelUntil`, examples };
+    if (rule.confirmed && (goes || !isConfirmed(rule))) editor.remove([...path, "confirmed"]);
+    if (goes) continue;
+    const next = { ...rule, about, examples };
     if (keptFingerprint(next) === keptFingerprint(rule)) continue;
-    if (next.about !== rule.about) editor.set([...path, "about"], next.about);
+    if (about !== rule.about) editor.set([...path, "about"], about);
     examples.forEach((example, i) => {
-      if (example.at !== rule.examples[i]?.at)
+      if (example !== rule.examples[i])
         editor.setItem([...path, "examples"], i, writtenExample(example));
     });
     if (isConfirmed(rule)) editor.set([...path, "confirmed", "of"], keptFingerprint(next));
   }
 }
 
-/** A renamed model or field is followed. */
-export function followKept(editor: YamlEditor, effect: Effect, ir: SpecIR): void {
-  if (effect.kind === "rename-model")
-    renameKept(
-      editor,
-      { model: (name) => (name === effect.from ? effect.to : name), field: (_, name) => name },
-      ir,
-    );
-  else if (effect.kind === "rename-field")
-    renameKept(
-      editor,
-      {
-        model: (name) => name,
-        field: (model, name) => (model === effect.model && name === effect.from ? effect.to : name),
-      },
-      ir,
-    );
+/** The kept rules and the app before a change, and the names it gives. */
+export interface KeptBefore {
+  text: string | undefined;
+  ir: SpecIR;
+  names: KeptNames;
 }
 
 /**
- * A rule that lost something it needs loses its yes with it (§6), so a new role or field under the
- * old name does not bring the old answer back. Called after every operation; the notes say it.
+ * Takes the owner's yes out of every rule it no longer belongs to (§6), after any change, whatever
+ * made it: a rule edited since, one that lost its role, model or date, and one whose date is now on
+ * another kind of record. So a new role or field under the old name does not bring an old answer
+ * back. The notes say it.
  */
-export function unconfirmStuck(editor: YamlEditor, app: KeptApp): string[] {
+export function settleKept(editor: YamlEditor, after: KeptApp, before: KeptBefore): string[] {
+  const was = new Map(rulesOf(before.text).map((rule) => [rule.name, rule]));
   return rulesOf(editor.text).flatMap((rule) => {
-    const missing = rule.confirmed ? keptMissing(rule, app) : [];
-    if (!missing.length) return [];
+    if (!rule.confirmed) return [];
+    const old = was.get(rule.name);
+    const missing = keptMissing(rule, after);
+    const moved = rule.examples.filter((example, i) => {
+      const then = old?.examples[i];
+      if (!old || !then || old.examples.length !== rule.examples.length) return false;
+      const on = dateModel(old, readMoment(then.at) as KeptMoment, before.ir);
+      const now = dateModel(rule, readMoment(example.at) as KeptMoment, after.ir);
+      return on !== undefined && before.names.model(on) !== now;
+    });
+    if (isConfirmed(rule) && !missing.length && !moved.length) return [];
     editor.remove(["rules", rule.name, "confirmed"]);
-    return [
-      `the kept rule ${rule.name} can no longer be checked and must be confirmed again (${missing.map((m) => `${NEED_WORDS[m.kind]} ${m.name}`).join(", ")})`,
-    ];
+    const why = missing.length
+      ? `can no longer be checked and must be confirmed again (${missing.map((m) => `${NEED_WORDS[m.kind]} ${m.name}`).join(", ")})`
+      : "must be confirmed again";
+    return [`the kept rule ${rule.name} ${why}`];
   });
+}
+
+/**
+ * The kept rules after the undo of an earlier change, `today` being the app before it. A yes the
+ * undo brings back is an old one, given to an app that has changed since: only one that stands
+ * today stays.
+ */
+export function keptAfterUndo(
+  text: string,
+  after: KeptApp,
+  today: { text: string | undefined; ir: SpecIR },
+): string {
+  const editor = new YamlEditor(text);
+  const now = new Map(rulesOf(today.text).map((rule) => [rule.name, rule.confirmed]));
+  for (const { name, confirmed } of rulesOf(text)) {
+    const stands = now.get(name);
+    if (confirmed && (stands?.of !== confirmed.of || stands.on !== confirmed.on))
+      editor.remove(["rules", name, "confirmed"]);
+  }
+  settleKept(editor, after, { ...today, names: namesAfter([]) });
+  return editor.text;
 }
 
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
@@ -509,51 +567,43 @@ const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(
 export function keptConsequences(
   before: KeptApp & { text?: string | undefined },
   after: KeptApp & { text?: string | undefined },
-  effects: readonly Effect[],
+  names: KeptNames,
 ): { about: "kept"; says: string; undo: "full"; rule: string }[] {
   const now = new Map(rulesOf(after.text).map((rule) => [rule.name, rule]));
   return rulesOf(before.text).flatMap((was) => {
     const rule = now.get(was.name);
     if (!rule || !isConfirmed(was)) return [];
     const [old, next] = [forecastKept(was, before), forecastKept(rule, after)];
-    const say = (says: string) => [
-      { about: "kept" as const, says, undo: "full" as const, rule: rule.name },
-    ];
-    const asked = `You asked to keep: “${rule.says}”`;
-    if (next.missing.length)
-      return old.missing.length
-        ? []
-        : say(`${asked} This rule can no longer be checked. ${missingWords(next.missing)}`);
-    // Taken away and made again within the change: nothing is missing, but the yes is gone.
-    if (!rule.confirmed && keptFingerprint(rule) === keptFingerprint(was))
-      return say(
-        `${asked} Something this rule needs is taken away and made again, so it must be confirmed again.`,
-      );
     const who = article(humanize(rule.as).toLowerCase());
+    const says: string[] = [];
+    if (next.missing.length)
+      says.push(`This rule can no longer be checked. ${missingWords(next.missing)}`);
     const fresh = next.conflicts.filter((c) => !old.conflicts.some((o) => o.index === c.index));
-    if (fresh.length)
-      return say(
-        [
-          asked,
-          ...fresh.map(({ example }) => {
-            const when = sentence(momentPhrase(readMoment(example.at) as KeptMoment));
-            const [said, will] =
-              example.answer === "allowed" ? ["may", "may not"] : ["may not", "may"];
-            return `${when}: you said ${who} ${said} cancel. After this change they ${will}.`;
-          }),
-        ].join(" "),
+    for (const { example } of fresh) {
+      const when = sentence(momentPhrase(readMoment(example.at) as KeptMoment));
+      const [said, will] = example.answer === "allowed" ? ["may", "may not"] : ["may not", "may"];
+      says.push(`${when}: you said ${who} ${said} cancel. After this change they ${will}.`);
+    }
+    // The same open question, its date perhaps renamed, is not asked again.
+    const open = old.asks && renamedMoment(was, old.asks, names, before.ir);
+    if (next.asks && !fresh.length && !(open && sameMoment(open, next.asks)))
+      says.push(
+        `The deadline is now ${momentPhrase(next.asks)}. At that moment, may ${who} cancel?`,
       );
-    if (!next.asks || next.conflicts.length) return [];
-    // The same question as before the change, its date perhaps renamed, is not asked again.
-    const renamed = effects.some((e) => e.kind === "rename-field");
-    if (
-      old.asks &&
-      old.asks.minutes === next.asks.minutes &&
-      (renamed || sameMoment(old.asks, next.asks))
-    )
-      return [];
-    return say(
-      `${asked} The deadline is now ${momentPhrase(next.asks)}. At that moment, may ${who} cancel?`,
-    );
+    if (next.unclear.some((c) => !old.unclear.some((o) => o.index === c.index)))
+      says.push(
+        "The deadline now counts from another date than your answers, so they cannot be compared with it.",
+      );
+    if (!rule.confirmed && !next.missing.length) says.push("It must be confirmed again.");
+    return says.length
+      ? [
+          {
+            about: "kept" as const,
+            says: [`You asked to keep: “${rule.says}”`, ...says].join(" "),
+            undo: "full" as const,
+            rule: rule.name,
+          },
+        ]
+      : [];
   });
 }

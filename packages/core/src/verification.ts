@@ -3,7 +3,7 @@ import type { OperationResult, ProjectFiles } from "./apply.js";
 import { type AuthIR, validateAuth } from "./auth.js";
 import { textHash } from "./hash.js";
 import type { SpecIR } from "./ir.js";
-import { keptConsequences } from "./kept-rules.js";
+import { keptConsequences, namesAfter } from "./kept-rules.js";
 import { slotName } from "./media.js";
 import type { Effect, OperationArgs } from "./operation.js";
 import { validateSpec } from "./spec.js";
@@ -287,7 +287,7 @@ export function verificationBefore(
     ...keptConsequences(
       { ...before, text: files.kept },
       { ...after, text: result.files.kept },
-      result.effects,
+      namesAfter(result.effects),
     ),
     ...customConsequences(v.changed, result.effects, context.custom),
     ...outsideConsequences(before.ir, after.ir),

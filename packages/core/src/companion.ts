@@ -10,7 +10,7 @@ import { validateContext } from "./context-file.js";
 import type { Diagnostic } from "./diagnostics.js";
 import type { YamlEditor } from "./edit.js";
 import type { Condition, SpecIR } from "./ir.js";
-import { followKept, KEPT_EMPTY, KEPT_PATH, validateKept } from "./kept-rules.js";
+import { KEPT_EMPTY, KEPT_PATH, namesAfter, renameKept, validateKept } from "./kept-rules.js";
 import type { AnyOperation, Editors, Effect, Note, Refusal } from "./operation.js";
 import { pageModel } from "./patterns.js";
 import { PEOPLE_PATH, validatePeople } from "./people.js";
@@ -606,7 +606,7 @@ const kept: Companion = {
     ).diagnostics,
   operations: keptOperations,
   follow(editor, effect, ir) {
-    followKept(editor, effect, ir);
+    renameKept(editor, namesAfter([effect]), ir);
     return undefined;
   },
 };

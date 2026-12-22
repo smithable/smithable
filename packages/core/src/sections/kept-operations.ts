@@ -171,15 +171,17 @@ const keepRule: Operation<{
         if (old[key] !== rule[key]) editor.set([...path, key], rule[key]);
       if (old.confirmed) editor.remove([...path, "confirmed"]);
     } else editor.put(path, { says: rule.says, about, as, examples: [] });
-    // One line each: those that stay are left as they are written, comments included.
+    // One line each: those that stay are left as they are written, comments included. The new
+    // ones come before the stale ones go, since a list never stands empty.
     const list = [...path, "examples"];
-    const had = old && kept.length === old.examples.length ? old.examples : [];
-    if (old && !had.length) editor.set(list, []);
-    rule.examples.forEach((example, at) => {
-      if (at >= had.length) editor.appendItem(list, writtenExample(example));
-      else if (had[at]?.answer !== example.answer)
-        editor.setItem(list, at, writtenExample(example));
+    old?.examples.forEach((example, at) => {
+      const turned = kept.find((k) => k.at === example.at);
+      if (turned && turned.answer !== example.answer)
+        editor.setItem(list, at, writtenExample(turned));
     });
+    for (const { example } of added) editor.appendItem(list, writtenExample(example));
+    for (let at = (old?.examples.length ?? 0) - 1; at >= 0; at--)
+      if (!kept.some((k) => k.at === old?.examples[at]?.at)) editor.removeItem(list, at);
     return old?.confirmed ? [{ note: "it must be confirmed again" }] : [];
   },
 };

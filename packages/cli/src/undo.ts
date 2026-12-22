@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, rmSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
-import { validateSpec } from "@smithable/core";
+import { keptAfterUndo, validateAuth, validateSpec } from "@smithable/core";
 import {
   databasePath,
   hasSnapshot,
@@ -19,7 +19,7 @@ import {
   uncommittedRefusal,
 } from "./git.js";
 import { exec, type Io } from "./io.js";
-import { isManaged, showAt, validateManaged } from "./managed.js";
+import { isManaged, managedOnDisk, SPEC_FILES, showAt, validateManaged } from "./managed.js";
 import {
   type FilesPlan,
   type LockedOperation,
@@ -292,6 +292,8 @@ async function undoChangeLocked(
     );
     return 1;
   }
+  const kept = keptAfter(dir, files);
+  if (kept !== undefined) files[SPEC_FILES.kept] = kept;
   const spec = files["smithable.yml"];
   const lost = spec === undefined || spec === null ? [] : lostFieldsOf(dir, spec);
   if (flags.check) {
@@ -313,6 +315,35 @@ async function undoChangeLocked(
     { yes: flags.yes === true, ...(flags.outcome ? { outcome: flags.outcome } : {}) },
     run,
   );
+}
+
+/**
+ * The rules the owner keeps once these files are in, when the undo leaves one without its yes
+ * (docs/design/keep-checking.md §6); undefined when they stay as the files say.
+ */
+function keptAfter(dir: string, files: FilesPlan["files"]): string | undefined {
+  const now = managedOnDisk(dir);
+  const next = { ...now, ...files };
+  const text = next[SPEC_FILES.kept];
+  if (!text) return undefined;
+  const plugins = loadPlugins(dir);
+  const read = (all: Record<string, string | null | undefined>) => {
+    const ir = validateSpec(
+      { path: SPEC_FILES.spec, text: all[SPEC_FILES.spec] ?? "" },
+      { plugins },
+    ).ir;
+    const auth = all[SPEC_FILES.auth];
+    return (
+      ir && {
+        ir,
+        auth: auth ? validateAuth({ path: SPEC_FILES.auth, text: auth }, ir).auth : undefined,
+      }
+    );
+  };
+  const [today, after] = [read(now), read(next)];
+  if (!today || !after) return undefined;
+  const settled = keptAfterUndo(text, after, { text: now[SPEC_FILES.kept], ir: today.ir });
+  return settled === text ? undefined : settled;
 }
 
 /**
