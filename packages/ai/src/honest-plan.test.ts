@@ -175,8 +175,13 @@ describe("a request with a part that cannot be done", () => {
 
   test("a cannot that names no part, and what is already so, are no plan", async () => {
     expect((await run(model([{ ...cannot, leaves: [] }]))).kind).toBe("none");
-    const already = { kind: "none", reason: "Already done: they have a phone.", leaves: [route] };
+    const already = { kind: "none", reason: "Already done: they have a phone.", leaves: [] };
     expect((await run(model([already]))).kind).toBe("none");
+    // It answers what a smaller model named, and not what it names itself.
+    expect((await run(model([cannot]), model([already]))).kind).toBe("none");
+    const half = await run(model([{ ...already, leaves: [route] }]));
+    expect(half).toMatchObject({ kind: "plan", cannot: [route], note: already.reason });
+    expect(half).not.toHaveProperty("can");
   });
 
   test("failing is no gap: it ends as failed, with no custom work", async () => {

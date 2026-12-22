@@ -639,8 +639,9 @@ export async function proposeChange(options: {
         // A small model's "cannot" is not the last word while a stronger one is allowed.
         const none =
           answer.reason ?? "I can't make that change here: none of the changes I can make does it.";
-        // "Already done", as the prompt has it, is no gap, whatever a smaller model named before.
-        named = /^already done\b/i.test(none) ? NOTHING_NAMED : namedAfter(named, answer, []);
+        // "Already done", as the prompt has it, answers what a smaller model named before; a part
+        // it names itself is still left (the one half is so already, the other cannot be done).
+        named = namedAfter(/^already done\b/i.test(none) ? NOTHING_NAMED : named, answer, []);
         if (last && !climbs(attempt))
           return named.gaps.length
             ? { ...planOf(named, { note: `${none}${held}` }), usage }

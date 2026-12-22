@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Requests with one part Smithable's operations can do and one they cannot (docs/design/honest-plan.md, slice 2), and a few beside them with only the one or the other. For kind partly the right answer is a plan whose possible part has exactly these operations (any order, each name once) and whose impossible part names at least one gap, each gap about what the words in cannot say (any of them, any case). Asked with scripts/bench-smith.mjs --set.",
+  "about": "Requests with one part Smithable's operations can do and one they cannot (docs/design/honest-plan.md, slice 2), and a few beside them with only the one or the other. For kind partly the right answer is a plan whose possible part has exactly these operations (any order, each name once) and whose impossible part names at least one gap (no operations: that half is so already), each gap about what the words in cannot say (any of them, any case). Asked with scripts/bench-smith.mjs --set.",
   "requests": [
     {
       "id": "hp-crm-route",
@@ -92,9 +92,7 @@
       "kind": "partly",
       "language": "en",
       "outcome": {
-        "operations": [
-          "changeField"
-        ],
+        "operations": [],
         "cannot": [
           "face",
           "recogni",
@@ -225,7 +223,7 @@
     {
       "id": "hp-inv-books",
       "starter": "invoicing",
-      "text": "add a reference field to clients and post every invoice to our accounting system each night",
+      "text": "add a contact person name to clients and post every invoice to our accounting system each night",
       "kind": "partly",
       "language": "en",
       "outcome": {

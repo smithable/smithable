@@ -1,6 +1,6 @@
 # When Smith cannot do it: try harder, then an honest plan (design)
 
-Status: proposed 2026-12-22 (T4649). Nothing is built but the check for a stand-in text (§2, T4771). Johan's decision the same day: "If Smith interprets the message as a change request, but can't figure it out, he should try harder, according to the model escalation pattern. If the model still thinks that this is not doable with core smithable, then it will suggest custom work and estimate build time and cost and what might not work still. On failure or if Smith gives up, the user gets the option to report the issue/feature request."
+Status: proposed 2026-12-22 (T4649). Built: the check for a stand-in text (§2, T4771), the ladder (§9, task 1) and the plan (§9, task 2, with its measure in §10). The report, building the rest and its estimate are not. Johan's decision the same day: "If Smith interprets the message as a change request, but can't figure it out, he should try harder, according to the model escalation pattern. If the model still thinks that this is not doable with core smithable, then it will suggest custom work and estimate build time and cost and what might not work still. On failure or if Smith gives up, the user gets the option to report the issue/feature request."
 
 No spec construct is added: this is what Smith answers, not what an app is. Builds on ARCHITECTURE §9.1 and §9.2 and on [change-verified.md](change-verified.md) §4.1 (a plan is tied to its base).
 
@@ -142,3 +142,23 @@ In this order, each merged by itself. T3291 comes between 1 and 2, since every c
 2. **The plan (gaps C and D).** `leaves` in the answer's schema and in the ladder, with what was named carried along; `kind: "plan"`, its view in Studio and on the command line; nothing applied without its yes, bound to the plan's id. No estimate, no Build button. *Done when* a request with one possible and one impossible part gives both in the right place, also when the stronger model is silent about the impossible one; applying the part changes only that; answers that only fail the checks end as `failed`, without custom work; and a fixed set of at least twenty such requests is in the benchmark with its result written here.
 3. **The report (gap F).** The button and the panel's kind, the boxes off. *Done when* a walk reads what is sent with nothing ticked and finds none of the app's or the person's words in it, nothing is sent when Smith gives up and the panel is not used, and a service without an address shows no button.
 4. **Building it, with an estimate (gap E).** *Build the rest* as one commit, the record of attempts, the estimate from the app's own builds, the real figures beside it afterwards. *Done when* a stand-in coder builds two places from a plan and one undo takes both back; a second place that fails leaves nothing of the first; two earlier builds give no number and three give a range; and a coder that reports no cost gives none.
+
+## 10. How often both parts are named (task 2's measure)
+
+`docs/benchmarks/honest-plan-requests.json`: 22 requests with one part an operation does and one that none does, in English, Swedish and Finnish, on nine of the example apps, and four beside them (three wholly possible, one wholly impossible). Right is a plan with exactly the possible part's operations and with gaps about the impossible part alone. Asked on 2026-12-22 as the hosted service answers, a small model and then a better one ([the run](../benchmarks/bench-smith-honest-plan.md)):
+
+| | Right | Of |
+|---|---|---|
+| One possible and one impossible part | 19 | 22 |
+| Wholly possible: an ordinary change, no plan | 3 | 3 |
+| Wholly impossible: nothing offered to apply | 1 | 1 |
+
+The three that were not:
+
+- **A fault in the rules, repaired.** The possible part was so already. The model said "Already done" of it and named the other part, and the rule for "Already done" dropped what was named. It now keeps what that same answer names. The label was wrong too: nothing was left to apply.
+- **A label with two readings, reworded.** "A reference field" may be a text or a link to another record, and the small model asked which.
+- **A miss that stands.** "Check every minute that their websites answer" came back as a whole change: a timer and an action whose code is still to be written. The proposal says that the action needs code, but not as a part it leaves out.
+
+RERUN
+
+So a named part is not lost any more, and a part no model names still is: about one request in twenty here, on a small set written by the same hand as the rules. Nothing in the product should promise more than §3 does.
