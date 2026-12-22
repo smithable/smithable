@@ -702,14 +702,15 @@ export async function checkStudioSelection(browser, base, shot) {
     const { answer: placed } = await answerTo(page, `${base}/api/op`, "batch");
     // Where the form stands, each frame until it is asked for: see below.
     const stood = await sectionForm.evaluateHandle((form) => {
-      const lefts = new Set();
+      const places = new Set();
       const look = () => {
-        if (!form.isConnected) return lefts.add("replaced");
-        lefts.add(Math.round(form.getBoundingClientRect().left));
+        if (!form.isConnected) return places.add("replaced");
+        const { left, top } = form.getBoundingClientRect();
+        places.add(`${Math.round(left)},${Math.round(top)}`);
         requestAnimationFrame(look);
       };
       look();
-      return lefts;
+      return places;
     });
     await several.getByRole("button", { name: "Place 2 pictures", exact: true }).click();
     const batch = await placed;
@@ -741,8 +742,8 @@ export async function checkStudioSelection(browser, base, shot) {
       if (!shows()) throw new Error("the page loaded again did not scroll back to the gallery");
     });
     await page.waitForTimeout(500);
-    const lefts = await stood.evaluate((seen) => [...seen]);
-    assert.equal(lefts.length, 1, `the form moved across the screen: ${lefts.join(", ")}`);
+    const places = await stood.evaluate((seen) => [...seen]);
+    assert.equal(places.length, 1, `the form moved across the screen: ${places.join(" ")}`);
     await cancelForm();
     await classPicture.first().waitFor();
     // Its film (T1278): a file that breaks a rule is refused with the rule named; one within them is

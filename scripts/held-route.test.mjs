@@ -44,7 +44,17 @@ test("a removal that fails, on a page that is gone, is no failure of its own", a
   const gone = async () => {
     throw new Error("Target closed");
   };
-  await heldRoute(async () => {}).remove({ unroute: gone }, "**/x");
+  await heldRoute(async () => {}).remove({ unroute: gone, isClosed: () => true }, "**/x");
+});
+
+test("a request that never gets its answer does not hold the removal for ever", async (t) => {
+  const said = t.mock.method(console, "error", () => {});
+  const removed = [];
+  const handler = heldRoute(() => new Promise(() => {}), 20);
+  handler("request");
+  await handler.remove({ unroute: async (url) => removed.push(url) }, "**/x");
+  assert.deepEqual(removed, ["**/x"]);
+  assert.match(said.mock.calls[0].arguments[0], /1 held without an answer/);
 });
 
 test("an answer that fails still lets the route go, and its error stays the handler's", async () => {

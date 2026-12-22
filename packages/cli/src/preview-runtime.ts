@@ -732,7 +732,8 @@ if (typeof window !== "undefined" && window.parent !== window) {
       const restore = () => {
         const fits = document.documentElement.scrollHeight - window.innerHeight >= kept.y;
         if ((document.body.dataset.hydrated === "true" && fits) || Date.now() > until) {
-          window.scrollTo(0, kept.y);
+          // At once, also where the app's own CSS scrolls smoothly: the place told next is the last.
+          window.scrollTo({ top: kept.y, behavior: "instant" });
           restoring = false;
           followSelection();
         } else setTimeout(restore, 100);
