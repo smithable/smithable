@@ -2,13 +2,16 @@ import { hostedLevel } from "./hosted-level.js";
 import { readOutbox } from "./outbox.js";
 import { releaseReview } from "./release-review.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
+import { keptNow } from "./verify.js";
 
 /** What Studio's panels read: release review, logs, outbox, sample users. True when one answered. */
 export async function panelRoutes(ctx: StudioContext, x: Exchange): Promise<boolean> {
   const { req, url, json } = x;
   const { dir, home, logs, people } = ctx;
-  if (url.pathname === "/api/release-review" && req.method === "GET")
-    return json(releaseReview(dir, { hosted: Boolean(home || hostedLevel()) }));
+  if (url.pathname === "/api/release-review" && req.method === "GET") {
+    const hosted = Boolean(home || hostedLevel());
+    return json({ ...releaseReview(dir, { hosted }), kept: keptNow(dir, hosted) });
+  }
   if (url.pathname === "/api/logs") return json(logs);
   // What the preview kept instead of sending: invitations, sign-in codes, notifications.
   if (url.pathname === "/api/outbox") return json(readOutbox(dir));

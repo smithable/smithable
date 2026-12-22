@@ -312,6 +312,15 @@ test("the Data keys go through their operations, a group's key written with the 
   expect(
     operationFor("smithable.yml", [...at, "closesChanges"], true, spec)?.[1],
   ).not.toHaveProperty("closesChanges");
+  // The deadline taken out of the whole group, as its form saves it, takes closesChanges along.
+  const { cancelUntil: _out, ...open } = { ...until, closesChanges: true };
+  const closing = {
+    models: { Booking: { capacity: { ...open, cancelUntil: "session.startsAt" } } },
+  };
+  expect(operationFor("smithable.yml", at, open, closing)).toEqual([
+    "setCapacity",
+    { model: "Booking", per: "session", max: "session.capacity", where: { status: "booked" } },
+  ]);
   // A capacity without its limit yet stays with editSpec until it is whole.
   expect(operationFor("smithable.yml", [...at, "max"], undefined, spec)).toBeUndefined();
   const thread = ["models", "Message", "thread"];

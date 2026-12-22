@@ -109,7 +109,7 @@ import { usePublishCheck } from "./publish-check";
 import { PublishConfirmation, ReleaseReview } from "./ReleaseReview";
 import { ReportDialog } from "./Report";
 import { type RuntimeProgress, readRuntimeProgress } from "./RuntimeProgress";
-import { needsLook, releaseProgress, trustedRelease } from "./release-review";
+import { brokenRules, needsLook, releaseProgress, trustedRelease } from "./release-review";
 import { SmithHint } from "./SmithHint";
 import { type Bounds, type LayerMode, SmithLayer, sideFor, useSmithPlace } from "./SmithLayer";
 import { StoppedActions, StoppedText } from "./StoppedNotice";
@@ -3030,7 +3030,8 @@ export function App() {
             busy={checkingPublish}
             progress={releaseStep ? releaseProgress(releaseStep).line : undefined}
             publishHint={publishHint}
-            onConfirm={() => void checkPublish(releaseView)}
+            broken={brokenRules(release.review)}
+            onConfirm={(agreed) => void checkPublish(releaseView, agreed)}
             onClose={closeRelease}
           />
         )}
