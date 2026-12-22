@@ -116,7 +116,8 @@ function titleForHeading(
   operations: readonly { op: string; args: Record<string, unknown> }[],
 ): string[] {
   // A request to change the title too knows which it asks for; "leave the title" does not.
-  const title = /\btitle\b/i.test(request) && !/\b(keep|leave)\b[^.,;]*\btitle\b/i.test(request);
+  const title =
+    /\btitle\b/i.test(request) && !/\b(keep|leave|not|don't)\b[^.,;]*\btitle\b/i.test(request);
   if (!/\b(heading|headline)\b/i.test(request) || title) return [];
   const pageTitle = (args: Record<string, unknown>) =>
     Array.isArray(args.path) &&

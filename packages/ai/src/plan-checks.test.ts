@@ -82,6 +82,9 @@ describe("planWarnings (T4661)", () => {
     expect(
       planWarnings(files, files, "Change the heading to Hello, leave the page title", title),
     ).toHaveLength(1);
+    expect(
+      planWarnings(files, files, "Change the heading to Hello, don't change the page title", title),
+    ).toHaveLength(1);
     // Another step beside it does not hide it.
     const icon = { op: "setIcon", args: { page: "home", icon: "house" } };
     expect(
