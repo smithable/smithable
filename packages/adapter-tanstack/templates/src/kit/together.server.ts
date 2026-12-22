@@ -72,12 +72,15 @@ export function reads<T>(run: Run, work: (viewer: Viewer | null, tx: Tx) => T): 
   return step(run, ({ viewer, tx }) => work(viewer, tx));
 }
 
-/** A step that changes a record: what follows it waits for the commit. */
+/**
+ * A step that changes a record: what follows it waits for the commit. The callback gets a copy, so
+ * what it does to it changes neither what the hooks are given nor which files are cleaned up.
+ */
 export function writes<Row>(run: Run, work: (viewer: Viewer | null) => Written<Row>): Row {
   return step(run, ({ viewer, after }) => {
     const written = work(viewer);
     after.push(written.after);
-    return written.row;
+    return structuredClone(written.row);
   });
 }
 

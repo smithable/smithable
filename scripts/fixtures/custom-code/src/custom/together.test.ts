@@ -20,7 +20,7 @@ import { caller } from "#/kit/testing";
 import type { Run } from "#/kit/together.server";
 import { traced } from "#/kit/trace.server";
 import { Route } from "#/routes/incoming/orderReceived";
-import { fails, followed, job } from "./hooks";
+import { fails, followed, job, seen } from "./hooks";
 import { given } from "./incoming/order-received";
 
 const admin = caller("admin");
@@ -185,6 +185,42 @@ test("a hook that fails afterwards leaves the change, runs the others and is mar
   const [first] = await orders.list(admin, { where: { number: "FAILS1" } });
   expect(committed(error)).toEqual({ id: first?.id });
   expect(await orders.list(admin, { where: { number: ["FAILS2", "K1"] } })).toHaveLength(2);
+});
+
+test("what the callback does to a record it was given reaches no hook and no mark", async () => {
+  const spoil = (o: { id: number; number: string; placedAt: Date | null }) => {
+    o.id = 999_999;
+    o.number = "SPOILED";
+    o.placedAt?.setFullYear(1999);
+  };
+  const values = { ...order("FAILS-MADE"), placedAt: new Date(Date.UTC(2026, 11, 1)) };
+  const stored = async (number: string) =>
+    (await orders.list(admin, { where: { number } })).map((o) => o.id);
+  seen.length = 0;
+  const made = await together(admin, (use) => {
+    spoil(use.orders.create(values));
+  }).catch((e: unknown) => e);
+  const [id] = await stored("FAILS-MADE");
+  expect(id).toBeDefined();
+  const row = () =>
+    db
+      .select()
+      .from(orderTable)
+      .where(eq(orderTable.id, id as number))
+      .get();
+  expect(row()?.placedAt).toEqual(new Date(Date.UTC(2026, 11, 1)));
+  expect(seen).toEqual([row()]);
+  expect(ledger.at(-1)?.number).toBe("FAILS-MADE");
+  expect(committed(made)).toEqual({ id });
+
+  seen.length = 0;
+  const changed = await together(admin, (use) => {
+    spoil(use.orders.update(id as number, { number: "FAILS-CHANGED" }));
+  }).catch((e: unknown) => e);
+  expect(changed).toMatchObject({ message: "The hook of a change failed." });
+  expect(seen).toEqual([row()]);
+  expect(row()).toMatchObject({ number: "FAILS-CHANGED", placedAt: values.placedAt });
+  expect(committed(changed)).toEqual({ id });
 });
 
 test("a delete's hook that fails is marked too", async () => {
