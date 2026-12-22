@@ -4486,7 +4486,8 @@ try {
             status: 409,
             json: { ok: false, message: "The report changed." },
           });
-        if (sends === 3) return route.fulfill({ json: { ok: true, url: issueUrl } });
+        if (sends === 3) return route.fulfill({ json: { ok: true, url: "not a URL" } });
+        if (sends === 4) return route.fulfill({ json: { ok: true, url: issueUrl } });
         await response.promise;
         return route.fulfill({ json: { ok: false, message: "Synthetic send failure" } });
       };
@@ -4495,16 +4496,17 @@ try {
       const opener = dialog.getByRole("button", { name: "Report", exact: true });
       try {
         const send = report.getByRole("button", { name: "Send report", exact: true });
+        const reload = report.getByRole("button", { name: "Reload report", exact: true });
         await opener.click();
         await report.getByRole("alert").waitFor();
         if (!(await send.isDisabled())) throw new Error("Send enabled after preview load failed");
-        await report.getByRole("button", { name: "Close report", exact: true }).click();
-        await report.waitFor({ state: "detached" });
         preview = "missing";
-        await opener.click();
-        await report
-          .getByText("Nothing has failed, so there is nothing to report.", { exact: true })
-          .waitFor();
+        await reload.click();
+        await page.waitForFunction(
+          () =>
+            document.activeElement?.textContent ===
+            "Nothing has failed, so there is nothing to report.",
+        );
         if (!(await send.isDisabled())) throw new Error("Send enabled without a preview");
         await report.getByRole("button", { name: "Close report", exact: true }).click();
         await report.waitFor({ state: "detached" });
@@ -4527,7 +4529,6 @@ try {
           .waitFor();
         if (sends !== 1) throw new Error("the report was sent more than once");
         await send.click();
-        const reload = report.getByRole("button", { name: "Reload report", exact: true });
         await reload.waitFor();
         if (!(await send.isDisabled())) throw new Error("Send enabled on a stale report");
         preview = "Updated synthetic failure";
@@ -4538,11 +4539,17 @@ try {
           window.open = () => null;
         });
         await send.click();
+        await report
+          .getByText("Studio could not open the GitHub issue link.", { exact: true })
+          .waitFor();
+        if (await report.getByRole("link").count())
+          throw new Error("a malformed issue link was shown");
+        await send.click();
         const issue = report.getByRole("link", { name: "Open the issue on GitHub", exact: true });
         await issue.waitFor();
         if ((await issue.getAttribute("href")) !== issueUrl)
           throw new Error("the blocked report popup left no valid issue link");
-        if (sends !== 3) throw new Error("the updated report was sent more than once");
+        if (sends !== 4) throw new Error("the updated report was sent more than once per click");
         await report.getByRole("button", { name: "Close report", exact: true }).click();
         await report.waitFor({ state: "detached" });
         if (!(await opener.evaluate((button) => document.activeElement === button)))
@@ -4550,7 +4557,7 @@ try {
         await opener.click();
         await report.getByRole("button", { name: "Never ask", exact: true }).click();
         await report.waitFor({ state: "detached" });
-        if (preferences !== 1 || sends !== 3) throw new Error("Never ask dispatched a report");
+        if (preferences !== 1 || sends !== 4) throw new Error("Never ask dispatched a report");
         if (!(await opener.evaluate((button) => document.activeElement === button)))
           throw new Error("Never ask did not restore focus to Troubleshoot");
       } finally {
