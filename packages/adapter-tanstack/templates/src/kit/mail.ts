@@ -126,6 +126,16 @@ export async function sendMail(mail: Mail): Promise<void> {
     );
 }
 
+/**
+ * A mail server's refusal by its codes ("EENVELOPE 550"): its own words can repeat an address, or
+ * what was written.
+ */
+export function refusedBy(error: unknown): string {
+  const { code, responseCode } = (error ?? {}) as { code?: unknown; responseCode?: unknown };
+  const codes = [code, responseCode].filter((c) => /^\w+$/.test(String(c ?? "")));
+  return codes.join(" ") || "unknown";
+}
+
 /** The mails in the outbox, oldest first, as tests read them: the headers and the text body. */
 export function outbox(): {
   file: string;
