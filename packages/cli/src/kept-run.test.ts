@@ -10,6 +10,7 @@ import {
   type Verification,
 } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
+import { run } from "./cli.js";
 import { git } from "./git.js";
 import { checkKept, foundIn, keptAtFirst, type Ran } from "./kept-run.js";
 import {
@@ -232,4 +233,12 @@ test("an undo waits for a result being written instead of being refused", async 
   await once(other.stdout, "data");
   expect(withProjectMutationSync(dir, () => "done")).toBe("done");
   await once(other, "exit");
+});
+
+test("verify --kept refuses a place it does not know", async () => {
+  const io = captureIo();
+  expect(
+    await run(["verify", "--kept", "--where", "../elsewhere", "--dir", project()], io),
+  ).not.toBe(0);
+  expect(io.stderr).toContain("local, studio or hosted");
 });

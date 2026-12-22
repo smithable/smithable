@@ -237,6 +237,10 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     if (values.json === true) keepStdoutForProtocol();
     if (values.kept) {
       const dir = values.dir ?? args[0] ?? ".";
+      if (values.where && !["local", "studio", "hosted"].includes(values.where)) {
+        io.err("--where is local, studio or hosted.\n");
+        return 2;
+      }
       await checkKept(dir, values.where as Where | undefined);
       return verify(dir, io, {
         json: values.json === true,
