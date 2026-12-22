@@ -97,9 +97,10 @@ export interface Result {
   checked?: false;
   /**
    * A scan's: what each finding is, in their order, whatever its line says of a version or a line
-   * number that an update moves. A security update compares them with those from before it.
+   * number that an update moves. A security update compares them with those from before it;
+   * undefined where that could not be told, which is never the same as anything.
    */
-  keys?: string[];
+  keys?: (string | undefined)[];
   /** Said at every run though nothing fails for it: an advisory accepted, with why. */
   notes?: string[];
 }
@@ -383,8 +384,8 @@ export function readGitleaks(r: Ran, text: string | undefined): Result {
     by: r.by,
     ok: findings.length === 0,
     findings,
-    // A line of a commit stays what it is.
-    keys: leaks.map((l, i) => `${l.Commit ?? ""} ${findings[i]}`),
+    // A line of a commit stays what it is; without the commit it may be another.
+    keys: leaks.map((l, i) => (l.Commit ? `${l.Commit} ${findings[i]}` : undefined)),
   };
 }
 
@@ -447,14 +448,14 @@ export function readSemgrep(
   const findings = report.results.map(
     (f) => `${f.path.replace(/^\/src\//, "")}:${f.start.line}  ${f.check_id.split(".").at(-1)}`,
   );
-  // The code itself, since an update moves lines; its place where the code cannot be read.
-  const keys = report.results.map((f, i) => {
+  // The code itself, since an update moves lines and may change what stands on one.
+  const keys = report.results.map((f) => {
     const code = source(f.path)
       ?.split("\n")
       .slice(f.start.line - 1, f.end?.line ?? f.start.line)
       .map((line) => line.trim())
       .join("\n");
-    return code ? `${f.path} ${f.check_id} ${code}` : (findings[i] as string);
+    return code ? `${f.path} ${f.check_id} ${code}` : undefined;
   });
   const warnings = errors.map((e) => `Partly read: ${String(e.message ?? "").split("\n")[0]}`);
   return {
@@ -600,9 +601,10 @@ async function scans(dir: string, say: (what: string) => void = () => {}): Promi
 
 /**
  * Whether an update made an app worse: why it is refused, each reason as what it is, and the
- * findings that were there before it. A failed command, a check that could not run and a finding
- * that is new or more frequent refuse; so does one that cannot be told from a new one, and a
- * package known to be malicious, whoever brought it.
+ * findings that were there before it. A failed command, a check that could not run before or after
+ * it (also when the other found nothing) and a finding that is new or more frequent refuse; so
+ * does one that cannot be told from a new one, and a package known to be malicious, whoever
+ * brought it.
  */
 export function worsened(
   before: Result[],
@@ -611,31 +613,25 @@ export function worsened(
   const refused: string[] = [];
   const carried: string[] = [];
   for (const now of after) {
-    if (now.ok) continue;
-    if (now.checked === false) {
-      refused.push(`${now.what}: this could not be checked.`);
-      continue;
-    }
-    if (!now.keys) {
-      refused.push(`${now.what}: this failed.`);
-      continue;
-    }
     const was = before.find(({ what }) => what === now.what);
-    if (!was?.keys || was.checked === false) {
-      refused.push(
-        `${now.what}: this could not be checked before the update, so what it finds now cannot be told from something new.`,
-      );
-      continue;
-    }
-    const left = [...was.keys];
-    for (const [i, finding] of now.findings.entries()) {
-      const key = now.keys[i] ?? finding;
-      const at = left.indexOf(key);
-      if (/^\S+ MAL-/.test(key)) refused.push(`${now.what}: a malicious package, ${finding}`);
-      else if (at < 0) refused.push(`${now.what}: new with the update, ${finding}`);
-      else {
-        left.splice(at, 1);
-        carried.push(`${now.what}: ${finding}`);
+    if (now.checked === false) refused.push(`${now.what}: this could not be checked.`);
+    else if (was?.checked === false)
+      refused.push(`${now.what}: this could not be checked before the update, to compare with.`);
+    else if (!now.ok && !now.keys) refused.push(`${now.what}: this failed.`);
+    else {
+      const left = [...(was?.keys ?? [])];
+      for (const [i, finding] of now.findings.entries()) {
+        const key = now.keys?.[i];
+        const at = key === undefined ? -1 : left.indexOf(key);
+        if (key === undefined)
+          refused.push(`${now.what}: cannot be compared with before the update, ${finding}`);
+        else if (/^\S+ MAL-/.test(key))
+          refused.push(`${now.what}: a malicious package, ${finding}`);
+        else if (at < 0) refused.push(`${now.what}: new with the update, ${finding}`);
+        else {
+          left.splice(at, 1);
+          carried.push(`${now.what}: ${finding}`);
+        }
       }
     }
   }

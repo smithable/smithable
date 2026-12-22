@@ -137,14 +137,34 @@ test("a scan that could not run refuses it, also where it had run before", async
   expect((await run()).said).toContain("Dependencies, at their source: this could not be checked.");
 });
 
-test("findings with nothing to compare them with refuse it", async () => {
-  answers("osv-scanner", "not a report", osv(["a", "1.0.0", "GHSA-1"]), 1);
-  const { kept, said } = await run();
-  expect(kept).toBe(false);
-  expect(said).toContain("cannot be told from something new");
-  // Nothing found now is a pass, whatever could not be read before.
-  answers("osv-scanner", "not a report", osv());
-  expect((await run()).kept).toBe(true);
+test("a scan that could not run before the update refuses it, whatever the one after finds", async () => {
+  for (const [found, status] of [
+    [osv(["a", "1.0.0", "GHSA-1"]), 1],
+    [osv(), 0],
+  ] as const) {
+    answers("osv-scanner", "not a report", found, status);
+    const { kept, said } = await run();
+    expect(kept).toBe(false);
+    expect(said).toContain("Dependencies: this could not be checked before the update");
+  }
+});
+
+test("a finding whose code or commit cannot be told is never taken for an old one", async () => {
+  const at = (rule: string) =>
+    JSON.stringify({
+      results: [{ path: join(dir, "src/gone.ts"), start: { line: 4 }, check_id: rule }],
+      errors: [],
+    });
+  // The same last word of two rules, and even the same rule at the same place.
+  for (const rule of ["two.example", "one.example"]) {
+    answers("semgrep", at("one.example"), at(rule));
+    const { kept, said } = await run();
+    expect(kept).toBe(false);
+    expect(said).toContain("Code: cannot be compared with before the update");
+  }
+  answers("semgrep", clean, clean);
+  leaks([{ ...old, Commit: undefined }]);
+  expect((await run()).said).toContain("Secrets: cannot be compared with before the update");
 });
 
 test("a new finding refuses it: another advisory, or the same one a second time", async () => {
@@ -182,6 +202,18 @@ test("with nothing to update, what was there before is said and nothing is refus
   const io = captureIo();
   expect(await updateSecurity(dir, io)).toBe(0);
   expect(JSON.stringify(io)).toContain("Already up to date.");
+});
+
+test("two rules with the same last word are two findings", async () => {
+  const at = (rule: string) =>
+    JSON.stringify({
+      results: [{ path: join(dir, "src/a.ts"), start: { line: 1 }, check_id: rule }],
+      errors: [],
+    });
+  answers("semgrep", at("one.example"), at("two.example"));
+  const { kept, said } = await run();
+  expect(kept).toBe(false);
+  expect(said).toContain("Code: new with the update");
 });
 
 test("a package known to be malicious is never carried along", () => {
