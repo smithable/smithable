@@ -1,0 +1,115 @@
+// The hint beside the folded Smith (T3980): due when Smith is folded and the guide and look are
+// over, spent only by the person's own opening, kept across a reload, and kept for the page's life
+// when the browser refuses storage. Run from test-studio-look.mjs on its own fixture.
+import assert from "node:assert/strict";
+
+const TEXT = "Need a hand? Ask Smith";
+const KEY = "smithable:smith-hint:";
+
+async function open(browser, base, name, { viewport, denied }) {
+  const context = await browser.newContext({ viewport });
+  await context.addInitScript(
+    ([project, refuse, prefix]) => {
+      localStorage.setItem(`presented:${project}`, "1");
+      localStorage.setItem(`guideDone:${project}`, "1");
+      if (!refuse) return;
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (String(key).startsWith(prefix)) throw new DOMException("denied", "SecurityError");
+        return set.call(this, key, value);
+      };
+    },
+    [name, denied === true, KEY],
+  );
+  const page = await context.newPage();
+  await page.goto(`${base}/?guide=off`);
+  await page
+    .frameLocator('iframe[title="App preview"]')
+    .locator("body[data-hydrated=true]")
+    .waitFor({ timeout: 90000 });
+  return { context, page };
+}
+
+const face = (page) => page.locator("button.smith-chip[aria-pressed]");
+const hint = (page) => page.getByRole("button", { name: TEXT, exact: true });
+const stored = (page) =>
+  page.evaluate((prefix) => Object.keys(localStorage).filter((k) => k.startsWith(prefix)), KEY);
+
+async function fold(page) {
+  if ((await face(page).getAttribute("title")) === "Hide Smith") await face(page).click();
+  await page.waitForFunction(() =>
+    document.querySelector('button.smith-chip[aria-pressed][title="Show Smith"]'),
+  );
+}
+
+async function inWindow(page, locator) {
+  const box = await locator.boundingBox();
+  const size = page.viewportSize();
+  assert.ok(box, "the hint has a box");
+  assert.ok(box.x >= 0 && box.y >= 0, "the hint starts in the window");
+  assert.ok(box.x + box.width <= size.width, "the hint ends inside the window's width");
+  assert.ok(box.y + box.height <= size.height, "the hint ends inside the window's height");
+}
+
+export async function checkSmithHint(browser, base, name) {
+  for (const [label, viewport] of [
+    ["desktop", { width: 1920, height: 1000 }],
+    ["phone", { width: 390, height: 844 }],
+  ]) {
+    const { context, page } = await open(browser, base, name, { viewport });
+    // Smith is on screen on a desktop: no hint. A phone starts with him folded.
+    if (label === "desktop")
+      assert.equal(await hint(page).count(), 0, `${label}: no hint while Smith is shown`);
+    await fold(page);
+    // After the pointer to bring him back has gone (it comes first and fades), the hint is there.
+    await hint(page).waitFor({ timeout: 30000 });
+    await inWindow(page, hint(page));
+    assert.deepEqual(await stored(page), [], `${label}: showing the hint spends nothing`);
+    // Tab from the face reaches the hint, and Enter opens Smith: the person's own opening.
+    await face(page).focus();
+    await page.keyboard.press("Tab");
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.textContent),
+      TEXT,
+      `${label}: the hint is next to the face in the tab order`,
+    );
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() =>
+      document.querySelector('button.smith-chip[aria-pressed][title="Hide Smith"]'),
+    );
+    assert.equal(await hint(page).count(), 0, `${label}: the hint goes once Smith opens`);
+    assert.equal((await stored(page)).length, 1, `${label}: the opening is remembered`);
+    // Folded again, and after a reload: it does not come back.
+    await fold(page);
+    await page.waitForTimeout(1200);
+    assert.equal(await hint(page).count(), 0, `${label}: spent, it stays gone`);
+    await page.reload();
+    await page
+      .frameLocator('iframe[title="App preview"]')
+      .locator("body[data-hydrated=true]")
+      .waitFor({ timeout: 90000 });
+    await fold(page);
+    await page.waitForTimeout(1200);
+    assert.equal(await hint(page).count(), 0, `${label}: spent, it stays gone after a reload`);
+    await context.close();
+  }
+
+  // A browser that refuses storage: the hint goes for the life of the page, and is back after a
+  // reload, which is all that can be said without a place to keep it.
+  const { context, page } = await open(browser, base, name, {
+    viewport: { width: 1920, height: 1000 },
+    denied: true,
+  });
+  await fold(page);
+  await hint(page).waitFor({ timeout: 30000 });
+  await hint(page).click();
+  await page.waitForFunction(() =>
+    document.querySelector('button.smith-chip[aria-pressed][title="Hide Smith"]'),
+  );
+  await fold(page);
+  await page.waitForTimeout(1200);
+  assert.equal(await hint(page).count(), 0, "denied storage: gone for this page after its opening");
+  assert.deepEqual(await stored(page), [], "denied storage: nothing was written");
+  await context.close();
+  console.log("ok   the hint beside the folded Smith");
+}

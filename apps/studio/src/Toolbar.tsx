@@ -56,6 +56,7 @@ export function Toolbar({
   audio,
   listening,
   hint,
+  foldedHint,
   changesView,
   setChangesView,
   pauseGuide,
@@ -104,6 +105,8 @@ export function Toolbar({
   audio: AudioActivity | undefined;
   listening: boolean;
   hint: Pick<ReturnType<typeof useStudioHint>, "active" | "dismiss">;
+  /** "Need a hand? Ask Smith" beside the folded face (T3980), when it is due. */
+  foldedHint: ReactNode;
   changesView: "history" | "details" | undefined;
   setChangesView: (view: "history" | undefined) => void;
   pauseGuide: () => void;
@@ -368,6 +371,7 @@ export function Toolbar({
                     )}
                   </div>
                 )}
+                {!audioHidden && hint.active !== "smith-hidden" && foldedHint}
                 <StudioHint
                   at="smith-hidden"
                   active={hint.active}
