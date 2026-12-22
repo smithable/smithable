@@ -51,6 +51,10 @@ case "$a" in
   "api repos/o/r/pulls/587") node -e 'const f=JSON.parse(process.env.FULL||"{}");console.log(JSON.stringify({head:{sha:process.argv[1]},number:587,labels:(!f.late||process.argv[2]?f.labels??[]:[]).map((name)=>({name}))}))' "$(head)" "$(after waiting && echo late)" ;;
   "api --paginate --slurp repos/o/r/issues/587/events?per_page=100") node -e 'console.log(JSON.stringify([JSON.parse(process.env.FULL).events]))' ;;
   "api --paginate --slurp repos/o/r/actions/runs?head_sha=new&per_page=100")
+    if [ -n "$HOLD_FULL" ]; then
+      echo $$ > "$d/watching"
+      for _ in $(seq 300); do /bin/sleep 0.1; done
+    fi
     n=$(cat "$d/looks" 2>/dev/null || echo 0); echo $((n + 1)) > "$d/looks"
     N=$n node -e 'const {runs}=JSON.parse(process.env.FULL);console.log(JSON.stringify([{workflow_runs:runs[Math.min(process.env.N,runs.length-1)]}]))' ;;
   "api --paginate --slurp repos/o/r/actions/runs/"*"/jobs?per_page=100") node -e 'const {jobs}=JSON.parse(process.env.FULL);console.log(JSON.stringify([{total_count:jobs.length,jobs}]))' ;;
@@ -103,8 +107,8 @@ case "$a" in
   "api --paginate repos/o/r/pulls/587/files"*) printf '%s\\n' "\${CHANGED:-docs/a.md}" ;;
   "api --paginate repos/o/r/pulls/587/commits"*) echo "$(head)"' base "x\\n\\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"' ;;
   "pr list"*) ;;
-  *"--json autoMergeRequest"*) [ -n "$ARMED" ] && [ ! -e "$d/disarmed" ] && echo true || echo false ;;
-  "pr merge 587 --repo o/r --disable-auto") [ "$ARMED" != stuck ] || exit 1; touch "$d/disarmed" ;;
+  *"--json autoMergeRequest"*) [ -n "$ARMED" ] && [ ! -e "$d/disarmed" ] && { [ "$ARMED" != late ] || [ -e "$d/looks" ]; } && echo true || echo false ;;
+  "pr merge 587 --repo o/r --disable-auto") [ "$ARMED" != stuck ] || exit 1; [ "$ARMED" = stays ] || touch "$d/disarmed" ;;
   # The one merge the script asks for; GitHub refuses it while it blocks the pull request.
   "pr merge 587 --repo o/r --merge --match-head-commit new") [ -z "$BLOCKED" ] || exit 1; touch "$d/merging" ;;
   *) echo "fake gh: unexpected: $a" >&2; exit 1 ;;
@@ -142,7 +146,10 @@ function mergeGreen(env = {}) {
   const dir = scratchDir("merge-green-");
   writeFileSync(join(dir, "gh"), fakeGh);
   // The script's sleeps (and the lock's refresher) take no time here.
-  writeFileSync(join(dir, "sleep"), "#!/usr/bin/env bash\nexec /bin/sleep 0.01\n");
+  writeFileSync(
+    join(dir, "sleep"),
+    '#!/usr/bin/env bash\necho "sleep $*" >> "$FAKE_GH/calls"\nexec /bin/sleep 0.01\n',
+  );
   for (const f of ["gh", "sleep"]) chmodSync(join(dir, f), 0o755);
   if (!env.NO_READ) for (const h of ["old", "new"]) withRead(dir, h);
   delete env.NO_READ;
@@ -339,14 +346,56 @@ test("full-ci added while the checks are waited for: the run it orders is waited
   assert.ok(!existsSync(join(red.dir, "merging")));
 });
 
-test("an auto-merge found armed is taken off before the wait, or the merge is refused (T4643)", () => {
-  const { run, dir } = mergeGreen({ ARMED: "1" });
+// Every wait, look at a check or a run, and change of the branch the script makes.
+const WAITS =
+  /^sleep |update-branch|mergeStateStatus|check-runs|\/status |actions\/runs|run list|statusCheckRollup|pr checks/m;
+
+test("an auto-merge found armed is taken off before anything is waited for, or the merge is refused (T4643)", () => {
+  const old = ciRun(1, 10, "success");
+  const pending = [old, ciRun(2, 21)];
+  const { run, dir } = mergeGreen({
+    ARMED: "1",
+    FULL: full([pending, pending, [old, ciRun(2, 21, "success")]]),
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const calls = readFileSync(join(dir, "calls"), "utf8");
+  const off = calls.indexOf("--disable-auto");
+  assert.ok(off > 0 && off < calls.search(WAITS), calls);
+  // One that cannot be taken off, with the ordered run still going: refused before the first wait.
+  for (const ARMED of ["stuck", "stays"]) {
+    const stuck = mergeGreen({ ARMED, FULL: full([pending]) });
+    assert.equal(stuck.run.status, 1, stuck.run.stdout + stuck.run.stderr);
+    assert.match(stuck.run.stdout, /could not be disarmed/);
+    assert.doesNotMatch(readFileSync(join(stuck.dir, "calls"), "utf8"), WAITS);
+  }
+});
+
+test("stopped while the ordered full run is going, it leaves no auto-merge armed (T4643)", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  const stopped = inBackground(dir, "kill -TERM -- -$pid", {
+    ARMED: "1",
+    HOLD_FULL: "1",
+    FULL: full([[ciRun(1, 10, "success"), ciRun(2, 21)]]),
+  });
+  assertStopped(dir, stopped);
+  assert.ok(existsSync(join(dir, "watching")), "it was stopped in the wait for the full run");
+  const calls = readFileSync(join(dir, "calls"), "utf8");
+  assert.ok(calls.indexOf("--disable-auto") < calls.search(WAITS), calls);
+});
+
+test("an auto-merge armed while the ordered full run is going is taken off at the next look (T4643)", () => {
+  const old = ciRun(1, 10, "success");
+  const { run, dir } = mergeGreen({
+    ARMED: "late",
+    FULL: full([
+      [old, ciRun(2, 21)],
+      [old, ciRun(2, 21)],
+      [old, ciRun(2, 21, "success")],
+    ]),
+  });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const calls = readFileSync(join(dir, "calls"), "utf8");
   assert.ok(calls.indexOf("--disable-auto") < calls.indexOf("statusCheckRollup"), calls);
-  const stuck = mergeGreen({ ARMED: "stuck" });
-  assert.equal(stuck.run.status, 1, stuck.run.stdout + stuck.run.stderr);
-  assert.match(stuck.run.stdout, /could not be disarmed/);
 });
 
 test("an ordered full run that fails, never starts or makes no full check is refused (T4643)", () => {

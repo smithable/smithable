@@ -394,6 +394,18 @@ sensitive_read() {
   if [ "$why" != "ok" ]; then rm -rf "$d"; refuse "head $read_head: ${why:-the sensitive-list check printed nothing}"; fi
   rm -rf "$d"
 }
+# An auto-merge somebody armed, or an older copy of this script that was killed, merges on its own as soon as `check`
+# is green, whatever this script waits for (T4643): taken off, and looked at again, or the merge is refused.
+disarm() {
+  local armed
+  for _ in 1 2; do
+    armed=$(gh pr view "$pr" "${repo[@]}" --json autoMergeRequest -q '.autoMergeRequest != null' 2>/dev/null) || armed=""
+    [ "$armed" != false ] || return 0
+    gh pr merge "$pr" "${repo[@]}" --disable-auto >/dev/null 2>&1 || break
+  done
+  merged && done_merged
+  refuse "whether auto-merge is armed could not be read, or it could not be disarmed."
+}
 # A pull request labelled full-ci or all-apps merges on its full run, not on `check` alone (T4643): a label added to a
 # head whose older check is green orders a new run, and until that one ends the old green stands. Asked before the
 # checks are waited for and again just before the merge, since a label can be added meanwhile. A run that has not
@@ -401,6 +413,7 @@ sensitive_read() {
 full_run() {
   local i why rc
   for i in $(seq 180); do
+    disarm
     still_read_head
     rc=0; why=$(node "$(dirname "$0")/full-run.mjs" "$nwo" "$pr" "$read_head" 2>&1) || rc=$?
     case $rc in
@@ -415,6 +428,8 @@ full_run() {
   refuse "its full run did not end within three hours."
 }
 for attempt in 1 2 3 4 5 6 7 8; do
+  # Before anything is waited for or the branch is updated: it could merge meanwhile, also once this script is stopped.
+  disarm
   # Every round asks again: a push or an update of the branch since the last look is a head nobody has read.
   need_read
   # GitHub says UNKNOWN for a few seconds after a push: wait for a real answer (up to a minute).
@@ -462,10 +477,6 @@ for attempt in 1 2 3 4 5 6 7 8; do
   done
   [ "$started" = 1 ] || refuse "its checks did not start within an hour."
   full_run
-  # An auto-merge somebody armed, or an older copy of this script that was killed, would merge on its own.
-  if [ "$(gh pr view "$pr" "${repo[@]}" --json autoMergeRequest -q '.autoMergeRequest != null' 2>/dev/null)" != false ]; then
-    gh pr merge "$pr" "${repo[@]}" --disable-auto >/dev/null 2>&1 || refuse "whether auto-merge is armed could not be read, or it could not be disarmed."
-  fi
   # The checks branch protection requires, as GitHub's own merge goes by (here `check`, which
   # reports on every job of its run). Others are not asked: a run that a newer one cancelled
   # (a pull request opened with the full-ci label starts two) leaves jobs that read as failed.
