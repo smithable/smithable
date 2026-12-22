@@ -60,6 +60,7 @@ import {
   checkStudioLook,
   checkStudioLookGallery,
   checkStudioLookTimeout,
+  closeLookPanel,
 } from "./studio-look-checks.mjs";
 import { checkStudioLookNavigation } from "./studio-look-navigation-checks.mjs";
 import { checkStudioOverlays } from "./studio-overlay-checks.mjs";
@@ -2286,7 +2287,7 @@ try {
       if (watch.gaps)
         throw new Error(`the preview was empty in ${watch.gaps} checks during the restart`);
       if (!watch.updating) throw new Error("the preview never said Updating…");
-      await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
+      await closeLookPanel(page);
     },
   );
   // Every app has every theme's font, so a theme never needs an install (a hosted workspace
@@ -2416,7 +2417,7 @@ try {
         .getByRole("list", { name: "Themes" })
         .getByRole("button", { name: "Use Moss theme", exact: true, pressed: true })
         .waitFor({ timeout: 60000 * P });
-      await look.getByRole("button", { name: "Apply and close Look", exact: true }).click();
+      await closeLookPanel(page);
       await page.getByRole("button", { name: "Undo", exact: true }).click();
       await status.getByText(/Undid: Add theme moss/).waitFor({ timeout: 60000 * P });
       if (existsSync(join(dir, "themes/moss.yml"))) throw new Error("undo left themes/moss.yml");
@@ -2872,7 +2873,7 @@ try {
       await page.getByRole("button", { name: "Open Look" }).click();
       const lookPanel = page.locator("[data-look-panel]");
       await lookPanel.waitFor({ timeout: 10000 * P });
-      await lookPanel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
+      await closeLookPanel(page);
       await firstWindow("code");
       await page.getByLabel("File", { exact: true }).selectOption("smithable.yml");
       await firstWindow("nocode");
@@ -3241,7 +3242,7 @@ try {
       .getByText(/comfortable density/)
       .first()
       .waitFor({ timeout: 60000 * P });
-    await densityPanel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
+    await closeLookPanel(page);
     await sub("Behavior");
     await page.evaluate(() =>
       window.dispatchEvent(
@@ -3300,7 +3301,7 @@ try {
     await menu.selectOption("topbar");
     await waitUx(/navigation: topbar/);
     await page.getByText("Updating…").waitFor({ state: "hidden", timeout: 120000 * P });
-    await menuPanel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
+    await closeLookPanel(page);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await status.getByText(/Undid:.*menu/i).waitFor({ timeout: 60000 * P });
     if (ux() !== shellBefore) throw new Error("Undo did not restore the shell's source");
@@ -3457,10 +3458,7 @@ try {
         .waitFor({ timeout: 60000 * P });
       if (!readFileSync(join(dir, "smithable.ux.yml"), "utf8").includes('background: "#f5efe6"'))
         throw new Error("the ux file has no background");
-      await page
-        .locator("[data-look-panel]")
-        .getByRole("button", { name: "Apply and close Look", exact: true })
-        .click();
+      await closeLookPanel(page);
       await sub("Layout");
       await page.getByLabel("Page to style").selectOption("home");
       // Moving Contact up puts it above Hero. The preview reloads at once, which can discard the
@@ -3617,8 +3615,7 @@ try {
       await menuSwitch.click();
       await menuInBar.first().waitFor({ state: "attached" });
       if (barHides().length) throw new Error(`still hidden: ${barHides().join()}`);
-      await siteLook.getByRole("button", { name: "Apply and close Look", exact: true }).click();
-      await siteLook.waitFor({ state: "hidden" });
+      await closeLookPanel(page);
       const item = topBar.locator('[data-sm-concept="text:pages.customers.title"]:visible');
       const drawer = topBar.getByRole("button", { name: "Open menu", exact: true });
       if (await drawer.isVisible()) await drawer.click();
@@ -3787,8 +3784,7 @@ try {
       await panel.getByText("This page · /home", { exact: true }).waitFor({ timeout: 60000 * P });
       // The font is now marked as the page's own.
       await panel.getByText("set for this page").first().waitFor();
-      await page.getByRole("button", { name: "Apply and close Look", exact: true }).click();
-      await panel.waitFor({ state: "detached" });
+      await closeLookPanel(page);
     },
   );
 
@@ -3912,7 +3908,7 @@ try {
       await style.selectOption("flat-tint");
       await waitUx(/^header:[\s\S]*look: flat-tint/m);
       await page.getByText("Updating…").waitFor({ state: "hidden", timeout: 120000 * P });
-      await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
+      await closeLookPanel(page);
       // The public page's header is drawn in that style.
       await openPreview("/home");
       await preview
@@ -3923,7 +3919,7 @@ try {
       panel = await open();
       style = panel.getByLabel("Header style", { exact: true });
       if ((await style.inputValue()) !== "flat-tint") throw new Error("Look lost the header style");
-      await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
+      await closeLookPanel(page);
       // One Undo takes it back, Redo writes it again.
       await page.getByRole("button", { name: "Undo", exact: true }).click();
       await waitUx(/look: flat-tint/, false);
@@ -3937,7 +3933,7 @@ try {
       await waitUx(/^header:[\s\S]*look: none/m);
       await style.selectOption("");
       await waitUx(/look: (none|flat-tint)/, false);
-      await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
+      await closeLookPanel(page);
     },
   );
 
@@ -3984,7 +3980,7 @@ try {
         .selectOption("soft");
       await waitUx(/^menu:[\s\S]*tone: soft/m);
       await page.getByText("Updating…").waitFor({ state: "hidden", timeout: 120000 * P });
-      await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
+      await closeLookPanel(page);
       await openPreview("/customers");
       await preview
         .locator('[data-menu-tone="soft"] [data-part="header"][data-navigation="topbar"]')
@@ -4013,7 +4009,7 @@ try {
       await waitUx(/tone: plain/);
       await own.selectOption("");
       await waitUx(/placement: none/, false);
-      await again.getByRole("button", { name: "Apply and close Look", exact: true }).click();
+      await closeLookPanel(page);
     },
   );
 

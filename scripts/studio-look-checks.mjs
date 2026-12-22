@@ -6,7 +6,11 @@ import { heldRoute } from "./held-route.mjs";
 import { P } from "./patience.mjs";
 import { openSettings, toolbarAction } from "./studio-form-checks.mjs";
 
-async function closeLookPanel(page) {
+/**
+ * Applies and closes Look, and waits until it is gone: it stays up, disabled, until the project is read
+ * again, and the toolbar's Look pressed meanwhile opens nothing (T4741).
+ */
+export async function closeLookPanel(page) {
   const panel = page.locator("[data-look-panel]");
   await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
   await panel.waitFor({ state: "detached" });
