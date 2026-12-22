@@ -26,6 +26,8 @@ export interface Editors {
   context: YamlEditor;
   /** samples/people.yml, the sample users (docs/design/sample-users.md §5); written only when the project has one or it changed. */
   people?: YamlEditor;
+  /** smithable.kept.yml, the rules the owner keeps checked; written only when the project has one or it changed. */
+  kept?: YamlEditor;
   themes: ThemeFiles;
   /** The language files, smithable.content.<language>.yml (docs/design/languages.md §2). */
   translations: TranslationFiles;

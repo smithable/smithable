@@ -11,6 +11,7 @@ import {
   editAsRename,
   findOperation,
   formatDiagnostic,
+  KEPT_PATH,
   kebab,
   type OperationArgs,
   type OperationResult,
@@ -282,6 +283,7 @@ export async function applyAndCheckpoint(
   const uxPath = join(dir, UX);
   const contextPath = join(dir, "smithable.context.yml");
   const peoplePath = join(dir, PEOPLE_PATH);
+  const keptPath = join(dir, KEPT_PATH);
   const files = projectFiles(dir, plugins);
   // An edit of the whole spec that only renames a key is the rename operation (core does the
   // same inside applyOperation); recorded as that, so the history says what happened.
@@ -328,7 +330,7 @@ export async function applyAndCheckpoint(
   }
   if (name === "applyTheme") {
     const unchanged =
-      (["spec", "content", "auth", "ux", "context", "people"] as const).every(
+      (["spec", "content", "auth", "ux", "context", "people", "kept"] as const).every(
         (key) => result.files[key] === files[key],
       ) &&
       result.removed.length === 0 &&
@@ -580,6 +582,7 @@ export async function applyAndCheckpoint(
           UX,
           "smithable.context.yml",
           PEOPLE_PATH,
+          KEPT_PATH,
           ...Object.keys(result.files.translations ?? {}).map(translationPath),
           ...result.added.map((file) => file.path),
         ])
@@ -661,6 +664,7 @@ export async function applyAndCheckpoint(
     write(uxPath, result.files.ux);
     write(contextPath, result.files.context);
     write(peoplePath, result.files.people);
+    write(keptPath, result.files.kept);
     for (const [language, text] of Object.entries(result.files.translations ?? {}))
       write(join(dir, translationPath(language)), text);
     for (const path of result.removed) changes.push({ path: join(dir, path), data: null });

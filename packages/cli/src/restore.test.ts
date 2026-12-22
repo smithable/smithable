@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { isConfirmed, type KeptRule, keptFingerprint, validateKept } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
 import { databasePath } from "./database.js";
 import { ensureRepository, git } from "./git.js";
@@ -12,7 +13,7 @@ import { managedOnDisk } from "./managed.js";
 import { runOperation } from "./op.js";
 import { projectRevision } from "./project-revision.js";
 import { redo } from "./redo.js";
-import { keepAccessKeys, planDigest, restore, restorePlan, versions } from "./restore.js";
+import { keepAccessKeys, planDigest, planText, restore, restorePlan, versions } from "./restore.js";
 import { captureIo } from "./test-io.js";
 import { undoChange, undoLatest } from "./undo.js";
 
@@ -596,4 +597,288 @@ test("§8.2 a change since the version whose models cannot be read refuses", asy
   commitEdit(dir, "smithable.yml", "smithable: 0.1\napp: { name: Shop }\nmodels: []\n");
   commitEdit(dir, "smithable.yml", now);
   expect(restorePlan(dir, b)).toMatch(/could not be followed/);
+});
+
+/** An app with a deadline for cancelling, `until` its line in the capacity. */
+const booking = (until: string) => `smithable: 0.1
+app: { name: Studio }
+models:
+  Lesson:
+    fields:
+      title: string!
+      startsAt: datetime!
+      seats: int!
+  Booking:
+    fields:
+      lesson: Lesson!
+    capacity:
+      per: lesson
+      max: lesson.seats
+${until}pages:
+  customers: { crud: Booking }
+`;
+const until = (dir: string, value: string | null) =>
+  op(dir, "editSpec", { path: ["models", "Booking", "capacity", "cancelUntil"], value });
+const keptRule = (dir: string) =>
+  validateKept({ path: "smithable.kept.yml", text: read(dir, "smithable.kept.yml") })
+    .rules[0] as KeptRule;
+/** Keeps and confirms a rule about the date a deadline counts from. */
+async function keep(dir: string, date = "lesson.startsAt"): Promise<void> {
+  await op(dir, "keepRule", {
+    name: "late",
+    about: "Booking.capacity.cancelUntil",
+    as: "sales",
+    says: "Until the lesson starts.",
+    examples: [
+      [`1 hour before ${date}`, "allowed"],
+      [date, "refused"],
+    ].map(([at, answer]) => ({
+      at,
+      // biome-ignore lint/suspicious/noThenProperty: the file's own word, a text and never called.
+      then: answer,
+    })),
+  });
+  await op(dir, "confirmRule", {
+    name: "late",
+    of: keptFingerprint(keptRule(dir)),
+    on: "2026-12-22",
+  });
+}
+
+test("the rules the owner keeps are today's in any version, followed to its names", async () => {
+  const dir = project();
+  const open = commitEdit(dir, "smithable.yml", booking(""));
+  commitEdit(dir, "smithable.yml", booking("      cancelUntil: lesson.startsAt\n"));
+  await keep(dir);
+  await op(dir, "renameModel", { from: "Booking", to: "Place" });
+  await op(dir, "renameField", { model: "Lesson", from: "startsAt", to: "begins" });
+  expect(keptRule(dir).about).toBe("Place.capacity.cancelUntil");
+  // A version from before the rule was kept, and before its names: today's rule, on those names.
+  // What it turns is said before anything is applied, and is part of what is agreed to.
+  const plan = restorePlan(dir, open);
+  if (typeof plan === "string") throw new Error(plan);
+  expect(plan.kept).toEqual([
+    "You asked to keep: “Until the lesson starts.” As the lesson starts: you said a sales may not cancel. After this change they may.",
+  ]);
+  expect(planText(plan)).toContain("Rules you keep:\n  You asked to keep:");
+  expect(planDigest(plan)).not.toBe(planDigest({ ...plan, kept: [] }));
+  await applied(dir, open);
+  expect(keptRule(dir).about).toBe("Booking.capacity.cancelUntil");
+  expect(keptRule(dir).examples.map((e) => e.at)).toEqual([
+    "1 hour before lesson.startsAt",
+    "lesson.startsAt",
+  ]);
+  expect(isConfirmed(keptRule(dir))).toBe(true);
+  expect(read(dir, "smithable.yml")).not.toContain("cancelUntil");
+  // Undone, it is as it was; and a rule dropped since is not brought back by a version that had it.
+  const io = captureIo();
+  expect(await undoLatest(dir, io)).toBe(0);
+  expect(keptRule(dir).about).toBe("Place.capacity.cancelUntil");
+  const had = head(dir);
+  await op(dir, "dropRule", { name: "late" });
+  await op(dir, "addField", { model: "Lesson", field: "room", type: "string" });
+  await applied(dir, had);
+  expect(read(dir, "smithable.kept.yml")).not.toContain("late");
+});
+
+test("a yes does not pass to a field or a role made again since the version", async () => {
+  const dir = project();
+  const old = commitEdit(dir, "smithable.yml", booking("      cancelUntil: lesson.startsAt\n"));
+  await until(dir, null);
+  await op(dir, "removeField", { model: "Lesson", field: "startsAt" });
+  await op(dir, "addField", { model: "Lesson", field: "startsAt", type: "datetime" });
+  await until(dir, "lesson.startsAt");
+  await keep(dir);
+  expect(isConfirmed(keptRule(dir))).toBe(true);
+  const plan = restorePlan(dir, old);
+  if (typeof plan === "string") throw new Error(plan);
+  expect(plan.kept[0]).toContain("It must be confirmed again.");
+  await applied(dir, old, { yes: true });
+  expect(keptRule(dir).confirmed).toBeUndefined();
+
+  const roles = project();
+  const before = commitEdit(
+    roles,
+    "smithable.yml",
+    booking("      cancelUntil: lesson.startsAt\n"),
+  );
+  const bare = auth()
+    .replace("defaultRole: sales\n", "")
+    .replace(/ {2}sales:[\s\S]*/, "");
+  commitEdit(roles, "smithable.auth.yml", bare);
+  commitEdit(roles, "smithable.auth.yml", auth());
+  await keep(roles);
+  await op(roles, "addField", { model: "Lesson", field: "room", type: "string" });
+  await applied(roles, before, { yes: true });
+  expect(keptRule(roles).confirmed).toBeUndefined();
+});
+
+test("undoing an earlier change takes the yes with what it takes away, and brings no old yes back", async () => {
+  const dir = project();
+  commitEdit(dir, "smithable.yml", booking("      cancelUntil: lesson.startsAt\n"));
+  const added = await op(dir, "addField", { model: "Lesson", field: "opensAt", type: "datetime" });
+  await until(dir, "lesson.opensAt");
+  await keep(dir, "lesson.opensAt");
+  await until(dir, "lesson.startsAt");
+  const io = captureIo();
+  expect(await undoChange(dir, io, added, { yes: true })).toBe(0);
+  expect(keptRule(dir).examples[1]?.at).toBe("lesson.opensAt");
+  expect(keptRule(dir).confirmed).toBeUndefined();
+
+  const other = project();
+  commitEdit(other, "smithable.yml", booking("      cancelUntil: lesson.startsAt\n"));
+  await keep(other);
+  const dropped = await op(other, "dropRule", { name: "late" });
+  await op(other, "addField", { model: "Lesson", field: "room", type: "string" });
+  expect(await undoChange(other, captureIo(), dropped, { yes: true })).toBe(0);
+  expect(keptRule(other).says).toBe("Until the lesson starts.");
+  expect(keptRule(other).confirmed).toBeUndefined();
+});
+
+test("a yes does not pass to what one batch took away and made again", async () => {
+  const roles = { sales: "Works with customers." };
+  const field = ["models", "Lesson", "fields", "startsAt"];
+  const batches = [
+    [
+      { op: "setRoles", args: { roles: { other: "Someone else." } } },
+      { op: "setRoles", args: { roles } },
+    ],
+    [
+      {
+        op: "editSpec",
+        args: { path: ["models", "Booking", "capacity", "cancelUntil"], value: null },
+      },
+      { op: "editSpec", args: { path: field, value: null } },
+      { op: "editSpec", args: { path: field, value: "datetime!" } },
+      {
+        op: "editSpec",
+        args: { path: ["models", "Booking", "capacity", "cancelUntil"], value: "lesson.startsAt" },
+      },
+    ],
+  ];
+  for (const operations of batches) {
+    const dir = project();
+    const old = commitEdit(dir, "smithable.yml", booking("      cancelUntil: lesson.startsAt\n"));
+    await op(dir, "batch", { operations });
+    await keep(dir);
+    expect(isConfirmed(keptRule(dir))).toBe(true);
+    await op(dir, "addField", { model: "Lesson", field: "room", type: "string" });
+    const plan = restorePlan(dir, old);
+    if (typeof plan === "string") throw new Error(plan);
+    expect(plan.kept[0]).toContain("It must be confirmed again.");
+    const io = captureIo();
+    expect(await restore(dir, io, old, { yes: true })).toBe(0);
+    expect(io.stdout).toContain("Rules you keep:\n  You asked to keep:");
+    expect(keptRule(dir).confirmed).toBeUndefined();
+  }
+});
+
+test("what a version does to a kept rule is said before the answer is asked for", async () => {
+  const dir = project();
+  const wide = `public:\n  read: [Lesson]\n`;
+  commitEdit(dir, "smithable.yml", booking(""));
+  const old = commitEdit(dir, "smithable.auth.yml", auth(wide));
+  commitEdit(dir, "smithable.auth.yml", auth());
+  await until(dir, "lesson.startsAt");
+  await keep(dir);
+  const asked = captureIo();
+  expect(await restore(dir, asked, old)).toBe(1);
+  expect(asked.stderr).toContain("This version lets more in:");
+  expect(asked.stderr).toContain("Rules you keep:\n  You asked to keep:");
+});
+
+test("a version follows the live date when the other answers' date is gone", async () => {
+  const dir = project();
+  const old = commitEdit(dir, "smithable.yml", booking("      cancelUntil: lesson.startsAt\n"));
+  await op(dir, "renameField", { model: "Lesson", from: "startsAt", to: "endsAt" });
+  await op(dir, "addField", { model: "Lesson", field: "startsAt", type: "datetime" });
+  await keep(dir, "lesson.endsAt");
+  await op(dir, "keepRule", {
+    name: "late",
+    about: "Booking.capacity.cancelUntil",
+    as: "sales",
+    says: "Until the lesson starts.",
+    // biome-ignore lint/suspicious/noThenProperty: the file's own word, a text and never called.
+    examples: [{ at: "lesson.startsAt", then: "allowed" }],
+  });
+  await op(dir, "removeField", { model: "Lesson", field: "startsAt" });
+  await applied(dir, old, { yes: true });
+  expect(keptRule(dir).examples).toEqual([
+    { at: "1 hour before lesson.startsAt", answer: "allowed" },
+    { at: "lesson.startsAt", answer: "refused" },
+  ]);
+  expect(keptRule(dir).confirmed).toBeUndefined();
+});
+
+test("undoing an earlier rename keeps the yes, under the name it goes back to", async () => {
+  for (const since of [false, true]) {
+    const dir = project();
+    commitEdit(dir, "smithable.yml", booking("      cancelUntil: lesson.startsAt\n"));
+    if (!since) await keep(dir);
+    const operations = [
+      { op: "renameModel", args: { from: "Lesson", to: "Class" } },
+      { op: "renameField", args: { model: "Class", from: "startsAt", to: "beginsAt" } },
+    ];
+    const renamed = await op(dir, "batch", { operations });
+    // A rule made since the rename is in no commit the undo takes back, and follows all the same.
+    if (since) await keep(dir, "lesson.beginsAt");
+    expect(keptRule(dir).examples[1]?.at).toBe("lesson.beginsAt");
+    await op(dir, "editSpec", { path: ["app", "name"], value: "Classes" });
+    const io = captureIo();
+    expect(await undoChange(dir, io, renamed, { yes: true }), io.stderr).toBe(0);
+    expect(keptRule(dir).examples[1]?.at).toBe("lesson.startsAt");
+    expect(isConfirmed(keptRule(dir))).toBe(true);
+  }
+});
+
+test("undoing a batch that gave an old name to a new field asks again", async () => {
+  const away = { op: "renameField", args: { model: "Lesson", from: "startsAt", to: "beginsAt" } };
+  const gone = [
+    {
+      op: "editSpec",
+      args: { path: ["models", "Booking", "capacity", "cancelUntil"], value: null },
+    },
+    { op: "removeField", args: { model: "Lesson", field: "startsAt" } },
+  ];
+  const made = {
+    op: "addField",
+    args: { model: "Lesson", field: "startsAt", type: "datetime" },
+  };
+  const deadline = {
+    op: "editSpec",
+    args: { path: ["models", "Booking", "capacity", "cancelUntil"], value: "lesson.startsAt" },
+  };
+  for (const first of [[away], gone]) {
+    const dir = project();
+    commitEdit(dir, "smithable.yml", booking("      cancelUntil: lesson.startsAt\n"));
+    const batch = await op(dir, "batch", { operations: [...first, made, deadline] });
+    await keep(dir);
+    expect(isConfirmed(keptRule(dir))).toBe(true);
+    await op(dir, "editSpec", { path: ["app", "name"], value: "Classes" });
+    const io = captureIo();
+    expect(await undoChange(dir, io, batch, { yes: true }), io.stderr).toBe(0);
+    expect(keptRule(dir).confirmed).toBeUndefined();
+  }
+});
+
+test("a version applied may have changed what a name means: undoing or crossing it asks again", async () => {
+  const line = booking("      cancelUntil: lesson.startsAt\n");
+  for (const how of ["undo", "version"]) {
+    const dir = project();
+    const old = commitEdit(dir, "smithable.yml", line);
+    await until(dir, null);
+    await op(dir, "removeField", { model: "Lesson", field: "startsAt" });
+    await op(dir, "addField", { model: "Lesson", field: "startsAt", type: "datetime" });
+    const second = await until(dir, "lesson.startsAt");
+    await applied(dir, old, { yes: true });
+    const version = head(dir);
+    await keep(dir);
+    expect(isConfirmed(keptRule(dir))).toBe(true);
+    await op(dir, "editSpec", { path: ["app", "name"], value: "Classes" });
+    const io = captureIo();
+    if (how === "undo")
+      expect(await undoChange(dir, io, version, { yes: true }), io.stderr).toBe(0);
+    else await applied(dir, second, { yes: true });
+    expect(keptRule(dir).confirmed).toBeUndefined();
+  }
 });

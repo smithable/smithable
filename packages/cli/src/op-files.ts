@@ -1,6 +1,12 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { nameProblem, type OperationArgs, PEOPLE_PATH, parseTheme } from "@smithable/core";
+import {
+  KEPT_PATH,
+  nameProblem,
+  type OperationArgs,
+  PEOPLE_PATH,
+  parseTheme,
+} from "@smithable/core";
 import type { loadPlugins } from "./plugins.js";
 import { treeText } from "./secrets.js";
 import { projectThemeFiles, projectThemes, projectTranslations } from "./validate.js";
@@ -34,6 +40,7 @@ export function projectFiles(dir: string, plugins: ReturnType<typeof loadPlugins
   const uxPath = join(dir, UX);
   const contextPath = join(dir, "smithable.context.yml");
   const peoplePath = join(dir, PEOPLE_PATH);
+  const keptPath = join(dir, KEPT_PATH);
   return {
     spec: treeText(join(dir, SPEC)),
     ...(existsSync(contentPath) ? { content: treeText(contentPath) } : {}),
@@ -41,6 +48,7 @@ export function projectFiles(dir: string, plugins: ReturnType<typeof loadPlugins
     ...(existsSync(uxPath) ? { ux: treeText(uxPath) } : {}),
     ...(existsSync(contextPath) ? { context: treeText(contextPath) } : {}),
     ...(existsSync(peoplePath) ? { people: treeText(peoplePath) } : {}),
+    ...(existsSync(keptPath) ? { kept: treeText(keptPath) } : {}),
     plugins,
     themes: projectThemes(dir),
     themePaths: Object.fromEntries(

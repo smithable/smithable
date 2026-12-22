@@ -1,7 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, rmSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
-import { validateSpec } from "@smithable/core";
+import {
+  keptAfterUndo,
+  validateAuth,
+  validateKept,
+  validateSpec,
+  YamlEditor,
+} from "@smithable/core";
 import {
   databasePath,
   hasSnapshot,
@@ -19,7 +25,7 @@ import {
   uncommittedRefusal,
 } from "./git.js";
 import { exec, type Io } from "./io.js";
-import { isManaged, showAt, validateManaged } from "./managed.js";
+import { isManaged, managedOnDisk, SPEC_FILES, showAt, validateManaged } from "./managed.js";
 import {
   type FilesPlan,
   type LockedOperation,
@@ -38,6 +44,7 @@ import {
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
+import { mayBeAnother, undoneNames } from "./recorded-steps.js";
 import { reopenScratchForCleanup, scratchDir, sealScratch, treeText } from "./secrets.js";
 import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
 import { undoLookFields } from "./undo-look-fields.js";
@@ -292,6 +299,8 @@ async function undoChangeLocked(
     );
     return 1;
   }
+  const kept = keptAfter(dir, files, target.sha);
+  if (kept !== undefined) files[SPEC_FILES.kept] = kept;
   const spec = files["smithable.yml"];
   const lost = spec === undefined || spec === null ? [] : lostFieldsOf(dir, spec);
   if (flags.check) {
@@ -313,6 +322,42 @@ async function undoChangeLocked(
     { yes: flags.yes === true, ...(flags.outcome ? { outcome: flags.outcome } : {}) },
     run,
   );
+}
+
+/**
+ * The rules the owner keeps once these files are in, when the undo leaves one without its yes
+ * (docs/design/keep-checking.md §6); undefined when they stay as the files say.
+ */
+function keptAfter(dir: string, files: FilesPlan["files"], undone: string): string | undefined {
+  const now = managedOnDisk(dir);
+  const next = { ...now, ...files };
+  const text = next[SPEC_FILES.kept];
+  if (!text) return undefined;
+  const plugins = loadPlugins(dir);
+  const read = (all: Record<string, string | null | undefined>) => {
+    const ir = validateSpec(
+      { path: SPEC_FILES.spec, text: all[SPEC_FILES.spec] ?? "" },
+      { plugins },
+    ).ir;
+    const auth = all[SPEC_FILES.auth];
+    return (
+      ir && {
+        ir,
+        auth: auth ? validateAuth({ path: SPEC_FILES.auth, text: auth }, ir).auth : undefined,
+      }
+    );
+  };
+  const [today, after] = [read(now), read(next)];
+  if (!today || !after) return undefined;
+  // The renames the change made are taken back with it.
+  const { names, remade } = undoneNames(dir, undone);
+  const before = { text: now[SPEC_FILES.kept], ir: today.ir, names };
+  const editor = new YamlEditor(keptAfterUndo(text, after, before));
+  for (const rule of validateKept({ path: SPEC_FILES.kept, text: editor.text }).rules)
+    if (rule.confirmed && mayBeAnother(remade, rule.as))
+      editor.remove(["rules", rule.name, "confirmed"]);
+  const settled = editor.text;
+  return settled === text ? undefined : settled;
 }
 
 /**
