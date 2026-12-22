@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { type Diagnostic, formatDiagnostic } from "@smithable/core";
+import { type Diagnostic, formatDiagnostic, KEPT_PATH } from "@smithable/core";
 import { gitRead } from "./git.js";
 import type { Io } from "./io.js";
 import { scratchDir, treeText } from "./secrets.js";
@@ -16,7 +16,7 @@ import { loadSpec } from "./validate.js";
 
 /**
  * The managed files (docs/design/apply-old-version.md §3): what a change from files (an undo of
- * an earlier change, a version applied) reads, writes and takes away. The five spec files, the
+ * an earlier change, a version applied) reads, writes and takes away. The six spec files, the
  * project's themes, its language files and its samples (sample records and sample users).
  */
 export const SPEC_FILES = {
@@ -25,6 +25,7 @@ export const SPEC_FILES = {
   content: "smithable.content.yml",
   ux: "smithable.ux.yml",
   context: "smithable.context.yml",
+  kept: KEPT_PATH,
 } as const;
 
 const SPEC_PATHS = new Set<string>(Object.values(SPEC_FILES));

@@ -16,6 +16,7 @@ const PART_NAME: Record<string, string> = {
   "smithable.ux.yml": "How it looks",
   "smithable.content.yml": "Its words",
   "smithable.context.yml": "How it is built",
+  "smithable.kept.yml": "The rules you keep checked",
 };
 
 export function FeedbackDialog({

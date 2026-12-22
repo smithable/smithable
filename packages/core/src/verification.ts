@@ -1,7 +1,9 @@
 import { modelAccess, pageAccess } from "./access.js";
 import type { OperationResult, ProjectFiles } from "./apply.js";
 import { type AuthIR, validateAuth } from "./auth.js";
+import { textHash } from "./hash.js";
 import type { SpecIR } from "./ir.js";
+import { keptConsequences, namesAfter } from "./kept-rules.js";
 import { slotName } from "./media.js";
 import type { Effect, OperationArgs } from "./operation.js";
 import { validateSpec } from "./spec.js";
@@ -40,13 +42,15 @@ export interface Check {
 }
 
 export interface Consequence {
-  about: "records" | "access" | "custom-code" | "outside" | "media";
+  about: "records" | "access" | "custom-code" | "outside" | "media" | "kept";
   /** "4 of 31 orders lose their discount code". */
   says: string;
   undo: "full" | "data-snapshot" | "none";
   /** What it is about, for a reader that acts on it (sampleusers): a model, a field of it. */
   model?: string;
   field?: string;
+  /** The kept rule it is about (docs/design/keep-checking.md §6). */
+  rule?: string;
 }
 
 export interface Changed {
@@ -280,6 +284,11 @@ export function verificationBefore(
     })),
     ...recordConsequences(before.ir, after.ir, result.effects),
     ...accessConsequences(before, after),
+    ...keptConsequences(
+      { ...before, text: files.kept },
+      { ...after, text: result.files.kept },
+      namesAfter(result.effects),
+    ),
     ...customConsequences(v.changed, result.effects, context.custom),
     ...outsideConsequences(before.ir, after.ir),
     // A stored file taken out of a place: shown before a proposal's Apply as the CLI's confirmation
@@ -587,18 +596,9 @@ export function planMoved(
   return undefined;
 }
 
-/** A short, stable hash of an operation list: its canonical JSON, FNV-1a twice for 64 bits. */
+/** A short, stable hash of an operation list: its canonical JSON. */
 export function operationsHash(steps: { op: string; args: OperationArgs }[]): string {
-  const text = JSON.stringify(canonical(steps));
-  const fnv = (seed: number) => {
-    let h = seed;
-    for (let i = 0; i < text.length; i++) {
-      h ^= text.charCodeAt(i);
-      h = Math.imul(h, 0x01000193) >>> 0;
-    }
-    return h.toString(16).padStart(8, "0");
-  };
-  return fnv(0x811c9dc5) + fnv(0x01000193);
+  return textHash(JSON.stringify(canonical(steps)));
 }
 
 function canonical(value: unknown): unknown {
