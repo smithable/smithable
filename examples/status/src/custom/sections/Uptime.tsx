@@ -1,23 +1,23 @@
 // The status starter's section of its own (docs/spec/v0.1.md, Pages and sections of your own):
 // the last 90 days of each service, one bar a day, and the share of the time it was up. The
-// data comes from the generated data functions, so visitors see what they may read.
+// data comes from src/generated/use, so visitors see what they may read.
 import { createServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
-import { componentData } from "#/generated/component.server";
 import type { CustomSectionProps } from "#/generated/custom";
-import { incidentData } from "#/generated/incident.server";
+import { currentCaller } from "#/generated/use/caller.server";
+import { components as componentRecords } from "#/generated/use/component.server";
+import { incidents as incidentRecords } from "#/generated/use/incident.server";
 import { Section } from "#/kit/Landing";
-import { currentViewer } from "#/lib/viewer.server";
 import { uptime } from "./uptime";
 
 const DAYS = 90;
 
 /** The services and when each one's incidents began and ended. */
 const loadUptime = createServerFn().handler(async () => {
-  const viewer = await currentViewer();
+  const caller = await currentCaller();
   const [components, incidents] = await Promise.all([
-    componentData.list(viewer),
-    incidentData.list(viewer),
+    componentRecords.list(caller),
+    incidentRecords.list(caller),
   ]);
   return {
     now: Date.now(),

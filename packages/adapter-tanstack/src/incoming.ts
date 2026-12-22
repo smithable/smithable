@@ -188,7 +188,7 @@ import { and, ${reply ? "desc, " : ""}eq${reply ? ", inArray" : ""}, lt, or } fr
 import { db } from "#/db";
 import { incomingSeen${reply ? ", mailThreads" : ""} } from "#/db/schema";
 import { AccessDenied, Conflict, type Viewer } from "#/kit/access";
-import { boundedBody, BodyLimit } from "#/kit/bounded-body";${n ? '\nimport { committed } from "#/generated/hooks";' : ""}
+import { boundedBody, BodyLimit } from "#/kit/bounded-body";${n ? "" : '\nimport { asCaller, type Caller } from "#/kit/caller.server";'}${n ? '\nimport { committed } from "#/generated/hooks";' : ""}
 ${
   n && model
     ? `import { ${n.data} } from "#/generated/${kebab(model.name)}.server";
@@ -225,7 +225,7 @@ type SeenTx = Parameters<Parameters<typeof db.transaction>[0]>[0];${
       ? ""
       : `
 /** The project's handle, as called: the claim is a third argument a handle written before it may leave out (T2277). */
-const handled = handle as (body: unknown, caller: Viewer, claim: (tx: SeenTx) => void) => Promise<void>;`
+const handled = handle as (body: unknown, caller: Caller | null, claim: (tx: SeenTx) => void) => Promise<void>;`
   }
 // Both sides hashed first: the same length whatever was sent, so the compare tells nothing of it.
 const digest = (s: string) => createHash("sha256").update(s).digest();
@@ -471,7 +471,7 @@ ${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""} 
           return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
         }`
       : `        try {
-          await handled(body, caller, claim);
+          await asCaller(caller, (given) => handled(body, given, claim));
           acted = true;
           return answer(200, { received: true });
         } catch (error) {
@@ -692,11 +692,11 @@ export function incomingStub(incoming: IncomingIR): string {
 // transaction: what runs after it is not done again if it fails. A call sent without an idempotency
 // key is not guarded. Without claim, a call that runs long or is cut off may act twice.
 import type { db } from "#/db";
-import type { Viewer } from "#/kit/access";
+import type { Caller } from "#/generated/use/caller.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => void): Promise<void> {
+export async function handle(body: unknown, caller: Caller, claim?: (tx: Tx) => void): Promise<void> {
   void body;
   void caller;
   void claim;

@@ -46,13 +46,13 @@ Then list it in the customers page's `actions:`. That page gets a **Merge custom
 ```ts
 export async function mergeCustomers(
   input: MergeCustomersInput,
-  _viewer: Viewer | null,
+  _viewer: Caller | null,
 ): Promise<MergeCustomersOutput> {
   throw new Error(`mergeCustomers is not implemented yet (input: ${JSON.stringify(input)}).`);
 }
 ```
 
-The function gets the input, where a reference arrives as the record's id, and the person running it (the stub's `_viewer`, without the underscore once you use it); it returns the output if one is declared. By the time it runs, the generated server function has checked that this person may run the action and may read every record the input names. Past that, the code is trusted: it reads and writes the database directly, so any further rule is the code's to keep. The starter's version imports `db` from `#/db` and the tables from `#/db/schema`, refuses two of the same customer, works out which of the kept customer's empty fields the duplicate can fill (`filled`), and then does the merge in one transaction:
+The function gets the input, where a reference arrives as the record's id, and the person running it (the stub's `_viewer`, without the underscore once you use it); it returns the output if one is declared. By the time it runs, the generated server function has checked that this person may run the action and may read every record the input names. To read and change records as that person, hand `viewer` on as it is to the functions in `src/generated/use/`: `orders.list(viewer, { where: { status: "open" } })`, and `get`, `create`, `update` and `remove`. They keep the app's access rules, and refuse a viewer your code made up, copied or kept from another request. A change of several records that must all happen or none still goes to the database directly, where any further rule is the code's to keep. The starter's version imports `db` from `#/db` and the tables from `#/db/schema`, refuses two of the same customer, works out which of the kept customer's empty fields the duplicate can fill (`filled`), and then does the merge in one transaction:
 
 ```ts
 export async function mergeCustomers({ keep, duplicate }: MergeCustomersInput, _viewer: Viewer | null) {

@@ -27,10 +27,11 @@ export function hooksModule(ir: SpecIR, t: Texts, plugins: readonly SpecPlugin[]
 // throws fails that request. Daily jobs run in production, a day after the server started.
 import type * as schema from "#/db/schema";
 import type { Viewer } from "#/kit/access";
+import { asCaller, type Caller } from "#/kit/caller.server";
 import { log } from "#/kit/log.server";
 import * as custom from "#/custom/hooks";
 ${withHooks.map((p) => `import * as ${p.key.replace(/[^A-Za-z0-9_$]/g, "_")} from "./plugins/${p.key}/hooks";`).join("\n")}${withHooks.length ? "\n" : ""}
-export type Hook<Row> = (row: Row, viewer: Viewer | null) => void | Promise<void>;
+export type Hook<Row> = (row: Row, viewer: Caller | null) => void | Promise<void>;
 
 /** Each model's record as it is stored. */
 export interface Rows {
@@ -78,11 +79,13 @@ export async function afterChange<M extends keyof Rows>(
   // Taken before any hook runs: a hook cannot change which record the mark names.
   const id = (row as { id?: unknown }).id;
   try {
-    for (const source of sources()) {
-      // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
-      const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
-      await hook?.(row, viewer);
-    }
+    await asCaller(viewer, async (caller) => {
+      for (const source of sources()) {
+        // One model's hook at a time: TypeScript cannot narrow the lookup by a generic key.
+        const hook = source[event]?.[model] as Hook<Rows[M]> | undefined;
+        await hook?.(row, caller);
+      }
+    });
   } catch (error) {
     // A hook may throw anything. What is not an object, or an object another call already marked
     // (one error thrown by overlapping calls), is wrapped: each failure carries its own mark. The
@@ -101,10 +104,12 @@ export async function afterDelete<M extends keyof Rows>(
   id: number,
   viewer: Viewer | null,
 ): Promise<void> {
-  for (const source of sources()) {
-    const hook = source.afterDelete?.[model] as Hook<{ id: number }> | undefined;
-    await hook?.({ id }, viewer);
-  }
+  await asCaller(viewer, async (caller) => {
+    for (const source of sources()) {
+      const hook = source.afterDelete?.[model] as Hook<{ id: number }> | undefined;
+      await hook?.({ id }, caller);
+    }
+  });
 }
 
 /** Every daily job, in order; a failing one is reported and the rest still run. */

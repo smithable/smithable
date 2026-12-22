@@ -98,11 +98,11 @@ test("a query over such records may still give visitors something, and its refus
   const asked = app("Visit")(page("asked"));
   expect(asked).not.toContain('"closed"');
   expect(asked).toContain(
-    "open: (await Promise.resolve().then(() => openBills(viewer)).catch(unlessRefused))?.slice(0, 5),",
+    "open: (await Promise.resolve().then(() => asCaller(viewer, openBills)).catch(unlessRefused))?.slice(0, 5),",
   );
   expect(asked).toContain("{data.open !== undefined && (");
   expect(app("Visit, Bill")(page("asked"))).toContain(
-    "open: (await openBills(viewer)).slice(0, 5),",
+    "open: (await asCaller(viewer, openBills)).slice(0, 5),",
   );
 });
 
