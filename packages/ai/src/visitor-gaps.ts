@@ -66,16 +66,20 @@ const LOSS_ANSWER = /^\((?:No, keep it|Yes, take it away: (?:[^()]|\([^()]*\))*)
 
 /**
  * The person's last answer, by the records it names; undefined when none was given. It counts at
- * the request's end, as Studio sends an option, "… (answer)", or alone. Only the answer to a loss
- * may follow it: other words may take it back, so then it names none.
+ * the request's end, as Studio sends an option, "… (answer)", or alone. Said in other words, or
+ * with any after it but the answer to a loss, it may be taken back, so then it names none.
  */
 function answered(request: string): { yes: string[]; no: string[] } | undefined {
   const said = request.trim();
-  const last = [...said.matchAll(ANSWERS)].at(-1) ?? new RegExp(`^${ANSWER}$`).exec(said);
+  const last = [...said.matchAll(new RegExp(ANSWER, "g"))].at(-1);
   if (!last) return undefined;
-  const rest = said.slice(last.index + last[0].length).trim();
-  const names = (text?: string) =>
-    text && (rest === "" || LOSS_ANSWER.test(rest)) ? text.split(/, | and /) : [];
+  const before = said.slice(0, last.index);
+  const after = said.slice(last.index + last[0].length);
+  const rest = after.slice(1).trim();
+  const whole =
+    (before === "" && after === "") ||
+    (before.endsWith("(") && after.startsWith(")") && (rest === "" || LOSS_ANSWER.test(rest)));
+  const names = (text?: string) => (text && whole ? text.split(/, | and /) : []);
   return { yes: names(last[1]), no: names(last[2]) };
 }
 

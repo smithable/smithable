@@ -144,13 +144,24 @@ test("the model cannot open what the person's answer did not", async () => {
   expect(plan.warnings?.join()).toMatch(/Anyone on the internet can read Project.*email/);
 });
 
+test("the answer alone counts, as the terminal or a chat may send it", async () => {
+  const { result } = await ask(YES, [pageOnly]);
+  expect(change(result).files.auth).toContain("read: [Project]");
+});
+
 test("words after a yes void it for what the model opens too", async () => {
   const opens = {
     kind: "operations",
     operations: [{ op: "setPublic", args: { pages: ["projects"], read: ["Project"] } }],
   };
-  for (const more of ["(that is what I refuse)", "(Yes, take it away: x) (no, wait)"]) {
-    const { result } = await ask(`${REQUEST} (${YES}) ${more}`, [opens, pageOnly]);
+  for (const request of [
+    `${REQUEST} (${YES}) (that is what I refuse)`,
+    `${REQUEST} (${YES}) (Yes, take it away: x) (no, wait)`,
+    `${YES} (actually, no)`,
+    `${YES}, or rather not`,
+    `I would never say ${YES}`,
+  ]) {
+    const { result } = await ask(request, [opens, pageOnly]);
     expect(result).toMatchObject({ kind: "question", options: [YES, NO] });
   }
 });
