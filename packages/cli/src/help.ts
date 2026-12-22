@@ -35,6 +35,12 @@ export const COMMANDS: Command[] = [
     options: ["generation", "sha256", "content"],
   },
   {
+    name: "record-kinds",
+    usage: "record-kinds [dir]",
+    text: ["The kinds of records the project's database holds, by their plural names, as JSON."],
+    options: [],
+  },
+  {
     name: "review-assets",
     usage: "review-assets [dir] [--approve <digest>]",
     text: [
