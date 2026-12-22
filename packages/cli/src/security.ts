@@ -15,12 +15,13 @@ import { generate } from "./generate.js";
 import { ensureRepository, uncommittedRefusal } from "./git.js";
 import { hostedLevel, levelLine } from "./hosted-level.js";
 import type { Io } from "./io.js";
+import { declaredPlugins } from "./plugins.js";
 import { projectCommand } from "./project-command.js";
 import { withProjectWrites } from "./project-writes.js";
 import { beginChecks, recordChecks, releaseRevision } from "./release-review.js";
 import { childOptions } from "./secrets.js";
 import { outsideLine } from "./surface-check.js";
-import { loadSpec } from "./validate.js";
+import { isDirectory, loadSpec } from "./validate.js";
 import { assetReview } from "./website-assets.js";
 
 /**
@@ -539,9 +540,16 @@ function ownCode(dir: string): Result {
 
 /**
  * `smithable custom-code`: that check alone, for a commit hook or a build. It installs
- * nothing and starts no process, but reading the spec loads the plugins it declares. 0: nothing new; 1: something is, a line each; 2: the spec could not be read.
+ * nothing and starts no process, but reading the spec loads the plugins it declares,
+ * and a plugin can end the process: with `noPlugins` a project that declares one is not read. 0: nothing new; 1: something is, a line each; 2: the spec could not be read.
  */
-export function customCodeCommand(dir: string, io: Io): number {
+export function customCodeCommand(dir: string, io: Io, noPlugins = false): number {
+  if (noPlugins && declaredPlugins(isDirectory(dir) ? dir : dirname(dir)).length) {
+    io.err(
+      "The app's own code was not checked: the project declares plugins, and none is run here.\n",
+    );
+    return 2;
+  }
   const { checked, findings } = ownCode(dir);
   if (checked === false) {
     io.err("The app's own code was not checked: its spec has errors. Run smithable validate.\n");

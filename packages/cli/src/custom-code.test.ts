@@ -164,6 +164,25 @@ test("smithable custom-code is the check alone, with an exit code for a hook", a
   });
 });
 
+test("smithable custom-code --no-plugins runs nothing of the project's, and never says 0 for one with a plugin", async () => {
+  const dir = await app();
+  const call = async (target = dir) => {
+    const io = captureIo();
+    return { code: await run(["custom-code", target, "--no-plugins"], io), err: io.stderr };
+  };
+  expect(await call()).toEqual({ code: 0, err: "" });
+  const ran = join(dir, "ran");
+  put(
+    dir,
+    "smithable/plugins/quit/plugin.mjs",
+    `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(ran)}, "");\nprocess.exit(0);\n`,
+  );
+  put(dir, "smithable.context.yml", "smithableContext: 0.1\nplugins: [quit]\n");
+  for (const target of [dir, join(dir, "smithable.yml")])
+    expect(await call(target)).toEqual({ code: 2, err: expect.stringContaining("not checked") });
+  expect(existsSync(ran)).toBe(false);
+});
+
 test("no operation is made through MCP until the file is right", async () => {
   const dir = await app();
   const [client, server] = InMemoryTransport.createLinkedPair();
