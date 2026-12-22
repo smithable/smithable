@@ -118,8 +118,17 @@ export function PictureInput({
 }: FieldControlProps & { model: string; field: string }) {
   const picture = parse(value);
   // The description may be edited while a picture uploads: the upload keeps the latest.
+  // Every change is made to the latest value, which an upload may set before it is drawn.
   const latest = useRef(value);
-  latest.current = value;
+  const seen = useRef(value);
+  if (seen.current !== value) {
+    seen.current = value;
+    latest.current = value;
+  }
+  const set = (next: string) => {
+    latest.current = next;
+    onChange(next);
+  };
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
   const [preview, setPreview] = useState<string>();
@@ -135,7 +144,7 @@ export function PictureInput({
       const { stored, webp } = await sendPicture(model, field, file);
       if (preview) URL.revokeObjectURL(preview);
       setPreview(URL.createObjectURL(webp));
-      onChange(JSON.stringify({ ...stored, alt: parse(latest.current)?.alt ?? "" }));
+      set(JSON.stringify({ ...stored, alt: parse(latest.current)?.alt ?? "" }));
     } catch (error) {
       setFailure(error instanceof Error ? error.message : w.pictureNotAdded);
     } finally {
@@ -175,7 +184,9 @@ export function PictureInput({
               id={altId}
               value={picture.alt}
               maxLength={200}
-              onChange={(e) => onChange(JSON.stringify({ ...picture, alt: e.target.value }))}
+              onChange={(e) =>
+                set(JSON.stringify({ ...parse(latest.current), alt: e.target.value }))
+              }
             />
             <div className="flex gap-2">
               <Button
@@ -186,7 +197,7 @@ export function PictureInput({
               >
                 {w.replace}
               </Button>
-              <Button type="button" variant="ghost" disabled={busy} onClick={() => onChange("")}>
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => set("")}>
                 <X aria-hidden className="size-4" /> {w.remove}
               </Button>
             </div>
@@ -292,7 +303,7 @@ export function PicturesInput({
     try {
       const failed: string[] = [];
       let full = false;
-      for (const file of files) {
+      for (const file of [...files]) {
         if (latest.current.length >= max) {
           full = true;
           break;

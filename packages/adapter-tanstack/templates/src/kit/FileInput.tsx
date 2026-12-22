@@ -197,7 +197,8 @@ export function FilesInput({
     setFailure(undefined);
     const failed: string[] = [];
     try {
-      for (const file of chosen) {
+      // A copy: the picker is emptied, and its own list with it, while these are on their way.
+      for (const file of [...chosen]) {
         if (latest.current.length >= max) {
           failed.push(w.atMostFiles(max));
           break;

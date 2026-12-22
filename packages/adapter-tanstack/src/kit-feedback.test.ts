@@ -295,12 +295,16 @@ test("documents on their way hold the save, join the list as it is by then, and 
     });
   const [picker] = childrenMatching(draw(), (e) => e.props.type === "file");
   if (!picker) throw new Error("the file picker is missing");
-  (picker.props.onChange as (e: unknown) => void)({
-    target: {
-      files: [{ name: "bad.pdf" }, { name: "new.pdf" }, { name: "more.pdf" }, { name: "over.pdf" }],
-      value: "",
+  // As in a browser: emptying the picker empties the list it gave.
+  const files = ["bad.pdf", "new.pdf", "more.pdf", "over.pdf"].map((name) => ({ name }));
+  const target = {
+    files,
+    set value(_: string) {
+      files.length = 0;
     },
-  });
+  };
+  (picker.props.onChange as (e: unknown) => void)({ target });
+  expect(files).toHaveLength(0);
   expect(working.mock.calls).toEqual([[true]]);
   // The old one is taken out while the first is on its way: it stays out.
   value = "";
