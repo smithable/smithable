@@ -24,21 +24,27 @@ export function useVerified(
 ): [Record<string, Verification>, (id: string, v: Verification) => void] {
   const [found, setFound] = useState<Record<string, Verification>>({});
   const key = ids.join(",");
+  // The changes whose first question has its answer: only then is the newest asked for again, so
+  // that no slow first answer comes in the place of a newer one.
+  const [asked, setAsked] = useState("");
   // biome-ignore lint/correctness/useExhaustiveDependencies: the ids' text is the signal
   useEffect(() => {
     if (!key) return;
     let current = true;
-    api.verified(key.split(",")).then(
-      (v) => current && setFound(v),
-      () => undefined,
-    );
+    api
+      .verified(key.split(","))
+      .then(
+        (v) => current && setFound(v),
+        () => undefined,
+      )
+      .finally(() => current && setAsked(key));
     return () => {
       current = false;
     };
   }, [key]);
   const newest = ids[0] ?? "";
   const shown = found[newest];
-  const waiting = newest !== "" && resultPending(shown);
+  const waiting = newest !== "" && asked === key && resultPending(shown);
   useEffect(() => {
     if (!waiting) return;
     const since = Date.now();
@@ -47,7 +53,10 @@ export function useVerified(
     let asking = false;
     let current = true;
     const timer = setInterval(() => {
-      if (Date.now() - since > KEPT_WAIT) return clearInterval(timer);
+      if (Date.now() - since > KEPT_WAIT) {
+        current = false;
+        return clearInterval(timer);
+      }
       if (asking) return;
       asking = true;
       api

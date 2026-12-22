@@ -142,7 +142,7 @@ test("a kept rule is asked, tried, seen to fail and to pass again", {
       }
       const had = seen.findIndex((s) => s.said === "passed");
       const showed = seen.findIndex((s) => PASSED.test(s.shown ?? ""));
-      if (showed >= 0)
+      if (showed >= 0 || says === PASSED)
         assert.ok(had >= 0 && had < showed, `A pass before its run: ${JSON.stringify(seen)}`);
       return line.innerText();
     };
