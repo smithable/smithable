@@ -928,6 +928,7 @@ export async function studio(
       runtimeProgress = stage ? { stage, startedAt: Date.now() } : null;
       send("runtime-progress", runtimeSnapshot());
     },
+    lookingCloser: (turn) => send("closer", turn),
     offerReport,
     logs,
     pending,

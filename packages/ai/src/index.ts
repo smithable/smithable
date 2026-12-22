@@ -31,6 +31,7 @@ export {
   textLanguage,
   writtenIn,
 } from "./language.js";
+export { noticeMissing } from "./notice-asked.js";
 export { searchPhrases } from "./phrases.js";
 export type { PickedPictures, PictureCredit, PictureEntry } from "./pictures.js";
 export { eligiblePictures, pickPictures } from "./pictures.js";
@@ -56,6 +57,7 @@ export {
   cached,
   completeJson,
   FailedAnswerError,
+  heldBack,
   listPrice,
   ModelTimeoutError,
   openAICompatible,

@@ -24,7 +24,7 @@ const PLACES = new Set(["path", "page", "section", "language"]);
  * or "without using placeholder text".
  */
 const ASKED_FOR =
-  /(?<!\b(?:not|never|no|don['’]?t|without|avoid|stop|instead of)\s+)\b(?:with|use|using|add|put|write)\s+(?:in\s+)?(?:an?\s+|some\s+)?(?:(?:placeholder|dummy|filler)\s+(?:text|content|copy)|lorem ipsum)/i;
+  /(?<!\b(?:not|never|no|don['’]?t|without|avoid|stop|instead of|rather than)\s+(?:ever\s+)?)\b(?:with|use|using|add|put|write)\s+(?:in\s+)?(?:an?\s+|some\s+)?(?:(?:placeholder|dummy|filler)\s+(?:text|content|copy)|lorem ipsum)/i;
 
 /** The first text in a value that is only a stand-in and that the request does not quote. */
 function standIn(value: unknown, asked: string): string | undefined {

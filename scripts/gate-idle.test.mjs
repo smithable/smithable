@@ -346,11 +346,54 @@ test("a gate waits for the load to fall below the cores, no longer than its limi
     /load 999.00 on \d+ cores: waiting for it to fall below the cores, 900 seconds at most[\s\S]*went on after \d+ seconds, load 0.20\.[\s\S]*job-ran/,
   );
   assert.match(fell.out, /TEST_PATIENCE=2/);
-  const limited = await gateRun("999.00", { GATE_LOAD_WAIT: "2" });
+  // The looks are further apart than the limit: the last wait is cut to what is left of it.
+  const limited = await gateRun("999.00", { GATE_LOAD_WAIT: "2", GATE_LOAD_POLL: "600" });
   assert.equal(limited.status, 0);
   assert.match(
     limited.out,
     /went on after \d+ seconds, load 999.00\.[\s\S]*TEST_PATIENCE=3[\s\S]*job-ran/,
+  );
+});
+
+test("a job of its own waits a minute for the load at most, a gate fifteen (T4792)", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "smithable-gate-load-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  // A folder with no checks of its own: the gate is ended once it has said how long it waits.
+  mkdirSync(join(home, "scripts"));
+  writeFileSync(join(home, "scripts/gate-ports.mjs"), "");
+  const loadfile = join(home, "loadavg");
+  writeFileSync(loadfile, "999.00 1.00 1.00 1/100 1\n");
+  const said = (env) =>
+    new Promise((resolve) => {
+      const child = spawn("bash", [gate], {
+        cwd: home,
+        timeout: HANG,
+        killSignal: "SIGKILL",
+        env: {
+          ...process.env,
+          GATE_HOME: home,
+          SESSION: "t",
+          GATE_LOADAVG: loadfile,
+          GATE_LOAD_POLL: "1",
+          GATE_LOAD_WAIT: "",
+          // Another's unit run or a boot's clean-up is not waited for here.
+          GATE_VERIFY_MAX: "0",
+          GATE_SWEEP_MAX: "0",
+          ...env,
+        },
+      });
+      let out = "";
+      child.stdout.on("data", (d) => {
+        out += d;
+        if (/seconds at most/.test(out)) child.kill("SIGKILL");
+      });
+      child.on("close", () => resolve(out));
+    });
+  assert.match(await said({ GATE_RUN: "echo job-ran" }), /below the cores, 60 seconds at most/);
+  assert.match(await said({ GATE_RUN: "" }), /below the cores, 900 seconds at most/);
+  assert.match(
+    await said({ GATE_RUN: "echo job-ran", GATE_LOAD_WAIT: "900" }),
+    /below the cores, 900 seconds at most/,
   );
 });
 

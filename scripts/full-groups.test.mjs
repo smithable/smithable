@@ -30,7 +30,7 @@ test("main's full check: every app and every Studio part asked for", () => {
   assert.deepEqual(m.apps, { include: [{ group: "crm" }, { group: "a b" }] });
   assert.deepEqual(
     m.studio.include.map((p) => p.part),
-    ["walk", "release-review", "visual", "selection", "burst"],
+    ["walk", "release-review", "look", "visual", "selection", "burst"],
   );
 });
 
@@ -49,7 +49,7 @@ test("nothing planned gives no job, not an empty matrix", () => {
   assert.equal(m.apps, null);
   assert.deepEqual(
     m.studio.include.map((p) => p.part),
-    ["walk", "release-review", "lockage"],
+    ["walk", "release-review", "look", "lockage"],
   );
 });
 
