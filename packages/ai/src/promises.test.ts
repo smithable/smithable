@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { draftProjectByOperations } from "./draft-operations.js";
+import { draftProjectByOperations, weigh } from "./draft-operations.js";
 import { photosToAdd, unkeptPromises } from "./promises.js";
 import type { Provider } from "./provider.js";
 import { STARTER_TEXTS } from "./starter-descriptions.js";
@@ -87,6 +87,7 @@ test.each([
   "A public site without photos and a contact form.",
   "Visitors can't read the FAQ.",
   "A public site for a paper. The contact form is for paying subscribers.",
+  "A public site. Customers must authenticate before using the contact form.",
   "Visitors can browse the catalogue, but the FAQ is members only.",
   "A public site for a shop. Registered customers can submit the contact form.",
   "A public site for a club, with a FAQ for staff only.",
@@ -208,6 +209,9 @@ test("photos of what only staff see have a place where staff see them", () => {
     ),
   };
   expect(names(files, "A public site. Staff attach photos to inspections.")).toEqual([]);
+  expect(names(files, "A public site. Staff see photos of each inspection.")).toEqual([]);
+  // Photos shown to visitors need a place visitors can see.
+  expect(names(files, "A public site. Visitors see photos of our boats.")).toEqual([PHOTOS]);
 });
 
 test("photos with a place and no picture are named by their records", () => {
@@ -241,18 +245,18 @@ test("what a draft promises and lacks goes back to the model once, and what it a
     { op: "setApp", args: { name: "Fairweather", description: "A roofing firm's work." } },
     { op: "addModel", args: { model: "Project", fields: { name: "string!", about: "text" } } },
     { op: "addPage", args: { page: "projects", model: "Project" } },
-    { op: "addLandingPage", args: { page: "home" } },
-    { op: "setPublic", args: { pages: ["home", "projects"], read: ["Project"] } },
-  ];
-  const remedy = [
-    { op: "addField", args: { model: "Project", field: "photos", type: "pictures" } },
-    { op: "addModel", args: { model: "Enquiry", fields: { email: "email!", message: "text!" } } },
+    { op: "addModel", args: { model: "Enquiry", fields: { email: "email!", about: "Project" } } },
     { op: "addPage", args: { page: "enquiries", model: "Enquiry" } },
-    { op: "addSection", args: { page: "home", section: "contact", form: "Enquiry" } },
+    { op: "addLandingPage", args: { page: "home" } },
     {
       op: "setPublic",
       args: { pages: ["home", "projects"], read: ["Project"], create: ["Enquiry"] },
     },
+  ];
+  const remedy = [
+    { op: "addField", args: { model: "Project", field: "photos", type: "pictures" } },
+    { op: "removeField", args: { model: "Enquiry", field: "about" } },
+    { op: "addSection", args: { page: "home", section: "contact", form: "Enquiry" } },
   ];
   const draft = await draftProjectByOperations({
     description: ROOFER,
@@ -281,14 +285,7 @@ test("what a draft promises and lacks goes back to the model once, and what it a
   // A remedy that is refused goes back with the reason (a contact form may ask for no other
   // record), so the model can put it right; what it then adds is in the app.
   prompts.length = 0;
-  const linked = remedy.map((step) =>
-    step.op === "addModel"
-      ? {
-          op: "addModel",
-          args: { model: "Enquiry", fields: { email: "email!", about: "Project" } },
-        }
-      : step,
-  );
+  const linked = remedy.filter((step) => step.op !== "removeField");
   const mended = await draftProjectByOperations({
     description: ROOFER,
     providers: [
@@ -321,29 +318,86 @@ test("what a draft promises and lacks goes back to the model once, and what it a
   expect(prompts).toHaveLength(4);
 });
 
-test("the model opens a form only where the text says who writes is a visitor", () => {
-  const form = (text: string) => unkeptPromises(bare, text).find((u) => u.what === FORM);
-  expect(form("Visitors send us an enquiry.")?.fix).toContain("setPublic");
-  expect(form("Customers write to us in a contact form.")?.fix).toContain("setPublic");
-  // A visitor who only reads, or who the draft's own words name, opens nothing.
-  expect(form("Add a contact form. Visitors can see our boats.")).toEqual({ what: FORM });
-  const says = SPEC.replace(
-    "  name: Bare",
-    "  name: Bare\n  description: Visitors send us an enquiry.",
-  );
-  expect(unkeptPromises({ ...bare, "smithable.yml": says }, "A site for boats.")).toEqual([
-    { what: FORM },
-  ]);
-  expect(form("Visitors can preview the contact form.")).toEqual({ what: FORM });
-  const no =
-    "Visitors send us an enquiry. We build boats.\n\nAnswers:\n- Is it a site? Yes\n- Should they be able to submit it? No";
-  expect(form(no)?.fix).toBeUndefined();
-  // Named, and the person's to say.
-  expect(form("A site for boats, with a contact form.")).toEqual({ what: FORM });
-  // Not read to its end: what comes after may keep the form to some.
-  expect(
-    form(`Visitors send us an enquiry. ${"We build roofs. ".repeat(1000)}`)?.fix,
-  ).toBeUndefined();
+test("no number of missing things outweighs one that exposes somebody", () => {
+  const missing = Array.from({ length: 2_000_000 }, () => ({ code: "promise-unkept" }));
+  expect(weigh([{ code: "public-personal-data" }])).toBeGreaterThan(weigh(missing));
+});
+
+test("no remedy opens anything: a form only for what the draft lets visitors add", () => {
+  const form = (text: string, files: Record<string, string> = bare) =>
+    unkeptPromises(files, text).find((u) => u.what === FORM);
+  // Whoever is named as the writer, opening it is the person's to say.
+  for (const text of ["Visitors send us an enquiry.", "A site for boats, with a contact form."])
+    expect(form(text)).toEqual({ what: FORM });
+  const open = {
+    "smithable.yml": SPEC.replace(
+      "pages:\n",
+      "models:\n  Enquiry:\n    fields: { email: email!, message: text! }\npages:\n",
+    ),
+    "smithable.auth.yml": `${AUTH}  create: [Enquiry]\n`,
+  };
+  expect(form("Visitors send us an enquiry.", open)?.fix).toContain('"form": "Enquiry"');
+  const all = [ROOFER, "Visitors read our blog.", "A site with a FAQ, photos and an about page."];
+  for (const text of all)
+    for (const { fix } of unkeptPromises(open, text)) {
+      expect(fix).toContain("Leave who may see, read or add anything as it is.");
+      expect(fix).not.toMatch(/setPublic|let visitors/);
+    }
+  // A page that is there and closed to visitors is named, not opened.
+  const payroll = {
+    ...bare,
+    "smithable.yml": SPEC.replace(
+      "  name: Bare",
+      "  name: Bare\n  description: Visitors open a crew page.",
+    ),
+  };
+  expect(unkeptPromises(payroll, "A site for boats.")).toEqual([{ what: "the crew page" }]);
+});
+
+test("an answer about a promise that opens something has that part left out", async () => {
+  const answers = [
+    [
+      { op: "setApp", args: { name: "Fairweather", description: "A roofing firm's work." } },
+      {
+        op: "addModel",
+        args: { model: "Project", fields: { name: "string!", photos: "pictures" } },
+      },
+      { op: "addPage", args: { page: "projects", model: "Project" } },
+      { op: "addModel", args: { model: "Payroll", fields: { sum: "integer!" } } },
+      { op: "addPage", args: { page: "payroll", model: "Payroll" } },
+      { op: "addLandingPage", args: { page: "home" } },
+      { op: "setPublic", args: { pages: ["home", "projects"], read: ["Project"] } },
+    ],
+    [
+      { op: "addSection", args: { page: "home", section: "contact" } },
+      {
+        op: "setPublic",
+        args: { pages: ["home", "projects", "payroll"], read: ["Project", "Payroll"] },
+      },
+    ],
+  ];
+  const prompts: string[] = [];
+  const draft = await draftProjectByOperations({
+    description: "A roofing firm's site. Visitors see our projects and our contact details.",
+    providers: [
+      {
+        name: "fixture",
+        tier: "local",
+        location: "local",
+        price: { input: 0, output: 0 },
+        complete: async ({ user }) => {
+          prompts.push(user);
+          const text = JSON.stringify({ operations: answers[prompts.length - 1] ?? [] });
+          return { text, model: "fixture", inputTokens: 1, outputTokens: 1 };
+        },
+      },
+    ],
+  });
+  if (draft.kind !== "draft") throw new Error(draft.message);
+  expect(prompts[1]).toContain("lacks what it promises");
+  expect(prompts[1]).not.toContain("usually setPublic");
+  expect(draft.files["smithable.yml"]).toContain("contact");
+  expect(draft.files["smithable.auth.yml"]).not.toContain("Payroll");
 });
 
 test("a detail the description gives is the model's to put in, one it does not is asked for", () => {
@@ -362,6 +416,8 @@ test("a detail the description gives is the model's to put in, one it does not i
   for (const other of [
     "A site with our contact details. The supplier is info@supplier.example.",
     "Show our contact details and list the supplier's email as orders@supplier.example.",
+    "Show our contact details. Never show our phone, +358 18 555 0142.",
+    "Show our contact details. Our phone is for staff only: +358 18 555 0142.",
   ])
     expect(unkeptPromises(empty, other)[0]?.fix).toBeUndefined();
   const [asked] = unkeptPromises(empty, "A site with our contact details.");

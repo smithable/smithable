@@ -33,6 +33,7 @@ import {
 import { assumptionsOf } from "./draft-assumptions.js";
 import { completeDraftJson } from "./draft-json.js";
 import {
+  ADD,
   answerSchema,
   argumentsOf,
   describeOperations,
@@ -489,10 +490,22 @@ function flawsOf(
 
 /** Flaws that expose someone weigh far more than flaws that only look broken. */
 const EXPOSES = new Set(["public-personal-data", "visitors-read-drafts"]);
+/** Who may see or do what: never changed, or asked for again, for a promise's sake. */
+const ACCESS = new Set<string>([
+  "setPublic",
+  "setPublicWhere",
+  "setDefaultAccess",
+  "setRoles",
+  "setOwner",
+]);
 /** What the app promises and does not have: more than one small flaw its remedy may bring. */
 const UNKEPT = "promise-unkept";
-const weigh = (flaws: { code: string }[]) =>
-  flaws.reduce((n, f) => n + (EXPOSES.has(f.code) ? 10_000 : f.code === UNKEPT ? 2 : 1), 0);
+export const weigh = (flaws: { code: string }[]) => {
+  const exposing = flaws.filter((f) => EXPOSES.has(f.code)).length;
+  const others = flaws.reduce((n, f) => n + (f.code === UNKEPT ? 2 : 1), 0) - exposing;
+  // However many the others are, they never outweigh one that exposes somebody.
+  return exposing * 1_000_000 + Math.min(others, 999_999);
+};
 
 /** Requirements shared by the two drafting modes for a full website import. */
 export function websiteDraftProblem(
@@ -623,6 +636,8 @@ export async function draftProjectByOperations(options: {
     const told = new Set<string>();
     let droppedBefore: string[] = [];
     let explained = 0;
+    // Whether the round is only about promises, so its answer may add and never open anything.
+    let adding = false;
     // The best the draft has been, by its flaws: a remedy that makes it worse (personal details
     // closed in one round and opened again in the next) is not what the person gets.
     let best: { files: ProjectFiles; count: number; score: number } | undefined;
@@ -674,10 +689,9 @@ export async function draftProjectByOperations(options: {
         prompt = `${prompt}\n\nThe previous answer could not be used: ${unusable}. Answer with JSON only: {"operations": [{"op": "<name>", "args": {...}}, ...]}, the list itself, not a string.`;
         continue;
       }
-      const steps = ("problem" in read ? [] : (read.operations as Step[])).slice(
-        0,
-        MAX_OPERATIONS - done.length,
-      );
+      const steps = ("problem" in read ? [] : (read.operations as Step[]))
+        .filter((step) => !(adding && ACCESS.has(step.op)))
+        .slice(0, MAX_OPERATIONS - done.length);
       if (steps.length === 0) {
         // In a correction round an empty answer drops what was refused; a first answer with
         // nothing in it is no draft.
@@ -748,7 +762,7 @@ export async function draftProjectByOperations(options: {
           const refusals =
             explained < 2 && unkept.length
               ? refused
-                  .filter((r) => buildable || r.step.op === "setBusiness")
+                  .filter((r) => (buildable ? !ACCESS.has(r.step.op) : r.step.op === "setBusiness"))
                   .map((r) => `Your last answer's ${r.step.op} was refused: ${r.message}`)
               : [];
           if (refusals.length) explained += 1;
@@ -772,9 +786,10 @@ export async function draftProjectByOperations(options: {
           }
           if (!flaws.some((f) => !told.has(f))) return draftOf(dropped);
           for (const f of flaws) told.add(f);
+          adding = found.every((f) => f.code === UNKEPT);
           droppedBefore = dropped;
           refused = [];
-          prompt = `Description: ${options.description}${wording}\n\nApplied so far (do not repeat them):\n${JSON.stringify(done)}\n\nThe app is valid, but a visitor would find it broken or too open:\n${flaws.map((f) => `- ${f}`).join("\n")}\n\n${REMEDY}`;
+          prompt = `Description: ${options.description}${wording}\n\nApplied so far (do not repeat them):\n${JSON.stringify(done)}\n\nThe app is valid, but ${adding ? "lacks what it promises" : "a visitor would find it broken or too open"}:\n${flaws.map((f) => `- ${f}`).join("\n")}\n\n${adding ? ADD : REMEDY}`;
           continue;
         }
         problem =

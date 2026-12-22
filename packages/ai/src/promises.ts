@@ -30,7 +30,7 @@ export interface Unkept {
   needs?: string;
   /**
    * For the model: the operations that build it. None when there is nothing it could build, or
-   * when it is the person's to say (a form open to anyone that nobody said is for visitors).
+   * when it is the person's to say (opening something to visitors).
    */
   fix?: string;
 }
@@ -131,14 +131,9 @@ const FORM_SENT =
 
 /** People with an account, or a form kept to some. */
 const CLOSED =
-  /(?<!\p{L})(?:staff|team|crew|employees?|colleagues?|members?|admins?|administrators?|editors?|managers?|moderators?|authors?|subscribers?|subscription|paying|registered|users?|sign(?:s|ed|ing)?[- ]in|log(?:s|ged|ging)?[- ]in|accounts?|internal|private|restricted|invit(?:e|es|ed|ation)|only|personal(?:en)?|medlem(?:mar|marna)?|anställda|inloggade?|loggar in|konto|intern|interna|inbjudna|endast|bara)(?!\p{L})/iu;
+  /(?<!\p{L})(?:authenticat\p{L}*|authori[sz]\p{L}*|staff|team|crew|employees?|colleagues?|members?|admins?|administrators?|editors?|managers?|moderators?|authors?|subscribers?|subscription|paying|registered|users?|sign(?:s|ed|ing)?[- ]in|log(?:s|ged|ging)?[- ]in|accounts?|internal|private|restricted|invit(?:e|es|ed|ation)|only|personal(?:en)?|medlem(?:mar|marna)?|anställda|inloggade?|loggar in|konto|intern|interna|inbjudna|endast|bara)(?!\p{L})/iu;
 const NEGATED =
   /(?<!\p{L})(?:no|not|never|without|cannot|inte|inga|ingen|inget|ej|utan)(?!\p{L})|n['’]t(?!\p{L})/iu;
-/** Somebody without an account, named as the one who writes. */
-const OUTSIDE =
-  /(?<!\p{L})(?:visitors?|anyone|anybody|people|customers?|besökare|kunder|vem som helst)(?!\p{L})/iu;
-/** Looking at a form is not writing in it. */
-const LOOKS = /(?<!\p{L})(?:preview|view|look at)s?(?!\p{L})[^,]*$/iu;
 /** Kept to some: a detail or a page in such a sentence is not for visitors. */
 const KEPT =
   /(?<!\p{L})(?:only|private|internal|registered|(?:for|to) (?:our |the )?(?:staff|team|members?|employees?|colleagues?|subscribers?)|endast|bara|internt?|interna)(?!\p{L})/iu;
@@ -154,6 +149,9 @@ const THEN_BY_PHONE =
 
 const PHOTOS =
   /(?<!\p{L})(?:photos?|photographs?|pictures|images|foton?|bilder|(?:with|and|has|its) an? (?:picture|image))(?!\p{L})/iu;
+
+const SHOWN =
+  /(?<!\p{L})(?:visitors?|gallery|show(?:s|ing)?|sees?|besökare|galleri|visar?|ser?)(?!\p{L})/iu;
 
 /** Words before "page" that name no page of their own: the site itself, or any page. */
 const PLAIN = new Set(
@@ -239,6 +237,12 @@ function wordsOf(page: PageIR, { ir, content }: App): string[] {
 const openPages = ({ ir, auth }: App) =>
   ir.pages.filter((p) => auth && (auth.signIn === "none" || pageAccess(p, auth).public));
 
+/**
+ * No remedy here changes who may see or add anything: the words that ask for it may be the draft's
+ * own, and a rule about wording is no permission. What needs that is named, and the person says.
+ */
+const NO_ACCESS = "Leave who may see, read or add anything as it is.";
+
 function contactMissing(app: App, all: string, own: string): Unkept | undefined {
   const text = all
     .split(/(?<=[!?\n]|\.(?=\s|$))/)
@@ -275,7 +279,7 @@ function contactMissing(app: App, all: string, own: string): Unkept | undefined 
   if (!places.length)
     return {
       what,
-      fix: 'Add a section of kind contact to a page visitors open (addSection, e.g. { "page": "home", "section": "contact" }), and give what the description says of the address, phone, email and hours with setBusiness (e.g. { "phone": "…" }). Never make one up.',
+      fix: `Add a section of kind contact to a page visitors open (addSection, e.g. { "page": "home", "section": "contact" }), and give what the description says of the address, phone, email and hours with setBusiness (e.g. { "phone": "…" }). Never make one up, and leave out one it keeps private. ${NO_ACCESS}`,
     };
   const unsaid = asked.filter((any) => !any.some((d) => places.some((p) => p[d])));
   if (!unsaid.length) return undefined;
@@ -284,6 +288,8 @@ function contactMissing(app: App, all: string, own: string): Unkept | undefined 
   const beside = sentences
     .filter(
       (one) =>
+        !KEPT.test(one) &&
+        !NEGATED.test(one) &&
         !/(?<!\p{L})(?:supplier|customer|client|partner|leverantör|kund)/iu.test(one) &&
         (OUR_DETAILS.some(([re]) => re.test(one)) ||
           [...one.matchAll(CONTACT)].some((m) => !OTHERS.test(one.slice(0, m.index)))),
@@ -292,7 +298,7 @@ function contactMissing(app: App, all: string, own: string): Unkept | undefined 
   if (unsaid.some((any) => any.some((d) => GIVEN[d]?.test(beside))))
     return {
       what,
-      fix: 'The contact section is there and empty: give the details the description says with setBusiness (e.g. { "phone": "…" }). Never make one up.',
+      fix: 'The contact section is there and empty: give the details the description says with setBusiness (e.g. { "phone": "…" }). Never make one up, and leave out one it keeps private.',
     };
   const need = unsaid.map((any) => any.map((d) => DETAILS[d]).join(" or "));
   return { what, needs: `there is a place for them, and I need your ${need.join(", your ")}` };
@@ -307,7 +313,7 @@ const takesForm = (model: string, open: PageIR[]) =>
       p.sections.some((s) => s.form === model),
   );
 
-function formMissing(app: App, said: string, own: string): Unkept | undefined {
+function formMissing(app: App, said: string): Unkept | undefined {
   // Where people make their own account, what they send may be theirs once signed in, unless the
   // sentence says visitors do.
   const signsUp = app.auth?.signIn !== "none" && app.auth?.signIn.selfSignUp;
@@ -322,34 +328,21 @@ function formMissing(app: App, said: string, own: string): Unkept | undefined {
       );
     return sent || FORM_NAMED.test(sentence) ? [`${sentence}. ${sentences[i + 1] ?? ""}`] : [];
   });
-  // The remedy lets anyone add a record, so one mention of a form that is kept to some, or not
-  // wanted, in its sentence or the next, is a silence for all of them.
+  // One mention of a form that is kept to some, or not wanted, in its sentence or the next, is a
+  // silence for all of them.
   const promises =
     forms.length > 0 && !forms.some((f) => CLOSED.test(f) || NEGATED.test(f) || LATER.test(f));
   if (!promises) return undefined;
-  // The model is told to open one only where the person's own words, not the draft's, say in that
-  // very sentence that somebody without an account writes it. Otherwise it is named, and the
-  // person says.
-  const declined = /^not .*(?:form|send|submit|write|enquir|inquir|formulär|skicka).*\?/im.test(
-    own,
-  );
-  const outside =
-    !declined &&
-    own.split(/[.!?\n]+/).some((sentence) => {
-      const form = FORM_NAMED.exec(sentence) ?? new RegExp(FORM_SENT.source, "iu").exec(sentence);
-      const before = form && sentence.slice(0, form.index);
-      return before && OUTSIDE.test(before) && !LOOKS.test(before);
-    });
   const open = openPages(app);
   if (app.auth?.public.create.some((m) => takesForm(m, open))) return undefined;
   if (open.some((p) => p.contact?.to)) return undefined;
+  const what = "a form for visitors to write to you";
+  // Only for records the draft itself already lets visitors add. Opening one is the person's to say.
+  const [model] = app.auth?.public.create ?? [];
+  if (!model || !open.length) return { what };
   return {
-    what: "a form for visitors to write to you",
-    ...(outside
-      ? {
-          fix: 'Visitors need a form they can send: a model for what they write, with no field that refers to another record (addModel, or removeField), with a page for the team (addPage), a contact section with it on a page visitors open (addSection, e.g. { "page": "home", "section": "contact", "form": "Enquiry" }; removeSection first when the page has one without a form), and the model in setPublic\'s create, never in its read. Only if visitors write it: a form for people who sign in stays closed to them.',
-        }
-      : {}),
+    what,
+    fix: `Visitors may already add ${model} and have no form for it: add a contact section with it to a page they open (addSection, e.g. { "page": "${open[0]?.id}", "section": "contact", "form": "${model}" }; removeSection first when the page has one without a form). A form's model has no field that refers to another record: take such a field away first (removeField). ${NO_ACCESS}`,
   };
 }
 
@@ -363,11 +356,15 @@ function pictured({ ir, auth }: App, open: PageIR[]): ModelIR[] {
 
 function photosMissing(app: App, text: string): Unkept | undefined {
   if (!PHOTOS.test(text)) return undefined;
-  if (app.ir.models.some((m) => m.fields.some(storesPictures))) return undefined;
+  // Photos the text shows visitors need a place they can see; any other promise, any place.
+  const shown = text
+    .split(/[.!?\n]/)
+    .some((one) => PHOTOS.test(one) && SHOWN.test(one) && !CLOSED.test(one));
+  if (pictured(app, shown ? openPages(app) : []).length) return undefined;
   if (openPages(app).some((p) => p.sections.some((s) => s.kind === "gallery"))) return undefined;
   return {
     what: "a place for photos",
-    fix: 'Give the records the description shows with photos a field of type "pictures" (addField), and let visitors read them when they are for visitors.',
+    fix: `Give the records the description shows with photos a field of type "pictures" (addField), or add a gallery section to a page that is about them (addSection). ${NO_ACCESS}`,
   };
 }
 
@@ -378,13 +375,21 @@ function pagesMissing(app: App, said: string): Unkept[] {
     // What a sentence gives visitors is there only on a page they may open.
     const visitors = /visitor|besökare/i.test(whole);
     if (KEPT.test(whole) || (visitors && NEGATED.test(whole))) return [];
-    const has = (visitors ? open : app.ir.pages).map((p) => wordsOf(p, app));
+    const inside = (pages: PageIR[], words: string[]) =>
+      pages.some((p) => wordsOf(p, app).some((o) => words.some((w) => near(w, o))));
     return pagesNamed(sentence)
-      .filter(({ words }) => !has.some((own) => words.some((w) => own.some((o) => near(w, o)))))
-      .map(({ said }) => ({
-        what: said,
-        fix: `${visitors ? "Visitors have" : "The app has"} nothing that is "${said}": add the page or the section for it (addPage or addSection)${visitors ? " where they may open it" : ""}, under a name that says so.`,
-      }));
+      .filter(({ words }) => !inside(visitors ? open : app.ir.pages, words))
+      .map(({ said, words }) => {
+        // There, and closed to visitors: only the person may open it.
+        if (visitors && inside(app.ir.pages, words)) return { what: said };
+        const how = visitors
+          ? "add a section for it to a page they already open (addSection)"
+          : "add the page or the section for it (addPage or addSection)";
+        return {
+          what: said,
+          fix: `${visitors ? "Visitors have" : "The app has"} nothing that is "${said}": ${how}, under a name that says so. ${NO_ACCESS}`,
+        };
+      });
   });
 }
 
@@ -421,7 +426,7 @@ export function unkeptPromises(
   const app = read(files);
   if (!app) return [];
   const said = promised(app, description);
-  // What only the person may authorize or give; nothing from a description not read to its end.
+  // What only the person may give; nothing from a description not read to its end.
   const own = description.length <= READ ? asked(description) : "";
   const text = wanted(said);
   // Contact details and a form are for visitors: in an app for a team alone the words are about
@@ -429,7 +434,7 @@ export function unkeptPromises(
   const visited =
     openPages(app).length > 0 || readDescription(asked(description)).visitors === "read";
   const found = [
-    ...(visited ? [contactMissing(app, text, own), formMissing(app, said, own)] : []),
+    ...(visited ? [contactMissing(app, text, own), formMissing(app, said)] : []),
     photosMissing(app, text),
     ...pagesMissing(app, said),
   ].filter((u): u is Unkept => u !== undefined);
