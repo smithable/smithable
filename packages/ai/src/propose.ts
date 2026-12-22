@@ -56,6 +56,7 @@ import {
   type Usage,
 } from "./provider.js";
 import { smallTalk } from "./small-talk.js";
+import { withoutUnwritten } from "./unwritten-actions.js";
 import { visitorGap, withoutGapAnswer } from "./visitor-gaps.js";
 
 export interface ProposedOperation {
@@ -593,6 +594,8 @@ export async function proposeChange(options: {
           options: answer.options ?? [],
           usage,
         };
+      // An action nobody has written the code of does no part of the request yet.
+      if (answer.kind === "operations") answer = withoutUnwritten(files, answer);
       // No operation at all beside a named part is a "cannot", whatever it calls itself.
       if (
         answer.kind === "operations" &&

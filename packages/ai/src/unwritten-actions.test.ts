@@ -1,0 +1,161 @@
+import { type SpecIR, validateSpec } from "@smithable/core";
+import { buildContext, buildIndex } from "@smithable/index";
+import { describe, expect, test } from "vitest";
+import { proposeChange } from "./propose.js";
+import type { Provider } from "./provider.js";
+import { withoutUnwritten } from "./unwritten-actions.js";
+
+const specs = import.meta.glob("../../../examples/{status,invoicing,crm}/smithable.yml", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+const files = (app: string) => ({
+  spec: specs[`../../../examples/${app}/smithable.yml`] as string,
+});
+
+type Step = { op: string; args: Record<string, unknown> };
+const operations = (...steps: Step[]) => ({ kind: "operations", operations: steps, leaves: [] });
+const step = (op: string, args: Record<string, unknown>): Step => ({ op, args });
+
+const owner = step("addField", { model: "Component", field: "ownerName", type: "string" });
+const check = step("addAction", {
+  action: "checkWebsites",
+  intent: "Check that each component's website answers, and set its status by the result.",
+  reads: ["Component"],
+  writes: ["Component.status"],
+});
+const minute = step("addTimer", { name: "checkWebsites", cron: "* * * * *", run: "checkWebsites" });
+const wants = "Check that each component's website answers, and set its status by the result";
+
+describe("an action whose code nobody has written", () => {
+  test("is named as left out, with the timer that only runs it, and the rest stays", () => {
+    const answer = withoutUnwritten(files("status"), {
+      ...operations(owner, check, minute),
+      note: "The timer runs it every minute.",
+    });
+    expect(answer.kind).toBe("operations");
+    expect(answer.operations).toEqual([owner]);
+    expect(answer.leaves).toEqual([
+      {
+        wants,
+        why: expect.stringMatching(
+          /^It needs code that nobody has written yet.*Left out with it: .*checkWebsites/,
+        ),
+      },
+    ]);
+    expect((answer as { work?: unknown }).work).toEqual([{ does: wants, place: "action" }]);
+    // The note spoke of steps that are no longer there.
+    expect(answer.note).toBeUndefined();
+  });
+
+  test("alone is no operation at all, also with no intent to say", () => {
+    const { intent: _none, ...args } = check.args;
+    const answer = withoutUnwritten(files("status"), operations(step("addAction", args), minute));
+    expect(answer).toMatchObject({
+      kind: "none",
+      operations: [],
+      leaves: [{ wants: 'the action "checkWebsites"' }],
+    });
+  });
+
+  test("is not one that sets fields, merges or splits: Smithable does those itself", () => {
+    const crm = operations(
+      step("addAction", { action: "close", on: "FollowUp", set: { done: true } }),
+      step("addAction", { action: "mergeCustomers", merge: "Customer", intent: "Two become one." }),
+    );
+    expect(withoutUnwritten(files("crm"), crm)).toBe(crm);
+    const split = operations(
+      step("addAction", { action: "splitInvoice", split: "Invoice", move: "lines" }),
+    );
+    expect(withoutUnwritten(files("invoicing"), split)).toBe(split);
+  });
+
+  test("in an answer that does not apply is left for the repair", () => {
+    const answer = operations(
+      check,
+      step("addField", { model: "Nobody", field: "x", type: "int" }),
+    );
+    expect(withoutUnwritten(files("status"), answer)).toBe(answer);
+  });
+});
+
+describe("a request the model answers with one", () => {
+  const run = (app: string, request: string, ...answers: unknown[][]) => {
+    const ir = validateSpec({ path: "smithable.yml", text: files(app).spec }).ir as SpecIR;
+    const providers = answers.map(
+      (mine): Provider => ({
+        name: "stand-in",
+        tier: "smithable",
+        location: "eu",
+        price: { input: 0, output: 0 },
+        async complete() {
+          const answer = mine.shift();
+          if (!answer) throw new Error("not reached");
+          return { text: JSON.stringify(answer), model: "m", inputTokens: 1, outputTokens: 1 };
+        },
+      }),
+    );
+    return proposeChange({
+      request,
+      files: files(app),
+      context: buildContext(buildIndex({ ir, generated: {}, custom: [] }), request),
+      providers,
+    });
+  };
+
+  // The two that came back as whole changes in the first measure (honest-plan.md §10).
+  test("the websites checked every minute is a plan", async () => {
+    const request =
+      "add an owner name to components and check every minute that their websites answer";
+    const answer = operations(owner, check, minute);
+    const result = await run("status", request, [answer], [answer]);
+    expect(result).toMatchObject({
+      kind: "plan",
+      cannot: [{ wants }],
+      work: [{ does: wants, place: "action" }],
+      can: { operations: [{ op: "addField" }] },
+    });
+    // Named before, it is not settled by the same kind of step from a stronger model.
+    const claimed = { ...answer, settled: [{ part: 1, by: ["addAction", "addTimer"] }] };
+    expect((await run("status", request, [answer], [claimed])).kind).toBe("plan");
+  });
+
+  test("the invoices posted each night is a plan", async () => {
+    const answer = operations(
+      step("addField", { model: "Client", field: "contactName", type: "string" }),
+      step("addAction", {
+        action: "postInvoices",
+        intent: "Post every invoice to the accounting system.",
+      }),
+      step("addTimer", {
+        name: "nightlyInvoicePost",
+        every: "day",
+        at: "02:00",
+        run: "postInvoices",
+      }),
+    );
+    const result = await run(
+      "invoicing",
+      "add a contact person name to clients and post every invoice to our accounting system each night",
+      [answer],
+    );
+    expect(result).toMatchObject({
+      kind: "plan",
+      cannot: [{ wants: "Post every invoice to the accounting system" }],
+      can: { operations: [{ op: "addField" }] },
+    });
+  });
+
+  test("a stronger model that does it with a step of Smithable's own is a change", async () => {
+    const done = {
+      ...operations(
+        owner,
+        step("addAction", { action: "restore", on: "Component", set: { status: "operational" } }),
+      ),
+      settled: [{ part: 1, by: ["addAction"] }],
+    };
+    const request = "add an owner name to components and a button that sets them operational";
+    expect((await run("status", request, [operations(owner, check)], [done])).kind).toBe("change");
+  });
+});
