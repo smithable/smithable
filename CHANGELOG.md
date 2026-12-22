@@ -10,6 +10,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
+- A gallery picture's Replace and Remove buttons have their own row, so a phone's Save bar does not lie over Replace (fix `gallery-replace-own-row`).
 - In Studio, hours and addresses keep their lines: their boxes, and their translations', take several.
 - `smithable record-kinds` names the kinds of records a project's own database holds.
 - In an app's picture field a picture can be replaced in its place, and a replaced picture no longer keeps the old description (fix `picture-replace-keeps-place`).

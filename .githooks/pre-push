@@ -20,9 +20,9 @@
 #      scripts/merge-green.sh merges only on green checks of the exact head.
 #
 #   3. A push that adds or changes a browser walk's file (scripts/test-apps.mjs, test-studio.mjs and
-#      the runner test-apps-parallel.mjs, test-studio-look.mjs and what they import) needs a passing run of it with that content, noted by the walk itself, or a
-#      commit trailer "Walk-not-run: <reason>" (scripts/walk-record.mjs). A lint mark does not stand
-#      in for it. It does not see a product change that breaks an unchanged walk: CI does.
+#      the runner test-apps-parallel.mjs, test-studio-look.mjs and what they import) is told when no
+#      run has passed with that content, and how to start one on GitHub once it is pushed. It is not
+#      refused here: scripts/merge-green.sh refuses the merge without one (scripts/walk-merge.mjs, T4790).
 #
 #   A push needs no record of lint when it is plain documents only (ci.yml's list), or a merge of main
 #   into a branch head that is already on the remote (CI runs on either). An unpushed head whose lint

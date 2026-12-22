@@ -105,7 +105,8 @@ waited=0
 until (set -o noclobber; echo "$me" > "$lock") 2>/dev/null; do
   # A holder refreshes the lock every minute, so one untouched for an hour was left behind; and
   # one whose process on this machine is gone is stale at once.
-  holder=$(sed -n 's/.* pid \([0-9]*\)@\(.*\)$/\1 \2/p' "$lock" 2>/dev/null)
+  # One let go since the try above cannot be read, which is no failure: the next try takes it.
+  holder=$(sed -n 's/.* pid \([0-9]*\)@\(.*\)$/\1 \2/p' "$lock" 2>/dev/null) || true
   if [ -n "$(find "$lock" -mmin +60 2>/dev/null)" ] \
     || { [ "${holder#* }" = "$(hostname)" ] && ! kill -0 "${holder%% *}" 2>/dev/null; }; then
     echo "Taking over a stale lock: $(cat "$lock" 2>/dev/null)"
@@ -453,6 +454,28 @@ full_run() {
   done
   refuse "its full run did not end within three hours."
 }
+# A changed browser walk is merged only when it has passed with that content (T4790): the push lets it through, and it
+# runs on GitHub on the pushed branch. A run that is going is waited for, an hour and a half at most.
+walks_said=
+walks_waited=
+walks_ran() {
+  local i why rc
+  # 91 looks, a minute apart: the last after the full time.
+  for i in $(seq 91); do
+    disarm
+    still_read_head
+    rc=0; why=$(node "$(dirname "$0")/walk-merge.mjs" "$nwo" "$pr" "$read_head" 2>&1) || rc=$?
+    case $rc in
+      0) [ "$why" = "$walks_said" ] || echo "#$pr: $why"; walks_said=$why; return 0 ;;
+      3) ;;
+      *) refuse "it changes a browser walk that has not passed: ${why:-it could not be judged}." ;;
+    esac
+    [ $((i % 5)) = 1 ] && echo "#$pr: $why"
+    walks_waited=1
+    [ "$i" = 91 ] || sleep 60
+  done
+  refuse "the run of its changed walk did not end within an hour and a half."
+}
 for attempt in 1 2 3 4 5 6 7 8; do
   # Before anything is waited for or the branch is updated: it could merge meanwhile, also once this script is stopped.
   disarm
@@ -505,6 +528,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
   done
   [ "$started" = 1 ] || refuse "its checks did not start within an hour."
   full_run
+  walks_ran
   # The checks branch protection requires, as GitHub's own merge goes by (here `check`, which
   # reports on every job of its run). Others are not asked: a run that a newer one cancelled
   # (a pull request opened with the full-ci label starts two) leaves jobs that read as failed.
@@ -570,7 +594,17 @@ for attempt in 1 2 3 4 5 6 7 8; do
   for _ in $(seq 24); do
     merged && done_merged
     full_run
-    if [ -n "$dependent" ]; then take_lock; current_dependencies; fi
+    # Asked again: a run of the walk can have been started, or have failed, while the rest was waited for.
+    # When this waited, the label for a full run can have been added meanwhile: both are asked once more.
+    walks_waited=
+    walks_ran
+    [ -z "$walks_waited" ] || continue
+    if [ -n "$dependent" ]; then
+      take_lock
+      # Held up by another merge: the two answers above can be old by now.
+      if [ "$waited" -gt 0 ]; then drop_lock; continue; fi
+      current_dependencies
+    fi
     gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
     merged && done_merged
     [ -z "$dependent" ] || drop_lock
