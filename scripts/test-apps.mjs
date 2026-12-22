@@ -40,6 +40,7 @@ import {
 import { checkAskDictation } from "./ask-dictation-harness.mjs";
 import { killTree } from "./dev-app.mjs";
 import { startFakeModel } from "./fake-model.mjs";
+import { heldRoute } from "./held-route.mjs";
 import { heroUnreadable } from "./hero-contrast.mjs";
 import { answers, P } from "./patience.mjs";
 import { APP_OFFSETS, APP_PORT, checkPorts, claimPort, devServerArgs } from "./ports.mjs";
@@ -6167,8 +6168,49 @@ async function picturesFlow(dir, base) {
     await page.waitForURL(/\/posts$/);
     if (readdirSync(uploads).length !== before.size + (await files(0)))
       throw new Error("the removed picture's files were not deleted");
+    // Last, and not saved: a picture sent is stored before its record is. A replaced picture's old
+    // description goes; one typed while the new picture is on its way stays (T4793).
+    await open(page, `${base}/posts/1`);
+    const description = page.getByLabel("Description of picture 1");
+    const shown = page.locator('[data-part="picture"] img').first();
+    const replaceWith = async (name, meanwhile) => {
+      const old = await shown.getAttribute("src");
+      let letGo;
+      const wait = new Promise((resolve) => {
+        letGo = resolve;
+      });
+      const hold = heldRoute(async (route) => {
+        await wait;
+        await route.continue();
+      });
+      const sent = "**/files/post/gallery*";
+      await page.route(sent, hold);
+      try {
+        const chooser = page.waitForEvent("filechooser");
+        await page.getByRole("button", { name: "Replace picture 1" }).click();
+        const sending = page.waitForRequest(sent, { timeout: 20000 * P });
+        await (await chooser).setFiles(join(dir, "public", "images", name));
+        await sending;
+        await meanwhile?.();
+      } finally {
+        letGo();
+        await hold.remove(page, sent);
+      }
+      await page.waitForFunction(
+        (before) =>
+          document.querySelector('[data-part="picture"] img')?.getAttribute("src") !== before,
+        old,
+        { timeout: 20000 * P },
+      );
+      return description.inputValue();
+    };
+    const typed = await replaceWith("hero.webp", () => description.fill("The new studio"));
+    if (typed !== "The new studio")
+      throw new Error(`a description typed while the picture was sent became "${typed}"`);
+    const untouched = await replaceWith("gallery/coast.webp");
+    if (untouched !== "") throw new Error(`the old picture's description stayed ("${untouched}")`);
     console.log(
-      "  ✓ browser: several pictures are added at once, described, reordered (the first is the cover) and served in order, with their smaller copies; removing one deletes its files",
+      "  ✓ browser: several pictures are added at once, described, reordered (the first is the cover) and served in order, with their smaller copies; removing one deletes its files; a replaced one drops its description but keeps one typed meanwhile",
     );
   } catch (error) {
     console.log(
