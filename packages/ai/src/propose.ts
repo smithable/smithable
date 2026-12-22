@@ -855,7 +855,7 @@ function questionTier(files: ProjectFiles, ir: SpecIR, request: string) {
 const NOTHING = "This changes nothing.";
 /** Said when a model's plan came to nothing: that is his failing, not that it cannot be done. */
 const NOTHING_FOUND =
-  "I didn't manage to make this change: what I came up with changes nothing. It may be so already, or still be possible; ask again in other words.";
+  "What I came up with changes nothing: it may be so already. If it isn't, it may still be possible; ask again in other words.";
 
 /** Whether every file is as it was (a setting put back to what it already is). */
 function unchanged(before: ProjectFiles, after: ProjectFiles): boolean {

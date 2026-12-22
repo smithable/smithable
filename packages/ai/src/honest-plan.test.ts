@@ -3,7 +3,7 @@ import { buildContext, buildIndex } from "@smithable/index";
 import { describe, expect, test } from "vitest";
 import { gapClaim, NOTHING_NAMED, namedAfter, planOf } from "./honest-plan.js";
 import { proposeChange } from "./propose.js";
-import type { Provider } from "./provider.js";
+import { type Provider, REPAIRS } from "./provider.js";
 
 const spec = Object.values(
   import.meta.glob("../../../examples/crm/smithable.yml", {
@@ -185,7 +185,7 @@ describe("a request with a part that cannot be done", () => {
       operations: [{ op: "setSearch", args: { page: "orders", fields: ["number", "customer"] } }],
       work: [{ does: "it all", place: "page" }],
     };
-    for (const answers of [[broken, broken, broken, broken], [nothing], []]) {
+    for (const answers of [Array(1 + REPAIRS).fill(broken), [nothing], []]) {
       const result = await run(model(answers));
       expect(result.kind).toBe("failed");
       expect(JSON.stringify(result)).not.toContain('"work"');
@@ -196,10 +196,10 @@ describe("a request with a part that cannot be done", () => {
     const half = { ...broken, leaves: [route] };
     // The checks refuse the stronger model's answers: the part named before stands, and so does
     // the plan for the rest that passed them.
-    const after = await run(model([partly]), model([broken, broken, broken, broken]));
+    const after = await run(model([partly]), model(Array(1 + REPAIRS).fill(broken)));
     expect(after).toMatchObject({ kind: "plan", cannot: [route], can: {} });
     expect(after).not.toHaveProperty("unsettled");
-    const none = await run(model([cannot]), model([half, half, half, half]));
+    const none = await run(model([cannot]), model(Array(1 + REPAIRS).fill(half)));
     expect(none).toMatchObject({ kind: "plan", unsettled: true });
     expect(none).not.toHaveProperty("can");
   });
