@@ -277,7 +277,10 @@ export const COMMANDS: Command[] = [
   {
     name: "update",
     usage: "update --security [dir]",
-    text: ["Bring in this Smithable's security fixes; kept only when the checks pass"],
+    text: [
+      "Bring in this Smithable's security fixes; kept only when the tests pass",
+      "and the scans find nothing that was not there before",
+    ],
     options: ["security"],
   },
   {
