@@ -700,11 +700,12 @@ export function detailRoute(
 ${
   // The contact block imports some of the same: each name once.
   history
-    ? contact
+    ? contact && page.contact?.to
       ? 'import { and, desc } from "drizzle-orm";\nimport { ' +
         (keys ? "apiKey, auditLog" : "auditLog") +
         ' } from "#/db/schema";\n'
-      : 'import { createServerFn } from "@tanstack/react-start";\nimport { and, desc, eq } from "drizzle-orm";\nimport { db } from "#/db";\nimport { ' +
+      : `${contact ? "" : 'import { createServerFn } from "@tanstack/react-start";\n'}` +
+        'import { and, desc, eq } from "drizzle-orm";\nimport { db } from "#/db";\nimport { ' +
         (keys ? "apiKey, auditLog, user" : "auditLog, user") +
         ' } from "#/db/schema";\n'
     : ""

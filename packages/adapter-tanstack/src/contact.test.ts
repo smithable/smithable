@@ -136,6 +136,10 @@ test("with keep alone the message is only kept, once, and the app's outgoing ent
   // No recipient is looked up, and the block says "Contact us" where the app has no words for it.
   expect(pageOf(files)).not.toMatch(/mailOwner|ownerOf|queueContact|cannot be reached/);
   expect(pageOf(files)).toContain("title={w.contactUs}");
+  expect(pageOf(files)).toMatch(/import \{[^}]*\bw\b[^}]*\} from "#\/kit\/words"/);
+  // The page's history reads the database itself, and each name is imported once.
+  for (const from of ["drizzle-orm", "#/db", "@tanstack/react-start"])
+    expect(pageOf(files).split(`from "${from}";`), from).toHaveLength(2);
   // The kept record is made as any other: its creation is what the entry waits for.
   const file = (path: string) => files.find((f) => f.path === path)?.content;
   expect(file("src/generated/enquiry.server.ts")).toMatch(/outgoing\(tx, viewer, "Enquiry"/);
