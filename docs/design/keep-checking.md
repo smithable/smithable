@@ -1,0 +1,131 @@
+# Keep checking this: a rule the owner confirmed, checked after every change (design)
+
+Status: proposed 2026-12-22 (T4641), the first slice of business scenarios written as examples (T503). Johan's yes the same day to "Keep checking this (Smithable rechecks a business rule after every change)". One slice only: the cancelling deadline in Booking. Nothing is built. Builds on [change-verified.md](change-verified.md) (what a change verified), [booking.md](booking.md) §6 and §7 (the deadlines) and the app's development clock ([sample-users.md](sample-users.md) §3).
+
+## 1. Why the app's own tests are not enough
+
+An owner's rule: a member can cancel until the class starts, and not after. In the spec it is one line, `capacity.cancelUntil: session.startsAt`.
+
+The generated access test is made from that same line. It protects against a fault in the generator, not against a change of the rule. Measured on the Booking example, with the sessions read by role:
+
+| `cancelUntil` | The app refuses a late cancel | The generated test |
+|---|---|---|
+| `session.startsAt` | yes | expects that deadline |
+| `24 hours before session.startsAt` | yes, a day earlier | expects the new deadline |
+| taken out | no | says nothing about it |
+
+The spec is valid and the tests are green in all three. (Booking as it ships has public sessions, and then the test for this deadline is not generated at all: a gap of its own, reported apart from this note.)
+
+So the expectation must be kept apart from the rule, in the owner's words, and must not follow it. That is the whole feature.
+
+## 2. What the owner does
+
+1. **Asks.** Beside the deadline in Studio: *Keep checking this*. (Later: the same from Smith.)
+2. **Answers, before seeing what the app does.** Studio makes three moments around the deadline by rule, with no model, and asks each as a question: "A class starts at 18:00. At 17:50, may a member cancel their place?" Yes or No. The app's present behaviour is not shown or preselected, since a confirmed copy of what the app does would prove nothing.
+3. **Confirms** the sentence and the three answers together.
+4. **Sees it run.** When an answer is not what the app does, the check fails at once: the first fault it finds may be one that was there already.
+
+After that, each change says in its result whether the rule still holds, and Studio's release review lists it.
+
+## 3. What is written: `smithable.kept.yml`
+
+```yaml
+smithableKept: 0.1
+rules:
+  lateCancel:
+    says: A member can cancel until the class starts, and not after.
+    about: Booking.capacity.cancelUntil
+    as: member
+    examples:
+      - { at: 1 day before session.startsAt, then: allowed }
+      - { at: 10 minutes before session.startsAt, then: allowed }
+      - { at: 1 minute after session.startsAt, then: refused }
+    confirmed: { of: 9f2c41d07ab3e655, on: 2026-12-22 }
+```
+
+A companion file of its own, since its concern is one no other file has: what the owner expects, whatever the app does. In `smithable.yml` an expectation would sit beside the rule it checks, and one edit would change both. It is read, checked and written through the operation layer like the other companions, and undo takes it back.
+
+- `about` names the rule. In this slice only a capacity's `cancelUntil` is accepted; it decides what is tried (the person cancels their own place) and which refusal counts (`cancel-closed`). Any other value is an error that says so.
+- An example's `at` is written from the record's own date, never from the rule: "10 minutes before the class starts" means the same after the deadline has moved.
+- `confirmed.of` is a fingerprint of the sentence, the role and the examples. The host writes it when the owner confirms. Edited in any other way, the rule is unconfirmed, and says so (§5). It is a guard against mistakes, not a signature.
+
+**The five questions** (ARCHITECTURE §2.4), for each key:
+
+| Key | Common | Deterministic | Less AI or ambiguity | Neutral | Better than text and custom code |
+|---|---|---|---|---|---|
+| the file and `rules` | every app with a rule that matters | a list, compiled by rule | the owner's intent is said once, not guessed at each change | yes | a custom test needs a developer, and does not show in the change's result |
+| `says` | every rule | shown only, never read by the compiler | none is taken from it | yes | it is free text, and stays that |
+| `about` | first deadlines; each later kind must be asked for by a real app | a closed list, one kind now | it fixes what is tried, so nobody has to describe it | names from the spec | a renamed field is followed |
+| `as` | every rule about people | a role of `smithable.auth.yml` | one person, not "users" | yes | a removed role is noticed |
+| `examples` (`at`, `then`) | every deadline | a time from a date field; two outcomes | a moment and an answer leave nothing to read into it | yes | each is one test, with one sentence when it fails |
+| `confirmed` | every rule | a fingerprint and a day | a model's guess is told from the owner's word | yes | nothing else can tell them apart |
+
+No given-when-then language: it would be a second spec. A second kind of `about` is added when a second app needs it.
+
+## 4. How it runs
+
+**Compiled again for each revision.** The generator writes `src/generated/kept.test.ts` from the kept rules and the spec as they are now: one test per example, which inserts a member, a class and a booking, sets the development clock to the example's moment and calls the app's own `bookingData.remove` as that member. So it runs the code that serves the page, custom hooks included. The records are made as the access test makes them; that helper moves to a file both use.
+
+**On a fresh, disposable runner.** The app's own test runner, with its own empty database (`data/test`), never the development data or a running app. No mail leaves it. The app's tests share that database, so a kept run and a test run wait for each other.
+
+**Nothing recorded is replayed.** A recorded scenario belongs to the source it was recorded on and is refused on any other ([sample-scenarios.md](../sample-scenarios.md)); that stays as it is, and this neither reads nor writes one. What lasts here is the example. The test is thrown away and made again.
+
+**When.** After every change, by itself: the kept tests alone, once the change is committed, in the background. They never roll a change back; undo is one step. Until they are done the state is *not run*. `smithable verify --depth tests` runs them too.
+
+## 5. What it says
+
+One more check in the change's result, `kept`, of kind `unit`, with the states of change-verified.md §2 and no others. It lists each rule with its own state; the check has the worst of them, in the order failed, inconclusive, not run, passed.
+
+| State | When | What the owner reads |
+|---|---|---|
+| passed | every example of the rule ran on this revision and came out as confirmed | "Late cancelling: still as you confirmed (3 of 3)." |
+| failed | an example ran and came out the other way | "1 minute after the class starts, a member could cancel. You said they may not." |
+| inconclusive | it cannot be told: the records could not be made, the run was cut off, the cancel was refused for another reason than the deadline, the rule is not confirmed, or something it needs is gone | the reason, and what to do: "The role member is gone. Who should this rule be about now?" |
+| not run | no run for this revision yet, or an earlier check failed | "Not checked since your last change." |
+| not configured | the app has no kept rule | nothing, or the offer to keep one |
+
+- A result belongs to one revision and one engine, as every check's. After an upgrade of the engine the rule is not run until it has run.
+- Only *passed* is green. A count never hides a state: "2 rules hold, 1 not checked", never "2 of 2".
+- It says what it covers: the app's own code, not a click in a browser.
+
+## 6. When the app changes
+
+**A rename is followed.** `renameModel` and `renameField` rewrite `about` and `at` as they do names in the other files, and a confirmed rule stays confirmed: the operation makes the fingerprint again, and only when it was right before.
+
+**Something it needs is gone.** A removed role, model or date field does not stop the change, and does not remove the rule. The change's consequences say it before Apply ("This rule can no longer be checked: …"), and afterwards the rule is inconclusive and asks for review: name the new role or field, or stop keeping the rule. Both are the owner's to say.
+
+**The rule itself is gone.** Taking `cancelUntil` out is not that case: a member, a class and a date are still there, so the examples run, and fail. That is what the feature is for.
+
+**The rule is changed on purpose.** The outcome of these examples can be worked out from the spec before Apply. When the owner, or a plan from Smith, moves the deadline to a day before, the consequences say which old answer now conflicts:
+
+> You asked to keep: *A member can cancel until the class starts, and not after.*
+> 10 minutes before the class starts: you said a member may cancel. After this change they may not.
+
+There are two answers. **Keep the rule** drops the change. **Change the rule** applies it, and asks for the sentence again, with the conflicting answers turned and named one by one. Accepting is a step of its own, never part of the plan's Apply, and only the answers shown are changed. When the change is applied without an answer, the check fails until there is one.
+
+The forecast only decides what to ask. The state afterwards always comes from the run, so custom code that behaves differently is still found.
+
+**Only a person confirms.** `keepRule`, `confirmRule` and `dropRule` are not offered to a model or to an MCP client; a plan that would need one stops at the question. A plan is not told to avoid kept rules either: it is shown what it breaks.
+
+## 7. What it does not do
+
+- Judge whether the rule is wise, legal or complete: it checks three moments.
+- Check who may cancel for others, the refund, or the mail that follows. Those are other rules.
+- Block a release. A failed rule asks for one more yes in the release review (§8, question 1).
+- Write an example with a model. Later a model may draft one from the owner's sentence, never answer it.
+
+## 8. Undecided
+
+1. Does a failed kept rule stop Publish? Recommended: no, it asks once more and names the rule. The owner may need to publish something urgent.
+2. Does it run after every change by itself, or only with the tests? Recommended: every change, as it was agreed to, if the first slice measures it at a few seconds; else after changes that touch what the rule needs, and the rest say *not run*.
+3. On the hosted service: in the project's own workspace, where its tests run. Nothing new is needed for this slice.
+
+## 9. The smallest slice, as proposed tasks
+
+One rule in Booking, one deliberate failure. In this order, each merged by itself:
+
+1. **Core: the file and its operations.** `smithable.kept.yml` as a companion with its schema, `keepRule`, `confirmRule` and `dropRule` kept from models, renames followed, what is gone reported as a warning, the forecast as a pure function with its consequence before Apply. The spec reference and ARCHITECTURE §8 with it. *Done when* unit tests show a rename keeping the rule confirmed, a hand edit making it unconfirmed, a removed role asking for review, and a moved deadline naming exactly the answer that conflicts.
+2. **Adapter and CLI: compile, run, say.** `src/generated/kept.test.ts`, the `kept` check in `verify` and after each operation, one state per rule. *Done when*, on the Booking example, the rule passes; with `cancelUntil` taken out it fails with the sentence of §5 while every other test of the app is green; a run that is cut off is inconclusive; and the time it adds to a change is written in this note.
+3. **Studio: keep, see, answer.** The three questions, the rule in the change's line and in the release review, the two answers to a conflict. *Done when* a browser walk keeps the rule, takes the deadline out, reads the failure, undoes it and sees the rule pass again, and at no step shows green for a check that has not run.
+
+Afterwards, and only when an app asks: a second kind of rule, then Smith's part.
