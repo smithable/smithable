@@ -227,6 +227,9 @@ test("the way to publishing says how many items are open, and lists the access l
   const open = openItems(review, { hosted: true });
   expect(open.map((item) => item.title)).toEqual(["Worth noting", "Privacy page"]);
   expect(open[0]?.lines).toEqual(review.warnings);
+  // What may be lost is said in its own words, not only that the records changed.
+  const removed = { ...fixture(), migrations: ["Removed field Customer.note."] };
+  expect(openItems(removed, { hosted: true })[0]?.lines).toEqual(removed.migrations);
   expect(publishLabel(open.length)).toBe("Continue to publishing, 2 items open");
   expect(publishLabel(1)).toBe("Continue to publishing, 1 item open");
   expect(publishLabel(0)).toBe("Continue to publishing");

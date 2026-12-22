@@ -97,7 +97,8 @@ export function usePublishCheck({
   };
   // The hosted Review's own way on, for the version it shows; the confirmation checks it again.
   const publishReviewed = (shown: Project | undefined) => {
-    if (!shown?.revision || !release.review) return void checkPublish();
+    // Remarks read at another version are read again first.
+    if (!shown?.revision || release.review?.revision !== shown.revision) return void checkPublish();
     setReleaseNotice(undefined);
     setReleaseView({
       revision: shown.revision,

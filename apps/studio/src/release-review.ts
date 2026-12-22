@@ -147,14 +147,17 @@ export const needsLook = (review: Review, options: { hosted?: boolean } = {}) =>
 
 /** An open item as the way to publishing says it, with its own lines where it has them. */
 export type OpenItem = { title: string; summary: string; lines: string[] };
-export const openItems = (review: Review, options: { hosted?: boolean } = {}): OpenItem[] =>
-  reviewSections(review, options)
+export const openItems = (review: Review, options: { hosted?: boolean } = {}): OpenItem[] => {
+  const lines: Partial<Record<ReviewSection["id"], string[]>> = {
+    noting: review.warnings ?? [],
+    access: [...(review.noSignIn ? [review.noSignIn] : []), ...review.access],
+    privacy: (review.privacy ?? []).flatMap((p) => p.changed ?? []),
+    migrations: review.migrations,
+  };
+  return reviewSections(review, options)
     .filter((s) => s.state === "needs-look")
-    .map(({ id, title, summary }) => ({
-      title,
-      summary,
-      lines: id === "noting" ? (review.warnings ?? []) : id === "access" ? review.access : [],
-    }));
+    .map(({ id, title, summary }) => ({ title, summary, lines: lines[id] ?? [] }));
+};
 
 /** Going on past open items is never silent: the button says how many there are. */
 export const publishLabel = (open: number) =>

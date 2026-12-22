@@ -405,6 +405,12 @@ test("Review and Publish use current evidence and preserve the release destinati
         .locator("[data-open-items]")
         .getByText("Privacy page:", { exact: true })
         .waitFor();
+      await asked
+        .locator("[data-open-items]")
+        .getByText("Removed field Customer.releaseMemo; its saved values may be lost.", {
+          exact: true,
+        })
+        .waitFor();
       if (screenshots)
         await page.screenshot({ path: join(screenshots, `06-confirm-open-${width}.png`) });
       await asked.getByRole("button", { name: past }).click();
@@ -428,6 +434,18 @@ test("Review and Publish use current evidence and preserve the release destinati
       .getByText("The open items changed. Look through them, then continue.", { exact: true })
       .waitFor();
     assert.equal(page.url(), `${base}/?guide=off`);
+    await page.unroute("**/api/release-review");
+    // Remarks read at another version open no confirmation: they are read again first.
+    await close(dialog);
+    await page.route("**/api/release-review", async (route) => {
+      const read = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...read, revision: "read-at-an-earlier-version" } });
+    });
+    await publish.click();
+    await dialog.getByText(lookThrough, { exact: true }).waitFor();
+    await onward.click();
+    await page.waitForTimeout(1000);
+    assert.equal(await asked.count(), 0);
     await page.unroute("**/api/release-review");
     await close(dialog);
     await page.route("**/api/release-review", (route) =>
