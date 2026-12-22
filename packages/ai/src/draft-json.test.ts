@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { completeDraftJson, repairDraftJson } from "./draft-json.js";
+import { completeDraftJson, operationsInText, repairDraftJson } from "./draft-json.js";
 import {
   type CompletionRequest,
   CutOffAnswerError,
@@ -195,4 +195,37 @@ test("another failed run is not asked again, and its usage is kept (T2457)", asy
   await expect(completeDraftJson(provider, asked, usage)).rejects.toBeInstanceOf(FailedAnswerError);
   expect(provider.users).toHaveLength(1);
   expect(usage).toHaveLength(1);
+});
+
+const ANSWER = {
+  operations: [{ op: "setText", args: { path: ["pages", "home"], text: 'A "}" and a \\' } }],
+};
+const JSON_ANSWER = JSON.stringify(ANSWER);
+
+test.each([
+  ["a sentence before it", `The form goes on the home page.\n\n${JSON_ANSWER}`],
+  ["a code fence", `\`\`\`json\n${JSON.stringify(ANSWER, null, 2)}\n\`\`\``],
+  ["a fence that only ends", `${JSON_ANSWER}\n\`\`\``],
+  ["a stray tag on both sides", `<invoke name="addSection">\n</invoke>\n${JSON_ANSWER}\n</invoke>`],
+  ["other braces first", `First { "form": "Enquiry" }, then {this}.\n${JSON_ANSWER}`],
+  ["a lone quote first", `A 6" pipe.\n${JSON_ANSWER}`],
+  ["a function call's wrapper", `Here:\n${JSON.stringify({ arguments: ANSWER })}`],
+])("an answer with %s is read without a second request (T4808)", async (_, text) => {
+  const { provider, calls } = fake([text]);
+  expect(await completeDraftJson(provider, request, [])).toEqual(ANSWER);
+  expect(calls).toHaveLength(1);
+});
+
+test.each([
+  ["no operations", 'Nothing to add. { "form": "Enquiry" }'],
+  ["two answers", `${JSON_ANSWER}\nOr rather:\n${JSON_ANSWER}`],
+  ["a second one in a wrapper", `${JSON_ANSWER}\n${JSON.stringify({ arguments: JSON_ANSWER })}`],
+  ["a broken one beside it", `{"operations": [{"op": }]}\nI mean:\n${JSON_ANSWER}`],
+  ["one that stops short", `Here it is:\n${JSON_ANSWER.slice(0, -2)}`],
+  ["one inside another object", `Here:\n{"plan": ${JSON_ANSWER}}`],
+])("an answer with %s is asked for again (T4808)", async (_, text) => {
+  expect(operationsInText(text)).toBeUndefined();
+  const { provider, calls } = fake([text, '{"operations":[]}']);
+  expect(await completeDraftJson(provider, request, [])).toEqual({ operations: [] });
+  expect(calls).toHaveLength(2);
 });
