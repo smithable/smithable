@@ -77,7 +77,10 @@ test.each([
   // A form its remedy would open to anyone, though the sentence gives it to those who sign in.
   "A public site for our club. Only signed-in staff can submit the enquiry form.",
   "A public site for our club, where members fill in a feedback form.",
+  "Our club's public site. Add a contact form only signed-in members can use.",
+  "Visitors read about our club. The contact form is members only.",
   "A public shop. Staff manage supplier opening hours.",
+  "A public directory of suppliers, with opening hours for each supplier.",
   "A public shop. Staff fill in the contact form for customers who phone.",
   "En hemsida för min hund utan bilder.",
 ])("not a promise: %s", (text) => {
@@ -179,6 +182,13 @@ test("photos with a place and no picture are named by their records", () => {
   const files = starter("painter");
   expect(photosToAdd(files, ROOFER, new Set())).toEqual(["Jobs"]);
   expect(photosToAdd(files, ROOFER, new Set(["Job"]))).toEqual([]);
+  // A gallery with nothing in it has a place too, and shows none.
+  const gallery = {
+    ...bare,
+    "smithable.yml": SPEC.replace("      hero:", "      hero:\n      gallery:"),
+  };
+  expect(names(gallery, "A site with photos of boats.")).toEqual([]);
+  expect(photosToAdd(gallery, "A site with photos of boats.", new Set())).toEqual(["the gallery"]);
   expect(photosToAdd(files, "A painter's site.", new Set())).toEqual([]);
 });
 
@@ -282,10 +292,40 @@ test("what a draft promises and lacks goes back to the model once, and what it a
 test("a call for a quote is a phone, not a form", () => {
   expect(names(bare, "Visitors see our team and send an enquiry.")).toEqual([FORM]);
   expect(names(bare, "We want visitors to request a quote.")).toEqual([FORM]);
+  expect(names(bare, "Visitors can call us to request a quote, or send an enquiry.")).toEqual([
+    CONTACT,
+    FORM,
+  ]);
   expect(names(bare, "Call us to request a quote.")).toEqual([CONTACT]);
   expect(names(starter("painter"), "A site where visitors call us to request a quote.")).toEqual(
     [],
   );
+});
+
+test("what visitors are promised is there only on a page they may open", () => {
+  const faq = (page: string) => ({
+    ...bare,
+    "smithable.yml": SPEC.replace(
+      "pages:\n",
+      `pages:\n  ${page}:\n    route: /${page}\n    sections:\n      faq:\n`,
+    ),
+  });
+  expect(names(faq("help"), "A site for boats. It has a FAQ.")).toEqual([]);
+  expect(names(faq("help"), "Visitors read a FAQ about boats.")).toEqual(["a FAQ"]);
+  const open = {
+    ...faq("help"),
+    "smithable.auth.yml": AUTH.replace("pages: [first]", "pages: [first, help]"),
+  };
+  expect(names(open, "Visitors read a FAQ about boats.")).toEqual([]);
+});
+
+test("a long description hides nothing that comes after it", () => {
+  const says = SPEC.replace(
+    "  name: Bare",
+    "  name: Bare\n  description: Our work, with a contact form.",
+  );
+  const long = `${"We build roofs. ".repeat(5000)}\n\nAnswers:\n- Should it show photos? Yes`;
+  expect(names({ ...bare, "smithable.yml": says }, long)).toEqual([FORM, PHOTOS]);
 });
 
 test("a long description is read quickly, whatever it holds", () => {

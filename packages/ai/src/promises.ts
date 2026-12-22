@@ -38,6 +38,9 @@ interface App {
   content: ContentIR;
 }
 
+/** As much of a description, and of its answers, as is read: the patterns stay fast on any text. */
+const READ = 8000;
+
 /** The answers folded into a description (describedWith): a question answered yes is its words. */
 function asked(description: string): string {
   if (description.startsWith(PAGE_START)) return "";
@@ -46,17 +49,15 @@ function asked(description: string): string {
     const [, question = "", answer = ""] = /^- (.*?[?)]) (.*)$/.exec(line) ?? [];
     return /^(yes|ja)\b/i.test(answer) ? `${question} ${answer}` : answer;
   });
-  return [own, ...said].join("\n");
+  return [own.slice(0, READ), said.join("\n").slice(0, READ)].join("\n");
 }
 
+/** What puts a clause off: "photos can come later". */
 const LATER = /(?<!\p{L})(?:later|eventually|senare)(?!\p{L})/iu;
-/** As much of a description as is read: the patterns below stay fast on any text. */
-const READ = 8000;
 
 /** The text without what it says is not wanted, or not yet. */
 const wanted = (text: string) =>
   text
-    .slice(0, READ)
     .split(/(?<=[.,;!?\n])/)
     .filter((clause) => !LATER.test(clause))
     .join("")
@@ -104,7 +105,7 @@ const OUR_DETAILS: [RegExp, Detail[]][] = [
   ],
   // Never "supplier opening hours": the word before is the firm's, or a list's.
   [
-    /(?:^|[.,:;\n]\s*|(?<!\p{L})(?:our|the|and|with|see|sees|show|shows|vår|våra|och|med|ser|visar) )(?:opening hours|öppettider)(?!\p{L})/iu,
+    /(?:^|[.,:;\n]\s*|(?<!\p{L})(?:our|the|and|with|see|sees|show|shows|vår|våra|och|med|ser|visar) )(?:opening hours|öppettider)(?! (?:for|of|per|för|av) |\p{L})/iu,
     ["hours"],
   ],
 ];
@@ -117,13 +118,16 @@ const OTHERS =
 const FORM_NAMED =
   /(?<!\p{L})(?:contact|enquiry|inquiry|quote|estimate|feedback)[ -]form(?!\p{L})|(?<!\p{L})(?:contact|reach|message|write to|get in touch)[^.;,\n]* form(?!\p{L})|(?<!\p{L})(?:kontakt|offert|förfrågnings)formulär/iu;
 const FORM_SENT =
-  /(?<!\p{L})(?:send|sends|make|makes|submit)(?: us)? (?:an? |their )?(?:enquir|inquir)|(?<!\p{L})(?:ask|asks|asking|request|requests)(?: us)?(?: for)? an? (?:free )?(?:quote|estimate)(?!\p{L})|(?<!\p{L})(?:skicka|skickar) (?:in )?(?:en )?förfråg|(?<!\p{L})be(?:r|gär|gära)? (?:om )?(?:en )?offert(?!\p{L})/iu;
+  /(?<!\p{L})(?:send|sends|make|makes|submit)(?: us)? (?:an? |their )?(?:enquir|inquir)|(?<!\p{L})(?:ask|asks|asking|request|requests)(?: us)?(?: for)? an? (?:free )?(?:quote|estimate)(?!\p{L})|(?<!\p{L})(?:skicka|skickar) (?:in )?(?:en )?förfråg|(?<!\p{L})be(?:r|gär|gära)? (?:om )?(?:en )?offert(?!\p{L})/giu;
 
 /** Who a sentence is about: somebody with an account, or a visitor. The first named decides. */
 const WHO =
   /(?<!\p{L})(?:(staff|team|employees?|colleagues?|members?|admins?|administrators?|users?|signed[- ]in|logged[- ]in|personal(?:en)?|medlem(?:mar)?|inloggade?)|visitors?|anyone|anybody|people|customers?|besökare|kunder|vem som helst)(?!\p{L})/iu;
+/** Kept to people with an account, wherever the sentence says so. */
+const MEMBERS_ONLY =
+  /(?<!\p{L})(?:only|endast|bara)(?!\p{L})[^.\n]{0,40}(?<!\p{L})(?:staff|team|employees?|colleagues?|members?|admins?|administrators?|users?|sign(?:ed)?[- ]in|log(?:ged)?[- ]in|personal|medlemmar|inloggade)(?!\p{L})|(?<!\p{L})(?:staff|team|employees?|colleagues?|members?|users?|medlemmar|personal)[- ](?:only|endast|bara)(?!\p{L})/iu;
 /** Asked for another way: "call us to request a quote". */
-const BY_PHONE = /(?<!\p{L})(?:call|phone|ring|visit|e-?mail)(?!\p{L})[^.\n]* to\s*$/iu;
+const BY_PHONE = /(?<!\p{L})(?:call|phone|ring|visit|e-?mail)(?!\p{L})[^.,\n]* to\s*$/iu;
 
 const PHOTOS =
   /(?<!\p{L})(?:photos?|photographs?|pictures|images|foton?|bilder|(?:with|and|has|its) an? (?:picture|image))(?!\p{L})/iu;
@@ -255,13 +259,13 @@ function formMissing(app: App, text: string): Unkept | undefined {
   // account, what they send may be theirs once signed in, unless the sentence says visitors do.
   const signsUp = app.auth?.signIn !== "none" && app.auth?.signIn.selfSignUp;
   const promises = text.split(/[.!?\n]/).some((sentence) => {
-    const named = FORM_NAMED.exec(sentence);
-    const form = named ?? FORM_SENT.exec(sentence);
-    if (!form) return false;
-    const before = sentence.slice(0, form.index);
-    if (!named && BY_PHONE.test(before)) return false;
-    const who = WHO.exec(before);
-    return who?.[1] ? false : !!named || !signsUp || /visitor|besökare/i.test(who?.[0] ?? "");
+    const who = WHO.exec(sentence);
+    if (who?.[1] || MEMBERS_ONLY.test(sentence)) return false;
+    if (FORM_NAMED.test(sentence)) return true;
+    if (signsUp && !/visitor|besökare/i.test(who?.[0] ?? "")) return false;
+    return [...sentence.matchAll(FORM_SENT)].some(
+      (m) => !BY_PHONE.test(sentence.slice(0, m.index)),
+    );
   });
   if (!promises) return undefined;
   const open = openPages(app);
@@ -293,13 +297,18 @@ function photosMissing(app: App, text: string): Unkept | undefined {
 }
 
 function pagesMissing(app: App, text: string): Unkept[] {
-  const has = app.ir.pages.map((p) => wordsOf(p, app));
-  return pagesNamed(text)
-    .filter(({ words }) => !has.some((own) => words.some((w) => own.some((o) => near(w, o)))))
-    .map(({ said }) => ({
-      what: said,
-      fix: `The app has nothing that is "${said}": add the page or the section for it (addPage or addSection), under a name that says so.`,
-    }));
+  const open = openPages(app);
+  return text.split(/[.!?\n]/).flatMap((sentence) => {
+    // What a sentence gives visitors is there only on a page they may open.
+    const visitors = /visitor|besökare/i.test(sentence);
+    const has = (visitors ? open : app.ir.pages).map((p) => wordsOf(p, app));
+    return pagesNamed(sentence)
+      .filter(({ words }) => !has.some((own) => words.some((w) => own.some((o) => near(w, o)))))
+      .map(({ said }) => ({
+        what: said,
+        fix: `${visitors ? "Visitors have" : "The app has"} nothing that is "${said}": add the page or the section for it (addPage or addSection)${visitors ? " where they may open it" : ""}, under a name that says so.`,
+      }));
+  });
 }
 
 function read(files: Record<string, string | undefined>): App | undefined {
@@ -348,8 +357,8 @@ export function unkeptPromises(
 }
 
 /**
- * The kinds of record that promised photos and have none to show, by their plural names:
- * `withPictures` are the models whose example records got pictures.
+ * Where promised photos have a place and none to show: the kinds of record by their plural names
+ * (`withPictures` are the models whose example records got some), and a gallery with no picture.
  */
 export function photosToAdd(
   files: Record<string, string | undefined>,
@@ -358,7 +367,16 @@ export function photosToAdd(
 ): string[] {
   const app = read(files);
   if (!app || !PHOTOS.test(promised(app, description))) return [];
-  return pictured(app, openPages(app))
+  const open = openPages(app);
+  const records = pictured(app, open)
     .filter((m) => !withPictures.has(m.name))
     .map((m) => app.content.models[m.name]?.pluralLabel ?? plural(humanize(m.name)));
+  const empty = open.some((p) =>
+    p.sections.some(
+      (s) =>
+        s.kind === "gallery" &&
+        !app.content.pages[p.id]?.sections?.[s.name]?.items?.some((item) => item.image),
+    ),
+  );
+  return empty ? [...records, "the gallery"] : records;
 }

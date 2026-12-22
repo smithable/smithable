@@ -731,10 +731,11 @@ export async function draftProjectByOperations(options: {
         ];
         if (done.length > seeded) {
           files = mended(files, done);
+          // A site's own words are no request: its import has checks of its own.
+          const unkept = imported ? [] : unkeptPromises(toFiles(files), options.description);
           const found = [
             ...flawsOf(files, options.fullWebsiteImport, options.requireHeroTarget),
-            // A site's own words are no request: its import has checks of its own.
-            ...(imported ? [] : unkeptPromises(toFiles(files), options.description)).flatMap((u) =>
+            ...unkept.flatMap((u) =>
               u.fix
                 ? [{ code: UNKEPT, message: `Promised, and not in the app: ${u.what}. ${u.fix}` }]
                 : [],
@@ -743,7 +744,7 @@ export async function draftProjectByOperations(options: {
           // A promise's remedy that was refused goes back once with the reason, unlike a flaw's:
           // left out unsaid, what was asked for would be missing though the model had answered it.
           const refusals =
-            told.size && !explained && found.some((f) => f.code === UNKEPT)
+            told.size && !explained && unkept.length
               ? refused.map((r) => `Your last answer's ${r.step.op} was refused: ${r.message}`)
               : [];
           if (refusals.length) explained = true;
