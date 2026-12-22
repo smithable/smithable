@@ -14720,7 +14720,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Keys.tsx": "ef953ff5 kit",
-  "src/kit/ModelForm.tsx": "b29e446c kit",
+  "src/kit/ModelForm.tsx": "de2e4ae0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -23313,7 +23313,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Landing.tsx": "5e99390b kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "b29e446c kit",
+  "src/kit/ModelForm.tsx": "de2e4ae0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -24026,6 +24026,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { caller as signedIn } from "#/kit/testing";
 import { forgetInLog, pruneAudit } from "#/kit/audit.server";
+import { setClockAt, setClockOffset } from "#/kit/now";
 import { classTypeData } from "./class-type.server";
 import { instructorData } from "./instructor.server";
 import { sessionData } from "./session.server";
@@ -24863,6 +24864,37 @@ describe("the audit log", () => {
     expect(row(recent.id)).toMatchObject({ title: "Old", address: "10.0.0.1" });
     expect(row(older.id)).toMatchObject({ title: null, address: null, browser: null, action: "deleted" });
     expect(row(oldest.id)).toBeUndefined();
+  });
+});
+
+describe("Booking keeps its place from session.startsAt on", () => {
+  test("not moved to another session or deleted by its owner from then on, and who may change everyone's goes on", async () => {
+    const viewer = signedIn("member");
+    const row = insertBooking(viewer.id, {});
+    const kept = db.select().from(schema.sessions).all().find((r) => r.id === row.sessionId) as typeof schema.sessions.$inferSelect;
+    // The other one's times are a year later: it is the kept one's that count.
+    const year = 365 * 24 * 60 * 60_000;
+    const other = insertSession(viewer.id, { startsAt: new Date(kept.startsAt.getTime() + year) }).id;
+    const closes = kept.startsAt.getTime() - 0;
+    try {
+      for (const at of [closes, closes + 1]) {
+        setClockAt(at);
+        await expect(bookingData.update(viewer, row.id, { sessionId: other })).rejects.toThrow("change-closed");
+        await expect(bookingData.remove(viewer, row.id)).rejects.toThrow("cancel-closed");
+      }
+      // The same one sent back moves nothing.
+      await bookingData.update(viewer, row.id, { sessionId: row.sessionId });
+      const admin = signedIn("admin");
+      await bookingData.update(admin, row.id, { sessionId: other });
+      await bookingData.update(admin, row.id, { sessionId: kept.id });
+      // Just before, its owner may do both.
+      setClockAt(closes - 1);
+      await bookingData.update(viewer, row.id, { sessionId: other });
+      await bookingData.update(admin, row.id, { sessionId: kept.id });
+      await bookingData.remove(viewer, row.id);
+    } finally {
+      setClockOffset(0);
+    }
   });
 });
 "
@@ -39670,7 +39702,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "ee00e875 generated",
   "src/db/seed.ts": "64b9d0a4 generated",
-  "src/generated/access.test.ts": "677387f2 generated",
+  "src/generated/access.test.ts": "218d9388 generated",
   "src/generated/actions/publish.server.ts": "921f0c4a generated",
   "src/generated/actions/publish.ts": "21bb5fc0 generated",
   "src/generated/activity.server.ts": "b8ebc789 generated",
@@ -39756,7 +39788,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "b29e446c kit",
+  "src/kit/ModelForm.tsx": "de2e4ae0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -47100,7 +47132,7 @@ function ProjectPage() {
     <>
       <BackTo to="/projects" title={pageUi["projects"].title} />
       <PageHeader title={row.title || \`Project #\${row.id}\`} />
-      <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
+      {viewer && <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />}
       {/* Outside its window, for those who keep it: what visitors see and when (show-window.md §5). */}
       {canWrite && windowBanner(row.windowFrom, row.windowUntil, app.timeZone) && (
         <p role="status" data-part="window-banner" className="mb-6 rounded-md border border-warning bg-warning/10 px-4 py-3 text-sm">
@@ -47114,6 +47146,7 @@ function ProjectPage() {
         schema={projectSchema}
         initial={row}
         readOnly={!canWrite}
+        bare={!viewer}
         hold={fetching}
         options={options}
         submitLabel={w.saveChanges}
@@ -48794,7 +48827,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "5e99390b kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
-  "src/kit/ModelForm.tsx": "b29e446c kit",
+  "src/kit/ModelForm.tsx": "de2e4ae0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -48882,7 +48915,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/health.ts": "0fd7a064 kit",
   "src/routes/index.tsx": "9b0e63e8 generated",
   "src/routes/privacy/index.tsx": "6d5d532b generated",
-  "src/routes/projects/$id.tsx": "fbfec7d6 generated",
+  "src/routes/projects/$id.tsx": "6f15bf32 generated",
   "src/routes/projects/index.tsx": "6a1457ce generated",
   "src/routes/projects/new.tsx": "3bbf2923 generated",
   "src/routes/robots[.]txt.ts": "11965935 generated",
@@ -53666,6 +53699,7 @@ export const Route = createFileRoute("/people/$id")({
 
 function EmployeePage() {
   const { row, canWrite, canDelete, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -53674,7 +53708,7 @@ function EmployeePage() {
     <>
       <BackTo to="/people" title={pageUi["people"].title} />
       <PageHeader title={row.name || \`Employee #\${row.id}\`} />
-      <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
+      {viewer && <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />}
       <ModelForm
         key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={employeeUi}
@@ -53682,6 +53716,7 @@ function EmployeePage() {
         schema={employeeSchema}
         initial={row}
         readOnly={!canWrite}
+        bare={!viewer}
         hold={fetching}
         submitLabel={w.saveChanges}
         onSubmit={async (values) => {
@@ -55001,7 +55036,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "5e99390b kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
-  "src/kit/ModelForm.tsx": "b29e446c kit",
+  "src/kit/ModelForm.tsx": "de2e4ae0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -55082,7 +55117,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/messages/$id.tsx": "8f3988bf generated",
   "src/routes/messages/index.tsx": "a9b121f1 generated",
   "src/routes/messages/new.tsx": "09a8fde8 generated",
-  "src/routes/people/$id.tsx": "ff5d2954 generated",
+  "src/routes/people/$id.tsx": "d65c9f36 generated",
   "src/routes/people/index.tsx": "e79c8c74 generated",
   "src/routes/people/new.tsx": "9be71cdd generated",
   "src/routes/privacy/index.tsx": "6fe857b5 generated",
@@ -65503,7 +65538,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "5e99390b kit",
   "src/kit/MergeDialog.tsx": "9794e745 kit",
-  "src/kit/ModelForm.tsx": "b29e446c kit",
+  "src/kit/ModelForm.tsx": "de2e4ae0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -76566,7 +76601,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Landing.tsx": "5e99390b kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "b29e446c kit",
+  "src/kit/ModelForm.tsx": "de2e4ae0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
@@ -87845,6 +87880,7 @@ export const Route = createFileRoute("/stops/$id")({
 
 function StopPage() {
   const { row, canWrite, canDelete, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -87853,7 +87889,7 @@ function StopPage() {
     <>
       <BackTo to="/stops" title={pageUi["stops"].title} />
       <PageHeader title={row.place || \`Stop #\${row.id}\`} />
-      <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
+      {viewer && <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />}
       <ModelForm
         key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={stopUi}
@@ -87861,6 +87897,7 @@ function StopPage() {
         schema={stopSchema}
         initial={row}
         readOnly={!canWrite}
+        bare={!viewer}
         hold={fetching}
         submitLabel={w.saveChanges}
         onSubmit={async (values) => {
@@ -89107,7 +89144,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "5e99390b kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "b29e446c kit",
+  "src/kit/ModelForm.tsx": "de2e4ae0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/OrderPage.tsx": "6b58f0ca kit",
@@ -89214,7 +89251,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/robots[.]txt.ts": "63cfc100 generated",
   "src/routes/sign-in.tsx": "11f3b277 generated",
   "src/routes/sitemap[.]xml.ts": "2e83acd6 generated",
-  "src/routes/stops/$id.tsx": "f8b78b88 generated",
+  "src/routes/stops/$id.tsx": "857c7cd6 generated",
   "src/routes/stops/index.tsx": "a68ea293 generated",
   "src/routes/stops/new.tsx": "18b933d1 generated",
   "src/routes/team/activity.tsx": "8822160b generated",
@@ -92781,7 +92818,7 @@ function ItemPage() {
         title={row.title || \`Item #\${row.id}\`}
         actions={<SaveButton saved={saved} label={String(row.title || \`Item #\${row.id}\`)} onToggle={toggleSaved} />}
       />
-      <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
+      {viewer && <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />}
       <ReviewNotice notes={review} labels={{"photos":"Photos"}} />
       <ModelForm
         key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
@@ -92790,6 +92827,7 @@ function ItemPage() {
         schema={itemSchema}
         initial={row}
         readOnly={!canWrite}
+        bare={!viewer}
         hold={fetching}
         submitLabel={w.saveChanges}
         onSubmit={async (values) => {
@@ -94884,7 +94922,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "5e99390b kit",
-  "src/kit/ModelForm.tsx": "b29e446c kit",
+  "src/kit/ModelForm.tsx": "de2e4ae0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -94965,7 +95003,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
   "src/router.tsx": "1da2e059 kit",
-  "src/routes/$id.tsx": "2df0ef3a generated",
+  "src/routes/$id.tsx": "c6298502 generated",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
@@ -101403,7 +101441,7 @@ function JobPage() {
     <>
       <BackTo to="/jobs" title={pageUi["jobs"].title} />
       <PageHeader title={row.title || \`Job #\${row.id}\`} />
-      <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
+      {viewer && <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />}
       <ModelForm
         key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={jobUi}
@@ -101411,6 +101449,7 @@ function JobPage() {
         schema={jobSchema}
         initial={row}
         readOnly={!canWrite}
+        bare={!viewer}
         hold={fetching}
         submitLabel={w.saveChanges}
         onSubmit={async (values) => {
@@ -102824,7 +102863,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/Landing.tsx": "5e99390b kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "b29e446c kit",
+  "src/kit/ModelForm.tsx": "de2e4ae0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -102915,7 +102954,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "0fd7a064 kit",
   "src/routes/index.tsx": "442299db generated",
-  "src/routes/jobs/$id.tsx": "36efc2c9 generated",
+  "src/routes/jobs/$id.tsx": "a53291ed generated",
   "src/routes/jobs/index.tsx": "f572964f generated",
   "src/routes/jobs/new.tsx": "2bba833f generated",
   "src/routes/privacy/index.tsx": "a6f55d13 generated",
@@ -104090,7 +104129,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "5e99390b kit",
-  "src/kit/ModelForm.tsx": "b29e446c kit",
+  "src/kit/ModelForm.tsx": "de2e4ae0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -107510,6 +107549,7 @@ export const Route = createFileRoute("/items/$id")({
 
 function ItemPage() {
   const { row, canWrite, canDelete, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -107518,7 +107558,7 @@ function ItemPage() {
     <>
       <BackTo to="/items" title={pageUi["items"].title} />
       <PageHeader title={row.name || \`Item #\${row.id}\`} />
-      <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
+      {viewer && <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />}
       <ModelForm
         key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={itemUi}
@@ -107526,6 +107566,7 @@ function ItemPage() {
         schema={itemSchema}
         initial={row}
         readOnly={!canWrite}
+        bare={!viewer}
         hold={fetching}
         submitLabel={w.saveChanges}
         onSubmit={async (values) => {
@@ -108448,7 +108489,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "5e99390b kit",
-  "src/kit/ModelForm.tsx": "b29e446c kit",
+  "src/kit/ModelForm.tsx": "de2e4ae0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -108531,7 +108572,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "781b7593 generated",
-  "src/routes/items/$id.tsx": "9385cb5d generated",
+  "src/routes/items/$id.tsx": "90120f55 generated",
   "src/routes/items/index.tsx": "d14b170a generated",
   "src/routes/items/new.tsx": "a6974492 generated",
   "src/routes/robots[.]txt.ts": "472c1e51 generated",
@@ -116423,7 +116464,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "5e99390b kit",
-  "src/kit/ModelForm.tsx": "b29e446c kit",
+  "src/kit/ModelForm.tsx": "de2e4ae0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -131712,7 +131753,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Landing.tsx": "5e99390b kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "b29e446c kit",
+  "src/kit/ModelForm.tsx": "de2e4ae0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -140424,7 +140465,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "b29e446c kit",
+  "src/kit/ModelForm.tsx": "de2e4ae0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -172902,6 +172943,7 @@ export const Route = createFileRoute("/kits/$id")({
 
 function RepairKitPage() {
   const { row, canWrite, canDelete, history } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
   const navigate = useNavigate();
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
@@ -172910,7 +172952,7 @@ function RepairKitPage() {
     <>
       <BackTo to="/kits" title={pageUi["kits"].title} />
       <PageHeader title={row.name || \`Repair kit #\${row.id}\`} />
-      <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
+      {viewer && <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />}
       <ModelForm
         key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={repairKitUi}
@@ -172918,6 +172960,7 @@ function RepairKitPage() {
         schema={repairKitSchema}
         initial={row}
         readOnly={!canWrite}
+        bare={!viewer}
         hold={fetching}
         submitLabel={w.saveChanges}
         onSubmit={async (values) => {
@@ -173667,7 +173710,7 @@ function EmployeePage() {
     <>
       <BackTo to="/people" title={pageUi["people"].title} />
       <PageHeader title={row.name || \`Employee #\${row.id}\`} />
-      <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
+      {viewer && <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />}
       <ModelForm
         key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={employeeUi}
@@ -173675,6 +173718,7 @@ function EmployeePage() {
         schema={employeeSchema}
         initial={row}
         readOnly={!canWrite}
+        bare={!viewer}
         hold={fetching}
         submitLabel={w.saveChanges}
         onSubmit={async (values) => {
@@ -175172,7 +175216,7 @@ function SessionPage() {
         title={sessionName(row as Record<string, unknown>)}
         actions={<SaveButton saved={saved} label={String(sessionName(row as Record<string, unknown>))} onToggle={toggleSaved} />}
       />
-      <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />
+      {viewer && <LastChange at={history?.[0]?.at ?? row.updatedAt} who={history?.[0]?.who} app={app} />}
       <ModelForm
         key={\`\${row.id}-\${new Date(row.updatedAt).getTime()}\`}
         ui={sessionUi}
@@ -175180,6 +175224,7 @@ function SessionPage() {
         schema={sessionSchema}
         initial={row}
         readOnly={!canWrite}
+        bare={!viewer}
         hold={fetching}
         options={options}
         submitLabel={w.saveChanges}
@@ -180645,7 +180690,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "b29e446c kit",
+  "src/kit/ModelForm.tsx": "de2e4ae0 kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
@@ -180793,7 +180838,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/kit-orders/$id_.document.tsx": "68294d80 generated",
   "src/routes/kit-orders/index.tsx": "692fef23 generated",
   "src/routes/kit-orders/new.tsx": "064d8087 generated",
-  "src/routes/kits/$id.tsx": "baa67f75 generated",
+  "src/routes/kits/$id.tsx": "a456f315 generated",
   "src/routes/kits/index.tsx": "9fc6fb0e generated",
   "src/routes/kits/new.tsx": "370dda6e generated",
   "src/routes/mcp.ts": "7c8c0be0 generated",
@@ -180803,7 +180848,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/payments/$id.back.tsx": "689c9cf2 generated",
   "src/routes/payments/fake.$id.tsx": "f8e46614 generated",
   "src/routes/payments/index.tsx": "edae8a1f generated",
-  "src/routes/people/$id.tsx": "de33b0a9 generated",
+  "src/routes/people/$id.tsx": "488358b7 generated",
   "src/routes/people/index.tsx": "e79c8c74 generated",
   "src/routes/people/new.tsx": "9be71cdd generated",
   "src/routes/privacy/index.tsx": "8a2f1408 generated",
@@ -180819,7 +180864,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/saved-sessions/index.tsx": "2ceb36f6 generated",
   "src/routes/saved-sessions/new.tsx": "26e410c5 generated",
   "src/routes/services/index.tsx": "39452879 generated",
-  "src/routes/sessions/$id.tsx": "03386ef5 generated",
+  "src/routes/sessions/$id.tsx": "63163c69 generated",
   "src/routes/sessions/index.tsx": "ddda6842 generated",
   "src/routes/sessions/new.tsx": "2381ea0f generated",
   "src/routes/sign-in.tsx": "1dedd1c4 generated",

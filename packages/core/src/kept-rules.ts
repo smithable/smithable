@@ -189,6 +189,27 @@ export function keptDeadline(rule: KeptRule, { ir, auth }: KeptApp): KeptMoment 
   return { ref, field, minutes: 0 - amount * MINUTES[unit.slice(0, -1) as keyof typeof MINUTES] };
 }
 
+/**
+ * The three moments an owner is asked about (§2): before the deadline, at its own instant, and
+ * after it, each one that a person can picture. A deadline at the date itself: ten minutes before
+ * and an hour after. One a while before it: a unit earlier, and the date itself.
+ */
+export function keptQuestions(deadline: KeptMoment): [KeptMoment, KeptMoment, KeptMoment] {
+  const at = (minutes: number): KeptMoment => ({ ...deadline, minutes });
+  const { minutes } = deadline;
+  if (!minutes) return [at(-10), at(0), at(60)];
+  const unit = minutes % MINUTES.day === 0 ? MINUTES.day : minutes % MINUTES.hour === 0 ? 60 : 10;
+  return [at(minutes - unit), at(minutes), at(0)];
+}
+
+/** The roles a rule about this model's deadline can be about: who makes such records, and is held by it. */
+export function keptRoles(model: string, app: KeptApp & { auth: AuthIR }): string[] {
+  const about = `${model}.capacity.cancelUntil`;
+  const on = app.ir.models.find((m) => m.name === model);
+  const makes = on ? modelAccess(on, app.auth).create.roles : [];
+  return makes.filter((as) => keptDeadline({ name: "", says: "", about, as, examples: [] }, app));
+}
+
 export interface KeptForecast {
   missing: KeptNeed[];
   /** The examples the spec answers the other way, by their place in the rule. */

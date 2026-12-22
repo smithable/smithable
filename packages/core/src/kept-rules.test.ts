@@ -12,7 +12,10 @@ import {
   forecastKept,
   isConfirmed,
   type KeptRule,
+  keptDeadline,
   keptFingerprint,
+  keptQuestions,
+  keptRoles,
   momentPhrase,
   momentText,
   readMoment,
@@ -120,6 +123,45 @@ function kept(start: ProjectFiles = { spec: spec(), auth: auth() }): ProjectFile
 const deadline = (value: string | null) => ({
   path: ["models", "Booking", "capacity", "cancelUntil"],
   value,
+});
+
+test("the three moments to ask about follow from the deadline, and can be confirmed", () => {
+  const asked = (until: string) => {
+    const files = { spec: spec(`      cancelUntil: ${until}\n`), auth: auth() };
+    const at = keptDeadline({ ...LATE, examples: [] }, app(files));
+    if (!at) throw new Error("no deadline");
+    const moments = keptQuestions(at).map(momentText);
+    // Answered as the deadline has it, the rule can be kept and confirmed.
+    const examples = moments.map((m, i) => ex(m, i ? "refused" : "allowed"));
+    const waiting = run(files, "keepRule", { ...LATE, examples }).files;
+    const of = keptFingerprint(rule(waiting));
+    const done = run(waiting, "confirmRule", { name: "lateCancel", of, on: ON }).files;
+    expect(forecastKept(rule(done), app(done))).toEqual({
+      missing: [],
+      conflicts: [],
+      unclear: [],
+    });
+    return moments;
+  };
+  expect(asked("session.startsAt")).toEqual(LATE.examples.map((e) => e.at));
+  expect(asked("1 day before session.startsAt")).toEqual([
+    "2 days before session.startsAt",
+    "1 day before session.startsAt",
+    "session.startsAt",
+  ]);
+  expect(asked("2 hours before session.startsAt")[0]).toBe("3 hours before session.startsAt");
+  expect(asked("30 minutes before session.startsAt")[0]).toBe("40 minutes before session.startsAt");
+});
+
+test("a rule is about a role that books and is held by the deadline", () => {
+  const roles = (files: ProjectFiles) => {
+    const { ir, auth: who } = app(files);
+    return who ? keptRoles("Booking", { ir, auth: who }) : [];
+  };
+  // Staff and admin may delete every booking; a guest makes none.
+  const guest = `${MEMBER}  guest: { pages: [bookings] }\n`;
+  expect(roles({ spec: spec(), auth: auth(guest) })).toEqual(["member"]);
+  expect(roles({ spec: spec(""), auth: auth() })).toEqual([]);
 });
 
 test("a rule is kept, then confirmed, in a file of its own", () => {

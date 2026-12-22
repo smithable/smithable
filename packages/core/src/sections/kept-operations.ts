@@ -24,6 +24,7 @@ import {
   validateKept,
   writtenExample,
 } from "../kept-rules.js";
+import { humanize } from "../naming.js";
 import { type AnyOperation, type Editors, type Operation, OperationError } from "../operation.js";
 import { didYouMean } from "../suggest.js";
 import { FIELD_NAME_PATTERN } from "./names.js";
@@ -71,6 +72,7 @@ const keepRule: Operation<{
   as: string;
   says: string;
   examples: { at: string; then: KeptAnswer }[];
+  fresh?: boolean;
 }> = {
   name: "keepRule",
   sets: [`${KEPT_PATH}:rules.*`, `${KEPT_PATH}:rules.*.**`],
@@ -113,14 +115,22 @@ const keepRule: Operation<{
           },
         },
       },
+      fresh: {
+        type: "boolean",
+        description: "true: only as a new rule; one that has the name stays as it is.",
+      },
     },
   },
   positional: ["name", "about", "as", "says", "examples"],
-  describe: ({ name, says }) => `Keep checking ${name}: ${says}`,
+  describe: ({ name, says }) => `Keep checking “${humanize(name)}”: ${says}`,
   destructive: () => false,
-  apply(editors, { name, about, as, says, examples }, ir) {
+  apply(editors, { name, about, as, says, examples, fresh }, ir) {
     const editor = editorOf(editors);
     const old = rulesIn(editors).find((r) => r.name === name);
+    if (old && fresh)
+      throw new OperationError(
+        `There is a kept rule "${name}" already. Read it, then change it or drop it.`,
+      );
     const app = appOf(editors, ir);
     const moments = examples.map(({ at }) => {
       const moment = readMoment(at);
@@ -205,7 +215,7 @@ const confirmRule: Operation<{ name: string; of: string; on: string }> = {
     },
   },
   positional: ["name", "of", "on"],
-  describe: ({ name }) => `Confirmed the kept rule ${name}`,
+  describe: ({ name }) => `Confirmed the kept rule “${humanize(name)}”`,
   destructive: () => false,
   apply(editors, { name, of, on }, ir) {
     const rule = ruleNamed(editors, name);
@@ -220,20 +230,31 @@ const confirmRule: Operation<{ name: string; of: string; on: string }> = {
   },
 };
 
-const dropRule: Operation<{ name: string }> = {
+const dropRule: Operation<{ name: string; of?: string }> = {
   name: "dropRule",
   summary: "Stop keeping a rule: its sentence and answers leave smithable.kept.yml. The app stays.",
   schema: {
     type: "object",
     required: ["name"],
     additionalProperties: false,
-    properties: { name: nameSchema },
+    properties: {
+      name: nameSchema,
+      of: {
+        type: "string",
+        pattern: FINGERPRINT.source,
+        description: "The fingerprint of the rule as it was shown: one changed since stays.",
+      },
+    },
   },
   positional: ["name"],
-  describe: ({ name }) => `Stop checking the kept rule ${name}`,
+  describe: ({ name }) => `Stop checking the kept rule “${humanize(name)}”`,
   destructive: () => false,
-  apply(editors, { name }) {
-    ruleNamed(editors, name);
+  apply(editors, { name, of }) {
+    const rule = ruleNamed(editors, name);
+    if (of !== undefined && of !== keptFingerprint(rule))
+      throw new OperationError(
+        `The kept rule "${name}" is not as it was shown. Read it again, then drop it.`,
+      );
     editorOf(editors).removeAndPrune(["rules", name], 0);
     return [];
   },

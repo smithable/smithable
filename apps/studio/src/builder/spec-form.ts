@@ -838,8 +838,13 @@ export function operationFor(
         isCondition(value)
       ) {
         const before = at(whole, path);
-        if (isCondition(before) && Object.keys(before).some((key) => !(key in value)))
-          return undefined;
+        const gone = isCondition(before)
+          ? Object.keys(before).filter((key) => !(key in value))
+          : [];
+        // Not when the cancelling deadline goes: closesChanges needs it, and the group written
+        // whole by its own operation leaves both out.
+        const deadline = (own === "capacity" || own === "occupies") && gone.includes("cancelUntil");
+        if (gone.length && !deadline) return undefined;
       }
       if (path.length === 3 && (own === "description" || own === "intent"))
         return meaning(model, own);

@@ -1,6 +1,6 @@
 # Keep checking this: a rule the owner confirmed, checked after every change (design)
 
-Status: proposed 2026-12-22 (T4641), the first slice of business scenarios written as examples (T503). Johan's yes the same day to "Keep checking this (Smithable rechecks a business rule after every change)". One slice only: the cancelling deadline in Booking. Built: the file, its operations and the forecast (§9, part 1, T4687), and running the rules (part 2, T4688); Studio's part is not. Builds on [change-verified.md](change-verified.md) (what a change verified) and [booking.md](booking.md) §6 and §7 (the deadlines).
+Status: proposed 2026-12-22 (T4641), the first slice of business scenarios written as examples (T503). Johan's yes the same day to "Keep checking this (Smithable rechecks a business rule after every change)". One slice only: the cancelling deadline in Booking. Built: the file, its operations and the forecast (§9, part 1, T4687), running the rules (part 2, T4688), and Studio's part (part 3, T4689). Builds on [change-verified.md](change-verified.md) (what a change verified) and [booking.md](booking.md) §6 and §7 (the deadlines).
 
 ## 1. Why the app's own tests are not enough
 
@@ -124,7 +124,9 @@ The `kept` check has the states of change-verified.md §2 and no others. It list
 > You asked to keep: *A member can cancel until the class starts, and not after.*
 > 10 minutes before the class starts: you said a member may cancel. After this change they may not.
 
-There are two answers. **Keep the rule** drops the change. **Change the rule** applies it, and asks for the sentence again, with the conflicting answers turned and named one by one. Accepting is a step of its own, never part of the plan's Apply, and only the answers shown are changed. The old examples stay, and Studio asks for the ones the new deadline needs: a rule is confirmed only with an example at the deadline's own instant and one before it that is allowed.
+There are two answers. **Keep the rule** drops the change. **Change the rule** applies it, and beside the deadline Studio then asks for the sentence again, with the conflicting answers turned and named one by one. Accepting is a step of its own, never part of the plan's Apply, and only the answers shown are changed. The old examples stay, and Studio asks for the ones the new deadline needs: a rule is confirmed only with an example at the deadline's own instant and one before it that is allowed.
+
+The two answers are asked of a change that is proposed. An edit made in Studio's settings is saved at once, as every edit there is: its line in Changes then says which answers the app no longer keeps, the card beside the deadline says so too, and it can be undone.
 
 **A change applied without an answer never shows green.** The forecast is made again from the files each time the state is shown, so nothing about an open question has to be stored or can be lost. Where the spec's deadline and a confirmed answer disagree, the rule fails when the app does what the spec says, and is inconclusive when custom code still gives the old outcome: "The app still does as you confirmed, but its deadline now says otherwise. Which one is right?" It stays so until the owner answers.
 
@@ -149,8 +151,8 @@ The forecast can only take green away. It never makes a rule pass: that takes th
 
 ## 8. Undecided
 
-1. Does a failed kept rule stop Publish? Recommended: no, it asks once more and names the rule. The owner may need to publish something urgent.
-2. Where it runs on the hosted service. Recommended: in the project's own workspace, where its tests run. That the workspace can hold the copy and refuse outgoing connections is not shown yet; until it is, the hosted service says *not run*.
+1. Does a failed kept rule stop Publish? Built as recommended: no. The release review lists the rules and never counts one as an open item, and where one does not hold, the Publish dialog names it and takes one more yes. The owner may need to publish something urgent.
+2. Where it runs on the hosted service. Recommended: in the project's own workspace, where its tests run. That the workspace can hold the copy and refuse outgoing connections is not shown yet; until it is, the hosted service says *not run*, in the change's line and in the release review.
 
 ## 9. The smallest slice, as proposed tasks
 
