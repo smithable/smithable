@@ -523,7 +523,7 @@ defaultRole: member
   expect(desk.errors).toEqual([]);
   const test = desk.file("src/generated/access.test.ts");
   expect(test).toContain(
-    "repairUpdateData.update(viewer, own.id, { ...repairUpdateValues(viewer.id), repairId: own.repairId })",
+    "repairUpdates.update(viewer, own.id, { ...repairUpdateValues(viewer.id), repairId: own.repairId })",
   );
   const action = test.slice(test.indexOf('describe("the beginRepair action"'));
   const from = action.indexOf('test("member"');

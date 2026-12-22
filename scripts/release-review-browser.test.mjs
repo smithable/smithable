@@ -207,7 +207,7 @@ test("Review and Publish use current evidence and preserve the release destinati
     await dialog.locator('[data-review-part="maintenance"] > summary').waitFor();
     assert.match(
       await dialog.innerText(),
-      /Deployed apps keep their generated code until updated and released/,
+      /A published app keeps running the version it was built with until you publish again/,
     );
     for (const name of ["Editor undo", "Code rollback", "Data restore"])
       await dialog.getByText(name, { exact: true }).waitFor();

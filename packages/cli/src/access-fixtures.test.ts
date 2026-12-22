@@ -80,9 +80,7 @@ test("access checks use separate fixtures when the only compound value fits just
   const generated = source(fixed);
   expect(generated).toContain("{ weekday: [1], service: [2] }");
   expect(generated).toContain("const others = await isolatedFixture(async () => {");
-  expect(generated).toContain(
-    "create: await isolatedFixture(() => can(() => serviceHourData.create(",
-  );
+  expect(generated).toContain("create: await isolatedFixture(() => can(() => serviceHours.create(");
   expect(generated).toContain("const two = tryInsertServiceHour(");
   expect(generated).toContain("runMergeHours(viewer, [one.id]");
 });

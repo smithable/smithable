@@ -114,7 +114,7 @@ An instruction stays an instruction even when politely phrased as a question: "C
 If the app already does what is asked, answer {"kind":"none","reason":"Already done: …"}. Never change or remove an existing field, page, menu entry or rule unless the request asks for exactly that; a changed menu lists every page that stays in it.
 A record belongs to whoever created it. When the request says it belongs to, is handled by or is the responsibility of a person named in the record, that is setOwner with the record's User field (add the field first when there is none); access for "owner" then means that person.
 Use the exact names of models, fields and pages from the app. New names are camelCase (fields) or PascalCase (models).
-Field types (shorthand): string, text, email, phone, url, int, decimal, money, bool, date, datetime; choices as "a | b | c"; a reference to another model as "Customer"; a list of related records as "Order[]". Append ! for required, add "unique", and "= value" for a default: "email! unique", "int = 60".`;
+Field types (shorthand): string, text, email, phone, url, int, decimal, money, bool, date, datetime; choices as "a | b | c"; a reference to another model as "Customer"; a list of related records as "Order[]". A year on its own is a string, not an int, which is shown as 2,026. Append ! for required, add "unique", and "= value" for a default: "email! unique", "int = 60".`;
 
 /**
  * The operations a model may propose: the project's, its plugins' included, but the whole-file

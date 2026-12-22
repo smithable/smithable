@@ -6,6 +6,7 @@ import {
   type AskIR,
   type AuthIR,
   actionAccess,
+  BUSINESS_TEXTS,
   type ContentIR,
   cardCover,
   cutoutFindings,
@@ -58,6 +59,7 @@ import {
   WINDOW_KEY,
   weekBy,
   windowWords,
+  withBusiness,
   writeExplicit,
 } from "@smithable/core";
 import { readFilm, sizeProblems } from "./film-check.js";
@@ -396,6 +398,7 @@ export function validate(
     io.out(
       `\n${explainSpec(shown.ir, shown.auth, shown.ux, content?.language, content?.initials)}`,
     );
+    for (const line of businessExplained(shown.ir, content)) io.out(`${line}\n`);
     for (const line of payLinksExplained(shown.ir, content)) io.out(`${line}\n`);
     for (const line of sampleOwnersExplained(shown.ir, samples)) io.out(`${line}\n`);
     io.out(
@@ -547,6 +550,36 @@ export function sampleOwnersExplained(ir: SpecIR, samples: SamplesIR | undefined
     });
     return [`sample ${name} records: ${said.join(", ")}`];
   });
+}
+
+/** Where each detail of the firm that a page shows comes from: the part's own text, or `business`. */
+function businessExplained(ir: SpecIR, content: ContentIR | undefined): string[] {
+  if (!content?.business) return [];
+  const { business } = content;
+  const { content: shows, shown } = withBusiness(content, ir);
+  const line = (["name", "address"] as const).filter((key) => business[key]).join(" and ");
+  const lines = ir.pages.flatMap((page) =>
+    (page.pattern.kind === "legal"
+      ? [{ name: "operator", kind: "operator" }]
+      : page.sections.filter(({ kind }) => kind === "contact" || kind === "footer")
+    ).flatMap(({ name, kind }) => {
+      const from = shown.filter((s) => s.page === page.id && s.section === name).map((s) => s.key);
+      const texts = shows.pages[page.id]?.sections?.[name];
+      const own = [...BUSINESS_TEXTS, ...(kind === "footer" ? (["text"] as const) : [])].filter(
+        (key) => texts?.[key] && !from.includes(key),
+      );
+      const said = [
+        from.length
+          ? `${from.map((key) => (key === "text" ? `text (${line})` : key)).join(", ")} from business in smithable.content.yml`
+          : "",
+        own.length ? `${own.join(", ")} its own` : "",
+      ].filter(Boolean);
+      return said.length ? [`${page.id} ${name}: ${said.join("; ")}`] : [];
+    }),
+  );
+  return lines.length
+    ? lines
+    : ["business in smithable.content.yml: shown nowhere (no part of the site has a place for it)"];
 }
 
 /**

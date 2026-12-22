@@ -85,6 +85,27 @@ test("validate --explain says where a form's message goes, and that a hero leads
   );
 });
 
+test("validate --explain says which of the firm's details each part takes from business", async () => {
+  const io = captureIo();
+  const dir = tempDir("smithable-business-");
+  cpSync(join(examples, "painter"), dir, { recursive: true });
+  const file = join(dir, "smithable.content.yml");
+  const own = readFileSync(file, "utf8").replace(
+    "    contact:\n      title: Ask for a quote\n",
+    "    contact:\n      title: Ask for a quote\n      phone: '999'\n",
+  );
+  writeFileSync(file, own);
+  expect(await run(["validate", dir, "--explain"], io)).toBe(0);
+  const said = io.stdout;
+  expect(said).toContain(
+    "home contact: address, email from business in smithable.content.yml; phone its own\n",
+  );
+  expect(said).toContain(
+    "home footer: text (name and address) from business in smithable.content.yml\n",
+  );
+  expect(said).toContain("privacy operator: name, address, email from business in");
+});
+
 test("validate --explain says what each articles page reads, none for a part left out (T2721)", async () => {
   const io = captureIo();
   expect(await run(["validate", join(examples, "status"), "--explain"], io)).toBe(0);

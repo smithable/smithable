@@ -157,6 +157,19 @@ Add a structured construct only if all of the following are true:
 
 Otherwise leave it as free text plus custom code. Review recurring `rules` periodically; the ones that keep appearing are candidates for promotion into the DSL.
 
+#### The firm's details, once
+
+`business` in the content file (name, address, phone, email, hours; docs/spec/v0.1.md) is read by
+contact sections, a footer's line and a privacy page's operator where they say none of their own.
+
+| Growth question | Concrete reason |
+| --- | --- |
+| Common across applications? | Every public site of a firm shows them, most in three or more places: the contact sections, the footer and the privacy page. |
+| Deterministic? | One fallback by the section's kind, worked out before generation; a section's own text wins. No model is asked. |
+| Reduces AI use or ambiguity? | A new number is one operation, where it was one per place, found by searching the texts and sometimes missed. |
+| Technology-neutral? | Five plain texts. |
+| Better than free text plus custom code? | The copies drift apart: a privacy page with an old address is wrong, not only untidy. |
+
 #### Bounded section rhythm, media composition and record emphasis
 
 The existing surface vocabulary changes paper/borders and --section-gap together; density sizes
@@ -513,7 +526,9 @@ Generated pages are short, explicit compositions:
 
 Custom code is linked to the manifest by convention: `actions.calculateShipping` with `custom: true` corresponds to `src/custom/actions/calculateShipping.ts`, and a page with its own component (`smithable customize page:customers`) to `src/custom/pages/customers.tsx`. A custom page replaces only the page's component: the generated route keeps loading data, search and access checks, and the component reads the route's data through TanStack's `getRouteApi`, so the loader's types are its contract. A page or landing section written in code from the start (`custom: Planner`, `repayment: { custom: RepaymentChart }`) is the same arrangement: a generated route (or the landing page) around `src/custom/pages/Planner.tsx` or `src/custom/sections/RepaymentChart.tsx`, created once as a stub, with its props typed in `src/generated/custom.ts`. The compiler generates the typed input/output contract into `src/generated/`, so if the manifest's signature changes, the custom file fails typechecking. That turns drift into a compile error instead of a silent bug.
 
-Custom files may import anything from `generated/` and `kit/`. Generated code imports custom code only at the declared hook points.
+Custom files may import anything from `generated/` and `kit/`; what they should use is `src/generated/use/` ([design/custom-code-surface.md](design/custom-code-surface.md)): per model a thin module of `list`, `get`, `create`, `update` and `remove` (and `first`, `saved`, `toggleSaved` where the model has them) that names no database type, takes a condition by the spec's field names, and hands the call on to the model's data functions, so access, Activity and hooks are the same as for the app's own pages. Generated code imports custom code only at the declared hook points.
+
+**A caller is handed out.** Access rests on who is asking, so those functions take a `Caller`: a frozen copy of the viewer, made by `src/kit/caller.server.ts`, which remembers each one and the request, incoming call or job it was made for. `currentCaller()` gives one, and so does every hook point that names a viewer (an action, a query, a hook, an incoming call). One built by hand, copied, changed or kept for another request is refused at run time, and the first two by the type check too. `Caller` is a `Viewer`, so code that takes a `Viewer` is called as before. The generated access tests go through these modules for every role; a test of custom code gets its callers from `caller("<role>")` (`src/kit/testing.ts`), which works in a test run only.
 
 **Hook points.** Behaviour that follows a change ("when an order is placed, send a confirmation") needs no construct in the spec: the generated `src/generated/hooks.ts` types, per model, what may run after a record is created, changed or deleted, plus daily jobs, and calls what `src/custom/hooks.ts` (created once) and a plugin's own hooks file put there. A hook runs on the server in the request that made the change, after it is saved, with the viewer who made it; it may use the data functions, so it keeps the access rules; a hook that throws fails the request. Daily jobs run in production a day after the server started. Jobs and integrations, when they become constructs, generate onto these points.
 

@@ -371,13 +371,16 @@ export function Toolbar({
                     )}
                   </div>
                 )}
-                {!audioHidden && hint.active !== "smith-hidden" && foldedHint}
-                <StudioHint
-                  at="smith-hidden"
-                  active={hint.active}
-                  dismiss={hint.dismiss}
-                  returnFocus={() => smithFace.current?.focus()}
-                />
+                {/* Waits while a menu or a dialog is open (styles.css); the call above does not. */}
+                <div data-smith-hint className="space-y-1">
+                  {!audioHidden && hint.active !== "smith-hidden" && foldedHint}
+                  <StudioHint
+                    at="smith-hidden"
+                    active={hint.active}
+                    dismiss={hint.dismiss}
+                    returnFocus={() => smithFace.current?.focus()}
+                  />
+                </div>
               </div>
             </div>
           </div>

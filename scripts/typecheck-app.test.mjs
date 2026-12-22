@@ -9,12 +9,12 @@ function runTypecheck(t, args) {
   const root = mkdtempSync(join(tmpdir(), "typecheck-app-test-"));
   t.after(() => rmSync(root, { force: true, recursive: true }));
   const scripts = join(root, "scripts");
-  const fixture = join(scripts, "fixtures", "custom-action-inputs");
+  const fixtures = ["custom-action-inputs", "custom-code"].map((f) => join(scripts, "fixtures", f));
   const cli = join(root, "packages", "cli", "dist");
   const bin = join(root, "bin");
   const calls = join(root, "calls");
-  for (const dir of [fixture, cli, bin]) mkdirSync(dir, { recursive: true });
-  writeFileSync(join(fixture, "smithable.yml"), "fixture");
+  for (const dir of [...fixtures, cli, bin]) mkdirSync(dir, { recursive: true });
+  for (const fixture of fixtures) writeFileSync(join(fixture, "smithable.yml"), "fixture");
   copyFileSync(new URL("./typecheck-app.sh", import.meta.url), join(scripts, "typecheck-app.sh"));
   writeFileSync(
     join(cli, "bin.js"),
@@ -25,7 +25,7 @@ if (command === "new" && flag === "--starter") {
   fs.mkdirSync(dir);
   fs.appendFileSync(process.env.TYPECHECK_CALLS, "new " + starter + "\\n");
 } else if (command === "generate" && fs.existsSync("smithable.yml")) {
-  fs.appendFileSync(process.env.TYPECHECK_CALLS, "generate custom-action-inputs\\n");
+  fs.appendFileSync(process.env.TYPECHECK_CALLS, "generate " + require("node:path").basename(dir) + "\\n");
 } else {
   process.exit(1);
 }
@@ -41,7 +41,7 @@ appendFileSync(process.env.TYPECHECK_CALLS, "lock " + basename(dirname(file)) + 
   );
   writeFileSync(
     join(bin, "pnpm"),
-    '#!/usr/bin/env bash\nset -eu\n[ "$#" = 1 ] && [ "$1" = typecheck ] || exit 1\nprintf "typecheck %s\\n" "$(basename "$PWD")" >> "$TYPECHECK_CALLS"\n',
+    '#!/usr/bin/env bash\nset -eu\n[ "$#" = 1 ] && { [ "$1" = typecheck ] || [ "$1" = test ]; } || exit 1\nprintf "$1 %s\\n" "$(basename "$PWD")" >> "$TYPECHECK_CALLS"\n',
     { mode: 0o755 },
   );
   const result = spawnSync("bash", [join(scripts, "typecheck-app.sh"), ...args], {
@@ -63,6 +63,9 @@ test("the default app checks cover product and keep booking as the lockfile samp
     "typecheck invoicing",
     "generate custom-action-inputs",
     "typecheck custom-action-inputs",
+    "generate custom-code",
+    "typecheck custom-code",
+    "test custom-code",
     "new product",
     "typecheck product",
   ]);

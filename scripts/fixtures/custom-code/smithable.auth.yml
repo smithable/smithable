@@ -1,0 +1,7 @@
+smithableAuth: 0.1
+signIn: { providers: [email], allowedDomains: [example.test] }
+defaultAccess: private
+defaultRole: sales
+roles:
+  admin: {}
+  sales: { pages: all, actions: [closeOrder], create: all, read: [Customer], write: [Customer] }

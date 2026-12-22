@@ -1,0 +1,39 @@
+smithable: 0.1
+app: { name: Order Desk }
+models:
+  Customer:
+    fields: { name: string!, note: text }
+  Order:
+    fields:
+      number: string!
+      customer: Customer!
+      status: open | closed
+      total: money
+      paid: bool
+      placedAt: datetime
+      dueOn: date
+  # A model whose file name is one the folder of use modules has for its own.
+  Caller:
+    fields: { phone: phone! }
+actions:
+  closeOrder:
+    custom: true
+    input: { order: 'Order!' }
+    intent: Close an order.
+queries:
+  openOrders:
+    custom: true
+    returns: 'Order[]'
+    intent: The orders not closed yet.
+incoming:
+  paymentReceived:
+    custom: true
+    as: sales
+pages:
+  overview:
+    dashboard:
+      open: { query: openOrders }
+  customers: { crud: Customer }
+  orders: { crud: Order, actions: [closeOrder] }
+  callers: { crud: Caller }
+ledger: { on: Order }

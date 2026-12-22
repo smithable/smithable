@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmdirSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { KEPT_CONFIG, KEPT_REPORT, keptRunFiles } from "@smithable/adapter-tanstack";
+import { KEPT_CONFIG, KEPT_REACHED, KEPT_REPORT, keptRunFiles } from "@smithable/adapter-tanstack";
 import {
   type AuthIR,
   type Check,
@@ -191,7 +191,13 @@ export async function runCopy(dir: string, revision: string): Promise<Ran> {
             ? "The check took too long and was stopped."
             : "The check could not be run on the app's code: see smithable verify --depth tests.",
       };
-    const found = foundIn(readFileSync(report, "utf8"));
+    const text = readFileSync(report, "utf8");
+    if (text === KEPT_REACHED)
+      return {
+        read,
+        why: "The app's own code tried to reach something outside the app, which this check stops.",
+      };
+    const found = foundIn(text);
     return found ? { read, found } : { read, why: "The check's report could not be read." };
   } catch (error) {
     return { read, why: `The check could not be run: ${(error as Error).message}` };
