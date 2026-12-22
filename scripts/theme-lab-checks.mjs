@@ -151,14 +151,15 @@ export async function checkThemeLab(page, context) {
   for (const asset of FONT_ASSETS) {
     console.log(`  checking font ${asset.font}`);
     await page.getByLabel("Heading font", { exact: true }).selectOption(asset.font);
-    await inLabFrame(page, (frame) =>
-      frame.waitForFunction(
+    // The font is waited for in the same frame it is checked in, again together if it goes away.
+    await inLabFrame(page, async (frame) => {
+      await frame.waitForFunction(
         (family) =>
           document.getElementById("sm-theme")?.textContent.includes(`--font-heading: "${family}"`),
         asset.family,
-      ),
-    );
-    await inLabFrame(page, (frame) => checkLoadedFont(frame, asset));
+      );
+      await checkLoadedFont(frame, asset);
+    });
   }
   assert.deepEqual(failures, [], "font requests failed");
   console.log(

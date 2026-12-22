@@ -28,7 +28,7 @@ import { listening } from "./gate-ports.mjs";
 import { saveNotFoundTrace } from "./not-found-trace.mjs";
 import { P } from "./patience.mjs";
 import { checkPicturePicker } from "./picture-picker-browser.mjs";
-import { checkPorts } from "./ports.mjs";
+import { checkPorts, claimPort } from "./ports.mjs";
 import { checkPreviewPages } from "./preview-pages-checks.mjs";
 import { checkProjectLookApply } from "./project-look-checks.mjs";
 import { receipt } from "./receipt.mjs";
@@ -258,6 +258,13 @@ for (const [signal, code] of [
   process.on(signal, () => process.exit(code));
 // A stand-in model, so describing a change works without a real one.
 const model = await startFakeModel();
+// A server left on Studio's port or its preview's (an app from another run) would be walked in
+// Studio's place, after half an hour of waits (T4417): said at once instead.
+for (const [at, what] of [
+  [port, "Studio"],
+  [port + 1, "Studio's preview"],
+])
+  await claimPort(at, what, 0);
 const server = spawn("node", [cli, "studio", dir, "--port", String(port)], {
   detached: true,
   env: {
