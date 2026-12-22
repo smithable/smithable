@@ -29,7 +29,7 @@ import { type FilesPlan, type LockedOperation, type Outcome, runFilesChange } fr
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
-import { stepsDone } from "./recorded-steps.js";
+import { mayBeAnother, noteRemade, type Remade, stepsDone } from "./recorded-steps.js";
 
 /**
  * Apply this version (docs/design/apply-old-version.md): an earlier version's definition made
@@ -453,10 +453,7 @@ function keptThen(
     ),
   );
   for (const rule of rules)
-    if (
-      rule.confirmed &&
-      (remade.records || !lasting.has(rule.as) || remade.roles.some((r) => !r.has(rule.as)))
-    )
+    if (rule.confirmed && (mayBeAnother(remade, rule.as) || !lasting.has(rule.as)))
       editor.remove(["rules", rule.name, "confirmed"]);
   settleKept(editor, target, { text, ir: today.ir, names });
   const says = keptConsequences({ ...today, text }, { ...target, text: editor.text }, names);
@@ -489,33 +486,6 @@ interface Renames {
   remade: Remade;
   /** The history since the version could not be followed: what was renamed is not known. */
   unresolved?: boolean;
-}
-
-interface Remade {
-  /** A model or a field may be another than the version's. */
-  records: boolean;
-  /** The roles there were at a step inside a change, at each that sets them; none when it is not known. */
-  roles: Set<string>[];
-}
-
-/** Notes what one operation of several may take away, for a later one to make again. */
-function noteRemade(remade: Remade, op: string | undefined, args: Record<string, unknown>): void {
-  if (op === "setRoles")
-    remade.roles.push(new Set(["admin", ...Object.keys((args.roles as object | undefined) ?? {})]));
-  if (op === "setSignUp") remade.roles.push(new Set());
-  if (op !== "editSpec") return;
-  const path = Array.isArray(args.path) ? args.path : [];
-  const file = args.file ?? SPEC_FILES.spec;
-  if (file === SPEC_FILES.auth && (!path.length || (path[0] === "roles" && path.length < 3)))
-    remade.roles.push(new Set());
-  // A whole file, all models, a model or its fields, or one field taken away.
-  if (
-    file === SPEC_FILES.spec &&
-    (!path.length ||
-      (path[0] === "models" &&
-        (path.length < 3 || (path[2] === "fields" && (path.length < 4 || args.value === null)))))
-  )
-    remade.records = true;
 }
 
 const NO_NAMES: KeptNames = { model: () => undefined, field: () => undefined };

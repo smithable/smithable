@@ -830,3 +830,33 @@ test("undoing an earlier rename keeps the yes, under the name it goes back to", 
     expect(isConfirmed(keptRule(dir))).toBe(true);
   }
 });
+
+test("undoing a batch that gave an old name to a new field asks again", async () => {
+  const away = { op: "renameField", args: { model: "Lesson", from: "startsAt", to: "beginsAt" } };
+  const gone = [
+    {
+      op: "editSpec",
+      args: { path: ["models", "Booking", "capacity", "cancelUntil"], value: null },
+    },
+    { op: "removeField", args: { model: "Lesson", field: "startsAt" } },
+  ];
+  const made = {
+    op: "addField",
+    args: { model: "Lesson", field: "startsAt", type: "datetime" },
+  };
+  const deadline = {
+    op: "editSpec",
+    args: { path: ["models", "Booking", "capacity", "cancelUntil"], value: "lesson.startsAt" },
+  };
+  for (const first of [[away], gone]) {
+    const dir = project();
+    commitEdit(dir, "smithable.yml", booking("      cancelUntil: lesson.startsAt\n"));
+    const batch = await op(dir, "batch", { operations: [...first, made, deadline] });
+    await keep(dir);
+    expect(isConfirmed(keptRule(dir))).toBe(true);
+    await op(dir, "editSpec", { path: ["app", "name"], value: "Classes" });
+    const io = captureIo();
+    expect(await undoChange(dir, io, batch, { yes: true }), io.stderr).toBe(0);
+    expect(keptRule(dir).confirmed).toBeUndefined();
+  }
+});

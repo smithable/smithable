@@ -2,11 +2,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, rmSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import {
-  type KeptRename,
   keptAfterUndo,
-  namesAfter,
   validateAuth,
+  validateKept,
   validateSpec,
+  YamlEditor,
 } from "@smithable/core";
 import {
   databasePath,
@@ -44,7 +44,7 @@ import {
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
-import { stepsBack, stepsDone } from "./recorded-steps.js";
+import { mayBeAnother, undoneNames } from "./recorded-steps.js";
 import { reopenScratchForCleanup, scratchDir, sealScratch, treeText } from "./secrets.js";
 import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
 import { undoLookFields } from "./undo-look-fields.js";
@@ -350,20 +350,13 @@ function keptAfter(dir: string, files: FilesPlan["files"], undone: string): stri
   const [today, after] = [read(now), read(next)];
   if (!today || !after) return undefined;
   // The renames the change made are taken back with it.
-  const message = git(dir, ["log", "-1", "--format=%B", undone]).out;
-  const renames = stepsBack(stepsDone(dir, message) ?? []).flatMap(({ op, args }): KeptRename[] => {
-    const { model, from, to } = args;
-    if (typeof from !== "string" || typeof to !== "string") return [];
-    if (op === "renameModel") return [{ kind: "rename-model", from, to }];
-    return op === "renameField" && typeof model === "string"
-      ? [{ kind: "rename-field", model, from, to }]
-      : [];
-  });
-  const settled = keptAfterUndo(text, after, {
-    text: now[SPEC_FILES.kept],
-    ir: today.ir,
-    names: namesAfter(renames),
-  });
+  const { names, remade } = undoneNames(dir, undone);
+  const before = { text: now[SPEC_FILES.kept], ir: today.ir, names };
+  const editor = new YamlEditor(keptAfterUndo(text, after, before));
+  for (const rule of validateKept({ path: SPEC_FILES.kept, text: editor.text }).rules)
+    if (rule.confirmed && mayBeAnother(remade, rule.as))
+      editor.remove(["rules", rule.name, "confirmed"]);
+  const settled = editor.text;
   return settled === text ? undefined : settled;
 }
 
