@@ -713,8 +713,9 @@ export function verify(
   deepen(v, flags.record ? "browser" : depth);
   if (flags.record) {
     // The lower checks of a kept result for this revision are reused when they passed (or had
-    // nothing to run); otherwise they run first.
+    // nothing to run); otherwise they run first, unless the spec has errors.
     if (
+      checkOf(v, "spec").state !== "failed" &&
       !(["typecheck", "tests"] as const).every((id) =>
         ["passed", "not-configured"].includes(checkOf(v, id).state),
       )

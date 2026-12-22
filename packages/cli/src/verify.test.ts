@@ -369,6 +369,11 @@ test("of another engine's result only what the change itself did still counts", 
 test("what the change did stands also when this engine refuses the spec", () => {
   const dir = project();
   writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\nmodels: 3\n");
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({ scripts: { typecheck: "node -e \"require('fs').writeFileSync('ran','')\"" } }),
+  );
+  writeFileSync(join(dir, ".gitignore"), "data\nran\n");
   git(dir, ["add", "-A"]);
   git(dir, ["commit", "-q", "-m", "a spec this engine refuses"]);
   const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
@@ -386,6 +391,18 @@ test("what the change did stands also when this engine refuses the spec", () => 
     for (const id of ["generate", "migrate", "data", "outside"] as const)
       expect(checkOf(now, id)).toEqual(checkOf(v, id));
   }
+  // And a browser report is not recorded, with nothing of the app's run for it.
+  const report = join(tempDir("smithable-report-"), "report.json");
+  writeFileSync(
+    report,
+    JSON.stringify({ revision, status: "passed", steps: [{ status: "passed" }] }),
+  );
+  const io = captureIo();
+  expect(verify(dir, io, { json: true, record: report })).toBe(1);
+  const now = JSON.parse(io.stdout) as Verification;
+  expect(checkOf(now, "typecheck").reason).toBe("blocked by spec");
+  expect(checkOf(now, "browser").state).toBe("not-run");
+  expect(existsSync(join(dir, "ran"))).toBe(false);
 });
 
 test("a browser report another engine made is refused; one that names none is taken", () => {
