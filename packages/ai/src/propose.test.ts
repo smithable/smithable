@@ -546,6 +546,28 @@ describe("a create, read or write a role loses", () => {
     expect(done.kind).toBe("change");
   });
 
+  test("the question keeps the plan without the step that takes access, for No, keep it (T4661)", async () => {
+    const both = {
+      kind: "operations",
+      operations: [...addPhone.operations, ...narrowed.operations],
+    };
+    const result = await ask("hello, add a phone number to customers", scripted([both, both]));
+    expect(result).toMatchObject({
+      kind: "question",
+      keep: {
+        operations: [{ op: "addField" }],
+        note: "Nobody loses access now. Left out of the plan: sales may add orders.",
+      },
+    });
+    expect((result as { keep: { operations: unknown[] } }).keep.operations).toHaveLength(1);
+    // A plan of nothing but the step that takes access has nothing to keep.
+    const alone = await ask(
+      "hello, add a phone number to customers",
+      scripted([narrowed, narrowed]),
+    );
+    expect(alone).not.toHaveProperty("keep");
+  });
+
   test("a loss the request asks for is asked too: no wording lets one through unasked", async () => {
     // The model sends the same plan again, as it is told to when the request asks for it.
     const model = scripted([narrowed, narrowed]);

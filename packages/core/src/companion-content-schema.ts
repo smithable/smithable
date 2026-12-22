@@ -28,6 +28,31 @@ const picture = (description?: string, film?: JsonSchema): JsonSchema => ({
       description:
         "What the picture is, as the image library said when it was placed: an AI picture that looks real, a drawn AI picture, or a photograph. The badge's default follows it.",
     },
+    library: {
+      type: "object",
+      description:
+        "Where a stored photograph from the hosted service's picture library came from, beside kind: photograph; written by setSectionPicture from the service's record, never by hand.",
+      required: ["provider", "style", "subject"],
+      additionalProperties: false,
+      properties: {
+        provider: {
+          type: "string",
+          pattern: "^[a-z0-9][a-z0-9-]{0,31}$",
+          description: "The picture provider's lower-case name.",
+        },
+        style: {
+          type: "string",
+          pattern: "^[a-z0-9][a-z0-9-]{0,31}$",
+          description: "The picture style's lower-case name, so a later change of style finds it.",
+        },
+        subject: { type: "string", minLength: 1, description: "What the picture shows." },
+        cutout: {
+          const: true,
+          description:
+            "A licensed cut-out (picture-providers.md §4): a transparent subject that fills a split hero's foreground whole, never a backdrop. Only a hero's own picture, in a split layout, without a film; the service's record says it.",
+        },
+      },
+    },
     kept: {
       const: true,
       description:

@@ -31,7 +31,7 @@ pages:
 | Information in records | every model with an email or phone field or a field referring to a user: the model's label, the fields' labels, who may read them (visitors, signed-in people, or the roles), from the access rules |
 | Uploads | whether any model has pictures or documents |
 | Cookies | one session cookie when there is sign-in, none otherwise; the analytics setting: a cookie-free counter is named, Google Analytics with the consent bar |
-| Mail | sign-in and invitations; the `outgoing` entries' models |
+| Mail | sign-in and invitations; each crud page's `contact`: that what is written there is mailed, with the sender's name and address, to the record's own person, and the model a copy is kept as; the `outgoing` entries' models, and that a custom action mails when its input names no record; for an app with any of these, the mail service from the running app's settings (`SMTP_URL` or `SMTP_HOST`, the server's name alone, and only when it is a known public service's: another name may be private to its network) |
 | Logs and backups | the kit's fixed facts: the access log's 90 days, the activity log's 12 months with names blanked after 90; backups, and `hosting` when given |
 | Your rights | access, correction, removal, objection; the operator's email; the supervisory authority |
 | More | the maker's own `more` part, after the generated text |

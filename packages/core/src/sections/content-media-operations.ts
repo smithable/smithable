@@ -6,6 +6,7 @@ import {
   IMAGE_SRC,
   sectionTakesPicture,
 } from "../content.js";
+import { cutoutLayout } from "../cutout.js";
 import type { YamlEditor, YamlValue } from "../edit.js";
 import type { SpecIR } from "../ir.js";
 import { mediaSlots } from "../media.js";
@@ -28,7 +29,7 @@ export const setSectionPicture: Operation<{
   asset?: string;
   generated?: boolean;
   rendition?: { width: number; widths?: number[] };
-  library?: { provider: string; style: string; subject: string };
+  library?: { provider: string; style: string; subject: string; cutout?: true };
   alt?: string;
   item?: number;
   was?: string;
@@ -85,6 +86,11 @@ export const setSectionPicture: Operation<{
           provider: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,31}$" },
           style: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,31}$" },
           subject: { type: "string", minLength: 1 },
+          cutout: {
+            enum: [true],
+            description:
+              "A licensed cut-out, the foreground of a split hero (picture-providers.md §4): the service's record says so, and the operation takes it only for a hero's own picture in a split layout.",
+          },
         },
         "x-host": true,
       },
@@ -101,7 +107,7 @@ export const setSectionPicture: Operation<{
       was: {
         type: "string",
         description:
-          "The file the caller saw there (a review's row); refused when another is there now.",
+          "The file the caller saw there (a review's row), empty for none; refused when another is there now.",
       },
     },
   },
@@ -120,7 +126,7 @@ export const setSectionPicture: Operation<{
   },
   destructive: () => false,
   apply(
-    { content, translations },
+    { content, translations, ux },
     { page, section, src: file, asset, generated, rendition, library, alt, item, was },
     ir,
   ) {
@@ -139,7 +145,12 @@ export const setSectionPicture: Operation<{
         ? ["pages", page, section, "image"]
         : ["pages", page, section, "items", String(item), "image"];
     const there = content.get([...picturePath, "src"]) ?? content.get([...picturePath, "asset"]);
-    if (was !== undefined && there !== was)
+    // A cut-out replaces only the picture the owner saw there, "" for none (picture-providers.md §4).
+    if (library?.cutout === true && was === undefined)
+      throw new OperationError(
+        "A cut-out replaces the picture the owner saw there: say which (was; empty for none).",
+      );
+    if (was !== undefined && there !== (was === "" ? undefined : was))
       throw new OperationError(
         `The picture there is no longer ${was}: another change came between. Look again.`,
       );
@@ -231,8 +242,25 @@ export const setSectionPicture: Operation<{
           provider: library.provider,
           style: library.style,
           subject: library.subject.trim(),
+          ...(library.cutout === true ? { cutout: true } : {}),
         },
       });
+    // A cut-out fills a split hero's foreground, whole (picture-providers.md §4): nowhere else, and no
+    // film over it. A new picture or a removal clears the marker with the rest of the image, and an
+    // undo restores both together, so the owner's copy needs no second Keep.
+    if (library?.cutout === true) {
+      const layout = ux.get(["pages", page, "sections", section, "layout"]);
+      if (found.kind !== "hero" || item !== undefined)
+        throw new OperationError("A cut-out is the picture of a hero, not of another place.");
+      if (!cutoutLayout(layout))
+        throw new OperationError(
+          `A cut-out fills a split hero's foreground; the ${section} section is ${String(layout)}. Choose the split layout first.`,
+        );
+      if (image.film !== undefined)
+        throw new OperationError(
+          "A cut-out has no film over it: remove the film first, or choose the picture again.",
+        );
+    }
     if (same && made && !made.widths) delete image.widths;
     if (append) {
       if (content.has(items)) content.appendItem(items, { image });
@@ -448,6 +476,10 @@ export const setSectionFilm: Operation<{
       throw new OperationError(
         `The ${section} section has no picture: a film plays over one, so set the picture first.`,
       );
+    if (content.get([...image, "library", "cutout"]) === true)
+      throw new OperationError(
+        "A cut-out fills the hero whole and has no film over it: replace the picture first.",
+      );
     if (src !== undefined && record)
       throw new OperationError("A file under public/images/ has no stored record.");
     if (src !== undefined && !FILM_SRC.test(src))
@@ -539,7 +571,7 @@ export const keepPicture: Operation<{
       was: {
         type: "string",
         description:
-          "The file the caller saw there (a review's row); refused when another is there now.",
+          "The file the caller saw there (a review's row), empty for none; refused when another is there now.",
       },
     },
   },

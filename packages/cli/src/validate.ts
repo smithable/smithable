@@ -8,6 +8,7 @@ import {
   actionAccess,
   type ContentIR,
   cardCover,
+  cutoutFindings,
   type Diagnostic,
   DUE_WITHIN,
   deadlineText,
@@ -199,6 +200,12 @@ export function loadSpec(
     print(result.diagnostics);
     if (!result.ux) return failed(uxPath, result.diagnostics);
     ux = result.ux;
+  }
+  // A licensed cut-out stands only in a split hero's own picture, which the two files say together.
+  const placed = cutoutFindings(ir, content, ux, contentPath);
+  if (placed.length) {
+    print(placed);
+    return failed(contentPath, placed);
   }
   const sampleFiles = projectFiles(dirname(path), "samples");
   // The sample users, people of the sample data who act in a development build.

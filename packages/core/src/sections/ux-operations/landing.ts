@@ -1,6 +1,7 @@
 // The ux file's landing page operations (../ux-operations.ts): a page's frame, a landing page's
 // width and its sections' looks.
 
+import { cutoutLayout } from "../../cutout.js";
 import { CARDS_LOOKS, FIELD_LOOKS, HEADER_MATERIALS } from "../../look-plugins.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { HERO_ACROSS } from "../../section-looks.js";
@@ -353,6 +354,19 @@ export const setSectionLook: Operation<{
       );
       return [];
     }
+    // A cut-out fills a split hero's foreground: another layout would crop it or turn it into a
+    // backdrop, so the picture is replaced or removed first (picture-providers.md §4).
+    if (
+      kind === "hero" &&
+      key === "layout" &&
+      value !== "default" &&
+      value !== "inherit" &&
+      !cutoutLayout(value) &&
+      editors.content.get(["pages", page, section, "image", "library", "cutout"]) === true
+    )
+      throw new OperationError(
+        `The ${section} section's picture is a cut-out, which fills a split hero: replace or remove the picture before choosing ${value}.`,
+      );
     const number = Number(value);
     const typed =
       allowed !== "text" && typeof allowed[0] === "number"

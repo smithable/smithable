@@ -4,6 +4,7 @@
 
 import {
   type AuthIR,
+  channelsOf,
   isUpload,
   modelAccess,
   type PageIR,
@@ -121,6 +122,31 @@ export function legalFacts(
     ir.incoming.some((i) => i.custom) ||
     ir.pages.some((p) => p.pattern.kind === "custom") ||
     own.custom !== undefined;
+  // The contact forms on records' pages: each mails what is written to the record's own person
+  // (or the user a field names), and may keep a copy as a record. One that names nobody only keeps.
+  const mailContact = ir.pages.flatMap((p) =>
+    p.pattern.kind === "crud" && p.contact?.to
+      ? [
+          {
+            about: plural(p.pattern.model),
+            ...(p.contact.keep ? { keeps: plural(p.contact.keep) } : {}),
+          },
+        ]
+      : [],
+  );
+  // What each outgoing mail is about: its record's model, or for a custom action the models its
+  // input names. An action that names none sends its mail to a role, about no record.
+  const mailed = ir.outgoing
+    .filter((o) => channelsOf(o)?.includes("mail"))
+    .map(({ when }) =>
+      ir.models.filter((m) =>
+        "model" in when
+          ? m.name === when.model
+          : ir.actions
+              .find((a) => a.name === when.custom)
+              ?.input.some((f) => f.type.kind === "relation" && f.type.model === m.name),
+      ),
+    );
   const payProvider = PAYMENT_NAMES[ctx.options.paymentProvider ?? ""];
   return {
     app: code("app.name"),
@@ -146,23 +172,9 @@ export function legalFacts(
           },
         }
       : {}),
-    mailAbout: [
-      ...new Set(
-        ir.outgoing
-          .filter((o) => o.to === "mail")
-          // A custom action's mail is about the records its input names.
-          .flatMap((o) =>
-            "model" in o.when
-              ? ir.models.filter((m) => "model" in o.when && m.name === o.when.model)
-              : ir.models.filter((m) =>
-                  ir.actions
-                    .find((a) => "custom" in o.when && a.name === o.when.custom)
-                    ?.input.some((f) => f.type.kind === "relation" && f.type.model === m.name),
-                ),
-          )
-          .map((m) => t.modelPluralLabel(m).toLowerCase()),
-      ),
-    ],
+    ...(mailContact.length ? { mailContact } : {}),
+    mailAbout: [...new Set(mailed.flat().map((m) => t.modelPluralLabel(m).toLowerCase()))],
+    ...(mailed.some((about) => !about.length) ? { mailDone: true } : {}),
     // Payments (payments.md): what is paid for on the provider's page.
     ...(ir.payments.length
       ? {
@@ -249,6 +261,10 @@ function legalSentences(language: string): string {
   return kept.join("\n");
 }
 
+/** Whether the app sends mail beyond signing in: then the page names the mail service. */
+const mailsMore = (facts: ReturnType<typeof privacyFacts>) =>
+  Boolean(facts.mailContact || facts.mailDone || facts.mailAbout.length);
+
 /** A value as JSON with its keys sorted, so the same facts always write the same text. */
 const sorted = (value: unknown): unknown =>
   Array.isArray(value)
@@ -295,10 +311,12 @@ export function legalRoute(
   // What only the running app knows (§6.1): read when the page is shown, never frozen in.
   const ai = Boolean(facts.assistant);
   const sms = Boolean(facts.smsAbout);
-  const running = ai || sms;
+  const mail = mailsMore(facts);
+  const running = ai || sms || mail;
   if (running) imports.add("@tanstack/react-start", "createServerFn");
   if (ai) imports.add("#/kit/assistant.server", "aiFacts");
   if (sms) imports.add("#/kit/sms.server", "smsProvider");
+  if (mail) imports.add("#/kit/mail", "mailServer");
   const page_ = `<LegalPage title={${t.pageTitleOf(page.id)}} facts={facts}${running ? " running={Route.useLoaderData()}" : ""} />`;
   return `${HEADER}${imports.render()}
 /** What the page says, from the app's definition when it was generated. */
@@ -307,8 +325,8 @@ const facts: LegalFacts = ${literal({ ...facts, ...(reviewedOn ? { reviewedOn } 
 ${
   running
     ? `
-/** What the app is set up with now: the AI model's provider and region, the SMS provider. */
-const runningFacts = createServerFn().handler(async () => ({${ai ? "\n  ai: aiFacts()," : ""}${sms ? "\n  sms: smsProvider()," : ""}
+/** What the app is set up with now: the AI model's provider and region, the SMS provider, the mail server. */
+const runningFacts = createServerFn().handler(async () => ({${ai ? "\n  ai: aiFacts()," : ""}${sms ? "\n  sms: smsProvider()," : ""}${mail ? "\n  mail: mailServer()," : ""}
 }));
 `
     : ""

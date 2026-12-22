@@ -7180,14 +7180,20 @@ async function askPanelFlow(dir, base) {
             }),
           [words, isFinal, which],
         );
+      // Heard words come from outside React, which draws them a moment later: wait for that.
       await hear("my ta", false);
+      await askSheet.locator('[data-part="dictation-hearing"]').waitFor();
       if ((await questionBox.inputValue()) !== "show")
         throw new Error("words still being worked on were put in the box");
       await hear("my tasks", true);
-      if ((await questionBox.inputValue()) !== "show my tasks")
-        throw new Error(
-          `dictation did not add to what was typed: ${await questionBox.inputValue()}`,
-        );
+      const until = Date.now() + 5000 * P;
+      while ((await questionBox.inputValue()) !== "show my tasks") {
+        if (Date.now() > until)
+          throw new Error(
+            `dictation did not add to what was typed: ${await questionBox.inputValue()}`,
+          );
+        await page.waitForTimeout(50);
+      }
       // Never sent by itself: no turn in the log.
       if (await askSheet.locator('[data-chat="turn"]').count())
         throw new Error("dictation sent the question");
@@ -9263,6 +9269,10 @@ async function legalCheck(dir, base) {
   if (parts < 5) problems.push(`only ${parts} parts`);
   for (const word of ["cookie", "sign in", "90 days"])
     if (!html.toLowerCase().includes(word)) problems.push(`nothing about "${word}"`);
+  // A contact form on a record's page mails what is written: said, and not that mail is only for
+  // signing in (T4665).
+  if (/^ {4}contact: (owner|\{ to:)/m.test(spec) !== html.includes("what you write is mailed"))
+    problems.push("a contact form's mail is not told as the app has it");
   const home = await (await fetch(`${base}/`)).text();
   if (!home.includes(`href="${route}"`)) problems.push("the home page does not link to it");
   const ok = problems.length === 0;

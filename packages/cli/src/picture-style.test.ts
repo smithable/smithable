@@ -174,6 +174,25 @@ test("T1877 the wizard's slots: placed section pictures by subject, and licensed
   ]);
 });
 
+test("a licensed cut-out is no photo slot: a style leaves the hero's foreground as it is", () => {
+  const dir = oldApp();
+  const ASSET = "m_01hz8k3q4r5s6t7v8w9x0y1z2a";
+  const content = [
+    "smithableContent: 0.1",
+    "pages:",
+    "  home:",
+    "    hero:",
+    `      image: { asset: ${ASSET}, alt: A cafe jug, kind: photograph, library: { provider: a-source, style: studio, subject: Cafe, cutout: true } }`,
+    "    gallery:",
+    "      items:",
+    `        - image: { asset: ${ASSET}, alt: A cafe, kind: photograph, library: { provider: a-source, style: studio, subject: Cafe } }`,
+    "",
+  ].join("\n");
+  expect(librarySlots(dir, version, content).map((s) => [s.section, s.item])).toEqual([
+    ["gallery", 0],
+  ]);
+});
+
 test("a style is offered only when it has a picture for every library picture the app holds", () => {
   const dir = oldApp();
   expect(offeredStyles(dir, version).map((s) => s.id)).toEqual(["lifelike", "pastel"]);
