@@ -77,7 +77,7 @@ export function TextBox({
   };
   const listId = useId();
   // A text that already has lines keeps them, marked or not.
-  if (lines || state.text.includes("\n"))
+  if (lines || state.seen.includes("\n") || state.text.includes("\n"))
     return (
       <textarea
         aria-label={label}

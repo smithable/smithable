@@ -215,10 +215,10 @@ function Row({
         <code className="text-xs text-quiet">{path}</code>
       </td>
       <td className="py-1.5">
-        {text.includes("\n") ? (
+        {text.includes("\n") || said.includes("\n") ? (
           <textarea
             aria-label={`${text} in ${nameOf(language)}`}
-            rows={text.split("\n").length}
+            rows={Math.max(2, text.split("\n").length, said.split("\n").length)}
             value={value}
             placeholder="Not translated"
             onChange={(e) => setValue(e.target.value)}
