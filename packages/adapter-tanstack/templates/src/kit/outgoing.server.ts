@@ -525,12 +525,14 @@ async function sendMails(now: number): Promise<number> {
           () =>
             db.transaction((tx) => {
               // Delivered, the row no longer needs a working link; kept in the outbox, it is the
-              // only copy and keeps it.
+              // only copy and keeps it. What a visitor wrote is on the record it was kept as, and
+              // goes when that goes: no second copy stays here.
+              const text = codes ? "" : withoutTokens(mail.text);
               tx.update(outgoingMail)
                 .set({
                   sentAt: new Date(),
                   tries: mail.tries + 1,
-                  ...(mailConfigured() ? { text: withoutTokens(mail.text) } : {}),
+                  ...(mailConfigured() ? { text, ...(codes ? { replyTo: null } : {}) } : {}),
                 })
                 .where(eq(outgoingMail.id, mail.id))
                 .run();

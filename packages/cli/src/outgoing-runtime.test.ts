@@ -35,6 +35,7 @@ function fixture() {
     body?: string;
     target?: string;
     entry?: string;
+    text?: string;
   };
   const audited: object[] = [];
   const log = { warn: vi.fn(), error: vi.fn() };
@@ -391,6 +392,18 @@ test("a contact form's mail that is refused, tried again and given up says only 
   expect(
     JSON.stringify([row?.error, f.audited, f.log.warn.mock.calls, f.log.error.mock.calls]),
   ).not.toMatch(/karin|porch/i);
+});
+
+test("a contact form's mail that went keeps no copy of what the visitor wrote; another mail keeps its text", async () => {
+  const f = fixture();
+  f.load().queueContact(written, { model: "Enquiry", record: 40 });
+  f.rows.mail.push({ ...f.row(2), entry: "projectMade", text: "A project was made" });
+  await vi.advanceTimersByTimeAsync(0);
+  const [contact, other] = f.rows.mail;
+  expect(f.sendMail).toHaveBeenCalledWith(expect.objectContaining({ text: written.text }));
+  expect(contact?.sentAt).toBeInstanceOf(Date);
+  expect(contact).toMatchObject({ text: "", replyTo: null });
+  expect(other).toMatchObject({ text: "A project was made" });
 });
 
 test("a contact form's mail whose result cannot be recorded says only the database's code", async () => {

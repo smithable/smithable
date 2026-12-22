@@ -18,7 +18,7 @@ import { hasSignIn, roleLabels } from "../auth.js";
 import { importModels, importNames } from "../import-module.js";
 import { hasKeys } from "../keys.js";
 import { nameColumns, nameFunction } from "../names.js";
-import { outgoingOf } from "../outgoing.js";
+import { keepsContact, outgoingOf } from "../outgoing.js";
 import {
   attr,
   code,
@@ -261,7 +261,7 @@ function AskPage() {
  */
 export function activityRoute(page: PageIR, { ir }: Pick<GenContext, "ir">): string {
   const route = `${page.route}/activity`.replace("//", "/");
-  const mails = outgoingOf(ir).length > 0;
+  const mails = outgoingOf(ir).length > 0 || keepsContact(ir);
   // The targets outgoing calls go to: Activity filtered to one is its deliveries (integrations.md §4.1).
   const targets = [...new Set(outgoingOf(ir).flatMap((o) => (o.to === "mail" ? [] : [o.to])))];
   // The models a list page imports into (A 238): their imports can be undone from their line.
@@ -420,7 +420,7 @@ export function activityModule({ ir, t }: Pick<GenContext, "ir" | "t">, keys: bo
     n: names(model, t),
     title: titleField(model),
   }));
-  const mails = outgoingOf(ir).length > 0;
+  const mails = outgoingOf(ir).length > 0 || keepsContact(ir);
   // A model named by one column is read with a select; one named by parts, by its function.
   const plain = models.some(({ model }) => !composedName(model));
   return `${HEADER}${plain ? 'import { inArray } from "drizzle-orm";\n' : ""}import { db } from "#/db";
