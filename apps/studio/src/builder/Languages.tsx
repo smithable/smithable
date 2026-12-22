@@ -2,7 +2,14 @@
 // text a person reads beside its words in the language, the empty ones marked; adding and
 // taking away a language. Each text is saved with setText in the language's file.
 
-import { type ContentIR, LANGUAGES, textPaths, textsToTranslate } from "@smithable/core";
+import {
+  COMPANION_SCHEMAS,
+  type ContentIR,
+  type JsonSchema,
+  LANGUAGES,
+  textPaths,
+  textsToTranslate,
+} from "@smithable/core";
 import { useMemo, useState } from "react";
 import { api } from "../api";
 import type { Spec } from "../engine";
@@ -10,11 +17,20 @@ import { Button, cx, Input, Label, Select } from "../ui";
 import type { Run } from "./ChangeForms";
 import { AppLanguage } from "./Look";
 import { usePendingEdit } from "./pending-edit";
+import { schemaAt } from "./spec-schema";
 import { box } from "./TextBox";
 
 /** A language's name in English (the maker's tool stays English): "Swedish". */
 const nameOf = (code: string) =>
   new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code;
+
+/** Whether a text may have several lines (an address, opening hours), also while it has one. */
+const ofLines = (content: ContentIR, path: string) =>
+  schemaAt(
+    COMPANION_SCHEMAS["smithable.content.yml"] as JsonSchema,
+    content,
+    path.split(".").map((step) => (/^\d+$/.test(step) ? Number(step) : step)),
+  )?.["x-lines"] === true;
 
 export function Languages({ spec, run }: { spec: Spec; run: Run }) {
   const { content, ir } = spec;
@@ -170,6 +186,7 @@ export function Languages({ spec, run }: { spec: Spec; run: Run }) {
                     path={path}
                     text={text}
                     said={said.get(path) ?? ""}
+                    lines={ofLines(content, path)}
                     language={shown}
                     run={run}
                   />
@@ -187,12 +204,14 @@ function Row({
   path,
   text,
   said,
+  lines,
   language,
   run,
 }: {
   path: string;
   text: string;
   said: string;
+  lines: boolean;
   language: string;
   run: Run;
 }) {
@@ -215,7 +234,7 @@ function Row({
         <code className="text-xs text-quiet">{path}</code>
       </td>
       <td className="py-1.5">
-        {text.includes("\n") || said.includes("\n") ? (
+        {lines || text.includes("\n") || said.includes("\n") ? (
           <textarea
             aria-label={`${text} in ${nameOf(language)}`}
             rows={Math.max(2, text.split("\n").length, said.split("\n").length)}
