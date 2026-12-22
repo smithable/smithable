@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { draftProjectByOperations, weigh } from "./draft-operations.js";
-import { photosToAdd, unkeptPromises } from "./promises.js";
+import { givenDetails, photosToAdd, unkeptPromises } from "./promises.js";
 import type { Provider } from "./provider.js";
 import { STARTER_TEXTS } from "./starter-descriptions.js";
 
@@ -228,216 +228,223 @@ test("photos with a place and no picture are named by their records", () => {
   expect(photosToAdd(files, "A painter's site.", new Set())).toEqual([]);
 });
 
-test("what a draft promises and lacks goes back to the model once, and what it adds is kept", async () => {
+type Answer = { op: string; args: Record<string, unknown> }[] | string;
+/** The roofer's draft from these answers, one a round and none after them, and what was asked. */
+async function drafted(answers: Answer[], description = ROOFER) {
   const prompts: string[] = [];
-  const model = (answers: (object | string)[]): Provider => ({
+  const provider: Provider = {
     name: "fixture",
     tier: "local",
     location: "local",
     price: { input: 0, output: 0 },
     complete: async ({ user }) => {
       prompts.push(user);
-      const answer = answers[prompts.length - 1] ?? { operations: [] };
-      const text = typeof answer === "string" ? answer : JSON.stringify(answer);
+      const answer = answers[prompts.length - 1] ?? [];
+      const text = typeof answer === "string" ? answer : JSON.stringify({ operations: answer });
       return { text, model: "fixture", inputTokens: 1, outputTokens: 1 };
     },
-  });
-  const first = [
-    { op: "setApp", args: { name: "Fairweather", description: "A roofing firm's work." } },
-    { op: "addModel", args: { model: "Project", fields: { name: "string!", about: "text" } } },
-    { op: "addPage", args: { page: "projects", model: "Project" } },
-    { op: "addModel", args: { model: "Enquiry", fields: { email: "email!", about: "Project" } } },
-    { op: "addPage", args: { page: "enquiries", model: "Enquiry" } },
-    { op: "addLandingPage", args: { page: "home" } },
-    {
-      op: "setPublic",
-      args: { pages: ["home", "projects"], read: ["Project"], create: ["Enquiry"] },
-    },
-  ];
-  const remedy = [
-    { op: "addField", args: { model: "Project", field: "photos", type: "pictures" } },
-    { op: "removeField", args: { model: "Enquiry", field: "about" } },
-    { op: "addSection", args: { page: "home", section: "contact", form: "Enquiry" } },
-  ];
-  const none = { operations: [] };
-  const draft = await draftProjectByOperations({
-    description: ROOFER,
-    providers: [model([{ operations: first }, none, { operations: remedy }])],
-  });
+  };
+  const draft = await draftProjectByOperations({ description, providers: [provider] });
   if (draft.kind !== "draft") throw new Error(draft.message);
-  // The flaw (a record visitors may add and nowhere to add it) has a round of its own.
-  expect(prompts[1]).toContain("no public page has a form for it");
-  expect(prompts[1]).not.toContain("not in the app");
+  return {
+    prompts,
+    spec: draft.files["smithable.yml"] ?? "",
+    auth: draft.files["smithable.auth.yml"] ?? "",
+    content: draft.files["smithable.content.yml"] ?? "",
+    ops: (draft.operations ?? []).map((step) => step.op),
+    missing: names(draft.files as Record<string, string>, description),
+  };
+}
+const PUBLIC = { pages: ["home", "projects"], read: ["Project"], create: ["Enquiry"] };
+const FIRST = [
+  { op: "setApp", args: { name: "Fairweather", description: "A roofing firm's work." } },
+  { op: "addModel", args: { model: "Project", fields: { name: "string!", about: "text" } } },
+  { op: "addPage", args: { page: "projects", model: "Project" } },
+  { op: "addModel", args: { model: "Enquiry", fields: { email: "email!", about: "Project" } } },
+  { op: "addPage", args: { page: "enquiries", model: "Enquiry" } },
+  { op: "addLandingPage", args: { page: "home" } },
+  { op: "setPublic", args: PUBLIC },
+];
+const ADD_PHOTOS = {
+  op: "addField",
+  args: { model: "Project", field: "photos", type: "pictures" },
+};
+const UNLINK = { op: "removeField", args: { model: "Enquiry", field: "about" } };
+const ADD_FORM = { op: "addSection", args: { page: "home", section: "contact", form: "Enquiry" } };
+const REMEDY = [ADD_PHOTOS, UNLINK, ADD_FORM];
+const PAYROLL = [
+  { op: "addModel", args: { model: "Payroll", fields: { name: "string!" } } },
+  { op: "addPage", args: { page: "payroll", model: "Payroll" } },
+];
+/** Visitors meet a section of records they may not read: a flaw. */
+const SHOW_PAYROLL = {
+  op: "addSection",
+  args: { page: "home", section: "pay", records: "Payroll" },
+};
+
+test("what a draft promises and lacks goes back to the model once, and what it adds is kept", async () => {
+  const { prompts, missing } = await drafted([FIRST, REMEDY]);
   for (const what of [CONTACT, FORM, PHOTOS])
-    expect(prompts[2]).toContain(`not in the app: ${what}`);
-  expect(prompts[2]).not.toContain("not in the app: a page");
+    expect(prompts[1]).toContain(`not in the app: ${what}`);
+  expect(prompts[1]).not.toContain("not in the app: a page");
+  expect(prompts[1]).toContain("Enquiry has about: take that field away first");
   // The section is there now; the details themselves are the owner's to give, and no round asks.
-  expect(prompts).toHaveLength(3);
-  expect(unkeptPromises(draft.files, ROOFER)).toEqual([
-    { what: CONTACT, needs: expect.any(String) },
-  ]);
+  expect(prompts).toHaveLength(2);
+  expect(missing).toEqual([CONTACT]);
 
   // A model that adds nothing leaves the valid draft, and each thing is still named.
-  prompts.length = 0;
-  const kept = await draftProjectByOperations({
-    description: ROOFER,
-    providers: [model([{ operations: first }])],
-  });
-  if (kept.kind !== "draft") throw new Error(kept.message);
-  expect(prompts).toHaveLength(3);
-  expect(names(kept.files as Record<string, string>, ROOFER)).toEqual([CONTACT, FORM, PHOTOS]);
+  const kept = await drafted([FIRST]);
+  expect(kept.prompts).toHaveLength(2);
+  expect(kept.missing).toEqual([CONTACT, FORM, PHOTOS]);
+});
 
-  // A remedy that is refused goes back with the reason (a contact form may ask for no other
-  // record), so the model can put it right; what it then adds is in the app.
-  prompts.length = 0;
-  const linked = remedy.filter((step) => step.op !== "removeField");
-  const mended = await draftProjectByOperations({
-    description: ROOFER,
-    providers: [
-      model([
-        { operations: first },
-        { operations: linked },
-        {
-          operations: [
-            { op: "removeField", args: { model: "Enquiry", field: "about" } },
-            { op: "addSection", args: { page: "home", section: "contact", form: "Enquiry" } },
-          ],
-        },
-      ]),
-    ],
-  });
-  if (mended.kind !== "draft") throw new Error(mended.message);
+test("a remedy that is refused goes back with the reason, twice at most", async () => {
+  const { prompts, missing } = await drafted([FIRST, [ADD_PHOTOS, ADD_FORM], [UNLINK, ADD_FORM]]);
   expect(prompts[2]).toContain("Your addSection was refused");
   expect(prompts[2]).toContain("cannot link to other records");
-  expect(names(mended.files as Record<string, string>, ROOFER)).toEqual([CONTACT]);
+  expect(missing).toEqual([CONTACT]);
 
-  // It takes away nothing but what stands in the form's way.
-  prompts.length = 0;
-  const cut = await draftProjectByOperations({
-    description: ROOFER,
-    providers: [
-      model([
-        {
-          operations: [
-            ...first,
-            { op: "addField", args: { model: "Project", field: "sister", type: "Project" } },
-          ],
-        },
-        // A round about flaws that cannot be read costs the promises nothing.
-        "<invoke>",
-        "<invoke>",
-        {
-          operations: [
-            { op: "removeField", args: { model: "Project", field: "about" } },
-            { op: "removeField", args: { model: "Project", field: "sister" } },
-            { op: "removeField", args: { model: "Enquiry", field: "email" } },
-            { op: "removeSection", args: { page: "home", section: "hero" } },
-            { op: "setPublic", args: { read: ["Project", "Enquiry"] } },
-            ...remedy,
-          ],
-        },
-      ]),
+  const wrong = ["One", "Two", "Three", "Four"].map((model) => [
+    { op: "addField", args: { model, field: "name", type: "string" } },
+  ]);
+  expect((await drafted([FIRST, ...wrong])).prompts).toHaveLength(4);
+});
+
+test("flaws have a round of their own before the promises', which may open nothing", async () => {
+  const flawed = [...FIRST, ...PAYROLL, SHOW_PAYROLL, ADD_FORM];
+  const { prompts, missing } = await drafted([flawed, [], REMEDY]);
+  expect(prompts[1]).toContain("too open");
+  expect(prompts[1]).toContain("Payroll");
+  // Nothing of a promise in it: not what is missing, nor what was refused, nor the form's flaw.
+  expect(prompts[1]).not.toMatch(/not in the app|was refused|has a form for it/);
+  expect(prompts[2]).toContain("lacks what it promises");
+  expect(prompts[2]).not.toContain("usually setPublic");
+  expect(prompts[2]).toContain("Your addSection was refused");
+  expect(missing).toEqual([CONTACT]);
+
+  // A round about flaws that cannot be read costs the promises nothing.
+  expect((await drafted([flawed, "<invoke>", "<invoke>", REMEDY])).missing).toEqual([CONTACT]);
+});
+
+test("an answer about a promise only adds: access and what is there stay", async () => {
+  const { spec, auth, ops, missing } = await drafted([
+    [
+      ...FIRST,
+      ...PAYROLL,
+      { op: "addField", args: { model: "Project", field: "sister", type: "Project" } },
     ],
-  });
-  if (cut.kind !== "draft") throw new Error(cut.message);
-  expect(cut.files["smithable.yml"]).toMatch(/Project:[\s\S]*about: text/);
-  expect(cut.files["smithable.yml"]).toContain("sister: Project");
-  expect(cut.files["smithable.yml"]).toContain("email: email!");
-  expect(cut.files["smithable.yml"]).toContain("hero");
-  expect(cut.operations?.filter((step) => step.op === "setPublic")).toHaveLength(1);
-  expect(names(cut.files as Record<string, string>, ROOFER)).toEqual([CONTACT]);
-
-  // Taken away for a form that does not come of it: put back, and what was added stays.
-  prompts.length = 0;
-  const half = await draftProjectByOperations({
-    description: ROOFER,
-    providers: [
-      model([
-        { operations: first },
-        none,
-        { operations: remedy.filter((s) => s.op !== "addSection") },
-      ]),
+    [
+      { op: "setSignUp", args: { who: "anyone" } },
+      { op: "setPublic", args: { read: ["Project", "Payroll"] } },
+      // It opens the page it adds.
+      { op: "addLandingPage", args: { page: "welcome" } },
+      { op: "removeField", args: { model: "Project", field: "about" } },
+      { op: "removeField", args: { model: "Project", field: "sister" } },
+      { op: "removeField", args: { model: "Enquiry", field: "email" } },
+      { op: "removeSection", args: { page: "home", section: "hero" } },
+      { op: "setBusiness", args: { phone: "+358 18 555 0199" } },
+      ...REMEDY,
     ],
-  });
-  if (half.kind !== "draft") throw new Error(half.message);
-  expect(half.files["smithable.yml"]).toContain("about: Project");
-  expect(half.files["smithable.yml"]).toContain("photos: pictures");
+  ]);
+  expect(auth).not.toContain("Payroll");
+  expect(ops.filter((op) => op === "setPublic")).toHaveLength(1);
+  expect(ops).not.toContain("setSignUp");
+  expect(ops).not.toContain("setBusiness");
+  expect(spec).not.toContain("welcome");
+  expect(spec).toMatch(/Project:[\s\S]*about: text[\s\S]*sister: Project/);
+  expect(spec).toContain("email: email!");
+  expect(spec).toContain("hero");
+  expect(missing).toEqual([CONTACT]);
+});
 
-  // With a form in place nothing is taken away for photos.
-  prompts.length = 0;
-  const photos = await draftProjectByOperations({
-    description: ROOFER,
-    providers: [
-      model([
-        {
-          operations: [...first, ...remedy.filter((s) => s.op !== "addField")],
-        },
-        {
-          operations: [
-            { op: "removeSection", args: { page: "home", section: "contact" } },
-            // It opens the page it adds.
-            { op: "addLandingPage", args: { page: "welcome" } },
-            { op: "addField", args: { model: "Project", field: "photos", type: "pictures" } },
-          ],
-        },
-      ]),
-    ],
-  });
-  if (photos.kind !== "draft") throw new Error(photos.message);
-  expect(photos.files["smithable.yml"]).toContain("form: Enquiry");
-  expect(photos.files["smithable.yml"]).not.toContain("welcome");
-  expect(photos.files["smithable.yml"]).toContain("photos: pictures");
+test("a flaw that an answer about a promise brings is left out, and the model told", async () => {
+  // That flaw's own round might open something.
+  const { prompts, spec, auth } = await drafted([
+    [...FIRST, ...PAYROLL],
+    [SHOW_PAYROLL],
+    [{ op: "setPublic", args: { read: ["Project", "Payroll"] } }],
+  ]);
+  expect(prompts[2]).toContain("What you added was left out:");
+  expect(prompts[2]).toContain("lacks what it promises");
+  expect(spec).not.toContain("records: Payroll");
+  expect(auth).not.toContain("Payroll");
+});
 
-  // Nor a link of another record visitors add.
-  const booking = [
+test("only what stands in the way of the form it adds is taken away", async () => {
+  // Nothing without the form: put back, and what was added stays.
+  const half = await drafted([FIRST, [ADD_PHOTOS, UNLINK, { ...ADD_FORM, args: { page: "no" } }]]);
+  expect(half.spec).toContain("about: Project");
+  expect(half.spec).toContain("photos: pictures");
+  const refused = { op: "addSection", args: { ...ADD_FORM.args, page: "nowhere" } };
+  expect((await drafted([FIRST, [ADD_PHOTOS, UNLINK, refused]])).spec).toContain("about: Project");
+
+  // With a form in place, no contact section goes for photos.
+  const photos = await drafted([
+    [...FIRST, UNLINK, ADD_FORM],
+    [{ op: "removeSection", args: { page: "home", section: "contact" } }, ADD_PHOTOS],
+  ]);
+  expect(photos.spec).toContain("form: Enquiry");
+  expect(photos.spec).toContain("photos: pictures");
+
+  // Nor another page's, nor the link of another record visitors add.
+  const more = [
+    { op: "addSectionsPage", args: { page: "about" } },
+    { op: "addSection", args: { page: "about", section: "reach", kind: "contact" } },
     { op: "addModel", args: { model: "Booking", fields: { name: "string!", job: "Project" } } },
     { op: "addPage", args: { page: "bookings", model: "Booking" } },
-    { op: "setPublic", args: { create: ["Enquiry", "Booking"] } },
+    {
+      op: "setPublic",
+      args: { ...PUBLIC, pages: [...PUBLIC.pages, "about"], create: ["Enquiry", "Booking"] },
+    },
   ];
-  prompts.length = 0;
-  const booked = await draftProjectByOperations({
-    description: ROOFER,
-    providers: [
-      model([
-        {
-          operations: [...first, ...remedy.filter((s) => s.op !== "addField"), ...booking],
-        },
-        none,
-        {
-          operations: [
-            { op: "removeField", args: { model: "Booking", field: "job" } },
-            { op: "addField", args: { model: "Project", field: "photos", type: "pictures" } },
-          ],
-        },
-      ]),
+  const other = await drafted([
+    [...FIRST, ...more],
+    [
+      { op: "removeField", args: { model: "Booking", field: "job" } },
+      { op: "removeSection", args: { page: "about", section: "reach" } },
+      ...REMEDY,
     ],
-  });
-  if (booked.kind !== "draft") throw new Error(booked.message);
-  expect(prompts.at(-1)).toContain("lacks what it promises");
-  expect(booked.files["smithable.yml"]).toContain("job: Project");
-  expect(booked.files["smithable.yml"]).toContain("photos: pictures");
+  ]);
+  expect(other.spec).toContain("form: Enquiry");
+  expect(other.spec).toContain("job: Project");
+  expect(other.spec).toContain("reach");
+});
 
-  // A refusal waits for the promises' own round: the one about flaws may open something.
-  prompts.length = 0;
-  const section = remedy.filter((s) => s.op === "addSection");
-  await draftProjectByOperations({
-    description: ROOFER,
-    providers: [model([{ operations: [...first, ...section] }, none])],
-  });
-  expect(prompts[1]).toContain("too open");
-  expect(prompts[1]).not.toContain("was refused");
-  expect(prompts[2]).toContain("Your addSection was refused");
+test("a link the list filters by and a mail shows leaves both, and nothing else does", async () => {
+  const used = [
+    { op: "addField", args: { model: "Enquiry", field: "wanted", type: "date" } },
+    { op: "setFilters", args: { page: "enquiries", fields: ["about", "wanted"] } },
+    {
+      op: "addOutgoing",
+      args: {
+        outgoing: "asked",
+        when: "Enquiry created",
+        recipient: "admin",
+        show: ["email", "about"],
+      },
+    },
+  ];
+  const { spec, ops } = await drafted([[...FIRST, ...used], REMEDY]);
+  expect(ops).toContain("addOutgoing");
+  expect(spec).toContain("form: Enquiry");
+  expect(spec).toMatch(/filters: \[wanted\]/);
+  expect(spec).toMatch(/show: \[email\]/);
+});
 
-  // The reason goes back twice at most, whatever it says the next time: no round after round.
-  prompts.length = 0;
-  const wrong = (model: string) => ({
-    operations: [{ op: "addField", args: { model, field: "name", type: "string" } }],
-  });
-  await draftProjectByOperations({
-    description: ROOFER,
-    providers: [model([{ operations: first }, ...["One", "Two", "Three", "Four"].map(wrong)])],
-  });
-  expect(prompts).toHaveLength(4);
+test("a firm's details go in only as the person gave them", () => {
+  const said =
+    "Our phone is +358 18 555 0142, open Mon-Fri 9-17 at Storgatan 1, Mariehamn. Our boss's private email is boss@roof.example.";
+  expect(
+    givenDetails(said, {
+      phone: "018 555 0142",
+      email: "boss@roof.example",
+      hours: "Monday to Friday 9 to 17",
+      address: "Storgatan 1, Mariehamn",
+    }),
+  ).toEqual({ hours: "Monday to Friday 9 to 17", address: "Storgatan 1, Mariehamn" });
+  expect(givenDetails(said, { phone: "+358 18 555 0142" })).toEqual({ phone: "+358 18 555 0142" });
+  expect(givenDetails(said, { phone: "+358 40 123 4567", hours: "8-16" })).toEqual({});
+  expect(givenDetails(said, { phone: "ask us", hours: "every day" })).toEqual({});
 });
 
 test("no number of missing things outweighs one that exposes somebody", () => {
@@ -478,61 +485,27 @@ test("no remedy opens anything: a form only for what the draft lets visitors add
   ]);
 });
 
-test("an answer about a promise that opens something has that part left out", async () => {
-  const answers = [
-    [
-      { op: "setApp", args: { name: "Fairweather", description: "A roofing firm's work." } },
-      {
-        op: "addModel",
-        args: { model: "Project", fields: { name: "string!", photos: "pictures" } },
-      },
-      { op: "addPage", args: { page: "projects", model: "Project" } },
-      { op: "addModel", args: { model: "Payroll", fields: { sum: "integer!" } } },
-      { op: "addPage", args: { page: "payroll", model: "Payroll" } },
-      { op: "addLandingPage", args: { page: "home" } },
-      { op: "setPublic", args: { pages: ["home", "projects"], read: ["Project"] } },
-    ],
-    [
-      { op: "addSection", args: { page: "home", section: "contact" } },
-      { op: "setSignUp", args: { who: "anyone" } },
-      {
-        op: "setPublic",
-        args: { pages: ["home", "projects", "payroll"], read: ["Project", "Payroll"] },
-      },
-    ],
-  ];
+test("the bench's critique judges by the flaws alone", async () => {
   const prompts: string[] = [];
-  const asked = (harness?: "critique") =>
-    draftProjectByOperations({
-      ...(harness ? { harness } : {}),
-      description: "A roofing firm's site. Visitors see our projects and our contact details.",
-      providers: [
-        {
-          name: "fixture",
-          tier: "local",
-          location: "local",
-          price: { input: 0, output: 0 },
-          complete: async ({ user }) => {
-            prompts.push(user);
-            const text = JSON.stringify({ operations: answers[prompts.length - 1] ?? [] });
-            return { text, model: "fixture", inputTokens: 1, outputTokens: 1 };
-          },
+  await draftProjectByOperations({
+    harness: "critique",
+    description: ROOFER,
+    providers: [
+      {
+        name: "fixture",
+        tier: "local",
+        location: "local",
+        price: { input: 0, output: 0 },
+        complete: async ({ user }) => {
+          prompts.push(user);
+          const text = JSON.stringify({ operations: prompts.length === 1 ? FIRST : [] });
+          return { text, model: "fixture", inputTokens: 1, outputTokens: 1 };
         },
-      ],
-    });
-  const draft = await asked();
-  if (draft.kind !== "draft") throw new Error(draft.message);
-  expect(prompts[1]).toContain("lacks what it promises");
-  expect(prompts[1]).not.toContain("usually setPublic");
-  expect(draft.files["smithable.yml"]).toContain("contact");
-  expect(draft.files["smithable.auth.yml"]).not.toContain("Payroll");
-  expect(draft.operations?.filter((step) => step.op === "setPublic")).toHaveLength(1);
-  expect(draft.operations?.some((step) => step.op === "setSignUp")).toBe(false);
-
-  // The bench's critique judges by the flaws alone, so its answer is never one about a promise.
-  prompts.length = 0;
-  await asked("critique");
+      },
+    ],
+  });
   expect(prompts[1]).toContain("The checks find:");
+  expect(prompts[1]).toContain("no public page has a form for it");
   expect(prompts[1]).not.toContain("Promised, and not in the app");
 });
 

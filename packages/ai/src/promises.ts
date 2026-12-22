@@ -304,6 +304,31 @@ function contactMissing(app: App, all: string, own: string): Unkept | undefined 
   return { what, needs: `there is a place for them, and I need your ${need.join(", your ")}` };
 }
 
+/**
+ * Of a firm's details, those the person's own words give and do not keep private: a phone number
+ * by its digits, hours by their numbers, anything else word for word.
+ */
+export function givenDetails(description: string, details: Record<string, unknown>) {
+  const said = asked(description)
+    .split(/(?<=[!?\n]|\.(?=\s|$))/)
+    .filter((one) => !KEPT.test(one) && !NEGATED.test(one))
+    .join("")
+    .toLowerCase();
+  const words = new Set(said.match(/[\p{L}\p{N}]+/gu));
+  const gives = (detail: string, value: string) => {
+    if (detail === "phone") {
+      const digits = value.replace(/\D/g, "");
+      return digits.length > 4 && said.replace(/\D/g, "").includes(digits);
+    }
+    if (detail === "email") return said.includes(value.toLowerCase());
+    const parts = value.toLowerCase().match(detail === "hours" ? /\d+/g : /[\p{L}\p{N}]+/gu);
+    return !!parts?.every((part) => words.has(part));
+  };
+  return Object.fromEntries(
+    Object.entries(details).filter(([detail, v]) => typeof v === "string" && v && gives(detail, v)),
+  );
+}
+
 /** What a missing form is called. */
 export const A_FORM = "a form for visitors to write to you";
 
@@ -343,9 +368,15 @@ function formMissing(app: App, said: string): Unkept | undefined {
   // Only for records the draft itself already lets visitors add. Opening one is the person's to say.
   const may = app.auth?.public.create ?? [];
   if (!may.length || !open.length) return { what };
+  const links = app.ir.models
+    .filter((m) => may.includes(m.name))
+    .flatMap((m) =>
+      m.fields.filter((f) => f.type.kind === "relation").map((f) => `${m.name} has ${f.name}`),
+    )
+    .join(", ");
   return {
     what,
-    fix: `Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${open[0]?.id}", "section": "contact", "form": "${may[0]}" }; removeSection first when the page has one without a form). A form's model has no field that refers to another record: take such a field away first (removeField), only when the message makes sense without it. ${NO_ACCESS}`,
+    fix: `Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${open[0]?.id}", "section": "contact", "form": "${may[0]}" }; removeSection first when the page has one without a form). A form's model has no field that refers to another record${links ? `, and ${links}: take that field away first (removeField), when the message makes sense without it` : ""}. A new model would not do: visitors may not add to it. ${NO_ACCESS}`,
   };
 }
 
