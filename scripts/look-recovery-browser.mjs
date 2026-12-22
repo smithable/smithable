@@ -43,6 +43,9 @@ try {
   });
   await page.goto(`${base}?guide=off`);
   await page.getByRole("button", { name: "Look", exact: true }).waitFor();
+  await openPreviewAddress(page);
+  await page.getByLabel("Preview address", { exact: true }).fill("/welcome");
+  await page.getByLabel("Preview address", { exact: true }).press("Enter");
   let release, arrived;
   const held = new Promise((resolve) => {
     release = resolve;
@@ -56,15 +59,13 @@ try {
     await route.continue();
   });
   await page.getByRole("button", { name: "Look", exact: true }).click();
-  await page.getByRole("button", { name: "Customize", exact: true }).click();
+  // The preview is on /welcome: Look's Current page is that landing page, and Customize opens the
+  // look editor for it.
   await page
-    .getByRole("dialog", { name: "Look", exact: true })
-    .getByLabel("Theme selection target", { exact: true })
-    .selectOption("welcome");
-  await page
-    .getByRole("dialog", { name: "Look", exact: true })
-    .getByRole("tab", { name: "Customize", exact: true })
+    .locator("[data-look-panel]")
+    .getByRole("button", { name: "Current page", exact: true })
     .click();
+  await page.getByRole("button", { name: "Customize", exact: true }).click();
   await started;
   await stop(studio);
   // A failed restart must not leave finally signalling the old, perhaps reused, group.
@@ -114,10 +115,6 @@ try {
   await dialog.getByRole("button", { name: "Reopen current project", exact: true }).click();
   await reopenStarted;
   assert.ok(
-    await dialog.getByRole("tab", { name: "Theme and settings", exact: true }).isDisabled(),
-    "Reopen allowed switching to settings while its request was pending",
-  );
-  assert.ok(
     await dialog.getByRole("button", { name: "Close look editor", exact: true }).isDisabled(),
     "Reopen allowed closing during its request",
   );
@@ -156,15 +153,13 @@ try {
     route.fulfill({ status: 503, json: { error: "The connection is temporarily unavailable." } }),
   );
   await page.getByRole("button", { name: "Look", exact: true }).click();
-  await page.getByRole("button", { name: "Customize", exact: true }).click();
+  // The preview is on /welcome: Look's Current page is that landing page, and Customize opens the
+  // look editor for it.
   await page
-    .getByRole("dialog", { name: "Look", exact: true })
-    .getByLabel("Theme selection target", { exact: true })
-    .selectOption("welcome");
-  await page
-    .getByRole("dialog", { name: "Look", exact: true })
-    .getByRole("tab", { name: "Customize", exact: true })
+    .locator("[data-look-panel]")
+    .getByRole("button", { name: "Current page", exact: true })
     .click();
+  await page.getByRole("button", { name: "Customize", exact: true }).click();
   await dialog.getByRole("heading", { name: "Preview unavailable", exact: true }).waitFor();
   await dialog.getByLabel("Name", { exact: true }).fill("offline-retry");
   await dialog.getByLabel("Name", { exact: true }).press("Tab");
@@ -195,19 +190,18 @@ try {
   page.once("dialog", (prompt) => prompt.accept());
   await dialog.getByRole("button", { name: "Close look editor", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Apply and close Look", exact: true }).click();
   await page.route("**/api/look?*", (route) =>
     route.fulfill({ status: 503, json: { error: "The connection is temporarily unavailable." } }),
   );
   await page.getByRole("button", { name: "Look", exact: true }).click();
-  await page.getByRole("button", { name: "Customize", exact: true }).click();
+  // The preview is on /welcome: Look's Current page is that landing page, and Customize opens the
+  // look editor for it.
   await page
-    .getByRole("dialog", { name: "Look", exact: true })
-    .getByLabel("Theme selection target", { exact: true })
-    .selectOption("welcome");
-  await page
-    .getByRole("dialog", { name: "Look", exact: true })
-    .getByRole("tab", { name: "Customize", exact: true })
+    .locator("[data-look-panel]")
+    .getByRole("button", { name: "Current page", exact: true })
     .click();
+  await page.getByRole("button", { name: "Customize", exact: true }).click();
   await dialog.getByRole("heading", { name: "Preview unavailable", exact: true }).waitFor();
   await page.unroute("**/api/look?*");
   await dialog.getByRole("button", { name: "Retry opening project", exact: true }).click();

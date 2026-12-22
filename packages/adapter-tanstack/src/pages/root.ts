@@ -14,6 +14,7 @@ import {
 } from "@smithable/core";
 import { analyticsConstants } from "../analytics.js";
 import { hasSignIn } from "../auth.js";
+import { menuRulesProp, placementOf } from "../menu-rules.js";
 import { liveModels, pushEntries, smsEntries } from "../outgoing.js";
 import {
   adminPage,
@@ -119,6 +120,8 @@ export function rootRoute(
     ux.navigation && ux.navigation !== "sidebar"
       ? ` navigation=${JSON.stringify(ux.navigation)}`
       : "";
+  // The menu's placement and background, the app's and each workspace page's (menu in the ux file).
+  const menuRules = menuRulesProp(ir, ux, auth);
   // How the menu marks the open page (ux menuActive); unsaid, the menu's own.
   const active = ux.menuActive ? ` active=${JSON.stringify(ux.menuActive)}` : "";
   // The appearance resolved before the first paint: the visitor's, or the theme's one mode.
@@ -259,6 +262,18 @@ export function rootRoute(
   const framedBySite = sites.length
     ? `landingRoutes.includes(pathname) || siteRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`))`
     : "landingRoutes.includes(pathname)";
+  // A page in the site's frame whose placement (its own, else the app's) is none draws no menu
+  // links: found by its route, so a page that says auto or top keeps them under the app's none.
+  const noMenu = ir.pages
+    .filter(
+      (p) =>
+        (sitePages.includes(p.route) || visitorPages.includes(p.route)) &&
+        placementOf(ux, p.id) === "none",
+    )
+    .map((p) => p.route);
+  const siteProp = noMenu.length
+    ? `site={menuNoneRoutes.some((r) => pathname === r || ${catalog ? `(r === "/" ? /^\\/(new|\\d+)$/.test(pathname) : ${under})` : under}) ? { ...site, hidden: [...(site.hidden ?? []), "menu"] } : site}`
+    : "site={site}";
   // The site frame's way in: the workspace for one who may open a page of it, else signing in.
   const enter = signIn ? `viewer ? undefined : { to: "/sign-in", label: w.signIn }` : "undefined";
   const siteLink = workspace.length
@@ -291,7 +306,7 @@ clockFrom(() => "${ir.app.clock ?? "24h"}");
 const menus: MenuUi[] = [
 ${menus.join("\n")}
 ];
-${landings.length || sites.length ? `\nconst landingRoutes = ${literal(landings)};\n` : ""}${sites.length ? `/** Public articles: their list and each article have the site's frame. */\nconst siteRoutes = ${literal(sites)};\n` : ""}${visitorPages.length ? `/** Public pages that visitors see in the site's frame (signed in, the app's). */\nconst visitorRoutes = ${literal(visitorPages)};\n` : ""}${sitePages.length ? `/** Pages in the site's frame for everyone (their frame in smithable.ux.yml). */\nconst sitePageRoutes = ${literal(sitePages)};\n` : ""}${barePages.length ? `/** Pages with no frame: no menu, no header. */\nconst bareRoutes = ${literal(barePages)};\n` : ""}${workspace.length ? `/** The workspace's pages, in the menu's order: the site frame links to the first the viewer may open. */\nconst workspacePages = [\n  ${workspace.join(",\n  ")},\n] as const;\n` : ""}
+${landings.length || sites.length ? `\nconst landingRoutes = ${literal(landings)};\n` : ""}${sites.length ? `/** Public articles: their list and each article have the site's frame. */\nconst siteRoutes = ${literal(sites)};\n` : ""}${visitorPages.length ? `/** Public pages that visitors see in the site's frame (signed in, the app's). */\nconst visitorRoutes = ${literal(visitorPages)};\n` : ""}${noMenu.length ? `/** Pages in the site's frame that draw no menu links (menu placement none in the ux file). */\nconst menuNoneRoutes = ${literal(noMenu)};\n` : ""}${sitePages.length ? `/** Pages in the site's frame for everyone (their frame in smithable.ux.yml). */\nconst sitePageRoutes = ${literal(sitePages)};\n` : ""}${barePages.length ? `/** Pages with no frame: no menu, no header. */\nconst bareRoutes = ${literal(barePages)};\n` : ""}${workspace.length ? `/** The workspace's pages, in the menu's order: the site frame links to the first the viewer may open. */\nconst workspacePages = [\n  ${workspace.join(",\n  ")},\n] as const;\n` : ""}
 ${analytics ? `${analyticsConstants(analytics)}\n` : ""}${live ? `/** The kind of record each page shows: its lists load again when a notice is about one. */\nconst pageModels: Record<string, string> = ${literal(pageModels)};\n\n` : ""}${texting ? `/** The Texts part's server functions. */\nconst SMS = { list: () => smsNotifications(), sendCode: (data: { phone: string }) => sendSmsCode({ data }), confirm: (data: { code: string }) => confirmSmsCode({ data }), remove: () => removeSmsPhone(), set: (data: { entry: string; on: boolean }) => setSmsNotification({ data }) };\n\n` : ""}${windowed.length ? `/** The choice to see what is not on show: its server functions. */\nconst SEES_ALL = { get: () => mySeesAll(), set: (on: boolean) => saveMySeesAll({ data: on }) };\n\n` : ""}${pushing ? `/** The Notifications part's server functions. */\nconst PUSH = { list: () => pushNotifications(), set: (data: Parameters<typeof setPushNotification>[0]["data"]) => setPushNotification({ data }), forget: (data: { endpoint: string }) => forgetPushBrowser({ data }) };\n\n` : ""}/** Each page's route and name, longest route first. */
 const pageRoutes: [string, string][] = ${literal(pageRoutes)};
 
@@ -463,7 +478,7 @@ ${analytics ? "  useEffect(() => startAnalytics(analytics), []);\n" : ""}${
               }${
                 sitePages.length
                   ? `sitePageRoutes.some((r) => pathname === r || ${under}) ? (
-          <LandingLayout appName={app.name}${t.logo} link={${siteLink}} site={site} viewer={viewer}${signIn ? " onSignOut={viewer ? signOut : undefined}" : ""}>
+          <LandingLayout appName={app.name}${t.logo} link={${siteLink}} ${siteProp} viewer={viewer}${signIn ? " onSignOut={viewer ? signOut : undefined}" : ""}>
             <div className="mx-auto max-w-6xl px-5 py-10">{children}</div>
           </LandingLayout>
         ) : `
@@ -471,17 +486,17 @@ ${analytics ? "  useEffect(() => startAnalytics(analytics), []);\n" : ""}${
               }${
                 visitorPages.length
                   ? `!viewer && visitorRoutes.some((r) => pathname === r || ${catalog ? `(r === "/" ? /^\\/(new|\\d+)$/.test(pathname) : ${under})` : under}) ? (
-          <LandingLayout appName={app.name}${t.logo} link={{ to: "/sign-in", label: w.signIn }} site={site}>
+          <LandingLayout appName={app.name}${t.logo} link={{ to: "/sign-in", label: w.signIn }} ${siteProp}>
             <div className="mx-auto max-w-6xl px-5 py-10">{children}</div>
           </LandingLayout>
         ) : `
                   : ""
               }(
-          <AppShell appName={app.name}${t.logo}${home}${layout}${active} menus={menus} viewer={viewer}${signIn ? " onSignOut={signOut} onRename={rename} onTime={saveTime}" : ""}${settings}${reviews.length ? " counts={counts}" : ""}>
+          <AppShell appName={app.name}${t.logo}${home}${layout}${active}${menuRules} menus={menus} viewer={viewer}${signIn ? " onSignOut={signOut} onRename={rename} onTime={saveTime}" : ""}${settings}${reviews.length ? " counts={counts}" : ""}>
             ${looking}{children}
           </AppShell>
         )}`
-            : `<AppShell appName={app.name}${t.logo}${home}${layout}${active} menus={menus} viewer={viewer}${signIn ? " onSignOut={signOut} onRename={rename} onTime={saveTime}" : ""}${settings}${reviews.length ? " counts={counts}" : ""}>
+            : `<AppShell appName={app.name}${t.logo}${home}${layout}${active}${menuRules} menus={menus} viewer={viewer}${signIn ? " onSignOut={signOut} onRename={rename} onTime={saveTime}" : ""}${settings}${reviews.length ? " counts={counts}" : ""}>
           ${looking}{children}
         </AppShell>`
         }

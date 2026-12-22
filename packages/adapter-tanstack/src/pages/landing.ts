@@ -13,7 +13,9 @@ import {
   isPictures,
   kebab,
   type LandingSection,
+  modelAccess,
   type PageIR,
+  pageAccess,
   pageIcon,
   pageModel,
   pascal,
@@ -32,11 +34,14 @@ import {
 import { hasSignIn } from "../auth.js";
 import { calculatorModel } from "../calculators.js";
 import { looks } from "../data.js";
+import { siteValue } from "../menu-rules.js";
 import { nameFunction } from "../names.js";
 import {
   attr,
+  closedToVisitors,
   code,
   composedName,
+  dataKey,
   guard,
   HEADER,
   importList,
@@ -178,6 +183,12 @@ export function landingRoute(
   const heroLook = hero ? ux.pages[page.id]?.looks?.[hero.name] : undefined;
   const staged = heroLook?.layout === "stage" ? stagePage(ir, heroLook.stage) : undefined;
   const stagedModel = staged ? pageModel(staged) : undefined;
+  // A public page's model visitors may not read (whoever signs in reads at least their own): its
+  // section, figure or stage is left out for them, as a chart is (below), and the rest of the page
+  // shows. The refusal stays the list's own.
+  const refusable = (name: string) => closedToVisitors(page, modelNamed(ir, name), auth);
+  const unlessRefused = (name: string, code: string) =>
+    refusable(name) ? `${camel(plural(name))} && ${code}` : code;
   const lists = [
     ...new Set([
       ...records.map((s) => s.model as string),
@@ -195,6 +206,10 @@ export function landingRoute(
       : open
         ? "{ data: { visitors: true } }"
         : "";
+    if (refusable(name)) {
+      imports.add("#/kit/access", "unlessRefused");
+      return `    const ${camel(plural(name))} = (await ${n.list}(${asked}).catch(unlessRefused))?.rows;`;
+    }
     return `    const ${camel(plural(name))} = (await ${n.list}(${asked})).rows;`;
   });
   const shown = records.map((s) => {
@@ -210,7 +225,7 @@ export function landingRoute(
       : listPage?.id && ux.pages[listPage.id]?.sort
         ? `[...${rows}].sort(${listOrder(ir, ux, listPage.id, s.model as string)})`
         : rows;
-    return `${JSON.stringify(s.name)}: ${ordered}.slice(0, ${s.limit ?? 6})`;
+    return `${JSON.stringify(s.name)}: ${unlessRefused(s.model as string, `${ordered}.slice(0, ${s.limit ?? 6})`)}`;
   });
   if (hero && facts.length)
     shown.push(
@@ -219,13 +234,14 @@ export function landingRoute(
           // The model's own label, as its module has it (each word written once).
           const n = names(modelNamed(ir, name), t);
           imports.add(n.module, n.ui);
-          return `{ label: ${n.ui}.pluralLabel, value: ${camel(plural(name))}.length }`;
+          const fact = `{ label: ${n.ui}.pluralLabel, value: ${camel(plural(name))}.length }`;
+          return refusable(name) ? `...(${camel(plural(name))} ? [${fact}] : [])` : fact;
         })
         .join(", ")}]`,
     );
   if (hero && staged && stagedModel)
     shown.push(
-      `${JSON.stringify(`${hero.name}Stage`)}: [...${camel(plural(stagedModel))}].sort(${listOrder(ir, ux, staged.id, stagedModel)}).slice(0, 6)`,
+      `${JSON.stringify(`${hero.name}Stage`)}: ${unlessRefused(stagedModel, `[...${camel(plural(stagedModel))}].sort(${listOrder(ir, ux, staged.id, stagedModel)}).slice(0, 6)`)}`,
     );
   // Charts (dashboard-and-section-charts.md §2): worked out on the server over the rows the
   // viewer may read, so the page gets only their numbers; a model they may not read, no chart.
@@ -367,7 +383,7 @@ ${values.join("\n")}
           }${
             own.image
               ? `
-          image={{ src: ${JSON.stringify(`/${pictureFile(own.image)}`)}, alt: ${JSON.stringify(own.image.alt)}${own.image.generated ? ", generated: true" : ""}${own.image.kind ? `, kind: ${JSON.stringify(own.image.kind)}` : ""}${srcSetOf(own.image) ? `, srcSet: ${JSON.stringify(srcSetOf(own.image))}` : ""} }}${
+          image={{ src: ${JSON.stringify(`/${pictureFile(own.image)}`)}, alt: ${JSON.stringify(own.image.alt)}${own.image.generated ? ", generated: true" : ""}${own.image.kind ? `, kind: ${JSON.stringify(own.image.kind)}` : ""}${srcSetOf(own.image) ? `, srcSet: ${JSON.stringify(srcSetOf(own.image))}` : ""}${own.image.library?.cutout ? ", cutout: true" : ""} }}${
             own.image.film
               ? (imports.add("#/kit/Film", "Film"),
                 `
@@ -394,7 +410,9 @@ ${values.join("\n")}
                       target.pattern.sections.find((s) => s.kind === "hero")?.name ?? "hero",
                     ).image
                   : undefined;
-              const picture = dress?.image ?? borrowed;
+              // Another page's hero picture lent to a tile is no foreground: a cut-out is drawn only by its own
+              // split hero (picture-providers.md §4), never as a tile's picture.
+              const picture = dress?.image ?? (borrowed?.library?.cutout ? undefined : borrowed);
               const shortcut = `{ to: ${JSON.stringify(target.route)}, label: ${dress?.label ? JSON.stringify(dress.label) : t.pageTitleOf(id)}, icon: ${icon}${picture ? `, image: { src: ${JSON.stringify(`/${pictureFile(picture)}`)}, alt: ${JSON.stringify(picture.alt)}${picture.generated ? ", generated: true" : ""}${picture.kind ? `, kind: ${JSON.stringify(picture.kind)}` : ""}${srcSetOf(picture) ? `, srcSet: ${JSON.stringify(srcSetOf(picture))}` : ""} }` : ""} }`;
               // A page behind sign-in is a shortcut only for those who may open it.
               if (!hasSignIn(auth) || auth.public.pages.includes(id)) return shortcut;
@@ -425,8 +443,9 @@ ${values.join("\n")}
                       .add("#/generated/pages", "pageUi");
                     const columns = ux.pages[staged.id]?.columns;
                     const view = ux.pages[staged.id]?.view;
+                    const rows = `data[${JSON.stringify(`${section.name}Stage`)}]`;
                     return `
-          stage={{ ui: ${n.ui}, app, rows: data[${JSON.stringify(`${section.name}Stage`)}], label: pageUi[${JSON.stringify(staged.id)}].title${columns ? `, columns: ${literal(columns.map((c) => keyOf(modelNamed(ir, stagedModel), c)))}` : ""}${view === "cards" ? ', view: "cards"' : ""} }}`;
+          stage={${refusable(stagedModel) ? `${rows} && ` : ""}{ ui: ${n.ui}, app, rows: ${rows}, label: pageUi[${JSON.stringify(staged.id)}].title${columns ? `, columns: ${literal(columns.map((c) => keyOf(modelNamed(ir, stagedModel), c)))}` : ""}${view === "cards" ? ', view: "cards"' : ""} }}`;
                   }
                 )()
               : ""
@@ -546,8 +565,10 @@ ${values.join("\n")}
             : undefined;
         const badge = mark ? `${mark} ?? ${choiceBadge ?? "undefined"}` : choiceBadge;
         const tone = mark ? `${mark} ? "warning" : ${choiceTone ?? "undefined"}` : choiceTone;
+        const cards = `data[${JSON.stringify(section.name)}]`;
+        const closed = refusable(model.name);
         return [
-          `${open("RecordCards")}
+          `${closed ? `{${cards} && (\n        ` : ""}${open("RecordCards")}
           id=${attr(section.name)}${icon ? `\n          icon={${icon}}` : ""}${door ? `\n          door={${literal(door)}}` : ""}
           title=${own.title ? attr(own.title) : `{${n.ui}.pluralLabel}`}${
             own.text
@@ -555,7 +576,7 @@ ${values.join("\n")}
           text=${attr(own.text)}`
               : ""
           }
-          cards={data[${JSON.stringify(section.name)}].map((row) => ({
+          cards={${cards}.map((row) => ({
             key: row.id,
             title: ${named ? `${nameFunction(model)}(row as Record<string, unknown>)` : `String(row.${title})`},${
               line
@@ -613,7 +634,7 @@ ${values.join("\n")}
                 : ""
             }
           }))}
-        />`,
+        />${closed ? "\n        )}" : ""}`,
         ];
       }
       case "contact": {
@@ -626,6 +647,13 @@ ${values.join("\n")}
         // The model's own form; visitors send it, and the thanks replace it.
         const model = modelNamed(ir, section.form);
         const n = names(model, t);
+        // Nor a reference that the form on a record's page fills (core refuses any other).
+        const unasked = [
+          ...model.fields
+            .filter((f) => f.type.kind === "relation" && !f.type.many && !f.formula)
+            .map(dataKey),
+          ...(model.window ? ["windowFrom", "windowUntil"] : []),
+        ];
         imports.add(n.module, n.create).add(`${n.module}.schema`, n.schema).add(n.module, n.ui);
         imports.add("#/generated/app", "app").add("#/kit/ModelForm", "ModelForm");
         return [
@@ -636,8 +664,8 @@ ${values.join("\n")}
               app={app}
               schema={${n.schema}}${
                 // A visitor's form never sets when it is on show (show-window.md §4).
-                model.window
-                  ? "\n              options={{ windowFrom: null, windowUntil: null }}"
+                unasked.length
+                  ? `\n              options={{ ${unasked.map((key) => `${key}: null`).join(", ")} }}`
                   : ""
               }
               stickyActions={false}
@@ -926,7 +954,7 @@ ${loaded ? "  const data = Route.useLoaderData();\n" : ""}${
 `
     : ""
 }  return (
-    <LandingLayout appName={app.name}${t.logo} page=${attr(page.id)} link={${header}}${headerProp}${widthProp}${footer} site={site}${hasSignIn(auth) ? " viewer={viewer} onSignOut={viewer ? signOut : undefined}" : ""}>${unheaded ? `\n      <h1 className="sr-only">{tx(pageUi[${JSON.stringify(page.id)}].title)}</h1>` : ""}
+    <LandingLayout appName={app.name}${t.logo} page=${attr(page.id)} link={${header}}${headerProp}${widthProp}${footer} site={${siteValue(ux, page.id)}}${hasSignIn(auth) ? " viewer={viewer} onSignOut={viewer ? signOut : undefined}" : ""}>${unheaded ? `\n      <h1 className="sr-only">{tx(pageUi[${JSON.stringify(page.id)}].title)}</h1>` : ""}
       ${parts.join("\n      ")}
     </LandingLayout>
   );

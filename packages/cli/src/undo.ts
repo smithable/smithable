@@ -1,7 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, rmSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
-import { validateSpec } from "@smithable/core";
+import {
+  keptAfterUndo,
+  validateAuth,
+  validateKept,
+  validateSpec,
+  YamlEditor,
+} from "@smithable/core";
 import {
   databasePath,
   hasSnapshot,
@@ -19,7 +25,7 @@ import {
   uncommittedRefusal,
 } from "./git.js";
 import { exec, type Io } from "./io.js";
-import { isManaged, showAt, validateManaged } from "./managed.js";
+import { isManaged, managedOnDisk, SPEC_FILES, showAt, validateManaged } from "./managed.js";
 import {
   type FilesPlan,
   type LockedOperation,
@@ -38,8 +44,10 @@ import {
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
+import { mayBeAnother, undoneNames } from "./recorded-steps.js";
 import { reopenScratchForCleanup, scratchDir, sealScratch, treeText } from "./secrets.js";
 import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
+import { undoLookFields } from "./undo-look-fields.js";
 import { installing } from "./vite-cache.js";
 
 /** A change in the history that can still be undone, newest first. */
@@ -72,6 +80,8 @@ interface UndoFlags {
   onPreview?: (preview: UndoPreview) => void;
   onRestored?: () => void;
   outcome?: Outcome;
+  /** Look Cancel after a standalone removal reverses owned fields without rewinding history. */
+  lookRevision?: { expected: string; onResult: (revision: string) => void };
 }
 
 /** The changes that are a person's own and not undone, newest first. */
@@ -207,9 +217,15 @@ export async function undoChange(
   change: string,
   flags: UndoFlags = {},
 ): Promise<number> {
-  return withOperationMutation(dir, io, (root, run) =>
-    undoChangeLocked(root, io, change, flags, run),
-  );
+  return withOperationMutation(dir, io, async (root, run) => {
+    if (flags.lookRevision && projectRevision(root) !== flags.lookRevision.expected) {
+      io.err("Another change came between. Look left its changes in history.\n");
+      return 1;
+    }
+    const status = await undoChangeLocked(root, io, change, flags, run);
+    if (status === 0 && !flags.check) flags.lookRevision?.onResult(projectRevision(root));
+    return status;
+  });
 }
 
 async function undoChangeLocked(
@@ -241,7 +257,8 @@ async function undoChangeLocked(
     return 1;
   }
   const forward = forwardOnly(dir, target);
-  if (target.sha === changes[0]?.sha && !forward) return undoLocked(dir, io, flags, target.sha);
+  if (target.sha === changes[0]?.sha && !forward && !flags.lookRevision)
+    return undoLocked(dir, io, flags, target.sha);
   if (target.runtime) {
     io.err("Undo the later app changes first, then undo the runtime update.\n");
     return 1;
@@ -254,7 +271,11 @@ async function undoChangeLocked(
   // the change left as the base, what it started from as the other side, the file now as ours.
   // Only the spec files: the change's generated files and migration stay, the pipeline makes new
   // ones, and a revert of the whole commit would clash on them with every later change.
-  const reverted = revertedFiles(dir, target.sha);
+  const reverted = revertedFiles(
+    dir,
+    target.sha,
+    !!flags.lookRevision || target.op === "removeLookOverride",
+  );
   if ("conflict" in reverted) {
     io.err(
       `Cannot undo "${target.subject}": a later change edited the same part (${reverted.conflict}). Undo that one first.\n`,
@@ -278,6 +299,8 @@ async function undoChangeLocked(
     );
     return 1;
   }
+  const kept = keptAfter(dir, files, target.sha);
+  if (kept !== undefined) files[SPEC_FILES.kept] = kept;
   const spec = files["smithable.yml"];
   const lost = spec === undefined || spec === null ? [] : lostFieldsOf(dir, spec);
   if (flags.check) {
@@ -302,6 +325,42 @@ async function undoChangeLocked(
 }
 
 /**
+ * The rules the owner keeps once these files are in, when the undo leaves one without its yes
+ * (docs/design/keep-checking.md §6); undefined when they stay as the files say.
+ */
+function keptAfter(dir: string, files: FilesPlan["files"], undone: string): string | undefined {
+  const now = managedOnDisk(dir);
+  const next = { ...now, ...files };
+  const text = next[SPEC_FILES.kept];
+  if (!text) return undefined;
+  const plugins = loadPlugins(dir);
+  const read = (all: Record<string, string | null | undefined>) => {
+    const ir = validateSpec(
+      { path: SPEC_FILES.spec, text: all[SPEC_FILES.spec] ?? "" },
+      { plugins },
+    ).ir;
+    const auth = all[SPEC_FILES.auth];
+    return (
+      ir && {
+        ir,
+        auth: auth ? validateAuth({ path: SPEC_FILES.auth, text: auth }, ir).auth : undefined,
+      }
+    );
+  };
+  const [today, after] = [read(now), read(next)];
+  if (!today || !after) return undefined;
+  // The renames the change made are taken back with it.
+  const { names, remade } = undoneNames(dir, undone);
+  const before = { text: now[SPEC_FILES.kept], ir: today.ir, names };
+  const editor = new YamlEditor(keptAfterUndo(text, after, before));
+  for (const rule of validateKept({ path: SPEC_FILES.kept, text: editor.text }).rules)
+    if (rule.confirmed && mayBeAnother(remade, rule.as))
+      editor.remove(["rules", rule.name, "confirmed"]);
+  const settled = editor.text;
+  return settled === text ? undefined : settled;
+}
+
+/**
  * The managed files with one change taken out, or the file a later change edited in the same place.
  * For each file: as the change left it (the base), as it was before the change (the other side)
  * and as it is now (ours), merged three ways by git; a file the change added goes only when
@@ -310,6 +369,7 @@ async function undoChangeLocked(
 export function revertedFiles(
   dir: string,
   sha: string,
+  lookFields = false,
 ): { files: FilesPlan["files"] } | { conflict: string } {
   const files: FilesPlan["files"] = {};
   const touched = git(dir, ["diff-tree", "--no-commit-id", "-r", "--name-only", "--root", sha])
@@ -323,6 +383,18 @@ export function revertedFiles(
     const ours = existsSync(at) ? treeText(at) : null;
     if (ours === base) {
       files[path] = other;
+      continue;
+    }
+    if (
+      lookFields &&
+      path === "smithable.ux.yml" &&
+      ours !== null &&
+      base !== null &&
+      other !== null
+    ) {
+      const merged = undoLookFields(ours, base, other);
+      if (merged === undefined) return { conflict: path };
+      files[path] = merged;
       continue;
     }
     if (base === null || other === null || ours === null) return { conflict: path };

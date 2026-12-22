@@ -5,6 +5,7 @@
 // the judges: a schema says what may stand where, not every rule between the files.
 import { AUTH_SCHEMA } from "./companion-auth-schema.js";
 import { CONTENT_SCHEMA } from "./companion-content-schema.js";
+import { KEPT_SCHEMA } from "./companion-kept-schema.js";
 import { UX_SCHEMA } from "./companion-ux-schema.js";
 import { CONTEXT_SCHEMA } from "./context-file.js";
 import type { JsonSchema } from "./section.js";
@@ -15,6 +16,7 @@ export { UX_SCHEMA } from "./companion-ux-schema.js";
 
 /** Every companion file's schema, by the file it is for. */
 export const COMPANION_SCHEMAS: Record<string, JsonSchema> = {
+  "smithable.kept.yml": KEPT_SCHEMA,
   "smithable.auth.yml": AUTH_SCHEMA,
   "smithable.ux.yml": UX_SCHEMA,
   "smithable.content.yml": CONTENT_SCHEMA,

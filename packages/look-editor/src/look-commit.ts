@@ -1,11 +1,24 @@
-import type { LookReadyDetail } from "@smithable/core";
+import type { LookReady } from "@smithable/core";
 
 /** Where one preview frame is on its way to showing a saved look. */
-export type CommitStep = {
-  label: string;
-  path: string;
-  phase: string;
-  detail?: LookReadyDetail;
+type Milestone = "iframe-loaded" | "awake-seen" | "hello-sent" | "ready-rejected";
+const readyPhases = [
+  "hydration",
+  "generation",
+  "generation-timeout",
+  "stale-css",
+  "verify",
+] as const;
+const readyStatuses = ["ready", "sign-in", "denied", "unavailable", "error"] as const;
+type Phase =
+  | (typeof readyPhases)[number]
+  | (typeof readyStatuses)[number]
+  | "bound"
+  | "confirming"
+  | "waiting-for-generation";
+type CommitStep = {
+  milestones: Set<Milestone>;
+  phase?: Phase;
   /** Loaded once more after it rendered CSS of an earlier generation. */
   retried?: boolean;
 };
@@ -26,54 +39,61 @@ export class LookCommit<F> {
     readonly started: number,
   ) {}
   /** True when the frame is new to this commit and has to be loaded at the saved generation. */
-  track(frame: F, label: string, path: string): boolean {
+  track(frame: F): boolean {
     if (this.steps.has(frame) || this.confirmed.has(frame)) return false;
-    this.steps.set(frame, { label, path, phase: "reloading" });
+    this.steps.set(frame, { milestones: new Set() });
     return true;
   }
-  step(frame: F, phase: string, detail?: LookReadyDetail) {
+  milestone(frame: F, event: Milestone) {
+    this.steps.get(frame)?.milestones.add(event);
+  }
+  ready(frame: F, reply: LookReady) {
+    this.step(
+      frame,
+      readyPhases.find((phase) => phase === reply.detail?.phase) ??
+        readyStatuses.find((status) => status === reply.status) ??
+        "error",
+    );
+  }
+  step(frame: F, phase: Phase) {
     const step = this.steps.get(frame);
-    if (!step) return;
-    step.phase = phase;
-    if (detail) step.detail = detail;
+    if (step) step.phase = phase;
   }
   /** A frame whose CSS was older than its endpoint's generation is loaded once more, not twice. */
   retry(frame: F): boolean {
     const step = this.steps.get(frame);
-    if (!step || step.retried || step.detail?.phase !== "stale-css") return false;
+    if (!step || step.retried || step.phase !== "stale-css") return false;
     step.retried = true;
-    step.phase = "reloading";
+    step.phase = undefined;
+    step.milestones.clear();
     return true;
   }
   /**
    * Follows the frames on screen: one gone is not waited for, one new is (the caller loads it).
    * True when every frame on screen showed the saved generation; never with none confirmed.
    */
-  follow(onScreen: F[], label: (frame: F) => [string, string]): { settled: boolean; fresh: F[] } {
+  follow(onScreen: F[]): { settled: boolean; fresh: F[] } {
     for (const frame of [...this.steps.keys(), ...this.confirmed])
       if (!onScreen.includes(frame)) this.steps.delete(frame) || this.confirmed.delete(frame);
-    const fresh = onScreen.filter((frame) => this.track(frame, ...label(frame)));
+    const fresh = onScreen.filter((frame) => this.track(frame));
     return { settled: this.steps.size === 0 && this.confirmed.size > 0, fresh };
   }
-  revoke(frame: F, label: string, path: string) {
-    if (this.confirmed.delete(frame)) this.steps.set(frame, { label, path, phase: "navigated" });
+  revoke(frame: F) {
+    if (this.confirmed.delete(frame)) this.track(frame);
   }
   done(frame: F): boolean {
     if (!this.steps.delete(frame)) return false;
     this.confirmed.add(frame);
     return this.steps.size === 0;
   }
-  /** One bounded line: no tickets, no keys, generations shortened. */
+  /** One bounded line made from fixed codes and elapsed time. */
   failure(now: number): string {
-    const short = (g: string | undefined) => (g ? (g.split(":").pop() ?? g).slice(0, 8) : "none");
-    const frames = [...this.steps.values()].map((s) => {
-      const d = s.detail;
-      const seen = d
-        ? `, ${d.hydrated ? "hydrated" : "not hydrated"}, CSS ${short(d.css)}, endpoint ${short(d.endpoint)}`
-        : "";
-      return `${s.label} ${s.path}: ${s.phase}${seen}`;
+    const frames = [...this.steps.values()].map(({ phase, milestones }) => {
+      if (phase) return phase;
+      const waiting = milestones.has("iframe-loaded") ? "waiting-for-ready" : "waiting-for-load";
+      return [waiting, ...milestones].join(", ");
     });
-    const line = `${NOT_CONFIRMED} After ${((now - this.started) / 1000).toFixed(1)} s, expected ${short(this.generation)}: ${frames.join("; ") || "no frame"}.`;
+    const line = `${NOT_CONFIRMED} After ${((now - this.started) / 1000).toFixed(1)} s: ${frames.join("; ") || "no frame"}.`;
     return line.length > 600 ? `${line.slice(0, 599)}…` : line;
   }
 }

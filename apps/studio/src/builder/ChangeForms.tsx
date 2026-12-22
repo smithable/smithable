@@ -30,6 +30,7 @@ export type Run = (
   confirm?: boolean,
   file?: { path: string; data: string },
   envelope?: OperationEnvelope,
+  options?: { fromGuide?: boolean; onRead?: (read: number) => void },
 ) => Promise<boolean>;
 
 const KINDS: [string, string][] = [

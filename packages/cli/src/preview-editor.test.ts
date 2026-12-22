@@ -36,6 +36,7 @@ function page(
   // One rule for the dark color scheme, as the app's styles have; and the development sign-in's buttons.
   const darkRule = { media: { mediaText: "(prefers-color-scheme: dark)" } };
   const clicked: string[] = [];
+  const dispatched: string[] = [];
   const buttons = ["admin", "member"].map((role) => ({
     dataset: { devRole: role },
     click: () => clicked.push(role),
@@ -73,9 +74,13 @@ function page(
   };
   const scrolled: number[] = [];
   const scrolledBy: number[] = [];
+  /** The sections the page shows (their data-section names). */
+  const sections: string[] = [];
   const reloads: number[] = [];
   const window = {
     parent,
+    sectionBackgrounds: new Map<string, unknown>(),
+    dispatchEvent: (event: Event) => dispatched.push(event.type) > 0,
     // The app's server renders the page cleanly; a crashed page asks before loading itself again.
     fetch: (url: string) =>
       Promise.resolve({
@@ -109,6 +114,10 @@ function page(
       return element;
     },
     getElementById: (id: string) => head.find((e) => e.id === id) ?? null,
+    querySelector: (selector: string) =>
+      sections.some((name) => selector.includes(`"${name}"`))
+        ? { getBoundingClientRect: () => ({ top: 300 }) }
+        : null,
     getSelection: () => ({ selectAllChildren() {} }),
     addEventListener: (type: string, listener: (event: unknown) => void) =>
       type === "click" && clicks.push(listener),
@@ -149,7 +158,15 @@ function page(
     readyState: "loading",
   };
   const noop = () => 0;
-  const location = { pathname: at, search, reload: () => reloads.push(1) };
+  const location = {
+    pathname: at,
+    search,
+    origin: "http://localhost:5731",
+    get href() {
+      return this.origin + this.pathname + this.search;
+    },
+    reload: () => reloads.push(1),
+  };
   const history = {
     pushState(_state: unknown, _title: string, href: string) {
       const url = new URL(href, "http://localhost:5731");
@@ -211,6 +228,9 @@ function page(
     clicked,
     scrolled,
     scrolledBy,
+    sections,
+    backgrounds: window.sectionBackgrounds,
+    dispatched,
     posted,
     reloads,
     tick: () => {
@@ -400,6 +420,61 @@ test("a sign-out that fails leaves the preview signed in; one that loads the sig
   expect(landed.posted.map((m) => m.type)).toContain("signed-out");
   landed.tick();
   expect(landed.clicked).toEqual([]);
+});
+
+test("a page loaded in the middle of a sign-out tells Studio once the session is gone, as soon as Studio writes (T4613)", async () => {
+  const storage: Record<string, string> = {};
+  const out = page("/home", storage);
+  out.send({ type: "smithable:select-mode", on: false });
+  out.signOut();
+  // The app's files changed: the page loads again before the click's page saw the sign-out work.
+  const again = page("/home", storage);
+  again.session(null);
+  await flush();
+  expect(again.posted.map((m) => m.type)).not.toContain("signed-out");
+  // Studio's select mode follows every load: the sign-out is told then, once.
+  again.send({ type: "smithable:select-mode", on: false });
+  again.send({ type: "smithable:select-mode", on: false });
+  expect(again.posted.filter((m) => m.type === "signed-out")).toHaveLength(1);
+  // The mark is used up: the sign-in page after it stays, to try another role.
+  const after = page("/sign-in", storage);
+  after.tick();
+  expect(after.clicked).toEqual([]);
+  // A page loaded in the middle of one that failed keeps the session, and tells nothing.
+  const kept: Record<string, string> = {};
+  const failed = page("/home", kept);
+  failed.send({ type: "smithable:select-mode", on: false });
+  failed.signOut();
+  const still = page("/home", kept);
+  await flush();
+  still.send({ type: "smithable:select-mode", on: false });
+  expect(still.posted.map((m) => m.type)).not.toContain("signed-out");
+  const lost = page("/sign-in", kept);
+  lost.tick();
+  expect(lost.clicked).toEqual(["sign-in"]);
+  // An answer of nobody that comes after the page went on to sign in again is old: not told.
+  const late: Record<string, string> = {};
+  const before = page("/home", late);
+  before.send({ type: "smithable:select-mode", on: false });
+  before.signOut();
+  const moved = page("/home", late);
+  moved.session(null);
+  moved.navigate("/sign-in?redirect=/home");
+  await flush();
+  moved.send({ type: "smithable:select-mode", on: false });
+  expect(moved.posted.map((m) => m.type)).not.toContain("signed-out");
+  // Also there and back, on the same page as it asked from.
+  const round: Record<string, string> = {};
+  const first = page("/home", round);
+  first.send({ type: "smithable:select-mode", on: false });
+  first.signOut();
+  const back = page("/home", round);
+  back.session(null);
+  back.navigate("/sign-in?redirect=/home");
+  back.navigate("/home");
+  await flush();
+  back.send({ type: "smithable:select-mode", on: false });
+  expect(back.posted.map((m) => m.type)).not.toContain("signed-out");
 });
 
 test("Follow's sign-in page (?as=) is left to sign in as the sample user, never as admin (T1752)", () => {
@@ -1100,6 +1175,62 @@ test("the preview's config is written once for a run: its look identity is the r
   }
 });
 
+test("a held page stays: a link and the app's own navigation are refused and said, within the page is free (T4296)", () => {
+  const { send, navigate, posted, click } = page("/offer");
+  const held = () => posted.filter((message) => message.type === "navigation-held");
+  const here = () => posted.filter((message) => message.type === "navigated").at(-1)?.path;
+  send({ type: "smithable:select-mode", on: false, followContext: 1 });
+  // Nothing is held: the app navigates freely.
+  navigate("/orders");
+  expect(here()).toBe("/orders");
+  navigate("/offer");
+  send({ type: "smithable:hold-page", route: "/offer" });
+  // An untrusted origin neither holds nor lets go.
+  send({ type: "smithable:hold-page", route: null }, "https://evil.example");
+  navigate("/orders");
+  expect(here()).toBe("/offer");
+  expect(held().at(-1)).toMatchObject({ path: "/orders" });
+  // A link to another page: the click is stopped before the app sees it.
+  click({ closest: () => ({ href: "http://localhost:5731/pricing?x=1" }) });
+  expect(held().at(-1)).toMatchObject({ path: "/pricing?x=1" });
+  // The same page with a query, and a link out of the app, are not leaving it.
+  const count = held().length;
+  navigate("/offer?tab=2");
+  expect(here()).toBe("/offer?tab=2");
+  click({ closest: () => ({ href: "https://example.org/x" }) });
+  expect(held()).toHaveLength(count);
+  // Let go: the app navigates again.
+  send({ type: "smithable:hold-page", route: null });
+  navigate("/orders");
+  expect(here()).toBe("/orders");
+});
+
+test("a section is scrolled to on the page it was asked for, once, and a later navigation ends the wait (T4296)", () => {
+  const global = globalThis as { CSS?: { escape: (s: string) => string } };
+  global.CSS ??= { escape: (s) => s };
+  const shown = page("/offer");
+  shown.send({ type: "smithable:select-mode", on: false, followContext: 1 });
+  shown.sections.push("pricing");
+  // The right page: the section comes into view, 72 px under the top.
+  shown.send({ type: "smithable:scroll-to-section", section: "pricing", route: "/offer" });
+  expect(shown.scrolledBy).toEqual([228]);
+  // Asked for another page: nothing moves.
+  shown.send({ type: "smithable:scroll-to-section", section: "pricing", route: "/other" });
+  expect(shown.scrolledBy).toEqual([228]);
+  // A section not there yet is waited for, but not after the page navigated away.
+  shown.send({ type: "smithable:scroll-to-section", section: "faq", route: "/offer" });
+  shown.navigate("/orders");
+  shown.sections.push("faq");
+  shown.later();
+  expect(shown.scrolledBy).toEqual([228]);
+  // Untrusted origins are not heard.
+  shown.send(
+    { type: "smithable:scroll-to-section", section: "pricing", route: "/orders" },
+    "https://evil.example",
+  );
+  expect(shown.scrolledBy).toEqual([228]);
+});
+
 test("preview navigation echoes only trusted editor context, without turning repeated reports into navigation", () => {
   const { send, navigate, posted } = page("/customers");
   const navigation = () => posted.filter((message) => message.type === "navigated").at(-1);
@@ -1399,4 +1530,25 @@ test("a proposed style rule is shown in its own sheet, says what it reaches, and
   // Only Studio may show one.
   send({ type: "smithable:style-css", css: "a{}", selector: "a" }, "https://evil.example");
   expect(head.find((e) => e.id === "sm-style-rule")).toBeUndefined();
+});
+
+test("the frame accepts only scoped background choices from its trusted parent", () => {
+  const { send, backgrounds, dispatched, head, sections, posted } = page();
+  const place = "pages.home.hero";
+  sections.push(place);
+  const horizon = { type: "smithable:section-background", place, field: "shapes-horizon" };
+  send(horizon, "https://example.com");
+  send(horizon, "http://localhost:5173", {});
+  send({ ...horizon, place: "pages.home.*" });
+  send({ ...horizon, field: "url(example.com)" });
+  expect(backgrounds.size).toBe(0);
+  expect(dispatched).toEqual([]);
+  send(horizon);
+  expect(backgrounds.get(place)).toEqual({ field: "shapes-horizon" });
+  expect(dispatched).toEqual(["section-background"]);
+  expect(posted.at(-1)).toMatchObject({ type: "background-seen", place });
+  expect(head.find(({ id }) => id === "sm-hero-shapes")?.textContent).toContain("shapes-horizon");
+  send({ type: "smithable:section-background", place });
+  expect(backgrounds.size).toBe(0);
+  expect(head.some(({ id }) => id === "sm-theme" || id === "sm-style-rule")).toBe(false);
 });

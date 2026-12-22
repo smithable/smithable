@@ -498,6 +498,9 @@ test("a commit whose last paragraph lacks its model or its task is refused, with
     // Any word with a number is no model, nor is a family, a tool or a version under another's name.
     ["Co-Authored-By: Person 2 <p@example.invalid>\nTask: T12", "the model"],
     ["Co-Authored-By: GPT 6.2 <t@example.invalid>\nTask: T12", "the model"],
+    // The provider's spelling needs a known family after the version (T4416).
+    ["Co-Authored-By: GPT-6.1 <t@example.invalid>\nTask: T12", "the model"],
+    ["Co-Authored-By: GPT-6.1 Nobody <t@example.invalid>\nTask: T12", "the model"],
     ["Co-Authored-By: Claude Quux 6.3 <t@example.invalid>\nTask: T12", "the model"],
     ["Co-Authored-By: Claude Opus <t@example.invalid>\nTask: T12", "the model"],
     // A line with no model hides nothing beside one that names it.
@@ -516,6 +519,8 @@ test("a commit whose last paragraph lacks its model or its task is refused, with
     `${by}\nTask: T12`,
     "Signed-off-by: A Person <p@example.invalid>\nCo-Authored-By: Quux 6.3 <t@example.invalid>\nTask: T12, T13\nSession: https://example.invalid/x",
     `Co-Authored-By: A Person <p@example.invalid>\n${by}\nTask: T12`,
+    // The provider's own spelling of a known family (T4416).
+    "Co-Authored-By: GPT-6.1 Quux <t@example.invalid>\nTask: T12",
   ]) {
     const r = push(body);
     assert.equal(r.status, 0, r.stderr);

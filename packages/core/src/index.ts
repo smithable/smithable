@@ -20,6 +20,7 @@ export {
   OPERATIONS,
   operationsFor,
   operationsSetting,
+  type ParseWordsOptions,
   parseOperationArgs,
   setsKey,
   translationPath,
@@ -158,6 +159,7 @@ export {
   validateContext,
 } from "./context-file.js";
 export { THREE_DECIMAL_CURRENCIES } from "./currencies.js";
+export { cutoutFindings, cutoutLayout } from "./cutout.js";
 export { type DiffTable, dataDiffSql, restoreOrder } from "./data-diff.js";
 export type { Diagnostic, Fix, Severity } from "./diagnostics.js";
 export { fixCommand, formatDiagnostic, hasErrors } from "./diagnostics.js";
@@ -215,6 +217,30 @@ export {
   USER_MODEL,
 } from "./ir.js";
 export {
+  forecastKept,
+  isConfirmed,
+  KEPT_PATH,
+  type KeptAnswer,
+  type KeptApp,
+  type KeptExample,
+  type KeptForecast,
+  type KeptMoment,
+  type KeptNames,
+  type KeptNeed,
+  type KeptRename,
+  type KeptRule,
+  keptAfterUndo,
+  keptConsequences,
+  keptFingerprint,
+  momentPhrase,
+  momentText,
+  namesAfter,
+  readMoment,
+  renameKept,
+  settleKept,
+  validateKept,
+} from "./kept-rules.js";
+export {
   LOOK_KEYS,
   type LookAuthorship,
   type LookKey,
@@ -251,6 +277,7 @@ export {
 export * from "./look-protocol.js";
 export {
   broughtMedia,
+  cutoutClaims,
   lostMedia,
   type MediaPlace,
   type MediaSlot,
@@ -422,7 +449,7 @@ export {
   washLowContrast,
   withBackground,
 } from "./theme.js";
-export { themeCharacters } from "./theme-characters.js";
+export { type AreaChoice, areaChoices, themeCharacters } from "./theme-characters.js";
 export * from "./theme-default-schema.js";
 export { type Fit, themeFit } from "./theme-fit.js";
 export { stageThemeSelection } from "./theme-look-edit.js";
@@ -476,7 +503,9 @@ export {
   type SiteHeaderPart,
   sectionImages,
   stagePage,
+  THEME_AREAS,
   THEME_PRESETS,
+  type ThemeArea,
   TONES,
   UX_VERSION,
   VOICES,
@@ -484,6 +513,8 @@ export {
   weekBy,
 } from "./ux.js";
 export {
+  MENU_PLACEMENTS,
+  MENU_TONES,
   UX_CAPABILITIES,
   type UxCapability,
   type UxCapabilityId,
@@ -505,6 +536,7 @@ export {
   DEPTHS,
   type Depth,
   deepen,
+  newVisitorWarnings,
   operationsHash,
   type PlanBase,
   planBase,
@@ -516,3 +548,10 @@ export {
   verificationBefore,
 } from "./verification.js";
 export { type VisitorChoiceRead, visitorChoiceReads } from "./visitor-choices.js";
+export {
+  type ClosedRecords,
+  closedRecords,
+  namesOf,
+  VISITOR_WARNINGS,
+  visitorWarnings,
+} from "./visitor-warnings.js";

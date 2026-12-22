@@ -324,7 +324,7 @@ test("reconcileWorkspace's own output is policy-only for a prior generated file,
   for (const before of prior) {
     const after = reconcileWorkspace(before);
     expect(after, before).toContain("minimumReleaseAge: 1440");
-    expect(after).not.toContain("minimumReleaseAgeExclude");
+    expect(after).not.toMatch(/young-pkg|@scope\/other|a@1\.0\.0/);
     expect(after).toContain(OVERRIDES);
     expect(releasePolicyOnly(before, after), JSON.stringify(before)).toBe(true);
     expect(after.includes("# ours") || !before.includes("# ours")).toBe(true);
@@ -332,7 +332,7 @@ test("reconcileWorkspace's own output is policy-only for a prior generated file,
   // The scaffold a new app gets, with and without the policy lines it carries now.
   const template = kitSources["pnpm-workspace.yaml"] ?? "";
   expect(releasePolicyOnly(template, reconcileWorkspace(template))).toBe(false); // overrides are added
-  const withOverrides = `${template.replace(/^#.*\n/gm, "").replace(/^minimumRelease.*\n/gm, "")}overrides:\n${OVERRIDES}`;
+  const withOverrides = `${template.replace(/^#.*\n/gm, "").replace(/^minimumRelease.*\n( {2}- .*\n)*/gm, "")}overrides:\n${OVERRIDES}`;
   expect(releasePolicyOnly(withOverrides, reconcileWorkspace(withOverrides))).toBe(true);
   // A change of resolution made by the same generate run is not the policy: an added or an older override.
   for (const before of [

@@ -1,10 +1,13 @@
 import { modelAccess, pageAccess } from "./access.js";
 import type { OperationResult, ProjectFiles } from "./apply.js";
 import { type AuthIR, validateAuth } from "./auth.js";
+import { textHash } from "./hash.js";
 import type { SpecIR } from "./ir.js";
+import { keptConsequences, namesAfter } from "./kept-rules.js";
 import { slotName } from "./media.js";
 import type { Effect, OperationArgs } from "./operation.js";
 import { validateSpec } from "./spec.js";
+import { visitorWarnings } from "./visitor-warnings.js";
 
 /**
  * What a change will do and what was verified (docs/design/change-verified.md): one object, read
@@ -39,13 +42,15 @@ export interface Check {
 }
 
 export interface Consequence {
-  about: "records" | "access" | "custom-code" | "outside" | "media";
+  about: "records" | "access" | "custom-code" | "outside" | "media" | "kept";
   /** "4 of 31 orders lose their discount code". */
   says: string;
   undo: "full" | "data-snapshot" | "none";
   /** What it is about, for a reader that acts on it (sampleusers): a model, a field of it. */
   model?: string;
   field?: string;
+  /** The kept rule it is about (docs/design/keep-checking.md §6). */
+  rule?: string;
 }
 
 export interface Changed {
@@ -272,8 +277,18 @@ export function verificationBefore(
   if (!before || !after) return v;
   v.changed = changedBy(before.ir, after.ir, result.effects);
   v.consequences = [
+    ...newFor(before, after).map((says) => ({
+      about: "access" as const,
+      says,
+      undo: "full" as const,
+    })),
     ...recordConsequences(before.ir, after.ir, result.effects),
     ...accessConsequences(before, after),
+    ...keptConsequences(
+      { ...before, text: files.kept },
+      { ...after, text: result.files.kept },
+      namesAfter(result.effects),
+    ),
     ...customConsequences(v.changed, result.effects, context.custom),
     ...outsideConsequences(before.ir, after.ir),
     // A stored file taken out of a place: shown before a proposal's Apply as the CLI's confirmation
@@ -293,17 +308,33 @@ export function verificationBefore(
   return v;
 }
 
-function specOf(files: ProjectFiles): { ir: SpecIR; auth?: AuthIR } | undefined {
+/** An app's files as read: its spec, its access and what the validator warns about visitors. */
+interface Read {
+  ir: SpecIR;
+  auth?: AuthIR;
+  visitors: string[];
+}
+
+function specOf(files: ProjectFiles): Read | undefined {
   const ir = validateSpec(
     { path: "smithable.yml", text: files.spec },
     files.plugins ? { plugins: files.plugins } : {},
   ).ir;
   if (!ir) return undefined;
-  const auth =
-    files.auth === undefined
-      ? undefined
-      : validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir).auth;
-  return { ir, ...(auth ? { auth } : {}) };
+  if (files.auth === undefined) return { ir, visitors: [] };
+  const { auth, diagnostics } = validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir);
+  return auth
+    ? { ir, auth, visitors: visitorWarnings(ir, auth, diagnostics).map((w) => w.says) }
+    : { ir, visitors: [] };
+}
+
+const newFor = (before: Read, after: Read) =>
+  after.visitors.filter((says) => !before.visitors.includes(says));
+
+/** What the validator warns about visitors after a change and did not before it (T4654). */
+export function newVisitorWarnings(before: ProjectFiles, after: ProjectFiles): string[] {
+  const [was, is] = [specOf(before), specOf(after)];
+  return was && is ? newFor(was, is) : [];
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -565,18 +596,9 @@ export function planMoved(
   return undefined;
 }
 
-/** A short, stable hash of an operation list: its canonical JSON, FNV-1a twice for 64 bits. */
+/** A short, stable hash of an operation list: its canonical JSON. */
 export function operationsHash(steps: { op: string; args: OperationArgs }[]): string {
-  const text = JSON.stringify(canonical(steps));
-  const fnv = (seed: number) => {
-    let h = seed;
-    for (let i = 0; i < text.length; i++) {
-      h ^= text.charCodeAt(i);
-      h = Math.imul(h, 0x01000193) >>> 0;
-    }
-    return h.toString(16).padStart(8, "0");
-  };
-  return fnv(0x811c9dc5) + fnv(0x01000193);
+  return textHash(JSON.stringify(canonical(steps)));
 }
 
 function canonical(value: unknown): unknown {

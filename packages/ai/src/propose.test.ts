@@ -546,6 +546,28 @@ describe("a create, read or write a role loses", () => {
     expect(done.kind).toBe("change");
   });
 
+  test("the question keeps the plan without the step that takes access, for No, keep it (T4661)", async () => {
+    const both = {
+      kind: "operations",
+      operations: [...addPhone.operations, ...narrowed.operations],
+    };
+    const result = await ask("hello, add a phone number to customers", scripted([both, both]));
+    expect(result).toMatchObject({
+      kind: "question",
+      keep: {
+        operations: [{ op: "addField" }],
+        note: "Nobody loses access now. Left out of the plan: sales may add orders.",
+      },
+    });
+    expect((result as { keep: { operations: unknown[] } }).keep.operations).toHaveLength(1);
+    // A plan of nothing but the step that takes access has nothing to keep.
+    const alone = await ask(
+      "hello, add a phone number to customers",
+      scripted([narrowed, narrowed]),
+    );
+    expect(alone).not.toHaveProperty("keep");
+  });
+
   test("a loss the request asks for is asked too: no wording lets one through unasked", async () => {
     // The model sends the same plan again, as it is told to when the request asks for it.
     const model = scripted([narrowed, narrowed]);
@@ -613,5 +635,102 @@ describe("a dictated request (T4186)", () => {
   test("a typed request carries no such line", async () => {
     expect(await sentFor()).not.toContain("dictated");
     expect(await sentFor(false)).not.toContain("dictated");
+  });
+});
+
+describe("the request answered is the one asked now (T4660)", () => {
+  const request = "Show the due date of a follow-up as a weekday";
+  // A valid plan for the request before it: the team page's icon.
+  const earlier = {
+    kind: "operations",
+    operations: [{ op: "setIcon", args: { page: "team", icon: "users" } }],
+  };
+  const conversation = [
+    {
+      request: "Give the team page the users icon",
+      reply: "Done: Show the team page with the users icon",
+    },
+  ];
+  const ask = (model: Provider, words = request) =>
+    proposeChange({
+      request: words,
+      files: { spec },
+      context: buildContext(index, words),
+      providers: [model],
+      conversation,
+    });
+
+  test("after the conversation, the request is said again, last", async () => {
+    const model = scripted([addPhone]);
+    await ask(model, "hello, add a phone number to customers");
+    const prompt = model.prompts[0] ?? "";
+    expect(prompt.indexOf("The conversation so far")).toBeGreaterThan(-1);
+    expect(
+      prompt
+        .trimEnd()
+        .endsWith("The request to answer now: hello, add a phone number to customers"),
+    ).toBe(true);
+    expect(prompt).toContain("each request in it is answered already");
+  });
+
+  test("without a conversation the prompt has the request once, at the top", async () => {
+    const model = scripted([addPhone]);
+    await propose("hello, add a phone number to customers", [model]);
+    expect(model.prompts[0]).not.toContain("The request to answer now");
+  });
+
+  test("a plan that changes none of what the request names goes back to the model once", async () => {
+    const model = scripted([earlier, { kind: "none", reason: "No operation shows weekdays." }]);
+    const result = await ask(model);
+    expect(model.prompts).toHaveLength(2);
+    expect(model.prompts[1]).toContain("the plan changes the page team");
+    expect(model.prompts[1]).toContain("not one from the conversation");
+    // The repair round, too, ends with the request to answer now.
+    expect(model.prompts[1]?.trimEnd().endsWith(`The request to answer now: ${request}`)).toBe(
+      true,
+    );
+    expect(result.kind).toBe("none");
+  });
+
+  test("sent again, it is not offered: the person is told what it would have changed", async () => {
+    const model = scripted([earlier, earlier]);
+    const result = await ask(model);
+    expect(result).toMatchObject({ kind: "none" });
+    expect((result as { reason: string }).reason).toMatch(
+      /^The change I found is to the page team, not to what you asked about \(.*FollowUp.*\)/,
+    );
+  });
+
+  test("a plan that changes a part the request names is offered", async () => {
+    const plan = {
+      kind: "operations",
+      operations: [{ op: "setSearch", args: { page: "followUps", fields: ["note"] } }],
+    };
+    const result = await ask(scripted([plan]));
+    expect(result.kind).toBe("change");
+  });
+
+  test("a plan of steps that change nothing is no change", async () => {
+    const same = {
+      kind: "operations",
+      operations: [{ op: "setSearch", args: { page: "orders", fields: ["number", "customer"] } }],
+    };
+    const result = await propose("hello, add a phone number to customers", [scripted([same])]);
+    expect(result).toMatchObject({ kind: "none", reason: "This changes nothing." });
+  });
+
+  test("a step that changes nothing is left out of the plan", async () => {
+    const same = {
+      kind: "operations",
+      operations: [
+        { op: "setSearch", args: { page: "orders", fields: ["number", "customer"] } },
+        ...addPhone.operations,
+      ],
+    };
+    const result = await propose("hello, add a phone number to customers", [scripted([same])]);
+    expect(result).toMatchObject({ kind: "change" });
+    expect((result as { operations: { op: string }[] }).operations.map((o) => o.op)).toEqual([
+      "addField",
+    ]);
   });
 });

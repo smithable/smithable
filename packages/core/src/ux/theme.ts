@@ -38,19 +38,49 @@ export const THEME_PRESETS = [
 ] as const;
 export type ThemePreset = (typeof THEME_PRESETS)[number];
 
-/** A theme's keys (preset, brand, density, motion) into `target`: the app's, or a landing page's own. */
+/**
+ * What kind of app it is, for the looks Studio suggests first (theme.area): a closed list, written
+ * by a starter or a draft and changed by the owner, never guessed from the app's names. It
+ * changes no look by itself.
+ */
+export const THEME_AREAS = [
+  "booking",
+  "trades",
+  "food",
+  "health",
+  "services",
+  "finance",
+  "shop",
+  "education",
+  "events",
+  "community",
+  "internal",
+  "developer",
+  "property",
+  "travel",
+  "publishing",
+  "nonprofit",
+  "product",
+] as const;
+export type ThemeArea = (typeof THEME_AREAS)[number];
+
+/**
+ * A theme's keys (preset, brand, density, motion) into `target`: the app's, or a landing page's
+ * own. The app's alone may say its area.
+ */
 export function readTheme(
   ctx: ParseContext,
   value: ParsedNode | null,
   where: string,
   themes: readonly ThemeIR[] | undefined,
   target: Partial<UxIR["theme"]>,
+  app = false,
 ): void {
   let densityGiven = false;
   let motionGiven = false;
   let backgroundAt: ParsedNode | null = null;
   for (const entry of checkKeys(ctx, mapEntries(ctx, value, where) ?? [], where, {
-    allowed: ["preset", "brand", "density", "motion"],
+    allowed: ["preset", "brand", "density", "motion", ...(app ? ["area"] : [])],
     later: ["radius", "darkMode"],
   })) {
     if (entry.key === "preset") {
@@ -64,6 +94,17 @@ export function readTheme(
           didYouMean(preset, names) ?? `Available: ${names.join(", ")}.`,
         );
       } else if (preset !== undefined) target.preset = preset;
+    } else if (entry.key === "area") {
+      const area = readString(ctx, entry.value, `"area"`);
+      if ((THEME_AREAS as readonly (string | undefined)[]).includes(area))
+        target.area = area as ThemeArea;
+      else if (area !== undefined)
+        ctx.error(
+          entry.value,
+          "invalid-value",
+          `"area" is one of ${THEME_AREAS.join(", ")}.`,
+          didYouMean(area, THEME_AREAS),
+        );
     } else if (entry.key === "density") {
       const density = readString(ctx, entry.value, `"density"`);
       densityGiven = true;

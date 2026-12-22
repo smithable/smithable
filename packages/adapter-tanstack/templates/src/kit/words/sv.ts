@@ -258,7 +258,7 @@ export const w = {
   message: "Meddelande",
   messageKept:
     "Ditt meddelande ligger i förhandsvisningens utkorg, inte skickat: förhandsvisningen skickar ingen e-post.",
-  messageNotSent: "Meddelandet kunde inte skickas.",
+  messageNotSent: "Meddelandet kunde inte skickas, försök igen senare.",
   messageSent: "Ditt meddelande är skickat.",
   modelNotReached: "Modellen gick inte att nå.",
   month: "Månad",
@@ -620,6 +620,7 @@ export const w = {
   alreadyTaken: (booked: string) =>
     `${booked} ${booked === "1" ? "plats är redan bokad" : "platser är redan bokade"}; antalet kan inte bli lägre än så.`,
   atMostPictures: (max: number) => `Högst ${max} bilder; resten lämnades utanför.`,
+  atMostFiles: (max: number) => `Högst ${max} filer; resten lämnades utanför.`,
   counted: (done: number, one: string, many: string, verb: string, skipped: number) =>
     `${done} ${done === 1 ? one : many} ${verb}${skipped ? `, ${skipped} hoppades över` : ""}.`,
   found: (total: number, first: string[]) =>
@@ -809,8 +810,22 @@ export const w = {
     `Om du slår på aviseringar under ditt namn talar appen om för din webbläsare när det finns nya ${labels.join(", ")} den får visa dig. Rubriken och en länk går krypterade via webbläsarens egen aviseringstjänst (Googles, Apples, Mozillas eller Microsofts), som inte kan läsa dem. Att slå av dem, eller logga ut i den webbläsaren, avslutar dem.`,
   legalMailTitle: "E-post",
   legalMailSignIn: "Appen skickar e-post för inloggning och inbjudningar.",
+  legalMailContact: (forms: { about: string; keeps?: string }[]) => {
+    const kept = forms.filter((f) => f.keeps);
+    const copy =
+      kept.length === forms.length
+        ? " En kopia sparas i appen."
+        : kept.length
+          ? ` Gäller det ${kept.map((f) => f.about).join(", ")} sparas en kopia i appen.`
+          : "";
+    return `När du använder ett kontaktformulär i appen skickas det du skriver, tillsammans med ditt namn och din e-postadress, med e-post till den som ansvarar för det du frågar om.${copy}`;
+  },
+  legalMailServer: (host: string) =>
+    `Som appen är inställd nu går e-post via e-postservern ${host}.`,
   legalMailEvents: (labels: string[]) =>
-    `Den skickar också e-post när något händer med ${labels.join(", ")}, till den det gäller eller till dem som arbetar i appen.`,
+    `Den skickar också e-post när något händer med ${labels.join(", ")}, till den det gäller eller till personer med en viss roll i appen.`,
+  legalMailDone:
+    "Den skickar också e-post när vissa saker görs i appen, till personer med en viss roll eller till användare som mejlet gäller.",
   legalLogsTitle: "Loggar och säkerhetskopior",
   legalLogs:
     "Anrop loggas med din adress och webbläsare i 90 dagar. Ändringar av poster sparas i en aktivitetslogg i 12 månader; namn och adresser i den tas bort efter 90 dagar.",

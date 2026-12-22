@@ -1,6 +1,7 @@
 // The ux file's landing page operations (../ux-operations.ts): a page's frame, a landing page's
 // width and its sections' looks.
 
+import { cutoutLayout } from "../../cutout.js";
 import { CARDS_LOOKS, FIELD_LOOKS, HEADER_MATERIALS } from "../../look-plugins.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { HERO_ACROSS } from "../../section-looks.js";
@@ -12,6 +13,49 @@ import {
   type SiteHeaderPart,
 } from "../../ux.js";
 import { UX_CAPABILITIES } from "../../ux-capabilities.js";
+
+export const removeLookOverride: Operation<{ page: string; section?: string }> = {
+  name: "removeLookOverride",
+  sets: [
+    "smithable.ux.yml:pages.*.theme",
+    "smithable.ux.yml:pages.*.field",
+    "smithable.ux.yml:pages.*.cards",
+    "smithable.ux.yml:pages.*.header",
+    "smithable.ux.yml:pages.*.sections.*",
+  ],
+  summary: "Remove the saved Look settings of one page or section so it inherits again.",
+  schema: {
+    type: "object",
+    required: ["page"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      section: { type: "string", description: "The section's name. Omit to reset the page only." },
+    },
+  },
+  positional: ["page", "section"],
+  describe: ({ page, section }) =>
+    section === undefined
+      ? `Remove the look of ${page}`
+      : `Remove the look of ${section} on ${page}`,
+  destructive: () => false,
+  apply({ ux }, { page, section }, ir) {
+    const found = ir.pages.find((entry) => entry.id === page);
+    if (!found) throw new OperationError(`There is no page named "${page}".`);
+    const path = ["pages", page];
+    let keys: readonly string[] = ["theme", "field", "cards", "header"];
+    if (section !== undefined) {
+      const kind = found.sections.find((entry) => entry.name === section && !entry.own)?.kind;
+      if (!kind) throw new OperationError(`${page} has no section named "${section}".`);
+      path.push("sections", section);
+      keys = Object.keys(SECTION_LOOKS[kind] ?? {}).filter((key) => key !== "columns");
+    }
+    const saved = keys.filter((key) => ux.has([...path, key]));
+    if (!saved.length) throw new OperationError("This look no longer has saved overrides.");
+    for (const key of saved) ux.put([...path, key], undefined, { prune: 0 });
+    return [];
+  },
+};
 
 export const setFrame: Operation<{ page: string; frame: "site" | "app" | "none" | "default" }> = {
   name: "setFrame",
@@ -310,6 +354,19 @@ export const setSectionLook: Operation<{
       );
       return [];
     }
+    // A cut-out fills a split hero's foreground: another layout would crop it or turn it into a
+    // backdrop, so the picture is replaced or removed first (picture-providers.md §4).
+    if (
+      kind === "hero" &&
+      key === "layout" &&
+      value !== "default" &&
+      value !== "inherit" &&
+      !cutoutLayout(value) &&
+      editors.content.get(["pages", page, section, "image", "library", "cutout"]) === true
+    )
+      throw new OperationError(
+        `The ${section} section's picture is a cut-out, which fills a split hero: replace or remove the picture before choosing ${value}.`,
+      );
     const number = Number(value);
     const typed =
       allowed !== "text" && typeof allowed[0] === "number"

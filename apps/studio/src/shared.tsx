@@ -6,7 +6,13 @@ import { createPortal } from "react-dom";
 import { api, type ChangeDetail, type TraceEntry } from "./api";
 import { type PartChange, summaryDiff } from "./builder/change-diff";
 import { entryText, grouped, numbers, restores, summary as summaryOf } from "./history";
-import { isPreviewMessage, previewFollowContext, previewTarget, setPreview } from "./preview";
+import {
+  heldPreviewPage,
+  isPreviewMessage,
+  previewFollowContext,
+  previewTarget,
+  setPreview,
+} from "./preview";
 import { ReportDialog } from "./Report";
 import { type RuntimeProgress, RuntimeProgressText } from "./RuntimeProgress";
 import { receipt } from "./receipt";
@@ -421,6 +427,11 @@ export function Preview({
       !/^\/(?:new|\d+(?:\/edit)?)$/.test(bare)
     ) {
       setAddressError("That page is not in this app.");
+      return;
+    }
+    const held = heldPreviewPage();
+    if (held !== null && bare !== held) {
+      setAddressError("Apply or cancel the changes to this page before you leave it.");
       return;
     }
     closeAddress(true);

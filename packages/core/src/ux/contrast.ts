@@ -6,13 +6,20 @@ import type { AuthIR } from "../auth.js";
 import { brandColors } from "../brand.js";
 import type { ParseContext } from "../context.js";
 import type { SpecIR } from "../ir.js";
-import { fieldEnvelope, fieldTurns, fieldWashed, glassOpacity } from "../look-plugins.js";
+import {
+  barEnvelope,
+  fieldEnvelope,
+  fieldTurns,
+  fieldWashed,
+  glassOpacity,
+} from "../look-plugins.js";
 import type { Band } from "../section-looks.js";
 import {
   bandLowContrast,
   barLowContrast,
   cardsLowContrast,
   fieldLowContrast,
+  menuToneLowContrast,
   type ThemeIR,
   themeNamed,
   tokensOf,
@@ -171,6 +178,39 @@ export function checkBands(
 }
 
 /**
+ * A menu tone its text would not read on, for the app's and each page's (T4299): refused where it
+ * is written, in the mode that fails, naming the tone and the pair's ratio.
+ */
+export function checkMenuTones(
+  ctx: ParseContext,
+  ux: UxIR,
+  themes: readonly ThemeIR[] | undefined,
+  nodeOf: (page?: string) => ParsedNode | null,
+): void {
+  const places: { page?: string; tone: string }[] = [
+    ...(ux.menu?.tone ? [{ tone: ux.menu.tone }] : []),
+    ...Object.entries(ux.pages).flatMap(([page, p]) =>
+      p.menu?.tone ? [{ page, tone: p.menu.tone }] : [],
+    ),
+  ];
+  for (const place of places) {
+    for (const mode of ["light", "dark"] as const) {
+      const tokens = pageTokens(ux, place.page ?? "", mode, themes);
+      if (!tokens) break;
+      const got = menuToneLowContrast(tokens, place.tone, mode);
+      if (got === undefined) continue;
+      ctx.error(
+        nodeOf(place.page),
+        "menu-contrast",
+        `The menu's text would be hard to read on the ${place.tone} background ${place.page ? `of page "${place.page}" ` : "of the app "}in ${mode} mode (${(Math.floor(got * 10) / 10).toFixed(1)}:1; it needs 4.5:1).`,
+        `Choose another menu background, or a theme or brand colour that reads on it.`,
+      );
+      break;
+    }
+  }
+}
+
+/**
  * Glass that its text would not read on, at the look's least opacity (look-plugins.ts) over the
  * worst that can be behind it, in the page's theme with the brand: a section's glass cards on the
  * band they stand in, a header's glass bar over black and white (anything scrolls under it).
@@ -192,14 +232,15 @@ export function checkGlass(
       ),
     ];
     for (const place of places) {
-      const opacity = glassOpacity(place.look);
+      const bar = place.section === undefined ? barEnvelope(place.look) : undefined;
+      const opacity = place.section === undefined ? bar?.opacity : glassOpacity(place.look);
       if (opacity === undefined) continue;
       for (const mode of ["light", "dark"] as const) {
         const tokens = pageTokens(ux, page, mode, themes);
         if (!tokens) break;
         const low =
           place.section === undefined
-            ? barLowContrast(tokens, opacity)
+            ? barLowContrast(tokens, bar ?? opacity)
             : cardsLowContrast(
                 tokens,
                 place.band ?? "none",

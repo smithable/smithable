@@ -1,10 +1,12 @@
 import { validateAuth } from "./auth.js";
 import { COMPANIONS } from "./companion.js";
 import { type Language, validateContent } from "./content.js";
+import { cutoutFindings } from "./cutout.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
 import { EditError, YamlEditor } from "./edit.js";
 import { editAsRename } from "./edit-rename.js";
 import { forgetKept } from "./kept.js";
+import { namesAfter, settleKept } from "./kept-rules.js";
 import { lostMedia, type MediaSlot, slotName } from "./media.js";
 import {
   type AnyOperation,
@@ -25,6 +27,7 @@ import { specOperations } from "./sections/spec-operations.js";
 import { SECTIONS, validateSpec } from "./spec.js";
 import { didYouMean } from "./suggest.js";
 import { type ThemeIR, themeNamed, themeNames } from "./theme.js";
+import { sectionImages, validateUx } from "./ux.js";
 import type { Verification } from "./verification.js";
 
 /**
@@ -52,6 +55,8 @@ export interface ProjectFiles {
   context?: string;
   /** samples/people.yml, the sample users, when the project has one. */
   people?: string;
+  /** smithable.kept.yml, the rules the owner keeps checked, when the project has one. */
+  kept?: string;
   /** The project's plugins, for the sections of smithable.yml they handle. */
   plugins?: SpecPlugin[];
   /** The project's own themes (themes/<name>.yml), which the ux file's preset may name. */
@@ -352,6 +357,16 @@ export function applyOperation(
     { ...options, ...(rolesAfter ? { roles: rolesAfter } : {}) },
   );
   if (!after.ir) return fail(`${name} would make smithable.yml invalid.`, after.diagnostics);
+  // A kept rule whose role, model or date is not the one the owner said yes about asks again
+  // (docs/design/keep-checking.md §6). Here, so no operation has to remember.
+  if (editors.kept)
+    notes.push(
+      ...settleKept(
+        editors.kept,
+        { ir: after.ir, roles: rolesAfter },
+        { text: files.kept, ir: before.ir, names: namesAfter(effects) },
+      ),
+    );
   // A companion file is written (and so checked) if the project has one or the operation
   // changed it. A theme added by the operation counts for the check, so the ux file may use it.
   const written: Partial<Record<(typeof COMPANIONS)[number]["key"], string>> = {};
@@ -380,6 +395,32 @@ export function applyOperation(
     });
     if (hasErrors(problems)) return fail(`${name} would make ${c.file} invalid.`, problems);
     written[c.key] = editor.text;
+  }
+  // A licensed cut-out stands only in a split hero's own picture, which two files and the theme's
+  // defaults say together (the layout is the one the page gets, not only the key written): a hand
+  // edit of either, or a theme, cannot turn it into a backdrop (picture-providers.md §4). Closed on
+  // doubt: a look that cannot be read is no split.
+  if (editors.content?.text.includes("cutout")) {
+    const authNow = editors.auth
+      ? validateAuth({ path: "smithable.auth.yml", text: editors.auth.text }, after.ir).auth
+      : undefined;
+    const picture = validateContent(
+      { path: "smithable.content.yml", text: editors.content.text },
+      after.ir,
+      undefined,
+      authNow,
+    ).content;
+    const looks = validateUx(
+      { path: "smithable.ux.yml", text: editors.ux.text },
+      after.ir,
+      known.themes ?? [],
+      authNow,
+      sectionImages(picture),
+    ).ux;
+    if (!picture || !looks)
+      return fail(`${name} would put a cut-out where it cannot be checked.`, []);
+    const placed = cutoutFindings(after.ir, picture, looks, "smithable.content.yml");
+    if (placed.length) return fail(`${name} would put a cut-out where it cannot be.`, placed);
   }
   // Each language file against the content file as it is now: the same keys, texts only.
   const contentNow = translated.size
@@ -436,7 +477,18 @@ export function applyOperation(
 }
 
 /** Turns CLI positional arguments into an operation's arguments, following `positional`. */
-export function parseOperationArgs(op: AnyOperation, words: string[]): OperationArgs {
+/**
+ * Where a word came from and what a bare one means, for a caller that reads words from the command line:
+ * `fileWords` are the indexes of words that stood for a file's text, `nullKeys` the options a typed
+ * `null` word takes away (null), as a file whose text is null never does.
+ */
+export type ParseWordsOptions = { fileWords?: ReadonlySet<number>; nullKeys?: readonly string[] };
+
+export function parseOperationArgs(
+  op: AnyOperation,
+  words: string[],
+  options: ParseWordsOptions = {},
+): OperationArgs {
   const properties = (op.schema.properties ?? {}) as Record<string, JsonSchema>;
   const args: OperationArgs = {};
   // "--name value" gives an argument by name: a list as "a,b", an object as "a=x,b=y"; a boolean
@@ -468,6 +520,10 @@ export function parseOperationArgs(op: AnyOperation, words: string[]): Operation
       continue;
     }
     const value = words[++i] as string;
+    if (value === "null" && options.nullKeys?.includes(key) && !options.fileWords?.has(i)) {
+      args[key] = null;
+      continue;
+    }
     lastList = type === "array" ? key : undefined;
     const takesObject = type === "object" || (Array.isArray(type) && type.includes("object"));
     const itemType = (properties[key]?.items as { type?: unknown } | undefined)?.type;

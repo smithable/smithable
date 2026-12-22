@@ -252,7 +252,7 @@ export const w = {
   menu: "Menu",
   message: "Message",
   messageKept: "Your message is in the preview's outbox, not sent: the preview sends no mail.",
-  messageNotSent: "The message could not be sent.",
+  messageNotSent: "The message could not be sent, please try again later.",
   messageSent: "Your message is sent.",
   modelNotReached: "The model could not be reached.",
   month: "Month",
@@ -650,6 +650,7 @@ export const w = {
   alreadyTaken: (booked: string) =>
     `${booked} ${booked === "1" ? "is" : "are"} already taken; the number cannot go below that.`,
   atMostPictures: (max: number) => `At most ${max} pictures; the rest were left out.`,
+  atMostFiles: (max: number) => `At most ${max} files; the rest were left out.`,
   /** The selection bar: "3 orders deleted, 1 skipped." */
   counted: (done: number, one: string, many: string, verb: string, skipped: number) =>
     `${done} ${done === 1 ? one : many} ${verb}${skipped ? `, ${skipped} skipped` : ""}.`,
@@ -850,8 +851,19 @@ export const w = {
     `If you turn notifications on under your name, the app tells your browser of new ${labels.join(", ")} it may show you. The title and a link go, encrypted, through your browser's own push service (Google's, Apple's, Mozilla's or Microsoft's), which cannot read them. Turning them off, or signing out in that browser, ends them.`,
   legalMailTitle: "Mail",
   legalMailSignIn: "The app sends mail for signing in and for invitations.",
+  legalMailContact: (forms: { about: string; keeps?: string }[]) =>
+    forms
+      .map(
+        ({ about, keeps }) =>
+          `When you use the contact form of one of the ${about}, what you write is mailed, with your name and email address, to the person responsible for it.${keeps ? ` A copy is kept among the app's ${keeps}.` : ""}`,
+      )
+      .join(" "),
+  legalMailServer: (host: string) =>
+    `As the app is set up now, mail goes through the mail server ${host}.`,
   legalMailEvents: (labels: string[]) =>
-    `It also sends mail when something happens to ${labels.join(", ")}, to the person concerned or to the people who work in the app.`,
+    `It also sends mail when something happens to ${labels.join(", ")}, to the person concerned or to people with a certain role in the app.`,
+  legalMailDone:
+    "It also sends mail when certain things are done in the app, to people with a certain role or to users the mail concerns.",
   legalLogsTitle: "Logs and backups",
   legalLogs:
     "Requests are logged with your address and browser for 90 days. Changes to records are kept in an activity log for 12 months; names and addresses in it are removed after 90 days.",

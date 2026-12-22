@@ -1,4 +1,4 @@
-import { fontImportRuntime } from "@smithable/adapter-tanstack";
+import { fontImportRuntime, kitSources } from "@smithable/adapter-tanstack";
 import { RECORD_PROBE } from "./preview-discovery.js";
 
 /**
@@ -58,18 +58,22 @@ if (typeof window !== "undefined" && window.parent !== window) {
     const target = studio ?? (message.type === "ready" || message.type === "errored" ? "*" : null);
     if (target) window.parent.postMessage({ source: "smithable-preview", ...message }, target);
   };
-  window.addEventListener("message", (event) => {
-    if (designOnly() || event.source !== window.parent || event.data?.type !== "smithable:follow-context") return;
-    if (!trusted(event.origin) || !Number.isSafeInteger(event.data.context) || event.data.context < followContext) return;
-    studio = event.origin;
-    followContext = event.data.context;
-    // A sign-out seen before Studio first wrote (on the sign-in page it loaded) is told now.
+  // A sign-out seen before Studio first wrote (on the sign-in page it loaded, or a page loaded
+  // in the middle of it) is told as soon as Studio does: its select mode comes after every load.
+  const tellOwed = () => {
     try {
       if (sessionStorage.getItem("smithable:signed-out-owed")) {
         sessionStorage.setItem("smithable:signed-out-owed", "");
         post({ type: "signed-out" });
       }
     } catch {}
+  };
+  window.addEventListener("message", (event) => {
+    if (designOnly() || event.source !== window.parent || event.data?.type !== "smithable:follow-context") return;
+    if (!trusted(event.origin) || !Number.isSafeInteger(event.data.context) || event.data.context < followContext) return;
+    studio = event.origin;
+    followContext = event.data.context;
+    tellOwed();
   });
   // "Show AI badges here" (picture-kinds.md §3): the stylesheet hides the badge (BADGES_HIDDEN);
   // shown, the page keeps the published rule, so the maker sees what will be published.
@@ -229,6 +233,26 @@ if (typeof window !== "undefined" && window.parent !== window) {
       if (!selected) post({ type: "selection-cleared" });
     }, 10000);
   };
+  // A section of the page brought into view for Look's list (T4296), without selecting it: it is
+  // waited for a little, since the page may still be loading.
+  let scrolling = 0;
+  window.addEventListener("message", (event) => {
+    if (designOnly() || event.source !== window.parent || event.data?.type !== "smithable:scroll-to-section") return;
+    if (!trusted(event.origin) || typeof event.data.section !== "string") return;
+    if (typeof event.data.route !== "string") return;
+    const name = event.data.section;
+    const route = event.data.route;
+    const until = Date.now() + 10000;
+    // Only the latest request, and only on the page it was asked for: another navigation ends it.
+    const mine = ++scrolling;
+    const look = () => {
+      if (mine !== scrolling || location.pathname !== route) return;
+      const element = document.querySelector('[data-kit=section][data-section="' + CSS.escape(name) + '"]');
+      if (!element) return Date.now() < until && setTimeout(look, 150);
+      window.scrollBy({ top: element.getBoundingClientRect().top - 72, behavior: "instant" });
+    };
+    look();
+  });
   window.addEventListener("message", (event) => {
     if (designOnly() || event.source !== window.parent || !trusted(event.origin)) return;
     if (event.data?.type === "smithable:clear-selection") clearSelection();
@@ -368,6 +392,35 @@ if (typeof window !== "undefined" && window.parent !== window) {
     // An answer to the one who asked, whose origin is checked above.
     window.parent.postMessage({ source: "smithable-preview", type: "style-matched", hash: typeof event.data.hash === "string" ? event.data.hash : null, count, page: document.body.dataset.page ?? null, path: location.pathname }, event.origin);
   });
+  // The kit renders these props on the mounted section. The proposal and theme sheets
+  // remain independent of section backgrounds.
+  const backgrounds = new Map();
+  window.sectionBackgrounds = backgrounds;
+  window.addEventListener("message", (event) => {
+    if (designOnly() || event.source !== window.parent || event.data?.type !== "smithable:section-background") return;
+    if (!trusted(event.origin)) return;
+    const { place, band, field } = event.data;
+    if (typeof place !== "string" || !/^pages[.][a-zA-Z0-9_-]+[.][a-zA-Z0-9_-]+$/.test(place)) return;
+    if (band !== undefined && !["none", "muted", "primary", "inverse"].includes(band)) return;
+    if (field !== undefined && !["none", "shapes-horizon", "shapes-slopes", "shapes-fan"].includes(field)) return;
+    if (band !== undefined && field !== undefined) return;
+    // The generator only ships the shapes sheet when the app already uses a shape.
+    if (field && field !== "none" && !document.getElementById("sm-hero-shapes")) {
+      const sheet = document.createElement("style");
+      sheet.id = "sm-hero-shapes";
+      sheet.textContent = ${JSON.stringify(kitSources["src/kit/looks/hero-shapes.css"])};
+      document.head.append(sheet);
+    }
+    const previous = backgrounds.get(place);
+    if (previous?.band !== band || previous?.field !== field) {
+      if (band === undefined && field === undefined) backgrounds.delete(place);
+      else backgrounds.set(place, band === undefined ? { field } : { band });
+      window.dispatchEvent(new Event("section-background"));
+    }
+    if (document.querySelector('[data-sm-background="' + place + '"]'))
+      window.parent.postMessage(
+        { source: "smithable-preview", type: "background-seen", place, documentId }, event.origin);
+  });
   let scheme = "";
   const applyScheme = () => {
     const walk = (rules) => {
@@ -452,6 +505,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
     if (!trusted(event.origin)) return;
     studio = event.origin;
     if (Number.isSafeInteger(event.data.followContext) && event.data.followContext >= followContext) followContext = event.data.followContext;
+    tellOwed();
     report();
     selecting = Boolean(event.data.on);
     studioShift = Boolean(event.data.shift);
@@ -679,6 +733,8 @@ if (typeof window !== "undefined" && window.parent !== window) {
   // The page the preview is on, for Studio's address bar: after every navigation, including
   // the app's own (the router uses the History API) and Back.
   let pageNow = location.pathname;
+  // How often the page has gone to another page: an answer asked for before that is old.
+  let pageMoves = 0;
   // Loaded on the sign-in page and not left since: the first sign-in below is for that alone.
   let loadedThere = pageNow === "/sign-in";
   const report = () => {
@@ -686,24 +742,68 @@ if (typeof window !== "undefined" && window.parent !== window) {
     const path = location.pathname + location.search;
     if (reportedPath !== path) {
       navigationId++;
+      scrolling++;
       if (reportedPath !== null && selected) loseSelection();
     }
     reportedPath = path;
     post({ type: "navigated", path, documentId, navigationId, followContext });
     const from = pageNow;
     pageNow = location.pathname;
+    if (pageNow !== from) pageMoves++;
     if (pageNow !== "/sign-in") loadedThere = false;
     if (from !== "/sign-in" && pageNow === "/sign-in") signInAgain();
   };
+  // Studio holds the preview on one page while a look for that page is only tried on (T4296): a
+  // link, the app's own navigation and Back each stay where they are and say so.
+  let heldRoute = null;
+  const leaves = (url) => {
+    if (heldRoute === null || url === undefined || url === null) return false;
+    try {
+      const to = new URL(String(url), location.href);
+      return to.origin === location.origin && to.pathname !== heldRoute;
+    } catch {
+      return false;
+    }
+  };
+  const refused = (url) => {
+    const to = new URL(String(url), location.href);
+    post({ type: "navigation-held", path: to.pathname + to.search });
+  };
+  window.addEventListener("message", (event) => {
+    if (designOnly() || event.source !== window.parent || event.data?.type !== "smithable:hold-page") return;
+    if (!trusted(event.origin)) return;
+    heldRoute = typeof event.data.route === "string" ? event.data.route : null;
+  });
+  document.addEventListener("click", (event) => {
+    const link = event.target?.closest?.("a[href]");
+    if (!link || !leaves(link.href)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    refused(link.href);
+  }, true);
+  if (window.navigation) window.navigation.addEventListener("navigate", (event) => {
+    if (!event.cancelable || !leaves(event.destination.url)) return;
+    event.preventDefault();
+    refused(event.destination.url);
+  });
   for (const name of ["pushState", "replaceState"]) {
     const original = history[name];
     history[name] = function (...args) {
+      if (leaves(args[2])) return refused(args[2]);
       const result = original.apply(this, args);
       report();
       return result;
     };
   }
-  window.addEventListener("popstate", report);
+  window.addEventListener("popstate", () => {
+    // Back or Forward that could not be cancelled: put the held page back.
+    if (leaves(location.href)) {
+      const gone = location.href;
+      history.pushState(null, "", heldRoute);
+      refused(gone);
+    }
+    report();
+  });
   // The owner sees the preview signed in as an administrator: whenever it shows the sign-in page,
   // once its buttons work, the development "Sign in as admin" is pressed, also after a session
   // was lost (the server started again, a checkpoint's database put back). Only after the owner
@@ -739,11 +839,24 @@ if (typeof window !== "undefined" && window.parent !== window) {
       sessionStorage.setItem(SIGNED_OUT, "");
     } catch {}
   // Only the first page loaded after the click may count it; any other page uses the mark up.
+  // Loaded in the middle of the sign-out (the app's files changed, the page was loaded again),
+  // that page asks too: the click's own page, gone, can no longer tell Studio (T4613).
   if (location.pathname === "/sign-in" && signingOut()) signedOut();
-  else
+  else {
+    const midway = signingOut();
     try {
       sessionStorage.setItem(SIGNING_OUT, "");
     } catch {}
+    // An answer that comes after the page went anywhere (a sign-in goes by the sign-in page,
+    // also there and back) is old.
+    const asked = pageMoves;
+    if (midway && window.fetch)
+      window
+        .fetch("/api/auth/get-session", { cache: "no-store", credentials: "same-origin" })
+        .then((answer) => (answer.ok ? answer.json() : { failed: true }))
+        .then((session) => session === null && pageMoves === asked && signedOut())
+        .catch(() => {});
+  }
   document.addEventListener(
     "click",
     (event) => {
@@ -893,7 +1006,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
     }, Math.min(1500 * 2 ** (tries - 1), 12000));
   } else {
     if (counted) remember(0);
-    post({ type: "ready" });
+    post({ type: "ready", documentId });
     // The dev server's own error overlay (a page updated while the app was still writing a file
     // it imports) that stays two seconds is treated the same way: the page is loaded again, up
     // to three times in a row (ten quiet seconds end a row), then it is left as it is.

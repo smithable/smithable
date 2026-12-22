@@ -92,6 +92,15 @@ test("a theme Apply needs the revision its draft was opened on", () => {
   expect(opRefusal(request({ name: "applyTheme", expectedRevision: "r1" }), at)).toBeUndefined();
 });
 
+test("removing a saved look needs the source revision and project that were confirmed", () => {
+  const remove = request({ name: "removeLookOverride", lookProject: "p1" });
+  expect(opRefusal(remove, at)?.status).toBe(400);
+  expect(opRefusal({ ...remove, expectedRevision: "r1", lookProject: undefined }, at)?.status).toBe(
+    400,
+  );
+  expect(opRefusal({ ...remove, expectedRevision: "r1" }, at)).toBeUndefined();
+});
+
 test("an Ink wash offer holds only for the library version it was prepared on", () => {
   const prepared = { version: { version: "v1" } };
   expect(inkWashVersionRefusal(inkWash, "p1", prepared, { version: "v1" })).toBeUndefined();

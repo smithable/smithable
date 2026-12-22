@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 
 /** A new folder under the system's temporary one, removed when the test that made it ends, failed or not. */
@@ -32,7 +32,10 @@ afterEach(() => {
 const fakeGh = `#!/usr/bin/env bash
 d="$FAKE_GH"; a="$*"
 echo "$a" >> "$d/calls"
-head() { [ -n "$EMPTY_AFTER_ARM" ] && [ -e "$d/armed" ] && return 1; [ -n "$PUSH_AFTER_ARM" ] && [ -e "$d/armed" ] && echo pushed; [ -n "$PUSH_AFTER_ARM" ] && [ -e "$d/armed" ] && return; [ -e "$d/updated" ] && echo new || echo old; }
+# What happens after the script began to wait for the checks ("waiting") or merged ("merging").
+after() { [ -n "$1" ] && [ -e "$d/$1" ]; }
+landed() { after merging || { [ -n "$MERGED_ELSEWHERE" ] && after waiting; }; }
+head() { after "$EMPTY_AFTER" && return 1; after "$PUSH_AFTER" && echo pushed && return; [ -e "$d/updated" ] && echo new || echo old; }
 case "$a" in
   *"--json state,isDraft,mergeable"*) echo "OPEN false MERGEABLE" ;;
   *"--required --json name,link"*) printf 'check\\t100\\n' ;;
@@ -44,13 +47,24 @@ case "$a" in
     i=\${a#*runs/}; awk -v i="\${i%%/*}" '$1 == i { print $4 }' <<<"$RUNS" ;;
   *"--json mergeStateStatus"*) [ -e "$d/updated" ] && echo BLOCKED || echo BEHIND ;;
   *"--json headRefOid"*) head ;;
+  # Whole answers, for full-run.mjs: $FULL holds { labels, events, runs, jobs }; none labelled unless a test says so.
+  "api repos/o/r/pulls/587") node -e 'const f=JSON.parse(process.env.FULL||"{}");console.log(JSON.stringify({head:{sha:process.argv[1]},number:587,labels:(!f.late||process.argv[2]?f.labels??[]:[]).map((name)=>({name}))}))' "$(head)" "$(after waiting && echo late)" ;;
+  "api --paginate --slurp repos/o/r/issues/587/events?per_page=100") node -e 'console.log(JSON.stringify([JSON.parse(process.env.FULL).events]))' ;;
+  "api --paginate --slurp repos/o/r/actions/runs?head_sha=new&per_page=100")
+    if [ -n "$HOLD_FULL" ]; then
+      echo $$ > "$d/watching"
+      for _ in $(seq 300); do /bin/sleep 0.1; done
+    fi
+    n=$(cat "$d/looks" 2>/dev/null || echo 0); echo $((n + 1)) > "$d/looks"
+    N=$n node -e 'const {runs}=JSON.parse(process.env.FULL);console.log(JSON.stringify([{workflow_runs:runs[Math.min(process.env.N,runs.length-1)]}]))' ;;
+  "api --paginate --slurp repos/o/r/actions/runs/"*"/jobs?per_page=100") node -e 'const {jobs}=JSON.parse(process.env.FULL);console.log(JSON.stringify([{total_count:jobs.length,jobs}]))' ;;
   "api repos/o/r/pulls/587 --jq "*.changed_files*)
     n=$(printf '%s\\n' "\${CHANGED:-docs/a.md}" | grep -c ''); echo "\${LISTED_HEAD:-$(head)} \${TOTAL:-1} \${FILES:-$n}" ;;
   "api repos/o/r/pulls/587 --jq "*)
-    [ -e "$d/armed" ] && [ -z "$FAIL_WATCH" ] || exit 1
+    landed || exit 1
     [ -z "$MERGED_HEAD_UNREADABLE" ] || exit 1
     if [ -n "$MERGED_HEAD" ]; then echo "$MERGED_HEAD"
-    else (unset EMPTY_AFTER_ARM; head); fi ;;
+    else (unset EMPTY_AFTER; head); fi ;;
 
   # The lock is held here: the refresher's touch has to start before it is released (T1841).
   "pr update-branch"*)
@@ -73,6 +87,7 @@ case "$a" in
       echo $$ > "$d/watching"
       for _ in $(seq 300); do /bin/sleep 0.1; done
     fi
+    [ -z "$ON_WATCH" ] || bash -c "$ON_WATCH"
     [ -z "$FAIL_WATCH" ] || exit 1 ;;
   "pr checks"*)
     [ -e "$d/listed" ] && exit 1
@@ -80,21 +95,26 @@ case "$a" in
   "run list"*) echo 1 ;;
   *"--json baseRefName,labels"*".baseRefName, .labels[].name"*) printf '%s\\n' "\${BASE_REF:-main}"; printf '%s\\n' "$LABELS" | tr ',' '\\n' ;;
   "workflow run"*) touch "$d/dispatched" ;;
-  *"--json statusCheckRollup"*) printf 'check\\tCOMPLETED\\tSUCCESS\\n' ;;
-  *"--json state "*|*"--json state") [ -e "$d/armed" ] && [ -z "$FAIL_WATCH$BLOCKED" ] && echo MERGED || echo OPEN ;;
+  *"--json statusCheckRollup"*) touch "$d/waiting"; printf 'check\\tCOMPLETED\\tSUCCESS\\n' ;;
+  *"--json state "*|*"--json state") landed && echo MERGED || echo OPEN ;;
   *"--json headRefName,baseRefName"*) echo "false c/x main" ;;
   *"--json baseRefName -q"*) echo main ;;
   *"--json headRefName -q"*) echo "\${HEAD_REF:-c/x}" ;;
   # The sensitive list (T2529): none on main unless the test gives one.
   "api -H "*"/contents/scripts/sensitive-paths.txt"*)
     [ -n "$SENSITIVE" ] && printf '%s\\n' "$SENSITIVE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
+  "api --paginate repos/o/r/pulls/587/files -q .[] | .filename, "*)
+    [ -z "$FILES_FAIL" ] || exit 1
+    printf '%s\\n' "\${CHANGED:-docs/a.md}" $PREV ;;
   "api --paginate repos/o/r/pulls/587/files"*previous_filename*)
     printf '%s\\n' "\${CHANGED:-docs/a.md}" | sed 's/^/+/'; [ -z "$PREV" ] || echo "-$PREV" ;;
   "api --paginate repos/o/r/pulls/587/files"*) printf '%s\\n' "\${CHANGED:-docs/a.md}" ;;
   "api --paginate repos/o/r/pulls/587/commits"*) echo "$(head)"' base "x\\n\\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"' ;;
   "pr list"*) ;;
-  *"--auto"*) touch "$d/armed" ;;
-  *"--disable-auto"*) touch "$d/disarmed" ;;
+  *"--json autoMergeRequest"*) [ -n "$ARMED" ] && [ ! -e "$d/disarmed" ] && { [ "$ARMED" != late ] || [ -e "$d/looks" ]; } && echo true || echo false ;;
+  "pr merge 587 --repo o/r --disable-auto") [ "$ARMED" != stuck ] || exit 1; [ "$ARMED" = stays ] || touch "$d/disarmed" ;;
+  # The one merge the script asks for; GitHub refuses it while it blocks the pull request.
+  "pr merge 587 --repo o/r --merge --match-head-commit new") [ ! -e "$d/lock" ] || touch "$d/locked"; [ -z "$BLOCKED" ] || exit 1; touch "$d/merging" ;;
   *) echo "fake gh: unexpected: $a" >&2; exit 1 ;;
 esac
 `;
@@ -130,7 +150,10 @@ function mergeGreen(env = {}) {
   const dir = scratchDir("merge-green-");
   writeFileSync(join(dir, "gh"), fakeGh);
   // The script's sleeps (and the lock's refresher) take no time here.
-  writeFileSync(join(dir, "sleep"), "#!/usr/bin/env bash\nexec /bin/sleep 0.01\n");
+  writeFileSync(
+    join(dir, "sleep"),
+    '#!/usr/bin/env bash\necho "sleep $*" >> "$FAKE_GH/calls"\nexec /bin/sleep 0.01\n',
+  );
   for (const f of ["gh", "sleep"]) chmodSync(join(dir, f), 0o755);
   if (!env.NO_READ) for (const h of ["old", "new"]) withRead(dir, h);
   delete env.NO_READ;
@@ -192,18 +215,38 @@ test("a merge-green that hangs before it watches is ended with its whole group (
   assert.ok(!left());
 });
 
+function assertStopped(dir, { run, status, out }) {
+  const observed = {
+    status,
+    merging: existsSync(join(dir, "merging")),
+    lock: existsSync(join(dir, "lock")),
+  };
+  assert.deepEqual(
+    observed,
+    { status: "130", merging: false, lock: false },
+    `${JSON.stringify(observed)}\n${out}${run.stderr}`,
+  );
+}
+
+test("a bad TERM exit reports both cleanup outcomes even when cleanup succeeded", () => {
+  const dir = scratchDir("term-");
+  const result = { status: "2", out: "trap failed\n", run: { stderr: "unexpected EOF" } };
+  assert.throws(
+    () => assertStopped(dir, result),
+    /"status":"2","merging":false,"lock":false.*\ntrap failed\nunexpected EOF/,
+  );
+});
+
 // Stopped as a plain `kill PID` stops it, while it watches the checks, or as a task stop does (the
-// whole process group): the auto-merge it armed is disarmed and the lock is gone (cloud #625).
+// whole process group): nothing is armed or merged and the lock is gone (cloud #625).
 for (const [how, target] of [
   ["kill of the script alone", "$pid"],
   ["kill of its process group", "-- -$pid"],
 ]) {
-  test(`a stopped merge-green disarms its auto-merge: ${how}`, () => {
+  test(`a stopped merge-green leaves no merge behind: ${how}`, () => {
     const { dir } = mergeGreen({ NOT_RUN: "1" });
-    const { run, status, out } = inBackground(dir, `kill -TERM ${target}`, { HOLD_WATCH: "1" });
-    assert.equal(status, "130", out + run.stderr);
-    assert.ok(existsSync(join(dir, "disarmed")), out);
-    assert.ok(!existsSync(join(dir, "lock")), out);
+    assertStopped(dir, inBackground(dir, `kill -TERM ${target}`, { HOLD_WATCH: "1" }));
+    assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--auto/);
   });
 }
 
@@ -240,11 +283,138 @@ esac
   assert.ok(!existsSync(join(dir, "lock")), run.stdout);
 });
 
-test("a failed check disarms the auto-merge", () => {
+test("a failed check merges nothing", () => {
   const { run, dir } = mergeGreen({ FAIL_WATCH: "1" });
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.match(run.stdout, /a check failed/);
-  assert.ok(existsSync(join(dir, "disarmed")));
+  assert.ok(!existsSync(join(dir, "merging")));
+});
+
+// T4643: a head with an older green check, then full-ci. Each look at the runs gives the next of `runs`.
+const T = (minute) => `2026-12-22T09:${String(minute).padStart(2, "0")}:00Z`;
+const ciRun = (id, minute, conclusion) => ({
+  id,
+  path: ".github/workflows/ci.yml",
+  event: "pull_request",
+  head_sha: "new",
+  created_at: T(minute),
+  pull_requests: [{ number: 587 }],
+  status: conclusion ? "completed" : "in_progress",
+  conclusion: conclusion ?? null,
+});
+const full = (runs, full = "success", more = {}) =>
+  JSON.stringify({
+    ...more,
+    labels: ["full-ci"],
+    events: [{ event: "labeled", label: { name: "full-ci" }, created_at: T(20) }],
+    runs,
+    jobs: [
+      { name: "check", conclusion: "success" },
+      {
+        name: "full-plan",
+        conclusion: "success",
+        steps: [{ name: "Plan the full check: full-ci" }],
+      },
+      { name: "full-result", conclusion: full },
+    ],
+  });
+
+test("full-ci on a head with an older green check: nothing is merged until the ordered run is green (T4643)", () => {
+  const old = ciRun(1, 10, "success");
+  const { run, dir } = mergeGreen({
+    FULL: full([[old], [old, ciRun(2, 21)], [old, ciRun(2, 21)], [old, ciRun(2, 21, "success")]]),
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /Merged #587\./);
+  const calls = readFileSync(join(dir, "calls"), "utf8");
+  assert.doesNotMatch(calls, /--auto/);
+  // Four looks until it was green, before the checks were waited for; one more just before the merge.
+  const looks = (part) => part.split("actions/runs?head_sha=new&per").length - 1;
+  const waits = calls.indexOf("statusCheckRollup");
+  assert.equal(looks(calls.slice(0, waits)), 4);
+  assert.equal(looks(calls.slice(waits, calls.indexOf("--match-head-commit"))), 1);
+});
+
+test("full-ci added while the checks are waited for: the run it orders is waited for too (T4643)", () => {
+  const old = ciRun(1, 10, "success");
+  const runs = [[old], [old, ciRun(2, 21)], [old, ciRun(2, 21, "success")]];
+  const { run, dir } = mergeGreen({ FULL: full(runs, "success", { late: true }) });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /no run has started since full-ci was added/);
+  assert.equal(readFileSync(join(dir, "looks"), "utf8").trim(), "3");
+  // And refused when that run fails.
+  const red = mergeGreen({
+    FULL: full([[old, ciRun(2, 21, "failure")]], "success", { late: true }),
+  });
+  assert.equal(red.run.status, 1, red.run.stdout + red.run.stderr);
+  assert.ok(!existsSync(join(red.dir, "merging")));
+});
+
+// Every wait, look at a check or a run, and change of the branch the script makes.
+const WAITS =
+  /^sleep |update-branch|mergeStateStatus|check-runs|\/status |actions\/runs|run list|statusCheckRollup|pr checks/m;
+
+test("an auto-merge found armed is taken off before anything is waited for, or the merge is refused (T4643)", () => {
+  const old = ciRun(1, 10, "success");
+  const pending = [old, ciRun(2, 21)];
+  const { run, dir } = mergeGreen({
+    ARMED: "1",
+    FULL: full([pending, pending, [old, ciRun(2, 21, "success")]]),
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const calls = readFileSync(join(dir, "calls"), "utf8");
+  const off = calls.indexOf("--disable-auto");
+  assert.ok(off > 0 && off < calls.search(WAITS), calls);
+  // One that cannot be taken off, with the ordered run still going: refused before the first wait.
+  for (const ARMED of ["stuck", "stays"]) {
+    const stuck = mergeGreen({ ARMED, FULL: full([pending]) });
+    assert.equal(stuck.run.status, 1, stuck.run.stdout + stuck.run.stderr);
+    assert.match(stuck.run.stdout, /could not be disarmed/);
+    assert.doesNotMatch(readFileSync(join(stuck.dir, "calls"), "utf8"), WAITS);
+  }
+});
+
+test("stopped while the ordered full run is going, it leaves no auto-merge armed (T4643)", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  const stopped = inBackground(dir, "kill -TERM -- -$pid", {
+    ARMED: "1",
+    HOLD_FULL: "1",
+    FULL: full([[ciRun(1, 10, "success"), ciRun(2, 21)]]),
+  });
+  assertStopped(dir, stopped);
+  assert.ok(existsSync(join(dir, "watching")), "it was stopped in the wait for the full run");
+  const calls = readFileSync(join(dir, "calls"), "utf8");
+  assert.ok(calls.indexOf("--disable-auto") < calls.search(WAITS), calls);
+});
+
+test("an auto-merge armed while the ordered full run is going is taken off at the next look (T4643)", () => {
+  const old = ciRun(1, 10, "success");
+  const { run, dir } = mergeGreen({
+    ARMED: "late",
+    FULL: full([
+      [old, ciRun(2, 21)],
+      [old, ciRun(2, 21)],
+      [old, ciRun(2, 21, "success")],
+    ]),
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const calls = readFileSync(join(dir, "calls"), "utf8");
+  assert.ok(calls.indexOf("--disable-auto") < calls.indexOf("statusCheckRollup"), calls);
+});
+
+test("an ordered full run that fails, never starts or makes no full check is refused (T4643)", () => {
+  const old = ciRun(1, 10, "success");
+  for (const [state, why] of [
+    [full([[old, ciRun(2, 21, "failure")]]), /full run 2 ended failure/],
+    [full([[old]]), /no run has started since full-ci was added/],
+    [full([[old, ciRun(2, 21, "success")]], "skipped"), /did not make the full check/],
+    ["not json", /could not be read/],
+  ]) {
+    const { run, dir } = mergeGreen({ FULL: state });
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stdout + run.stderr, why);
+    assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--auto|--match-head-commit/);
+  }
 });
 
 test("a head whose only checks are commit statuses has checks", () => {
@@ -253,21 +423,21 @@ test("a head whose only checks are commit statuses has checks", () => {
   assert.match(run.stdout, /Merged #587\./);
 });
 
-test("no merge passes the checks by: a failed check never reaches --admin, a green one merges by auto-merge (T2118)", () => {
+test("no merge passes the checks by: a failed check never reaches --admin, a green one is merged by a plain merge (T2118)", () => {
   const failed = mergeGreen({ FAIL_WATCH: "1" });
   assert.equal(failed.run.status, 1, failed.run.stdout + failed.run.stderr);
   const failedCalls = readFileSync(join(failed.dir, "calls"), "utf8").split("\n");
   assert.equal(failedCalls.filter((l) => /--admin/.test(l)).length, 0);
-  // The only merge calls arm or disarm auto-merge; a plain merge would land the pull request.
+  // A plain merge would land the pull request.
   assert.equal(
-    failedCalls.filter((l) => l.startsWith("pr merge") && !/--(auto|disable-auto)/.test(l)).length,
+    failedCalls.filter((l) => l.startsWith("pr merge") && !/--disable-auto/.test(l)).length,
     0,
   );
   const green = mergeGreen();
   assert.equal(green.run.status, 0, green.run.stdout + green.run.stderr);
   const calls = readFileSync(join(green.dir, "calls"), "utf8");
-  assert.doesNotMatch(calls, /--admin/);
-  assert.match(calls, /--auto/);
+  assert.doesNotMatch(calls, /--admin|--auto/);
+  assert.match(calls, /--merge --match-head-commit new/);
 });
 
 // merge_generated alone, on a real repository: main changed a generated file, and the branch
@@ -436,7 +606,7 @@ test("a sensitive path needs a fable approve or two other families' approving re
   const one = mergeGreen(sens);
   assert.notEqual(one.run.status, 0);
   assert.match(one.run.stdout + one.run.stderr, /scripts\/gate\.sh is on the sensitive list/);
-  assert.ok(!existsSync(join(one.dir, "armed")), "nothing is armed");
+  assert.ok(!existsSync(join(one.dir, "merging")), "nothing is merged");
   // A fable approve on the head carries it.
   const f = mergeGreen({ ...sens, NO_READ: 1, NOT_RUN: 1 });
   mkdirSync(join(f.dir, "reads", "o__r"), { recursive: true });
@@ -505,12 +675,30 @@ test("a sensitive path needs a fable approve or two other families' approving re
   }
 });
 
-test("a pull request with no recorded read of its head is refused, and nothing is armed (T2231)", () => {
+test("a pull request with no recorded read of its head is refused, and nothing is merged (T2231)", () => {
   const { run, dir } = mergeGreen({ NO_READ: "1" });
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.match(run.stdout + run.stderr, /no second reviewer has read head old/);
   assert.match(run.stdout + run.stderr, /read-record\.sh/);
-  assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--auto/);
+  assert.ok(!existsSync(join(dir, "merging")));
+});
+
+test("a deferred review cannot arm or fall through to an ordinary merge", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  for (const flags of [
+    ["--repo", "o/r", "--deferred-review", "DR1"],
+    ["--deferred-review", "DR1", "--repo", "o/r"],
+  ]) {
+    const run = spawnSync("bash", ["scripts/merge-green.sh", "587", ...flags], {
+      encoding: "utf8",
+      timeout: HANG,
+      env: fakeEnv(dir),
+    });
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stderr, /deferred review requires an enforced base commit/);
+    assert.equal(existsSync(join(dir, "calls")), false);
+    assert.equal(existsSync(join(dir, "lock")), false);
+  }
 });
 
 test("a head merge-green did not see read is refused: the update of the branch brings a new head that needs its own read (T2231)", () => {
@@ -523,7 +711,7 @@ test("a head merge-green did not see read is refused: the update of the branch b
   });
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.match(run.stdout + run.stderr, /no second reviewer has read head new/);
-  assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--auto/);
+  assert.ok(!existsSync(join(dir, "merging")));
 });
 
 test("green and still blocked, it names the required check's cancelled runs and one to run again, and merges nothing (T3657)", () => {
@@ -536,7 +724,7 @@ test("green and still blocked, it names the required check's cancelled runs and 
   assert.match(said(mixed), /required check "check": 101 102\n/);
   assert.match(said(mixed), /gh run rerun 101 --repo o\/r\)/);
   assert.doesNotMatch(said(mixed), /\b90\b/);
-  assert.ok(existsSync(join(mixed.dir, "disarmed")), "the armed merge is disarmed");
+  assert.ok(!existsSync(join(mixed.dir, "merging")));
   assert.doesNotMatch(readFileSync(join(mixed.dir, "calls"), "utf8"), /--admin/);
   // One cancelled before it made a job is the one to run again.
   assert.match(
@@ -546,21 +734,24 @@ test("green and still blocked, it names the required check's cancelled runs and 
   // Only another workflow's was cancelled, or none: it goes round again, as before.
   for (const runs of [["90 8 cancelled 1"], []])
     assert.match(said(blocked(...runs)), /still not merged after eight rounds/);
-  // Cancelled runs alone stop nothing: GitHub merged it.
+  // Cancelled runs alone stop nothing.
   assert.equal(mergeGreen({ RUNS: "101 7 cancelled 0" }).run.status, 0);
 });
 
-test("the merge is armed for the read head only (T2231)", () => {
+test("the merge is asked for the read head only (T2231)", () => {
   const { run, dir } = mergeGreen();
   assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.match(readFileSync(join(dir, "calls"), "utf8"), /--auto --merge --match-head-commit new/);
+  assert.match(
+    readFileSync(join(dir, "calls"), "utf8"),
+    /pr merge .*--merge --match-head-commit new/,
+  );
 });
 
-test("a push while the merge is armed and the checks run disarms it and refuses (T2231)", () => {
-  const { run, dir } = mergeGreen({ PUSH_AFTER_ARM: "1", HOLD_WATCH: "1", FAIL_WATCH: "1" });
+test("a push while the checks run is refused (T2231)", () => {
+  const { run, dir } = mergeGreen({ PUSH_AFTER: "waiting", HOLD_WATCH: "1" });
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.match(run.stdout + run.stderr, /the head moved from new to pushed while waiting/);
-  assert.ok(existsSync(join(dir, "disarmed")), "the armed merge is disarmed");
+  assert.ok(!existsSync(join(dir, "merging")));
 });
 
 test("the read is asked for after the plain-documents path, which needs none (T2231)", () => {
@@ -568,9 +759,9 @@ test("the read is asked for after the plain-documents path, which needs none (T2
   const loop = src.indexOf("for attempt in");
   assert.ok(src.indexOf("if plain_docs; then") < loop);
   assert.ok(loop < src.indexOf("  need_read\n", loop));
-  assert.ok(src.indexOf("  need_read\n", loop) < src.indexOf("--auto --merge"));
-  // After the branch is updated, the new head is asked about again before anything is armed.
-  assert.ok(src.indexOf("    need_read\n  fi") < src.indexOf("--auto --merge"));
+  assert.ok(src.indexOf("  need_read\n", loop) < src.indexOf("--merge --match-head-commit", loop));
+  // After the branch is updated, the new head is asked about again before anything is merged.
+  assert.ok(src.indexOf("    need_read\n  fi") < src.indexOf("--merge --match-head-commit", loop));
 });
 
 // T2240: the read of the head before the branch update carries to the head GitHub made only for a merge of main.
@@ -605,7 +796,10 @@ const onlyOld = (env) => {
 test("a read carries across the update of the branch when the new head merges main into the read head (T2240)", () => {
   const { run, dir } = onlyOld({ PARENTS: "old abc123", COMPARE: "behind" });
   assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.match(readFileSync(join(dir, "calls"), "utf8"), /--auto --merge --match-head-commit new/);
+  assert.match(
+    readFileSync(join(dir, "calls"), "utf8"),
+    /pr merge .*--merge --match-head-commit new/,
+  );
   assert.match(readFileSync(join(dir, "reads", "o__r", "new"), "utf8"), /carried from old/);
 });
 
@@ -625,19 +819,19 @@ test("a read does not carry when the new head is not a merge of the read head wi
     const { run, dir } = onlyOld(env);
     assert.equal(run.status, 1, JSON.stringify(env) + run.stdout + run.stderr);
     assert.match(run.stdout + run.stderr, /no second reviewer has read head new/);
-    assert.doesNotMatch(readFileSync(join(dir, "calls"), "utf8"), /--auto/);
+    assert.ok(!existsSync(join(dir, "merging")));
   }
 });
 
-test("three failed head lookups in a row while waiting refuse and disarm (T2240)", () => {
-  const { run, dir } = mergeGreen({ EMPTY_AFTER_ARM: "1", HOLD_WATCH: "1", FAIL_WATCH: "1" });
+test("three failed head lookups in a row while waiting refuse (T2240)", () => {
+  const { run, dir } = mergeGreen({ EMPTY_AFTER: "waiting", HOLD_WATCH: "1" });
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.match(run.stdout + run.stderr, /could not be looked up three times/);
-  assert.ok(existsSync(join(dir, "disarmed")), "the armed merge is disarmed");
+  assert.ok(!existsSync(join(dir, "merging")));
 });
 
 test("a pull request merged with a head pushed after the read is reported as such, never as a clean merge (T2240)", () => {
-  const { run } = mergeGreen({ PUSH_AFTER_ARM: "1" });
+  const { run } = mergeGreen({ PUSH_AFTER: "waiting", MERGED_ELSEWHERE: "1" });
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.match(
     run.stdout + run.stderr,
@@ -646,15 +840,15 @@ test("a pull request merged with a head pushed after the read is reported as suc
   assert.doesNotMatch(run.stdout, /^Merged #587/m);
 });
 
-test("auto-merge succeeds when the branch head disappears but the pull record has the read head (T3052)", () => {
-  const { run, dir } = mergeGreen({ EMPTY_AFTER_ARM: "1", MERGED_HEAD: "new" });
+test("a merge succeeds when the branch head disappears but the pull record has the read head (T3052)", () => {
+  const { run, dir } = mergeGreen({ EMPTY_AFTER: "merging", MERGED_HEAD: "new" });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.match(run.stdout, /^Merged #587\./m);
   assert.ok(!existsSync(join(dir, "disarmed")));
 });
 
 test("a merged pull request whose head cannot be looked up is not reported as merged (T2240)", () => {
-  const { run } = mergeGreen({ EMPTY_AFTER_ARM: "1", MERGED_HEAD_UNREADABLE: "1" });
+  const { run } = mergeGreen({ EMPTY_AFTER: "merging", MERGED_HEAD_UNREADABLE: "1" });
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.doesNotMatch(run.stdout, /^Merged #587/m);
 });
@@ -697,11 +891,11 @@ for (const [how, lines, says] of [
     /loses the draft/,
   ],
 ]) {
-  test(`a head is refused, and nothing armed, with ${how} (T2372)`, () => {
+  test(`a head is refused, and nothing merged, with ${how} (T2372)`, () => {
     const { run, calls } = found(lines);
     assert.equal(run.status, 1, run.stdout + run.stderr);
     assert.match(run.stdout, says);
-    assert.doesNotMatch(calls, /--auto/);
+    assert.doesNotMatch(calls, /--match-head-commit/);
   });
 }
 
@@ -712,7 +906,7 @@ for (const [how, lines] of [
   test(`a head is merged with ${how} (T2372)`, () => {
     const { run, calls } = found(lines);
     assert.equal(run.status, 0, run.stdout + run.stderr);
-    assert.match(calls, /--auto --merge/);
+    assert.match(calls, /--merge --match-head-commit/);
   });
 }
 
@@ -739,7 +933,7 @@ test("a carried read keeps its findings and its weighed lines (T2372)", () => {
   }
 });
 
-test("a finding recorded while the merge waits disarms it and refuses (T2372)", () => {
+test("a finding recorded while the merge waits refuses it (T2372)", () => {
   const { dir } = mergeGreen({ NOT_RUN: "1" });
   const adds = ["old", "new"]
     .map(
@@ -750,7 +944,7 @@ test("a finding recorded while the merge waits disarms it and refuses (T2372)", 
   const { status, out } = inBackground(dir, adds, { HOLD_WATCH: "1", FAIL_WATCH: "1" });
   assert.equal(status, "1", out);
   assert.match(out, /found late/);
-  assert.ok(existsSync(join(dir, "disarmed")), out);
+  assert.ok(!existsSync(join(dir, "merging")), out);
 });
 
 test("a read without a verdict counts only when older than verdict-since (T2372)", () => {
@@ -811,4 +1005,119 @@ test("a merge is recorded on its tasks once, a failure to record never fails it 
   });
   assert.equal(failed.status, 1);
   assert.ok(!existsSync(join(dir, "recorded")));
+});
+
+const LOCK = "pnpm-lock.yaml";
+const STACK = "packages/adapter-tanstack/src/stack.ts";
+// The whole script in a real clone, where the pull request's head is the branch "new" and main moves by `main`, a
+// shell line run on it: before the script starts, or with `late` while the checks are waited for. `mine` is what the
+// branch changes, and what the stand-in says it does.
+function dependencies({
+  main = ":",
+  mine = `echo mine >> ${STACK}`,
+  late = false,
+  merged = false,
+  cwd = ".",
+  origin = "o/r.git",
+  env = {},
+}) {
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  const move = `cd "$FAKE_GH/m" && ${main} && git add -A && git commit -q --allow-empty -m moved && git push -q origin main`;
+  const setup = `set -e
+cd "$FAKE_GH"
+git init -q --bare -b main ${origin}
+git clone -q ${origin} m 2>/dev/null
+cd m; git config user.email t@example.invalid; git config user.name t
+mkdir -p ${dirname(STACK)}; echo 1 > ${LOCK}; echo 1 > ${STACK}; echo 1 > notes.md
+git add -A; git commit -q -m base; git push -q origin HEAD:main
+cd ..; git clone -q ${origin} w; cd w; git config user.email t@example.invalid; git config user.name t
+git checkout -q -b new; ${mine}; git add -A; git commit -q -m branch
+git diff --name-only --no-renames origin/main new > ../changed
+${late ? "" : `(${move})`}
+${merged ? "git fetch -q; git merge -q --no-edit origin/main" : ""}
+git push -q origin new`;
+  const quiet = { ...fakeEnv(dir), GIT_CONFIG_GLOBAL: "/dev/null" };
+  const made = spawnSync("bash", ["-c", setup], { encoding: "utf8", env: quiet });
+  assert.equal(made.status, 0, made.stdout + made.stderr);
+  const run = spawnSync(
+    "bash",
+    [join(process.cwd(), "scripts/merge-green.sh"), "587", "--repo", "o/r"],
+    {
+      cwd: join(dir, "w", cwd),
+      encoding: "utf8",
+      timeout: HANG,
+      env: {
+        ...quiet,
+        CHANGED: readFileSync(join(dir, "changed"), "utf8").trim(),
+        ...(late ? { ON_WATCH: move } : {}),
+        ...env,
+      },
+    },
+  );
+  const has = (name) => existsSync(join(dir, name));
+  assert.ok(!has("lock"), "the lock is let go");
+  return { run, landed: has("merging"), waited: has("waiting"), locked: has("locked") };
+}
+
+for (const [how, options, moved] of [
+  ["both changed the lockfile", { main: `echo 2 > ${LOCK}`, mine: `echo mine >> ${LOCK}` }, LOCK],
+  ["one changed the pins and main the lockfile", { main: `echo 2 > ${LOCK}` }, LOCK],
+  ["run from a folder of the clone", { main: `echo 2 > ${LOCK}`, cwd: "packages" }, LOCK],
+  [
+    "it renamed the pins away",
+    {
+      main: `echo 2 > ${STACK}`,
+      mine: `git mv ${STACK} packages/x.ts`,
+      env: { CHANGED: "packages/x.ts", PREV: STACK },
+    },
+    STACK,
+  ],
+  ["main removed the lockfile", { main: `rm ${LOCK}` }, LOCK],
+]) {
+  test(`a change of the dependencies is refused when main's changed since the branch had it: ${how} (T4712)`, () => {
+    const { run, landed, waited } = dependencies(options);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.ok(run.stdout.includes(`main has changed ${moved} since`), run.stdout + run.stderr);
+    assert.match(run.stdout, /merge main into the branch, let CI run again/);
+    assert.ok(!landed);
+    assert.ok(!waited, "refused before the checks are waited for");
+  });
+}
+
+test("a change of main's dependencies while the checks are waited for is refused too (T4712)", () => {
+  const { run, landed, waited } = dependencies({ main: `echo 2 > ${LOCK}`, late: true });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /main has changed pnpm-lock\.yaml since/);
+  assert.ok(waited && !landed);
+});
+
+for (const [how, options, dependent] of [
+  ["main changed other files", { main: "echo 2 > notes.md" }, true],
+  ["main is merged in", { main: `echo 2 > ${LOCK}`, merged: true }, true],
+  [
+    "neither file is changed",
+    { main: `echo 2 > ${LOCK}`, mine: `mkdir x; echo 1 > x/${LOCK}` },
+    false,
+  ],
+]) {
+  test(`the dependencies hold no merge back when ${how} (T4712)`, () => {
+    const { run, landed, locked } = dependencies(options);
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.ok(landed);
+    // Of two such merges the second looks at main after the first; any other merge takes no lock.
+    assert.equal(locked, dependent);
+  });
+}
+
+test("what cannot be read of the dependencies refuses (T4712)", () => {
+  const files = dependencies({ env: { FILES_FAIL: "1" } });
+  assert.match(files.run.stdout, /files could not be listed/);
+  // Outside a clone of the repository there is no history to look in.
+  const { run, dir } = mergeGreen({ CHANGED: LOCK });
+  // A fork's clone: its main says nothing of the repository's.
+  const fork = dependencies({ origin: "fork/r.git" });
+  assert.match(fork.run.stdout, /could not be read\. Run this in a clone of o\/r/);
+  assert.ok(!fork.landed);
+  assert.match(run.stdout, /could not be read\. Run this in a clone of o\/r/);
+  for (const landed of [files.landed, existsSync(join(dir, "merging"))]) assert.ok(!landed);
 });

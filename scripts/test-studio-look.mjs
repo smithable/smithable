@@ -15,6 +15,7 @@ import {
   checkStudioLookTimeout,
   checkStudioViewer,
 } from "./studio-look-checks.mjs";
+import { checkSmithHint } from "./studio-smith-hint-checks.mjs";
 import { checkReadyVoiceWelcome, checkVoiceWelcomeCall } from "./studio-voice-welcome-checks.mjs";
 import { walkRecord } from "./walk-record.mjs";
 
@@ -121,6 +122,7 @@ try {
     before,
     "opening a look editor spawned another preview process",
   );
+  if (process.env.STUDIO_LOOK_DEFAULTS !== "1") await checkSmithHint(browser, base, project.name);
   passed = true;
 } catch (error) {
   await page

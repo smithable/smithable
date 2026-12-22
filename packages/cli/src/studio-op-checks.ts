@@ -79,6 +79,11 @@ export function opRefusal(op: OpRequest, at: OpState): Refusal | undefined {
   // it, the check against the current source could not be made.
   if (op.name === "applyTheme" && typeof op.expectedRevision !== "string")
     return { status: 400, output: "Apply needs the source revision its draft was opened on." };
+  if (
+    op.name === "removeLookOverride" &&
+    (op.lookProject !== at.lookProject || typeof op.expectedRevision !== "string")
+  )
+    return { status: 400, output: "Removing a saved look needs the project and revision you saw." };
   return undefined;
 }
 

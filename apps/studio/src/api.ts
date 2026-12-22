@@ -280,6 +280,8 @@ export type Proposal = { usage: string; id: string } & (
         description: string;
         destructive: boolean;
       }[];
+      /** What it leaves wrong for visitors: said again once it is applied. */
+      warnings?: string[];
       /** What it will do, before Apply: its consequences, every check not run (change-verified.md). */
       verification?: Verification;
       /** What to know about the plan, e.g. that only administrators open a new page (T760). */
@@ -608,10 +610,11 @@ export const api = {
     return quiet ? result : changing(result);
   },
   // The first-look picker coordinates its own preview wait.
-  chooseTheme: (preset: string, revision: string, lookProject: string) =>
+  /** A theme, and with a suggested look its body face: one setTheme, one step to undo. */
+  chooseTheme: (preset: string, revision: string, lookProject: string, font?: string) =>
     call<Result>("/api/op", {
       name: "setTheme",
-      args: { preset },
+      args: { preset, ...(font ? { font } : {}) },
       expectedRevision: revision,
       lookProject,
     }),
@@ -645,12 +648,13 @@ export const api = {
         },
       ),
     ),
-  undoThemeChoice: (change: string, revision: string, lookProject: string) =>
+  undoThemeChoice: (change: string, revision: string, lookProject: string, keepNewerLook?: true) =>
     changing(
       call<Result>("/api/undo", {
         expectedChange: change,
         expectedRevision: revision,
         lookProject,
+        keepNewerLook,
       }),
     ),
   customize: (page: string) => changing(call<Result>("/api/customize", { page })),
@@ -719,11 +723,8 @@ export const api = {
     }),
   /** The report of the last failure, exactly as it would be sent, and the person's choice. */
   report: () => call<{ text?: string; choice: "never" | "ask" }>("/api/report"),
-  sendReport: (send: boolean, choice?: "never" | "ask") =>
-    call<{ ok: boolean; sent?: true; url?: string; message?: string }>("/api/report", {
-      send,
-      choice,
-    }),
+  sendReport: (request: { send: true; shown: string } | { send: false; choice: "never" | "ask" }) =>
+    call<{ ok: boolean; sent?: true; url?: string; message?: string }>("/api/report", request),
   /** Builder showed Studio's one-time notice: it is not given again (T1599). */
   noticeSeen: (id: string) => call<{ ok: boolean }>("/api/notice/seen", { id }),
   /** The preview did not answer: its last log lines, and whether a report is offered or sent. */

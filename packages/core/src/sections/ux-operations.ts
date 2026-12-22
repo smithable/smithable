@@ -37,6 +37,7 @@ import {
   setResults,
 } from "./ux-operations/form.js";
 import {
+  removeLookOverride,
   setAppLook,
   setFrame,
   setLandingWidth,
@@ -52,7 +53,14 @@ import {
   setTotals,
   setView,
 } from "./ux-operations/list.js";
-import { setChrome, setIcon, setMenuActive, setMenuLayout } from "./ux-operations/menu.js";
+import {
+  setChrome,
+  setIcon,
+  setMenuActive,
+  setMenuLayout,
+  setMenuPlacement,
+  setMenuTone,
+} from "./ux-operations/menu.js";
 import {
   setRecordEmphasis,
   setRecordFirst,
@@ -68,6 +76,7 @@ export const uxOperations: AnyOperation[] = [
   applyTheme,
   setTheme,
   resetThemeOverride,
+  removeLookOverride,
   setAppLook,
   setSectionLook,
   setFrame,
@@ -99,6 +108,8 @@ export const uxOperations: AnyOperation[] = [
   setFilterPick,
   setFiltersLook,
   setMenuLayout,
+  setMenuPlacement,
+  setMenuTone,
   setChrome,
   setMenuActive,
   setCalendarColor,

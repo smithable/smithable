@@ -31,6 +31,6 @@ The code is ordinary and yours: a normal TanStack Start app with React, Tailwind
   - [Leaving, tried out](leave.md): a downloaded app run with Docker, changed and tested without Smithable.
 - **[The spec reference](../spec/v0.1.md)**: everything `smithable.yml` and its companion files can say, with examples.
 - **[AI setup](../ai.md)**: the models behind `smithable ask` and drafting an app from a sentence, local first.
-- **[JSON Schema](https://docs.smithable.ai/schema/smithable-0.1.json)** for `smithable.yml`, for autocomplete and checking in your editor, and one for each companion file: [auth](https://docs.smithable.ai/schema/smithable-auth-0.1.json), [ux](https://docs.smithable.ai/schema/smithable-ux-0.1.json), [content](https://docs.smithable.ai/schema/smithable-content-0.1.json), [context](https://docs.smithable.ai/schema/smithable-context-0.1.json).
+- **[JSON Schema](https://docs.smithable.ai/schema/smithable-0.1.json)** for `smithable.yml`, for autocomplete and checking in your editor, and one for each companion file: [auth](https://docs.smithable.ai/schema/smithable-auth-0.1.json), [ux](https://docs.smithable.ai/schema/smithable-ux-0.1.json), [content](https://docs.smithable.ai/schema/smithable-content-0.1.json), [context](https://docs.smithable.ai/schema/smithable-context-0.1.json), [kept](https://docs.smithable.ai/schema/smithable-kept-0.1.json).
 
 The source is on [GitHub](https://github.com/smithable/smithable), under the Apache-2.0 licence.

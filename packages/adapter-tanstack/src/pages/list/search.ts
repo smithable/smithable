@@ -1,6 +1,7 @@
 // A searchable list: its server function and route options, with the search text in the URL.
 
 import {
+  type AuthIR,
   type FieldIR,
   humanize,
   kebab,
@@ -45,6 +46,7 @@ export function searchCode(
   look?: "chips",
   /** The field the ux file sorts by, whose order another field's period does not replace. */
   sortedBy?: string,
+  auth?: AuthIR,
 ) {
   const n = names(model, t);
   // Filters and sorting live beside the search, in the address too (not inside a data page).
@@ -56,7 +58,7 @@ export function searchCode(
       ownOnly ||
       unread ||
       model.window)
-      ? filterCode(page, model, t, ir, favorites, ownOnly, unread, shown, pick, look)
+      ? filterCode(page, model, t, ir, favorites, ownOnly, unread, shown, pick, look, auth)
       : undefined;
   const fields = (page.search ?? []).map(
     (name) => model.fields.find((f) => f.name === name) as FieldIR,

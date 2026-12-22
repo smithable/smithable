@@ -514,6 +514,16 @@ function LandingLayoutView({
   // With groups the account button (Sign in, or Sign out) stays in the bar on a phone, and a
   // computer's bar without room for the whole name, that button and More has the phone's menu.
   const grouped = !hides("menu") && Boolean(site?.menu?.some(isGroup));
+  useEffect(() => {
+    if (grouped) return;
+    const wide = window.matchMedia("(min-width: 768px)");
+    const close = () => {
+      if (wide.matches) setOpen(false);
+    };
+    close();
+    wide.addEventListener("change", close);
+    return () => wide.removeEventListener("change", close);
+  }, [grouped]);
   const signedIn = Boolean(onSignOut);
   const row = useRef<HTMLDivElement>(null);
   const landingRef = useRef<HTMLDivElement>(null);
@@ -943,7 +953,9 @@ function LandingLayoutView({
               )}
             >
               <div className="space-y-2">
-                <p className="text-base font-semibold">{appName}</p>
+                <p data-part="footer-name" className="text-base font-semibold">
+                  {appName}
+                </p>
                 {contact?.address && <p className="text-muted-foreground">{contact.address}</p>}
                 {contact?.phone && (
                   <p>
@@ -1026,7 +1038,12 @@ function LandingLayoutView({
           </div>
         ) : (
           <div className="mx-auto flex max-w-(--landing-width) flex-col gap-4 px-5 py-8 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-            <p {...mark(footer?.texts, "text")}>{footer?.text ?? appName}</p>
+            <p
+              data-part={footer?.text === undefined ? "footer-name" : undefined}
+              {...mark(footer?.texts, "text")}
+            >
+              {footer?.text ?? appName}
+            </p>
             {footerLinks && <nav aria-label={w.footer}>{footerLinks}</nav>}
             <LegalLinks links={site?.legal} />
             {account}
@@ -1316,6 +1333,8 @@ export interface LandingImage {
   kind?: PictureKind;
   /** Its copies in other widths ("/images/hero.webp 1536w, /images/hero-2400.webp 2400w"), when it has them. */
   srcSet?: string;
+  /** A licensed cut-out (picture-providers.md §4): a split hero draws it whole, uncropped and unframed. */
+  cutout?: true;
 }
 
 function HeroView({
@@ -1950,6 +1969,48 @@ function HeroView({
         <div className="lg:col-span-7">{text}</div>
         {!shortcutList && more && (
           <div className="lg:order-3 lg:col-span-12">
+            {cue}
+            {end}
+          </div>
+        )}
+      </section>,
+    );
+  // A licensed cut-out is the hero's foreground, never its backdrop (picture-providers.md §4): the whole
+  // subject, centred in the picture's own box on the theme's surface, with no crop, focal point,
+  // film, frame, radius or shadow, whatever the look says. Beside the text on wide screens, above it
+  // on narrow ones, in the same bounds.
+  if (image.cutout)
+    return framed(
+      <section
+        {...sectionHooks(texts)}
+        data-hero=""
+        data-height={height}
+        data-layout="split"
+        data-cutout=""
+        className={cn(
+          "mx-auto grid max-w-(--landing-width) items-center gap-10 px-5 py-12 sm:py-20 lg:grid-cols-2",
+          shortcutList && "pb-20 sm:pb-28",
+        )}
+      >
+        <div
+          className={cn("flex items-center justify-center", imageSide === "right" && "lg:order-2")}
+        >
+          <AiMarked generated={image.generated} kind={image.kind} full className="w-full">
+            <img
+              src={image.src}
+              alt={image.alt}
+              srcSet={image.srcSet}
+              sizes={image.srcSet && "(min-width: 1024px) 50vw, 100vw"}
+              width={1200}
+              height={800}
+              fetchPriority="high"
+              className="aspect-[3/2] w-full bg-transparent object-contain object-center"
+            />
+          </AiMarked>
+        </div>
+        {text}
+        {!shortcutList && more && (
+          <div className="lg:order-3 lg:col-span-2">
             {cue}
             {end}
           </div>
@@ -2673,6 +2734,7 @@ function CallToActionView({
       {field && <div aria-hidden data-field-layer={givenField} />}
       {/* On the primary band the band is its box: the words on it, the button inverse. */}
       <div
+        data-part="call-to-action"
         className={
           band === "primary"
             ? "py-4"

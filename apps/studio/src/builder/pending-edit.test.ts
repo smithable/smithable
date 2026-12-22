@@ -170,6 +170,48 @@ test("two writes on their way, answered in the opposite order: the later one's v
   expect(follow(refused, "B")).toEqual({ seen: "B", text: "B" });
 });
 
+test.each([false, true])(
+  "a refused second write preserves the retyped saved value when the first one lands (first answered: %s)",
+  (answeredFirst) => {
+    const writeC = { text: "C", was: "A" };
+    const retyped = { ...begin(typedC, writeC), text: "A" };
+    const answered = answeredFirst
+      ? settle(settle(retyped, writeB, true), writeC, false)
+      : settle(settle(retyped, writeC, false), writeB, true);
+    const landed = follow(answered, "B");
+    expect(landed.text).toBe("A");
+    expect(unsaved(landed, text)).toBe(true);
+    const writeA = { text: "A", was: "B" };
+    expect(unsaved(settle(follow(begin(landed, writeA), "A"), writeA, true), text)).toBe(false);
+  },
+);
+
+test("only a project read started after acceptance can settle the old value without seeing the write", () => {
+  const retyped = { ...typedC, text: "A" };
+  const answered = rule.settle(retyped, writeB, true, text, 2);
+  const stale = rule.follow(answered, "A", text, 1);
+  expect(unsaved(stale, text)).toBe(true);
+  const landed = rule.follow(stale, "B", text, 2);
+  expect(landed.text).toBe("A");
+  expect(unsaved(landed, text)).toBe(true);
+
+  const restored = rule.follow(stale, "A", text, 3);
+  expect(restored.text).toBe("A");
+  expect(unsaved(restored, text)).toBe(false);
+  expect(typed(restored)).toBe(false);
+  expect(rule.follow(restored, "B", text, 1)).toBe(restored);
+  const unrelated = { seen: "other", text: "draft" };
+  expect(rule.follow(unrelated, "other", text, 3)).toBe(unrelated);
+});
+
+test("resubmitting the displayed value while an earlier write could replace it stays pending", () => {
+  const writeA = { text: "A", was: "A" };
+  const writingA = begin({ ...typedC, text: "A" }, writeA);
+  expect(typed(writingA)).toBe(false);
+  expect(unsaved(writingA, text)).toBe(true);
+  expect(unsaved(settle(writingA, writeB, false), text)).toBe(false);
+});
+
 test("an input saved without the spaces around it: a draft with only those more is the value", () => {
   for (const [draft, shown] of [
     [" mine ", "mine"],

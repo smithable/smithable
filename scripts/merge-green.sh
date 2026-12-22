@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Merges a pull request only when every check has passed. It arms GitHub's auto-merge, so the
-# merge happens the moment the checks pass. It refuses a red check, conflicts, or no checks at
-# all (disarming auto-merge). Where a repository's branch protection asks for a pull request to
+# Merges a pull request only when every check has passed. It waits for the checks and then merges
+# by itself, at once. It never arms GitHub's auto-merge, which would go by a check from before a
+# label ordered a full run (T4643), and takes off one it finds armed. It refuses a red check, conflicts, or no checks at
+# all. Where a repository's branch protection asks for a pull request to
 # be up to date with main (this one's no longer does: main's twice-daily full check is where two
 # changes that only clash together show), it brings one that is behind up to date first, and
 # goes round again when another merge put it behind while it waited. Branch protection requires the
@@ -24,25 +25,43 @@
 # conflict is refused: merge main into it by hand.
 # The lock ~/repos/.merge-lock (or $MERGE_LOCK), shared with every session and smithable-cloud's
 # merge-green, is held only while this script changes something: the plain documents' scan and
-# merge, the merge of main for generated files and its push, bringing a pull request up to date. Waiting
+# merge, the merge of a change of the dependencies, the merge of main for generated files and its
+# push, bringing a pull request up to date. Waiting
 # for checks holds nothing (a full check queued on the one runner held it for an hour,
-# 2026-10-11); GitHub's auto-merge merges when they pass. The lock names the pull request,
+# 2026-10-11). The lock names the pull request,
 # repository, session and time; one untouched for 60 minutes is taken as stale. SESSION names
 # the caller.
 # A change that is not plain documents is merged only when a second reviewer has read its exact head: the reader's script
 # leaves one line per read in ${SMITHABLE_READS:-~/.local/state/smithable-reads}/<owner>__<name>/<head sha> (T2231). There is
 # no override; with none, the run is refused and says how to get a read. A head put on the branch meanwhile (a push, or
-# main merged in) is refused and needs its own read; the merge is armed for the read head only (--match-head-commit). The record is kept by the reader, never by the author.
+# main merged in) is refused and needs its own read; the merge is asked for the read head only (--match-head-commit). The record is kept by the reader, never by the author.
 # Each read says what it found (T2372): a head is merged only when some line carries a verdict (or is older than the
 # time in verdict-since beside the records, written when verdicts began) and every medium, high or
 # reject has the author's own `weighed` line naming it and why it is not applied (read-record.sh --weighed). A later
 # clean read does not clear one.
-# Usage: scripts/merge-green.sh <pr-number> [--repo owner/name]
+# CI does not run again when main moves, so two changes of the dependencies can together put a package in a server that
+# neither did alone (T4712): a pull request that changes the lockfile or the stack's pins is merged only when neither
+# file has changed on main since the commit the branch last had from it. Merge main in and let CI run again.
+# Usage: scripts/merge-green.sh <pr-number> [--repo owner/name] [--deferred-review DR<number>]
 set -euo pipefail
-pr="${1:?usage: merge-green.sh <pr-number> [--repo owner/name]}"
+usage() { echo "usage: merge-green.sh <pr-number> [--repo owner/name] [--deferred-review DR<number>]" >&2; exit 2; }
+pr="${1:-}"
+[[ $pr =~ ^[1-9][0-9]*$ ]] || usage
 shift
 repo=()
-[ "${1:-}" = "--repo" ] && repo=(--repo "$2")
+deferred=
+while (($#)); do
+  case $1 in
+    --repo) [[ ${#repo[@]} -eq 0 && ${2:-} =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]] || usage; repo=(--repo "$2") ;;
+    --deferred-review) [[ -z $deferred && ${2:-} =~ ^DR[1-9][0-9]*$ ]] || usage; deferred=$2 ;;
+    *) usage ;;
+  esac
+  shift 2
+done
+if [[ -n $deferred ]]; then
+  echo "Not merging #$pr: deferred review requires an enforced base commit. Obtain the required independent review." >&2
+  exit 1
+fi
 state=$(gh pr view "$pr" "${repo[@]}" --json state,isDraft,mergeable -q '"\(.state) \(.isDraft) \(.mergeable)"')
 case "$state" in
   "OPEN false "*) ;;
@@ -59,18 +78,12 @@ release() {
   if [ -n "$refresher" ]; then { pkill -P "$refresher"; kill "$refresher"; wait "$refresher"; } 2>/dev/null || true; fi
   if [ "$(cat "$lock" 2>/dev/null)" = "$me" ]; then rm -f "$lock"; fi
 }
-# A run that does not end in 0 (refused, failed or stopped) disarms the auto-merge it armed:
-# GitHub would otherwise merge at green with nobody asking (cloud #625, 2026-11-25). First, before
-# the lock, for a stopper that follows with KILL; KILL itself cannot be caught.
-to_disarm="" watcher=""
+# A run that is stopped leaves nothing armed: GitHub would otherwise merge at green with nobody
+# asking (cloud #625, 2026-11-25).
+watcher=""
 on_exit() {
-  local rc=$?
-  # A second signal, here, would cut the disarm and the release short.
+  # A second signal, here, would cut the release short.
   trap '' INT TERM HUP
-  if [ "$rc" != 0 ] && [ -n "$to_disarm" ]; then
-    gh pr merge "$pr" "${repo[@]}" --disable-auto >/dev/null 2>&1 ||
-      echo "#$pr: could not disarm auto-merge: check by hand that none is armed." >&2
-  fi
   if [ -n "$watcher" ]; then kill "$watcher" 2>/dev/null || true; fi
   busy_unmark
   release
@@ -167,8 +180,7 @@ record_merge() {
   timeout -k 5 "${RECORD_MERGE_SECONDS:-180}" "$script" "$nwo" "$pr" 2>&1 || echo "#$pr: the merge is not recorded on its task; run $script $nwo $pr"
 }
 after_merge() { retarget_stacked; start_full; record_merge; }
-# A merge is reported only for the head that was read: auto-merge checks --match-head-commit when armed, so a push
-# can be merged before any look (T2240).
+# A merge is reported only for the head that was read: somebody else can have merged another (T2240).
 done_merged() {
   # Once merged, the branch can be deleted. The REST pull record retains its head SHA.
   local now; now=$(gh api "repos/$nwo/pulls/$pr" --jq 'select(.merged == true) | .head.sha // empty' 2>/dev/null) || now=""
@@ -176,7 +188,7 @@ done_merged() {
   echo "Merged #$pr."; after_merge; exit 0
 }
 refuse() {
-  if gh pr merge "$pr" "${repo[@]}" --disable-auto >/dev/null 2>&1; then to_disarm=""; fi
+  gh pr merge "$pr" "${repo[@]}" --disable-auto >/dev/null 2>&1 || true
   echo "Not merging #$pr: $1"
   exit 1
 }
@@ -215,10 +227,11 @@ if plain_docs; then
   docker info >/dev/null 2>&1 || refuse "plain documents merge after a scan for secrets, which needs Docker running."
   rules=$(mktemp)
   git show origin/main:.github/gitleaks.toml > "$rules"
-  # The repository's objects are in the main checkout's .git, whichever worktree this runs in.
+  # The repository's objects are in the main checkout's .git, whichever worktree this runs in. -m: without it git
+  # leaves out what a merge commit itself brings in (T4642).
   if ! docker run --rm -v "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)"):/repo:ro" \
     -v "$rules:/cfg.toml:ro" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --no-banner --config /cfg.toml \
-    --log-opts="$base..$head"; then
+    --log-opts="-m $base..$head"; then
     rm -f "$rules"
     refuse "the scan found a secret in its commits (above), or could not run."
   fi
@@ -283,8 +296,7 @@ merge_generated() {
 }
 # All sessions share one GitHub API limit (T1972): a long wait asks once a minute; only the short
 # bounded ones (two minutes at most) ask every 5 s.
-# A push after the read: GitHub checks --match-head-commit when auto-merge is armed, not when it
-# merges, so each look while waiting asks again; refuse (which disarms) when the head moved.
+# A push after the read: each look while waiting asks again, and refuses when the head moved.
 # A lookup that fails is not a look: three in a row (T2240) refuse too, an unreadable head being no proof it held.
 lookup_fails=0
 still_read_head() {
@@ -300,7 +312,7 @@ still_read_head() {
     found=$(open_findings "$read_head") || { merged && { after_merge; refuse "it was merged, and head $read_head has since: $found"; }; refuse "head $read_head: $found"; }
     return 0
   fi
-  # GitHub checks --match-head-commit when the merge is armed only: a push can merge before this look.
+  # Somebody else can have merged it before this look.
   merged && { after_merge; refuse "it was merged with head $now, which nobody read (the read covered $read_head): check what was merged."; }
   refuse "the head moved from $read_head to $now while waiting; the read does not cover it. Get a read of the new head and merge again."
 }
@@ -386,7 +398,64 @@ sensitive_read() {
   if [ "$why" != "ok" ]; then rm -rf "$d"; refuse "head $read_head: ${why:-the sensitive-list check printed nothing}"; fi
   rm -rf "$d"
 }
+# The two files that say which packages are installed (T4712, see the top). Which main commit a green run was merged with
+# is not in GitHub's answers, so the branch's own last commit from main counts: at or before that one, never after it.
+# Asked before the checks are waited for and again just before the merge, then with the merge lock, so that of two such
+# merges the second sees the first. What cannot be read refuses.
+dependency_files=(pnpm-lock.yaml packages/adapter-tanstack/src/stack.ts)
+# Whether the pull request changes one of them, renamed from it included.
+changes_dependencies() {
+  local changed f
+  changed=$(gh api --paginate "repos/$nwo/pulls/$pr/files" -q '.[] | .filename, (.previous_filename // empty)' 2>/dev/null) || refuse "the pull request's files could not be listed."
+  for f in "${dependency_files[@]}"; do case $'\n'"$changed"$'\n' in *$'\n'"$f"$'\n'*) return 0 ;; esac; done
+  return 1
+}
+current_dependencies() {
+  local base moved origin
+  # A fork's clone has the fork as its origin, whose main can be behind.
+  origin=$(git remote get-url origin 2>/dev/null) || origin=""
+  [[ ${origin%.git} == *[/:]"$nwo" ]] && git fetch -q origin "+refs/heads/main:refs/remotes/origin/main" "$read_head" 2>/dev/null &&
+    base=$(git merge-base refs/remotes/origin/main "$read_head" 2>/dev/null) &&
+    moved=$(git diff --name-only --no-renames "$base" refs/remotes/origin/main -- "${dependency_files[@]/#/:(top)}" 2>/dev/null) ||
+    refuse "it changes the dependencies, and whether main changed them too could not be read. Run this in a clone of $nwo."
+  [ -z "$moved" ] || refuse "it changes the dependencies, and main has changed $(echo $moved) since the commit the branch has from it (${base:0:9}). The two together can install a package neither did alone: merge main into the branch, let CI run again and get a read of the new head."
+}
+# An auto-merge somebody armed, or an older copy of this script that was killed, merges on its own as soon as `check`
+# is green, whatever this script waits for (T4643): taken off, and looked at again, or the merge is refused.
+disarm() {
+  local armed
+  for _ in 1 2; do
+    armed=$(gh pr view "$pr" "${repo[@]}" --json autoMergeRequest -q '.autoMergeRequest != null' 2>/dev/null) || armed=""
+    [ "$armed" != false ] || return 0
+    gh pr merge "$pr" "${repo[@]}" --disable-auto >/dev/null 2>&1 || break
+  done
+  merged && done_merged
+  refuse "whether auto-merge is armed could not be read, or it could not be disarmed."
+}
+# A pull request labelled full-ci or all-apps merges on its full run, not on `check` alone (T4643): a label added to a
+# head whose older check is green orders a new run, and until that one ends the old green stands. Asked before the
+# checks are waited for and again just before the merge, since a label can be added meanwhile. A run that has not
+# started within five minutes, or not ended within three hours, refuses.
+full_run() {
+  local i why rc
+  for i in $(seq 180); do
+    disarm
+    still_read_head
+    rc=0; why=$(node "$(dirname "$0")/full-run.mjs" "$nwo" "$pr" "$read_head" 2>&1) || rc=$?
+    case $rc in
+      0) return 0 ;;
+      3) ;;
+      4) [ "$i" -lt 6 ] || refuse "${why:-its full run is missing}. Take the label off and add it again, or push." ;;
+      *) refuse "${why:-the full run could not be judged}." ;;
+    esac
+    [ $((i % 5)) = 1 ] && echo "#$pr: $why"
+    sleep 60
+  done
+  refuse "its full run did not end within three hours."
+}
 for attempt in 1 2 3 4 5 6 7 8; do
+  # Before anything is waited for or the branch is updated: it could merge meanwhile, also once this script is stopped.
+  disarm
   # Every round asks again: a push or an update of the branch since the last look is a head nobody has read.
   need_read
   # GitHub says UNKNOWN for a few seconds after a push: wait for a real answer (up to a minute).
@@ -419,6 +488,8 @@ for attempt in 1 2 3 4 5 6 7 8; do
     carry_read "$before" "$(head_sha)"
     need_read
   fi
+  dependent=
+  if changes_dependencies; then dependent=1; current_dependencies; fi
   # A head's checks are listed only once a runner takes its job, which can take a long while when
   # other sessions' runs fill the runners; a workflow run for the head means they are coming.
   # No run for the head after fifteen minutes is not green; a queued one is waited for, an hour.
@@ -433,13 +504,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
     if [ "$i" -lt 61 ]; then sleep 60; fi
   done
   [ "$started" = 1 ] || refuse "its checks did not start within an hour."
-  # GitHub merges by itself the moment the checks pass. It refuses to arm auto-merge on a pull
-  # request that is already mergeable ("clean status": its checks finished before this line,
-  # cloud #201 on 2026-10-14); that one is merged below by the script itself, once the required
-  # check is confirmed green, which is what branch protection asks.
-  armed=1
-  to_disarm=1
-  gh pr merge "$pr" "${repo[@]}" --auto --merge --match-head-commit "$read_head" >/dev/null 2>&1 || armed=0
+  full_run
   # The checks branch protection requires, as GitHub's own merge goes by (here `check`, which
   # reports on every job of its run). Others are not asked: a run that a newer one cancelled
   # (a pull request opened with the full-ci label starts two) leaves jobs that read as failed.
@@ -474,7 +539,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
       refuse "its run was cancelled by GitHub. Run it again (gh run rerun <run id>, from gh run list --branch <branch>) and merge again."
     fi
     # Green but behind main: another merge went first while it waited, branch protection wants it
-    # up to date, and auto-merge waits for that with nothing to update it (cloud #394 waited 40
+    # up to date, and nothing else updates it (cloud #394 waited 40
     # minutes, 2026-11-11, its required checks named otherwise than `check`). Each time round:
     # when it is behind and its required checks have passed, round again, which updates it.
     if [ "$(gh pr view "$pr" "${repo[@]}" --json mergeStateStatus -q .mergeStateStatus 2>/dev/null || true)" = BEHIND ] \
@@ -500,12 +565,15 @@ for attempt in 1 2 3 4 5 6 7 8; do
     gh pr checks "$pr" "${repo[@]}" || true
     refuse "a check failed."
   fi
-  # Green: the merge follows within moments, unless another merge put it behind meanwhile; with
-  # auto-merge not armed, the script merges it now.
-  [ "$armed" = 0 ] && gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
+  # Green: merged now, unless another merge put it behind meanwhile. Without --admin, gh refuses
+  # while GitHub blocks it, which it can for some seconds after the last check: tried for two minutes.
   for _ in $(seq 24); do
     merged && done_merged
-    still_read_head
+    full_run
+    if [ -n "$dependent" ]; then take_lock; current_dependencies; fi
+    gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
+    merged && done_merged
+    [ -z "$dependent" ] || drop_lock
     sleep 5
   done
   # A pull request opened with two labels starts several runs on one head, and the newest cancels the

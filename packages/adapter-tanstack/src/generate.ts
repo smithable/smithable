@@ -47,6 +47,7 @@ import { mergeActionModule, mergeActionServer } from "./merge.js";
 import { named, nameModule } from "./names.js";
 import { closesModule, closing } from "./occupies.js";
 import {
+  hasOutbox,
   linkEntries,
   linkedModels,
   liveModels,
@@ -120,6 +121,14 @@ const SCAFFOLD = new Set([
   ".mcp.json",
 ]);
 
+/**
+ * The kit's outbox (src/kit/outgoing.server.ts) as an app has it where no mail says where a reply
+ * goes. The website build knows a kit file by its text, so it asks this too.
+ */
+export function withoutReplyTo(content: string): string {
+  return content.replace(/^ *\/\* reply-to \*\/[\s\S]*?\/\* end-reply-to \*\/\n/gm, "");
+}
+
 /** An app without sign-in has no page to send a visitor to: its guard refuses them instead (T3780). */
 function withoutSignIn(files: GeneratedFile[]): void {
   const file = files.find((f) => f.path === "src/kit/page-guard.ts");
@@ -134,7 +143,11 @@ function withoutSignIn(files: GeneratedFile[]): void {
       "sends visitors to sign in, and refuses users without the role.",
       "refuses a page that is not public.",
     ],
-    ["viewer: Viewer | null, href: string)", "viewer: Viewer | null, _href: string)"],
+    ["  href: string,\n", "  _href: string,\n"],
+    [
+      "  if (closed && !viewer) {\n    refusedStatus(401);\n    throw new AccessDenied(false);\n  }\n  if (allows(rule, viewer)) return;",
+      "  if (!closed && allows(rule, viewer)) return;",
+    ],
     [
       "  if (!viewer) throw redirect({ href: `/sign-in?redirect=${encodeURIComponent(href)}` });\n",
       "",
@@ -183,6 +196,10 @@ export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFi
       zone: SCAFFOLD.has(path) ? "scaffold" : "kit",
     }));
   if (ctx.auth && !hasSignIn(ctx.auth)) withoutSignIn(files);
+  // Likewise the outbox's, for apps where no mail says where a reply goes.
+  if (!ctx.ir.outgoing.some((o) => o.replyTo))
+    for (const file of files)
+      if (file.path === "src/kit/outgoing.server.ts") file.content = withoutReplyTo(file.content);
   // Keep the shared kit byte-identical for apps without an inverse band.
   if (
     !Object.values(ctx.ux.pages).some((page) =>
@@ -229,6 +246,7 @@ export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFi
         "inArray",
       ]);
   if (content?.languages?.length) translatedApp(files, ctx);
+  if (hasOutbox(ir)) outboxStart(files);
   if (files.some((f) => f.path === "src/lib/auth.ts")) personTime(files);
   if (files.some((f) => f.path === "src/lib/auth.ts") && ir.models.some((m) => m.window))
     seesAll(files);
@@ -358,6 +376,22 @@ const personTime = createMiddleware().server(({ request, next }) =>
     .split('import { traced } from "#/kit/trace.server";')
     .join(`import { inPersonTime } from "#/kit/person-time.server";
 ${start.content.includes('from "#/lib/auth"') ? "" : 'import { auth } from "#/lib/auth";\n'}import { traced } from "#/kit/trace.server";`);
+}
+
+/**
+ * The outbox starts with its module, which only a page that sends would load. The host asks for the
+ * app's health by itself, so what was queued before a restart goes out without a visitor.
+ */
+function outboxStart(files: { path: string; content: string }[]): void {
+  const health = files.find((f) => f.path === "src/routes/health.ts");
+  if (!health) return;
+  health.content = health.content
+    .split('import { db } from "#/db";\n')
+    .join('import { db } from "#/db";\nimport { log } from "#/kit/log.server";\n')
+    .split("        return Response.json")
+    .join(`        // Starts the outbox after a restart; whether it could is not the app's health.
+        import("#/kit/outgoing.server").catch((error) => log.error("The outbox did not start", { error }));
+        return Response.json`);
 }
 
 /**
@@ -846,14 +880,18 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       {
         // Outgoing mail (integrations.md §4.1b): the outbox and its sender.
-        files: [
-          "src/kit/outgoing.ts",
-          "src/kit/outgoing.server.ts",
-          "src/kit/call.server.ts",
-          // Telling from src/custom code (integrations.md §4.3).
-          "src/kit/tell.server.ts",
-        ],
+        files: ["src/kit/outgoing.ts", "src/kit/outgoing.server.ts", "src/kit/call.server.ts"],
+        used: ({ ir }) => hasOutbox(ir),
+      },
+      {
+        // Telling from src/custom code (integrations.md §4.3).
+        files: ["src/kit/tell.server.ts"],
         used: ({ ir }) => ir.outgoing.length > 0,
+      },
+      {
+        // Where a reply to a mail goes, from the record (the entry's replyTo).
+        files: ["src/kit/reply-to.ts", "src/kit/reply-to.test.ts"],
+        used: ({ ir }) => ir.outgoing.some((o) => o.replyTo),
       },
       {
         // A sent document's link (record-documents.md §5) and a pay link (payments.md §4.1).
@@ -913,7 +951,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       {
         // "Contact the owner" on a record's page (marketplace.md §2.4).
-        files: ["src/kit/ContactOwner.tsx"],
+        files: ["src/kit/ContactOwner.tsx", "src/kit/contact.server.ts", "src/kit/contact.test.ts"],
         used: ({ ir, auth }) => hasSignIn(auth) && ir.pages.some((p) => p.contact),
       },
       {

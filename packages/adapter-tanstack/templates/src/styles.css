@@ -451,10 +451,11 @@
   }
 }
 
-/* Column labels, eyebrows, tags and small figures: the theme's labels face, case and tracking
-   (labels in the theme file; unsaid, they follow the headings). */
+/* Column labels, eyebrows, tags and small figures: the theme's labels face, case and tracking.
+   The face falls back to the body font and the case follows the headings unless set. */
 @utility label-text {
   font-family: var(--font-labels, inherit);
+  font-synthesis-weight: var(--label-font-synthesis, auto);
   text-transform: var(--label-case, none);
   letter-spacing: var(--label-tracking, normal);
 }
@@ -757,6 +758,10 @@
     --enter-step: 27px;
     --enter-span: 300px;
     --enter-finish-range: max(0px, calc(100% - var(--enter-span))) 100%;
+  }
+  /* The CTA's text enters above its button, which is already in place. */
+  [data-kit="landing"] [data-part="call-to-action"] {
+    --enter-rise: 0.75rem;
   }
   [data-kit="landing"]
     [data-kit="section"]:not([data-hero])

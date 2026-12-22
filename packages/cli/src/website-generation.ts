@@ -1,7 +1,13 @@
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { parseExpression, parse as parseProgram } from "@babel/parser";
-import { generateApp, kitSources, starterSources } from "@smithable/adapter-tanstack";
+import {
+  generateApp,
+  kitSources,
+  starterSources,
+  withoutReplyTo,
+} from "@smithable/adapter-tanstack";
 import { cardFiles } from "./card.js";
 import { templateKitRevision } from "./maintenance.js";
 import { taggedContent } from "./picture-style.js";
@@ -401,6 +407,70 @@ export function programHasPersonalText(
   return changed(code.join(""), "code");
 }
 
+/**
+ * The final check's proof, run as soon as a website's app is drafted (T3679): before the paid steps
+ * that follow (example records, pictures, copy repair), which a draft it would stop anyway need not
+ * pay for. It compiles the drafted spec and auth alone in a scratch folder and checks the result as
+ * the build does. What a later step writes or rewrites (content, presentation, example records, the
+ * app's name and administrators, which the proof makes neutral itself) is not there: only what the
+ * compiler takes from the draft's own names of models, fields, choices, pages, roles and actions,
+ * which nothing after the draft changes, can stop it. The final check still runs in the build.
+ * Says why in words that hold nothing of the source; undefined when the draft may go on.
+ */
+export function draftedIdentityProblem(
+  files: Record<string, string>,
+  context: WebsiteContext,
+): string | undefined {
+  if (context.contentMode === "full") return undefined;
+  let dir: string | undefined;
+  try {
+    dir = mkdtempSync(join(tmpdir(), "smithable-website-draft-"));
+    return identityProblemIn(dir, files, context);
+  } catch {
+    // Making or writing the scratch app failed: the build's last check reads the app instead, and
+    // no path (which may be made of the draft's names) is said here.
+    return undefined;
+  } finally {
+    try {
+      if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 2 });
+    } catch {
+      // A folder left behind is the temporary directory's to clear; its path is not said either.
+    }
+  }
+}
+
+/** The scratch app of draftedIdentityProblem, written in `dir` and checked there. */
+function identityProblemIn(
+  dir: string,
+  files: Record<string, string>,
+  context: WebsiteContext,
+): string | undefined {
+  for (const file of ["smithable.yml", "smithable.auth.yml"])
+    if (files[file] !== undefined) writeFileSync(join(dir, file), files[file]);
+  mkdirSync(join(dir, "public"));
+  const { ir, auth } = loadSpec(dir, { out: () => {}, err: () => {} });
+  // A draft that does not load is the other checks' to say.
+  if (!ir || !auth) return undefined;
+  for (const file of generateApp(ir, {
+    smithableVersion: VERSION,
+    kitRevision: templateKitRevision,
+    auth,
+    cardFiles: cardFiles(dir, {}),
+  })) {
+    mkdirSync(dirname(join(dir, file.path)), { recursive: true });
+    writeFileSync(join(dir, file.path), file.content);
+  }
+  try {
+    replaceWebsitePersonalArtifacts(dir, context, true);
+  } catch (error) {
+    // Anything else the proof says (a limit, no neutral identity) is the final check's to say.
+    if (!(error instanceof Error) || !error.message.includes("source contact details"))
+      return undefined;
+    return "The drafted app names a kind of record, a field, a choice, a page, a role or an action after a person or a contact detail of the site, which no later step changes: it stopped before example records, pictures and copy were made.";
+  }
+  return undefined;
+}
+
 /** Generated source can repeat content through templates: check the final written artifacts too. */
 export function replaceWebsitePersonalArtifacts(
   dir: string,
@@ -465,6 +535,7 @@ export function replaceWebsitePersonalArtifacts(
           // A kit file written exactly as the engine ships it is the engine's own text, never the
           // source's: its fixed words are not people (T2561, server.mjs).
           (kitSources as Record<string, string>)[name] !== source &&
+          withoutReplyTo((kitSources as Record<string, string>)[name] ?? "") !== source &&
           // So is a starter in src/custom/ still as Smithable wrote it (the hooks stub's example).
           starterSources()[name] !== source
         ) {

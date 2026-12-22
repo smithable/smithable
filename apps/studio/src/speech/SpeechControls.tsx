@@ -189,11 +189,6 @@ export function SpeechControls({
       {new URLSearchParams(window.location.search).has("speech-test") && (
         <SpeechTest {...(speech.voice ? { voice: speech.voice } : {})} />
       )}
-      {speech.interim && (
-        <p aria-live="polite" className="text-xs text-quiet italic">
-          {speech.interim}
-        </p>
-      )}
     </div>
   );
 }

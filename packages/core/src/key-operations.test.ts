@@ -15,6 +15,7 @@ const SCHEMAS: Record<string, JsonSchema> = {
   "smithable.content.yml": COMPANION_SCHEMAS["smithable.content.yml"] as JsonSchema,
   "smithable.ux.yml": COMPANION_SCHEMAS["smithable.ux.yml"] as JsonSchema,
   "smithable.context.yml": COMPANION_SCHEMAS["smithable.context.yml"] as JsonSchema,
+  "smithable.kept.yml": COMPANION_SCHEMAS["smithable.kept.yml"] as JsonSchema,
 };
 
 /** A list's items ("rules.*"), by file:path. */

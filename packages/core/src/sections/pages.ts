@@ -18,6 +18,7 @@ import {
   USER_MODEL,
 } from "../ir.js";
 import { capitalize, kebab } from "../naming.js";
+import { checkForms } from "../patterns/sections.js";
 import { PAGE_PATTERNS, PATTERN_KINDS, patternInfo, readSections } from "../patterns.js";
 import type { SpecSection } from "../section.js";
 import { didYouMean } from "../suggest.js";
@@ -169,10 +170,14 @@ export const pagesSection: SpecSection<"pages"> = {
             { type: "string" },
             {
               type: "object",
-              required: ["to"],
+              minProperties: 1,
               additionalProperties: false,
               properties: {
-                to: { type: "string", description: "owner, or a user field of the model." },
+                to: {
+                  type: "string",
+                  description:
+                    "owner, or a user field of the model. Unsaid, with keep: the message is only kept, and an outgoing entry tells whom it says.",
+                },
                 keep: {
                   type: "string",
                   description: "A model a copy of each message is stored in.",
@@ -181,7 +186,7 @@ export const pagesSection: SpecSection<"pages"> = {
             },
           ],
           description:
-            "A contact block on the record page that mails the record's owner (or the user a field names): owner, a field, or { to, keep }.",
+            "A contact block on the record page that mails the record's owner (or the user a field names) or keeps the message: owner, a field, { to, keep } or { keep }.",
         },
         document: documentSchema,
         ...textSchema,
@@ -217,6 +222,7 @@ export const pagesSection: SpecSection<"pages"> = {
       }
       pages.push(page);
     }
+    checkForms(ctx, pages, parsed.models ?? []);
     checkDocuments(ctx, pages, pendingFrom, parsed, (page) => keyNodes.get(page) ?? node);
     // Files that wait for review with no page to approve them would wait for ever.
     const listed = new Set(
@@ -294,7 +300,7 @@ function readPage(
   let offersImport: boolean | undefined;
   let periodNode: ParsedNode | undefined;
   let mine = false;
-  let contact: { to: string; keep?: string; toAt: At; keepAt?: At } | undefined;
+  let contact: ContactRead | undefined;
   for (const { key, value } of known) {
     if (key === "route") {
       const r = readString(ctx, value, `The route of ${where}`);
@@ -380,21 +386,24 @@ function readPage(
         const to = options.find((o) => o.key === "to");
         const keep = options.find((o) => o.key === "keep");
         const toValue = to ? readString(ctx, to.value, `"to" in ${where}`) : undefined;
-        if (!to)
-          ctx.error(value, "missing-key", `${cw} needs "to": owner, or a user field of the model.`);
-        else if (toValue !== undefined) {
-          const keepValue = keep ? readString(ctx, keep.value, `"keep" in ${where}`) : undefined;
+        const keepValue = keep ? readString(ctx, keep.value, `"keep" in ${where}`) : undefined;
+        if (!to && !keep)
+          ctx.error(
+            value,
+            "missing-key",
+            `${cw} needs "to" (owner, or a user field of the model) or "keep" (a model the message is kept in).`,
+          );
+        else if (to ? toValue !== undefined : keepValue !== undefined)
           contact = {
-            to: toValue,
-            toAt: to.value,
+            ...(toValue !== undefined ? { to: toValue } : {}),
+            toAt: (to ?? keep)?.value ?? value,
             ...(keepValue !== undefined ? { keep: keepValue, keepAt: keep?.value } : {}),
           };
-        }
       } else {
         ctx.error(
           value,
           "invalid-value",
-          `"contact" in ${where} is owner, a user field of the model, or { to, keep }.`,
+          `"contact" in ${where} is owner, a user field of the model, { to, keep } or { keep }.`,
         );
       }
     } else if (key === "sections") {
@@ -655,17 +664,24 @@ function checkSearch(
 /** What a contact block's mail is made of: the sender's name and address, and the text. */
 const SENT = ["name", "email", "message"];
 
+interface ContactRead {
+  to?: string;
+  keep?: string;
+  toAt: At;
+  keepAt?: At;
+}
+
 /** A page's contact block: who it mails (the owner, or a user field of the model) and where a copy may be kept. */
 function checkContact(
   ctx: ParseContext,
-  contact: { to: string; keep?: string; toAt: At; keepAt?: At },
+  contact: ContactRead,
   model: string,
   parsed: Partial<SpecIR>,
   where: string,
 ): { contact?: PageIR["contact"] } {
   const target = parsed.models?.find((m) => m.name === model);
   if (!target) return {}; // reported as an unknown model
-  if (contact.to !== "owner") {
+  if (contact.to !== undefined && contact.to !== "owner") {
     const field = target.fields.find((f) => f.name === contact.to);
     const toUser =
       field?.type.kind === "relation" && !field.type.many && field.type.model === USER_MODEL;
@@ -699,7 +715,8 @@ function checkContact(
       );
       return {};
     }
-    // Fields of its own make the block ask the kept model's form; the mail still needs these.
+    // Fields of its own make the block ask the kept model's form; the mail still needs these. With
+    // nobody mailed the kept record is all there is: what it has no field for would be lost.
     const own = kept.fields.some(
       (f) =>
         !f.formula &&
@@ -710,11 +727,13 @@ function checkContact(
         !SENT.includes(f.name),
     );
     const missing = SENT.filter((name) => !kept.fields.some((f) => f.name === name));
-    if (own && missing.length) {
+    if ((own || contact.to === undefined) && missing.length) {
       ctx.error(
         contact.keepAt ?? contact.toAt,
         "invalid-value",
-        `${contact.keep} asks more than a message, so the block asks its own form, which also needs ${missing.join(", ")} (the mail's sender and text).`,
+        contact.to === undefined
+          ? `The block mails nobody, so ${contact.keep} is all that keeps the message, and it has no ${missing.join(", ")}: what the sender writes there would be lost.`
+          : `${contact.keep} asks more than a message, so the block asks its own form, which also needs ${missing.join(", ")} (the mail's sender and text).`,
         `Add ${missing.map((m) => `"${m}"`).join(", ")} to ${contact.keep}.`,
       );
       return {};
@@ -740,7 +759,7 @@ function checkContact(
     }
     return {
       contact: {
-        to: contact.to,
+        ...(contact.to !== undefined ? { to: contact.to } : {}),
         keep: contact.keep,
         ...(link.length === 1 && link[0] ? { link: link[0].name } : {}),
       },

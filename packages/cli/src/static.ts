@@ -263,7 +263,9 @@ export async function savePages(
         node.remove();
       return { html: "<!doctype html>\\n" + root.outerHTML, css: rules.join("\\n"), title: document.title };
     })()`)) as { html: string; css: string; title: string };
-    const sheet = await localize(css, /url\("?([^")]+)"?\)/g);
+    // The browser writes some rules with a space before the line ends ("{ " after a keyframes name): trimmed, so the
+    // saved sheet passes git diff --check (T4214).
+    const sheet = await localize(css.replace(/[ \t]+$/gm, ""), /url\("?([^")]+)"?\)/g);
     const hash = createHash("sha256").update(sheet).digest("hex").slice(0, 12);
     if (!sheets.has(hash)) {
       sheets.set(hash, `app-${hash}.css`);

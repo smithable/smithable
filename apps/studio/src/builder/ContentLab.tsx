@@ -5,7 +5,7 @@
 // stays as it is, for everyone.
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { Button, cx } from "../ui";
+import { Button, cx, DialogHeader } from "../ui";
 
 type Lab = Awaited<ReturnType<typeof api.lab>>;
 
@@ -62,12 +62,11 @@ export function ContentLab({ version, onClose }: { version: unknown; onClose: ()
       onClose={onClose}
       className="m-auto max-h-[90vh] w-[min(56rem,94vw)] rounded-lg bg-panel p-0 text-fg shadow-xl backdrop:bg-black/40"
     >
-      <div className="sticky top-0 flex items-center gap-2 border-b border-line bg-panel px-4 py-3">
-        <h2 className="flex-1 font-semibold">Content lab</h2>
-        <Button variant="ghost" onClick={() => dialog.current?.close()}>
-          Close
-        </Button>
-      </div>
+      <DialogHeader
+        title="Content lab"
+        closeLabel="Close content lab"
+        onClose={() => dialog.current?.close()}
+      />
       <div className="space-y-5 p-4" data-part="content-lab">
         <p className="text-xs text-quiet">
           What the content command proposes for this app, for administrators. Each reload is one

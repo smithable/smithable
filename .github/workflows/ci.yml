@@ -186,14 +186,37 @@ jobs:
     if: needs.scope.outputs.basics == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    # pull-requests: read, for the fix-file rule's labels as they are now.
-    permissions: { contents: read, pull-requests: read }
+    # pull-requests: read, for the fix-file rule's labels as they are now; actions: read, for main's daily scan.
+    permissions: { contents: read, pull-requests: read, actions: read }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }   # the whole history, for the secrets scan
+      # Secrets in the tree or the history (the test scripts' placeholders are allowlisted). A pull request
+      # is scanned from the commit whose whole history main's daily run has scanned (T4642): main's own copy of
+      # the script names it, and says nothing when in doubt. Then, and on main, the whole history is scanned:
+      # that step is left out only when there is such a commit, and main's proof is this step by its name.
+      # All of it before the setup, which runs the pull request's own code. The options are the scanner's own
+      # for a history, and --remerge-diff: without it nothing a merge commit itself brings in is read. That
+      # leaves out merges of three or more parents, so those are read by themselves, against each parent.
+      - name: What main's daily scan has covered
+        id: scanned
+        if: github.event_name == 'pull_request'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          git show HEAD^1:scripts/secret-scan.sh > "$RUNNER_TEMP/secret-scan.sh" || exit 0
+          commit=$(bash "$RUNNER_TEMP/secret-scan.sh" proof) || exit 0
+          [[ ! $commit =~ ^[0-9a-f]{40}$ ]] || echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: Secrets in what main has not scanned
+        if: steps.scanned.outputs.commit != ''
+        env: { COMMIT: "${{ steps.scanned.outputs.commit }}" }
+        run: bash "$RUNNER_TEMP/secret-scan.sh" scan "$COMMIT"
+      - name: Secrets in the whole history
+        if: steps.scanned.outputs.commit == ''
+        run: |
+          scan() { docker run --rm -v "$PWD:/repo" -v "$PWD/.github/gitleaks.toml:/cfg.toml" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --no-banner --config /cfg.toml --log-opts="--full-history --all --diff-filter=tuxdb $1"; }
+          scan --remerge-diff
+          scan "--min-parents=3 -m"
       - uses: ./.github/actions/setup
-      # Secrets in the tree or the history (the test scripts' placeholders are allowlisted).
-      - run: docker run --rm -v "$PWD:/repo" -v "$PWD/.github/gitleaks.toml:/cfg.toml" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --no-banner --config /cfg.toml
       - run: pnpm lint
       # A kit, template or generator change says which built apps it reaches (fixes/README.md).
       - if: github.event_name == 'pull_request'
@@ -241,6 +264,17 @@ jobs:
           || contains(needs.scope.outputs.changed, 'packages/adapter-tanstack/src/stack.ts')
           || contains(needs.scope.outputs.changed, 'scripts/stack-release-age.mjs'))
         run: node scripts/stack-release-age.mjs
+        timeout-minutes: 3
+      # What a pin or lockfile change brings in is a day old, and what a server runs of it was read
+      # (T4540). Against main as it is merged into, like the list of changed files.
+      - name: Package updates read
+        if: >-
+          github.event_name == 'pull_request' && (needs.scope.outputs.changed == ''
+          || contains(needs.scope.outputs.changed, 'packages/adapter-tanstack/src/stack.ts')
+          || contains(needs.scope.outputs.changed, 'pnpm-lock.yaml')
+          || contains(needs.scope.outputs.changed, 'scripts/package-reads')
+          || contains(needs.scope.outputs.changed, 'scripts/release-age-registry.mjs'))
+        run: node scripts/package-reads.mjs --base HEAD^1
         timeout-minutes: 3
       - run: pnpm test
       - run: pnpm site
@@ -305,7 +339,10 @@ jobs:
         with: { fetch-depth: "${{ github.event_name == 'pull_request' && '0' || '1' }}" }
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with: { node-version-file: .node-version }
-      - id: plan
+      # The labels this run was started with, for scripts/full-run.mjs: a run for full-ci alone draws a
+      # sample of the apps, and never stands in for all-apps.
+      - name: "Plan the full check:${{ contains(github.event.pull_request.labels.*.name, 'full-ci') && ' full-ci' || '' }}${{ contains(github.event.pull_request.labels.*.name, 'all-apps') && ' all-apps' || '' }}"
+        id: plan
         # The jobs below as matrices (scripts/full-groups.mjs); empty when there is nothing of a kind.
         env:
           PULL: ${{ github.event_name == 'pull_request' }}

@@ -147,7 +147,7 @@ where both hold. Automatic mode suggests a headset.
 Recognition and voice follow Studio's language. English is supported now; other languages come
 later, each when its recognition and voices are checked.
 
-What was heard appears in the chat box as the person's message (interim words greyed). **Press
+What was heard appears in the chat box as the person's message: the words so far grow at the end of the box as they are spoken, are replaced as the recognizer revises them, and become the final words when it settles (T4350); nothing is shown beside the voice bar. Words typed meanwhile stay where they are. **Press
 to talk:** after release Studio waits for the final text and sends it after about 1.5 s; any touch
 of the box (a key, a click, a paste) cancels that send, Enter or Send sends at once, and talking
 again adds to the text and restarts the wait. **Automatic:** sent when the utterance ends. With

@@ -14,7 +14,7 @@ import { audit } from "./audit.server";
 import { post, proxied, proxyRefusal } from "./call.server";
 import { dayText } from "./format";
 import { log } from "./log.server";
-import { mailConfigured, sendMail } from "./mail";
+import { type Mail, mailConfigured, refusedBy, sendMail } from "./mail";
 import { pauseAfter, privateAddress, targetSettings, withoutTokens } from "./outgoing";
 import { outsideTrace } from "./trace.server";
 import { w } from "./words";
@@ -64,6 +64,10 @@ export interface Happening {
   view?: (email: string) => string;
   /** The link to pay for the record (payments.md §4.1), one per recipient, where the texts say {pay}. */
   pay?: (email: string) => string;
+  /* reply-to */
+  /** Where a reply goes: one address from the record (reply-to.ts); without it, the app's own. */
+  replyTo?: string;
+  /* end-reply-to */
 }
 
 /** Where a mail's text says {view}, until each recipient's own address is put in its place. */
@@ -284,6 +288,9 @@ export function queueMail(
               replyTo: thread.replyTo ?? null,
             }
           : {}),
+        /* reply-to */
+        ...(happening.replyTo ? { replyTo: happening.replyTo } : {}),
+        /* end-reply-to */
       })
       .run() as { lastInsertRowid?: number | bigint } | undefined;
     if (queued?.lastInsertRowid !== undefined)
@@ -295,6 +302,28 @@ export function queueMail(
     if (thread && id) thread.keep(id);
   }
   if (sent.size) sendSoon();
+}
+
+/** A contact form's mail in the outbox. The colon keeps it apart: no entry in smithable.yml has one. */
+const CONTACT = ":contact";
+
+/**
+ * Queues a contact form's mail about the record it was kept as (contact.server.ts), so it is tried
+ * again and shown in Activity like any other. Its recipient is the owner of the page's record.
+ */
+export function queueContact(mail: Mail, kept?: { model: string; record: number }): void {
+  db.insert(outgoingMail)
+    .values({
+      entry: CONTACT,
+      model: kept?.model ?? null,
+      recordId: kept?.record ?? null,
+      to: String(mail.to),
+      subject: mail.subject,
+      text: mail.text,
+      replyTo: mail.replyTo ?? null,
+    })
+    .run();
+  sendSoon();
 }
 
 /** A call to a named target: the record as the API gives it, with what happened and when. */
@@ -396,6 +425,8 @@ async function drainCalls(now: number): Promise<number> {
   }
 }
 
+const wordsOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
 /** How often a result's write is tried before the row is given up: ten, about three minutes. */
 const RECORD_TRIES = 10;
 
@@ -405,9 +436,14 @@ const RECORD_TRIES = 10;
  * After RECORD_TRIES: a success that could not be recorded is given up through `failed` (the row
  * marked failed with the reason, in Activity, and remembered so it is not sent again); without
  * `failed` (a failure or a wait that could not be recorded) the row stays due, and the next drain
- * tries the transport again. Either way the lane goes on with the rest.
+ * tries the transport again. Either way the lane goes on with the rest. `codes` says an error where
+ * its words may not be shown or logged (a contact form's mail).
  */
-async function recordDelivery(write: () => void, failed?: (why: string) => void): Promise<void> {
+async function recordDelivery(
+  write: () => void,
+  failed?: (why: string) => void,
+  codes?: (error: unknown) => string,
+): Promise<void> {
   let delay = 1000;
   for (let attempt = 1; ; attempt++) {
     try {
@@ -415,17 +451,23 @@ async function recordDelivery(write: () => void, failed?: (why: string) => void)
       return;
     } catch (error) {
       if (attempt === 1)
-        log.error("An outbox result is waiting for database write access", { error });
+        log.error("An outbox result is waiting for database write access", {
+          error: codes ? codes(error) : error,
+        });
       if (attempt >= RECORD_TRIES) {
-        const why = `The result was not recorded: ${error instanceof Error ? error.message : String(error)}`;
+        const why = `The result was not recorded: ${(codes ?? wordsOf)(error)}`;
         if (!failed) {
-          log.error("An outbox result could not be recorded; the row stays due", { error });
+          log.error("An outbox result could not be recorded; the row stays due", {
+            error: codes ? codes(error) : error,
+          });
           return;
         }
         try {
           failed(why);
         } catch (again) {
-          log.error("An outbox result could not be recorded", { error: again });
+          log.error("An outbox result could not be recorded", {
+            error: codes ? codes(again) : again,
+          });
         }
         return;
       }
@@ -460,6 +502,11 @@ async function sendMails(now: number): Promise<number> {
     for (const mail of due) {
       if (outbox.unrecorded?.has(`mail:${mail.id}`)) continue;
       const about = { model: mail.model ?? undefined, record: mail.recordId ?? undefined };
+      // A visitor wrote it (queueContact): what a mail server says can repeat their address or words.
+      const visitors = mail.entry === CONTACT;
+      // An older version queued it as "contact", which an outgoing entry may be called too. Such a
+      // row can be either: nothing of it is taken away, and what the mail server said stays codes.
+      const codes = visitors || mail.entry === "contact" ? refusedBy : undefined;
       // A mail sent whose result cannot be recorded: not sent again by this process, and failed
       // with the reason in Activity.
       const giveUp = (why: string) => {
@@ -491,12 +538,14 @@ async function sendMails(now: number): Promise<number> {
           () =>
             db.transaction((tx) => {
               // Delivered, the row no longer needs a working link; kept in the outbox, it is the
-              // only copy and keeps it.
+              // only copy and keeps it. What a visitor wrote is on the record it was kept as, and
+              // goes when that goes: no second copy stays here.
+              const text = visitors ? "" : withoutTokens(mail.text);
               tx.update(outgoingMail)
                 .set({
                   sentAt: new Date(),
                   tries: mail.tries + 1,
-                  ...(mailConfigured() ? { text: withoutTokens(mail.text) } : {}),
+                  ...(mailConfigured() ? { text, ...(visitors ? { replyTo: null } : {}) } : {}),
                 })
                 .where(eq(outgoingMail.id, mail.id))
                 .run();
@@ -512,29 +561,33 @@ async function sendMails(now: number): Promise<number> {
               });
             }),
           giveUp,
+          codes,
         );
         done++;
       } catch (error) {
         const tries = mail.tries + 1;
-        const why = error instanceof Error ? error.message : String(error);
+        const why = (codes ?? wordsOf)(error);
         const late = now - mail.createdAt.getTime() >= DAY;
-        await recordDelivery(() =>
-          db.transaction((tx) => {
-            tx.update(outgoingMail)
-              .set(
-                late
-                  ? { tries, error: why, failedAt: new Date() }
-                  : { tries, error: why, nextAt: new Date(now + pauseAfter(tries)) },
-              )
-              .where(eq(outgoingMail.id, mail.id))
-              .run();
-            if (late)
-              audit(tx, null, {
-                action: "mail not sent",
-                ...about,
-                details: { outgoing: mail.entry, email: mail.to, mail: mail.id, error: why },
-              });
-          }),
+        await recordDelivery(
+          () =>
+            db.transaction((tx) => {
+              tx.update(outgoingMail)
+                .set(
+                  late
+                    ? { tries, error: why, failedAt: new Date() }
+                    : { tries, error: why, nextAt: new Date(now + pauseAfter(tries)) },
+                )
+                .where(eq(outgoingMail.id, mail.id))
+                .run();
+              if (late)
+                audit(tx, null, {
+                  action: "mail not sent",
+                  ...about,
+                  details: { outgoing: mail.entry, email: mail.to, mail: mail.id, error: why },
+                });
+            }),
+          undefined,
+          codes,
         );
         log.warn("A mail could not be sent", { mail: mail.id, tries, error: why });
       }

@@ -7,6 +7,8 @@ import {
   findOperation,
   type OperationResult,
   SPEC_VERSION,
+  THEME_AREAS,
+  type ThemeArea,
 } from "@smithable/core";
 import { ask } from "./ask.js";
 import { backup, restore } from "./backup.js";
@@ -473,6 +475,15 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         io.err(`new needs a directory, like: smithable new my-app\n`);
         return 2;
       }
+      const area = values.area as ThemeArea | undefined;
+      if (area !== undefined && !(THEME_AREAS as readonly string[]).includes(area)) {
+        io.err(`--area is one of ${THEME_AREAS.join(", ")}.\n`);
+        return 2;
+      }
+      if (values.seed !== undefined && !/^\d{1,9}$/.test(values.seed)) {
+        io.err("--seed needs a whole number.\n");
+        return 2;
+      }
       if (values["from-draft"]) {
         if (
           Object.keys(values).some((option) => !["from-draft", "name", "admin"].includes(option))
@@ -498,6 +509,8 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         ...(values.name ? { name: values.name, nameTyped: true } : {}),
         ...(values.admin ? { admin: values.admin } : {}),
         ...(values.timezone ? { timezone: values.timezone } : {}),
+        ...(area ? { area } : {}),
+        ...(values.seed !== undefined ? { seed: Number(values.seed) } : {}),
         withPictures: values["with-pictures"] === true,
         noPictures: values.pictures === false,
         interpretSiteImages: values["interpret-site-images"] === true,
@@ -663,6 +676,8 @@ const CONFIG = {
     style: { type: "string" },
     open: { type: "boolean" },
     starter: { type: "string" },
+    area: { type: "string" },
+    seed: { type: "string" },
     describe: { type: "string" },
     answers: { type: "string" },
     plugin: { type: "string" },

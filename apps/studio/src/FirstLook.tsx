@@ -1,4 +1,4 @@
-import type { PictureKind } from "@smithable/core";
+import { humanize, type PictureKind } from "@smithable/core";
 import { useEffect, useRef, useState } from "react";
 import { BadgeNote, badgeLine, kindChoices, startingKind, styleKind } from "./AiBadge";
 import { api, type PictureStyles, type Project } from "./api";
@@ -6,10 +6,10 @@ import { BADGE_WORDS, KIND_WORDS } from "./badge-words";
 import { SMITHS } from "./builder/chat-style";
 import { SmithFace } from "./builder/SmithFace";
 import type { Spec } from "./engine";
-import { type LookChange, triedThemeCss } from "./first-look";
+import { areaSuggestions, type LookChange, themeChosen, triedThemeCss } from "./first-look";
 import { letGoTriedTheme, tryThemeInPreview } from "./preview";
 import { ThemeCards } from "./ThemeCards";
-import { Button, cx } from "./ui";
+import { Button, cx, WindowCloseButton } from "./ui";
 
 /**
  * The first visit's picker: a theme card is only tried on in the preview, its CSS put into the
@@ -21,6 +21,7 @@ export function FirstLook({
   spec,
   preset: opening,
   aiBadge,
+  seed,
   onRefresh,
   onKeep,
   onClose,
@@ -28,6 +29,8 @@ export function FirstLook({
   project: Project;
   spec: Spec;
   preset: string;
+  /** The order of the area's suggested looks, from Studio's caller (lookSeed); without it, the usual first. */
+  seed?: number;
   /** smithable.ux.yml's aiBadge: unsaid is by each picture's kind. */
   aiBadge: boolean | undefined;
   onRefresh: () => Promise<void>;
@@ -41,6 +44,14 @@ export function FirstLook({
   // The theme as the picker opened: what Keep compares the choice with.
   const [preset] = useState(opening);
   const [selected, setSelected] = useState(preset);
+  // The body face of a suggested look tried on (areaSuggestions); a theme card has none.
+  const [selectedFont, setSelectedFont] = useState<string>();
+  const area = spec.ux?.theme.area;
+  const suggested = areaSuggestions(
+    spec.ux?.theme,
+    project.themes.map((t) => t.name),
+    seed,
+  );
   // The adapter writes a theme's CSS; it is loaded beside the picker, as the look editor loads it.
   const [adapter] = useState(() => import("@smithable/adapter-tanstack"));
   const [pictures, setPictures] = useState<PictureStyles>();
@@ -71,6 +82,7 @@ export function FirstLook({
   const kinds = kindChoices(styles);
   const ofKind = kinds.find((c) => c.kind === kind)?.styles ?? [];
   const [closing, setClosing] = useState(false);
+  const keeping = useRef(false);
   const [error, setError] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -84,15 +96,19 @@ export function FirstLook({
   const tried = useRef(0);
   const triedCss = useRef<string>(undefined);
   const open = useRef(true);
-  const choose = async (theme: string) => {
+  const choose = async (theme: string, font?: string) => {
     setSelected(theme);
+    setSelectedFont(font);
     setError(undefined);
     const turn = ++tried.current;
     try {
       const loaded = await adapter;
       // A click whose CSS comes after Keep began or the picker closed is dropped.
       if (!open.current || turn !== tried.current) return;
-      triedCss.current = triedThemeCss(loaded, spec, project, theme);
+      triedCss.current = triedThemeCss(loaded, spec, project, {
+        preset: theme,
+        ...(font ? { font } : {}),
+      });
       tryThemeInPreview(triedCss.current);
     } catch (reason) {
       if (turn === tried.current) setError((reason as Error).message);
@@ -111,11 +127,12 @@ export function FirstLook({
   // A style already put in by a Keep whose theme step was then refused is not put in again.
   const picturesKept = useRef<string>(undefined);
   const finish = async (keep: boolean, style = selectedStyle) => {
-    if (closing) return;
+    if (keeping.current) return;
     if (!keep) {
       onClose({});
       return;
     }
+    keeping.current = true;
     setClosing(true);
     const lookProject = project.lookProject ?? "";
     const changingPictures = Boolean(
@@ -143,8 +160,8 @@ export function FirstLook({
         }
         return result;
       });
-    if (selected !== preset)
-      steps.push((revision) => api.chooseTheme(selected, revision, lookProject));
+    if (themeChosen(selected, preset, selectedFont))
+      steps.push((revision) => api.chooseTheme(selected, revision, lookProject, selectedFont));
     // The page on screen keeps the tried theme until the new one replaces it; a page that loads
     // meanwhile is the new one, with the real theme, and must not get the tried one again.
     tried.current++;
@@ -156,6 +173,7 @@ export function FirstLook({
       if (failing.step === "pictures") setPictureError(message);
       else setError(message);
       if (triedCss.current !== undefined) tryThemeInPreview(triedCss.current);
+      keeping.current = false;
       setClosing(false);
       await onRefresh();
       return;
@@ -171,10 +189,15 @@ export function FirstLook({
       aria-busy={closing}
       className="first-look"
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          void finish(false);
-        }
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          (event.target instanceof Element && event.target.closest("dialog[open]"))
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        void finish(false);
       }}
     >
       <div className="shrink-0 border-b border-line p-4">
@@ -188,6 +211,13 @@ export function FirstLook({
           >
             Choose a look
           </h2>
+          <div className="ml-auto">
+            <WindowCloseButton
+              label="Close first look"
+              disabled={closing}
+              onClose={() => void finish(false)}
+            />
+          </div>
         </div>
         <p className={cx(SMITHS, "mt-2 max-w-full")}>Hi, I’m Smith. Let’s give your app a look.</p>
       </div>
@@ -205,10 +235,49 @@ export function FirstLook({
         {!pictureStep ? (
           <>
             <h3 className="mb-3 text-sm font-medium">Which look feels right?</h3>
+            {area && suggested.length > 0 && (
+              <fieldset disabled={closing} className="mb-4">
+                <h4 className="mb-2 text-xs font-medium text-muted">
+                  Suggested for {humanize(area).toLowerCase()}
+                </h4>
+                <ul aria-label="Suggested looks" className="grid grid-cols-2 gap-2">
+                  {suggested.map((look) => {
+                    const name = look.preset ?? "";
+                    const pressed = selected === name && selectedFont === look.font;
+                    // The face the preview shows: the look's, else the one the app sets itself, else
+                    // the preset's own.
+                    const face =
+                      look.font ??
+                      spec.ux?.theme.font ??
+                      project.themes.find((t) => t.name === name)?.font ??
+                      "";
+                    return (
+                      <li key={`${name} ${look.font ?? ""}`}>
+                        <button
+                          type="button"
+                          aria-pressed={pressed}
+                          aria-label={`Try ${humanize(name)} with ${face}`}
+                          onClick={() => !pressed && void choose(name, look.font)}
+                          className={cx(
+                            "w-full rounded-md border px-2 py-1.5 text-left text-xs",
+                            pressed
+                              ? "border-accent bg-accent-soft ring-4 ring-accent/40"
+                              : "border-line hover:border-line-strong",
+                          )}
+                        >
+                          <span className="block font-medium">{humanize(name)}</span>
+                          <span className="block text-quiet">{face}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </fieldset>
+            )}
             <fieldset disabled={closing}>
               <ThemeCards
                 themes={project.themes}
-                preset={selected}
+                preset={selectedFont ? "" : selected}
                 inUse={preset}
                 onChoose={(theme) => {
                   void choose(theme);

@@ -1,0 +1,8 @@
+id: nodemailer-envelope-domain
+title: The mail library could send to another domain than the one a recipient address shows, in two further published ways.
+severity: security
+exposure: A mail the app sends to an address someone typed (a sign-in code, an invitation) could have gone to another domain than the one the app read. No case is known.
+introduced: unknown
+affects:
+  stack: [nodemailer]
+migration: none

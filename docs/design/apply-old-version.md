@@ -33,6 +33,7 @@ The **managed files** are one list, used by the plan, by its validation and by a
 | `samples/` (sample records and sample users) | Yes | They are checked against the models and roles; today's samples beside an older definition can name a field or a role that is not there. |
 | `smithable.auth.yml`: roles and rules | Yes, shown apart | What each role may do is part of what the app did then. |
 | `smithable.auth.yml`: `admins`, `signIn` (providers, allowed domains, self sign-up), `api` | **No: today's are kept** | These say who gets in. An address removed from the admins, a domain taken off the list, or an API that was closed must not come back by a restore. The plan's auth file is the version's roles and rules with today's values for these keys. |
+| `smithable.kept.yml`: the rules the owner keeps checked | **No: today's are kept** | They say what the owner expects of the app, whatever version it is, and an old version may be the one that breaks one ([keep-checking.md](keep-checking.md)). A model or field that goes back to its old name is followed; a rule that loses its role, model or date asks to be confirmed again. |
 | Records, uploaded files | **No** | They are today's. The copy in the old-version view may show the data from then; applying never takes it. |
 | `src/custom/**` | **No** | The owner's code, outside what operations write. |
 | Who may open the project (the service's members and invitations), secrets, the environment's settings, the published app | **No** | None of it is in the managed files. |

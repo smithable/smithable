@@ -25,6 +25,7 @@ import {
   readRecipient,
   readTo,
   recipientText,
+  replyToProblem,
   toArg,
   toValue,
 } from "./recipients.js";
@@ -293,7 +294,8 @@ export const setOutgoingTo: Operation<{ outgoing: string; to: string; recipient?
     if ("target" in t) {
       if (recipient !== undefined) throw new OperationError(TARGET_RECIPIENT);
       put("to", t.target);
-      if (spec.has([...at, "recipient"])) spec.remove([...at, "recipient"]);
+      for (const key of ["recipient", "replyTo"])
+        if (spec.has([...at, key])) spec.remove([...at, key]);
       return [];
     }
     const whom = recipient ?? (o.recipient ? recipientText(o.recipient) : undefined);
@@ -307,6 +309,7 @@ export const setOutgoingTo: Operation<{ outgoing: string; to: string; recipient?
       checkRecipient(whom, t.channels, model, ir.models);
     }
     put("to", toValue(t));
+    if (o.replyTo && !t.channels.includes("mail")) spec.remove([...at, "replyTo"]);
     if (recipient !== undefined) put("recipient", recipient);
     return [];
   },
@@ -397,14 +400,16 @@ export const setOutgoingBody: Operation<{
   show?: string[];
   previous?: boolean;
   viewDays?: number;
+  replyTo?: string;
 }> = {
   name: "setOutgoingBody",
   summary:
-    "Choose what an outgoing mail lists under its text and a call carries: the fields in order, none for the text alone, or default for the record page's fields; whether a change's mail or call says what the changed fields were; and how many days a mail's {view} link opens.",
+    "Choose what an outgoing mail lists under its text and a call carries: the fields in order, none for the text alone, or default for the record page's fields; whether a change's mail or call says what the changed fields were; how many days a mail's {view} link opens; and the record's email field a reply goes to.",
   sets: [
     "smithable.yml:outgoing.*.show",
     "smithable.yml:outgoing.*.previous",
     "smithable.yml:outgoing.*.viewDays",
+    "smithable.yml:outgoing.*.replyTo",
   ],
   schema: {
     type: "object",
@@ -424,19 +429,38 @@ export const setOutgoingBody: Operation<{
         description:
           "How many days the {view} link to the sent copy opens, from 1 to 365; 0 returns to the 60 days unsaid.",
       },
+      replyTo: {
+        type: "string",
+        description:
+          "The record's email field a reply to the mail goes to; none for the app's own address.",
+      },
     },
   },
   positional: ["outgoing"],
-  describe: ({ outgoing, show, previous, viewDays }) =>
-    `Set what ${outgoing} carries${show ? `: ${show.join(", ")}` : ""}${previous !== undefined ? `, previous ${previous ? "on" : "off"}` : ""}${viewDays !== undefined ? `, its view link ${viewDays || 60} days` : ""}`,
+  describe: ({ outgoing, show, previous, viewDays, replyTo }) =>
+    `Set what ${outgoing} carries${show ? `: ${show.join(", ")}` : ""}${previous !== undefined ? `, previous ${previous ? "on" : "off"}` : ""}${viewDays !== undefined ? `, its view link ${viewDays || 60} days` : ""}${replyTo !== undefined ? `, replies to ${replyTo === "none" ? "the app's own address" : replyTo}` : ""}`,
   destructive: () => false,
-  apply({ spec }, { outgoing, show, previous, viewDays }, ir) {
+  apply({ spec }, { outgoing, show, previous, viewDays, replyTo }, ir) {
     const o = ir.outgoing.find((x) => x.name === outgoing);
     if (!o) throw new OperationError(`There is nothing named "${outgoing}" under outgoing.`);
-    if (show === undefined && previous === undefined && viewDays === undefined)
+    if ([show, previous, viewDays, replyTo].every((v) => v === undefined))
       throw new OperationError(
-        "Say --show (fields in order, none, or default), --previous true|false or --view-days.",
+        "Say --show (fields in order, none, or default), --previous true|false, --view-days or --reply-to.",
       );
+    if (replyTo !== undefined) {
+      const on = "model" in o.when ? o.when.model : undefined;
+      const problem =
+        replyTo !== "none" &&
+        (o.list
+          ? `"replyTo" is for a mail about one record; "${outgoing}" lists many.`
+          : replyToProblem(replyTo, {
+              model: ir.models.find((m) => m.name === on),
+              channels: channelsOf(o),
+            }));
+      if (problem) throw new OperationError(problem);
+      spec.put(["outgoing", outgoing, "replyTo"], replyTo === "none" ? undefined : replyTo);
+      if (show === undefined && previous === undefined && viewDays === undefined) return [];
+    }
     if (viewDays !== undefined) {
       if (!Number.isInteger(viewDays) || viewDays < 0 || viewDays > 365)
         throw new OperationError(

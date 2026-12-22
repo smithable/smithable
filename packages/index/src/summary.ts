@@ -998,6 +998,7 @@ function contactWords(
   model: ModelIR | undefined,
   fieldLabel: (model: ModelIR, field: FieldIR) => string,
 ): string {
+  if (!contact.to) return `write to the app about it (kept in ${contact.keep})`;
   const field = model?.fields.find((f) => f.name === contact.to);
   const who =
     contact.to === "owner" || !model || !field

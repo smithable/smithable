@@ -6,9 +6,11 @@
 import { kebab, type PageIR, type PatternOf, pageModel } from "@smithable/core";
 import { hasSignIn } from "../auth.js";
 import { looks } from "../data.js";
+import { siteValue } from "../menu-rules.js";
 import {
   addressOwned,
   attr,
+  closedToVisitors,
   type GenContext,
   guard,
   HEADER,
@@ -109,7 +111,7 @@ const cardOf = (row: Row) => ({
 }
 
 function listRoute(page: ArticlesPage, ctx: GenContext): string {
-  const { imports, code, n, by } = shared(page, ctx);
+  const { imports, code, n, model, by } = shared(page, ctx);
   const framed = publicArticles(page, ctx);
   imports
     .add("@tanstack/react-router", "createFileRoute")
@@ -142,7 +144,7 @@ const getArticles = createServerFn()
   });
 
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${ctx.t.head(page)}  validateSearch: (s: Search) => optional({ page: count(s.page) }),
+${guard(`pageAccess[${JSON.stringify(page.id)}]`, closedToVisitors(page, model, ctx.auth))}${ctx.t.head(page)}  validateSearch: (s: Search) => optional({ page: count(s.page) }),
   loaderDeps: ({ search }) => ({ page: search.page ?? 1 }),
   loader: ({ deps }) => getArticles({ data: deps.page }),
   component: ArticlesPage,
@@ -161,7 +163,7 @@ function ArticlesPage() {
   return ${
     framed
       ? `(
-    <LandingLayout appName={app.name}${ctx.t.logo} site={site}>
+    <LandingLayout appName={app.name}${ctx.t.logo} site={${siteValue(ctx.ux, page.id)}}>
       <div className="mx-auto max-w-6xl px-5 py-12">
         ${header}
         {list}
@@ -275,7 +277,7 @@ function ArticlePage() {
   return ${
     framed
       ? `(
-    <LandingLayout appName={app.name}${ctx.t.logo} site={site}>
+    <LandingLayout appName={app.name}${ctx.t.logo} site={${siteValue(ctx.ux, page.id)}}>
       <div className="px-5 py-12">{view}</div>
     </LandingLayout>
   );`

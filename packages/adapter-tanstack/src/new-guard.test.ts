@@ -87,9 +87,9 @@ test("without sign-in the guard refuses, and names no sign-in page; with it a vi
   expect(route("ideas/new.tsx", none)).toContain(page("ideas"));
   const refuses = file("src/kit/page-guard.ts", none);
   expect(refuses).not.toMatch(/redirect|\/sign-in/);
-  expect(refuses).toContain(`  if (allows(rule, viewer)) return;
+  expect(refuses).toContain(`  if (!closed && allows(rule, viewer)) return;
   // Rendered on the server, the page answers 403 as it shows the refusal (A 214).
-  refusedStatus();
+  refusedStatus(403);
   throw new AccessDenied(true);`);
   expect(file("src/kit/page-guard.ts", roles)).toContain(
     "if (!viewer) throw redirect({ href: `/sign-in?redirect=${encodeURIComponent(href)}` });",

@@ -34,6 +34,7 @@ import {
   applyOperations,
   fitSamples,
   parseTheme,
+  type ThemeArea,
   validateAuth,
   validateContent,
   validateSpec,
@@ -81,6 +82,7 @@ import {
   gitEmail,
   knownZone,
   named,
+  withArea,
   withoutSampleDomains,
   withTimeZone,
 } from "./new-files.js";
@@ -111,6 +113,7 @@ import { loadSpec } from "./validate.js";
 import { assetReview, type WebsiteAsset, writeAssetManifest } from "./website-assets.js";
 import { repairWebsiteCopy } from "./website-copy.js";
 import {
+  draftedIdentityProblem,
   prepareWebsiteContext,
   replaceWebsitePersonalFiles,
   type WebsiteContext,
@@ -145,6 +148,7 @@ export {
   knownZone,
   named,
   sampleFiles,
+  withArea,
   withoutSampleDomains,
   withTimeZone,
 } from "./new-files.js";
@@ -258,6 +262,10 @@ export async function create(
     admin?: string;
     /** The app's time zone (the hosted service's, from the account); without it, the machine's. */
     timezone?: string;
+    /** The kind of app it is: its area's first look is used, and Studio suggests its looks first. */
+    area?: ThemeArea;
+    /** Which of an area's looks comes first (areaChoices); without it, the usual one. */
+    seed?: number;
     /**
      * After a build from a site, measure the site's look and the made app's into a sheet outside
      * the project (from-website-looks.md §5 step 1). Only the local CLI asks for it: it opens a
@@ -839,6 +847,12 @@ export async function create(
         `Left out, since it could not be made valid:\n${draft.dropped.map((d) => `  ${d}\n`).join("")}`,
       );
     if (rejectInvalidWebsite(files)) return 1;
+    // What the build's last check would stop for in the draft's own names, before paying for more.
+    const stopped = website && draftedIdentityProblem(files, website);
+    if (stopped) {
+      io.err(`${stopped} No app was created.\n`);
+      return 1;
+    }
   }
   if (description) {
     const ir = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).ir;
@@ -975,6 +989,7 @@ export async function create(
       "No administrator was set (no --admin and no Git user.email): the starter's sample address is still in smithable.auth.yml. Set yours with: smithable op setAdmins you@your-domain\n",
     );
   files = withTimeZone(files, options.timezone);
+  files = withArea(files, options.area, options.seed, (line) => io.out(line));
   if (website) {
     const ir = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).ir;
     if (!ir) {

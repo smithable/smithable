@@ -211,7 +211,7 @@ export function readListMail(
     );
     return undefined;
   }
-  const recordKeys = ["where", "fields", "show", "previous"].filter((k) => byKey.has(k));
+  const recordKeys = ["where", "fields", "show", "previous", "replyTo"].filter((k) => byKey.has(k));
   if (recordKeys.length) {
     ctx.error(
       byKey.get(recordKeys[0] ?? "")?.keyNode ?? keyNode,

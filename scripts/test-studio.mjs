@@ -28,7 +28,7 @@ import { listening } from "./gate-ports.mjs";
 import { saveNotFoundTrace } from "./not-found-trace.mjs";
 import { P } from "./patience.mjs";
 import { checkPicturePicker } from "./picture-picker-browser.mjs";
-import { checkPorts } from "./ports.mjs";
+import { checkPorts, claimPort } from "./ports.mjs";
 import { checkPreviewPages } from "./preview-pages-checks.mjs";
 import { checkProjectLookApply } from "./project-look-checks.mjs";
 import { receipt } from "./receipt.mjs";
@@ -54,6 +54,7 @@ import {
   checkStudioLayout,
 } from "./studio-layout-checks.mjs";
 import {
+  checkLookToolbarCloseRefusal,
   checkStudioLook,
   checkStudioLookGallery,
   checkStudioLookTimeout,
@@ -257,6 +258,13 @@ for (const [signal, code] of [
   process.on(signal, () => process.exit(code));
 // A stand-in model, so describing a change works without a real one.
 const model = await startFakeModel();
+// A server left on Studio's port or its preview's (an app from another run) would be walked in
+// Studio's place, after half an hour of waits (T4417): said at once instead.
+for (const [at, what] of [
+  [port, "Studio"],
+  [port + 1, "Studio's preview"],
+])
+  await claimPort(at, what, 0);
 const server = spawn("node", [cli, "studio", dir, "--port", String(port)], {
   detached: true,
   env: {
@@ -686,6 +694,7 @@ try {
       if (await dialog.getByRole("checkbox", { name: "My app's description" }).isChecked())
         throw new Error("a part was ticked before the person ticked it");
       await dialog.getByText("anyone can read").waitFor();
+      await dialog.getByRole("textbox", { name: "Your feedback", exact: true }).fill("   ");
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await dialog.waitFor({ state: "detached" });
       const box = page.getByLabel("Describe a change, or ask a question");
@@ -697,7 +706,49 @@ try {
         "the list is slow"
       )
         throw new Error("Smith did not start the feedback with the words said");
-      await dialog.getByRole("button", { name: "Cancel" }).click();
+      const draft = dialog.getByRole("textbox", { name: "Your feedback", exact: true });
+      const close = dialog.getByRole("button", { name: "Close feedback", exact: true });
+      const discard = page.getByRole("dialog", { name: "Discard feedback?", exact: true });
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      await box.fill("feedback: the list is slow");
+      await box.press("Enter");
+      await draft.fill("the list is very slow");
+      const response = Promise.withResolvers();
+      let sends = 0;
+      const mockFeedback = async (route) => {
+        if (route.request().method() === "GET") return route.fallback();
+        sends++;
+        await response.promise;
+        return route.fulfill({ json: { ok: false, message: "Synthetic feedback send failure" } });
+      };
+      await page.route("**/api/feedback", mockFeedback);
+      try {
+        await dialog.getByRole("button", { name: "Open the issue", exact: true }).click();
+        await dialog.getByText("Finishing the feedback request…", { exact: true }).waitFor();
+        for (let attempt = 0; attempt < 4; attempt++) {
+          await page.keyboard.press("Escape");
+          if (!(await dialog.isVisible()) || (await discard.isVisible()))
+            throw new Error("Escape dismissed a pending feedback request");
+        }
+        response.resolve();
+        await dialog.getByText("Synthetic feedback send failure", { exact: true }).waitFor();
+        if (sends !== 1) throw new Error("Feedback dispatched more than once");
+      } finally {
+        response.resolve();
+        await page.unroute("**/api/feedback", mockFeedback);
+      }
+      await close.click();
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await discard.waitFor();
+        await page.keyboard.press("Escape");
+        await discard.waitFor({ state: "hidden" });
+        if (attempt < 2) await page.keyboard.press("Escape");
+      }
+      if ((await draft.inputValue()) !== "the list is very slow")
+        throw new Error("escaping the discard prompt lost the feedback draft");
+      await page.keyboard.press("Escape");
+      await discard.getByRole("button", { name: "Discard changes", exact: true }).click();
       await dialog.waitFor({ state: "detached" });
     },
   );
@@ -862,8 +913,58 @@ try {
       await panel.getByRole("status").filter({ hasText: "No sample users" }).waitFor();
       // Not modal: the preview's address bar takes a click with the panel open.
       await (await openPreviewAddress(page)).click({ timeout: 5000 });
-      await panel.getByRole("button", { name: "Close" }).click();
+      await panel.getByRole("button", { name: "Close sample users", exact: true }).click();
       await panel.waitFor({ state: "detached" });
+    },
+  );
+  await step(
+    "Sample users protects its draft and pending write through Close and Escape",
+    async () => {
+      await (await toolbarAction(page, "Sample users")).click();
+      const panel = page.getByRole("dialog", { name: "Sample users", exact: true });
+      const close = panel.getByRole("button", { name: "Close sample users", exact: true });
+      const discard = page.getByRole("dialog", { name: "Discard sample user draft?", exact: true });
+      await panel.getByRole("button", { name: "Add a sample user" }).click();
+      const name = panel.getByRole("textbox", { name: "Name", exact: true });
+      const persona = panel.getByRole("textbox", { name: "Persona", exact: true });
+      await name.fill("Draft sample");
+      await persona.fill("Checks the welcome page");
+      await persona.press("Escape");
+      await discard.waitFor();
+      await page.keyboard.press("Escape");
+      await discard.waitFor({ state: "hidden" });
+      if ((await persona.inputValue()) !== "Checks the welcome page")
+        throw new Error("Escape from confirmation lost the sample user draft");
+      if (!(await persona.evaluate((input) => input === document.activeElement)))
+        throw new Error("Escape from confirmation did not restore draft focus");
+
+      const failure = Promise.withResolvers();
+      let requests = 0;
+      const failAdd = async (route) => {
+        if (route.request().postDataJSON().name !== "addSampleUser") return route.continue();
+        requests++;
+        await failure.promise;
+        await route.fulfill({ json: { ok: false, output: "Synthetic refusal" } });
+      };
+      await page.route("**/api/op", failAdd);
+      try {
+        await panel.getByRole("button", { name: "Add", exact: true }).click();
+        await panel.getByRole("status").filter({ hasText: "Saving sample users" }).waitFor();
+        if (!(await close.isDisabled())) throw new Error("Sample users can close during a write");
+        await panel.press("Escape");
+        if (!(await panel.isVisible()) || (await discard.isVisible()))
+          throw new Error("Escape dismissed or interrupted a pending write");
+        failure.resolve();
+        await panel.getByRole("alert").filter({ hasText: "Synthetic refusal" }).waitFor();
+        if (requests !== 1 || (await name.inputValue()) !== "Draft sample")
+          throw new Error("A refused write was duplicated or lost the draft");
+        await close.click();
+        await discard.getByRole("button", { name: "Discard changes", exact: true }).click();
+        await panel.waitFor({ state: "detached" });
+      } finally {
+        failure.resolve();
+        await page.unroute("**/api/op", failAdd);
+      }
     },
   );
   await step(
@@ -882,7 +983,7 @@ try {
         .getByRole("status")
         .filter({ hasText: "Previewing as Maja, sales" })
         .waitFor({ timeout: 10000 * P });
-      await panel.getByRole("button", { name: "Close" }).click();
+      await panel.getByRole("button", { name: "Close sample users", exact: true }).click();
       await panel.waitFor({ state: "detached" });
       // Studio says so on the click; the preview itself is signed in as her: her name and role
       // beside its Sign out (T1752), in the menu a narrow preview folds away.
@@ -2134,20 +2235,15 @@ try {
     "look and feel: a theme, density and motion are chosen without touching code",
     async () => {
       await page.getByRole("button", { name: "Look", exact: true }).click();
-      await page.getByRole("button", { name: "Customize", exact: true }).click();
-      const theme = page.getByRole("region", {
-        name: "App-wide font, density and motion",
-        exact: true,
-      });
-      await theme.getByRole("button", { name: "Compact" }).click();
-      await theme
-        .getByRole("button", { name: "Compact", pressed: true })
+      const panel = page.locator("[data-look-panel]");
+      // Density is tried on in the preview and kept with the theme by Apply; motion is written at once.
+      await panel.getByLabel("Density", { exact: true }).selectOption("compact");
+      await panel.getByLabel("Motion", { exact: true }).selectOption("lively");
+      await last
+        .getByText("Set the look: lively motion")
+        .first()
         .waitFor({ timeout: 60000 * P });
-      await theme.getByRole("button", { name: "Lively" }).click();
-      await theme
-        .getByRole("button", { name: "Lively", pressed: true })
-        .waitFor({ timeout: 60000 * P });
-      const themes = page.getByRole("list", { name: "Themes" });
+      const themes = panel.getByRole("list", { name: "Themes" });
       // The project's own theme has its card, named with its file.
       await themes
         .getByRole("button", { name: "Use Forest theme", exact: true })
@@ -2170,6 +2266,7 @@ try {
         }, 50);
       });
       await themes.getByRole("button", { name: "Use Playful theme", exact: true }).click();
+      await panel.getByRole("button", { name: "Apply", exact: true }).click();
       await last
         .getByText("Use the Playful theme")
         .first()
@@ -2185,7 +2282,7 @@ try {
       if (watch.gaps)
         throw new Error(`the preview was empty in ${watch.gaps} checks during the restart`);
       if (!watch.updating) throw new Error("the preview never said Updating…");
-      await page.getByRole("button", { name: "Close look editor", exact: true }).click();
+      await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
     },
   );
   // Every app has every theme's font, so a theme never needs an install (a hosted workspace
@@ -2287,8 +2384,7 @@ try {
     "a theme pasted in the Look tab is checked, added as a file and used; undo removes it",
     async () => {
       await page.getByRole("button", { name: "Look", exact: true }).click();
-      await page.getByRole("button", { name: "Customize", exact: true }).click();
-      const look = page.getByRole("dialog", { name: "Look", exact: true });
+      const look = page.locator("[data-look-panel]");
       await look.getByText("Add a theme").click();
       await look
         .getByRole("textbox", { name: "Theme", exact: true })
@@ -2316,7 +2412,7 @@ try {
         .getByRole("list", { name: "Themes" })
         .getByRole("button", { name: "Use Moss theme", exact: true, pressed: true })
         .waitFor({ timeout: 60000 * P });
-      await look.getByRole("button", { name: "Close look editor", exact: true }).click();
+      await look.getByRole("button", { name: "Apply and close Look", exact: true }).click();
       await page.getByRole("button", { name: "Undo", exact: true }).click();
       await status.getByText(/Undid: Add theme moss/).waitFor({ timeout: 60000 * P });
       if (existsSync(join(dir, "themes/moss.yml"))) throw new Error("undo left themes/moss.yml");
@@ -2770,11 +2866,9 @@ try {
       }, saved);
       // The ux file says where its choices have controls, with a way there.
       await page.getByRole("button", { name: "Open Look" }).click();
-      const lookDialog = page.getByRole("dialog", { name: "Look", exact: true });
-      await lookDialog
-        .getByRole("tab", { name: "Theme and settings", selected: true })
-        .waitFor({ timeout: 10000 * P });
-      await lookDialog.getByRole("button", { name: "Close look editor", exact: true }).click();
+      const lookPanel = page.locator("[data-look-panel]");
+      await lookPanel.waitFor({ timeout: 10000 * P });
+      await lookPanel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
       await firstWindow("code");
       await page.getByLabel("File", { exact: true }).selectOption("smithable.yml");
       await firstWindow("nocode");
@@ -3136,14 +3230,14 @@ try {
       .getByText("Add a logo")
       .waitFor({ timeout: 60000 * P });
     await page.getByRole("button", { name: "Look", exact: true }).click();
-    await page.getByRole("button", { name: "Customize", exact: true }).click();
-    await look("App-wide font, density and motion")
-      .getByRole("button", { name: "Comfortable" })
-      .click();
-    await look("App-wide font, density and motion")
-      .getByRole("button", { name: "Comfortable", pressed: true })
+    const densityPanel = page.locator("[data-look-panel]");
+    await densityPanel.getByLabel("Density", { exact: true }).selectOption("comfortable");
+    await densityPanel.getByRole("button", { name: "Apply", exact: true }).click();
+    await last
+      .getByText(/comfortable density/)
+      .first()
       .waitFor({ timeout: 60000 * P });
-    await page.getByRole("button", { name: "Close look editor", exact: true }).click();
+    await densityPanel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
     await sub("Behavior");
     await page.evaluate(() =>
       window.dispatchEvent(
@@ -3193,10 +3287,8 @@ try {
     // Native selected-page controls have visible labels and keyboard focus. They use the same
     // project history as chat: one Undo restores the original authored source.
     await page.getByRole("button", { name: "Look", exact: true }).click();
-    await page.getByRole("button", { name: "Customize", exact: true }).click();
-    const menu = page
-      .getByRole("dialog", { name: "Look", exact: true })
-      .getByLabel("Menu layout", { exact: true });
+    const menuPanel = page.locator("[data-look-panel]");
+    const menu = menuPanel.getByLabel("Menu layout", { exact: true });
     await menu.focus();
     if (!(await menu.evaluate((e) => document.activeElement === e)))
       throw new Error("Menu layout cannot receive keyboard focus");
@@ -3204,7 +3296,7 @@ try {
     await menu.selectOption("topbar");
     await waitUx(/navigation: topbar/);
     await page.getByText("Updating…").waitFor({ state: "hidden", timeout: 120000 * P });
-    await page.getByRole("button", { name: "Close look editor", exact: true }).click();
+    await menuPanel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await status.getByText(/Undid:.*menu/i).waitFor({ timeout: 60000 * P });
     if (ux() !== shellBefore) throw new Error("Undo did not restore the shell's source");
@@ -3335,26 +3427,36 @@ try {
       await preview
         .getByRole("heading", { name: "Acme CRM", level: 1 })
         .waitFor({ timeout: 60000 * P });
-      // Its own theme, from the Look tab (look.md §1.5).
-      await page.getByRole("button", { name: "Look", exact: true }).click();
-      await page.getByRole("button", { name: "Customize", exact: true }).click();
-      const lookDialog = page.getByRole("dialog", { name: "Look", exact: true });
-      await lookDialog.getByLabel("Theme selection target", { exact: true }).selectOption("home");
-      await lookDialog.getByRole("button", { name: "Use Playful theme", exact: true }).click();
+      // Its own theme, from its Layout (look.md §1.5, T4298), and back to the app's.
+      await sub("Layout");
+      await page.getByLabel("Page to style").selectOption("home");
+      await page.getByLabel("Theme of Home", { exact: true }).selectOption("playful");
       await last
         .getByText(/theme on the home page/i)
         .first()
         .waitFor({ timeout: 60000 * P });
-      // The app-wide background stays in Look while the landing preset is selected.
-      await page.getByLabel("Background", { exact: true }).fill("#f5efe6");
-      await page.getByLabel("Background", { exact: true }).blur();
+      await page.getByText("Theme selection: overridden here.").waitFor({ timeout: 60000 * P });
+      await page.getByRole("button", { name: "Use the app's theme", exact: true }).click();
+      await page
+        .getByText("Theme selection: inherited from the app.")
+        .waitFor({ timeout: 60000 * P });
+      await page.getByLabel("Theme of Home", { exact: true }).selectOption("playful");
+      await page.getByText("Theme selection: overridden here.").waitFor({ timeout: 60000 * P });
+      // The app-wide base color stays in Look.
+      await page.getByRole("button", { name: "Look", exact: true }).click();
+      const baseColor = page.locator("[data-look-panel]").getByLabel("Base color", { exact: true });
+      await baseColor.fill("#f5efe6");
+      await baseColor.blur();
       await last
         .getByText(/background #f5efe6/i)
         .first()
         .waitFor({ timeout: 60000 * P });
       if (!readFileSync(join(dir, "smithable.ux.yml"), "utf8").includes('background: "#f5efe6"'))
         throw new Error("the ux file has no background");
-      await lookDialog.getByRole("button", { name: "Close look editor", exact: true }).click();
+      await page
+        .locator("[data-look-panel]")
+        .getByRole("button", { name: "Apply and close Look", exact: true })
+        .click();
       await sub("Layout");
       await page.getByLabel("Page to style").selectOption("home");
       // Moving Contact up puts it above Hero. The preview reloads at once, which can discard the
@@ -3511,7 +3613,7 @@ try {
       await menuSwitch.click();
       await menuInBar.first().waitFor({ state: "attached" });
       if (barHides().length) throw new Error(`still hidden: ${barHides().join()}`);
-      await siteLook.getByRole("button", { name: "Close Look", exact: true }).click();
+      await siteLook.getByRole("button", { name: "Apply and close Look", exact: true }).click();
       await siteLook.waitFor({ state: "hidden" });
       const item = topBar.locator('[data-sm-concept="text:pages.customers.title"]:visible');
       const drawer = topBar.getByRole("button", { name: "Open menu", exact: true });
@@ -3627,6 +3729,291 @@ try {
   );
 
   await step(
+    "Look's Current page has a draft of its own: tried in the preview, held there, kept as one change on that page (T4296)",
+    async () => {
+      await openPreview("/home");
+      await page.getByRole("button", { name: "Look", exact: true }).click();
+      const panel = page.locator(".look-panel");
+      await panel.waitFor();
+      await panel.getByRole("button", { name: "Current page", exact: true }).click();
+      await panel.getByText("To change one section, turn on Select and click it.").waitFor();
+      // The page's own choice from the earlier step is listed, and the font is not yet its own.
+      await panel
+        .getByRole("navigation", { name: "Pages and sections with a look of their own" })
+        .getByText(/^theme/)
+        .waitFor();
+      const uxBefore = readFileSync(join(dir, "smithable.ux.yml"), "utf8");
+      const font = panel.getByLabel(/^Font/);
+      const choice = await font.locator("option").nth(1).getAttribute("value");
+      if (!choice) throw new Error("Look lists no font to try");
+      await font.selectOption(choice);
+      await panel.getByText(/^Only the preview shows/).waitFor();
+      if (readFileSync(join(dir, "smithable.ux.yml"), "utf8") !== uxBefore)
+        throw new Error("a font tried on the page wrote something");
+      // Tried on, the page's draft holds its target: no switching to the whole app.
+      await panel.getByRole("button", { name: "Whole app", exact: true }).click();
+      await panel
+        .getByText("You have changes that are not applied. Apply or cancel them first.")
+        .waitFor();
+      if (
+        !(
+          (await panel
+            .getByRole("button", { name: "Current page", exact: true })
+            .getAttribute("aria-pressed")) === "true"
+        )
+      )
+        throw new Error("a refused switch still moved the target");
+      // Apply keeps it for that page alone.
+      await panel.getByRole("button", { name: "Apply", exact: true }).click();
+      const kept = () => {
+        const ux = readFileSync(join(dir, "smithable.ux.yml"), "utf8");
+        const at = ux.indexOf("\npages:");
+        return at >= 0 && ux.slice(at).includes(choice) && !ux.slice(0, at).includes(choice);
+      };
+      for (let i = 0; i < 60 * P && !kept(); i++) await new Promise((r) => setTimeout(r, 1000));
+      if (!kept()) throw new Error("Apply did not keep the font on the home page alone");
+      // Clean again: back to the whole app, then Home from the list. The target changes only once
+      // the preview shows that page.
+      await panel.getByRole("button", { name: "Whole app", exact: true }).click();
+      await panel.getByText("Applies to every page.").waitFor();
+      await panel
+        .getByRole("navigation", { name: "Pages and sections with a look of their own" })
+        .getByRole("button", { name: "Home", exact: true })
+        .click();
+      await panel.getByText("This page · /home", { exact: true }).waitFor({ timeout: 60000 * P });
+      // The font is now marked as the page's own.
+      await panel.getByText("set for this page").first().waitFor();
+      await page.getByRole("button", { name: "Apply and close Look", exact: true }).click();
+      await panel.waitFor({ state: "detached" });
+    },
+  );
+
+  await step(
+    "Customize is one level deeper from Look: Back keeps the draft; Cancel takes back a menu change, a background and an added theme (T4298, T4163)",
+    async () => {
+      await openPreview("/customers");
+      await page.getByRole("button", { name: "Look", exact: true }).click();
+      const panel = page.locator("[data-look-panel]");
+      await panel.waitFor();
+      const ux = () => readFileSync(join(dir, "smithable.ux.yml"), "utf8");
+      // A density tried on, then the editor, then Back: Look is as it was, still tried on.
+      const density = panel.getByLabel("Density", { exact: true });
+      await density.selectOption("compact");
+      await panel.getByText(/^Only the preview shows/).waitFor();
+      const customize = panel.getByRole("button", { name: "Customize", exact: true });
+      const lab = page.getByRole("dialog", { name: "Look", exact: true });
+      for (const exit of ["Back to Look", "Close look editor", "Escape"]) {
+        await customize.click();
+        await lab.waitFor({ timeout: 60000 * P });
+        if (await lab.getByRole("tab").count()) throw new Error("the look editor still has tabs");
+        if (exit === "Escape") await lab.press("Escape");
+        else await lab.getByRole("button", { name: exit, exact: true }).click();
+        await lab.waitFor({ state: "detached" });
+        await panel.getByText(/^Only the preview shows/).waitFor();
+        if ((await density.inputValue()) !== "compact")
+          throw new Error(`${exit} lost Look's density draft`);
+        if (!(await customize.evaluate((button) => button === document.activeElement)))
+          throw new Error(`${exit} did not return focus to Customize`);
+      }
+      await checkLookToolbarCloseRefusal(page);
+      // A menu layout and an added theme are written at once, inside Look's session.
+      await panel.getByLabel("Menu layout", { exact: true }).selectOption("topbar");
+      for (let i = 0; i < 60 * P && !/navigation: topbar/.test(ux()); i++)
+        await new Promise((r) => setTimeout(r, 1000));
+      if (!/navigation: topbar/.test(ux())) throw new Error("the menu layout was not written");
+      // The app's background is written at once too, and the theme's own takes it away again.
+      const background = panel.getByLabel("Background", { exact: true });
+      await background.selectOption("rays-soft");
+      for (let i = 0; i < 60 * P && !/^field: rays-soft/m.test(ux()); i++)
+        await new Promise((r) => setTimeout(r, 1000));
+      if (!/^field: rays-soft/m.test(ux())) throw new Error("the background was not written");
+      await background.selectOption("");
+      for (let i = 0; i < 60 * P && /^field: /m.test(ux()); i++)
+        await new Promise((r) => setTimeout(r, 1000));
+      if (/^field: /m.test(ux())) throw new Error("the theme's own background left the field");
+      await background.selectOption("none");
+      for (let i = 0; i < 60 * P && !/^field: none/m.test(ux()); i++)
+        await new Promise((r) => setTimeout(r, 1000));
+      if (!/^field: none/m.test(ux())) throw new Error("Plain was not written as none");
+      // The public header's style too: a native select, written at once, undone with the rest.
+      const headerStyle = panel.getByLabel("Header style", { exact: true });
+      await headerStyle.selectOption("flat-contrast");
+      for (let i = 0; i < 60 * P && !/^header:[\s\S]*look: flat-contrast/m.test(ux()); i++)
+        await new Promise((r) => setTimeout(r, 1000));
+      if (!/look: flat-contrast/.test(ux())) throw new Error("the header style was not written");
+      await panel.getByText("Add a theme").click();
+      const forest = readFileSync(join(dir, "themes/forest.yml"), "utf8");
+      await panel
+        .getByRole("textbox", { name: "Theme", exact: true })
+        .fill(forest.replace("name: forest", "name: pine"));
+      await panel
+        .getByRole("button", { name: "Add and use for the whole app", exact: true })
+        .click();
+      await last
+        .getByText("Add theme pine and use it")
+        .first()
+        .waitFor({ timeout: 60000 * P });
+      if (!existsSync(join(dir, "themes/pine.yml"))) throw new Error("no themes/pine.yml");
+      // Cancel takes back everything Look did, the draft too.
+      await panel.getByRole("button", { name: "Cancel", exact: true }).click();
+      await panel.waitFor({ state: "detached", timeout: 120000 * P });
+      if (/navigation: topbar/.test(ux())) throw new Error("Cancel left the menu layout");
+      if (/^field: /m.test(ux())) throw new Error("Cancel left the background");
+      if (/look: flat-contrast/.test(ux())) throw new Error("Cancel left the header style");
+      if (existsSync(join(dir, "themes/pine.yml"))) throw new Error("Cancel left themes/pine.yml");
+      if (/density: compact/.test(ux())) throw new Error("Cancel wrote the density tried on");
+      // A link to a landing page's theme opens that page's Layout, where its theme is set.
+      await sub("Behavior");
+      await page.evaluate(() =>
+        window.dispatchEvent(
+          new CustomEvent("smithable:open-part", {
+            detail: { file: "smithable.ux.yml", path: ["pages", "home", "theme"] },
+          }),
+        ),
+      );
+      await page.getByLabel("Theme of Home", { exact: true }).waitFor({ timeout: 30000 * P });
+    },
+  );
+
+  await step(
+    "Look's Header style: keyboard focus, written at once, the preview draws it, Undo and Redo, and Theme's own takes it away (T4211)",
+    async () => {
+      const ux = () => readFileSync(join(dir, "smithable.ux.yml"), "utf8");
+      const waitUx = async (re, wanted = true) => {
+        for (let i = 0; i < 60 * P && re.test(ux()) !== wanted; i++)
+          await new Promise((r) => setTimeout(r, 1000));
+        if (re.test(ux()) !== wanted)
+          throw new Error(`smithable.ux.yml ${wanted ? "lacks" : "still has"} ${re}:\n${ux()}`);
+      };
+      const open = async () => {
+        await page.getByRole("button", { name: "Look", exact: true }).click();
+        const panel = page.locator("[data-look-panel]");
+        await panel.waitFor();
+        return panel;
+      };
+      await openPreview("/customers");
+      const before = ux();
+      let panel = await open();
+      let style = panel.getByLabel("Header style", { exact: true });
+      await style.focus();
+      if (!(await style.evaluate((e) => document.activeElement === e)))
+        throw new Error("Header style cannot receive keyboard focus");
+      // Theme's own first, then the styles by their plain names, Plain and Floating glass last.
+      const labels = await style.locator("option").allTextContents();
+      if (
+        labels.join("|") !==
+        "Theme's own|Glass|Own design|Seamless + line|Translucent own|Flat tint|Flat contrast|Plain|Floating glass"
+      )
+        throw new Error(`Header style offers: ${labels.join("|")}`);
+      await style.selectOption("flat-tint");
+      await waitUx(/^header:[\s\S]*look: flat-tint/m);
+      await page.getByText("Updating…").waitFor({ state: "hidden", timeout: 120000 * P });
+      await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
+      // The public page's header is drawn in that style.
+      await openPreview("/home");
+      await preview
+        .locator('[data-part="header"][data-look="flat-tint"]')
+        .waitFor({ timeout: 60000 * P });
+      // Reopened, Look shows what the file says.
+      await openPreview("/customers");
+      panel = await open();
+      style = panel.getByLabel("Header style", { exact: true });
+      if ((await style.inputValue()) !== "flat-tint") throw new Error("Look lost the header style");
+      await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
+      // One Undo takes it back, Redo writes it again.
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+      await waitUx(/look: flat-tint/, false);
+      if (ux() !== before) throw new Error("Undo did not restore the source");
+      await page.getByRole("button", { name: "Redo", exact: true }).click();
+      await waitUx(/^header:[\s\S]*look: flat-tint/m);
+      // Plain is an explicit choice, told from the theme's own, which takes the choice away.
+      panel = await open();
+      style = panel.getByLabel("Header style", { exact: true });
+      await style.selectOption("none");
+      await waitUx(/^header:[\s\S]*look: none/m);
+      await style.selectOption("");
+      await waitUx(/look: (none|flat-tint)/, false);
+      await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
+    },
+  );
+
+  await step(
+    "Look's Menu placement and background: written at once, the preview draws them, the explanation opens with the keyboard and Escape gives focus back, Undo and Inherited take them away (T4299)",
+    async () => {
+      const ux = () => readFileSync(join(dir, "smithable.ux.yml"), "utf8");
+      const waitUx = async (re, wanted = true) => {
+        for (let i = 0; i < 60 * P && re.test(ux()) !== wanted; i++)
+          await new Promise((r) => setTimeout(r, 1000));
+        if (re.test(ux()) !== wanted)
+          throw new Error(`smithable.ux.yml ${wanted ? "lacks" : "still has"} ${re}:\n${ux()}`);
+      };
+      const open = async () => {
+        await page.getByRole("button", { name: "Look", exact: true }).click();
+        const panel = page.locator("[data-look-panel]");
+        await panel.waitFor();
+        return panel;
+      };
+      await openPreview("/customers");
+      const before = ux();
+      const panel = await open();
+      // The explanation: reachable by keyboard, Escape closes it and focus is back on its button.
+      // The app's and the open page's menu each have one; the app's is the first.
+      const info = panel
+        .getByRole("button", { name: "How the menu choices work", exact: true })
+        .first();
+      await info.focus();
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog", { name: "How the menu choices work" });
+      await dialog.waitFor();
+      if (!(await dialog.getByText("restaurant").first().isVisible()))
+        throw new Error("the explanation lacks its example");
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      if (!(await info.evaluate((e) => document.activeElement === e)))
+        throw new Error("focus did not return to the explanation's button");
+      // Placement Top draws the menu in a bar, and the tone is on the shell.
+      const placement = panel.getByLabel("Menu placement for the whole app", { exact: true });
+      await placement.selectOption("top");
+      await waitUx(/^menu:[\s\S]*placement: top/m);
+      await panel
+        .getByLabel("Menu background for the whole app", { exact: true })
+        .selectOption("soft");
+      await waitUx(/^menu:[\s\S]*tone: soft/m);
+      await page.getByText("Updating…").waitFor({ state: "hidden", timeout: 120000 * P });
+      await panel.getByRole("button", { name: "Apply and close Look", exact: true }).click();
+      await openPreview("/customers");
+      await preview
+        .locator('[data-menu-tone="soft"] [data-part="header"][data-navigation="topbar"]')
+        .waitFor({ timeout: 60000 * P });
+      // Undo twice takes both away, and the source is as before.
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+      await waitUx(/tone: soft/, false);
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+      await waitUx(/placement: top/, false);
+      if (ux() !== before) throw new Error("Undo did not restore the source");
+      // None is its own choice; Inherited takes the key away.
+      const again = await open();
+      const pick = again.getByLabel("Menu placement for the whole app", { exact: true });
+      await pick.selectOption("none");
+      await waitUx(/^menu:[\s\S]*placement: none/m);
+      await pick.selectOption("");
+      await waitUx(/placement:/, false);
+      // The open workspace page's own choice, reached in Look without Select: None, then Inherited
+      // takes it away again (how a hidden menu comes back).
+      const own = again.getByLabel("Menu placement for the open page (Customers)", { exact: true });
+      await own.selectOption("none");
+      await waitUx(/^pages:[\s\S]*customers:[\s\S]*menu:[\s\S]*placement: none/m);
+      await again
+        .getByLabel("Menu background for the open page (Customers)", { exact: true })
+        .selectOption("plain");
+      await waitUx(/tone: plain/);
+      await own.selectOption("");
+      await waitUx(/placement: none/, false);
+      await again.getByRole("button", { name: "Apply and close Look", exact: true }).click();
+    },
+  );
+
+  await step(
     "Sign out on a public page (the landing page) ends Previewing as, though the preview stays on the page (T1705, T1714)",
     async () => {
       await op("addSampleUser", { name: "Maja", role: "sales" });
@@ -3637,7 +4024,7 @@ try {
       await follow.click();
       const status = page.getByRole("status").filter({ hasText: "Previewing as" });
       await status.waitFor({ timeout: 10000 * P });
-      await panel.getByRole("button", { name: "Close", exact: true }).click();
+      await panel.getByRole("button", { name: "Close sample users", exact: true }).click();
       await panel.waitFor({ state: "detached" });
       await openPreview("/home");
       await preview
@@ -4080,7 +4467,115 @@ try {
       await dialog.getByRole("region", { name: "Logs" }).waitFor();
       for (const name of ["Report", "Undo last change", "Reload Studio"])
         await dialog.getByRole("button", { name, exact: true }).waitFor();
-      await dialog.getByRole("button", { name: "Close" }).click();
+      await dialog.getByRole("button", { name: "Close troubleshooting", exact: true }).waitFor();
+      const report = page.getByRole("dialog", { name: "Report this", exact: true });
+      const response = Promise.withResolvers();
+      const issueUrl = "https://github.com/smithable/smithable/issues/new?title=Synthetic";
+      let preview = "failed";
+      let sends = 0;
+      let preferences = 0;
+      const mockReport = async (route) => {
+        if (route.request().method() === "GET") {
+          if (preview === "failed") return route.abort();
+          if (preview === "missing") return route.fulfill({ json: {} });
+          return route.fulfill({ json: { text: preview } });
+        }
+        const request = route.request().postDataJSON();
+        if (request?.send === false && request.choice === "never" && request.shown === undefined) {
+          preferences++;
+          return route.fulfill({ json: { ok: true } });
+        }
+        sends++;
+        if (request?.send !== true || request.shown !== preview)
+          throw new Error("the report request did not carry the displayed preview");
+        if (sends === 2)
+          return route.fulfill({
+            status: 409,
+            json: { ok: false, message: "The report changed." },
+          });
+        if (sends === 3) return route.fulfill({ json: { ok: true, url: "not a URL" } });
+        if (sends === 4) return route.fulfill({ json: { ok: true, url: issueUrl } });
+        await response.promise;
+        return route.fulfill({ json: { ok: false, message: "Synthetic send failure" } });
+      };
+      await page.route("**/api/report", mockReport);
+      const originalOpen = await page.evaluateHandle(() => window.open);
+      const opener = dialog.getByRole("button", { name: "Report", exact: true });
+      try {
+        const send = report.getByRole("button", { name: "Send report", exact: true });
+        const reload = report.getByRole("button", { name: "Reload report", exact: true });
+        await opener.click();
+        await report.getByRole("alert").waitFor();
+        if (!(await send.isDisabled())) throw new Error("Send enabled after preview load failed");
+        preview = "missing";
+        await reload.click();
+        await page.waitForFunction(
+          () =>
+            document.activeElement?.textContent ===
+            "Nothing has failed, so there is nothing to report.",
+        );
+        if (!(await send.isDisabled())) throw new Error("Send enabled without a preview");
+        await report.getByRole("button", { name: "Close report", exact: true }).click();
+        await report.waitFor({ state: "detached" });
+        preview = "Synthetic failure";
+        await opener.click();
+        await send.click();
+        await report.getByText("Finishing the report request…", { exact: true }).waitFor();
+        for (let attempt = 0; attempt < 3; attempt++) {
+          await page.keyboard.press("Escape");
+          if (!(await report.isVisible())) throw new Error("Escape closed a pending report");
+        }
+        for (const name of ["Close report", "Cancel", "Never ask", "Send report"]) {
+          if (!(await report.getByRole("button", { name, exact: true }).isDisabled()))
+            throw new Error(`${name} remained available during a report request`);
+        }
+        response.resolve();
+        await report
+          .getByRole("alert")
+          .getByText("Synthetic send failure", { exact: true })
+          .waitFor();
+        if (sends !== 1) throw new Error("the report was sent more than once");
+        await send.click();
+        await reload.waitFor();
+        if (!(await send.isDisabled())) throw new Error("Send enabled on a stale report");
+        preview = "Updated synthetic failure";
+        await reload.click();
+        await report.getByText(preview, { exact: true }).waitFor();
+        if (sends !== 2) throw new Error("reloading the report attempted a send");
+        await page.evaluate(() => {
+          window.open = () => null;
+        });
+        await send.click();
+        await report
+          .getByText("Studio could not open the GitHub issue link.", { exact: true })
+          .waitFor();
+        if (await report.getByRole("link").count())
+          throw new Error("a malformed issue link was shown");
+        await send.click();
+        const issue = report.getByRole("link", { name: "Open the issue on GitHub", exact: true });
+        await issue.waitFor();
+        if ((await issue.getAttribute("href")) !== issueUrl)
+          throw new Error("the blocked report popup left no valid issue link");
+        if (sends !== 4) throw new Error("the updated report was sent more than once per click");
+        await report.getByRole("button", { name: "Close report", exact: true }).click();
+        await report.waitFor({ state: "detached" });
+        if (!(await opener.evaluate((button) => document.activeElement === button)))
+          throw new Error("closing the report did not restore focus to Troubleshoot");
+        await opener.click();
+        await report.getByRole("button", { name: "Never ask", exact: true }).click();
+        await report.waitFor({ state: "detached" });
+        if (preferences !== 1 || sends !== 4) throw new Error("Never ask dispatched a report");
+        if (!(await opener.evaluate((button) => document.activeElement === button)))
+          throw new Error("Never ask did not restore focus to Troubleshoot");
+      } finally {
+        response.resolve();
+        await page.unroute("**/api/report", mockReport);
+        await page.evaluate((open) => {
+          window.open = open;
+        }, originalOpen);
+        await originalOpen.dispose();
+      }
+      await dialog.getByRole("button", { name: "Close", exact: true }).click();
       await alert.getByRole("button", { name: "Dismiss" }).click();
       if (readFileSync(join(dir, "smithable.context.yml"), "utf8").includes("no-such-package"))
         throw new Error("the context file kept the failed change");
@@ -4409,6 +4904,13 @@ try {
       const wizard = page.getByRole("region", { name: "Add a kind of record" });
       const words = wizard.getByLabel("Add a kind of record, in your words");
       await words.fill("suppliers with a name and an email");
+      await words.press("Escape");
+      const discard = page.getByRole("dialog", { name: "Discard creation draft?", exact: true });
+      await discard.waitFor();
+      await page.keyboard.press("Escape");
+      await discard.waitFor({ state: "hidden" });
+      if ((await words.inputValue()) !== "suppliers with a name and an email")
+        throw new Error("Escape from the confirmation lost the wizard draft");
       await words.press("Enter");
       const kind = wizard.getByLabel("Kind of record", { exact: true });
       await kind.waitFor({ timeout: 60000 * P });

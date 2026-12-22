@@ -7,13 +7,15 @@ import { type UndoPreview, undo, undoChange, undoLatest } from "./undo.js";
 /** Redo (POST /api/redo): the change undone last, made again. True when it answered. */
 export async function redoRoute(ctx: StudioContext, x: Exchange): Promise<boolean> {
   const { req, url, json } = x;
-  const { dir, installed, timeChange, capture, restored } = ctx;
+  const { dir, installed, timeChange, capture, restored, mediaSource } = ctx;
   if (req.method === "POST" && url.pathname === "/api/redo") {
     // As an operation: the app regenerates and the preview follows.
     const packages = installed();
     const timing = timeChange("redo");
     const outcome: Outcome = {};
-    const result = await during(timing, () => capture((io) => redo(dir, io, { outcome })));
+    const result = await during(timing, () =>
+      capture((io) => redo(dir, io, { outcome, ...(mediaSource ? { media: mediaSource } : {}) })),
+    );
     if (result.ok) restored(packages, timing);
     return json({ ...result, ...outcome });
   }
@@ -32,6 +34,7 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
       undoConfirmation,
       expectedChange,
       expectedRevision,
+      keepNewerLook,
       lookProject: expectedProject,
     } = await body();
     if (expectedChange !== undefined || expectedRevision !== undefined) {
@@ -51,8 +54,17 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
       let lost: UndoPreview | undefined;
       const timing = timeChange("undo");
       const result = await undoing(timing, () =>
-        capture((io) =>
-          undo(
+        capture((io) => {
+          if (keepNewerLook === true)
+            return undoChange(dir, io, expectedChange, {
+              lookRevision: {
+                expected: expectedRevision,
+                onResult: (value) => {
+                  revision = value;
+                },
+              },
+            });
+          return undo(
             dir,
             io,
             {
@@ -70,10 +82,15 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
                 lost = value;
               },
             },
-          ),
-        ),
+          );
+        }),
       );
-      if (result.ok) undoResult(restored(packages, timing));
+      if (result.ok)
+        undoResult(
+          keepNewerLook === true
+            ? changed({ description: result.output }, timing)
+            : restored(packages, timing),
+        );
       if (!result.ok && lost)
         return json({
           ok: false,

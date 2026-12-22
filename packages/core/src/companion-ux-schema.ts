@@ -8,11 +8,31 @@ import {
   ICONS,
   RECORD_GRID_COLUMNS,
   SECTION_LOOKS,
+  THEME_AREAS,
   THEME_PRESETS,
   TONES,
   UX_VERSION,
 } from "./ux.js";
-import { UX_CAPABILITIES } from "./ux-capabilities.js";
+import { MENU_PLACEMENTS, MENU_TONES, UX_CAPABILITIES } from "./ux-capabilities.js";
+
+/** The menu's placement and background, for the app or a page (T4299). */
+const menuSchema = (where: string): JsonSchema => ({
+  type: "object",
+  additionalProperties: false,
+  description: `The menu of ${where}: where its links sit and its background. Unsaid, it follows the app, then the theme.`,
+  properties: {
+    placement: {
+      enum: [...MENU_PLACEMENTS],
+      description:
+        "auto (the context's own, whatever the app or theme says), top (a bar across the top), side (a sidebar) or none (the links are not drawn; the bar or sidebar and the account stay). Side is refused for a page in the public site's frame.",
+    },
+    tone: {
+      enum: [...MENU_TONES],
+      description:
+        "match (as the header), plain (the page's surface), soft (a tint of it) or contrast (inverse).",
+    },
+  },
+});
 
 // What each free-text look option names.
 const TEXT_LOOKS: Record<string, string> = {
@@ -111,6 +131,11 @@ export const UX_SCHEMA: JsonSchema = {
           enum: ["none", "subtle", "lively"],
           description:
             "How much moves: none, subtle (the default: a field's rays sway, nothing enters on scroll) or lively (which adds the entrances on scroll).",
+        },
+        area: {
+          enum: [...THEME_AREAS],
+          description:
+            "What kind of app it is, for the two looks Studio suggests first; it changes no look by itself.",
         },
       },
     },
@@ -347,6 +372,7 @@ export const UX_SCHEMA: JsonSchema = {
               },
             },
           },
+          menu: menuSchema("this page"),
           frame: {
             enum: ["site", "app", "none"],
             description:
@@ -471,6 +497,7 @@ export const UX_SCHEMA: JsonSchema = {
       description:
         "How the menu marks the open page: filled (the primary behind it), subtle (a tint behind it) or underline; unsaid, filled in the sidebar and underlined in a bar.",
     },
+    menu: menuSchema("the whole app"),
     chrome: {
       enum: ["light", "dark"],
       description:

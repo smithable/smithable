@@ -71,6 +71,78 @@ const toThird = (node) => {
   view.scrollTo(0, Math.max(0, top - view.innerHeight / 3));
 };
 
+/** A plain hero changes before its write returns, including during a refused replacement. */
+export async function checkBackgroundPreview(page, frame, form) {
+  const shape = (name) => frame.locator(`[data-hero] [data-field-layer="shapes-${name}"]`);
+  const choice = (name) => form.getByRole("button", { name: `Shapes: ${name}`, exact: true });
+  const document = frame.locator("html");
+  await document.evaluate((root) => {
+    root.dataset.backgroundTest = "same";
+  });
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  const sent = [];
+  const fieldValue = (request) => {
+    if (request.method() !== "POST") return undefined;
+    const { name, args } = request.postDataJSON();
+    return name === "batch"
+      ? args.operations.find(({ args }) => args.key === "field")?.args.value
+      : undefined;
+  };
+  const intercept = async (route) => {
+    const value = fieldValue(route.request());
+    if (value !== "shapes-slopes" && value !== "shapes-fan") return route.continue();
+    sent.push(value);
+    if (value === "shapes-fan") {
+      await second.promise;
+      return route.fulfill({ json: { ok: false, output: "Background test refusal" } });
+    }
+    await first.promise;
+    return route.continue();
+  };
+  await page.route("**/api/op", intercept);
+  try {
+    const firstStarted = performance.now();
+    await choice("Slopes").click();
+    await shape("slopes").waitFor();
+    const firstPaintMs = Math.round(performance.now() - firstStarted);
+    const secondStarted = performance.now();
+    await choice("Fan").click();
+    await shape("fan").waitFor();
+    const secondPaintMs = Math.round(performance.now() - secondStarted);
+    assert.equal(sent.includes("shapes-fan"), false, "the newer choice paints while queued");
+    assert.equal(await document.getAttribute("data-background-test"), "same");
+    const fanSent = page.waitForRequest(
+      (request) => request.url().endsWith("/api/op") && fieldValue(request) === "shapes-fan",
+    );
+    first.resolve();
+    await fanSent;
+    await document.evaluate((root) => {
+      root.ownerDocument.defaultView.parent.postMessage(
+        { source: "smithable-preview", type: "selection-cleared" },
+        "*",
+      );
+    });
+    const header = frame.locator('[data-sm-concept="navigation:landing.home"]').first();
+    await header.click({ position: { x: 4, y: 4 } });
+    await frame.locator("[data-hero][data-sm-selected]").waitFor();
+    assert.equal(await form.isVisible(), true, "a different pick closed an in-flight section");
+    // The first save finishing must not overwrite the newer field while its write is in flight.
+    assert.equal(await shape("fan").isVisible(), true);
+    second.resolve();
+    await form.getByText("Background test refusal", { exact: true }).waitFor();
+    await shape("slopes").waitFor();
+    assert.equal(await shape("fan").count(), 0, "a refusal restores the last confirmed field");
+    assert.deepEqual(sent.slice(0, 2), ["shapes-slopes", "shapes-fan"]);
+    assert.equal(await document.getAttribute("data-background-test"), "same");
+    return { firstPaintMs, secondPaintMs };
+  } finally {
+    first.resolve();
+    second.resolve();
+    await page.unroute("**/api/op", intercept);
+  }
+}
+
 /** `shot`: where a failure's picture goes (CI keeps the Studio check's failure.png). */
 export async function checkStudioSelection(browser, base, shot) {
   // The first open waits long: on a loaded runner the preview's first build takes minutes (T1491).
@@ -295,7 +367,14 @@ export async function checkStudioSelection(browser, base, shot) {
       .getByRole("form", { name: "See the schedule", exact: true })
       .waitFor();
     assert.equal(await buttonText.inputValue(), "Abandoned draft");
+    const discard = page.getByRole("dialog", { name: "Discard selection draft?", exact: true });
     await cancel.click();
+    await discard.waitFor();
+    await page.keyboard.press("Escape");
+    await discard.waitFor({ state: "hidden" });
+    assert.equal(await buttonText.inputValue(), "Abandoned draft");
+    await buttonText.press("Escape");
+    await discard.getByRole("button", { name: "Discard changes", exact: true }).click();
     await form.waitFor({ state: "hidden" });
     assert.equal(await link.getAttribute("href"), originalHref);
     await hero.locator("[data-sm-selected]").waitFor({ state: "hidden" });
@@ -389,7 +468,11 @@ export async function checkStudioSelection(browser, base, shot) {
       ]);
       assert.equal((await response.json()).ok, true);
       await frame.locator(shapes).waitFor();
-      assert.equal(await frame.locator(shapes).locator("i").count(), 3);
+      // Its shapes may be drawn just after the layer itself: counted once the third is there, so
+      // two, or a fourth, still fail (T4520).
+      const drawn = frame.locator(shapes).locator("i");
+      await drawn.nth(2).waitFor();
+      assert.equal(await drawn.count(), 3);
       await sectionForm
         .getByRole("button", { name: "Shapes: Horizon", exact: true })
         .and(sectionForm.locator('[aria-pressed="true"]'))
@@ -397,8 +480,9 @@ export async function checkStudioSelection(browser, base, shot) {
       // The other shapes and Text only are beside it, one change each.
       for (const name of ["Shapes: Slopes", "Shapes: Fan", "Text only"])
         await sectionForm.getByRole("button", { name, exact: true }).waitFor();
+      await checkBackgroundPreview(page, frame, sectionForm);
       await cancelForm();
-      await frame.locator(shapes).waitFor({ state: "hidden" });
+      await frame.locator("[data-hero] [data-field-layer]").waitFor({ state: "hidden" });
       await frame.locator("[data-hero]").first().waitFor();
       await selectOn();
       await pickAfterChange(hero, sectionForm, { position: { x: 4, y: 4 } });
@@ -414,6 +498,12 @@ export async function checkStudioSelection(browser, base, shot) {
     await sectionForm.getByRole("button", { name: "Describe another change", exact: true }).click();
     await page.locator("[data-guide=change]").first().waitFor();
     // Escape keeps what was tried on, as Apply and the X do.
+    await sectionForm
+      .getByText("Closing keeps changes. Cancel puts the section back as it was.", { exact: true })
+      .waitFor();
+    await sectionForm
+      .getByRole("button", { name: "Keep and close selection", exact: true })
+      .waitFor();
     await sectionForm.focus();
     await page.keyboard.press("Escape");
     await sectionForm.waitFor({ state: "hidden" });
@@ -483,17 +573,34 @@ export async function checkStudioSelection(browser, base, shot) {
     await frame.locator('[data-hero] img[src*="logo"]').first().waitFor();
     await cancelForm();
     await frame.locator('[data-hero] img[src*="hero"]').first().waitFor();
-    // The top bar's library says where a file is used, and a use opens its section (T1818).
-    await page.getByRole("button", { name: "Media library", exact: true }).click();
+    // The top bar's library opens a file's section only after closing the current editor safely.
+    await selectOn();
+    const renamedForm = page.getByRole("form", { name: "Browse classes", exact: true });
+    await pickAfterChange(renamed, renamedForm);
+    await renamedForm.getByRole("tab", { name: "Text", exact: true }).click();
+    const mediaDraft = renamedForm.getByRole("textbox", { name: "Button text", exact: true });
+    await mediaDraft.fill("Draft before opening from Media");
     const managing = page.getByRole("dialog", { name: "Media library", exact: true });
-    await managing.getByRole("button", { name: "Picture: hero.webp", exact: true }).click();
     const uses = managing.locator("[data-library-uses]");
-    await uses.getByText("Used in this project", { exact: true }).waitFor();
     const use = uses.getByRole("button", { name: /^the picture of hero on / });
-    assert.equal(await use.count(), 1, "hero.webp should be used once, in the hero");
-    await use.click();
-    await managing.waitFor({ state: "detached" });
+    const showHeroUse = async () => {
+      await page.getByRole("button", { name: "Media library", exact: true }).click();
+      await managing.getByRole("button", { name: "Picture: hero.webp", exact: true }).click();
+      await uses.getByText("Used in this project", { exact: true }).waitFor();
+      assert.equal(await use.count(), 1, "hero.webp should be used once, in the hero");
+      await use.click();
+      await managing.waitFor({ state: "detached" });
+      await discard.waitFor();
+    };
+    await showHeroUse();
+    await page.keyboard.press("Escape");
+    await discard.waitFor({ state: "hidden" });
+    assert.equal(await mediaDraft.inputValue(), "Draft before opening from Media");
+    await showHeroUse();
+    await discard.getByRole("button", { name: "Discard changes", exact: true }).click();
     await sectionForm.waitFor();
+    await frame.locator("[data-hero][data-sm-selected]").waitFor();
+    assert.equal(await renamedForm.count(), 0);
     await cancelForm();
     // Bulk import (T1890), against a stand-in for the hosted library: three files at once, one
     // refused while the others are made ready; a retry sends only that one, under the import id it

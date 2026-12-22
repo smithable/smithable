@@ -16,6 +16,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, request } from "node:http";
@@ -4891,6 +4892,85 @@ async function marketplaceFlow(dir, base) {
 }
 
 /**
+ * The builder as an engine before T4667 made it, without the outbox's tables, then upgraded: the
+ * migration it had stays as it is, and the one added only creates those tables and their indexes.
+ * Applied to a database that has a message in it, it leaves the message and makes an outbox that
+ * takes a row and finds the due ones by its index.
+ */
+function contactOutboxMigration(dir) {
+  const older = `${dir}-older`;
+  const put = (path, text) => writeFileSync(join(older, path), text);
+  const text = (path) => readFileSync(join(dir, path), "utf8");
+  // As the app's src/db/index.ts applies them.
+  const migrated = (code) =>
+    JSON.parse(
+      run(
+        "node",
+        [
+          "-e",
+          `const db = new (require("better-sqlite3"))("app.db");
+db.pragma("foreign_keys = OFF");
+require("drizzle-orm/better-sqlite3/migrator").migrate(require("drizzle-orm/better-sqlite3").drizzle(db), { migrationsFolder: "drizzle" });
+db.pragma("foreign_keys = ON");
+${code}`,
+        ],
+        older,
+      ),
+    );
+  const kept = `const kept = () => db.prepare("SELECT * FROM enquiries").all();`;
+  const migrations = () =>
+    readdirSync(join(older, "drizzle"))
+      .filter((f) => f.endsWith(".sql"))
+      .sort()
+      .map((f) => readFileSync(join(older, "drizzle", f), "utf8"));
+  try {
+    mkdirSync(join(older, "src/db"), { recursive: true });
+    for (const file of ["package.json", "drizzle.config.ts"]) put(file, text(file));
+    symlinkSync(join(dir, "node_modules"), join(older, "node_modules"));
+    const schema = text("src/db/schema.ts");
+    const before = schema.replace(
+      /export const outgoing(?:Mail|Call) = sqliteTable\([\s\S]*?\n\);\n/g,
+      "",
+    );
+    if (before === schema) throw new Error("the builder's schema has no outbox");
+    put("src/db/schema.ts", before);
+    run("node_modules/.bin/drizzle-kit", ["generate"], older);
+    const had = migrations();
+    const message = migrated(`${kept}
+db.prepare("INSERT INTO enquiries (name, email, message, status, follow_up_on, created_at, updated_at) VALUES ('Sample', 'sample@example.com', 'Paint the porch', 'new', '2026-01-02', 1, 1)").run();
+console.log(JSON.stringify(kept()));`);
+    if (message.length !== 1) throw new Error("the older app did not keep the message");
+    put("src/db/schema.ts", schema);
+    run("node_modules/.bin/drizzle-kit", ["generate"], older);
+    const has = migrations();
+    if (has.length !== had.length + 1 || had.some((sql, i) => sql !== has[i]))
+      throw new Error(`${had.length} migrations became ${has.length}, or one of them changed`);
+    for (const sql of has.at(-1).split("--> statement-breakpoint"))
+      if (!/^\s*CREATE (?:TABLE|INDEX) `outgoing_(?:mail|call)/.test(sql))
+        throw new Error(`the added migration does more than create the outbox: ${sql.trim()}`);
+    const after = migrated(`${kept}
+db.prepare("INSERT INTO outgoing_mail (created_at, entry, \\"to\\", subject, text, next_at) VALUES (1, ':contact', 'owner@example.com', 'Sample', 'Paint the porch', 1)").run();
+db.prepare("INSERT INTO outgoing_call (created_at, entry, target, body, next_at) VALUES (1, 'sample', 'sample', '{}', 1)").run();
+const due = (table) => {
+  const sql = "FROM " + table + " WHERE sent_at IS NULL AND failed_at IS NULL AND next_at <= 2";
+  return { rows: db.prepare("SELECT tries " + sql).all(), plan: db.prepare("EXPLAIN QUERY PLAN SELECT tries " + sql).all().map((r) => r.detail).join() };
+};
+console.log(JSON.stringify({ kept: kept(), broken: db.pragma("foreign_key_check"), mail: due("outgoing_mail"), call: due("outgoing_call") }));`);
+    if (JSON.stringify(after.kept) !== JSON.stringify(message) || after.broken.length)
+      throw new Error(`the upgrade changed the kept message: ${JSON.stringify(after)}`);
+    for (const table of ["mail", "call"])
+      if (
+        after[table].rows.length !== 1 ||
+        after[table].rows[0].tries !== 0 ||
+        !after[table].plan.includes(`outgoing_${table}_due`)
+      )
+        throw new Error(`the added outbox does not work: ${JSON.stringify(after[table])}`);
+  } finally {
+    rmSync(older, { recursive: true, force: true });
+  }
+}
+
+/**
  * The painter's jobs without photos (T1119): the jobs page's cards and the landing's latest jobs
  * are text cards, with no empty picture slot, since no job shown has a picture yet.
  */
@@ -5009,6 +5089,57 @@ async function painterFlow(dir, base) {
     console.log(
       "  ✓ painter: the landing grid covers link to pictured projects, and text-only jobs still work",
     );
+    // Asking without choosing a job, and from a job's page (T4662): both are kept in one list and
+    // told to whoever runs the app; only the second names a job.
+    await open(page, base);
+    await page
+      .locator("[data-hero]")
+      .getByRole("link", { name: "Ask for a quote", exact: true })
+      .click();
+    await page.waitForURL(`${base}/#contact`);
+    const [chosen] = query(dir, "SELECT id FROM jobs WHERE surface = 'facade' ORDER BY id");
+    for (const [path, name] of [
+      ["", "Front Page"],
+      [`/jobs/${chosen.id}`, "From A Job"],
+    ]) {
+      if (path) await open(page, `${base}${path}`);
+      const asking = page
+        .locator("form")
+        .filter({ has: page.getByLabel(/^What you would like painted/) });
+      if (!path && (await asking.getByLabel(/^About the job/).count()))
+        throw new Error("the front page's form asks for a job");
+      await asking.getByLabel(/^Name/).fill(name);
+      await asking.getByLabel(/^Email/).fill("visitor@example.ax");
+      await asking.getByLabel(/^Phone/).fill("+358 40 512 3301");
+      await asking.getByLabel(/^What you would like painted/).fill("Please paint our porch.");
+      await asking.getByRole("button", { name: "Send enquiry", exact: true }).click();
+      await page.getByText(/^Thank you\./).waitFor();
+    }
+    const [runs] = query(dir, "SELECT email FROM user WHERE role = 'admin'");
+    const received = query(
+      dir,
+      `SELECT e.name, e.job_id AS job, m.subject, m."to", m.text, m.reply_to AS reply FROM enquiries e
+       LEFT JOIN outgoing_mail m ON m.model = 'Enquiry' AND m.record_id = e.id
+       WHERE e.email = 'visitor@example.ax' ORDER BY e.id`,
+    );
+    if (
+      JSON.stringify(received.map((r) => [r.name, r.job, r.subject])) !==
+        JSON.stringify([
+          ["Front Page", null, "Enquiry from Front Page"],
+          ["From A Job", chosen.id, "Enquiry from From A Job"],
+        ]) ||
+      received.some(
+        (r) =>
+          r.to !== runs.email ||
+          r.reply !== "visitor@example.ax" ||
+          !r.text.replace(/\s/g, "").includes("+358405123301") ||
+          !r.text.includes("Please paint our porch."),
+      )
+    )
+      throw new Error(`the enquiries were kept and mailed as ${JSON.stringify(received)}`);
+    console.log(
+      "  ✓ painter: the first button leads to the form; an enquiry with or without a job is kept in one list, and each is mailed once",
+    );
     await signInAs(page, base, "admin");
     await open(page, `${base}/enquiries/1`);
     await page.getByRole("button", { name: "Mark contacted", exact: true }).click();
@@ -5020,6 +5151,87 @@ async function painterFlow(dir, base) {
     if (enquiry?.follow_up_on !== "2026-12-11" || enquiry.status !== "contacted")
       throw new Error("Mark contacted did not save the status and the date asked in the action");
     console.log("  ✓ painter: the follow-up action asks for and saves an app-filled date");
+    // Answering it (T4659): the visitor's words are read, not edited; a note is the team's own.
+    await open(page, `${base}/enquiries/1`);
+    // The record's own form, not those in its actions' dialogs.
+    const asked = page.locator('[data-kit="model-form"]:not(dialog *)');
+    const answerBy = await asked
+      .locator('a[data-part="contact"]')
+      .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+    if (JSON.stringify(answerBy) !== '["mailto:maria@example.ax","tel:+358405123301"]')
+      throw new Error(`the enquiry's address and number link to ${JSON.stringify(answerBy)}`);
+    if (await asked.locator("input, textarea, select, button[type=submit]").count())
+      throw new Error("the enquiry's own words can still be edited");
+    await asked
+      .getByRole("button", { name: /^Delete/ })
+      .first()
+      .waitFor();
+    for (const [note, before] of [
+      ["Visit on Friday.", ""],
+      ["Visit on Friday. Bring the tall ladder.", "Visit on Friday."],
+    ]) {
+      await page.getByRole("button", { name: "Write a note", exact: true }).click();
+      const writing = page.getByRole("dialog", { name: "Write a note", exact: true });
+      const box = writing.getByLabel("Our note", { exact: true });
+      if ((await box.inputValue()) !== before) throw new Error("the note does not start as it was");
+      await box.fill(note);
+      await writing.getByRole("button", { name: "Write a note", exact: true }).click();
+      await writing.waitFor({ state: "hidden" });
+      await asked.locator('[data-field="note"]').getByText(note, { exact: true }).waitFor();
+    }
+    const [answered] = query(dir, "SELECT name, email, note FROM enquiries WHERE id = 1");
+    if (
+      answered?.note !== "Visit on Friday. Bring the tall ladder." ||
+      answered.email !== "maria@example.ax"
+    )
+      throw new Error(`the enquiry is kept as ${JSON.stringify(answered)}`);
+    console.log(
+      "  ✓ painter: an enquiry is answered from its page: its address and number are links, the visitor's words are not editable, and the team's note is added to",
+    );
+    // Pictures on their way when the rest of the form is filled in (T4658): the uploads are slowed,
+    // and one is refused.
+    const uploads = [];
+    await page.route("**/files/job/**", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      const { pathname, search } = new URL(route.request().url());
+      if (!search) uploads.push(pathname);
+      const refused = !search && uploads.filter((p) => p === pathname).length === 2;
+      await new Promise((r) => setTimeout(r, 400));
+      if (refused && pathname.endsWith("/photos"))
+        return route.fulfill({ status: 415, body: "Not a picture." });
+      return route.continue();
+    });
+    await open(page, `${base}/jobs/new`);
+    const samples = join(dir, "public", "images", "samples");
+    const sample = readFileSync(
+      join(samples, readdirSync(samples).find((f) => f.endsWith(".webp")) ?? ""),
+    );
+    const file = (name) => ({ name, mimeType: "image/webp", buffer: sample });
+    const form = page.locator('[data-kit="model-form"]');
+    const pickers = form.locator('input[type="file"]');
+    await pickers.nth(0).setInputFiles(["one.webp", "two.webp", "three.webp"].map(file));
+    await pickers.nth(1).setInputFiles(file("before.webp"));
+    const save = form.locator('[data-part="actions"] button[type="submit"]');
+    if (!(await save.isDisabled()) || (await save.innerText()) !== "Adding…")
+      throw new Error("the job can be saved while its pictures are on their way");
+    await form.getByLabel(/^Title/).fill("Pictures and words at once");
+    await form.getByLabel(/^Title/).press("Enter");
+    await form.getByRole("alert").getByText("two.webp: Not a picture.").waitFor();
+    await form.getByRole("button", { name: "Create job", exact: true }).click();
+    await page.waitForURL((url) => !url.pathname.endsWith("/new"));
+    await page.unroute("**/files/job/**");
+    const made = query(
+      dir,
+      "SELECT photos, before FROM jobs WHERE title = 'Pictures and words at once'",
+    );
+    const kept = made.map((job) =>
+      [job.photos, job.before].map((p) => JSON.parse(p ?? "[]").length),
+    );
+    if (JSON.stringify(kept) !== "[[2,1]]")
+      throw new Error(`the job kept ${JSON.stringify(kept)} pictures, not one job with 2 and 1`);
+    console.log(
+      "  ✓ painter: saving waits for pictures on their way, two picture fields and a title filled meanwhile all stay, and a refused picture is named",
+    );
   } catch (error) {
     console.log(
       `  ✗ painter: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
@@ -7048,14 +7260,20 @@ async function askPanelFlow(dir, base) {
             }),
           [words, isFinal, which],
         );
+      // Heard words come from outside React, which draws them a moment later: wait for that.
       await hear("my ta", false);
+      await askSheet.locator('[data-part="dictation-hearing"]').waitFor();
       if ((await questionBox.inputValue()) !== "show")
         throw new Error("words still being worked on were put in the box");
       await hear("my tasks", true);
-      if ((await questionBox.inputValue()) !== "show my tasks")
-        throw new Error(
-          `dictation did not add to what was typed: ${await questionBox.inputValue()}`,
-        );
+      const until = Date.now() + 5000 * P;
+      while ((await questionBox.inputValue()) !== "show my tasks") {
+        if (Date.now() > until)
+          throw new Error(
+            `dictation did not add to what was typed: ${await questionBox.inputValue()}`,
+          );
+        await page.waitForTimeout(50);
+      }
       // Never sent by itself: no turn in the log.
       if (await askSheet.locator('[data-chat="turn"]').count())
         throw new Error("dictation sent the question");
@@ -9038,30 +9256,39 @@ async function aiMarkCheck(dir, base) {
   // An order page's choices (OrderPage.tsx): each sample picture an AI made is marked there too.
   // The choices are the records of the page's own model, so only that model's sample pictures
   // show there: an app whose other records have pictures has none to mark on this page.
-  const ordered = ir.pages
-    .flatMap((page) => (page.pattern.kind === "order" ? [page.pattern.from] : []))
-    .map((model) => join(dir, "samples", `${model}.yml`))
-    .filter((path) => existsSync(path))
-    .map((path) => readFileSync(path, "utf8"))
-    .join("\n");
+  // Each model's sample file is read once, however many order pages take their choices from it;
+  // every page is then held to its own model's samples.
+  const sampleOf = new Map();
+  for (const page of ir.pages) {
+    const model = page.pattern.kind === "order" ? page.pattern.from : undefined;
+    const path = model && join(dir, "samples", `${model}.yml`);
+    if (model && !sampleOf.has(model))
+      sampleOf.set(model, existsSync(path) ? readFileSync(path, "utf8") : "");
+  }
+  const ordered = [...sampleOf.values()].join("\n");
+  const orderPages = ir.pages.filter((page) => page.pattern.kind === "order");
   if (orderRoutes.length && ordered.includes("generated: true"))
     try {
       await asyncStep("an order page's choices with pictures an AI made are marked", async () => {
-        const html = (
-          await Promise.all(orderRoutes.map(async (r) => (await fetch(`${base}${r}`)).text()))
-        ).join("");
-        const choices = html.split('data-part="choice"').slice(1);
-        const pictured = choices.filter((c) => c.split("</li>")[0].includes('src="/files/'));
-        const unmarked = pictured.filter(
-          (c) => !c.split("</li>")[0].includes('data-part="ai-mark"'),
-        );
-        if (!pictured.length) throw new Error("no choice with a picture on the order page");
-        // A sample picture of the maker's own (no generated: true) is rightly left unmarked.
-        const own = (ordered.match(/\bfile: [^,}]+,[^}]*\}/g) ?? []).filter(
-          (p) => !p.includes("generated: true"),
-        ).length;
-        if (unmarked.length > own)
-          throw new Error(`${unmarked.length} of ${pictured.length} choices unmarked`);
+        let shown = 0;
+        for (const page of orderPages) {
+          const html = await (await fetch(`${base}${page.route}`)).text();
+          const choices = html.split('data-part="choice"').slice(1);
+          const pictured = choices.filter((c) => c.split("</li>")[0].includes('src="/files/'));
+          const unmarked = pictured.filter(
+            (c) => !c.split("</li>")[0].includes('data-part="ai-mark"'),
+          );
+          shown += pictured.length;
+          // A sample picture of the maker's own (no generated: true) is rightly left unmarked.
+          const own = (
+            sampleOf.get(page.pattern.from).match(/\bfile: [^,}]+,[^}]*\}/g) ?? []
+          ).filter((p) => !p.includes("generated: true")).length;
+          if (unmarked.length > own)
+            throw new Error(
+              `${page.route}: ${unmarked.length} of ${pictured.length} choices unmarked`,
+            );
+        }
+        if (!shown) throw new Error("no choice with a picture on the order page");
       });
     } catch {
       // Reported by the step.
@@ -9122,6 +9349,10 @@ async function legalCheck(dir, base) {
   if (parts < 5) problems.push(`only ${parts} parts`);
   for (const word of ["cookie", "sign in", "90 days"])
     if (!html.toLowerCase().includes(word)) problems.push(`nothing about "${word}"`);
+  // A contact form on a record's page mails what is written: said, and not that mail is only for
+  // signing in (T4665).
+  if (/^ {4}contact: (owner|\{ to:)/m.test(spec) !== html.includes("what you write is mailed"))
+    problems.push("a contact form's mail is not told as the app has it");
   const home = await (await fetch(`${base}/`)).text();
   if (!home.includes(`href="${route}"`)) problems.push("the home page does not link to it");
   const ok = problems.length === 0;
@@ -11257,7 +11488,7 @@ for (const [index, example] of examples.entries()) {
         const found = readdirSync(assets).filter(
           (file) =>
             file.endsWith(".css") &&
-            /url\(["']?data:(?:font|application\/(?:x-)?font)/.test(
+            /url\(\s*["']?\s*data:(?:font|application\/(?:x-)?font|application\/octet-stream)/i.test(
               readFileSync(join(assets, file), "utf8"),
             ),
         );
@@ -12644,6 +12875,11 @@ test("the session cookie's name and attributes", async () => {
       }
       if (example === "restaurant") await restaurantFlow(base);
       if (example === "painter") await painterFlow(dir, base);
+      if (example === "builder")
+        step(
+          "an app made before its contact form had an outbox gets it by one added migration",
+          () => contactOutboxMigration(dir),
+        );
       if (example === "crm") {
         await importFlow(dir, base);
         const browser = await chromium.launch();
