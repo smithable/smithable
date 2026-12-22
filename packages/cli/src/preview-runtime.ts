@@ -844,11 +844,13 @@ if (typeof window !== "undefined" && window.parent !== window) {
     try {
       sessionStorage.setItem(SIGNING_OUT, "");
     } catch {}
+    // An answer that comes after the page moved on (a sign-in goes by the sign-in page) is old.
+    const asked = location.pathname;
     if (midway && window.fetch)
       window
         .fetch("/api/auth/get-session", { cache: "no-store", credentials: "same-origin" })
         .then((answer) => (answer.ok ? answer.json() : { failed: true }))
-        .then((session) => session === null && signedOut())
+        .then((session) => session === null && location.pathname === asked && signedOut())
         .catch(() => {});
   }
   document.addEventListener(

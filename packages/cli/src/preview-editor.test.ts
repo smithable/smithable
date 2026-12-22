@@ -452,6 +452,17 @@ test("a page loaded in the middle of a sign-out tells Studio once the session is
   const lost = page("/sign-in", kept);
   lost.tick();
   expect(lost.clicked).toEqual(["sign-in"]);
+  // An answer of nobody that comes after the page went on to sign in again is old: not told.
+  const late: Record<string, string> = {};
+  const before = page("/home", late);
+  before.send({ type: "smithable:select-mode", on: false });
+  before.signOut();
+  const moved = page("/home", late);
+  moved.session(null);
+  moved.navigate("/sign-in?redirect=/home");
+  await flush();
+  moved.send({ type: "smithable:select-mode", on: false });
+  expect(moved.posted.map((m) => m.type)).not.toContain("signed-out");
 });
 
 test("Follow's sign-in page (?as=) is left to sign in as the sample user, never as admin (T1752)", () => {
