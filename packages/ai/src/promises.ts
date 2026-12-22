@@ -145,12 +145,25 @@ const BY_PHONE = /(?<!\p{L})(?:call|phone|ring|visit|e-?mail)(?!\p{L})[^.,\n]* t
 const THEN_BY_PHONE =
   /^\S* (?:by|over the|on the|via|per) (?:phone|telephone|e-?mail|telefon|e-?post)/iu;
 
-/** Who sends it, where a clause of its own names them: ", and our volunteers submit the form". */
-const SENDER =
-  /(?:^|[,;:]|(?<!\p{L})(?:and|but|while|or|och|men|medan)(?= ))\s*(our |the |my |vår |våra |min |mina )?(?:[\p{L}-]+ )??([\p{L}-]+) (?:(?:can|could|may|will|should|must|also|kan|får|ska|också) )*(?:submit|send|fill|complete|use|make|request|ask|skicka|fylla|fyller|använda|använder|be|ber|begär)s?r?(?!\p{L})[^.,;]*(?:form|enquir|inquir|quote|estimate|formulär|förfråg|offert)/giu;
+/**
+ * Who sends it, where a clause of its own names them: ", and our volunteers submit the form". The
+ * clause ends at the next "and", and few words lead to the form, so the pattern stays fast.
+ */
+const AND = "and|but|while|or|och|men|medan";
+const HELPS =
+  "can|could|may|might|will|should|must|also|usually|often|(?:want|need|have|get)s? to|has to|kan|får|ska|skall|vill|brukar|måste|bör|också|ofta";
+const SENDS =
+  "(?:submit|send|fill|complete|use|make|request|ask|skicka|fylla|fyller|använda|använder|be|ber|begär)s?r?";
+const SENT = String.raw`(?:[\p{L}-]*-)?(?:forms?(?!\p{L})|enquir|inquir|quotes?(?!\p{L})|estimates?(?!\p{L})|\p{L}*(?:formulär|förfråg|offert))`;
+const SENDER = new RegExp(
+  String.raw`(?:^|[,;:]|(?<!\p{L})(?:${AND})(?= )) ?(our |the |my |vår |våra |min |mina )?(?:[\p{L}-]+ )??([\p{L}-]+) (?:(?:${HELPS}) )*${SENDS}(?: (?!(?:${AND}) )[\p{L}-]+){0,6}? ${SENT}`,
+  "giu",
+);
 /** Those a public form is for, and the words that only carry on from whoever came before. */
-const FROM_OUTSIDE =
-  /^(?:visitors?|customers?|clients?|guests?|people|persons?|any(?:one|body)|every(?:one|body)|public|they|you|who|that|which|and|or|to|then|can|could|may|will|should|must|also|\p{L}+ly|besökar(?:e|na)|kund(?:er|erna)?|gäst(?:er|erna)?|folk|alla|man|de|som|och|eller|att|sedan|kan|får|ska|också)$/iu;
+const FROM_OUTSIDE = new RegExp(
+  String.raw`^(?:visitors?|customers?|clients?|guests?|people|persons?|any(?:one|body)|every(?:one|body)|public|they|you|who|that|which|to|then|(?:web)?site|(?:home)?page|app|webbplats(?:en)?|(?:hem|webb)?sidan?|appen|(?!family)\p{L}+ly|besökar(?:e|na)|kund(?:er|erna)?|gäst(?:er|erna)?|folk|alla|man|de|som|eller|att|sedan|${AND}|${HELPS})$`,
+  "iu",
+);
 
 /** Whether the sentence gives its form to somebody else than those it is open to. */
 function sentByOthers(sentence: string): boolean {
@@ -174,8 +187,13 @@ const SHOWN =
   /(?<!\p{L})(?:visitors?|gallery|show(?:s|ing)?|sees?|besökare|galleri|visar?|ser?)(?!\p{L})/iu;
 
 /** "A website for a builder with photos of finished houses": what a site has, its visitors see. */
-const SITE_WITH =
-  /(?<!\p{L})(?:(?:web)?site|homepage|webbplats|webbsida|hemsida)(?!\p{L}).* (?:with|med) (.*)$/iu;
+function photosOnSite(sentence: string): boolean {
+  const [, ...site] = sentence.split(
+    /(?<!\p{L})(?:(?:web)?site|homepage|webbplats|webbsida|hemsida)(?!\p{L})/iu,
+  );
+  const [, ...has] = site.join(" ").split(/(?<!\p{L})(?=(?:with|med) )/iu);
+  return PHOTOS.test(has.join(""));
+}
 
 /** Words before "page" that name no page of their own: the site itself, or any page. */
 const PLAIN = new Set(
@@ -314,21 +332,20 @@ function contactMissing(app: App, all: string): Unkept | undefined {
 /** What a missing form is called. */
 export const A_FORM = "a form for visitors to write to you";
 
-/** What a form asks for beside who it is from. */
-const says = ({ type, byApp, formula }: FieldIR) =>
+/** What a form asks for beside who it is from: their name, how to reach them, a box to tick. */
+const says = ({ name, type, byApp, formula }: FieldIR) =>
   !byApp &&
   !formula &&
   type.kind !== "relation" &&
-  !(type.kind === "scalar" && ["email", "phone", "bool"].includes(type.name));
+  !(type.kind === "scalar" && ["email", "phone", "bool"].includes(type.name)) &&
+  !(type.kind === "scalar" && type.name === "string" && /(?:name|namn)$/i.test(name));
 
 /**
- * Whether a record has room for what a visitor writes: a text, or more than a name. A sign-up for
- * an event or a newsletter has none, whatever it is called.
+ * Whether a record has room for what a visitor writes. A sign-up for an event or a newsletter has
+ * none, whatever it is called.
  */
-const takesWords = ({ ir }: App, model: string) => {
-  const asks = ir.models.find((m) => m.name === model)?.fields.filter(says) ?? [];
-  return asks.length > 1 || asks.some((f) => f.type.kind === "scalar" && f.type.name === "text");
-};
+const takesWords = ({ ir }: App, model: string) =>
+  ir.models.some((m) => m.name === model && m.fields.some(says));
 
 /** Whether visitors can add this model's records somewhere they may open. */
 const takesForm = (model: string, open: PageIR[]) =>
@@ -365,10 +382,17 @@ function formMissing(app: App, said: string): Unkept | undefined {
   if (added.some((m) => takesForm(m, open) && takesWords(app, m))) return undefined;
   if (open.some((p) => p.contact?.to)) return undefined;
   const what = A_FORM;
-  // Only for records the draft itself already lets visitors add, and without a form of their own yet
-  // (a sign-up has its). Opening one is the person's to say.
-  const may = added.filter((m) => !takesForm(m, open));
-  if (!may.length || !open.length) return { what };
+  // Only for records the draft itself already lets visitors add. Opening one is the person's to say.
+  if (!added.length || !open.length) return { what };
+  // A record with a form of its own and no room to write is not offered a second form, only the room.
+  const placed = added.filter((m) => takesForm(m, open));
+  const room = placed.length
+    ? `Visitors already have a form for ${placed.join(", ")}, with nowhere to write a message. When that is what visitors write to the team, give it a field for the message (addField, type text) and add no other form. `
+    : "";
+  const may = added
+    .filter((m) => !placed.includes(m))
+    .sort((a, b) => Number(takesWords(app, b)) - Number(takesWords(app, a)));
+  if (!may.length) return { what, fix: `${room}${NO_ACCESS}` };
   const links = app.ir.models
     .filter((m) => may.includes(m.name))
     .flatMap((m) =>
@@ -377,7 +401,7 @@ function formMissing(app: App, said: string): Unkept | undefined {
     .join(", ");
   return {
     what,
-    fix: `Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${open[0]?.id}", "section": "contact", "form": "${may[0]}" }; removeSection first when the page has one without a form). A form's model has a text field for the message (addField first when it has none) and no field that refers to another record${links ? `, and ${links}: take that field away first (removeField), when the message makes sense without it` : ""}. A new model would not do: visitors may not add to it. ${NO_ACCESS}`,
+    fix: `${room}Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${open[0]?.id}", "section": "contact", "form": "${may[0]}" }; removeSection first when the page has one without a form). A form's model has a text field for the message (addField first when it has none) and no field that refers to another record${links ? `, and ${links}: take that field away first (removeField), when the message makes sense without it` : ""}. A new model would not do: visitors may not add to it. ${NO_ACCESS}`,
   };
 }
 
@@ -395,9 +419,7 @@ function photosMissing(app: App, text: string): Unkept | undefined {
   const shown = text
     .split(/[.!?\n]/)
     .some(
-      (one) =>
-        !CLOSED.test(one) &&
-        ((PHOTOS.test(one) && SHOWN.test(one)) || PHOTOS.test(SITE_WITH.exec(one)?.[1] ?? "")),
+      (one) => !CLOSED.test(one) && ((PHOTOS.test(one) && SHOWN.test(one)) || photosOnSite(one)),
     );
   if (pictured(app, shown ? openPages(app) : []).length) return undefined;
   if (openPages(app).some((p) => p.sections.some((s) => s.kind === "gallery"))) return undefined;

@@ -234,12 +234,21 @@ test.each([
   ["Visitors read our news and our new drivers can fill in the feedback form.", []],
   ["A public site. Our volunteers send an enquiry when stock is low.", []],
   ["Besökare ser katalogen, och våra volontärer kan skicka en förfrågan.", []],
+  // The visitors' own clause ends before the others' begins.
+  ["Visitors can use the catalogue and our volunteers submit the contact form.", []],
+  ["Besökare kan använda katalogen och våra volontärer skickar en förfrågan.", []],
+  ["Besökare ser katalogen och våra volontärer brukar skicka en förfrågan.", []],
+  ["Visitors browse the catalogue, and our family submits the contact form.", []],
+  ["Visitors browse the catalogue, and our volunteers usually have to fill in the form.", []],
   // Visitors all the same: named so, carried on from, or the only ones there are.
   ["Visitors can browse the catalogue, and our customers submit the contact form.", [FORM]],
   ["Visitors can browse the catalogue, and then submit the contact form.", [FORM]],
   ["Visitors can browse the catalogue, and easily send an enquiry.", [FORM]],
   ["Our volunteers submit the contact form, and visitors submit the contact form.", [FORM]],
   ["A roofer's site. Homeowners request a quote.", [FORM]],
+  ["Our site makes it easy to request a quote.", [FORM]],
+  ["Our homepage should make people request a quote.", [FORM]],
+  ["Vår hemsida ska använda ett kontaktformulär.", [FORM]],
   ["Besökare ser katalogen och kan skicka en förfrågan.", [FORM]],
 ])("who writes the form: %s", (text, missing) => {
   expect(names(bare, text)).toEqual(missing);
@@ -256,12 +265,31 @@ test("a form with no room for a message is not the form to write to the team", (
   });
   const text = "A public site for a club, with a contact form.";
   const signUp = site("SignUp", "name: string!, email: email!, agreed: bool!");
-  // Named, and nothing for the model to do: the sign-up is not what visitors write to the team.
-  expect(unkeptPromises(signUp, text)).toEqual([{ what: FORM }]);
+  // Named, and no second form for it: only room to write, if that is what visitors write to the team.
+  const [missing, ...rest] = unkeptPromises(signUp, text);
+  expect(rest).toEqual([]);
+  expect(missing?.what).toBe(FORM);
+  expect(missing?.fix).toContain("already have a form for SignUp, with nowhere to write a message");
+  expect(missing?.fix).not.toContain("addSection");
   // By what it asks for, whatever it is called.
   expect(names(site("SignUp", "name: string!, email: email!, message: text!"), text)).toEqual([]);
   expect(names(site("Lead", "name: string!, phone: phone!, job: string!"), text)).toEqual([]);
   expect(names(site("Lead", "name: string!, kind: roof | wall"), text)).toEqual([]);
+  expect(names(site("Enquiry", "email: email!, message: string!"), text)).toEqual([]);
+  const person = "firstName: string!, lastName: string!, email: email!";
+  expect(names(site("SignUp", person), text)).toEqual([FORM]);
+  // An enquiry with a form and no message gets the room, beside a sign-up that has no form yet.
+  const enquiry = site("Enquiry", "email: email!");
+  const both = {
+    "smithable.yml": enquiry["smithable.yml"].replace(
+      "models:\n",
+      "models:\n  Newsletter:\n    fields: { email: email! }\n",
+    ),
+    "smithable.auth.yml": `${AUTH}  create: [Newsletter, Enquiry]\n`,
+  };
+  expect(unkeptPromises(both, text)[0]?.fix).toMatch(
+    /^Visitors already have a form for Enquiry, .*\(addField, type text\) and add no other form\. /,
+  );
 });
 
 test("photos on a website are for its visitors, unless the sentence is about others", () => {
@@ -828,5 +856,7 @@ test("a long description is read quickly, whatever it holds", () => {
   const start = Date.now();
   for (const word of ["roof ", "a, ", "contact ", "no ", "customers with ", "a page ", "send "])
     names(bare, word.repeat(20_000));
+  names(bare, "and volunteers send ".repeat(5000));
+  names(bare, `${"site ".repeat(1500)}photos`);
   expect(Date.now() - start).toBeLessThan(3000);
 });
