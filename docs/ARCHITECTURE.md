@@ -10,6 +10,7 @@ This document records architectural decisions. When a decision changes, update i
  smithable.ux.yml         HOW it looks and feels: layout, density, ordering, theme
  smithable.content.yml    WHAT visitors read: labels, page texts, landing copy
  smithable.context.yml    HOW to implement it (stack, conventions, implementation guidance)
+ smithable.kept.yml       WHAT THE OWNER EXPECTS (rules to keep checked)
         │
         ▼  parse + validate
  Semantic model
@@ -212,7 +213,7 @@ queue compositions in CRM/invoicing cover workflow needs; no new page kind or ta
 
 ## 3. Companion files
 
-`smithable.yml` stays focused on functionality. Four companion files hold concerns that would otherwise clutter it. All of them are validated by JSON Schema, modified through operations, and edited with comment-preserving writes. Only `smithable.context.yml` may mention technology.
+`smithable.yml` stays focused on functionality. Five companion files hold concerns that would otherwise clutter it. All of them are validated by JSON Schema, modified through operations, and edited with comment-preserving writes. Only `smithable.context.yml` may mention technology.
 
 ### 3.1 `smithable.auth.yml`: users, roles and exposure
 
@@ -370,6 +371,10 @@ payments: { provider: mollie }   # stripe | mollie | fake
 ```
 
 It is checked against a JSON Schema like the other companions. It has structured fields where possible and one free-text `guidance` field for implementation preferences. It never contains functional requirements. As built (M15), `packages` names libraries for custom code at exact versions (`packages: { chart.js: 4.4.1 }`, or the `setPackage` operation, so hosted projects and the AI coder can add one without a terminal); the generator adds them to `package.json`, and the stack profile's own packages are refused. `payments.provider` names the payment provider of a spec's `payments` section (docs/design/payments.md §3.5), one per app; the provider is implementation, so it is here and never in `smithable.yml`, and its keys are settings. Without it development and preview use `fake` and a release refuses to start the payments; `smithable validate` says so as a note. `setPaymentProvider` writes it.
+
+### 3.5 `smithable.kept.yml`: the rules the owner keeps checked
+
+What the owner expects, whatever the app does: a sentence, the rule in `smithable.yml` it is about, a role, and an answer for each of a few moments ([design/keep-checking.md](design/keep-checking.md)). A file of its own because its concern is one no other has: beside the rule it checks, one edit would change both. One kind of rule can be kept, a capacity's `cancelUntil`. Only a person writes it (`keepRule`, `confirmRule`, `dropRule`; no model or MCP client is offered them, and `editSpec` does not take the file).
 
 ## 4. Semantic operations
 
@@ -574,6 +579,7 @@ operation(s) → validate → write manifest → compile → migrate (dev DB) �
 - **The repository is the app's own.** It starts at the app's folder. An app made inside another repository (the first steps in the README make it inside the clone of Smithable) gets its own at its first change: otherwise its changes and undo would be commits in that repository, and that repository's other edits would stand in their way.
 - **Data comes back too.** Before migrating, the dev database is copied with SQLite's `VACUUM INTO` to `data/.smithable/snapshots/` (ignored by Git, like the rest of `data/`), and the commit records which snapshot belongs to it. Undo restores it.
 - **Migrations never ask.** Renames become a custom migration with `RENAME COLUMN` (and the schema snapshot is updated to match), so drizzle-kit never has to ask whether a dropped and an added column were a rename. Other changes use drizzle-kit's normal generation. The migration is applied to the dev database immediately.
+- **A kept rule never follows the rule it checks** (§3.5). After every operation, core follows a renamed model or field in `smithable.kept.yml` and makes a right fingerprint again; a rule that lost its role, model or date, or whose date is now on another kind of record, loses the owner's yes, whatever did it (`settleKept`). The undo of an earlier change and a version applied go through the same step. `forecastKept` works out from the spec alone what each answer would now be: before Apply the consequences name the answers a change turns, or ask about a deadline moved to a moment nobody answered. The forecast is made again each time and never stored, and it can only take a pass away, never give one. Running the rules against the app is a check still to be built.
 - **Destructive changes need confirmation** (`--yes` on the CLI) and say what they affect, e.g. "this deletes the phone column; 8 of 8 customers have a value for it". Making a field required is refused while rows have no value for it.
 
 ## 9. AI layer

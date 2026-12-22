@@ -121,7 +121,7 @@ before side and the after side are one object read twice. `consequences` is a li
 
 ```ts
 interface Consequence {
-  about: "records" | "access" | "custom-code" | "outside" | "media";
+  about: "records" | "access" | "custom-code" | "outside" | "media" | "kept";
   says: string;               // "4 of 31 orders lose their discount code"
   undo: "full" | "data-snapshot" | "none";
 }
@@ -132,6 +132,9 @@ interface Consequence {
   (`requiredButEmpty`, still refused). The host counts with the queries `dataImpact` runs.
 - **access**: who gains or loses what, from the access rules before and after (the reading
   `explain-access.md` and `answerQuestion` use): "Members can no longer see invoices".
+- **kept**: a rule the owner keeps checked ([keep-checking.md](keep-checking.md) §6) that the
+  change turns an answer of, moves to a moment nobody answered, or can no longer be checked; it
+  names the `rule`.
 - **custom-code**: the files in `src/custom/**` that use what changes (`customUsers`, widened
   from three operations to every effect through the index's `findImplementation`).
 - **outside**: what undo cannot take back: mail or calls that start or stop firing, a timer

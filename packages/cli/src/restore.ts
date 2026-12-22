@@ -6,11 +6,16 @@ import {
   type AuthIR,
   type Effect,
   GRANT_KEYS,
+  type KeptNames,
+  keptConsequences,
   type ModelIR,
+  renameKept,
   type SpecIR,
+  settleKept,
   storageOf,
   typeKey,
   validateAuth,
+  validateKept,
   validateSpec,
   YamlEditor,
   type YamlValue,
@@ -24,6 +29,7 @@ import { type FilesPlan, type LockedOperation, type Outcome, runFilesChange } fr
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
+import { mayBeAnother, noteChange, type Remade, stepsDone } from "./recorded-steps.js";
 
 /**
  * Apply this version (docs/design/apply-old-version.md): an earlier version's definition made
@@ -117,6 +123,8 @@ export interface RestorePlan {
   lost: { key: string; says: string }[];
   /** The roles the version lacks that people hold now (§4.6). */
   rolesGone: { role: string; people: number }[];
+  /** What the version does to the rules the owner keeps checked, in words. */
+  kept: string[];
   effects: Effect[];
   /** The renames taken back, for the record. */
   renamed: { model?: string; from: string; to: string }[];
@@ -149,6 +157,10 @@ export function restorePlan(dir: string, change: string): RestorePlan | string {
     ...then,
     [SPEC_FILES.auth]: keepAccessKeys(thenAuth, auth),
   };
+  // The rules the owner keeps checked are today's too: an old version is when they matter most.
+  delete wanted[SPEC_FILES.kept];
+  const kept = now[SPEC_FILES.kept];
+  if (kept !== undefined) wanted[SPEC_FILES.kept] = kept;
   const files = managedDiff(now, wanted);
   const problems = validateManaged(dir, files);
   if (problems.length)
@@ -170,8 +182,21 @@ export function restorePlan(dir: string, change: string): RestorePlan | string {
   const holders = roleHolders(dir);
   // What cannot be counted is never taken as nothing to lose.
   if (shape.unread || !holders) return UNREAD;
-  const access = accessBlock(authOf(auth, today), authOf(wanted[SPEC_FILES.auth], target), holders);
-  const roles = new Set(authOf(wanted[SPEC_FILES.auth], target)?.roles.map((r) => r.name) ?? []);
+  const targetAuth = authOf(wanted[SPEC_FILES.auth], target);
+  const rules =
+    kept === undefined
+      ? undefined
+      : keptThen(
+          dir,
+          version.sha,
+          kept,
+          renames,
+          { ir: today, auth: authOf(auth, today) },
+          { ir: target, auth: targetAuth },
+        );
+  if (rules && rules.text !== kept) files[SPEC_FILES.kept] = rules.text;
+  const access = accessBlock(authOf(auth, today), targetAuth, holders);
+  const roles = new Set(targetAuth?.roles.map((r) => r.name) ?? []);
   const rolesGone = [...holders]
     .filter(([role, people]) => people > 0 && !roles.has(role))
     .map(([role, people]) => ({ role, people }));
@@ -183,6 +208,7 @@ export function restorePlan(dir: string, change: string): RestorePlan | string {
     goes: shape.goes,
     lost: shape.lost,
     rolesGone,
+    kept: rules?.says ?? [],
     effects: shape.effects,
     renamed: [
       ...renames.models.map((m) => ({ from: m.now, to: m.was })),
@@ -213,8 +239,8 @@ export function lossRefusal(plan: RestorePlan): string | undefined {
 
 /**
  * A short name for what a plan asks to be agreed to: the version, the files, the access it widens,
- * what comes and goes, the values lost and the roles taken (not their counts, which a running app
- * changes). Given back with the answer (`--plan`), it binds the answer to the plan that was seen.
+ * what comes and goes, the values lost, the roles taken (not their counts, which a running app
+ * changes) and the kept rules it breaks. Given back with the answer (`--plan`), it binds the answer to the plan that was seen.
  */
 export function planDigest(plan: RestorePlan): string {
   const seen = {
@@ -225,6 +251,7 @@ export function planDigest(plan: RestorePlan): string {
     goes: plan.goes,
     lost: plan.lost.map((l) => l.key).sort(),
     rolesGone: plan.rolesGone.map((r) => r.role).sort(),
+    ...(plan.kept.length ? { kept: plan.kept } : {}),
   };
   return createHash("sha256").update(JSON.stringify(seen)).digest("hex").slice(0, 12);
 }
@@ -247,6 +274,10 @@ function studioReview(plan: RestorePlan): StudioRestoreReview {
   return lossRefusal(plan) ? { output } : { output, plan: planDigest(plan) };
 }
 
+/** What a version does to the rules the owner keeps. */
+const keptWords = (plan: RestorePlan) =>
+  ["Rules you keep:", ...plan.kept.map((a) => `  ${a}`)].join("\n");
+
 /** What `--check` and the confirmation say: the access block first, then the shape, then the records. */
 export function planText(plan: RestorePlan): string {
   const lines = [
@@ -255,6 +286,7 @@ export function planText(plan: RestorePlan): string {
   if (plan.access.length) lines.push("Access:", ...plan.access.map((a) => `  ${a}`));
   if (plan.comesBack.length) lines.push("Comes back:", ...plan.comesBack.map((a) => `  ${a}`));
   if (plan.goes.length) lines.push("Goes:", ...plan.goes.map((a) => `  ${a}`));
+  if (plan.kept.length) lines.push(keptWords(plan));
   const refusal = lossRefusal(plan);
   lines.push(refusal ?? "Your records stay as they are.");
   return `${lines.join("\n")}\n`;
@@ -357,6 +389,7 @@ export async function restore(
               ? [`Comes back:\n${plan.comesBack.map((a) => `  ${a}`).join("\n")}`]
               : []),
             ...(plan.goes.length ? [`Goes:\n${plan.goes.map((a) => `  ${a}`).join("\n")}`] : []),
+            ...(plan.kept.length ? [keptWords(plan)] : []),
             ...(refusal ? [refusal] : []),
             `${plan.rolesGone.length ? "With the answer yes, those people are left without that role. " : ""}Run again with ${answer(plan, flags.mcp)} to apply it${plan.lost.length ? "; those values are deleted" : ""}.`,
           ].join("\n");
@@ -364,6 +397,7 @@ export async function restore(
         if (plan.access.length) io.out(`Access:\n${plan.access.map((a) => `  ${a}\n`).join("")}`);
         // Said with the answer given beforehand too, so what goes is never deleted unseen.
         if (refusal) io.out(`${refusal}\n`);
+        if (plan.kept.length) io.out(`${keptWords(plan)}\n`);
         const lost = plan.lost.map((l) => l.key);
         const result: FilesPlan = {
           files: plan.files,
@@ -395,13 +429,66 @@ export async function restore(
   );
 }
 
+/**
+ * The rules the owner keeps, as they stand after a version is applied: today's, on the version's
+ * names, each with its yes only while what it is about is the same since the version (a field or a
+ * role taken away and made again is another), and what the version does to them, in words.
+ */
+function keptThen(
+  dir: string,
+  version: string,
+  text: string,
+  { names, remade }: Renames,
+  today: { ir: SpecIR; auth: AuthIR | undefined },
+  target: { ir: SpecIR; auth: AuthIR | undefined },
+): { text: string; says: string[] } {
+  const editor = new YamlEditor(text);
+  renameKept(editor, names, today.ir);
+  const { rules } = validateKept({ path: SPEC_FILES.kept, text: editor.text });
+  const lasting = new Set(
+    rolesSince(
+      dir,
+      version,
+      rules.map((r) => r.as),
+    ),
+  );
+  for (const rule of rules)
+    if (rule.confirmed && (mayBeAnother(remade, rule.as) || !lasting.has(rule.as)))
+      editor.remove(["rules", rule.name, "confirmed"]);
+  settleKept(editor, target, { text, ir: today.ir, names });
+  const says = keptConsequences({ ...today, text }, { ...target, text: editor.text }, names);
+  return { text: editor.text, says: says.map((c) => c.says) };
+}
+
+/** Of these roles, the ones every commit from the version to now has; one that cannot be read has none. */
+function rolesSince(dir: string, version: string, roles: string[]): string[] {
+  const range = git(dir, ["rev-list", "--first-parent", `${version}..HEAD`]);
+  if (!range.ok) return [];
+  let left = [...new Set(roles)];
+  for (const sha of [version, ...range.out.split("\n").filter(Boolean)]) {
+    if (!left.length) break;
+    const shown = git(dir, ["show", `${sha}:./${SPEC_FILES.auth}`]);
+    const has = shown.ok
+      ? validateAuth({ path: SPEC_FILES.auth, text: shown.out }).auth?.roles.map((r) => r.name)
+      : undefined;
+    left = left.filter((role) => has?.includes(role));
+  }
+  return left;
+}
+
 /** A model or field as it is now and as the version names it. */
 interface Renames {
   models: { now: string; was: string }[];
   fields: { model: string; now: string; was: string; reference: boolean }[];
+  /** Today's names as the version has them: undefined for what is not the version's, by its history. */
+  names: KeptNames;
+  /** What several operations in one change may have taken away and made again, which its files do not show. */
+  remade: Remade;
   /** The history since the version could not be followed: what was renamed is not known. */
   unresolved?: boolean;
 }
+
+const NO_NAMES: KeptNames = { model: () => undefined, field: () => undefined };
 
 /**
  * The renames between a version and now, read from the recorded operations (each commit's
@@ -460,44 +547,6 @@ function recordedRenames(dir: string, version: string, today: SpecIR, then: Spec
           fields.set(key, args.to);
     }
   };
-  // A commit's recorded steps, in order: a batch's operations, an applied version's renames.
-  const steps = (
-    message: string,
-  ): { op?: string; args: Record<string, unknown>; back?: boolean }[] => {
-    let recorded: { op?: string; args?: Record<string, unknown> } = {};
-    try {
-      recorded = JSON.parse(trailer(message, "Smithable-Op") ?? "{}");
-    } catch {}
-    const args = recorded.args ?? {};
-    if (recorded.op === "batch" && Array.isArray(args.operations))
-      return (args.operations as { op?: string; args?: Record<string, unknown> }[]).map((s) => ({
-        op: s.op,
-        args: s.args ?? {},
-      }));
-    if (recorded.op === "restoreVersion" && Array.isArray(args.renamed))
-      return (args.renamed as { model?: string; from: string; to: string }[]).map((r) => ({
-        op: r.model ? "renameField" : "renameModel",
-        args: r,
-      }));
-    return [{ op: recorded.op, args }];
-  };
-  const revertOf = (message: string) => /This reverts commit ([0-9a-f]{40})/.exec(message)?.[1];
-  // What a commit did, a revert being what it reverted done backwards; undefined when the chain
-  // of reverts cannot be followed to its end (too deep, or a commit Git cannot find).
-  type Step = ReturnType<typeof steps>[number];
-  const effect = (message: string, depth = 0): Step[] | undefined => {
-    const target = revertOf(message);
-    if (!target) return steps(message);
-    const reverted = depth < 8 ? git(dir, ["log", "-1", "--format=%B", target]) : undefined;
-    if (!reverted?.ok) return undefined;
-    return effect(reverted.out, depth + 1)
-      ?.reverse()
-      .map((step) => ({
-        ...step,
-        back: !step.back,
-        args: { ...step.args, from: step.args.to, to: step.args.from },
-      }));
-  };
   // The models and their fields as a commit left its spec; undefined when it cannot be read or
   // is not a map of models each with a map of fields.
   const shapeAt = (sha: string): Map<string, Set<string>> | undefined => {
@@ -522,12 +571,15 @@ function recordedRenames(dir: string, version: string, today: SpecIR, then: Spec
   // Every commit in turn, a revert as its change backwards. A model or field that is not in a
   // commit's spec under the name followed has gone, and one on that name later is another: its
   // identity ends there and no rename brings today's back as the version's.
-  if (!range.ok) return { models: [], fields: [], unresolved: true };
+  const remade: Remade = { records: false, roles: [] };
+  if (!range.ok) return { models: [], fields: [], names: NO_NAMES, remade, unresolved: true };
   for (const { sha, message } of entries) {
-    const done = effect(message);
+    const done = stepsDone(dir, message);
     const shape = shapeAt(sha);
-    if (!done || !shape) return { models: [], fields: [], unresolved: true };
+    if (!done || !shape)
+      return { models: [], fields: [], names: NO_NAMES, remade, unresolved: true };
     for (const step of done) rename(step.op, step.args, step.back);
+    noteChange(remade, done);
     for (const [name, current] of models)
       if (current !== undefined && !shape.has(current)) models.set(name, undefined);
     for (const [key, current] of fields) {
@@ -537,7 +589,16 @@ function recordedRenames(dir: string, version: string, today: SpecIR, then: Spec
     }
   }
   const model = (ir: SpecIR, name: string) => ir.models.find((m) => m.name === name);
-  const result: Renames = { models: [], fields: [] };
+  const modelThen = (now: string) => [...models].find(([, current]) => current === now)?.[0];
+  const names: KeptNames = {
+    model: modelThen,
+    field: (owner, now) => {
+      const prefix = `${modelThen(owner)}\x1f`;
+      const found = [...fields].find(([key, is]) => is === now && key.startsWith(prefix));
+      return found?.[0].slice(prefix.length);
+    },
+  };
+  const result: Renames = { models: [], fields: [], names, remade };
   // A newer model on the old name goes (shapeChange counts what it holds); the rename stands.
   for (const [name, current] of models)
     if (current !== undefined && current !== name && model(today, current))
