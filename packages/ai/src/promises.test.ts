@@ -228,6 +228,64 @@ test("photos with a place and no picture are named by their records", () => {
   expect(photosToAdd(files, "A painter's site.", new Set())).toEqual([]);
 });
 
+test.each([
+  ["Visitors can browse the catalogue, and our volunteers submit the contact form.", []],
+  ["Visitors can browse the catalogue, and volunteers submit the contact form.", []],
+  ["Visitors read our news and our new drivers can fill in the feedback form.", []],
+  ["A public site. Our volunteers send an enquiry when stock is low.", []],
+  ["Besökare ser katalogen, och våra volontärer kan skicka en förfrågan.", []],
+  // Visitors all the same: named so, carried on from, or the only ones there are.
+  ["Visitors can browse the catalogue, and our customers submit the contact form.", [FORM]],
+  ["Visitors can browse the catalogue, and then submit the contact form.", [FORM]],
+  ["Visitors can browse the catalogue, and easily send an enquiry.", [FORM]],
+  ["Our volunteers submit the contact form, and visitors submit the contact form.", [FORM]],
+  ["A roofer's site. Homeowners request a quote.", [FORM]],
+  ["Besökare ser katalogen och kan skicka en förfrågan.", [FORM]],
+])("who writes the form: %s", (text, missing) => {
+  expect(names(bare, text)).toEqual(missing);
+});
+
+test("a form with no room for a message is not the form to write to the team", () => {
+  /** A public page's form for one kind of record that visitors may add. */
+  const site = (model: string, fields: string) => ({
+    "smithable.yml": SPEC.replace(
+      "pages:\n",
+      `models:\n  Event:\n    fields: { name: string! }\n  ${model}:\n    fields: { ${fields} }\npages:\n`,
+    ).replace("      hero:", `      hero:\n      contact: { form: ${model} }`),
+    "smithable.auth.yml": `${AUTH}  create: [${model}]\n`,
+  });
+  const text = "A public site for a club, with a contact form.";
+  const signUp = site("SignUp", "name: string!, email: email!, agreed: bool!");
+  // Named, and nothing for the model to do: the sign-up is not what visitors write to the team.
+  expect(unkeptPromises(signUp, text)).toEqual([{ what: FORM }]);
+  // By what it asks for, whatever it is called.
+  expect(names(site("SignUp", "name: string!, email: email!, message: text!"), text)).toEqual([]);
+  expect(names(site("Lead", "name: string!, phone: phone!, job: string!"), text)).toEqual([]);
+  expect(names(site("Lead", "name: string!, kind: roof | wall"), text)).toEqual([]);
+});
+
+test("photos on a website are for its visitors, unless the sentence is about others", () => {
+  const files = {
+    ...bare,
+    "smithable.yml": SPEC.replace(
+      "pages:\n",
+      "models:\n  Job:\n    fields: { name: string!, photos: pictures }\npages:\n  jobs: { crud: Job }\n",
+    ),
+  };
+  const text = "A website for a builder with photos of finished houses.";
+  expect(names(files, text)).toEqual([PHOTOS]);
+  expect(photosToAdd(files, text, new Set())).toEqual([]);
+  // Once visitors may see them, the place is there and only the pictures are missing.
+  const open = { ...files, "smithable.auth.yml": `${AUTH}  read: [Job]\n` };
+  expect(names(open, text)).toEqual([]);
+  expect(photosToAdd(open, text, new Set())).toEqual(["Jobs"]);
+  for (const other of [
+    "A website for a builder where staff log each job with photos.",
+    "A website for a builder. Each job has photos.",
+  ])
+    expect(names(files, other)).toEqual([]);
+});
+
 type Answer = { op: string; args: Record<string, unknown> }[] | string;
 /** The roofer's draft from these answers, one a round and none after them, and what was asked. */
 async function drafted(answers: Answer[], description = ROOFER) {
@@ -258,11 +316,12 @@ async function drafted(answers: Answer[], description = ROOFER) {
   };
 }
 const PUBLIC = { pages: ["home", "projects"], read: ["Project"], create: ["Enquiry"] };
+const ENQUIRY = { email: "email!", message: "text!", about: "Project" };
 const FIRST = [
   { op: "setApp", args: { name: "Fairweather", description: "A roofing firm's work." } },
   { op: "addModel", args: { model: "Project", fields: { name: "string!", about: "text" } } },
   { op: "addPage", args: { page: "projects", model: "Project" } },
-  { op: "addModel", args: { model: "Enquiry", fields: { email: "email!", about: "Project" } } },
+  { op: "addModel", args: { model: "Enquiry", fields: ENQUIRY } },
   { op: "addPage", args: { page: "enquiries", model: "Enquiry" } },
   { op: "addLandingPage", args: { page: "home" } },
   { op: "setPublic", args: PUBLIC },
