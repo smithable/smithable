@@ -1242,7 +1242,7 @@ test("a changed walk that a commit excuses is merged, with no question to GitHub
 });
 
 test("a trailer holds beside an older pass noted here, also when a run fails later (T4790)", () => {
-  const noted = `mkdir -p .git/verified/walk; printf 'Studio\\t2026-01-01T00:00:00.000Z\\n' > .git/verified/walk/$(git hash-object scripts/test-studio.mjs)`;
+  const noted = `mkdir -p .git/verified/walk; printf 'Studio\\t2026-01-01T00:00:00.000Z\\tscripts/test-studio.mjs\\tstudio:walk\\n' > .git/verified/walk/$(git hash-object scripts/test-studio.mjs)`;
   const step = "mkdir scripts; echo 1 > scripts/test-studio.mjs";
   const red = { id: 5, jobs: [job("one studio walk", "failure")] };
   const refused = walk([[red]], { mine: `${step}; ${noted}` });
@@ -1252,6 +1252,16 @@ test("a trailer holds beside an older pass noted here, also when a run fails lat
   const { run, landed } = walk([[red]], { mine: excused });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.ok(landed);
+});
+
+test("a walk that only names a changed helper in a comment has not run it (T4790)", () => {
+  const mine = `mkdir scripts; echo 'import "./flow.mjs";' > scripts/test-studio.mjs; echo '// import "./flow.mjs";' > scripts/test-studio-look.mjs; echo 1 > scripts/flow.mjs; git add -A; git commit -q -m walks -m 'Walk-not-run: both entries as they were'; echo 2 > scripts/flow.mjs`;
+  const by = (name) => walk([[{ id: 5, jobs: [job(name, "success")] }]], { mine });
+  const look = by("one studio look");
+  assert.equal(look.run.status, 1, look.run.stdout + look.run.stderr);
+  assert.match(look.run.stdout, /scripts\/flow\.mjs: no run has passed with it; run studio:walk/);
+  assert.ok(!look.landed);
+  assert.ok(by("one studio walk").landed);
 });
 
 test("outside a clone, a repository with walks or one that cannot be asked is refused (T4790)", () => {

@@ -33,6 +33,70 @@ const SUPPORT = [
 ].map((name) => `scripts/${name}.mjs`);
 export const WAY_OUT = "Walk-not-run";
 
+/**
+ * The names a module imports, by its code alone: an import in a comment, or written out in a text,
+ * brings nothing in, and a run counted for it would not have run the file.
+ */
+export function importsOf(source) {
+  const texts = [];
+  let code = "";
+  let i = 0;
+  const skip = (pattern) => {
+    pattern.lastIndex = i;
+    const [found] = pattern.exec(source) ?? [source[i]];
+    i += found.length;
+    return found;
+  };
+  /** A text's place in the code: its number, so that nothing in it reads as code. */
+  const put = (text) => {
+    code += ` "${texts.push(text) - 1}" `;
+  };
+  /** Code up to the end, or to the brace that closes a template's `${`. */
+  const read = (inTemplate) => {
+    let depth = 0;
+    while (i < source.length) {
+      const c = source[i];
+      if (source.startsWith("//", i)) skip(/[^\n]*/y);
+      else if (source.startsWith("/*", i)) skip(/\/\*[\s\S]*?(?:\*\/|$)/y);
+      else if (c === '"') put(skip(/"(?:\\[\s\S]|[^"\\\n])*"?/y).slice(1, -1));
+      else if (c === "'") put(skip(/'(?:\\[\s\S]|[^'\\\n])*'?/y).slice(1, -1));
+      else if (c === "`") template();
+      // A slash where a value starts opens a pattern, which may hold quotes; elsewhere it divides.
+      else if (
+        c === "/" &&
+        /(?:^|[(,=:[!&|?{};+\-*%~^<>]|\b(?:return|typeof|case|in|of|do|else|void|delete|throw|new|yield|await))\s*$/.test(
+          code.slice(-40),
+        )
+      )
+        put(skip(/\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\/[a-z]*/y));
+      else {
+        if (c === "{") depth++;
+        else if (c === "}" && inTemplate && depth-- === 0) return;
+        code += c;
+        i++;
+      }
+    }
+  };
+  const template = () => {
+    i++;
+    let text = "";
+    let plain = true;
+    while (i < source.length && source[i] !== "`") {
+      if (source.startsWith("${", i)) {
+        plain = false;
+        i += 2;
+        code += " ";
+        read(true);
+        i++;
+      } else text += skip(/\\[\s\S]|[^\\]/y);
+    }
+    i++;
+    put(plain ? text : "");
+  };
+  read(false);
+  return [...code.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)"(\d+)"/g)].map(([, n]) => texts[n]);
+}
+
 /** A walk's files, from `read(path)`: the source, or undefined for a file that is not there. */
 export function walkFiles(entry, read) {
   const files = new Set();
@@ -41,10 +105,8 @@ export function walkFiles(entry, read) {
     const source = read(path);
     if (source === undefined) return;
     files.add(path);
-    for (const [, , name] of source.matchAll(
-      /(?:\bfrom\s*|\bimport\s*\(?\s*)(["'`])(\.{1,2}\/[^"'`]+\.mjs)\1/g,
-    ))
-      add(posix.join(posix.dirname(path), name));
+    for (const name of importsOf(source))
+      if (/^\.{1,2}\/.+\.mjs$/.test(name)) add(posix.join(posix.dirname(path), name));
   };
   add(entry);
   return [...files];
@@ -62,13 +124,16 @@ const records = (cwd) =>
 
 /**
  * Call when a walk starts: it takes its files' contents as they are then. The function returned is
- * for a run that passed, with what it ran (the example apps' names).
+ * for a run that passed, with what it ran (the example apps' names). A note is by content, and says
+ * which file of which walk had it: the same content at another path, or in a walk that did not run,
+ * has not been tried.
  */
 export function walkRecord(entry, repo = fileURLToPath(new URL("..", import.meta.url))) {
+  let files = [];
   let blobs = [];
   let dir;
   try {
-    const files = walkFiles(entry, (path) =>
+    files = walkFiles(entry, (path) =>
       existsSync(join(repo, path)) ? readFileSync(join(repo, path), "utf8") : undefined,
     );
     // Asked first: Git hashes a file outside a repository too, and the note would then fail.
@@ -80,8 +145,11 @@ export function walkRecord(entry, repo = fileURLToPath(new URL("..", import.meta
   return (ran) => {
     if (!blobs.length) return;
     mkdirSync(dir, { recursive: true });
-    for (const blob of blobs)
-      appendFileSync(join(dir, blob), `${ran}\t${new Date().toISOString()}\n`);
+    for (const [n, blob] of blobs.entries())
+      appendFileSync(
+        join(dir, blob),
+        `${[ran, new Date().toISOString(), files[n], WALKS[entry] ?? entry].join("\t")}\n`,
+      );
   };
 }
 
@@ -95,11 +163,11 @@ function readerAt(commit, cwd) {
 }
 
 /** The walks each walk file is part of at a commit. */
-export function walksAt(commit, cwd = process.cwd()) {
-  const read = readerAt(commit, cwd);
+export function walksAt(commit, cwd = process.cwd(), read = readerAt(commit, cwd)) {
   const walks = new Map();
   for (const [entry, walk] of Object.entries(WALKS))
-    for (const file of walkFiles(entry, read)) walks.set(file, [...(walks.get(file) ?? []), walk]);
+    for (const file of walkFiles(entry, read))
+      walks.set(file, [...new Set([...(walks.get(file) ?? []), walk])]);
   return walks;
 }
 
@@ -141,31 +209,24 @@ export function checkWalks(base, head, cwd = process.cwd()) {
       return undefined;
     }
   };
-  const found = [];
-  for (const [entry, walk] of Object.entries(WALKS)) {
-    for (const file of walkFiles(entry, read)) {
-      if (!changed.includes(file)) continue;
-      // A file two walks share is satisfied by either: records go by content.
-      const known = found.find((f) => f.file === file);
-      if (known) {
-        if (!known.walks.includes(walk)) known.walks.push(walk);
-        continue;
-      }
+  // A file two walks share is satisfied by either.
+  return [...walksAt(head, cwd, read)]
+    .filter(([file]) => changed.includes(file))
+    .map(([file, walks]) => {
       const blob = blobAt(head, file);
       const record = join(records(cwd), blob);
+      // A note from before it named its file and walk cannot tell which it was, so it is none.
       const passes = existsSync(record)
         ? readFileSync(record, "utf8")
             .split("\n")
-            .filter(Boolean)
             .map((line) => line.split("\t"))
+            .filter(([, , path, walk]) => path === file && walks.includes(walk))
         : [];
       const ran = [...new Set(passes.map(([name]) => name))].join(", ") || undefined;
       const at = ran && passes.at(-1)[1];
       const reason = excused.find(([c]) => blobAt(c, file) === blob)?.[1];
-      found.push({ file, blob, walks: [walk], ran, at, reason });
-    }
-  }
-  return found;
+      return { file, blob, walks, ran, at, reason };
+    });
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
