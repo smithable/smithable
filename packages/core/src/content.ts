@@ -49,12 +49,20 @@ export {
 
 // The parts load after the modules above, which load in the order they always have: core's
 // modules import one another, and a part loaded first would reach them in another order.
+import { BUSINESS_TEXTS, type BusinessTexts, withBusiness } from "./content/business.js";
 import { readModels } from "./content/models.js";
 import { readPage } from "./content/pages.js";
 import { LOGO_SRC, type PictureKind, readPicture } from "./content/pictures.js";
 import { checkConfirmText, checkOutgoingTexts } from "./content/placeholders.js";
 import { named, readTexts } from "./content/shared.js";
 import { notText, textPaths, textsToTranslate, translationMap } from "./content/texts.js";
+
+export {
+  BUSINESS_TEXTS,
+  type BusinessShown,
+  type BusinessTexts,
+  withBusiness,
+} from "./content/business.js";
 
 /**
  * Visible text from smithable.content.yml (ARCHITECTURE §3.3). Everything is optional:
@@ -94,6 +102,11 @@ export interface ContentIR {
    * greeting and given to the model). The kit's words where none is said.
    */
   assistant?: AssistantTexts;
+  /**
+   * The firm's own details, once: shown where a contact section, a footer's line or a privacy
+   * page's operator says none of its own (withBusiness). Text only; it never gets the app's mail.
+   */
+  business?: BusinessTexts;
 }
 
 export interface AssistantTexts {
@@ -315,6 +328,7 @@ export function validateContent(
       "consent",
       "outgoing",
       "assistant",
+      "business",
     ],
   });
 
@@ -385,6 +399,8 @@ export function validateContent(
       content.consent = readTexts(ctx, value, '"consent"', ["text", "accept", "decline"]);
     if (key === "assistant")
       content.assistant = readTexts(ctx, value, '"assistant"', [...ASSISTANT_TEXTS]);
+    if (key === "business")
+      content.business = readTexts(ctx, value, '"business"', [...BUSINESS_TEXTS]);
     if (key === "models") readModels(ctx, value, ir, content, modelKeys);
     if (key === "pages") {
       for (const page of named(
@@ -498,12 +514,13 @@ export function validateContent(
           `${model.name}: the plural would be made by an English rule ("${plural(content.models[model.name]?.label ?? humanize(model.name))}"); give it a pluralLabel.`,
         );
   // A privacy page says who runs the app: without the operator's name it says so to visitors.
+  const shows = withBusiness(content, ir).content;
   for (const page of ir.pages)
-    if (page.pattern.kind === "legal" && !content.pages[page.id]?.sections?.operator?.name)
+    if (page.pattern.kind === "legal" && !shows.pages[page.id]?.sections?.operator?.name)
       ctx.warning(
         byKey.get("pages")?.value ?? byKey.get("language")?.keyNode ?? root,
         "operator-unknown",
-        `The privacy page "${page.id}" does not say who runs the app: give the operator's name under pages.${page.id}.operator (name, address, email, country, hosting).`,
+        `The privacy page "${page.id}" does not say who runs the app: give the operator's name under pages.${page.id}.operator (name, address, email, country, hosting), or the firm's own under business.`,
       );
   return done();
 }

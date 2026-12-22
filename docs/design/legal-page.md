@@ -26,7 +26,7 @@ pages:
 
 | Part | From |
 |---|---|
-| Who runs it | the content file's `operator` (name, address, email, country); the app's purpose from `app.description` |
+| Who runs it | the content file's `operator` (name, address, email, country), or its `business` (name, address, email) when the page names no operator; the app's purpose from `app.description` |
 | Your account | the auth file: sign-in providers (a code by mail, Google), invited-only; what an account holds (name, address, role) and the session cookie |
 | Information in records | every model with an email or phone field or a field referring to a user: the model's label, the fields' labels, who may read them (visitors, signed-in people, or the roles), from the access rules |
 | Uploads | whether any model has pictures or documents |

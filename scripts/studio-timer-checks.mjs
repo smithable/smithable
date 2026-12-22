@@ -15,7 +15,7 @@ export async function checkStudioTimers(browser, base, pictures) {
     const project = await (await page.request.get(`${base}/api/project`, { maxRetries: 1 })).json();
     const original = parse(project.files.spec);
     await page.addInitScript((name) => {
-      for (const key of ["guideDone", "presented", "zoneAsked", "ownerAsked"])
+      for (const key of ["guideDone", "presented", "zoneAsked", "ownerAsked", "firmAsked"])
         localStorage.setItem(`${key}:${name}`, "1");
       const NativeEvents = window.EventSource;
       window.EventSource = class extends NativeEvents {

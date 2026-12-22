@@ -1,6 +1,12 @@
 # What visitors read. Derived from names when not given here.
 smithableContent: 0.1
 
+business:                            # shown in the contact section, the footer and the privacy page
+  name: Fairweather Painters Ab
+  address: Hamngatan 12, 22100 Mariehamn
+  phone: +358 18 555 0142
+  email: hello@fairweather.example
+
 models:
   Job:
     fields:
@@ -35,9 +41,6 @@ pages:
   privacy:
     title: Privacy
     operator:
-      name: Fairweather Painters Ab
-      address: Hamngatan 12, 22100 Mariehamn
-      email: hello@fairweather.example
       country: Åland, Finland
       hosting: in the EU
   home:
@@ -89,14 +92,12 @@ pages:
         - question: Can I do part of the work myself?
           answer: Often, yes. Clearing and moving furniture are common. Say so in your enquiry and we price the rest.
     footer:
-      text: Fairweather Painters · Hamngatan 12, Mariehamn
       items:
         - { label: Our work, link: /jobs }
         - { label: Email us, link: "mailto:hello@fairweather.example" }
     contact:
       title: Ask for a quote
       text: Tell us what you would like painted and where. We answer within two working days and book a visit.
-      address: Åland
       button: Send enquiry
       thanks: Thank you. We will get back to you within two working days.
   jobs:

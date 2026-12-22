@@ -2,6 +2,16 @@
 smithableContent: 0.1
 logo: { src: images/logo.webp, alt: A stack of coins, generated: true }
 
+business:                            # shown in the contact sections, the footer and the privacy page
+  name: Northbay Accounting Ab
+  address: |
+    Storagatan 12
+    22100 Mariehamn
+  phone: +358 18 555 0186
+  email: office@northbay.example
+  hours: |
+    Monday to Friday 8–16.30
+
 models:
   Employee:
     label: Person
@@ -23,9 +33,6 @@ pages:
   privacy:
     title: Privacy
     operator:
-      name: Northbay Accounting Ab
-      address: Storagatan 12, 22100 Mariehamn
-      email: office@northbay.example
       country: Åland, Finland
       hosting: in the EU
   home:
@@ -62,15 +69,7 @@ pages:
     contact:
       title: Book a meeting or ask a question
       text: Write to us below and we answer the same working day. A first meeting is free.
-      address: |
-        Storagatan 12
-        22100 Mariehamn
-      phone: +358 18 555 0186
-      email: office@northbay.example
-      hours: |
-        Monday to Friday 8–16.30
     footer:
-      text: Northbay Accounting Ab · Storagatan 12, Mariehamn
       items:
         - { label: Our people, link: /people }
         - { label: Email us, link: "mailto:office@northbay.example" }
@@ -95,13 +94,6 @@ pages:
     contact:
       title: Request a meeting
       text: Tell us which service you are thinking of. A first meeting is free.
-      address: |
-        Storagatan 12
-        22100 Mariehamn
-      phone: +358 18 555 0186
-      email: office@northbay.example
-      hours: |
-        Monday to Friday 8–16.30
   about:
     title: About us
     description: A small accounting office in Mariehamn, how working with us starts and the questions we are asked most.

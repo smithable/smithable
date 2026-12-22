@@ -156,6 +156,19 @@ Add a structured construct only if all of the following are true:
 
 Otherwise leave it as free text plus custom code. Review recurring `rules` periodically; the ones that keep appearing are candidates for promotion into the DSL.
 
+#### The firm's details, once
+
+`business` in the content file (name, address, phone, email, hours; docs/spec/v0.1.md) is read by
+contact sections, a footer's line and a privacy page's operator where they say none of their own.
+
+| Growth question | Concrete reason |
+| --- | --- |
+| Common across applications? | Every public site of a firm shows them, most in three or more places: the contact sections, the footer and the privacy page. |
+| Deterministic? | One fallback by the section's kind, worked out before generation; a section's own text wins. No model is asked. |
+| Reduces AI use or ambiguity? | A new number is one operation, where it was one per place, found by searching the texts and sometimes missed. |
+| Technology-neutral? | Five plain texts. |
+| Better than free text plus custom code? | The copies drift apart: a privacy page with an old address is wrong, not only untidy. |
+
 #### Bounded section rhythm, media composition and record emphasis
 
 The existing surface vocabulary changes paper/borders and --section-gap together; density sizes

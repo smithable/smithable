@@ -9,6 +9,7 @@ import {
   storesFiles,
   translationMap,
   type UxIR,
+  withBusiness,
 } from "@smithable/core";
 import { accessTestSource } from "./access-test.js";
 import {
@@ -158,7 +159,11 @@ function withoutSignIn(files: GeneratedFile[]): void {
 }
 
 /** Generates a complete TanStack Start app from the IR. Pure and deterministic. */
-export function generateApp(spec: SpecIR, options: GenerateOptions): GeneratedFile[] {
+export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile[] {
+  // The firm's details stand in every section that says none, before anything reads the texts.
+  const options = given.content
+    ? { ...given, content: withBusiness(given.content, spec).content }
+    : given;
   // Push and texts go to people who sign in (notifications.md §4, §5): without sign-in an entry
   // keeps its other channels, and one that only pushed or texted is left out.
   const ir =

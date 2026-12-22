@@ -1,0 +1,140 @@
+import { expect, test } from "vitest";
+import { applyOperation } from "./apply.js";
+import {
+  type ContentIR,
+  textsToTranslate,
+  translationMap,
+  validateContent,
+  withBusiness,
+} from "./content.js";
+import type { SpecIR } from "./ir.js";
+import { privacyCheck } from "./privacy-check.js";
+import { validateSpec } from "./spec.js";
+
+const spec = `smithable: 0.1
+app: { name: Studio }
+models:
+  Message: { fields: { name: string!, email: email!, message: text! } }
+pages:
+  home:
+    route: /
+    landing: { hero: {}, contact: { form: Message }, visit: { contact: }, footer: {} }
+  privacy: { legal: privacy }
+  messages: { crud: Message }
+`;
+const ir = validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR;
+const read = (text: string) => {
+  const read = validateContent(
+    { path: "smithable.content.yml", text: `smithableContent: 0.1\n${text}` },
+    ir,
+  );
+  return { ...read, content: read.content as ContentIR };
+};
+const firm = `business:
+  name: Calm Ab
+  address: |
+    Torggatan 1
+    22100 Mariehamn
+  phone: "123"
+  email: hello@calm.example
+  hours: Weekdays 8-16
+`;
+
+test("the details stand where a contact section, the footer and the privacy page say none", () => {
+  const { content, diagnostics } = read(firm);
+  expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const { content: shows, shown } = withBusiness(content, ir);
+  const contact = {
+    address: "Torggatan 1\n22100 Mariehamn\n",
+    phone: "123",
+    email: "hello@calm.example",
+    hours: "Weekdays 8-16",
+  };
+  expect(shows.pages.home?.sections).toEqual({
+    contact,
+    visit: contact,
+    footer: { text: "Calm Ab · Torggatan 1, 22100 Mariehamn" },
+  });
+  expect(shows.pages.privacy?.sections?.operator).toEqual({
+    name: "Calm Ab",
+    address: "Torggatan 1, 22100 Mariehamn",
+    email: "hello@calm.example",
+  });
+  expect(shown).toContainEqual({ page: "privacy", section: "operator", key: "email" });
+  // The content as read is left alone: Studio and the operations see what the file says.
+  expect(content.pages.home?.sections?.contact).toBeUndefined();
+});
+
+test("a part's own text wins, and an operator named on its page is not completed", () => {
+  const { content } = read(`${firm}pages:
+  home:
+    contact: { phone: "999" }
+    footer: { text: Ours }
+  privacy:
+    operator: { name: Another Ab, country: Finland }
+`);
+  const { content: shows, shown } = withBusiness(content, ir);
+  expect(shows.pages.home?.sections?.contact).toMatchObject({
+    phone: "999",
+    hours: "Weekdays 8-16",
+  });
+  expect(shows.pages.home?.sections?.footer).toEqual({ text: "Ours" });
+  expect(shows.pages.privacy?.sections?.operator).toEqual({
+    name: "Another Ab",
+    country: "Finland",
+  });
+  expect(shown.filter((s) => s.section === "operator" || s.section === "footer")).toEqual([]);
+});
+
+test("without a block the content is the same object; one named operator needs no warning", () => {
+  const none = read("pages: { home: { title: Hi } }").content;
+  expect(withBusiness(none, ir).content).toBe(none);
+  const missing = (text: string) => {
+    const { content, diagnostics } = read(text);
+    const files = { spec: "smithable.yml", content: "smithable.content.yml" };
+    return [...diagnostics, ...privacyCheck(ir, undefined, content, files)].filter((d) =>
+      d.code.startsWith("operator"),
+    ).length;
+  };
+  expect(missing("pages: { home: { title: Hi } }")).toBeGreaterThan(0);
+  expect(missing(firm)).toBe(0);
+});
+
+test("a language says the details again; what it leaves out stays, and a part's own text too", () => {
+  const { content } = read(`${firm}pages:
+  home:
+    visit: { address: The quay }
+`);
+  const sv = {
+    ...content,
+    language: "sv" as const,
+    pages: {},
+    business: { address: "Torget 1", phone: "" },
+  };
+  const { content: shows } = withBusiness({ ...content, translations: { sv } }, ir);
+  const said = shows.translations?.sv?.pages.home?.sections;
+  expect(said?.contact).toMatchObject({ address: "Torget 1", phone: "123" });
+  expect(said?.footer).toEqual({ text: "Calm Ab · Torget 1" });
+  expect(said?.visit?.address).toBeUndefined();
+  const { texts } = translationMap(shows, shows.translations?.sv as ContentIR, ir);
+  expect(texts["Calm Ab · Torggatan 1, 22100 Mariehamn"]).toBe("Calm Ab · Torget 1");
+  // The numbers and the address to write to are not texts to translate.
+  expect([...textsToTranslate(content, ir).keys()].filter((k) => k.startsWith("business"))).toEqual(
+    ["business.name", "business.address", "business.hours"],
+  );
+});
+
+test("an unknown detail is refused", () => {
+  expect(read("business: { fax: 1 }").diagnostics.map((d) => d.severity)).toContain("error");
+});
+
+test("setBusiness sets some, clears one with an empty text, and wants one", () => {
+  const files = { spec, content: `smithableContent: 0.1\n${firm}` };
+  const set = applyOperation(files, "setBusiness", { phone: " 456 ", hours: "" });
+  expect(set).toMatchObject({ ok: true });
+  const after = (set as { files: { content?: string } }).files.content ?? "";
+  expect(after).toMatch(/phone: "?456"?\n/);
+  expect(after).not.toContain("hours");
+  expect(after).toContain("name: Calm Ab");
+  expect(applyOperation(files, "setBusiness", {})).toMatchObject({ ok: false });
+});

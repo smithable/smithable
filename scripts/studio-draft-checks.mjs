@@ -19,7 +19,7 @@ export async function checkStudioDraft(browser, base) {
         await page.request.get(`${base}/api/project`, { maxRetries: 1 })
       ).json();
       await page.addInitScript((name) => {
-        for (const key of ["guideDone", "presented", "zoneAsked", "ownerAsked"])
+        for (const key of ["guideDone", "presented", "zoneAsked", "ownerAsked", "firmAsked"])
           localStorage.setItem(`${key}:${name}`, "1");
         localStorage.setItem("smithable:smith", "docked");
       }, project.name);

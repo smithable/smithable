@@ -2429,6 +2429,34 @@
         }
       }
     },
+    "business": {
+      "title": "The firm's details",
+      "type": "object",
+      "description": "The firm's own details, once: a contact section, a footer's line and a privacy page's operator show them where they say none of their own. Shown only; who gets the app's mail is smithable.yml's outgoing.",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The firm's name, e.g. Fairweather Painters Ab."
+        },
+        "address": {
+          "type": "string",
+          "description": "Its address, on one line or several."
+        },
+        "phone": {
+          "type": "string",
+          "description": "The number people call."
+        },
+        "email": {
+          "type": "string",
+          "description": "The address people write to."
+        },
+        "hours": {
+          "type": "string",
+          "description": "Opening hours, one per line."
+        }
+      }
+    },
     "menus": {
       "title": "Menu headings",
       "type": "object",

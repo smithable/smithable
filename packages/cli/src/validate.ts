@@ -6,6 +6,7 @@ import {
   type AskIR,
   type AuthIR,
   actionAccess,
+  BUSINESS_TEXTS,
   type ContentIR,
   cardCover,
   cutoutFindings,
@@ -56,6 +57,7 @@ import {
   WINDOW_KEY,
   weekBy,
   windowWords,
+  withBusiness,
   writeExplicit,
 } from "@smithable/core";
 import { readFilm, sizeProblems } from "./film-check.js";
@@ -384,6 +386,7 @@ export function validate(
     io.out(
       `\n${explainSpec(shown.ir, shown.auth, shown.ux, content?.language, content?.initials)}`,
     );
+    for (const line of businessExplained(shown.ir, content)) io.out(`${line}\n`);
     for (const line of payLinksExplained(shown.ir, content)) io.out(`${line}\n`);
     for (const line of sampleOwnersExplained(shown.ir, samples)) io.out(`${line}\n`);
     io.out(
@@ -535,6 +538,27 @@ export function sampleOwnersExplained(ir: SpecIR, samples: SamplesIR | undefined
     });
     return [`sample ${name} records: ${said.join(", ")}`];
   });
+}
+
+/** Where each shown detail of the firm comes from: the section's own text, or `business`. */
+function businessExplained(ir: SpecIR, content: ContentIR | undefined): string[] {
+  if (!content?.business) return [];
+  const { content: shows, shown } = withBusiness(content, ir);
+  const sections = new Map<string, string[]>();
+  for (const { page, section, key } of shown)
+    sections.set(`${page} ${section}`, [...(sections.get(`${page} ${section}`) ?? []), key]);
+  const lines = [...sections].map(([at, keys]) => {
+    const [page = "", section = ""] = at.split(" ");
+    const own = BUSINESS_TEXTS.filter(
+      (key) => !keys.includes(key) && shows.pages[page]?.sections?.[section]?.[key],
+    );
+    return `${at}: ${keys.join(", ")} from business in smithable.content.yml${own.length ? `; ${own.join(", ")} its own` : ""}`;
+  });
+  return lines.length
+    ? lines
+    : [
+        "business in smithable.content.yml: shown nowhere (every section says its own, or has no place for it)",
+      ];
 }
 
 /**
