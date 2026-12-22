@@ -400,6 +400,8 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
           contentMode: (values.content as "sample" | "full" | undefined) ?? "sample",
         },
       );
+    case "record-kinds":
+      return (await import("./record-kinds.js")).recordKinds(dir, io);
     case "review-assets":
       return values.approve
         ? approveAssetReviewCommand(dir, values.approve, io)
