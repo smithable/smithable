@@ -476,12 +476,16 @@ const LABEL: Record<CheckId, string> = {
   outside: "Outside the app",
 };
 
+/** An app without a kept rule: nothing is said of the check. */
+const nothingKept = (c: Check) => c.id === "kept" && c.state === "not-configured";
+
 /** After a change: a line per check that did not pass, the ones beyond its depth in one. */
 export function notPassedLines(v: Verification): string {
   const lines: string[] = [];
   const beyond: string[] = [];
   for (const c of v.checks) {
     if (c.state === "passed" || (c.state === "not-configured" && c.id === "outside")) continue;
+    if (nothingKept(c)) continue;
     if (c.state === "not-run" && !DEPTH_CHECKS[v.depth].includes(c.id)) {
       beyond.push(LABEL[c.id].toLowerCase());
       continue;
@@ -501,6 +505,7 @@ export function notPassedLines(v: Verification): string {
 /** Every check, for `smithable verify`. */
 function allLines(v: Verification): string {
   return `${v.revision.slice(0, 12)} (${v.environment.where}), depth ${v.depth}:\n${v.checks
+    .filter((c) => !nothingKept(c))
     .map(
       (c) =>
         `  ${LABEL[c.id]}: ${c.state.replace("-", " ")}${c.state === "not-run" ? "" : `. ${c.says}`}${c.reason && c.state !== "passed" ? ` (${c.reason})` : ""}\n`,

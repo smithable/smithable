@@ -1,6 +1,6 @@
 # Keep checking this: a rule the owner confirmed, checked after every change (design)
 
-Status: proposed 2026-12-22 (T4641), the first slice of business scenarios written as examples (T503). Johan's yes the same day to "Keep checking this (Smithable rechecks a business rule after every change)". One slice only: the cancelling deadline in Booking. Built: the file, its operations and the forecast (§9, part 1, T4687); running the rules and Studio's part are not. Builds on [change-verified.md](change-verified.md) (what a change verified) and [booking.md](booking.md) §6 and §7 (the deadlines).
+Status: proposed 2026-12-22 (T4641), the first slice of business scenarios written as examples (T503). Johan's yes the same day to "Keep checking this (Smithable rechecks a business rule after every change)". One slice only: the cancelling deadline in Booking. Built: the file, its operations and the forecast (§9, part 1, T4687), and running the rules (part 2, T4688); Studio's part is not. Builds on [change-verified.md](change-verified.md) (what a change verified) and [booking.md](booking.md) §6 and §7 (the deadlines).
 
 ## 1. Why the app's own tests are not enough
 

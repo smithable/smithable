@@ -34,6 +34,8 @@ result with two sides: **before**, what it will do (§4); **after**, what was ch
 2. Nothing is passed by default. No tests in the app: not configured. Tests, none naming what
    changed: inconclusive. Skipped: not run. A lost browser, a timeout, a target's own model
    failing: inconclusive. A check that fails makes every later check not run, with it as reason.
+   The rules an owner keeps (`kept`) stand apart: only a change that was not committed blocks
+   them, and they block nothing.
 3. A result belongs to one revision (the checkpoint's commit) and one environment. A later
    change starts with no check passed; nothing is inherited.
 4. Each check has a kind: **deterministic** (the engine or the compiler read or wrote; none of
@@ -50,13 +52,13 @@ Core fills what it can (pure, in the browser too); the host fills the rest.
 ```ts
 type CheckState = "passed" | "failed" | "not-run" | "inconclusive" | "not-configured";
 interface Check {
-  id: "spec" | "generate" | "migrate" | "data" | "dependencies" | "typecheck" | "tests" | "browser" | "outside";
+  id: "spec" | "generate" | "migrate" | "data" | "dependencies" | "typecheck" | "tests" | "kept" | "browser" | "outside";
   kind: "deterministic" | "unit" | "end-to-end";
   state: CheckState;
   says: string;          // one plain sentence: "12 of 12 customers kept a phone"
   reason?: string;       // why not run, inconclusive or failed: "blocked by typecheck"
   at?: string;           // when it ran
-  evidence?: { ran?: number; failed?: number; log?: string };
+  evidence?: { ran?: number; failed?: number; log?: string; rules?: KeptResult[] };  // rules: kept, a state each
 }
 interface Verification {
   revision: string;      // the checkpoint's commit; "" before the change and on a failure
@@ -81,11 +83,15 @@ On `ok: false` the top-level `diagnostics` stay the authority; the failed check 
 | data | deterministic | non-empty values per touched column, counted before and after | equal, apart from what the change set out to remove |
 | typecheck | deterministic | the app's `tsc` | exit 0 |
 | tests | unit | `smithable test`, the tests `findTests` names for `changed` | ran > 0, failed = 0 |
+| kept | unit | the rules in `smithable.kept.yml`, tried in a disposable copy ([keep-checking.md](keep-checking.md) §4) | every confirmed example came out as confirmed, and the spec agrees |
 | browser | end-to-end | a sampleusers report for this revision (§5) | the report passed |
 | outside | deterministic | effects on mail, timers, integrations (§4) | never: not configured when nothing outside is touched, else not run, naming what would fire |
 
 "Data preserved" means the counts held, and the check says so; it does not compare values. A
 table with no rows passes with "no records to keep".
+
+`kept` comes after `tests` in the order. It is not blocked by dependencies, typecheck or tests:
+code that does not compile makes it inconclusive. A consequence can be about `kept` too (§4).
 
 ### 3.2 Revision, environment, failure
 
@@ -104,8 +110,10 @@ on the current revision; with uncommitted edits it verifies nothing and says why
 
 ### 3.3 Depth
 
-- `change` (the default everywhere): spec, generate, migrate, data, outside. Today's cost,
-  plus the counts on the columns the effects name.
+- `change` (the default everywhere): spec, generate, migrate, data, outside, and `kept`. Today's
+  cost, plus the counts on the columns the effects name. `kept` is the one check filled in after
+  the answer: it runs in the background once the change is committed, and says *not run* until it
+  has.
 - `tests`: adds dependency setup, typecheck and the tests for `changed`. `smithable op … --verify tests`, or
   `smithable verify --depth tests` on the current revision.
 - `browser`: adds a sampleusers run for the changed pages. No scenarios, or no sampleusers
@@ -179,7 +187,8 @@ grew, the confirmation is asked again. This is A 232.
 - Adds nothing to the spec: a result, not a construct, so ARCHITECTURE §2.4's five questions do
   not arise.
 - Calls a check passed without evidence, or carries a state across revisions or environments.
-- Runs the deep checks by default, or slows an ordinary operation beyond the counts.
+- Runs the deep checks by default, or slows an ordinary operation beyond the counts. The kept
+  rules run after every change, but after its answer.
 - Holds record values: counts and names, never a customer's data.
 - Replaces `pnpm check`: the gate tests Smithable; this tells a person about their app.
 
