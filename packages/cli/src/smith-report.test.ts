@@ -91,12 +91,13 @@ const issue = (answer: Record<string, unknown>) => {
 };
 
 test("with nothing ticked a report holds Smithable's words alone, and what it holds is shown", async () => {
-  for (const [proposal, about, got] of [
+  const cases: [Proposal, "missing" | "broken", string][] = [
     [plan, "missing", "the strongest model allowed, and it gave up"],
     [failed, "broken", "the strongest model allowed, and it failed"],
     [{ ...failed, unreached: true }, "broken", "a smaller model, and it failed"],
     [{ ...failed, usage: [] }, "broken", "no model, and it failed"],
-  ] as const) {
+  ];
+  for (const [proposal, about, got] of cases) {
     const shown = await call(proposal, "GET", { id: "p1" });
     expect(shown.always).toContain(got);
     expect(shown.always).toContain("Operations: addField\n");
