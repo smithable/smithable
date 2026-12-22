@@ -169,6 +169,75 @@ await together(null, steps);`),
   ).toEqual(["fetch in together"]);
 });
 
+test("what only runs after together is let be; what runs in it is not", () => {
+  const given = (body: string) =>
+    whats(`import { together } from "#/generated/use/together.server";
+const url = "https://example.com";
+const later = await together(null, ${body});`);
+  for (const after of [
+    "() => () => fetch(url)",
+    "() => { const send = () => fetch(url); return send; }",
+    "(use) => use.orders.list().map((o) => () => fetch(url + o.id))",
+    "() => ({ send: () => fetch(url), async mail() { await fetch(url); } })",
+  ])
+    expect(given(after), after).toEqual([]);
+  for (const during of [
+    "() => { (() => fetch(url))(); }",
+    "() => { const send = () => fetch(url); send(); }",
+    "() => { function send() { void fetch(url); } send(); }",
+    "(use) => { use.orders.list().forEach(() => { void fetch(url); }); }",
+    "(use) => { const send = () => fetch(url); use.orders.list().forEach(send); }",
+    "() => { setTimeout(() => fetch(url)); }",
+    "() => { void globalThis.fetch?.(url); }",
+    "() => { new Promise(() => fetch(url)); }",
+    "() => { const mail = { send() { void fetch(url); } }; mail.send(); }",
+    "() => { const mail = { send: () => fetch(url) }; mail.send(); }",
+  ])
+    expect(given(during), during).toEqual(["fetch in together"]);
+});
+
+test("a glob takes no test, and nothing it cannot be seen to take", () => {
+  const glob = (args: string, path = "src/custom/pages/index.tsx") =>
+    outsideOf(
+      [
+        { path, text: `export const all = import.meta.glob(${args});` },
+        { path: "src/custom/pages/Card.tsx", text: "export {};" },
+        { path: "src/custom/pages/Card.test.tsx", text: "export {};" },
+      ],
+      rules,
+    ).map((o) => o.says);
+  for (const taken of [
+    '"./*.tsx", { eager: true }',
+    '"./**/*.tsx"',
+    '"/src/custom/**/*.tsx"',
+    '"#/custom/pages/*.tsx"',
+    '["./*.tsx", "!./Other.test.tsx"]',
+    '"./Card.{tsx,test.tsx}"',
+  ])
+    expect(glob(taken), taken).toEqual([
+      expect.stringContaining("takes the test src/custom/pages/Card.test.tsx"),
+    ]);
+  for (const fine of [
+    '["./*.tsx", "!./*.test.tsx"]',
+    '["./*.tsx", "!./**/*.test.*"], { eager: true }',
+    '"./parts/*.tsx"',
+    '"./Card.tsx"',
+    '"./*.css"',
+  ])
+    expect(glob(fine), fine).toEqual([]);
+  for (const unread of [
+    "pattern",
+    '["./*.css", ...more]',
+    '"./*.css", { base: "../../db" }',
+    '"./*.css", options',
+  ])
+    expect(glob(unread), unread).toEqual([expect.stringContaining("cannot be read")]);
+  for (const out of ['"../../db/*.ts"', '"./{../../db,parts}/*.ts"', '["./*.css", "/src/db/*.ts"]'])
+    expect(glob(out), out).toEqual([expect.stringContaining("outside src/custom/")]);
+  // A test may take the others.
+  expect(glob('"./*.tsx"', "src/custom/pages/all.test.tsx")).toEqual([]);
+});
+
 test("a module is the file it means", () => {
   expect(moduleOf("#/kit/now", PLAN)).toBe("#/kit/now");
   expect(moduleOf("./helper.js", PLAN)).toBe("src/custom/actions/helper");

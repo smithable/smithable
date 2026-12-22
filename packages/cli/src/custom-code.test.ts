@@ -211,6 +211,22 @@ test("a coder's draft that uses the database goes back once, and its second is a
   expect(git(dir, ["log", "-1", "--format=%B"]).out).toContain('"tokens":220,"cost":1');
 });
 
+test("a test the coder adds is not let into the app by a glob in a file it did not touch", async () => {
+  const dir = await app();
+  put(dir, "src/custom/all.ts", 'export const all = import.meta.glob("./actions/*.ts");\n');
+  plainScripts(dir);
+  expect(news(dir)).toEqual([]);
+  const coder = scripted(GOOD, GOOD);
+  const run = coder.run;
+  coder.run = async (draft, prompt, area) => {
+    put(draft, "src/custom/actions/plan.test.ts", "export {};\n");
+    return run(draft, prompt, area);
+  };
+  const io = captureIo();
+  expect(await writeCode(dir, io, "action:plan", "Plan it", coder)).toBe(1);
+  expect(io.stderr).toContain("src/custom/all.ts:1 takes the test src/custom/actions/plan.test.ts");
+});
+
 test("a second bad draft applies nothing, and the person is told why", async () => {
   const dir = await app();
   plainScripts(dir);

@@ -151,6 +151,8 @@ As built (`packages/adapter-tanstack/src/surface.ts`, `packages/cli/src/surface-
 - An app that has not been generated since the check has no list yet. Nothing can then be told to be new, so `surface` is *not configured* there, and the next change writes the list.
 - A generated module that is no longer made (a model or an action that was removed) is left to the type check, which says it better.
 - A library that a customized page's starting file imports may be used whole in that page's file: which icons it has follows the page's settings.
+- In the callback of `together`, what is called there is refused, also in a function called or handed to a call inside it. A function that is only returned runs after the commit and is let be.
+- `import.meta.glob` takes files of `src/custom/` only, written out, and none of the tests there.
 - `surface` runs with the depth `tests`. It blocks no other check and no other check but the spec's blocks it.
 - In Studio's release review the lines are an open item, and the way on to publishing is closed until they are gone. `smithable deploy` stops at the same check among its release checks.
 

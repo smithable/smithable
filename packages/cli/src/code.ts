@@ -469,6 +469,9 @@ async function writeCodeLocked(
   const { ir, auth, content, ux } = loadSpec(dir, io);
   if (!ir || !auth) return 1;
   const packages = declaredPackages(dir);
+  const already = new Set(
+    customOutside(dir, { ir, auth, content, ux }).map((o) => `${o.file} ${o.what}`),
+  );
   const file = customFile(concept);
   if (!file || !existsSync(join(dir, file))) {
     io.err(
@@ -525,9 +528,12 @@ ${context.text}`;
     request: instructions,
     subject: `Write the code of ${concept}`,
     // Every file he changes ends on the surface, whole: what was there before is no excuse.
+    // Nor may another file take what is new because of his (a glob that meets his test).
     refuses: (draft, files) =>
       outsideLines(
-        customOutside(draft, { ir, auth, content, ux }).filter((o) => files.includes(o.file)),
+        customOutside(draft, { ir, auth, content, ux }).filter(
+          (o) => files.includes(o.file) || !already.has(`${o.file} ${o.what}`),
+        ),
       ),
   });
 }

@@ -132,8 +132,55 @@ function bound(node: unknown, into: Set<string>): void {
   if (node.type === "TSParameterProperty") bound(node.parameter, into);
 }
 
+/**
+ * Why an import.meta.glob may not be, or undefined when it may: every address it takes is written
+ * out and in src/custom/, and none of the tests there is among them. What cannot be told is refused.
+ */
+function globbed(args: Node[], path: string, tests: readonly string[]): string | undefined {
+  const [first, options] = args;
+  const given = (first?.type === "ArrayExpression" ? (first.elements as unknown[]) : [first]).map(
+    literal,
+  );
+  const moved =
+    options !== undefined &&
+    (options.type !== "ObjectExpression" ||
+      (options.properties as Node[]).some(
+        (p) => p.type !== "ObjectProperty" || p.computed || exported(p.key) === "base",
+      ));
+  if (moved || given.some((g) => g === undefined))
+    return "uses import.meta.glob with addresses or options that are not written out, so what it takes cannot be read. Write them as plain text, without base.";
+  const at = (glob: string) =>
+    posix.normalize(
+      glob.startsWith("#/")
+        ? `src/${glob.slice(2)}`
+        : glob.startsWith("/")
+          ? glob.slice(1)
+          : `${posix.dirname(path)}/${glob}`,
+    );
+  const globs = given as string[];
+  const taken = globs.filter((g) => !g.startsWith("!"));
+  const left = globs.filter((g) => g.startsWith("!")).map((g) => at(g.slice(1)));
+  // Alternatives may lead out of the folder ("./{../../db,parts}/*.ts").
+  if (!taken.every((g) => own(at(g)) && !/[{(].*\.\./.test(g)))
+    return "uses import.meta.glob on files outside src/custom/. Import each file it needs by name.";
+  const test = isTest(path)
+    ? undefined
+    : tests.find(
+        (t) =>
+          taken.some((g) => posix.matchesGlob(t, at(g))) &&
+          !left.some((g) => posix.matchesGlob(t, g)),
+      );
+  return (
+    test &&
+    `takes the test ${test} with import.meta.glob. Leave tests out: import.meta.glob([…, "!./**/*.test.*"]).`
+  );
+}
+
 /** What a file takes from elsewhere, and what else in it the check refuses. */
-function read(file: SourceText): {
+function read(
+  file: SourceText,
+  tests: readonly string[] = [],
+): {
   taken: Taken[];
   outside: { line: number; what: string; says: string }[];
 } {
@@ -221,20 +268,8 @@ function read(file: SourceText): {
           member(callee) === "glob" &&
           (callee.object as Node).type === "MetaProperty"
         ) {
-          const [first] = node.arguments as Node[];
-          const globs = (
-            first?.type === "ArrayExpression" ? (first.elements as unknown[]) : [first]
-          ).map(literal);
-          if (
-            !globs.every(
-              (g) => g !== undefined && own(`${moduleOf(g.replace(/^!/, ""), file.path)}/`),
-            )
-          )
-            outside.push({
-              line: lineOf(node),
-              what: "import.meta.glob",
-              says: "uses import.meta.glob on files outside src/custom/. Import each file it needs by name.",
-            });
+          const says = globbed(node.arguments as Node[], file.path, tests);
+          if (says) outside.push({ line: lineOf(node), what: "import.meta.glob", says });
         }
         break;
       }
@@ -287,6 +322,59 @@ function read(file: SourceText): {
 
 const REQUIRE = "uses require. Import what it needs with import … from.";
 
+const CALLS = /^(?:Optional)?CallExpression$|^NewExpression$/;
+const FUNCTION =
+  /^(?:ArrowFunctionExpression|FunctionExpression|FunctionDeclaration|ObjectMethod|ClassMethod|ClassPrivateMethod)$/;
+
+/**
+ * The calls made while a function runs. A function inside it counts when it is called there, by
+ * itself or by its name, or handed to a call (`forEach`, `setTimeout`); one that is only made or
+ * returned runs later, when the changes are saved.
+ */
+function callsDuring(steps: Node): Node[] {
+  // By name, a method's too; two of one name both count.
+  const named = new Map<string, Node[]>();
+  const name = (key: unknown, fn: unknown) => {
+    const as = isNode(key) ? exported(key) : undefined;
+    if (as && isNode(fn) && FUNCTION.test(fn.type)) named.set(as, [...(named.get(as) ?? []), fn]);
+  };
+  for (const [node] of nodes(steps)) {
+    if (node.type === "FunctionDeclaration") name(node.id, node);
+    else if (node.type === "VariableDeclarator") name(node.id, node.init);
+    else if (node.type === "AssignmentExpression") name(node.left, node.right);
+    else if (node.type === "ObjectProperty") name(node.key, node.value);
+    else if (FUNCTION.test(node.type)) name(node.key, node);
+  }
+  const meant = (called: unknown): Node[] => {
+    if (!isNode(called)) return [];
+    if (FUNCTION.test(called.type)) return [called];
+    const key = /^(?:Optional)?MemberExpression$/.test(called.type) ? called.property : called;
+    const as = isNode(key) ? exported(key) : undefined;
+    return (as && named.get(as)) || [];
+  };
+  const calls: Node[] = [];
+  const ran = new Set<Node>();
+  const run = (fn: Node) => {
+    if (ran.has(fn)) return;
+    ran.add(fn);
+    for (const part of [...(fn.params as Node[]), fn.body as Node]) walk(part);
+  };
+  const walk = (node: Node) => {
+    if (FUNCTION.test(node.type)) return;
+    if (CALLS.test(node.type)) {
+      calls.push(node);
+      for (const called of [node.callee, ...(node.arguments as unknown[])])
+        for (const fn of meant(called)) run(fn);
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (key === "loc" || key.endsWith("Comments")) continue;
+      for (const child of Array.isArray(value) ? value : [value]) if (isNode(child)) walk(child);
+    }
+  };
+  run(steps);
+  return calls;
+}
+
 /** Mail and calls in the callback of `together`: they cannot be taken back when it is. */
 function inTogether(all: [Node, Node | undefined][], path: string) {
   const outside: { line: number; what: string; says: string }[] = [];
@@ -321,8 +409,7 @@ function inTogether(all: [Node, Node | undefined][], path: string) {
     const given = (node.arguments as Node[])[1];
     const steps = identifier(given) ? functions.get(given?.name as string) : given;
     if (!steps) continue;
-    for (const [inner] of nodes(steps)) {
-      if (inner.type !== "CallExpression") continue;
+    for (const inner of callsDuring(steps)) {
       const callee = inner.callee as Node;
       const name = identifier(callee)
         ? (callee.name as string)
@@ -411,12 +498,13 @@ const NODE = new Set(
 
 /** Everything in the files that is not on the surface, in the order of the files and lines. */
 export function outsideOf(files: readonly SourceText[], rules: Rules): Outside[] {
+  const tests = files.map((f) => f.path).filter(isTest);
   return files
     .filter((f) => isCode(f.path))
     .flatMap((file) => {
       let found: ReturnType<typeof read>;
       try {
-        found = read(file);
+        found = read(file, tests);
       } catch (error) {
         const line = (error as { loc?: { line: number } }).loc?.line ?? 1;
         return [
