@@ -212,6 +212,66 @@ test("an action still refused after the last round is dropped and named, not the
   expect(draft.dropped?.[0]).toMatch(/^addAction register: /);
 });
 
+/** Drafts a booking app whose mail step is `mail`; each later answer is the next of `corrections`. */
+async function withMail(mail: object, corrections: object[][]) {
+  const answers = [
+    [
+      { op: "setApp", args: { name: "Lessons" } },
+      { op: "addModel", args: { model: "Booking", fields: { title: "string!", email: "email!" } } },
+      { op: "addPage", args: { page: "bookings", model: "Booking" } },
+      mail,
+    ],
+    ...corrections,
+  ];
+  const prompts: string[] = [];
+  const draft = await draftProjectByOperations({
+    description: "lesson bookings, and tell the customer",
+    providers: [
+      {
+        ...answering({}),
+        async complete(request) {
+          prompts.push(request.user);
+          const operations = answers[Math.min(prompts.length, answers.length) - 1];
+          return {
+            text: JSON.stringify({ operations }),
+            model: "fake",
+            inputTokens: 1,
+            outputTokens: 1,
+          };
+        },
+      },
+    ],
+  });
+  if (draft.kind !== "draft") throw new Error(draft.message);
+  return { draft, prompts };
+}
+const outgoing = (args: object) => ({
+  op: "addOutgoing",
+  args: { outgoing: "bookingMade", when: "Booking created", ...args },
+});
+
+test("a refused mail goes back to the model, and its correction is in the app (T4806)", async () => {
+  const { draft, prompts } = await withMail(outgoing({ recipient: "phone" }), [
+    [outgoing({ outgoing: "confirmation", recipient: "email" })],
+    [],
+  ]);
+  expect(prompts).toHaveLength(2);
+  expect(prompts[1]).toContain("These operations were refused:");
+  expect(prompts[1]).toContain("bookingMade");
+  expect(draft.files["smithable.yml"]).toContain("confirmation:");
+  expect(draft.dropped).toBeUndefined();
+});
+
+test.each([
+  ["still refused after the last round", [[outgoing({ recipient: "phone" })]]],
+  ["left out of the correction", [[]]],
+  ["left out beside another one", [[{ op: "setApp", args: { name: "Lessons" } }], []]],
+])("a mail %s is named, not dropped without a word (T4806)", async (_, corrections) => {
+  const { draft } = await withMail(outgoing({ recipient: "phone" }), corrections);
+  expect(draft.files["smithable.yml"]).not.toContain("outgoing:");
+  expect(draft.dropped).toEqual([expect.stringMatching(/^addOutgoing bookingMade: /)]);
+});
+
 test("a total over a list added in the same model follows the list", async () => {
   const draft = await draftProjectByOperations({
     description: "invoices",

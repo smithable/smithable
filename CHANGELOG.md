@@ -10,6 +10,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
+- When a first draft's mail or notice cannot be made as the model wrote it, the model is asked to correct it, and if it still cannot be made you are told that it is not set up. It used to be left out without a word.
 - In Studio, hours and addresses keep their lines: their boxes, and their translations', take several.
 - `smithable record-kinds` names the kinds of records a project's own database holds.
 - In an app's picture field a picture can be replaced in its place, and a replaced picture no longer keeps the old description (fix `picture-replace-keeps-place`).

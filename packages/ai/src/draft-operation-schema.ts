@@ -112,6 +112,8 @@ export const ESSENTIAL = new Set([
   "addAction",
   // A booking's places: refused (one that could never fill), corrected rather than lost.
   "setCapacity",
+  // A mail or notice the description asks for: refused, corrected, and named when it is not (T4806).
+  "addOutgoing",
   "addModel",
   "addField",
   "addPage",
