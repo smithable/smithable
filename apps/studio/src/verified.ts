@@ -43,8 +43,12 @@ export function verifiedLine(v: Verification): string {
     (c) => c.id !== "data" && (c.state === "failed" || c.state === "inconclusive"),
   );
   if (bad) parts.push(`${LABEL[bad.id]} ${STATE[bad.state]}: ${bad.says}`);
+  // The rules the owner keeps, in their own words: what the run said, or that it has not (§5).
+  const kept = check("kept");
+  if (applied && kept && kept !== bad && kept.state !== "not-configured")
+    parts.push(kept.state === "passed" ? kept.says : `${LABEL.kept}: ${kept.says}`);
   // After a failure the deeper checks are not the next thing to say.
-  else if (data?.state !== "failed" && data?.state !== "inconclusive") {
+  if (!bad && data?.state !== "failed" && data?.state !== "inconclusive") {
     // The deepest check not run, the outside only when something would fire.
     const deepest = [...v.checks]
       .reverse()
@@ -52,6 +56,7 @@ export function verifiedLine(v: Verification): string {
         (c) =>
           c.state === "not-run" &&
           c.id !== "data" &&
+          c.id !== "kept" &&
           (c.id !== "outside" || v.consequences.some((x) => x.about === "outside")),
       );
     if (deepest) parts.push(notRun(deepest.id));
@@ -73,6 +78,36 @@ export function checkLines(
     }${c.evidence?.ran !== undefined ? ` ${c.evidence.ran} ran${c.evidence.failed ? `, ${c.evidence.failed} failed` : ""}.` : ""}`,
   }));
 }
+
+/** Each kept rule with its own state, when there are more than the check's one line tells. */
+export function ruleLines(v: Verification): { name: string; text: string; failed: boolean }[] {
+  const rules = v.checks.find((c) => c.id === "kept")?.evidence?.rules ?? [];
+  return rules.length < 2
+    ? []
+    : rules.map((r) => ({
+        name: r.rule,
+        text: `“${r.asked}” ${r.says}`,
+        failed: r.state === "failed",
+      }));
+}
+
+/** The longest a run of the kept rules is waited for: its own three minutes, and its start. */
+export const KEPT_WAIT = 4 * 60_000;
+
+/**
+ * Whether the kept rules' answer is still to come: they run once the change is answered
+ * (keep-checking.md §4), so the result read first has none. On the hosted service none comes.
+ */
+export const keptPending = (v: Verification): boolean =>
+  v.revision !== "" &&
+  v.environment.where !== "hosted" &&
+  v.checks.some((c) => c.id === "kept" && c.state === "not-run");
+
+/**
+ * Whether the newest change has more to tell: its rules' answer, or its whole result. An undo's is
+ * written only once the preview has its database back, after Changes already shows it.
+ */
+export const resultPending = (v: Verification | undefined): boolean => !v || keptPending(v);
 
 /** The depth "Test it" runs next, or none when the deepest has run. */
 export function nextDepth(v: Verification): "tests" | "browser" | undefined {

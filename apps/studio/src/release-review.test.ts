@@ -1,8 +1,10 @@
 import { expect, test } from "vitest";
 import type { ReleaseReview } from "./api";
 import {
+  brokenRules,
   checksPassed,
   needsLook,
+  newlyBroken,
   releaseProgress,
   reviewSections,
   trustedRelease,
@@ -36,6 +38,36 @@ function fixture(): ReleaseReview {
     verifiedRestore: "2026-11-14",
   };
 }
+
+test("a kept rule is told as it stands, and never holds up publishing", () => {
+  const at = (state: string) => {
+    const rules = [{ rule: "late", asked: "Not after.", state, says: "It could." }];
+    const kept = { id: "kept", kind: "unit", state, says: "It could.", evidence: { rules } };
+    return { ...fixture(), kept } as unknown as ReleaseReview;
+  };
+  const part = (state: string) => reviewSections(at(state)).find((s) => s.id === "kept");
+  expect(part("passed")).toMatchObject({ state: "fine", summary: "still as you confirmed" });
+  expect(part("not-configured")).toBeUndefined();
+  for (const state of ["failed", "inconclusive", "not-run"]) {
+    expect(part(state)?.state).toBe("suggestion");
+    expect(needsLook(at(state))).toBe(needsLook(fixture()));
+  }
+  // Only one that does not hold asks once more.
+  expect(brokenRules(at("failed"))).toEqual([{ rule: "late", line: "“Not after.” It could." }]);
+  for (const state of ["passed", "inconclusive", "not-run"])
+    expect(brokenRules(at(state))).toEqual([]);
+  expect(brokenRules(fixture())).toEqual([]);
+  // A failure whose rules cannot be read still asks, in the check's own words.
+  const bare = at("failed");
+  if (bare.kept) bare.kept.evidence = undefined as never;
+  expect(brokenRules(bare)).toEqual([{ rule: "", line: "It could." }]);
+  // A yes is only to what it was shown with.
+  expect(newlyBroken(at("failed"), [])).toBe(true);
+  expect(newlyBroken(at("failed"), brokenRules(at("failed")))).toBe(false);
+  expect(newlyBroken(at("not-run"), [])).toBe(false);
+  // Another rule told in the very same words is another rule.
+  expect(newlyBroken(at("failed"), [{ rule: "other", line: "“Not after.” It could." }])).toBe(true);
+});
 
 test("current evidence keeps fine and unchanged sections quiet, with zero attention count", () => {
   const review = fixture();

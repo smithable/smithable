@@ -426,6 +426,7 @@ export function NoCode({
                   files={project.files}
                   run={run}
                   ir={spec.ir}
+                  hosted={project.hosted}
                   open={opened}
                   scope={`${project.name}/1`}
                   adder={(path) => {

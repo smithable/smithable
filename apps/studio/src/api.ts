@@ -1,4 +1,4 @@
-import type { PictureKind, ThemeIR, Verification } from "@smithable/core";
+import type { Check, PictureKind, ThemeIR, Verification } from "@smithable/core";
 import type { ConceptInfo } from "@smithable/index";
 import type { Start } from "@smithable/look-editor";
 import { showCosts } from "./receipt";
@@ -125,6 +125,8 @@ export interface ReleaseReview {
     results: { what: string; ok: boolean; checked: boolean }[];
   };
   verifiedRestore?: string;
+  /** The rules the owner asked to keep checked, for the app as it is now (keep-checking.md §5). */
+  kept?: Check;
   /**
    * Pictures an image model made where they would present the owner's work: the hero's, and those
    * of sections with "pictures: work" (picture-kinds.md §6). A suggestion; never holds a release.
@@ -162,6 +164,8 @@ export interface Project {
     content?: string;
     ux?: string;
     context?: string;
+    /** The rules the owner asked to keep checked (keep-checking.md). */
+    kept?: string;
     /** The app's other languages' files (smithable.content.<language>.yml), by language. */
     translations?: Record<string, string>;
   };
@@ -234,6 +238,8 @@ export interface Project {
   aiPrivacy?: string;
   /** The hosted service pays for the model (its workspaces): change lines show no amounts (T750). */
   servicePays?: true;
+  /** On the hosted service, where no kept rule is tried yet (keep-checking.md §8). */
+  hosted?: true;
   /** Where Smith may hear and speak (smith-speech.md §3); empty: speech is off. */
   speech?: { name: "browser" | "service"; onDeviceOnly?: true }[];
   /** A described app being made: until it is gone, `files` and `name` are a placeholder's. */

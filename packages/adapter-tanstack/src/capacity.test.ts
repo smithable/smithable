@@ -248,6 +248,60 @@ test("closesChanges: a counted place is kept by the stored session's deadline; w
   expect(unsaid("src/generated/booking.server.ts")).not.toContain("> cancelUntilAt.getTime()");
 });
 
+test("the access test covers the cancelling deadline also when the referenced record is public", () => {
+  const text = spec
+    .replace(
+      "max: session.capacity,",
+      "max: session.capacity, cancelUntil: session.startsAt, closesChanges: true,",
+    )
+    .replace("startsAt: datetime!", "startsAt: datetime!\n      state: draft | published");
+  const tested = (read: string, open: string, before = "", spec = text) => {
+    const timed = validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR;
+    const access = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: private\nroles: { ${before}member: { pages: [bookings], ${read}create: [Booking] } }\n${open}`,
+      },
+      timed,
+    ).auth as AuthIR;
+    const made = generateApp(timed, {
+      smithableVersion: "0.0.0",
+      auth: access,
+      content: emptyContent(),
+    });
+    const text = made.find((f) => f.path === "src/generated/access.test.ts")?.content ?? "";
+    return text.split('describe("Booking keeps its place from session.startsAt on"')[1];
+  };
+  const byRole = tested("read: [Session], ", "");
+  expect(byRole).toContain('rejects.toThrow("cancel-closed")');
+  expect(tested("", "public: { read: [Session] }\n")).toBe(byRole);
+  // The kept session's deadline is told from the other's, which is later.
+  expect(byRole).toContain("startsAt: new Date(kept.startsAt.getTime() + year)");
+  // Only some are public: both sessions are such ones.
+  const some = tested("", "public:\n  read:\n    - Session: { where: { state: published } }\n");
+  expect(some).toContain('db.update(schema.sessions).set({ state: "published" })');
+  expect(some).toContain('insertSession(viewer.id, { state: "published", startsAt: new Date(');
+  // Two of them share no compound key: the other one takes another value that is public, if there is one.
+  const paired = text
+    .replace("  Session:\n", "  Session:\n    unique: [[state, room]]\n")
+    .replace("state: draft | published", "state: draft | published\n      room: a | b | c");
+  const rooms = "public:\n  read:\n    - Session: { where: { state: published, room: [a, b] } }\n";
+  const pair = tested("", rooms, "", paired);
+  expect(pair).toContain('+ year) }, { room: ["a", "b"] })?.id;');
+  expect(pair).toContain("if (other !== undefined) await bookingData.update(viewer, row.id");
+  // A role that is given all of them is not held to the public ones: no move is left out.
+  const all = tested("read: [Session], ", rooms, "", paired);
+  expect(all).toBe(tested("read: [Session], ", "", "", paired));
+  expect(all).not.toContain("if (other");
+  // A role that is given the sessions comes before one that reads them as anyone does.
+  const guest = "guest: { pages: [bookings], create: [Booking] }, ";
+  expect(
+    tested("read: [Session], ", "public: { read: [Session] }\ndefaultRole: member\n", guest),
+  ).toBe(byRole);
+  // Nobody but the administrators reads the sessions: no one to test it as.
+  expect(tested("", "")).toBeUndefined();
+});
+
 test("a counted field sent as undefined stays as stored: it frees no place and skips no check", () => {
   expect(file("src/generated/booking.server.ts")).toContain("filter(([, v]) => v !== undefined)");
 });

@@ -37,8 +37,10 @@ export function ProposalView({
   const all = proposal.kind === "change" ? (proposal.verification?.consequences ?? []) : [];
   const codes = all.filter((c) => c.about === "custom-code");
   const code = codes.length > 0;
+  // A rule the owner asked to keep: its own question, with an answer for each side of it (§6).
+  const rules = all.filter((c) => c.about === "kept");
   const consequences = [
-    ...all.filter((c) => c.about !== "custom-code"),
+    ...all.filter((c) => c.about !== "custom-code" && c.about !== "kept"),
     ...(code
       ? [
           {
@@ -115,13 +117,39 @@ export function ProposalView({
               </ul>
             </section>
           )}
+          {rules.length > 0 && (
+            <section
+              aria-label="Rules you keep"
+              className="space-y-1 rounded-md bg-subtle px-3 py-2 text-sm ring-1 ring-accent/30"
+            >
+              <h4 className="font-medium">It changes a rule you asked to keep</h4>
+              {rules.map((c) => (
+                <p key={c.says}>{c.says}</p>
+              ))}
+              <p className="text-muted">
+                If you change it, confirm the rule again beside its deadline in Settings. Until then
+                it is shown as an open question.
+              </p>
+            </section>
+          )}
           <div className="flex flex-wrap gap-2">
-            <Button onClick={onApply} disabled={busy}>
-              Apply
+            {rules.length > 0 && (
+              <Button onClick={onCancel} disabled={busy}>
+                Keep the rule
+              </Button>
+            )}
+            <Button
+              variant={rules.length > 0 ? "ghost" : "primary"}
+              onClick={onApply}
+              disabled={busy}
+            >
+              {rules.length > 0 ? "Change the rule" : "Apply"}
             </Button>
-            <Button variant="ghost" onClick={onCancel} disabled={busy}>
-              Discard
-            </Button>
+            {rules.length === 0 && (
+              <Button variant="ghost" onClick={onCancel} disabled={busy}>
+                Discard
+              </Button>
+            )}
           </div>
           {onRefine && (
             <form
