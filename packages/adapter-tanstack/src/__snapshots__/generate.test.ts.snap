@@ -14512,7 +14512,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f1f04255 kit",
+  "src/kit/mail.ts": "aa9af2a9 kit",
   "src/kit/mcp.server.ts": "2e063918 kit",
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
@@ -22764,11 +22764,11 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f1f04255 kit",
+  "src/kit/mail.ts": "aa9af2a9 kit",
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "5df2b561 kit",
+  "src/kit/outgoing.server.ts": "ea40c7dd kit",
   "src/kit/outgoing.ts": "7018c495 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
@@ -38742,11 +38742,11 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f1f04255 kit",
+  "src/kit/mail.ts": "aa9af2a9 kit",
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "5df2b561 kit",
+  "src/kit/outgoing.server.ts": "ea40c7dd kit",
   "src/kit/outgoing.ts": "7018c495 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
@@ -45649,7 +45649,7 @@ import { currentViewer } from "#/lib/viewer.server";
 
 /** A message about this project to its owner, by mail; their address stays here. */
 const contactProject = createServerFn({ method: "POST" })
-  .validator(keptSchema.omit({ projectId: true }).extend({ id: z.int(), name: z.string().trim().min(1).max(200), email: z.email().max(200), message: z.string().trim().min(1).max(2000) }))
+  .validator(keptSchema.omit({ projectId: true }).extend({ id: z.int(), _once: z.string().max(64).optional(), name: z.string().trim().min(1).max(200), email: z.email().max(200), message: z.string().trim().min(1).max(2000) }))
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     writeAllowed(viewer, getRequestHeaders());
@@ -45658,7 +45658,7 @@ const contactProject = createServerFn({ method: "POST" })
     const recipient = projectData.ownerOf(viewer, row.id);
     const to = recipient ? db.select({ email: user.email }).from(user).where(eq(user.id, recipient)).get() : undefined;
     if (!to?.email) throw new Error("The owner cannot be reached.");
-    const { id: _id, ...fields } = data;
+    const { id: _id, _once, ...fields } = data;
     const sender = viewer ? { name: viewer.name, email: viewer.email, message: data.message } : data;
     const name = String(row.title);
     const link = \`\${process.env.BETTER_AUTH_URL ?? ""}/projects/\${row.id}\`;
@@ -45668,7 +45668,7 @@ const contactProject = createServerFn({ method: "POST" })
       subject: \`About “\${name}”\`,
       text: \`\${sender.name} (\${sender.email}) wrote about “\${name}”:\\n\\n\${sender.message}\\n\\n\${link}\\n\`,
     };
-    await sendOnce(["projects", viewer?.id, data], async () => {
+    await sendOnce(data._once, ["projects", row.id, viewer?.id, { ...fields, ...sender }], async () => {
       const kept = await enquiryData.create(viewer, { ...fields, name: sender.name, email: sender.email, message: sender.message, projectId: row.id });
       await mailOwner(viewer, mail, { model: "Enquiry", record: kept.id });
     });
@@ -45761,7 +45761,7 @@ function ProjectPage() {
       <ContactOwner
         recipient="owner"
         viewer={viewer}
-        form={(sent, button) => (
+        form={(sent, button, once) => (
           <ModelForm
             ui={keptUi}
             app={app}
@@ -45770,7 +45770,7 @@ function ProjectPage() {
             preset={viewer ? { name: viewer.name, email: viewer.email } : undefined}
             stickyActions={false}
             submitLabel={button}
-            onSubmit={async (values) => sent((await contactProject({ data: { ...values, id: row.id } })).kept)}
+            onSubmit={async (values) => sent((await contactProject({ data: { ...values, id: row.id, _once: once } })).kept)}
           />
         )}
       />
@@ -47387,7 +47387,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
-  "src/kit/ContactOwner.tsx": "5a62d07b kit",
+  "src/kit/ContactOwner.tsx": "2b0df15c kit",
   "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
@@ -47419,8 +47419,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
-  "src/kit/contact.server.ts": "45aa11ad kit",
-  "src/kit/contact.test.ts": "e07d4573 kit",
+  "src/kit/contact.server.ts": "73804e2e kit",
+  "src/kit/contact.test.ts": "3de43c7e kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
@@ -47434,7 +47434,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f1f04255 kit",
+  "src/kit/mail.ts": "aa9af2a9 kit",
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -47478,7 +47478,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "9b0e63e8 generated",
   "src/routes/privacy/index.tsx": "66a357d1 generated",
-  "src/routes/projects/$id.tsx": "b0544458 generated",
+  "src/routes/projects/$id.tsx": "33c13e23 generated",
   "src/routes/projects/index.tsx": "6a1457ce generated",
   "src/routes/projects/new.tsx": "3bbf2923 generated",
   "src/routes/robots[.]txt.ts": "11965935 generated",
@@ -53187,7 +53187,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f1f04255 kit",
+  "src/kit/mail.ts": "aa9af2a9 kit",
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -63430,7 +63430,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f1f04255 kit",
+  "src/kit/mail.ts": "aa9af2a9 kit",
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -74142,11 +74142,11 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f1f04255 kit",
+  "src/kit/mail.ts": "aa9af2a9 kit",
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "5df2b561 kit",
+  "src/kit/outgoing.server.ts": "ea40c7dd kit",
   "src/kit/outgoing.ts": "7018c495 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
@@ -86247,11 +86247,11 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f1f04255 kit",
+  "src/kit/mail.ts": "aa9af2a9 kit",
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "5df2b561 kit",
+  "src/kit/outgoing.server.ts": "ea40c7dd kit",
   "src/kit/outgoing.ts": "7018c495 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
@@ -89683,7 +89683,7 @@ import { currentViewer } from "#/lib/viewer.server";
 
 /** A message about this item to its owner, by mail; their address stays here. */
 const contactItem = createServerFn({ method: "POST" })
-  .validator(z.object({ id: z.int(), name: z.string().trim().min(1).max(200), email: z.email().max(200), message: z.string().trim().min(1).max(2000) }))
+  .validator(z.object({ id: z.int(), _once: z.string().max(64).optional(), name: z.string().trim().min(1).max(200), email: z.email().max(200), message: z.string().trim().min(1).max(2000) }))
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     writeAllowed(viewer, getRequestHeaders());
@@ -89701,7 +89701,7 @@ const contactItem = createServerFn({ method: "POST" })
       subject: \`About “\${name}”\`,
       text: \`\${sender.name} (\${sender.email}) wrote about “\${name}”:\\n\\n\${sender.message}\\n\\n\${link}\\n\`,
     };
-    await sendOnce(["catalog", viewer?.id, data], async () => {
+    await sendOnce(data._once, ["catalog", row.id, viewer?.id, sender], async () => {
       await mailOwner(viewer, mail);
     });
     return { sent: true, kept: !mailConfigured() };
@@ -89800,7 +89800,7 @@ function ItemPage() {
       <ContactOwner
         recipient="owner"
         viewer={viewer}
-        onSend={(values) => contactItem({ data: { id: row.id, ...values } })}
+        onSend={(values, once) => contactItem({ data: { id: row.id, _once: once, ...values } })}
       />
 
       {history && history.length > 0 && (
@@ -91858,7 +91858,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/Chat.tsx": "8b8c15ab kit",
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
-  "src/kit/ContactOwner.tsx": "5a62d07b kit",
+  "src/kit/ContactOwner.tsx": "2b0df15c kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
@@ -91891,8 +91891,8 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
-  "src/kit/contact.server.ts": "45aa11ad kit",
-  "src/kit/contact.test.ts": "e07d4573 kit",
+  "src/kit/contact.server.ts": "73804e2e kit",
+  "src/kit/contact.test.ts": "3de43c7e kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
@@ -91908,7 +91908,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f1f04255 kit",
+  "src/kit/mail.ts": "aa9af2a9 kit",
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -91944,7 +91944,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
   "src/router.tsx": "1da2e059 kit",
-  "src/routes/$id.tsx": "a99f692b generated",
+  "src/routes/$id.tsx": "09999431 generated",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
@@ -97620,7 +97620,7 @@ import { currentViewer } from "#/lib/viewer.server";
 
 /** A message about this job to its owner, by mail; their address stays here. */
 const contactJob = createServerFn({ method: "POST" })
-  .validator(keptSchema.omit({ jobId: true }).extend({ id: z.int(), name: z.string().trim().min(1).max(200), email: z.email().max(200), message: z.string().trim().min(1).max(2000) }))
+  .validator(keptSchema.omit({ jobId: true }).extend({ id: z.int(), _once: z.string().max(64).optional(), name: z.string().trim().min(1).max(200), email: z.email().max(200), message: z.string().trim().min(1).max(2000) }))
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     writeAllowed(viewer, getRequestHeaders());
@@ -97629,7 +97629,7 @@ const contactJob = createServerFn({ method: "POST" })
     const recipient = jobData.ownerOf(viewer, row.id);
     const to = recipient ? db.select({ email: user.email }).from(user).where(eq(user.id, recipient)).get() : undefined;
     if (!to?.email) throw new Error("The owner cannot be reached.");
-    const { id: _id, ...fields } = data;
+    const { id: _id, _once, ...fields } = data;
     const sender = viewer ? { name: viewer.name, email: viewer.email, message: data.message } : data;
     const name = String(row.title);
     const link = \`\${process.env.BETTER_AUTH_URL ?? ""}/jobs/\${row.id}\`;
@@ -97639,7 +97639,7 @@ const contactJob = createServerFn({ method: "POST" })
       subject: \`About “\${name}”\`,
       text: \`\${sender.name} (\${sender.email}) wrote about “\${name}”:\\n\\n\${sender.message}\\n\\n\${link}\\n\`,
     };
-    await sendOnce(["jobs", viewer?.id, data], async () => {
+    await sendOnce(data._once, ["jobs", row.id, viewer?.id, { ...fields, ...sender }], async () => {
       const kept = await enquiryData.create(viewer, { ...fields, name: sender.name, email: sender.email, message: sender.message, jobId: row.id });
       await mailOwner(viewer, mail, { model: "Enquiry", record: kept.id });
     });
@@ -97725,7 +97725,7 @@ function JobPage() {
       <ContactOwner
         recipient="owner"
         viewer={viewer}
-        form={(sent, button) => (
+        form={(sent, button, once) => (
           <ModelForm
             ui={keptUi}
             app={app}
@@ -97734,7 +97734,7 @@ function JobPage() {
             preset={viewer ? { name: viewer.name, email: viewer.email } : undefined}
             stickyActions={false}
             submitLabel={button}
-            onSubmit={async (values) => sent((await contactJob({ data: { ...values, id: row.id } })).kept)}
+            onSubmit={async (values) => sent((await contactJob({ data: { ...values, id: row.id, _once: once } })).kept)}
           />
         )}
       />
@@ -99065,7 +99065,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
-  "src/kit/ContactOwner.tsx": "5a62d07b kit",
+  "src/kit/ContactOwner.tsx": "2b0df15c kit",
   "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/FieldInput.tsx": "39e40fcb kit",
   "src/kit/FileInput.tsx": "5d567f82 kit",
@@ -99096,8 +99096,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
-  "src/kit/contact.server.ts": "45aa11ad kit",
-  "src/kit/contact.test.ts": "e07d4573 kit",
+  "src/kit/contact.server.ts": "73804e2e kit",
+  "src/kit/contact.test.ts": "3de43c7e kit",
   "src/kit/csv-read.ts": "324bc527 kit",
   "src/kit/csv.ts": "7d2a0f31 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
@@ -99111,7 +99111,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f1f04255 kit",
+  "src/kit/mail.ts": "aa9af2a9 kit",
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -99154,7 +99154,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "6d135f0c generated",
-  "src/routes/jobs/$id.tsx": "d7f928e5 generated",
+  "src/routes/jobs/$id.tsx": "46eb7c48 generated",
   "src/routes/jobs/index.tsx": "f572964f generated",
   "src/routes/jobs/new.tsx": "2bba833f generated",
   "src/routes/privacy/index.tsx": "d583618f generated",
@@ -100333,7 +100333,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f1f04255 kit",
+  "src/kit/mail.ts": "aa9af2a9 kit",
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -104597,7 +104597,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f1f04255 kit",
+  "src/kit/mail.ts": "aa9af2a9 kit",
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -112224,7 +112224,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f1f04255 kit",
+  "src/kit/mail.ts": "aa9af2a9 kit",
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -127188,7 +127188,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/import.ts": "385d1205 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f1f04255 kit",
+  "src/kit/mail.ts": "aa9af2a9 kit",
   "src/kit/mcp.server.ts": "2e063918 kit",
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
@@ -135716,11 +135716,11 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f1f04255 kit",
+  "src/kit/mail.ts": "aa9af2a9 kit",
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "5df2b561 kit",
+  "src/kit/outgoing.server.ts": "ea40c7dd kit",
   "src/kit/outgoing.ts": "7018c495 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
@@ -174843,12 +174843,12 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
-  "src/kit/mail.ts": "f1f04255 kit",
+  "src/kit/mail.ts": "aa9af2a9 kit",
   "src/kit/mcp.server.ts": "2e063918 kit",
   "src/kit/model.ts": "c6dcd170 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "5df2b561 kit",
+  "src/kit/outgoing.server.ts": "ea40c7dd kit",
   "src/kit/outgoing.ts": "7018c495 kit",
   "src/kit/page-guard.ts": "d8974971 kit",
   "src/kit/params.ts": "0a51b4e0 kit",

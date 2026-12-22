@@ -24,6 +24,7 @@ vi.mock("../templates/src/kit/log.server", () => ({
   log: { error: (...said: unknown[]) => m.logged.push(said) },
 }));
 vi.mock("../templates/src/kit/mail", () => ({
+  refusedBy: () => "EENVELOPE 550",
   async sendMail(mail: { to: string }) {
     m.did.push(`mail ${mail.to}`);
     if (m.refuse)
@@ -64,18 +65,18 @@ const pageOf = (files: ReturnType<typeof app>) =>
   files.find((f) => f.path === "src/routes/projects/$id.tsx")?.content ?? "";
 
 /** The page's server function, its imports stood in; the kit's part is the kit's own. */
-async function contactOf(page: string) {
+async function contactOf(page: string, viewer: object | null = null) {
   const source = /const contactProject = [\s\S]*?\n {2}\}\);\n/.exec(page)?.[0] ?? "";
   const kit = (await import(kitPath)) as Record<string, unknown>;
   const z = { object: () => z, int: () => z, email: () => z } as Record<string, () => unknown>;
-  for (const k of ["string", "trim", "min", "max"]) z[k] = () => z;
+  for (const k of ["string", "trim", "min", "max", "optional"]) z[k] = () => z;
   const chain = { validator: () => chain, handler: (run: unknown) => run };
   const row = { id: 3, title: "Porch" };
   const stands: Record<string, unknown> = {
     ...kit,
     z,
     createServerFn: () => chain,
-    currentViewer: async () => null,
+    currentViewer: async () => viewer,
     writeAllowed: () => {},
     getRequestHeaders: () => ({}),
     mailConfigured: () => true,
@@ -99,7 +100,13 @@ async function contactOf(page: string) {
     ...Object.values(stands),
   ) as (request: { data: Record<string, unknown> }) => Promise<unknown>;
 }
-const data = { id: 3, name: "Karin", email: "karin@home.example", message: "Paint our porch?" };
+const data = {
+  id: 3,
+  _once: "one",
+  name: "Karin",
+  email: "karin@home.example",
+  message: "Paint our porch?",
+};
 
 beforeEach(() => {
   vi.resetModules();
@@ -115,7 +122,29 @@ test("a kept message is kept before its mail is sent, once however often it is p
     { sent: true, kept: false },
   ]);
   expect(m.did).toEqual(["kept", "mail owner@shop.example"]);
+  // Changed and sent again, it is another message.
   await contact({ data: { ...data, message: "And the door?" } });
+  expect(m.did).toHaveLength(4);
+});
+
+test("two submissions of the same words are both kept and mailed, and so is one without an id", async () => {
+  const contact = await contactOf(pageOf(app("{ to: owner, keep: Enquiry }")));
+  await Promise.all([contact({ data }), contact({ data: { ...data, _once: "two" } })]);
+  expect(m.did.filter((d) => d === "kept")).toHaveLength(2);
+  const { _once, ...old } = data;
+  await contact({ data: old });
+  await contact({ data: old });
+  expect(m.did.filter((d) => d === "kept")).toHaveLength(4);
+  expect(m.did.filter((d) => d !== "kept")).toHaveLength(4);
+});
+
+test("signed in, a name and address the server replaces make no other submission; another viewer does", async () => {
+  const page = pageOf(app("{ to: owner, keep: Enquiry }"));
+  const contact = await contactOf(page, { id: "u1", name: "Karin", email: "k@home.example" });
+  await contact({ data });
+  await contact({ data: { ...data, name: "K", email: "other@home.example" } });
+  expect(m.did).toEqual(["kept", "mail owner@shop.example"]);
+  await (await contactOf(page, { id: "u2", name: "Karin", email: "k@home.example" }))({ data });
   expect(m.did).toHaveLength(4);
 });
 

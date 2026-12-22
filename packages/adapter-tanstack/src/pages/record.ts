@@ -1026,10 +1026,12 @@ function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR) {
     : [];
   const limits =
     "name: z.string().trim().min(1).max(200), email: z.email().max(200), message: z.string().trim().min(1).max(2000)";
+  // The submission's id, made by the form: no field is named so, since a field starts with a letter.
+  const once = "_once: z.string().max(64).optional()";
   const validator =
     asks && kn
-      ? `keptSchema${linkKey ? `.omit({ ${linkKey}: true })` : ""}.extend({ id: z.int(), ${limits} })`
-      : `z.object({ id: z.int(), ${limits} })`;
+      ? `keptSchema${linkKey ? `.omit({ ${linkKey}: true })` : ""}.extend({ id: z.int(), ${once}, ${limits} })`
+      : `z.object({ id: z.int(), ${once}, ${limits} })`;
   const texts = (["title", "text", "button", "thanks"] as const)
     .filter((k) => own[k])
     .map((k) => `\n        ${k}=${attr(own[k] as string)}`)
@@ -1065,7 +1067,7 @@ ${
     const to = recipient ? db.select({ email: user.email }).from(user).where(eq(user.id, recipient)).get() : undefined;`
 }
     if (!to?.email) throw new Error("The ${quotedText(recipient)} cannot be reached.");
-${asks ? "    const { id: _id, ...fields } = data;\n" : ""}    const sender = viewer ? { name: viewer.name, email: viewer.email, message: data.message } : data;
+${asks ? "    const { id: _id, _once, ...fields } = data;\n" : ""}    const sender = viewer ? { name: viewer.name, email: viewer.email, message: data.message } : data;
     const name = ${title === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : `String(row.${title})`};
     const link = \`\${process.env.BETTER_AUTH_URL ?? ""}${page.route === "/" ? "" : page.route}/\${row.id}\`;
     const mail = {
@@ -1074,7 +1076,7 @@ ${asks ? "    const { id: _id, ...fields } = data;\n" : ""}    const sender = vi
       subject: \`About “\${name}”\`,
       text: \`\${sender.name} (\${sender.email}) wrote about “\${name}”:\\n\\n\${sender.message}\\n\\n\${link}\\n\`,
     };
-    await sendOnce([${JSON.stringify(page.id)}, viewer?.id, data], async () => {${
+    await sendOnce(data._once, [${JSON.stringify(page.id)}, row.id, viewer?.id, ${asks ? "{ ...fields, ...sender }" : "sender"}], async () => {${
       kn && keep
         ? `
       const kept = await ${kn.data}.create(viewer, { ${kept.join(", ")} });
@@ -1092,7 +1094,7 @@ ${asks ? "    const { id: _id, ...fields } = data;\n" : ""}    const sender = vi
         viewer={viewer}${texts}${
           asks
             ? `
-        form={(sent, button) => (
+        form={(sent, button, once) => (
           <ModelForm
             ui={keptUi}
             app={app}
@@ -1100,11 +1102,11 @@ ${asks ? "    const { id: _id, ...fields } = data;\n" : ""}    const sender = vi
             preset={viewer ? { name: viewer.name, email: viewer.email } : undefined}
             stickyActions={false}
             submitLabel={button}
-            onSubmit={async (values) => sent((await contact${model.name}({ data: { ...values, id: row.id } })).kept)}
+            onSubmit={async (values) => sent((await contact${model.name}({ data: { ...values, id: row.id, _once: once } })).kept)}
           />
         )}`
             : `
-        onSend={(values) => contact${model.name}({ data: { id: row.id, ...values } })}`
+        onSend={(values, once) => contact${model.name}({ data: { id: row.id, _once: once, ...values } })}`
         }
       />`,
   };

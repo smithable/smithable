@@ -7,7 +7,7 @@ import { db } from "#/db";
 import type { Viewer } from "./access";
 import { audit } from "./audit.server";
 import { log } from "./log.server";
-import { type Mail, sendMail } from "./mail";
+import { type Mail, refusedBy, sendMail } from "./mail";
 import { w } from "./words";
 
 /** The record a message was kept as. */
@@ -16,32 +16,36 @@ export interface Kept {
   record: number;
 }
 
-/** Sent again within this long, the same message is the same one: a second press, a lost answer. */
+/** How long a submission is known by its id: for a second press, or one more try after a lost answer. */
 const SAME = 10 * 60_000;
-// In memory: the app runs as one process (as limit.ts). By digest, so no message stays here.
+// In memory: the app runs as one process (as limit.ts), and a restart forgets them. By digest, so
+// no message stays here.
 const sent = new Map<string, { until: number; done: Promise<void> }>();
 
 /**
- * Runs `send` for a message, once: the same one again waits for the first and gets its answer, so
- * there is one record and one mail. One that failed is forgotten, and may be sent again.
+ * Runs `send` once for a submission: the same one again waits for the first and gets its answer, so
+ * there is one record and one mail. One that failed is forgotten, and may be sent again. `once` is
+ * the id the form made for it (ContactOwner.tsx): two people who write the same words are two
+ * submissions. `message` is the form, the record, the viewer and what is saved, so an id sent with
+ * anything else is another. Without an id (a page from before it was made) each one is sent.
  */
-export function sendOnce(message: unknown[], send: () => Promise<void>): Promise<void> {
+export function sendOnce(
+  once: string | undefined,
+  message: unknown[],
+  send: () => Promise<void>,
+): Promise<void> {
+  if (!once) return send();
   const now = Date.now();
   for (const [key, { until }] of sent) if (until <= now) sent.delete(key);
-  const key = createHash("sha256").update(JSON.stringify(message)).digest("hex");
+  const key = createHash("sha256")
+    .update(JSON.stringify([once, ...message]))
+    .digest("hex");
   const before = sent.get(key);
   if (before) return before.done;
   const done = send();
   sent.set(key, { until: now + SAME, done });
   done.catch(() => sent.delete(key));
   return done;
-}
-
-/** A mail server's refusal by its codes ("EENVELOPE 550"): its words can hold an address. */
-function refusedBy(error: unknown): string {
-  const { code, responseCode } = (error ?? {}) as { code?: unknown; responseCode?: unknown };
-  const codes = [code, responseCode].filter((c) => /^\w+$/.test(String(c ?? "")));
-  return codes.join(" ") || "unknown";
 }
 
 /**

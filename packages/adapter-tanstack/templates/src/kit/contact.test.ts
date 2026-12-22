@@ -74,17 +74,20 @@ test("a message kept nowhere is refused in plain words, never the mail server's"
   expect(notSent()).toHaveLength(before);
 });
 
-test("the same message again is sent once; another, or one that failed, is sent", async () => {
+test("the same submission again is sent once; another, or one that failed, is sent", async () => {
   const send = vi.fn(async () => {});
-  await Promise.all([sendOnce(["a", 1], send), sendOnce(["a", 1], send)]);
-  await sendOnce(["a", 1], send);
+  await Promise.all([sendOnce("a", [1], send), sendOnce("a", [1], send)]);
+  await sendOnce("a", [1], send);
   expect(send).toHaveBeenCalledTimes(1);
-  await sendOnce(["a", 2], send);
-  expect(send).toHaveBeenCalledTimes(2);
+  await sendOnce("a", [2], send);
+  await sendOnce("b", [1], send);
+  await sendOnce(undefined, [1], send);
+  await sendOnce(undefined, [1], send);
+  expect(send).toHaveBeenCalledTimes(5);
   const failing = vi.fn(async () => {
     throw new Error("no");
   });
-  await expect(sendOnce(["b"], failing)).rejects.toThrow("no");
-  await sendOnce(["b"], send);
-  expect(send).toHaveBeenCalledTimes(3);
+  await expect(sendOnce("c", [1], failing)).rejects.toThrow("no");
+  await sendOnce("c", [1], send);
+  expect(send).toHaveBeenCalledTimes(6);
 });
