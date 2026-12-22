@@ -304,6 +304,9 @@ function contactMissing(app: App, all: string, own: string): Unkept | undefined 
   return { what, needs: `there is a place for them, and I need your ${need.join(", your ")}` };
 }
 
+/** What a missing form is called. */
+export const A_FORM = "a form for visitors to write to you";
+
 /** Whether visitors can add this model's records somewhere they may open. */
 const takesForm = (model: string, open: PageIR[]) =>
   open.some(
@@ -336,7 +339,7 @@ function formMissing(app: App, said: string): Unkept | undefined {
   const open = openPages(app);
   if (app.auth?.public.create.some((m) => takesForm(m, open))) return undefined;
   if (open.some((p) => p.contact?.to)) return undefined;
-  const what = "a form for visitors to write to you";
+  const what = A_FORM;
   // Only for records the draft itself already lets visitors add. Opening one is the person's to say.
   const may = app.auth?.public.create ?? [];
   if (!may.length || !open.length) return { what };

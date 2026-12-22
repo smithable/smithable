@@ -307,7 +307,7 @@ test("what a draft promises and lacks goes back to the model once, and what it a
     ],
   });
   if (mended.kind !== "draft") throw new Error(mended.message);
-  expect(prompts[2]).toContain("Your last answer's addSection was refused");
+  expect(prompts[2]).toContain("Your addSection was refused");
   expect(prompts[2]).toContain("cannot link to other records");
   expect(names(mended.files as Record<string, string>, ROOFER)).toEqual([CONTACT]);
 
@@ -346,6 +346,87 @@ test("what a draft promises and lacks goes back to the model once, and what it a
   expect(cut.files["smithable.yml"]).toContain("hero");
   expect(cut.operations?.filter((step) => step.op === "setPublic")).toHaveLength(1);
   expect(names(cut.files as Record<string, string>, ROOFER)).toEqual([CONTACT]);
+
+  // Taken away for a form that does not come of it: put back, and what was added stays.
+  prompts.length = 0;
+  const half = await draftProjectByOperations({
+    description: ROOFER,
+    providers: [
+      model([
+        { operations: first },
+        none,
+        { operations: remedy.filter((s) => s.op !== "addSection") },
+      ]),
+    ],
+  });
+  if (half.kind !== "draft") throw new Error(half.message);
+  expect(half.files["smithable.yml"]).toContain("about: Project");
+  expect(half.files["smithable.yml"]).toContain("photos: pictures");
+
+  // With a form in place nothing is taken away for photos.
+  prompts.length = 0;
+  const photos = await draftProjectByOperations({
+    description: ROOFER,
+    providers: [
+      model([
+        {
+          operations: [...first, ...remedy.filter((s) => s.op !== "addField")],
+        },
+        {
+          operations: [
+            { op: "removeSection", args: { page: "home", section: "contact" } },
+            // It opens the page it adds.
+            { op: "addLandingPage", args: { page: "welcome" } },
+            { op: "addField", args: { model: "Project", field: "photos", type: "pictures" } },
+          ],
+        },
+      ]),
+    ],
+  });
+  if (photos.kind !== "draft") throw new Error(photos.message);
+  expect(photos.files["smithable.yml"]).toContain("form: Enquiry");
+  expect(photos.files["smithable.yml"]).not.toContain("welcome");
+  expect(photos.files["smithable.yml"]).toContain("photos: pictures");
+
+  // Nor a link of another record visitors add.
+  const booking = [
+    { op: "addModel", args: { model: "Booking", fields: { name: "string!", job: "Project" } } },
+    { op: "addPage", args: { page: "bookings", model: "Booking" } },
+    { op: "setPublic", args: { create: ["Enquiry", "Booking"] } },
+  ];
+  prompts.length = 0;
+  const booked = await draftProjectByOperations({
+    description: ROOFER,
+    providers: [
+      model([
+        {
+          operations: [...first, ...remedy.filter((s) => s.op !== "addField"), ...booking],
+        },
+        none,
+        {
+          operations: [
+            { op: "removeField", args: { model: "Booking", field: "job" } },
+            { op: "addField", args: { model: "Project", field: "photos", type: "pictures" } },
+          ],
+        },
+      ]),
+    ],
+  });
+  if (booked.kind !== "draft") throw new Error(booked.message);
+  expect(prompts.at(-1)).toContain("lacks what it promises");
+  expect(booked.files["smithable.yml"]).toContain("job: Project");
+  expect(booked.files["smithable.yml"]).toContain("photos: pictures");
+
+  // A refusal waits for the promises' own round: the one about flaws may open something.
+  prompts.length = 0;
+  const section = remedy.filter((s) => s.op === "addSection");
+  await draftProjectByOperations({
+    description: ROOFER,
+    providers: [model([{ operations: [...first, ...section] }, none])],
+  });
+  expect(prompts[1]).toContain("too open");
+  expect(prompts[1]).not.toContain("was refused");
+  expect(prompts[2]).toContain("Your addSection was refused");
 
   // The reason goes back twice at most, whatever it says the next time: no round after round.
   prompts.length = 0;
