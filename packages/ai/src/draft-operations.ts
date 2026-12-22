@@ -143,6 +143,23 @@ const lastRoundDrops = (step: Step) =>
   (step.op === "addField" &&
     (Boolean(step.args.formula) || String(step.args.type ?? "").includes("=")));
 
+/**
+ * Takes the refused mails that these applied ones correct out of `unsent`: each the one of its own
+ * name, or else one with its trigger and a channel in common. Any other mail corrects none of them.
+ */
+function corrected(unsent: Map<string, { step: Step }>, applied: Step[]): void {
+  const channels = ({ args }: Step) => String(args.to ?? "mail").split(/[\s,]+/);
+  const renamed = applied.filter((s) => !unsent.delete(String(s.args.outgoing)));
+  for (const step of renamed) {
+    const same = [...unsent].find(
+      ([, refused]) =>
+        refused.step.args.when === step.args.when &&
+        channels(refused.step).some((c) => channels(step).includes(c)),
+    );
+    if (same) unsent.delete(same[0]);
+  }
+}
+
 /** The capacity-unique-shared warning on these files, as a refusal's words. */
 function neverFills(files: ProjectFiles): string | undefined {
   const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir;
@@ -698,14 +715,13 @@ export async function draftProjectByOperations(options: {
       const outcome = applyAll(files, done, steps);
       files = outcome.files;
       refused = outcome.refused;
-      for (const { op, args } of done.slice(before))
-        if (op === "addOutgoing") {
-          // It corrects the one of its name, or the first when it has a new name.
-          const name = String(args.outgoing);
-          unsent.delete(unsent.has(name) ? name : ([...unsent.keys()][0] ?? name));
-        }
+      const mails = done.slice(before).filter((s) => s.op === "addOutgoing");
+      corrected(unsent, mails);
+      // One refused because the app has it already is not missing.
+      const kept = validateSpec({ path: "smithable.yml", text: files.spec }).ir?.outgoing ?? [];
       for (const r of refused)
-        if (r.step.op === "addOutgoing") unsent.set(String(r.step.args.outgoing), r);
+        if (r.step.op === "addOutgoing" && !kept.some((o) => o.name === r.step.args.outgoing))
+          unsent.set(String(r.step.args.outgoing), r);
       const last = round === MAX_ROUNDS;
       // After the flaws went back, the draft was already valid: a refused remedy is left out.
       // A listed-only operation refused for its arguments (not for what it names) is asked for
@@ -753,7 +769,9 @@ export async function draftProjectByOperations(options: {
           const eligible =
             !options.fullWebsiteImport ||
             !found.some(({ code }) => code === "missing-landing" || EXPOSES.has(code));
-          if (eligible && (!best || score < best.score))
+          // No better by its flaws, but with a mail more: that one is not lost without a word either.
+          const more = score === best?.score && mails.length > 0;
+          if (eligible && (!best || score < best.score || more))
             best = { files, count: done.length, score, unsent: unsentNames() };
           const flaws = last ? [] : found.map((f) => f.message);
           if (critique && round === 1) {

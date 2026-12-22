@@ -275,6 +275,48 @@ test.each([
   expect(draft.dropped).toEqual([expect.stringMatching(/^addOutgoing bookingMade: /)]);
 });
 
+test.each([
+  ["on another trigger", { outgoing: "bookingChanged", when: "Booking changed" }],
+  ["over another channel", { outgoing: "bookingPush", to: "push", recipient: "admin" }],
+])("another mail %s does not stand for the refused one (T4806)", async (_, other) => {
+  const { draft } = await withMail(outgoing({ recipient: "phone" }), [
+    [outgoing({ recipient: "email", ...other })],
+    [],
+  ]);
+  expect(draft.files["smithable.yml"]).toContain(`${other.outgoing}:`);
+  expect(draft.dropped).toEqual([expect.stringMatching(/^addOutgoing bookingMade: /)]);
+});
+
+test("two refused mails on one trigger are both corrected, in any order and under a new name (T4806)", async () => {
+  const both = [
+    outgoing({ outgoing: "toStaff", recipient: "nobody" }),
+    outgoing({ outgoing: "toCustomer", recipient: "phone" }),
+  ];
+  const { draft, prompts } = await withMail(
+    both[0] as object,
+    [
+      [
+        outgoing({ outgoing: "confirmation", recipient: "email" }),
+        outgoing({ outgoing: "toStaff", recipient: "admin" }),
+      ],
+      [],
+    ],
+    both.slice(1),
+  );
+  expect(prompts).toHaveLength(2);
+  expect(draft.dropped).toBeUndefined();
+});
+
+test("a mail the app has, sent again another way, is not named as missing (T4806)", async () => {
+  const { draft } = await withMail(
+    outgoing({ recipient: "email" }),
+    [],
+    [outgoing({ recipient: "admin" })],
+  );
+  expect(draft.files["smithable.yml"]).toContain("bookingMade:");
+  expect(draft.dropped).toBeUndefined();
+});
+
 const opened = { op: "setPublic", args: { pages: [], read: ["Booking"] } };
 
 test("a refused mail does not take the place of what visitors would find too open (T4806)", async () => {
