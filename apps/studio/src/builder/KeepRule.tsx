@@ -143,7 +143,10 @@ export function KeepRule({
 }
 
 const Card = ({ children }: { children: React.ReactNode }) => (
-  <section aria-label="Keep checking this" className="space-y-2 rounded-md bg-subtle p-3 text-sm">
+  <section
+    aria-label="Keep checking this"
+    className="mt-2 space-y-2 rounded-md bg-subtle p-3 text-sm"
+  >
     {children}
   </section>
 );

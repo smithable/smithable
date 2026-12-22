@@ -24,6 +24,7 @@ import {
   validateKept,
   writtenExample,
 } from "../kept-rules.js";
+import { humanize } from "../naming.js";
 import { type AnyOperation, type Editors, type Operation, OperationError } from "../operation.js";
 import { didYouMean } from "../suggest.js";
 import { FIELD_NAME_PATTERN } from "./names.js";
@@ -116,7 +117,7 @@ const keepRule: Operation<{
     },
   },
   positional: ["name", "about", "as", "says", "examples"],
-  describe: ({ name, says }) => `Keep checking ${name}: ${says}`,
+  describe: ({ name, says }) => `Keep checking “${humanize(name)}”: ${says}`,
   destructive: () => false,
   apply(editors, { name, about, as, says, examples }, ir) {
     const editor = editorOf(editors);
@@ -205,7 +206,7 @@ const confirmRule: Operation<{ name: string; of: string; on: string }> = {
     },
   },
   positional: ["name", "of", "on"],
-  describe: ({ name }) => `Confirmed the kept rule ${name}`,
+  describe: ({ name }) => `Confirmed the kept rule “${humanize(name)}”`,
   destructive: () => false,
   apply(editors, { name, of, on }, ir) {
     const rule = ruleNamed(editors, name);
@@ -230,7 +231,7 @@ const dropRule: Operation<{ name: string }> = {
     properties: { name: nameSchema },
   },
   positional: ["name"],
-  describe: ({ name }) => `Stop checking the kept rule ${name}`,
+  describe: ({ name }) => `Stop checking the kept rule “${humanize(name)}”`,
   destructive: () => false,
   apply(editors, { name }) {
     ruleNamed(editors, name);
