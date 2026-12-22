@@ -8191,6 +8191,28 @@ async function landingFlow(dir, base) {
     if (await page.locator('[data-section="classes"] [data-part="placeholder"]').count())
       throw new Error("cards of a model without pictures show placeholders");
     console.log("  ✓ browser: cards of a model without pictures stay text cards");
+    // From a page in the site's frame the home page, which has its own, is made once: the frame
+    // changes in the same step as the page (T4813).
+    await open(page, `${base}/about`);
+    await page.locator("body[data-hydrated=true]").waitFor({ timeout: 10000 * P });
+    await page.evaluate(() => {
+      // Each one by itself, also one that is gone again before this is told of it.
+      window.made = new Set();
+      const found = '[data-section="classes"]';
+      new MutationObserver((changes) => {
+        for (const { addedNodes, removedNodes } of changes)
+          for (const node of [...addedNodes, ...removedNodes]) {
+            if (node.matches?.(found)) window.made.add(node);
+            for (const inner of node.querySelectorAll?.(found) ?? []) window.made.add(inner);
+          }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await page.getByRole("banner").getByRole("link", { name: "Stillwater Yoga" }).click();
+    await page.locator('[data-section="classes"]').waitFor({ timeout: 10000 * P });
+    await page.waitForTimeout(1000);
+    const made = await page.evaluate(() => window.made.size);
+    if (made !== 1) throw new Error(`the home page was made ${made} times from the about page`);
+    console.log("  ✓ browser: the home page is made once when it is reached from the about page");
     // The site's frame: the public pages as a menu (a button on a phone), contact details below.
     await page
       .getByRole("banner")

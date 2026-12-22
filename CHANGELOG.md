@@ -17,6 +17,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 - In Studio a photo over 2 MB is scaled down instead of refused, settings under Behavior save on Enter, as under Content, and a button that opens a page visitors must sign in for says so.
 - In Studio's Languages tab an address or opening hours on one line can be translated on several.
 - On a record page visitors open, empty fields are left out and the last change is not shown (fix `visitor-record-blanks`).
+- A page reached from one with another frame, such as the home page from About, is made once: it was made first in the old page's frame and then again in its own, so what had started on it started over (fix `page-made-twice`).
 - Smith is told to make a year a text field, so it is not shown as 2,026.
 - When a description or a request asks for a mail ("we get an e-mail for each enquiry") and the app gets none, Smith says so: first when a new app is ready, and with the change before Apply.
 - When a first draft's mail or notice cannot be made as the model wrote it, the model is asked to correct it, and if it still cannot be made you are told that it is not set up. It used to be left out without a word.
