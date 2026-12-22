@@ -4,6 +4,7 @@ import type { ReleaseReview as Review } from "./api";
 export type ReviewState = "needs-look" | "suggestion" | "fine" | "unchanged" | "not-applicable";
 export type ReviewPart =
   | "noting"
+  | "kept"
   | "pictures"
   | "access"
   | "privacy"
@@ -27,6 +28,33 @@ export function checksPassed(review: Review): boolean {
   );
 }
 
+/** A kept rule that does not hold, by its name, as it is told. */
+export interface BrokenRule {
+  rule: string;
+  line: string;
+}
+
+/** The rules that do not hold now: Publish asks once more and names them, and goes on with a yes. */
+export function brokenRules(review: Review | undefined): BrokenRule[] {
+  const kept = review?.kept;
+  if (kept?.state !== "failed") return [];
+  const broken = (kept.evidence?.rules ?? [])
+    .filter((rule) => rule.state === "failed")
+    .map((rule) => ({ rule: rule.rule, line: `“${rule.asked}” ${rule.says}` }));
+  return broken.length ? broken : [{ rule: "", line: kept.says }];
+}
+
+/** Whether a rule does not hold that the yes was not about: its run may have ended since. */
+export const newlyBroken = (review: Review, agreed: BrokenRule[]): boolean =>
+  brokenRules(review).some((b) => !agreed.some((a) => a.rule === b.rule && a.line === b.line));
+
+const KEPT_WORDS = {
+  failed: "one does not hold",
+  inconclusive: "it cannot be told",
+  "not-run": "not checked",
+  passed: "still as you confirmed",
+} as const;
+
 /** Quiet states describe the evidence we have; missing evidence never means a check passed. */
 export function reviewSections(
   review: Review,
@@ -48,7 +76,19 @@ export function reviewSections(
       review.maintenance.generatedKit === review.maintenance.currentKit,
   );
   const warnings = review.warnings ?? [];
+  const { kept } = review;
   const sections: ReviewSection[] = [
+    // Never an open item: a rule that does not hold asks at Publish and does not stop it.
+    ...(kept && kept.state !== "not-configured"
+      ? [
+          {
+            id: "kept" as const,
+            title: "Rules you keep",
+            state: kept.state === "passed" ? ("fine" as const) : ("suggestion" as const),
+            summary: KEPT_WORDS[kept.state],
+          },
+        ]
+      : []),
     ...(warnings.length
       ? [
           {

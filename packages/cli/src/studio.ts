@@ -8,6 +8,7 @@ import { type Assumption, describedWith, type Proposal } from "@smithable/ai";
 import {
   applyOperations,
   builtInThemes,
+  KEPT_PATH,
   type OperationArgs,
   themeThumbnail,
   type Verification,
@@ -699,6 +700,7 @@ export async function studio(
         content: read("smithable.content.yml"),
         ux: read("smithable.ux.yml"),
         context: read("smithable.context.yml"),
+        kept: read(KEPT_PATH),
         translations: projectTranslations(dir),
       },
       // Each model's sample records as written, for an outgoing mail's preview in Content.
@@ -739,6 +741,8 @@ export async function studio(
       // The hosted service's workspaces (it sets the level) run on its model, which it pays for:
       // Studio's change lines then show no amounts (T750, Johan 2026-11-13).
       ...(hostedLevel() ? { servicePays: true as const } : {}),
+      // Where no kept rule is tried yet (keep-checking.md §8), as the release review says it.
+      ...(options.home || hostedLevel() ? { hosted: true as const } : {}),
       // Where Smith may hear and speak, from the same policy (smith-speech.md §3).
       speech: speechProviders(),
       ...(notice ? { notice, noticeId } : {}),

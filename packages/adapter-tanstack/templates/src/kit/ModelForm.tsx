@@ -51,6 +51,8 @@ interface ModelFormProps<S extends z.ZodType> {
   trash?: boolean;
   /** Shows the record without letting it be changed. */
   readOnly?: boolean;
+  /** On the read-only view, leaves out the fields with nothing in them: a visitor's page. */
+  bare?: boolean;
   /**
    * Save and Delete wait: the page is still fetching the record it shows (a copy loaded on hover
    * can be older than what is stored, and a save from it would be refused as changed since).
@@ -87,6 +89,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     onDelete,
     trash,
     readOnly,
+    bare,
     hold,
     fixed,
     tells,
@@ -428,8 +431,15 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       .filter((group) => !group.window)
       .map((group) => ({
         ...group,
-        fields: gallery.length ? group.fields.filter((f) => f !== pictureField) : group.fields,
-      }));
+        // The title is the page's heading already.
+        fields: group.fields.filter(
+          (f) =>
+            f.name !== ui.titleField &&
+            !(gallery.length && f === pictureField) &&
+            !(bare && empty(f, record)),
+        ),
+      }))
+      .filter((group) => !bare || group.fields.length);
     const big = gallery.length > 0;
     return (
       <Card
@@ -477,30 +487,27 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
                     ui.formColumns === 2 ? "grid gap-6 sm:grid-cols-2" : "flex flex-col gap-5"
                   }
                 >
-                  {/* The title is the page's heading already. */}
-                  {group.fields
-                    .filter((field) => field.name !== ui.titleField)
-                    .map((field) => (
-                      <div
-                        key={field.name}
-                        data-kit="field"
-                        data-field={field.name}
+                  {group.fields.map((field) => (
+                    <div
+                      key={field.name}
+                      data-kit="field"
+                      data-field={field.name}
+                      className={cn(
+                        wide(field) && "sm:col-span-2",
+                        field === pictureField && "max-sm:order-first",
+                      )}
+                    >
+                      <dt className="text-sm font-medium text-muted-foreground">{field.label}</dt>
+                      <dd
                         className={cn(
-                          wide(field) && "sm:col-span-2",
-                          field === pictureField && "max-sm:order-first",
+                          "mt-1",
+                          field.kind === "money" && "text-xl font-semibold tabular-nums",
                         )}
                       >
-                        <dt className="text-sm font-medium text-muted-foreground">{field.label}</dt>
-                        <dd
-                          className={cn(
-                            "mt-1",
-                            field.kind === "money" && "text-xl font-semibold tabular-nums",
-                          )}
-                        >
-                          {shown(ui, field, record, app)}
-                        </dd>
-                      </div>
-                    ))}
+                        {shown(ui, field, record, app)}
+                      </dd>
+                    </div>
+                  ))}
                 </dl>
               </section>
             ))}
@@ -1095,6 +1102,18 @@ function contactLink(field: FieldUi, value: unknown, id?: string) {
       {value}
     </a>
   ) : undefined;
+}
+
+/** Whether a field has nothing to show: a no and a zero are something. */
+function empty(field: FieldUi, record: Record<string, unknown>) {
+  const value = record[field.name];
+  if (field.relation) {
+    const related = record[field.relation.key] as Record<string, unknown> | null | undefined;
+    return !related || Boolean(related.deletedAt);
+  }
+  return (
+    value === null || value === undefined || value === "" || (Array.isArray(value) && !value.length)
+  );
 }
 
 /** A stored value as someone who may only read sees it: pictures shown, Markdown formatted. */

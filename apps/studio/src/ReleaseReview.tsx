@@ -3,6 +3,7 @@ import { AppName } from "./AppName";
 import { api, type Project, type ReleaseReview as Review } from "./api";
 import { ReviewPictures } from "./ReviewPictures";
 import {
+  type BrokenRule,
   checksPassed,
   needsLook,
   type OpenItem,
@@ -106,6 +107,16 @@ export function ReleaseReview({
         {review.warnings?.map((line) => (
           <li key={line}>{line}</li>
         ))}
+      </ul>
+    ),
+    kept: (
+      <ul className="list-disc space-y-1 pl-5" data-review-kept={review.kept?.state}>
+        {(review.kept?.evidence?.rules ?? []).map((rule) => (
+          <li key={rule.rule}>
+            “{rule.asked}” {rule.says}
+          </li>
+        ))}
+        {!review.kept?.evidence?.rules?.length && <li>{review.kept?.says}</li>}
       </ul>
     ),
     pictures: (
@@ -461,22 +472,30 @@ export function PublishConfirmation({
   progress,
   open,
   publishHint,
+  broken = [],
   onConfirm,
   onClose,
 }: {
   project: string;
   /** The review's open items, listed here so that none is passed unseen. */
   open: OpenItem[];
+  /** The kept rules that do not hold: publishing them takes one more yes (keep-checking.md §8). */
+  broken?: BrokenRule[];
   /** On the hosted service: the app's address on a shared domain (T771). */
   hosted?: boolean;
   testHosting?: boolean;
   busy: boolean;
   progress?: string;
   publishHint?: ReactNode;
-  onConfirm: () => void;
+  /** With the broken rules the yes was about. */
+  onConfirm: (agreed: BrokenRule[]) => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  // A yes is to the rules it was shown with, and to no other that is found broken meanwhile.
+  const asked = JSON.stringify(broken);
+  const [agreed, setAgreed] = useState<string>();
+  const anyway = agreed === asked;
   useEffect(() => dialog.current?.showModal(), []);
   return (
     <dialog
@@ -518,12 +537,30 @@ export function PublishConfirmation({
           records, and mailbox messages out of the test app.
         </p>
       )}
+      {broken.length > 0 && (
+        <div role="note" data-publish-kept className="my-3 space-y-2 text-sm">
+          <p className="font-medium">A rule you asked to keep does not hold in this version:</p>
+          <ul className="list-disc pl-5">
+            {broken.map(({ rule, line }) => (
+              <li key={rule}>{line}</li>
+            ))}
+          </ul>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={anyway}
+              onChange={(e) => setAgreed(e.target.checked ? asked : undefined)}
+            />
+            Publish it all the same
+          </label>
+        </div>
+      )}
       <p className="my-3 text-sm">{progress ?? "Continue to publishing for this version."}</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="ghost" onClick={() => dialog.current?.close()}>
           Cancel
         </Button>
-        <Button disabled={busy} onClick={onConfirm}>
+        <Button disabled={busy || (broken.length > 0 && !anyway)} onClick={() => onConfirm(broken)}>
           {busy ? "Checking review…" : publishLabel(open.length)}
         </Button>
       </div>
