@@ -1,6 +1,7 @@
 import {
   type Assumption,
   closestStarter,
+  noticeMissing,
   readDescription,
   readSharing,
   readsBothSharings,
@@ -548,6 +549,24 @@ export function noSignInAssumption(
         options: ["People sign in with a code sent to their email"],
       }
     : undefined;
+}
+
+/** A mail notice the description asks for and the draft has not set up, said first (T4773). */
+export function noNoticeAssumption(
+  files: Record<string, string>,
+  description: string,
+): Assumption | undefined {
+  const ir = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).ir;
+  const missing = ir && noticeMissing(description, ir);
+  if (!missing) return undefined;
+  const what = missing.mail ? "mail" : "notice";
+  return {
+    part: "app",
+    question: `Your description asks for a ${what}. Is it set up?`,
+    chosen: `No, that ${what} is not set up yet. You can ask me for it after this: say who gets it and when.`,
+    options: [],
+    pinned: true,
+  };
 }
 
 /** The kinds of record a starter's files let anyone read, or none. */

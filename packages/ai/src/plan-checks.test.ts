@@ -48,6 +48,28 @@ describe("planWarnings (T4661)", () => {
     expect(planWarnings(after, after, "", [])).toEqual([]);
   });
 
+  test("a mail asked for and left out is said; one set up, there before or not asked for is not", () => {
+    const phone = {
+      ...files,
+      spec: spec.replace("text: text!", "text: text!\n      phone: phone"),
+    };
+    const both = "Add a phone number to the message form, and email me when one comes in";
+    const line =
+      "You asked for a mail, but this change does not set one up. Ask for it on its own, saying who gets it and when.";
+    const asked = "Add a phone number to messages. Email me when a message comes in.";
+    expect(planWarnings(files, phone, asked, [])).toEqual([line]);
+    expect(planWarnings(files, phone, both, [])).toEqual([line]);
+    expect(planWarnings(files, phone, "Add a phone number to messages", [])).toEqual([]);
+    // The plan that sets it up says so in its own steps; a mail to a role from before is it.
+    expect(planWarnings(files, { ...files, spec: notice("admin") }, asked, [])).toEqual([]);
+    const had = { ...files, spec: notice("admin") };
+    const more = {
+      ...had,
+      spec: had.spec.replace("text: text!", "text: text!\n      phone: phone"),
+    };
+    expect(planWarnings(had, more, asked, [])).toEqual([]);
+  });
+
   test("a field only the app may fill in, which nothing fills: nobody can", () => {
     const price = spec.replace(
       "      text: text!\n",
