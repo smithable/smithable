@@ -1,7 +1,7 @@
 // Smithable app kit: a landing page's layout and sections. Each section takes its texts as
 // props, and the generated page composes them. To change one, copy this file into
 // src/custom/components/ and edit the copy.
-import { Link, type LinkProps, useRouterState } from "@tanstack/react-router";
+import { Link, type LinkProps } from "@tanstack/react-router";
 import {
   ArrowLeft,
   Check,
@@ -25,6 +25,7 @@ import { AppLink } from "./AppLink";
 import { allows, type Rule, type Viewer } from "./access";
 import { ConsentSettings } from "./Consent";
 import { contactHref } from "./contact-href";
+import { useDrawnPath } from "./drawn-path";
 import { dayText, numberText } from "./format";
 import { ModelTable, PicturePlaceholder } from "./ModelTable";
 import {
@@ -431,7 +432,7 @@ function LandingLayoutView({
   // As text: an app without sign-in has no such route for the types to compare with.
   const toSignIn = (way?.to as string | undefined) === "/sign-in";
   const link = hides("signIn") && toSignIn ? undefined : way;
-  const path = useRouterState({ select: (s) => (s.resolvedLocation ?? s.location).pathname });
+  const path = useDrawnPath();
   const home = noBar && site?.home !== path ? site?.home : undefined;
   // Over the hero: the bar stands on the hero's wash until the hero has scrolled under it.
   const over = header?.over;

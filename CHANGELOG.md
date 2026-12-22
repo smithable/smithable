@@ -16,6 +16,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 - In an app's picture field a picture can be replaced in its place, and a replaced picture no longer keeps the old description (fix `picture-replace-keeps-place`).
 - In Studio a photo over 2 MB is scaled down instead of refused, settings under Behavior save on Enter, as under Content, and a button that opens a page visitors must sign in for says so.
 - On a record page visitors open, empty fields are left out and the last change is not shown (fix `visitor-record-blanks`).
+- A page reached from one with another frame, such as the home page from About, is made once: it was made first in the old page's frame and then again in its own, so what had started on it started over (fix `page-made-twice`).
 - Smith is told to make a year a text field, so it is not shown as 2,026.
 - When a description or a request asks for a mail ("we get an e-mail for each enquiry") and the app gets none, Smith says so: first when a new app is ready, and with the change before Apply.
 - A mail an app could not send is shown in Activity and on its record from the first failed try, not after a day (fix `mail-failure-shown-at-once`).
