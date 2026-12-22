@@ -8143,6 +8143,25 @@ async function landingFlow(dir, base) {
     if (await page.locator('[data-section="classes"] [data-part="placeholder"]').count())
       throw new Error("cards of a model without pictures show placeholders");
     console.log("  ✓ browser: cards of a model without pictures stay text cards");
+    // From a page in the site's frame the home page, which has its own, is made once: the frame
+    // changes in the same step as the page (T4813).
+    await open(page, `${base}/about`);
+    await page.locator("body[data-hydrated=true]").waitFor({ timeout: 10000 * P });
+    await page.evaluate(() => {
+      window.made = 0;
+      new MutationObserver((changes) => {
+        for (const { addedNodes } of changes)
+          for (const node of addedNodes)
+            if (node.matches?.('[data-section="classes"]')) window.made += 1;
+            else window.made += node.querySelectorAll?.('[data-section="classes"]').length ?? 0;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await page.getByRole("banner").getByRole("link", { name: "Stillwater Yoga" }).click();
+    await page.locator('[data-section="classes"]').waitFor({ timeout: 10000 * P });
+    await page.waitForTimeout(1000);
+    const made = await page.evaluate(() => window.made);
+    if (made !== 1) throw new Error(`the home page was made ${made} times from the about page`);
+    console.log("  ✓ browser: the home page is made once when it is reached from the about page");
     // The site's frame: the public pages as a menu (a button on a phone), contact details below.
     await page
       .getByRole("banner")
