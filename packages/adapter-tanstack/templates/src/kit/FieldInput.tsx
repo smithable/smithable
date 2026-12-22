@@ -22,6 +22,7 @@ interface FieldInputProps {
   /** The form's inputs, and setting another field, for a control that depends on them. */
   values?: Record<string, string | boolean>;
   set?: (name: string, value: string) => void;
+  working?: (on: boolean) => void;
   timeZone?: string;
   onChange: (value: string | boolean) => void;
 }
@@ -45,6 +46,7 @@ export function FieldInput({
   currency,
   values,
   set,
+  working,
   timeZone,
   onChange,
 }: FieldInputProps) {
@@ -99,6 +101,7 @@ export function FieldInput({
         record={record}
         values={values}
         set={set}
+        working={working}
         timeZone={timeZone}
         onChange={onChange}
       />

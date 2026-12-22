@@ -5020,6 +5020,50 @@ async function painterFlow(dir, base) {
     if (enquiry?.follow_up_on !== "2026-12-11" || enquiry.status !== "contacted")
       throw new Error("Mark contacted did not save the status and the date asked in the action");
     console.log("  ✓ painter: the follow-up action asks for and saves an app-filled date");
+    // Pictures on their way when the rest of the form is filled in (T4658): the uploads are slowed,
+    // and one is refused.
+    const uploads = [];
+    await page.route("**/files/job/**", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      const { pathname, search } = new URL(route.request().url());
+      if (!search) uploads.push(pathname);
+      const refused = !search && uploads.filter((p) => p === pathname).length === 2;
+      await new Promise((r) => setTimeout(r, 400));
+      if (refused && pathname.endsWith("/photos"))
+        return route.fulfill({ status: 415, body: "Not a picture." });
+      return route.continue();
+    });
+    await open(page, `${base}/jobs/new`);
+    const samples = join(dir, "public", "images", "samples");
+    const sample = readFileSync(
+      join(samples, readdirSync(samples).find((f) => f.endsWith(".webp")) ?? ""),
+    );
+    const file = (name) => ({ name, mimeType: "image/webp", buffer: sample });
+    const form = page.locator('[data-kit="model-form"]');
+    const pickers = form.locator('input[type="file"]');
+    await pickers.nth(0).setInputFiles(["one.webp", "two.webp", "three.webp"].map(file));
+    await pickers.nth(1).setInputFiles(file("before.webp"));
+    const save = form.locator('[data-part="actions"] button[type="submit"]');
+    if (!(await save.isDisabled()) || (await save.innerText()) !== "Adding…")
+      throw new Error("the job can be saved while its pictures are on their way");
+    await form.getByLabel(/^Title/).fill("Pictures and words at once");
+    await form.getByLabel(/^Title/).press("Enter");
+    await form.getByRole("alert").getByText("two.webp: Not a picture.").waitFor();
+    await form.getByRole("button", { name: "Create job", exact: true }).click();
+    await page.waitForURL((url) => !url.pathname.endsWith("/new"));
+    await page.unroute("**/files/job/**");
+    const made = query(
+      dir,
+      "SELECT photos, before FROM jobs WHERE title = 'Pictures and words at once'",
+    );
+    const kept = made.map((job) =>
+      [job.photos, job.before].map((p) => JSON.parse(p ?? "[]").length),
+    );
+    if (JSON.stringify(kept) !== "[[2,1]]")
+      throw new Error(`the job kept ${JSON.stringify(kept)} pictures, not one job with 2 and 1`);
+    console.log(
+      "  ✓ painter: saving waits for pictures on their way, two picture fields and a title filled meanwhile all stay, and a refused picture is named",
+    );
   } catch (error) {
     console.log(
       `  ✗ painter: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,

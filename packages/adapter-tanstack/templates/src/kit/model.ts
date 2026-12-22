@@ -84,6 +84,8 @@ export interface FieldControlProps {
   values?: Record<string, string | boolean>;
   /** Sets another field of the form. */
   set?: (name: string, value: string) => void;
+  /** Work the value waits for (a file on its way): the form holds its save until it is over. */
+  working?: (on: boolean) => void;
   /** The app's time zone, for a control that shows times. */
   timeZone?: string;
   "aria-invalid"?: boolean;
