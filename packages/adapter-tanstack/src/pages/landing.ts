@@ -13,7 +13,9 @@ import {
   isPictures,
   kebab,
   type LandingSection,
+  modelAccess,
   type PageIR,
+  pageAccess,
   pageIcon,
   pageModel,
   pascal,
@@ -179,6 +181,13 @@ export function landingRoute(
   const heroLook = hero ? ux.pages[page.id]?.looks?.[hero.name] : undefined;
   const staged = heroLook?.layout === "stage" ? stagePage(ir, heroLook.stage) : undefined;
   const stagedModel = staged ? pageModel(staged) : undefined;
+  // A public page's model visitors may not read (whoever signs in reads at least their own): its
+  // section, figure or stage is left out for them, as a chart is (below), and the rest of the page
+  // shows. The refusal stays the list's own.
+  const refusable = (name: string) =>
+    pageAccess(page, auth).public && !modelAccess(modelNamed(ir, name), auth).read.public;
+  const unlessRefused = (name: string, code: string) =>
+    refusable(name) ? `${camel(plural(name))} && ${code}` : code;
   const lists = [
     ...new Set([
       ...records.map((s) => s.model as string),
@@ -196,6 +205,10 @@ export function landingRoute(
       : open
         ? "{ data: { visitors: true } }"
         : "";
+    if (refusable(name)) {
+      imports.add("#/kit/access", "unlessRefused");
+      return `    const ${camel(plural(name))} = (await ${n.list}(${asked}).catch(unlessRefused))?.rows;`;
+    }
     return `    const ${camel(plural(name))} = (await ${n.list}(${asked})).rows;`;
   });
   const shown = records.map((s) => {
@@ -211,7 +224,7 @@ export function landingRoute(
       : listPage?.id && ux.pages[listPage.id]?.sort
         ? `[...${rows}].sort(${listOrder(ir, ux, listPage.id, s.model as string)})`
         : rows;
-    return `${JSON.stringify(s.name)}: ${ordered}.slice(0, ${s.limit ?? 6})`;
+    return `${JSON.stringify(s.name)}: ${unlessRefused(s.model as string, `${ordered}.slice(0, ${s.limit ?? 6})`)}`;
   });
   if (hero && facts.length)
     shown.push(
@@ -220,13 +233,14 @@ export function landingRoute(
           // The model's own label, as its module has it (each word written once).
           const n = names(modelNamed(ir, name), t);
           imports.add(n.module, n.ui);
-          return `{ label: ${n.ui}.pluralLabel, value: ${camel(plural(name))}.length }`;
+          const fact = `{ label: ${n.ui}.pluralLabel, value: ${camel(plural(name))}.length }`;
+          return refusable(name) ? `...(${camel(plural(name))} ? [${fact}] : [])` : fact;
         })
         .join(", ")}]`,
     );
   if (hero && staged && stagedModel)
     shown.push(
-      `${JSON.stringify(`${hero.name}Stage`)}: [...${camel(plural(stagedModel))}].sort(${listOrder(ir, ux, staged.id, stagedModel)}).slice(0, 6)`,
+      `${JSON.stringify(`${hero.name}Stage`)}: ${unlessRefused(stagedModel, `[...${camel(plural(stagedModel))}].sort(${listOrder(ir, ux, staged.id, stagedModel)}).slice(0, 6)`)}`,
     );
   // Charts (dashboard-and-section-charts.md §2): worked out on the server over the rows the
   // viewer may read, so the page gets only their numbers; a model they may not read, no chart.
@@ -426,8 +440,9 @@ ${values.join("\n")}
                       .add("#/generated/pages", "pageUi");
                     const columns = ux.pages[staged.id]?.columns;
                     const view = ux.pages[staged.id]?.view;
+                    const rows = `data[${JSON.stringify(`${section.name}Stage`)}]`;
                     return `
-          stage={{ ui: ${n.ui}, app, rows: data[${JSON.stringify(`${section.name}Stage`)}], label: pageUi[${JSON.stringify(staged.id)}].title${columns ? `, columns: ${literal(columns.map((c) => keyOf(modelNamed(ir, stagedModel), c)))}` : ""}${view === "cards" ? ', view: "cards"' : ""} }}`;
+          stage={${refusable(stagedModel) ? `${rows} && ` : ""}{ ui: ${n.ui}, app, rows: ${rows}, label: pageUi[${JSON.stringify(staged.id)}].title${columns ? `, columns: ${literal(columns.map((c) => keyOf(modelNamed(ir, stagedModel), c)))}` : ""}${view === "cards" ? ', view: "cards"' : ""} }}`;
                   }
                 )()
               : ""
@@ -547,8 +562,10 @@ ${values.join("\n")}
             : undefined;
         const badge = mark ? `${mark} ?? ${choiceBadge ?? "undefined"}` : choiceBadge;
         const tone = mark ? `${mark} ? "warning" : ${choiceTone ?? "undefined"}` : choiceTone;
+        const cards = `data[${JSON.stringify(section.name)}]`;
+        const closed = refusable(model.name);
         return [
-          `${open("RecordCards")}
+          `${closed ? `{${cards} && (\n        ` : ""}${open("RecordCards")}
           id=${attr(section.name)}${icon ? `\n          icon={${icon}}` : ""}${door ? `\n          door={${literal(door)}}` : ""}
           title=${own.title ? attr(own.title) : `{${n.ui}.pluralLabel}`}${
             own.text
@@ -556,7 +573,7 @@ ${values.join("\n")}
           text=${attr(own.text)}`
               : ""
           }
-          cards={data[${JSON.stringify(section.name)}].map((row) => ({
+          cards={${cards}.map((row) => ({
             key: row.id,
             title: ${named ? `${nameFunction(model)}(row as Record<string, unknown>)` : `String(row.${title})`},${
               line
@@ -614,7 +631,7 @@ ${values.join("\n")}
                 : ""
             }
           }))}
-        />`,
+        />${closed ? "\n        )}" : ""}`,
         ];
       }
       case "contact": {

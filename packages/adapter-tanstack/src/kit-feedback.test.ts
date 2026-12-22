@@ -43,7 +43,13 @@ vi.mock("react", () => {
 const element = (type: unknown, props: Props) => ({ type, props });
 vi.mock("react/jsx-runtime", () => ({ jsx: element, jsxs: element, Fragment: "fragment" }));
 vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: element, Fragment: "fragment" }));
-vi.mock("lucide-react", () => ({ ChevronDown: "i", X: "i" }));
+vi.mock("lucide-react", () => ({
+  ChevronDown: "i",
+  ChevronUp: "i",
+  FilePlus: "i",
+  FileText: "i",
+  X: "i",
+}));
 vi.mock("#/components/ui/button", () => ({ Button: "button" }));
 vi.mock("#/components/ui/card", () => ({ Card: "section" }));
 vi.mock("#/components/ui/input", () => ({ Input: "input", Label: "label", fieldClassName: "" }));
@@ -256,4 +262,64 @@ test("route guidance offers a way forward and action fallback still suggests ret
     expect(w.routeErrorNextStep).toMatch(back);
     expect(w.somethingWentWrong).toMatch(retry);
   }
+});
+
+test("documents on their way hold the save, join the list as it is by then, and one refused is named (T4658)", async () => {
+  const path: string = "../templates/src/kit/FileInput.tsx";
+  const { FilesInput } = (await import(path)) as { FilesInput: Component };
+  const stored = (name: string) => ({ file: `f-${name}`, name, type: "pdf", size: 1 });
+  const answers: (() => void)[] = [];
+  vi.stubGlobal("fetch", (_url: string, sent: { headers: Record<string, string> }) => {
+    const name = decodeURIComponent(sent.headers["X-File-Name"] ?? "");
+    const ok = name !== "bad.pdf";
+    return new Promise((resolve) =>
+      answers.push(() =>
+        resolve({ ok, text: async () => "Not a document.", json: async () => stored(name) }),
+      ),
+    );
+  });
+  let value = JSON.stringify([stored("old.pdf")]);
+  const working = vi.fn();
+  const draw = () =>
+    render(FilesInput, {
+      id: "files",
+      name: "files",
+      model: "job",
+      field: "files",
+      max: 2,
+      value,
+      working,
+      onChange: (next: string) => {
+        value = next;
+      },
+    });
+  const [picker] = childrenMatching(draw(), (e) => e.props.type === "file");
+  if (!picker) throw new Error("the file picker is missing");
+  // As in a browser: emptying the picker empties the list it gave.
+  const files = ["bad.pdf", "new.pdf", "more.pdf", "over.pdf"].map((name) => ({ name }));
+  const target = {
+    files,
+    set value(_: string) {
+      files.length = 0;
+    },
+  };
+  (picker.props.onChange as (e: unknown) => void)({ target });
+  expect(files).toHaveLength(0);
+  expect(working.mock.calls).toEqual([[true]]);
+  // The old one is taken out while the first is on its way: it stays out.
+  value = "";
+  draw();
+  answers[0]?.();
+  await vi.waitFor(() => expect(answers).toHaveLength(2));
+  answers[1]?.();
+  await vi.waitFor(() => expect(answers).toHaveLength(3));
+  answers[2]?.();
+  await vi.waitFor(() => expect(working.mock.calls).toEqual([[true], [false]]));
+  expect((JSON.parse(value) as { name: string }[]).map((f) => f.name)).toEqual([
+    "new.pdf",
+    "more.pdf",
+  ]);
+  expect(byRole(draw(), "alert")[0]?.props.children).toBe(
+    "bad.pdf: Not a document. At most 2 files; the rest were left out.",
+  );
 });

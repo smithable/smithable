@@ -14,6 +14,8 @@ export interface ContextSlice {
   request: string;
   /** The shortlisted concepts, most relevant first. */
   concepts: string[];
+  /** What the shortlisted concepts belong to or work with (T4660): a plan may change these too. */
+  near?: string[];
   text: string;
   tokens: { semantic: number; implementation: number; total: number };
 }
@@ -83,6 +85,7 @@ export function buildContext(
   return {
     request,
     concepts: concepts.map((c) => c.concept),
+    near: [...new Set(concepts.flatMap((c) => c.related))],
     text: semantic + implementation,
     tokens: { ...tokens, total: tokens.semantic + tokens.implementation },
   };
