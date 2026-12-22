@@ -37,6 +37,8 @@ case "$a" in
   *"--json state,isDraft,mergeable"*) echo "OPEN false MERGEABLE" ;;
   *"--required --json name,link"*) printf 'check\\t100\\n' ;;
   "api repos/o/r/actions/runs/100 --jq .workflow_id") echo 7 ;;
+  # Whether a run on the head asked for the fast lane (T4627).
+  "api repos/o/r/actions/runs?head_sha="*"&event=pull_request"*) [ "$FAST_RUN" = fail ] && exit 1; echo "\${FAST_RUN:-false}" ;;
   # The head's runs, "id workflow conclusion jobs" a line, read as the query asks.
   "api repos/o/r/actions/runs?head_sha=new"*)
     w=$(sed -n 's/.*workflow_id == \\([0-9]*\\).*/\\1/p' <<<"$a"); awk -v w="$w" '$2 == w && $3 == "cancelled" { print $1 }' <<<"$RUNS" ;;
@@ -265,6 +267,16 @@ test("a failed check disarms the auto-merge", () => {
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.match(run.stdout, /a check failed/);
   assert.ok(existsSync(join(dir, "disarmed")));
+});
+
+test("a head checked by the fast lane is not merged outside a batch, nor when that cannot be read (T4627)", () => {
+  // The lane's own script asks GitHub too: this gh knows none of its questions, which is a refusal.
+  for (const FAST_RUN of ["true", "fail", "maybe"]) {
+    const { run, dir } = mergeGreen({ FAST_RUN });
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stdout, FAST_RUN === "true" ? /fast-lane:/ : /could not be read/);
+    assert.ok(!existsSync(join(dir, "armed")), "auto-merge is never armed for it");
+  }
 });
 
 test("a head whose only checks are commit statuses has checks", () => {

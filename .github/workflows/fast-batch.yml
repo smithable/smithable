@@ -1,0 +1,94 @@
+# The broad checks of a fast-lane batch, on main as it is after the merges (T4627, docs/ci.md):
+# scripts/fast-lane.mjs starts it, reads its title for the pull requests it holds, and opens no other
+# batch until it is green. With no members it is a base check: whether main's head is green to begin with.
+# A cancelled, failed or missing run keeps the lane shut; start a base check rather than running one again.
+name: Fast batch
+run-name: "Fast batch: ${{ inputs.members || 'base check' }}${{ inputs.walk && ' walk' || '' }}"
+on:
+  workflow_dispatch:
+    inputs:
+      members:
+        description: "The batch: #<pull request>@<head> for each, or empty for a base check"
+        type: string
+        default: ""
+      walk:
+        description: Studio's whole walk too (every fifth batch)
+        type: boolean
+        default: false
+# Never two at once, and none cancelled by a newer one.
+concurrency: { group: fast-batch, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions: { contents: read, actions: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - name: Every member is in this commit
+        env: { MEMBERS: "${{ inputs.members }}" }
+        run: |
+          for m in $MEMBERS; do
+            [[ $m =~ ^#[0-9]+@([0-9a-f]{40})$ ]] || { echo "Not a member: $m"; exit 1; }
+            git merge-base --is-ancestor "${BASH_REMATCH[1]}" HEAD || { echo "$m is not in $GITHUB_SHA."; exit 1; }
+          done
+      - uses: ./.github/actions/setup
+      - run: scripts/secret-scan.sh HEAD
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: pnpm lint
+      - run: pnpm build
+      - name: The build changes no committed file
+        run: '[ -z "$(git status --porcelain | tee /dev/stderr)" ]'
+      - run: pnpm test
+      - run: pnpm site
+
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with: { browser: "true" }
+      - run: pnpm build
+      - run: pnpm test:studio:smoke
+        timeout-minutes: 4
+        env:
+          npm_config_frozen_lockfile: "false"
+          pnpm_config_frozen_lockfile: "false"
+          TMPDIR: ${{ runner.temp }}
+
+  walk:
+    if: inputs.walk
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with: { browser: "true" }
+      - run: pnpm build
+      - run: pnpm site
+      - run: pnpm test:studio
+        env:
+          npm_config_frozen_lockfile: "false"
+          pnpm_config_frozen_lockfile: "false"
+          TMPDIR: ${{ runner.temp }}
+
+  # The batch's one verdict on this commit, always reported: anything but every part passing is a failure.
+  batch-result:
+    needs: [verify, smoke, walk]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every part passed
+        env:
+          VERIFY: ${{ needs.verify.result }}
+          SMOKE: ${{ needs.smoke.result }}
+          WALK: ${{ needs.walk.result }}
+          WALK_ASKED: ${{ inputs.walk }}
+        run: |
+          echo "verify $VERIFY, smoke $SMOKE, walk $WALK (asked: $WALK_ASKED)"
+          [ "$VERIFY" = success ] && [ "$SMOKE" = success ] || exit 1
+          [ "$WALK_ASKED" = false ] && [ "$WALK" = skipped ] || [ "$WALK" = success ]

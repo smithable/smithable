@@ -22,7 +22,13 @@
 # request labelled `release-fix` with scripts/merge-green.sh starts it on main at once, and the
 # scheduled run then skips that head while its run is green or going. A newer push
 # to a pull request cancels its older run; adding any other label runs nothing and cancels nothing.
+# The fast lane (T4627, docs/ci.md) is off unless the repository variable FAST_LANE holds the time it
+# was switched on. A small presentation change that asks for it in its text and passes main's own copy
+# of scripts/fast-scope.mjs then runs the job `fast` in place of lint-build-units and studio-smoke, and
+# `check` says so; the broad checks follow on main (fast-batch.yml). Anything else runs as before.
 name: CI
+# Named by its text when it asks for the lane, so scripts/merge-green.sh knows it before any job is made.
+run-name: "${{ github.event_name == 'pull_request' && vars.FAST_LANE != '' && contains(github.event.pull_request.body, 'Fast lane: ') && format('Fast lane: {0}', github.event.pull_request.title) || '' }}"
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
@@ -74,6 +80,7 @@ jobs:
       studio: ${{ steps.scope.outputs.studio }}
       speech: ${{ steps.scope.outputs.speech }}
       changed: ${{ steps.scope.outputs.changed }}
+      fast: ${{ steps.scope.outputs.fast }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
@@ -85,6 +92,10 @@ jobs:
           LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') || contains(github.event.pull_request.labels.*.name, 'all-apps') }}
           GH_TOKEN: ${{ github.token }}
           SCHEDULE: ${{ github.event.schedule }}
+          FAST_LANE: ${{ vars.FAST_LANE }}
+          FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           engine='^(packages/|apps/|examples/|package\.json$|pnpm-lock\.yaml$|\.github/workflows/|\.github/actions/)'
           # The scripts the full job runs: the gate, its checks and what they import, and the site's.
@@ -177,13 +188,21 @@ jobs:
           fi
           # The label alone is enough, whatever the paths (plain documents start no run at all).
           if [ "$LABELLED" = true ] && [ "$full" != true ]; then full=true; why="labelled full-ci or all-apps"; fi
+          # Main's own copy decides, never the pull request's; any doubt or error is the ordinary run.
+          fast=false
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ -n "${FAST_LANE:-}" ] && [ "$full" != true ] && [ "$FORK" = false ]; then
+            rules=$(mktemp -d)
+            if git show HEAD^1:scripts/fast-scope.mjs > "$rules/fast-scope.mjs" && git show HEAD^1:scripts/sensitive-read.mjs > "$rules/sensitive-read.mjs" \
+              && git show HEAD^1:scripts/sensitive-paths.txt > "$rules/sensitive-paths.txt" \
+              && says=$(node "$rules/fast-scope.mjs" HEAD^1 HEAD "$PR_HEAD" 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2)) && [ "$says" = true ]; then fast=true; fi
+          fi
           basics=true
-          { echo "full=$full"; echo "basics=$basics"; echo "engine=$engine"; echo "studio=$studio"; echo "speech=$speech"; } >> "$GITHUB_OUTPUT"
+          { echo "full=$full"; echo "basics=$basics"; echo "engine=$engine"; echo "studio=$studio"; echo "speech=$speech"; echo "fast=$fast"; } >> "$GITHUB_OUTPUT"
           echo "Full check: $full ($why)" | tee -a "$GITHUB_STEP_SUMMARY"
 
   lint-build-units:
     needs: scope
-    if: needs.scope.outputs.basics == 'true'
+    if: needs.scope.outputs.basics == 'true' && needs.scope.outputs.fast != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     # pull-requests: read, for the fix-file rule's labels as they are now.
@@ -245,9 +264,37 @@ jobs:
       - run: pnpm test
       - run: pnpm site
 
+  # The fast lane's own checks, on the pull request merged into main: the secrets of every commit it
+  # brings and of the files as merged, lint, the build, and the tests that import what it changed.
+  fast:
+    needs: scope
+    if: needs.scope.outputs.fast == 'true'
+    runs-on: ubuntu-latest
+    # The whole history's scan, when nothing shows main's was scanned, takes eight minutes.
+    timeout-minutes: 20
+    permissions: { contents: read, actions: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - name: The checkout is this head merged into main
+        run: '[ "$(git rev-parse HEAD^2)" = "$PR_HEAD" ]'
+        env: { PR_HEAD: "${{ github.event.pull_request.head.sha }}" }
+      - uses: ./.github/actions/setup
+      - run: scripts/secret-scan.sh HEAD^1
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: pnpm lint
+      - run: pnpm build
+      - name: The build changes no committed file
+        run: '[ -z "$(git status --porcelain | tee /dev/stderr)" ]'
+      - name: The tests of what changed
+        run: |
+          mapfile -d '' -t files < <(git diff -z --no-renames --diff-filter=d --name-only HEAD^1 HEAD -- apps/studio/src)
+          if [ ${#files[@]} -gt 0 ]; then pnpm exec vitest related --run --passWithNoTests=false "${files[@]}"; fi
+          if ! git diff --quiet HEAD^1 HEAD -- docs/site; then pnpm site; fi
+
   studio-smoke:
     needs: scope
-    if: needs.scope.outputs.studio == 'true'
+    if: needs.scope.outputs.studio == 'true' && needs.scope.outputs.fast != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions: { contents: read }
@@ -455,7 +502,7 @@ jobs:
   # run was going: a pull request opened with the label starts two runs): its jobs are cancelled,
   # and reporting that as a failed `check` stood in the way of the newer run's result.
   check:
-    needs: [scope, lint-build-units, studio-smoke, full-result]
+    needs: [scope, lint-build-units, fast, studio-smoke, full-result]
     if: ${{ !cancelled() && github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'all-apps') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -468,12 +515,17 @@ jobs:
           ENGINE: ${{ needs.scope.outputs.engine }}
           STUDIO: ${{ needs.scope.outputs.studio }}
           SMOKE_RESULT: ${{ needs.studio-smoke.result }}
+          FAST: ${{ needs.scope.outputs.fast }}
+          FAST_RESULT: ${{ needs.fast.result }}
         run: |
           echo "Results: $RESULTS"
           for r in $RESULTS; do
             case "$r" in success|skipped) ;; *) echo "A job ended $r."; exit 1 ;; esac
           done
-          if [ "$STUDIO" = true ] && [ "$SMOKE_RESULT" != success ]; then
+          if [ "$FAST" = true ]; then
+            [ "$FAST_RESULT" = success ] || { echo "The fast lane's checks were required and ended $FAST_RESULT."; exit 1; }
+            echo "This status covers the fast lane's checks alone: secrets, lint, build and the tests of what changed. The unit tests as a whole, the site and Studio's browser checks have not run on this change; they run on main, with its batch. scripts/merge-green.sh merges it only in a batch." | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [ "$STUDIO" = true ] && [ "$SMOKE_RESULT" != success ]; then
             echo "Studio smoke was required and ended $SMOKE_RESULT."
             exit 1
           fi
