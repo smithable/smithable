@@ -14474,7 +14474,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Keys.tsx": "ef953ff5 kit",
-  "src/kit/ModelForm.tsx": "3262ae24 kit",
+  "src/kit/ModelForm.tsx": "b29e446c kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -14517,7 +14517,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/model.ts": "d2a65a7f kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/page-guard.ts": "d8974971 kit",
+  "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
@@ -22728,7 +22728,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Landing.tsx": "449ef7a5 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "3262ae24 kit",
+  "src/kit/ModelForm.tsx": "b29e446c kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -22770,7 +22770,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/outgoing.server.ts": "ea40c7dd kit",
   "src/kit/outgoing.ts": "7018c495 kit",
-  "src/kit/page-guard.ts": "d8974971 kit",
+  "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
@@ -38699,7 +38699,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "3262ae24 kit",
+  "src/kit/ModelForm.tsx": "b29e446c kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -38748,7 +38748,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/outgoing.server.ts": "ea40c7dd kit",
   "src/kit/outgoing.ts": "7018c495 kit",
-  "src/kit/page-guard.ts": "d8974971 kit",
+  "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
@@ -47396,7 +47396,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "449ef7a5 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
-  "src/kit/ModelForm.tsx": "3262ae24 kit",
+  "src/kit/ModelForm.tsx": "b29e446c kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -47438,7 +47438,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/model.ts": "d2a65a7f kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/page-guard.ts": "d8974971 kit",
+  "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
@@ -47840,6 +47840,7 @@ export const messages = sqliteTable(
     phone: text(),
     message: text().notNull(),
     status: text({ enum: ["new", "answered"] }).notNull().default("new"),
+    note: text(),
     ownerId: text().references(() => user.id, { onDelete: "set null" }),
     createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
     updatedAt: integer({ mode: "timestamp_ms" })
@@ -47877,14 +47878,14 @@ if (db.select().from(schema.employees).limit(1).all().length === 0) {
 if (db.select().from(schema.messages).limit(1).all().length === 0) {
   db.insert(schema.messages)
     .values([
-    { name: "Message 1", email: "message.1@example.com", phone: "+358 40 120 1000", message: "A short description of Message 1.", status: "new" },
-    { name: "Message 2", email: "message.2@example.com", phone: "+358 40 127 1037", message: "A short description of Message 2.", status: "answered" },
-    { name: "Message 3", email: "message.3@example.com", phone: "+358 40 134 1074", message: "A short description of Message 3.", status: "new" },
-    { name: "Message 4", email: "message.4@example.com", phone: "+358 40 141 1111", message: "A short description of Message 4.", status: "answered" },
-    { name: "Message 5", email: "message.5@example.com", phone: "+358 40 148 1148", message: "A short description of Message 5.", status: "new" },
-    { name: "Message 6", email: "message.6@example.com", phone: "+358 40 155 1185", message: "A short description of Message 6.", status: "answered" },
-    { name: "Message 7", email: "message.7@example.com", phone: "+358 40 162 1222", message: "A short description of Message 7.", status: "new" },
-    { name: "Message 8", email: "message.8@example.com", phone: "+358 40 169 1259", message: "A short description of Message 8.", status: "answered" },
+    { name: "Message 1", email: "message.1@example.com", phone: "+358 40 120 1000", message: "A short description of Message 1.", status: "new", note: "A short description of Message 1." },
+    { name: "Message 2", email: "message.2@example.com", phone: "+358 40 127 1037", message: "A short description of Message 2.", status: "answered", note: "A short description of Message 2." },
+    { name: "Message 3", email: "message.3@example.com", phone: "+358 40 134 1074", message: "A short description of Message 3.", status: "new", note: "A short description of Message 3." },
+    { name: "Message 4", email: "message.4@example.com", phone: "+358 40 141 1111", message: "A short description of Message 4.", status: "answered", note: "A short description of Message 4." },
+    { name: "Message 5", email: "message.5@example.com", phone: "+358 40 148 1148", message: "A short description of Message 5.", status: "new", note: "A short description of Message 5." },
+    { name: "Message 6", email: "message.6@example.com", phone: "+358 40 155 1185", message: "A short description of Message 6.", status: "answered", note: "A short description of Message 6." },
+    { name: "Message 7", email: "message.7@example.com", phone: "+358 40 162 1222", message: "A short description of Message 7.", status: "new", note: "A short description of Message 7." },
+    { name: "Message 8", email: "message.8@example.com", phone: "+358 40 169 1259", message: "A short description of Message 8.", status: "answered", note: "A short description of Message 8." },
     ])
     .run();
 }
@@ -47905,6 +47906,7 @@ import { forgetInLog, pruneAudit } from "#/kit/audit.server";
 import { employeeData } from "./employee.server";
 import { messageData } from "./message.server";
 import { runAnswered, runAnsweredMany } from "./actions/answered.server";
+import { runWriteNote } from "./actions/write-note.server";
 
 let counter = 0;
 const next = () => ++counter;
@@ -47963,7 +47965,7 @@ function insertEmployee(owner: string | null, values: Record<string, unknown> = 
 
 function messageValues(_owner: string | null) {
   const n = next();
-  return { name: \`Message name \${n}\`, email: \`message\${n}@example.com\`, phone: null, message: \`Message message \${n}\`, status: "new" } as const;
+  return { name: \`Message name \${n}\`, email: \`message\${n}@example.com\`, phone: null, message: \`Message message \${n}\`, status: "new", note: null } as const;
 }
 
 function insertMessage(owner: string | null, values: Record<string, unknown> = {}) {
@@ -48053,8 +48055,8 @@ describe("Message", () => {
       readOthers: await reads(messageData, viewer, others.id),
       readOwn: await reads(messageData, viewer, own.id),
       create: await can(() => messageData.create(viewer, messageValues(viewer.id))),
-      changeOthers: await can(() => messageData.update(viewer, others.id, messageValues(stranger.id))),
-      changeOwn: await can(() => messageData.update(viewer, own.id, messageValues(viewer.id))),
+      changeOthers: await can(() => messageData.update(viewer, others.id, { ...messageValues(stranger.id), name: others.name, email: others.email, phone: others.phone, message: others.message })),
+      changeOwn: await can(() => messageData.update(viewer, own.id, { ...messageValues(viewer.id), name: own.name, email: own.email, phone: own.phone, message: own.message })),
       deleteOthers: await can(() => messageData.remove(viewer, others.id)),
       deleteOwn: await can(() => messageData.remove(viewer, own.id)),
     }).toEqual({
@@ -48076,8 +48078,8 @@ describe("Message", () => {
       readOthers: await reads(messageData, viewer, others.id),
       readOwn: await reads(messageData, viewer, own.id),
       create: await can(() => messageData.create(viewer, messageValues(viewer.id))),
-      changeOthers: await can(() => messageData.update(viewer, others.id, messageValues(stranger.id))),
-      changeOwn: await can(() => messageData.update(viewer, own.id, messageValues(viewer.id))),
+      changeOthers: await can(() => messageData.update(viewer, others.id, { ...messageValues(stranger.id), name: others.name, email: others.email, phone: others.phone, message: others.message })),
+      changeOwn: await can(() => messageData.update(viewer, own.id, { ...messageValues(viewer.id), name: own.name, email: own.email, phone: own.phone, message: own.message })),
       deleteOthers: await can(() => messageData.remove(viewer, others.id)),
       deleteOwn: await can(() => messageData.remove(viewer, own.id)),
     }).toEqual({
@@ -48098,7 +48100,7 @@ describe("Message", () => {
       readOthers: await reads(messageData, viewer, others.id),
       readOwn: false,
       create: await can(() => messageData.create(viewer, messageValues(null))),
-      changeOthers: await can(() => messageData.update(viewer, others.id, messageValues(stranger.id))),
+      changeOthers: await can(() => messageData.update(viewer, others.id, { ...messageValues(stranger.id), name: others.name, email: others.email, phone: others.phone, message: others.message })),
       changeOwn: false,
       deleteOthers: await can(() => messageData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -48163,6 +48165,51 @@ describe("the answered action", () => {
     const againBefore = JSON.stringify(db.select().from(schema.messages).where(eq(schema.messages.id, again.id)).get());
     await runAnsweredMany(null, [again.id]).catch(() => undefined);
     expect(JSON.stringify(db.select().from(schema.messages).where(eq(schema.messages.id, again.id)).get())).toBe(againBefore);
+  });
+});
+
+describe("the writeNote action", () => {
+  test("admin", async () => {
+    const viewer = signedIn("admin");
+    const ask = () => {
+      const n = next();
+      return { "note": \`Message note \${n}\` };
+    };
+    const others = insertMessage(stranger.id, {});
+    const own = insertMessage(viewer.id, {});
+    expect({
+      others: await can(() => runWriteNote(viewer, others.id, ask())),
+      own: await can(() => runWriteNote(viewer, own.id, ask())),
+    }).toEqual({ others: true, own: true });
+  });
+
+  test("staff", async () => {
+    const viewer = signedIn("staff");
+    const ask = () => {
+      const n = next();
+      return { "note": \`Message note \${n}\` };
+    };
+    const others = insertMessage(stranger.id, {});
+    const own = insertMessage(viewer.id, {});
+    expect({
+      others: await can(() => runWriteNote(viewer, others.id, ask())),
+      own: await can(() => runWriteNote(viewer, own.id, ask())),
+    }).toEqual({ others: true, own: true });
+  });
+
+  test("a visitor who has not signed in", async () => {
+    const viewer = null;
+    const ask = () => {
+      const n = next();
+      return { "note": \`Message note \${n}\` };
+    };
+    const others = insertMessage(stranger.id, {});
+    const othersBefore = JSON.stringify(db.select().from(schema.messages).where(eq(schema.messages.id, others.id)).get());
+    expect({
+      others: await can(() => runWriteNote(viewer, others.id, ask())),
+      own: false,
+    }).toEqual({ others: false, own: false });
+    expect(JSON.stringify(db.select().from(schema.messages).where(eq(schema.messages.id, others.id)).get())).toBe(othersBefore);
   });
 });
 
@@ -48295,7 +48342,7 @@ export async function runAnsweredMany(viewer: Viewer | null, ids: number[]) {
       const before = tx.select().from(schema.messages).where(eq(schema.messages.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = messageData.checkUpdate(tx, viewer, p.id, p.values, before);
+      const checked = messageData.checkUpdate(tx, viewer, p.id, p.values, before, "answered", ["status"]);
       const changed = tx.update(schema.messages).set(checked).where(eq(schema.messages.id, p.id)).returning().get();
       audit(tx, viewer, { action: "answered", model: "Message", record: changed.id, fields: ["status"] });
       const inserted = [
@@ -48346,6 +48393,159 @@ export const answered = createServerFn({ method: "POST" })
 export const answeredMany = createServerFn({ method: "POST" })
   .validator(z.object({ ids: z.array(z.number().int()).max(1000) }))
   .handler(async ({ data }) => runAnsweredMany(await writer(), data.ids));
+"
+`;
+
+exports[`../../../examples/business/smithable.yml > file list and generated code > src/generated/actions/write-note.server.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { eq } from "drizzle-orm";
+import { db } from "#/db";
+import * as schema from "#/db/schema";
+import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
+import { audit, changedFields } from "#/kit/audit.server";
+import { BadInput } from "#/kit/refusal";
+import { w } from "#/kit/words";
+import { afterChange } from "#/generated/hooks";
+import { messageSettable } from "#/generated/message.schema";
+import { messageData } from "#/generated/message.server";
+import { writeNoteAccess, writeNoteFits, type writeNoteAsks } from "./write-note";
+import type { z } from "zod";
+
+type Row = NonNullable<Awaited<ReturnType<typeof messageData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new BadInput(w.changedSinceShown);
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
+
+/** The message's new values (only the fields the action sets and asks for), worked out on it as it was. */
+function plan(_viewer: Viewer | null, row: Row, asked: z.output<typeof writeNoteAsks>) {
+  return {
+    id: row.id,
+    values: messageSettable.partial().parse({
+      note: asked["note"],
+    }),
+
+  };
+}
+
+/** Runs the "writeNote" action on the message as the viewer, with what was asked. */
+export async function runWriteNote(viewer: Viewer | null, id: number, asked: z.output<typeof writeNoteAsks>, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.messages).where(eq(schema.messages.id, id)).get();
+  const row = await messageData.get(viewer, id);
+  if (!row) throw new AccessDenied(viewer !== null);
+  check(writeNoteAccess, viewer, row.ownerId);
+  if (!writeNoteFits(row, viewer)) throw new Error("This cannot be done now.");
+  const one = { ...plan(viewer, row, asked), seen };
+  return messageData.update(viewer, id, one.values, "writeNote", ["note"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.messages).where(eq(schema.messages.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
+}
+
+/**
+ * Runs the "writeNote" action on each chosen message it fits and the viewer may run it on
+ * (docs/design/actions.md §9); the others are skipped. All or none: one that is refused stops
+ * them all, and is named.
+ */
+export async function runWriteNoteMany(viewer: Viewer | null, ids: number[], asked: z.output<typeof writeNoteAsks>) {
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.messages.$inferSelect | undefined })[] = [];
+  // An id given twice is one record, run once.
+  const unique = [...new Set(ids)];
+  for (const id of unique) {
+    const seen = db.select().from(schema.messages).where(eq(schema.messages.id, id)).get();
+    const row = await messageData.get(viewer, id);
+    if (!row || !allows(writeNoteAccess, viewer, row.ownerId) || !writeNoteFits(row, viewer)) continue;
+    try {
+      plans.push({ ...plan(viewer, row, asked), seen });
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      throw new Error(\`Message "\${String(row.name ?? row.id)}": \${why}\`);
+    }
+  }
+  const written = db.transaction((tx) => plans.map((p) => {
+      const before = tx.select().from(schema.messages).where(eq(schema.messages.id, p.id)).get();
+      if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
+      const checked = messageData.checkUpdate(tx, viewer, p.id, p.values, before, "writeNote", ["note"]);
+      const changed = tx.update(schema.messages).set(checked).where(eq(schema.messages.id, p.id)).returning().get();
+      audit(tx, viewer, { action: "writeNote", model: "Message", record: changed.id, fields: ["note"] });
+      const inserted = [
+
+      ] as const;
+
+      return { changed, inserted };
+    }));
+  for (const w of written) {
+    await afterChange("afterUpdate", "Message", w.changed, viewer);
+
+  }
+  return { changed: plans.length, skipped: unique.length - plans.length };
+}
+"
+`;
+
+exports[`../../../examples/business/smithable.yml > file list and generated code > src/generated/actions/write-note.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { messageUi } from "#/generated/message";
+import { messageSettable } from "#/generated/message.schema";
+import type { Rule } from "#/kit/access";
+import { getRequestHeaders } from "@tanstack/react-start/server";
+import type { ModelUi } from "#/kit/model";
+import { writeAllowed } from "#/kit/limit";
+import { currentViewer } from "#/lib/viewer.server";
+import { runWriteNote, runWriteNoteMany } from "./write-note.server";
+
+/** Who may run the "writeNote" action: whoever may edit the message. */
+export const writeNoteAccess: Rule = { public: false, roles: ["admin", "staff"], owner: true };
+
+/** Whether the "writeNote" action fits the message: it is offered and allowed only then. */
+export function writeNoteFits(_row: { }, _viewer: { id: string } | null): boolean {
+  return true;
+}
+
+/** What the "writeNote" action asks for when its button is pressed. */
+export const writeNoteAsks = z.object({
+  "note": messageSettable.shape.note,
+});
+
+/** The dialog's fields: the message's own, then each added record's under its heading. */
+export const writeNoteAskUi: ModelUi = {
+  label: "Write note",
+  pluralLabel: "Write note",
+  titleField: "id",
+  columns: [],
+  fields: [
+    ...messageUi.fields.filter((f) => f.name === "note").map((f) => ({ ...f, locked: undefined, byApp: false, text: "models.Message.fields.note.label" })),
+  ],
+  sections: [],
+};
+
+/** The viewer about to run it, counted against how often one may write (see src/kit/limit.ts). */
+async function writer() {
+  const viewer = await currentViewer();
+  writeAllowed(viewer, getRequestHeaders());
+  return viewer;
+}
+
+export const writeNote = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.number().int(), values: writeNoteAsks }))
+  .handler(async ({ data }) => runWriteNote(await writer(), data.id, data.values));
+
+/** The "writeNote" action on the chosen messages (at most 1,000 at once). */
+export const writeNoteMany = createServerFn({ method: "POST" })
+  .validator(z.object({ ids: z.array(z.number().int()).max(1000), values: writeNoteAsks }))
+  .handler(async ({ data }) => runWriteNoteMany(await writer(), data.ids, data.values));
 "
 `;
 
@@ -48483,9 +48683,11 @@ import { pageAccess } from "./pages";
 import { employeeAccess, employeeData } from "#/generated/employee.server";
 import { employeeSchema, employeeSettable } from "#/generated/employee.schema";
 import { messageAccess, messageData } from "#/generated/message.server";
-import { messageSchema, messageSettable } from "#/generated/message.schema";
+import { messageSchema } from "#/generated/message.schema";
 import { runAnswered } from "./actions/answered.server";
 import { answeredAccess, answeredFits } from "./actions/answered";
+import { runWriteNote } from "./actions/write-note.server";
+import { writeNoteAccess, writeNoteFits, writeNoteAsks } from "./actions/write-note";
 
 /** The moves of each role, and of a visitor without a session. */
 const MOVES: Record<string, DoorMove[]> = {
@@ -48531,17 +48733,6 @@ const MOVES: Record<string, DoorMove[]> = {
         { field: "message", required: true, kind: "text" },
       ],
     },
-    {
-      id: "change:Message",
-      kind: "change",
-      model: "Message",
-      slots: [
-        { field: "name", required: true, kind: "text" },
-        { field: "email", required: true, kind: "email" },
-        { field: "phone", required: false, kind: "phone" },
-        { field: "message", required: true, kind: "text" },
-      ],
-    },
     { id: "delete:Message", kind: "delete", model: "Message" },
     {
       id: "run:answered",
@@ -48550,6 +48741,13 @@ const MOVES: Record<string, DoorMove[]> = {
       model: "Message",
       when: { status: "new" },
       slots: [],
+    },
+    {
+      id: "run:writeNote",
+      kind: "run",
+      action: "writeNote",
+      model: "Message",
+      slots: [{ field: "note", required: false, kind: "text" }],
     },
   ],
   staff: [
@@ -48593,17 +48791,6 @@ const MOVES: Record<string, DoorMove[]> = {
         { field: "message", required: true, kind: "text" },
       ],
     },
-    {
-      id: "change:Message",
-      kind: "change",
-      model: "Message",
-      slots: [
-        { field: "name", required: true, kind: "text" },
-        { field: "email", required: true, kind: "email" },
-        { field: "phone", required: false, kind: "phone" },
-        { field: "message", required: true, kind: "text" },
-      ],
-    },
     { id: "delete:Message", kind: "delete", model: "Message" },
     {
       id: "run:answered",
@@ -48612,6 +48799,13 @@ const MOVES: Record<string, DoorMove[]> = {
       model: "Message",
       when: { status: "new" },
       slots: [],
+    },
+    {
+      id: "run:writeNote",
+      kind: "run",
+      action: "writeNote",
+      model: "Message",
+      slots: [{ field: "note", required: false, kind: "text" }],
     },
   ],
   visitor: [
@@ -48667,14 +48861,14 @@ const OPEN: Record<string, (viewer: Viewer | null, move: DoorMove) => Promise<Op
     }),
   "add:Message": async (_viewer, move) => ready({ ...move,
     }),
-  "change:Message": async (viewer, move) => ready({ ...move,
-      records: await messageData.candidateIds(viewer, (row) => allows(messageAccess.write, viewer, row.ownerId as string | null)),
-    }),
   "delete:Message": async (viewer, move) => ready({ ...move,
       records: await messageData.candidateIds(viewer, (row) => allows(messageAccess.delete, viewer, row.ownerId as string | null)),
     }),
   "run:answered": async (viewer, move) => ready({ ...move,
       records: await messageData.candidateIds(viewer, (row) => allows(answeredAccess, viewer, row.ownerId as string | null) && answeredFits(row as never, viewer)),
+    }),
+  "run:writeNote": async (viewer, move) => ready({ ...move,
+      records: await messageData.candidateIds(viewer, (row) => allows(writeNoteAccess, viewer, row.ownerId as string | null) && writeNoteFits(row as never, viewer)),
     }),
 };
 
@@ -48739,16 +48933,18 @@ const ACTS: Record<string, (viewer: Viewer | null, move: DoorMove, body: DoorBod
   phone: "phone",
   message: "message",
   status: "status",
+  note: "note",
 }))),
-  "change:Message": async (viewer, move, body) => messageData.update(viewer, record(body), messageSettable.partial().parse(stored(move.slots ?? [], body.values, {
+  "delete:Message": async (viewer, _move, body) => messageData.remove(viewer, record(body)),
+  "run:answered": async (viewer, _move, body) => runAnswered(viewer, record(body)),
+  "run:writeNote": async (viewer, move, body) => runWriteNote(viewer, record(body), writeNoteAsks.parse(stored(move.slots ?? [], body.values, {
   name: "name",
   email: "email",
   phone: "phone",
   message: "message",
   status: "status",
+  note: "note",
 }))),
-  "delete:Message": async (viewer, _move, body) => messageData.remove(viewer, record(body)),
-  "run:answered": async (viewer, _move, body) => runAnswered(viewer, record(body)),
 };
 
 /** Performs one move as the viewer: a refusal is thrown as the app gives it. */
@@ -49555,9 +49751,10 @@ export const messageSettable = createInsertSchema(schema.messages, {
   email: z.email(w.enterValidEmail),
   phone: (s) => s.regex(/^\\+?[0-9 ()-]{5,20}$/, w.enterValidPhone),
   message: (s) => s.trim().min(1, w.required).max(2000, w.atMostCharacters(2000)),
-}).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true }).partial({ status: true });
+  note: (s) => s.max(2000, w.atMostCharacters(2000)),
+}).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true }).partial({ status: true, note: true });
 /** What a message's form sends, checked: never what the app fills. */
-export const messageSchema = messageSettable.omit({ status: true });
+export const messageSchema = messageSettable.omit({ status: true, note: true });
 
 export type MessageSettable = z.output<typeof messageSettable>;
 export type MessageValues = z.output<typeof messageSchema>;
@@ -49618,9 +49815,16 @@ export const messageData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<MessageSettable>, _before: typeof schema.messages.$inferSelect): Partial<MessageSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<MessageSettable>, before: typeof schema.messages.$inferSelect, what = "changed", frees: readonly string[] = []): Partial<MessageSettable> {
     const updated = given;
 
+      if (before) {
+        const given: Record<string, unknown> = updated;
+        if ((what === "changed" || !frees.includes("name")) && "name" in given && JSON.stringify(given.name ?? null) !== JSON.stringify(before.name ?? null)) throw new BadInput(w.cannotChangeNow("Name"));
+        if ((what === "changed" || !frees.includes("email")) && "email" in given && JSON.stringify(given.email ?? null) !== JSON.stringify(before.email ?? null)) throw new BadInput(w.cannotChangeNow("Email"));
+        if ((what === "changed" || !frees.includes("phone")) && "phone" in given && JSON.stringify(given.phone ?? null) !== JSON.stringify(before.phone ?? null)) throw new BadInput(w.cannotChangeNow("Phone"));
+        if ((what === "changed" || !frees.includes("message")) && "message" in given && JSON.stringify(given.message ?? null) !== JSON.stringify(before.message ?? null)) throw new BadInput(w.cannotChangeNow("Message"));
+      }
     return updated;
   },
 
@@ -49737,7 +49941,7 @@ export const messageData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<MessageSettable> | ((before: typeof schema.messages.$inferSelect) => Partial<MessageSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<MessageSettable> | ((before: typeof schema.messages.$inferSelect) => Partial<MessageSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<MessageSettable>;
     const row = db
       .select({ ownerId: schema.messages.ownerId })
@@ -49768,7 +49972,7 @@ export const messageData = {
         else if (before.ownerId !== row.ownerId && !(!!viewer && (!!viewer.system || messageAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
         const updated = withOwner(before);
-        const checked = messageData.checkUpdate(tx, viewer, id, updated, before);
+        const checked = messageData.checkUpdate(tx, viewer, id, updated, before, what, frees);
         const after = tx.update(schema.messages).set(checked).where(eq(schema.messages.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Message", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
@@ -49883,6 +50087,7 @@ export const messageUi: RecordUi<MessageRow> = {
       label: "Name",
       kind: "string",
       required: true,
+      locked: true,
       get: (row) => row.name,
     },
     {
@@ -49890,6 +50095,7 @@ export const messageUi: RecordUi<MessageRow> = {
       label: "Email",
       kind: "email",
       required: true,
+      locked: true,
       get: (row) => row.email,
     },
     {
@@ -49897,6 +50103,7 @@ export const messageUi: RecordUi<MessageRow> = {
       label: "Phone",
       kind: "phone",
       required: false,
+      locked: true,
       get: (row) => row.phone,
     },
     {
@@ -49904,6 +50111,7 @@ export const messageUi: RecordUi<MessageRow> = {
       label: "Message",
       kind: "text",
       required: true,
+      locked: true,
       get: (row) => row.message,
     },
     {
@@ -49915,6 +50123,14 @@ export const messageUi: RecordUi<MessageRow> = {
       choices: [{ value: "new", label: "New" }, { value: "answered", label: "Answered" }],
       default: "new",
       get: (row) => row.status,
+    },
+    {
+      name: "note",
+      label: "Note",
+      kind: "text",
+      required: false,
+      byApp: true,
+      get: (row) => row.note,
     },
   ],
 };
@@ -50580,6 +50796,7 @@ export const CARDS: Record<string, CardFacts> = {
               required: true,
               choices: ["New", "Answered"],
             },
+            { name: "note", label: "Note", kind: "text", required: false },
           ],
           unique: [],
         },
@@ -50613,6 +50830,13 @@ export const CARDS: Record<string, CardFacts> = {
           on: "Message",
           sets: ["Status"],
           when: "status is new",
+        },
+        {
+          name: "writeNote",
+          label: "Write note",
+          kind: "change",
+          on: "Message",
+          sets: ["Note"],
         },
       ],
       timers: [],
@@ -50652,7 +50876,10 @@ export const CARDS: Record<string, CardFacts> = {
             },
           ],
           pages: ["home", "services", "about", "people", "messages", "team", "privacy"],
-          actions: [{ action: "answered", all: true, own: false, while: "status is new" }],
+          actions: [
+            { action: "answered", all: true, own: false, while: "status is new" },
+            { action: "writeNote", all: true, own: false },
+          ],
           reviews: [],
         },
         {
@@ -50675,7 +50902,10 @@ export const CARDS: Record<string, CardFacts> = {
             },
           ],
           pages: ["home", "services", "about", "people", "messages", "privacy"],
-          actions: [{ action: "answered", all: true, own: false, while: "status is new" }],
+          actions: [
+            { action: "answered", all: true, own: false, while: "status is new" },
+            { action: "writeNote", all: true, own: false },
+          ],
           reviews: [],
         },
         {
@@ -51447,6 +51677,7 @@ import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteMessage, getMessage, messageUi, updateMessage } from "#/generated/message";
 import { messageSchema } from "#/generated/message.schema";
 import { answered, answeredAccess, answeredFits } from "#/generated/actions/answered";
+import { writeNote, writeNoteAccess, writeNoteAskUi, writeNoteAsks, writeNoteFits } from "#/generated/actions/write-note";
 import { allows } from "#/kit/access";
 import { guardPage } from "#/kit/page-guard";
 import { ActionButton } from "#/kit/ActionButton";
@@ -51522,6 +51753,17 @@ function MessagePage() {
                 }}
               />
             )}
+            {allows(writeNoteAccess, viewer, row.ownerId) && writeNoteFits(row, viewer) && (
+              <ActionButton
+                label="Write note"
+                concept="action:writeNote"
+                ask={{ ui: writeNoteAskUi, schema: writeNoteAsks, initial: row, app }}
+                onRun={async (values) => {
+                  await writeNote({ data: { id: row.id, values: values as never } });
+                  await router.invalidate();
+                }}
+              />
+            )}
           </>
         }
       />
@@ -51578,6 +51820,7 @@ import { orderOf } from "#/kit/filter";
 import { currentViewer } from "#/lib/viewer.server";
 import { buttonVariants } from "#/components/ui/button";
 import { answered, answeredAccess, answeredFits, answeredMany } from "#/generated/actions/answered";
+import { writeNote, writeNoteAccess, writeNoteFits, writeNoteAskUi, writeNoteAsks, writeNoteMany } from "#/generated/actions/write-note";
 import { ActionButton } from "#/kit/ActionButton";
 import { csvName, csvOf, download } from "#/kit/csv";
 import { ImportDialog } from "#/kit/ImportDialog";
@@ -51633,7 +51876,7 @@ function MessagesPage() {
   // The chosen rows, offered when the viewer may do something to at least one row.
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const chosen = rows.filter((row) => selected.has(row.id));
-  const selectable = rows.some((row) => allows(answeredAccess, viewer, row.ownerId) && answeredFits(row, viewer) || allows(messageDeleteRule, viewer, row.ownerId));
+  const selectable = rows.some((row) => allows(answeredAccess, viewer, row.ownerId) && answeredFits(row, viewer) || allows(writeNoteAccess, viewer, row.ownerId) && writeNoteFits(row, viewer) || allows(messageDeleteRule, viewer, row.ownerId));
   const newButton = canCreate && (
     <Link to="/messages/new" className={buttonVariants()}>
       {w.newOne("message")}
@@ -51689,6 +51932,13 @@ function MessagesPage() {
               applies: chosen.filter((row) => allows(answeredAccess, viewer, row.ownerId) && answeredFits(row, viewer)).length,
               run: () => answeredMany({ data: { ids: chosen.map((row) => row.id) } }),
             },
+            {
+              label: "Write note",
+              concept: "action:writeNote",
+              applies: chosen.filter((row) => allows(writeNoteAccess, viewer, row.ownerId) && writeNoteFits(row, viewer)).length,
+              ask: { ui: writeNoteAskUi, schema: writeNoteAsks },
+              run: (values) => writeNoteMany({ data: { ids: chosen.map((row) => row.id), values: values as never } }),
+            },
           ]}
           deletable={chosen.filter((row) => allows(messageDeleteRule, viewer, row.ownerId)).length}
           onDelete={(together) => deleteMessages({ data: { ids: chosen.map((row) => row.id), together } })}
@@ -51715,6 +51965,17 @@ function MessagesPage() {
                 concept="action:answered"
                 onRun={async () => {
                   await answered({ data: row.id });
+                  await router.invalidate();
+                }}
+              />
+            )}
+            {allows(writeNoteAccess, viewer, row.ownerId) && writeNoteFits(row, viewer) && (
+              <ActionButton
+                label="Write note"
+                concept="action:writeNote"
+                ask={{ ui: writeNoteAskUi, schema: writeNoteAsks, initial: row, app }}
+                onRun={async (values) => {
+                  await writeNote({ data: { id: row.id, values: values as never } });
                   await router.invalidate();
                 }}
               />
@@ -52945,6 +53206,8 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   "generated: src/generated/access.test.ts",
   "generated: src/generated/actions/answered.server.ts",
   "generated: src/generated/actions/answered.ts",
+  "generated: src/generated/actions/write-note.server.ts",
+  "generated: src/generated/actions/write-note.ts",
   "generated: src/generated/activity.server.ts",
   "generated: src/generated/app.ts",
   "generated: src/generated/custom.ts",
@@ -53110,15 +53373,17 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "ce15dcf9 kit",
-  "src/db/schema.ts": "79351c1a generated",
-  "src/db/seed.ts": "5913d110 generated",
-  "src/generated/access.test.ts": "69d3da1a generated",
-  "src/generated/actions/answered.server.ts": "dbbce8c1 generated",
+  "src/db/schema.ts": "0092fcc2 generated",
+  "src/db/seed.ts": "fc579d34 generated",
+  "src/generated/access.test.ts": "82cf6677 generated",
+  "src/generated/actions/answered.server.ts": "22a1f5fe generated",
   "src/generated/actions/answered.ts": "05fad648 generated",
+  "src/generated/actions/write-note.server.ts": "86b1265a generated",
+  "src/generated/actions/write-note.ts": "de92feb4 generated",
   "src/generated/activity.server.ts": "04f365e0 generated",
   "src/generated/app.ts": "c1c059ca generated",
   "src/generated/custom.ts": "5801b2b0 generated",
-  "src/generated/dev-door.server.ts": "09dbd2ac generated",
+  "src/generated/dev-door.server.ts": "923620d4 generated",
   "src/generated/employee.import.server.ts": "c62aa810 generated",
   "src/generated/employee.import.ts": "ed2d2356 generated",
   "src/generated/employee.schema.ts": "5b8c9b58 generated",
@@ -53127,9 +53392,9 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/hooks.ts": "74e44b3c generated",
   "src/generated/message.import.server.ts": "0f94b4e0 generated",
   "src/generated/message.import.ts": "ed18e31f generated",
-  "src/generated/message.schema.ts": "18dbd80b generated",
-  "src/generated/message.server.ts": "dcbf1a89 generated",
-  "src/generated/message.ts": "da06294c generated",
+  "src/generated/message.schema.ts": "7cfa9968 generated",
+  "src/generated/message.server.ts": "c5bc2dfc generated",
+  "src/generated/message.ts": "1e5ba764 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "913c179a generated",
   "src/generated/roles.ts": "6b44c69a generated",
@@ -53153,7 +53418,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "449ef7a5 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
-  "src/kit/ModelForm.tsx": "3262ae24 kit",
+  "src/kit/ModelForm.tsx": "b29e446c kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -53191,7 +53456,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/model.ts": "d2a65a7f kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/page-guard.ts": "d8974971 kit",
+  "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
@@ -53208,7 +53473,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "2cb23692 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "f0288b9b generated",
+  "src/lib/app-card.server.ts": "c893d5b5 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "a634a096 generated",
@@ -53228,8 +53493,8 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "830226c4 generated",
-  "src/routes/messages/$id.tsx": "74691aa2 generated",
-  "src/routes/messages/index.tsx": "25a8d098 generated",
+  "src/routes/messages/$id.tsx": "8f3988bf generated",
+  "src/routes/messages/index.tsx": "a9b121f1 generated",
   "src/routes/messages/new.tsx": "09a8fde8 generated",
   "src/routes/people/$id.tsx": "ff5d2954 generated",
   "src/routes/people/index.tsx": "e79c8c74 generated",
@@ -63389,7 +63654,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "449ef7a5 kit",
   "src/kit/MergeDialog.tsx": "9794e745 kit",
-  "src/kit/ModelForm.tsx": "3262ae24 kit",
+  "src/kit/ModelForm.tsx": "b29e446c kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -63434,7 +63699,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/model.ts": "d2a65a7f kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/page-guard.ts": "d8974971 kit",
+  "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
@@ -74098,7 +74363,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Landing.tsx": "449ef7a5 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "3262ae24 kit",
+  "src/kit/ModelForm.tsx": "b29e446c kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
@@ -74148,7 +74413,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/outgoing.server.ts": "ea40c7dd kit",
   "src/kit/outgoing.ts": "7018c495 kit",
-  "src/kit/page-guard.ts": "d8974971 kit",
+  "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
@@ -86208,7 +86473,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "449ef7a5 kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "3262ae24 kit",
+  "src/kit/ModelForm.tsx": "b29e446c kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/OrderPage.tsx": "6b58f0ca kit",
@@ -86253,7 +86518,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/outgoing.server.ts": "ea40c7dd kit",
   "src/kit/outgoing.ts": "7018c495 kit",
-  "src/kit/page-guard.ts": "d8974971 kit",
+  "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
@@ -91866,7 +92131,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "449ef7a5 kit",
-  "src/kit/ModelForm.tsx": "3262ae24 kit",
+  "src/kit/ModelForm.tsx": "b29e446c kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -91912,7 +92177,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/model.ts": "d2a65a7f kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/page-guard.ts": "d8974971 kit",
+  "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
@@ -92326,6 +92591,7 @@ export const enquiries = sqliteTable(
     message: text().notNull(),
     status: text({ enum: ["new", "contacted", "visited", "quoted", "won", "lost"] }).notNull().default("new"),
     followUpOn: text(),
+    note: text(),
     ownerId: text().references(() => user.id, { onDelete: "set null" }),
     createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
     updatedAt: integer({ mode: "timestamp_ms" })
@@ -92367,14 +92633,14 @@ if (db.select().from(schema.jobs).limit(1).all().length === 0) {
 if (db.select().from(schema.enquiries).limit(1).all().length === 0) {
   db.insert(schema.enquiries)
     .values([
-    { jobId: 1, name: "Enquiry 1", email: "enquiry.1@example.com", phone: "+358 40 120 1000", message: "A short description of Enquiry 1.", status: "new", followUpOn: "2026-04-15" },
-    { jobId: 2, name: "Enquiry 2", email: "enquiry.2@example.com", phone: "+358 40 127 1037", message: "A short description of Enquiry 2.", status: "contacted", followUpOn: "2026-05-08" },
-    { jobId: 3, name: "Enquiry 3", email: "enquiry.3@example.com", phone: "+358 40 134 1074", message: "A short description of Enquiry 3.", status: "visited", followUpOn: "2026-05-31" },
-    { jobId: 4, name: "Enquiry 4", email: "enquiry.4@example.com", phone: "+358 40 141 1111", message: "A short description of Enquiry 4.", status: "quoted", followUpOn: "2026-06-23" },
-    { jobId: 5, name: "Enquiry 5", email: "enquiry.5@example.com", phone: "+358 40 148 1148", message: "A short description of Enquiry 5.", status: "won", followUpOn: "2026-07-16" },
-    { jobId: 6, name: "Enquiry 6", email: "enquiry.6@example.com", phone: "+358 40 155 1185", message: "A short description of Enquiry 6.", status: "lost", followUpOn: "2026-08-08" },
-    { jobId: 7, name: "Enquiry 7", email: "enquiry.7@example.com", phone: "+358 40 162 1222", message: "A short description of Enquiry 7.", status: "new", followUpOn: "2026-08-31" },
-    { jobId: 8, name: "Enquiry 8", email: "enquiry.8@example.com", phone: "+358 40 169 1259", message: "A short description of Enquiry 8.", status: "contacted", followUpOn: "2026-09-23" },
+    { jobId: 1, name: "Enquiry 1", email: "enquiry.1@example.com", phone: "+358 40 120 1000", message: "A short description of Enquiry 1.", status: "new", followUpOn: "2026-04-15", note: "A short description of Enquiry 1." },
+    { jobId: 2, name: "Enquiry 2", email: "enquiry.2@example.com", phone: "+358 40 127 1037", message: "A short description of Enquiry 2.", status: "contacted", followUpOn: "2026-05-08", note: "A short description of Enquiry 2." },
+    { jobId: 3, name: "Enquiry 3", email: "enquiry.3@example.com", phone: "+358 40 134 1074", message: "A short description of Enquiry 3.", status: "visited", followUpOn: "2026-05-31", note: "A short description of Enquiry 3." },
+    { jobId: 4, name: "Enquiry 4", email: "enquiry.4@example.com", phone: "+358 40 141 1111", message: "A short description of Enquiry 4.", status: "quoted", followUpOn: "2026-06-23", note: "A short description of Enquiry 4." },
+    { jobId: 5, name: "Enquiry 5", email: "enquiry.5@example.com", phone: "+358 40 148 1148", message: "A short description of Enquiry 5.", status: "won", followUpOn: "2026-07-16", note: "A short description of Enquiry 5." },
+    { jobId: 6, name: "Enquiry 6", email: "enquiry.6@example.com", phone: "+358 40 155 1185", message: "A short description of Enquiry 6.", status: "lost", followUpOn: "2026-08-08", note: "A short description of Enquiry 6." },
+    { jobId: 7, name: "Enquiry 7", email: "enquiry.7@example.com", phone: "+358 40 162 1222", message: "A short description of Enquiry 7.", status: "new", followUpOn: "2026-08-31", note: "A short description of Enquiry 7." },
+    { jobId: 8, name: "Enquiry 8", email: "enquiry.8@example.com", phone: "+358 40 169 1259", message: "A short description of Enquiry 8.", status: "contacted", followUpOn: "2026-09-23", note: "A short description of Enquiry 8." },
     ])
     .run();
 }
@@ -92399,6 +92665,7 @@ import { runVisited, runVisitedMany } from "./actions/visited.server";
 import { runQuoted, runQuotedMany } from "./actions/quoted.server";
 import { runWon, runWonMany } from "./actions/won.server";
 import { runLost, runLostMany } from "./actions/lost.server";
+import { runWriteNote } from "./actions/write-note.server";
 
 let counter = 0;
 const next = () => ++counter;
@@ -92457,7 +92724,7 @@ function insertJob(owner: string | null, values: Record<string, unknown> = {}) {
 
 function enquiryValues(_owner: string | null) {
   const n = next();
-  return { jobId: null, name: \`Enquiry name \${n}\`, email: \`enquiry\${n}@example.com\`, phone: null, message: \`Enquiry message \${n}\`, status: "new", followUpOn: null } as const;
+  return { jobId: null, name: \`Enquiry name \${n}\`, email: \`enquiry\${n}@example.com\`, phone: null, message: \`Enquiry message \${n}\`, status: "new", followUpOn: null, note: null } as const;
 }
 
 function insertEnquiry(owner: string | null, values: Record<string, unknown> = {}) {
@@ -92547,8 +92814,8 @@ describe("Enquiry", () => {
       readOthers: await reads(enquiryData, viewer, others.id),
       readOwn: await reads(enquiryData, viewer, own.id),
       create: await can(() => enquiryData.create(viewer, enquiryValues(viewer.id))),
-      changeOthers: await can(() => enquiryData.update(viewer, others.id, enquiryValues(stranger.id))),
-      changeOwn: await can(() => enquiryData.update(viewer, own.id, enquiryValues(viewer.id))),
+      changeOthers: await can(() => enquiryData.update(viewer, others.id, { ...enquiryValues(stranger.id), jobId: others.jobId, name: others.name, email: others.email, phone: others.phone, message: others.message })),
+      changeOwn: await can(() => enquiryData.update(viewer, own.id, { ...enquiryValues(viewer.id), jobId: own.jobId, name: own.name, email: own.email, phone: own.phone, message: own.message })),
       deleteOthers: await can(() => enquiryData.remove(viewer, others.id)),
       deleteOwn: await can(() => enquiryData.remove(viewer, own.id)),
     }).toEqual({
@@ -92570,8 +92837,8 @@ describe("Enquiry", () => {
       readOthers: await reads(enquiryData, viewer, others.id),
       readOwn: await reads(enquiryData, viewer, own.id),
       create: await can(() => enquiryData.create(viewer, enquiryValues(viewer.id))),
-      changeOthers: await can(() => enquiryData.update(viewer, others.id, enquiryValues(stranger.id))),
-      changeOwn: await can(() => enquiryData.update(viewer, own.id, enquiryValues(viewer.id))),
+      changeOthers: await can(() => enquiryData.update(viewer, others.id, { ...enquiryValues(stranger.id), jobId: others.jobId, name: others.name, email: others.email, phone: others.phone, message: others.message })),
+      changeOwn: await can(() => enquiryData.update(viewer, own.id, { ...enquiryValues(viewer.id), jobId: own.jobId, name: own.name, email: own.email, phone: own.phone, message: own.message })),
       deleteOthers: await can(() => enquiryData.remove(viewer, others.id)),
       deleteOwn: await can(() => enquiryData.remove(viewer, own.id)),
     }).toEqual({
@@ -92592,7 +92859,7 @@ describe("Enquiry", () => {
       readOthers: await reads(enquiryData, viewer, others.id),
       readOwn: false,
       create: await can(() => enquiryData.create(viewer, enquiryValues(null))),
-      changeOthers: await can(() => enquiryData.update(viewer, others.id, enquiryValues(stranger.id))),
+      changeOthers: await can(() => enquiryData.update(viewer, others.id, { ...enquiryValues(stranger.id), jobId: others.jobId, name: others.name, email: others.email, phone: others.phone, message: others.message })),
       changeOwn: false,
       deleteOthers: await can(() => enquiryData.remove(viewer, others.id)),
       deleteOwn: false,
@@ -92868,6 +93135,51 @@ describe("the lost action", () => {
   });
 });
 
+describe("the writeNote action", () => {
+  test("admin", async () => {
+    const viewer = signedIn("admin");
+    const ask = () => {
+      const n = next();
+      return { "note": \`Enquiry note \${n}\` };
+    };
+    const others = insertEnquiry(stranger.id, {});
+    const own = insertEnquiry(viewer.id, {});
+    expect({
+      others: await can(() => runWriteNote(viewer, others.id, ask())),
+      own: await can(() => runWriteNote(viewer, own.id, ask())),
+    }).toEqual({ others: true, own: true });
+  });
+
+  test("crew", async () => {
+    const viewer = signedIn("crew");
+    const ask = () => {
+      const n = next();
+      return { "note": \`Enquiry note \${n}\` };
+    };
+    const others = insertEnquiry(stranger.id, {});
+    const own = insertEnquiry(viewer.id, {});
+    expect({
+      others: await can(() => runWriteNote(viewer, others.id, ask())),
+      own: await can(() => runWriteNote(viewer, own.id, ask())),
+    }).toEqual({ others: true, own: true });
+  });
+
+  test("a visitor who has not signed in", async () => {
+    const viewer = null;
+    const ask = () => {
+      const n = next();
+      return { "note": \`Enquiry note \${n}\` };
+    };
+    const others = insertEnquiry(stranger.id, {});
+    const othersBefore = JSON.stringify(db.select().from(schema.enquiries).where(eq(schema.enquiries.id, others.id)).get());
+    expect({
+      others: await can(() => runWriteNote(viewer, others.id, ask())),
+      own: false,
+    }).toEqual({ others: false, own: false });
+    expect(JSON.stringify(db.select().from(schema.enquiries).where(eq(schema.enquiries.id, others.id)).get())).toBe(othersBefore);
+  });
+});
+
 describe("the audit log", () => {
   test("names who created, changed and deleted a record, and what changed", async () => {
     const viewer = signedIn("admin");
@@ -92999,7 +93311,7 @@ export async function runContactedMany(viewer: Viewer | null, ids: number[], ask
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
+      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "contacted", ["status","followUpOn"]);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "contacted", model: "Enquiry", record: changed.id, fields: ["status","followUpOn"] });
       const inserted = [
@@ -93151,7 +93463,7 @@ export async function runLostMany(viewer: Viewer | null, ids: number[]) {
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
+      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "lost", ["status"]);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "lost", model: "Enquiry", record: changed.id, fields: ["status"] });
       const inserted = [
@@ -93285,7 +93597,7 @@ export async function runQuotedMany(viewer: Viewer | null, ids: number[]) {
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
+      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "quoted", ["status","followUpOn"]);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "quoted", model: "Enquiry", record: changed.id, fields: ["status","followUpOn"] });
       const inserted = [
@@ -93419,7 +93731,7 @@ export async function runVisitedMany(viewer: Viewer | null, ids: number[]) {
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
+      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "visited", ["status","followUpOn"]);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "visited", model: "Enquiry", record: changed.id, fields: ["status","followUpOn"] });
       const inserted = [
@@ -93551,7 +93863,7 @@ export async function runWonMany(viewer: Viewer | null, ids: number[]) {
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
+      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "won", ["status"]);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "won", model: "Enquiry", record: changed.id, fields: ["status"] });
       const inserted = [
@@ -93602,6 +93914,159 @@ export const won = createServerFn({ method: "POST" })
 export const wonMany = createServerFn({ method: "POST" })
   .validator(z.object({ ids: z.array(z.number().int()).max(1000) }))
   .handler(async ({ data }) => runWonMany(await writer(), data.ids));
+"
+`;
+
+exports[`../../../examples/painter/smithable.yml > file list and generated code > src/generated/actions/write-note.server.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { eq } from "drizzle-orm";
+import { db } from "#/db";
+import * as schema from "#/db/schema";
+import { AccessDenied, allows, check, type Viewer } from "#/kit/access";
+import { audit, changedFields } from "#/kit/audit.server";
+import { BadInput } from "#/kit/refusal";
+import { w } from "#/kit/words";
+import { afterChange } from "#/generated/hooks";
+import { enquirySettable } from "#/generated/enquiry.schema";
+import { enquiryData } from "#/generated/enquiry.server";
+import { writeNoteAccess, writeNoteFits, type writeNoteAsks } from "./write-note";
+import type { z } from "zod";
+
+type Row = NonNullable<Awaited<ReturnType<typeof enquiryData.get>>>;
+
+/**
+ * Refuses the write when the record is no longer as stored when the action read it: its check
+ * and its plan were worked out on that, and another change meanwhile could make either wrong.
+ */
+function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> | undefined) {
+  // Its time of change as well as its values: one changed and changed back is still refused.
+  if (!seen || at(now) !== at(seen) || changedFields(now, seen, Object.keys(now)).length > 0)
+    throw new BadInput(w.changedSinceShown);
+}
+const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
+
+/** The enquiry's new values (only the fields the action sets and asks for), worked out on it as it was. */
+function plan(_viewer: Viewer | null, row: Row, asked: z.output<typeof writeNoteAsks>) {
+  return {
+    id: row.id,
+    values: enquirySettable.partial().parse({
+      note: asked["note"],
+    }),
+
+  };
+}
+
+/** Runs the "writeNote" action on the enquiry as the viewer, with what was asked. */
+export async function runWriteNote(viewer: Viewer | null, id: number, asked: z.output<typeof writeNoteAsks>, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+  // The record as stored before it is read: a change from here to the write refuses the action.
+  const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
+  const row = await enquiryData.get(viewer, id);
+  if (!row) throw new AccessDenied(viewer !== null);
+  check(writeNoteAccess, viewer, row.ownerId);
+  if (!writeNoteFits(row, viewer)) throw new Error("This cannot be done now.");
+  const one = { ...plan(viewer, row, asked), seen };
+  return enquiryData.update(viewer, id, one.values, "writeNote", ["note"], (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
+    if (now) unchanged(now, seen);
+  });
+}
+
+/**
+ * Runs the "writeNote" action on each chosen enquiry it fits and the viewer may run it on
+ * (docs/design/actions.md §9); the others are skipped. All or none: one that is refused stops
+ * them all, and is named.
+ */
+export async function runWriteNoteMany(viewer: Viewer | null, ids: number[], asked: z.output<typeof writeNoteAsks>) {
+  const plans: (ReturnType<typeof plan> & { seen: typeof schema.enquiries.$inferSelect | undefined })[] = [];
+  // An id given twice is one record, run once.
+  const unique = [...new Set(ids)];
+  for (const id of unique) {
+    const seen = db.select().from(schema.enquiries).where(eq(schema.enquiries.id, id)).get();
+    const row = await enquiryData.get(viewer, id);
+    if (!row || !allows(writeNoteAccess, viewer, row.ownerId) || !writeNoteFits(row, viewer)) continue;
+    try {
+      plans.push({ ...plan(viewer, row, asked), seen });
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      throw new Error(\`Enquiry "\${String(row.name ?? row.id)}": \${why}\`);
+    }
+  }
+  const written = db.transaction((tx) => plans.map((p) => {
+      const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
+      if (!before) throw new AccessDenied(viewer !== null);
+      unchanged(before, p.seen);
+      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "writeNote", ["note"]);
+      const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
+      audit(tx, viewer, { action: "writeNote", model: "Enquiry", record: changed.id, fields: ["note"] });
+      const inserted = [
+
+      ] as const;
+
+      return { changed, inserted };
+    }));
+  for (const w of written) {
+    await afterChange("afterUpdate", "Enquiry", w.changed, viewer);
+
+  }
+  return { changed: plans.length, skipped: unique.length - plans.length };
+}
+"
+`;
+
+exports[`../../../examples/painter/smithable.yml > file list and generated code > src/generated/actions/write-note.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { enquiryUi } from "#/generated/enquiry";
+import { enquirySettable } from "#/generated/enquiry.schema";
+import type { Rule } from "#/kit/access";
+import { getRequestHeaders } from "@tanstack/react-start/server";
+import type { ModelUi } from "#/kit/model";
+import { writeAllowed } from "#/kit/limit";
+import { currentViewer } from "#/lib/viewer.server";
+import { runWriteNote, runWriteNoteMany } from "./write-note.server";
+
+/** Who may run the "writeNote" action: whoever may edit the enquiry. */
+export const writeNoteAccess: Rule = { public: false, roles: ["admin", "crew"], owner: true };
+
+/** Whether the "writeNote" action fits the enquiry: it is offered and allowed only then. */
+export function writeNoteFits(_row: { }, _viewer: { id: string } | null): boolean {
+  return true;
+}
+
+/** What the "writeNote" action asks for when its button is pressed. */
+export const writeNoteAsks = z.object({
+  "note": enquirySettable.shape.note,
+});
+
+/** The dialog's fields: the enquiry's own, then each added record's under its heading. */
+export const writeNoteAskUi: ModelUi = {
+  label: "Write note",
+  pluralLabel: "Write note",
+  titleField: "id",
+  columns: [],
+  fields: [
+    ...enquiryUi.fields.filter((f) => f.name === "note").map((f) => ({ ...f, locked: undefined, byApp: false, text: "models.Enquiry.fields.note.label" })),
+  ],
+  sections: [],
+};
+
+/** The viewer about to run it, counted against how often one may write (see src/kit/limit.ts). */
+async function writer() {
+  const viewer = await currentViewer();
+  writeAllowed(viewer, getRequestHeaders());
+  return viewer;
+}
+
+export const writeNote = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.number().int(), values: writeNoteAsks }))
+  .handler(async ({ data }) => runWriteNote(await writer(), data.id, data.values));
+
+/** The "writeNote" action on the chosen enquiries (at most 1,000 at once). */
+export const writeNoteMany = createServerFn({ method: "POST" })
+  .validator(z.object({ ids: z.array(z.number().int()).max(1000), values: writeNoteAsks }))
+  .handler(async ({ data }) => runWriteNoteMany(await writer(), data.ids, data.values));
 "
 `;
 
@@ -93739,7 +94204,7 @@ import { pageAccess } from "./pages";
 import { jobAccess, jobData } from "#/generated/job.server";
 import { jobSchema, jobSettable } from "#/generated/job.schema";
 import { enquiryAccess, enquiryData } from "#/generated/enquiry.server";
-import { enquirySchema, enquirySettable } from "#/generated/enquiry.schema";
+import { enquirySchema } from "#/generated/enquiry.schema";
 import { runContacted } from "./actions/contacted.server";
 import { contactedAccess, contactedFits, contactedAsks } from "./actions/contacted";
 import { runVisited } from "./actions/visited.server";
@@ -93750,6 +94215,8 @@ import { runWon } from "./actions/won.server";
 import { wonAccess, wonFits } from "./actions/won";
 import { runLost } from "./actions/lost.server";
 import { lostAccess, lostFits } from "./actions/lost";
+import { runWriteNote } from "./actions/write-note.server";
+import { writeNoteAccess, writeNoteFits, writeNoteAsks } from "./actions/write-note";
 
 /** The moves of each role, and of a visitor without a session. */
 const MOVES: Record<string, DoorMove[]> = {
@@ -93819,18 +94286,6 @@ const MOVES: Record<string, DoorMove[]> = {
         { field: "message", required: true, kind: "text" },
       ],
     },
-    {
-      id: "change:Enquiry",
-      kind: "change",
-      model: "Enquiry",
-      slots: [
-        { field: "job", required: false, kind: "reference", model: "Job" },
-        { field: "name", required: true, kind: "text" },
-        { field: "email", required: true, kind: "email" },
-        { field: "phone", required: false, kind: "phone" },
-        { field: "message", required: true, kind: "text" },
-      ],
-    },
     { id: "delete:Enquiry", kind: "delete", model: "Enquiry" },
     {
       id: "run:contacted",
@@ -93871,6 +94326,13 @@ const MOVES: Record<string, DoorMove[]> = {
       model: "Enquiry",
       when: { status: ["new", "contacted", "visited", "quoted"] },
       slots: [],
+    },
+    {
+      id: "run:writeNote",
+      kind: "run",
+      action: "writeNote",
+      model: "Enquiry",
+      slots: [{ field: "note", required: false, kind: "text" }],
     },
   ],
   crew: [
@@ -93938,18 +94400,6 @@ const MOVES: Record<string, DoorMove[]> = {
         { field: "message", required: true, kind: "text" },
       ],
     },
-    {
-      id: "change:Enquiry",
-      kind: "change",
-      model: "Enquiry",
-      slots: [
-        { field: "job", required: false, kind: "reference", model: "Job" },
-        { field: "name", required: true, kind: "text" },
-        { field: "email", required: true, kind: "email" },
-        { field: "phone", required: false, kind: "phone" },
-        { field: "message", required: true, kind: "text" },
-      ],
-    },
     { id: "delete:Enquiry", kind: "delete", model: "Enquiry" },
     {
       id: "run:contacted",
@@ -93990,6 +94440,13 @@ const MOVES: Record<string, DoorMove[]> = {
       model: "Enquiry",
       when: { status: ["new", "contacted", "visited", "quoted"] },
       slots: [],
+    },
+    {
+      id: "run:writeNote",
+      kind: "run",
+      action: "writeNote",
+      model: "Enquiry",
+      slots: [{ field: "note", required: false, kind: "text" }],
     },
   ],
   visitor: [
@@ -94056,10 +94513,6 @@ const OPEN: Record<string, (viewer: Viewer | null, move: DoorMove) => Promise<Op
   "add:Enquiry": async (viewer, move) => ready({ ...move,
       candidates: await choices(viewer, [["job", "Job", false]]),
     }),
-  "change:Enquiry": async (viewer, move) => ready({ ...move,
-      records: await enquiryData.candidateIds(viewer, (row) => allows(enquiryAccess.write, viewer, row.ownerId as string | null)),
-      candidates: await choices(viewer, [["job", "Job", false]]),
-    }),
   "delete:Enquiry": async (viewer, move) => ready({ ...move,
       records: await enquiryData.candidateIds(viewer, (row) => allows(enquiryAccess.delete, viewer, row.ownerId as string | null)),
     }),
@@ -94077,6 +94530,9 @@ const OPEN: Record<string, (viewer: Viewer | null, move: DoorMove) => Promise<Op
     }),
   "run:lost": async (viewer, move) => ready({ ...move,
       records: await enquiryData.candidateIds(viewer, (row) => allows(lostAccess, viewer, row.ownerId as string | null) && lostFits(row as never, viewer)),
+    }),
+  "run:writeNote": async (viewer, move) => ready({ ...move,
+      records: await enquiryData.candidateIds(viewer, (row) => allows(writeNoteAccess, viewer, row.ownerId as string | null) && writeNoteFits(row as never, viewer)),
     }),
 };
 
@@ -94157,15 +94613,7 @@ const ACTS: Record<string, (viewer: Viewer | null, move: DoorMove, body: DoorBod
   message: "message",
   status: "status",
   followUpOn: "followUpOn",
-}))),
-  "change:Enquiry": async (viewer, move, body) => enquiryData.update(viewer, record(body), enquirySettable.partial().parse(stored(move.slots ?? [], body.values, {
-  job: "jobId",
-  name: "name",
-  email: "email",
-  phone: "phone",
-  message: "message",
-  status: "status",
-  followUpOn: "followUpOn",
+  note: "note",
 }))),
   "delete:Enquiry": async (viewer, _move, body) => enquiryData.remove(viewer, record(body)),
   "run:contacted": async (viewer, move, body) => runContacted(viewer, record(body), contactedAsks.parse(stored(move.slots ?? [], body.values, {
@@ -94176,11 +94624,22 @@ const ACTS: Record<string, (viewer: Viewer | null, move: DoorMove, body: DoorBod
   message: "message",
   status: "status",
   followUpOn: "followUpOn",
+  note: "note",
 }))),
   "run:visited": async (viewer, _move, body) => runVisited(viewer, record(body)),
   "run:quoted": async (viewer, _move, body) => runQuoted(viewer, record(body)),
   "run:won": async (viewer, _move, body) => runWon(viewer, record(body)),
   "run:lost": async (viewer, _move, body) => runLost(viewer, record(body)),
+  "run:writeNote": async (viewer, move, body) => runWriteNote(viewer, record(body), writeNoteAsks.parse(stored(move.slots ?? [], body.values, {
+  job: "jobId",
+  name: "name",
+  email: "email",
+  phone: "phone",
+  message: "message",
+  status: "status",
+  followUpOn: "followUpOn",
+  note: "note",
+}))),
 };
 
 /** Performs one move as the viewer: a refusal is thrown as the app gives it. */
@@ -94362,9 +94821,10 @@ export const enquirySettable = createInsertSchema(schema.enquiries, {
   phone: (s) => s.regex(/^\\+?[0-9 ()-]{5,20}$/, w.enterValidPhone),
   message: (s) => s.trim().min(1, w.required).max(2000, w.atMostCharacters(2000)),
   followUpOn: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
-}).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true }).partial({ status: true, followUpOn: true });
+  note: (s) => s.max(2000, w.atMostCharacters(2000)),
+}).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true }).partial({ status: true, followUpOn: true, note: true });
 /** What a enquiry's form sends, checked: never what the app fills. */
-export const enquirySchema = enquirySettable.omit({ status: true, followUpOn: true });
+export const enquirySchema = enquirySettable.omit({ status: true, followUpOn: true, note: true });
 
 export type EnquirySettable = z.output<typeof enquirySettable>;
 export type EnquiryValues = z.output<typeof enquirySchema>;
@@ -94463,10 +94923,18 @@ export const enquiryData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<EnquirySettable>, _before: typeof schema.enquiries.$inferSelect): Partial<EnquirySettable> {
+  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<EnquirySettable>, before: typeof schema.enquiries.$inferSelect, what = "changed", frees: readonly string[] = []): Partial<EnquirySettable> {
     const updated = given;
     checkReferences(viewer, updated);
 
+      if (before) {
+        const given: Record<string, unknown> = updated;
+        if ((what === "changed" || !frees.includes("jobId")) && "jobId" in given && JSON.stringify(given.jobId ?? null) !== JSON.stringify(before.jobId ?? null)) throw new BadInput(w.cannotChangeNow("Job"));
+        if ((what === "changed" || !frees.includes("name")) && "name" in given && JSON.stringify(given.name ?? null) !== JSON.stringify(before.name ?? null)) throw new BadInput(w.cannotChangeNow("Name"));
+        if ((what === "changed" || !frees.includes("email")) && "email" in given && JSON.stringify(given.email ?? null) !== JSON.stringify(before.email ?? null)) throw new BadInput(w.cannotChangeNow("Email"));
+        if ((what === "changed" || !frees.includes("phone")) && "phone" in given && JSON.stringify(given.phone ?? null) !== JSON.stringify(before.phone ?? null)) throw new BadInput(w.cannotChangeNow("Phone"));
+        if ((what === "changed" || !frees.includes("message")) && "message" in given && JSON.stringify(given.message ?? null) !== JSON.stringify(before.message ?? null)) throw new BadInput(w.cannotChangeNow("Message"));
+      }
     return updated;
   },
 
@@ -94587,7 +95055,7 @@ export const enquiryData = {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<EnquirySettable> | ((before: typeof schema.enquiries.$inferSelect) => Partial<EnquirySettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  async update(viewer: Viewer | null, id: number, values: Partial<EnquirySettable> | ((before: typeof schema.enquiries.$inferSelect) => Partial<EnquirySettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<EnquirySettable>;
     const row = db
       .select({ ownerId: schema.enquiries.ownerId })
@@ -94618,7 +95086,7 @@ export const enquiryData = {
         else if (before.ownerId !== row.ownerId && !(!!viewer && (!!viewer.system || enquiryAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
         const updated = withOwner(before);
-        const checked = enquiryData.checkUpdate(tx, viewer, id, updated, before);
+        const checked = enquiryData.checkUpdate(tx, viewer, id, updated, before, what, frees);
         const after = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Enquiry", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
@@ -94736,6 +95204,7 @@ export const enquiryUi: RecordUi<EnquiryRow> = {
       label: "Job",
       kind: "relation",
       required: false,
+      locked: true,
       relation: { key: "job", titleField: "title" },
       get: (row) => row.job?.title ?? null,
     },
@@ -94744,6 +95213,7 @@ export const enquiryUi: RecordUi<EnquiryRow> = {
       label: "Name",
       kind: "string",
       required: true,
+      locked: true,
       get: (row) => row.name,
     },
     {
@@ -94751,6 +95221,7 @@ export const enquiryUi: RecordUi<EnquiryRow> = {
       label: "Email",
       kind: "email",
       required: true,
+      locked: true,
       get: (row) => row.email,
     },
     {
@@ -94758,6 +95229,7 @@ export const enquiryUi: RecordUi<EnquiryRow> = {
       label: "Phone",
       kind: "phone",
       required: false,
+      locked: true,
       get: (row) => row.phone,
     },
     {
@@ -94765,6 +95237,7 @@ export const enquiryUi: RecordUi<EnquiryRow> = {
       label: "Message",
       kind: "text",
       required: true,
+      locked: true,
       get: (row) => row.message,
     },
     {
@@ -94791,6 +95264,14 @@ export const enquiryUi: RecordUi<EnquiryRow> = {
       required: false,
       byApp: true,
       get: (row) => row.followUpOn,
+    },
+    {
+      name: "note",
+      label: "Note",
+      kind: "text",
+      required: false,
+      byApp: true,
+      get: (row) => row.note,
     },
   ],
   compute: withEnquiryFormulas,
@@ -96213,6 +96694,7 @@ export const CARDS: Record<string, CardFacts> = {
               choices: ["New", "Contacted", "Visited", "Quoted", "Won", "Lost"],
             },
             { name: "followUpOn", label: "Follow up on", kind: "date", required: false },
+            { name: "note", label: "Note", kind: "text", required: false },
           ],
           unique: [],
         },
@@ -96272,6 +96754,13 @@ export const CARDS: Record<string, CardFacts> = {
           sets: ["Status"],
           when: "status is new or contacted or visited or quoted",
         },
+        {
+          name: "writeNote",
+          label: "Write note",
+          kind: "change",
+          on: "Enquiry",
+          sets: ["Note"],
+        },
       ],
       timers: [],
     },
@@ -96326,6 +96815,7 @@ export const CARDS: Record<string, CardFacts> = {
               own: false,
               while: "status is new or contacted or visited or quoted",
             },
+            { action: "writeNote", all: true, own: false },
           ],
           reviews: [],
         },
@@ -96365,6 +96855,7 @@ export const CARDS: Record<string, CardFacts> = {
               own: false,
               while: "status is new or contacted or visited or quoted",
             },
+            { action: "writeNote", all: true, own: false },
           ],
           reviews: [],
         },
@@ -97052,6 +97543,7 @@ import { contacted, contactedAccess, contactedAskUi, contactedAsks, contactedFit
 import { visited, visitedAccess, visitedFits } from "#/generated/actions/visited";
 import { quoted, quotedAccess, quotedFits } from "#/generated/actions/quoted";
 import { won, wonAccess, wonFits } from "#/generated/actions/won";
+import { writeNote, writeNoteAccess, writeNoteAskUi, writeNoteAsks, writeNoteFits } from "#/generated/actions/write-note";
 import { lost, lostAccess, lostFits } from "#/generated/actions/lost";
 import { jobOptions } from "#/generated/job";
 import { allows } from "#/kit/access";
@@ -97161,6 +97653,17 @@ function EnquiryPage() {
                 }}
               />
             )}
+            {allows(writeNoteAccess, viewer, row.ownerId) && writeNoteFits(row, viewer) && (
+              <ActionButton
+                label="Write note"
+                concept="action:writeNote"
+                ask={{ ui: writeNoteAskUi, schema: writeNoteAsks, initial: row, app }}
+                onRun={async (values) => {
+                  await writeNote({ data: { id: row.id, values: values as never } });
+                  await router.invalidate();
+                }}
+              />
+            )}
             {allows(lostAccess, viewer, row.ownerId) && lostFits(row, viewer) && (
               <ActionButton
                 label="Lost"
@@ -97231,6 +97734,7 @@ import { contacted, contactedAccess, contactedFits, contactedAskUi, contactedAsk
 import { visited, visitedAccess, visitedFits, visitedMany } from "#/generated/actions/visited";
 import { quoted, quotedAccess, quotedFits, quotedMany } from "#/generated/actions/quoted";
 import { won, wonAccess, wonFits, wonMany } from "#/generated/actions/won";
+import { writeNote, writeNoteAccess, writeNoteFits, writeNoteAskUi, writeNoteAsks, writeNoteMany } from "#/generated/actions/write-note";
 import { lost, lostAccess, lostFits, lostMany } from "#/generated/actions/lost";
 import { ActionButton } from "#/kit/ActionButton";
 import { Overflow } from "#/kit/Overflow";
@@ -97288,7 +97792,7 @@ function EnquiriesPage() {
   // The chosen rows, offered when the viewer may do something to at least one row.
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const chosen = rows.filter((row) => selected.has(row.id));
-  const selectable = rows.some((row) => allows(contactedAccess, viewer, row.ownerId) && contactedFits(row, viewer) || allows(visitedAccess, viewer, row.ownerId) && visitedFits(row, viewer) || allows(quotedAccess, viewer, row.ownerId) && quotedFits(row, viewer) || allows(wonAccess, viewer, row.ownerId) && wonFits(row, viewer) || allows(lostAccess, viewer, row.ownerId) && lostFits(row, viewer) || allows(enquiryDeleteRule, viewer, row.ownerId));
+  const selectable = rows.some((row) => allows(contactedAccess, viewer, row.ownerId) && contactedFits(row, viewer) || allows(visitedAccess, viewer, row.ownerId) && visitedFits(row, viewer) || allows(quotedAccess, viewer, row.ownerId) && quotedFits(row, viewer) || allows(wonAccess, viewer, row.ownerId) && wonFits(row, viewer) || allows(writeNoteAccess, viewer, row.ownerId) && writeNoteFits(row, viewer) || allows(lostAccess, viewer, row.ownerId) && lostFits(row, viewer) || allows(enquiryDeleteRule, viewer, row.ownerId));
   const newButton = canCreate && (
     <Link to="/enquiries/new" className={buttonVariants()}>
       {w.newOne("enquiry")}
@@ -97366,6 +97870,13 @@ function EnquiriesPage() {
               run: () => wonMany({ data: { ids: chosen.map((row) => row.id) } }),
             },
             {
+              label: "Write note",
+              concept: "action:writeNote",
+              applies: chosen.filter((row) => allows(writeNoteAccess, viewer, row.ownerId) && writeNoteFits(row, viewer)).length,
+              ask: { ui: writeNoteAskUi, schema: writeNoteAsks },
+              run: (values) => writeNoteMany({ data: { ids: chosen.map((row) => row.id), values: values as never } }),
+            },
+            {
               label: "Lost",
               concept: "action:lost",
               applies: chosen.filter((row) => allows(lostAccess, viewer, row.ownerId) && lostFits(row, viewer)).length,
@@ -97429,6 +97940,17 @@ function EnquiriesPage() {
                 concept="action:won"
                 onRun={async () => {
                   await won({ data: row.id });
+                  await router.invalidate();
+                }}
+              />
+            )}
+            {allows(writeNoteAccess, viewer, row.ownerId) && writeNoteFits(row, viewer) && (
+              <ActionButton
+                label="Write note"
+                concept="action:writeNote"
+                ask={{ ui: writeNoteAskUi, schema: writeNoteAsks, initial: row, app }}
+                onRun={async (values) => {
+                  await writeNote({ data: { id: row.id, values: values as never } });
                   await router.invalidate();
                 }}
               />
@@ -98850,6 +99372,8 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   "generated: src/generated/actions/visited.ts",
   "generated: src/generated/actions/won.server.ts",
   "generated: src/generated/actions/won.ts",
+  "generated: src/generated/actions/write-note.server.ts",
+  "generated: src/generated/actions/write-note.ts",
   "generated: src/generated/activity.server.ts",
   "generated: src/generated/app.ts",
   "generated: src/generated/custom.ts",
@@ -99020,29 +99544,31 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/custom/hooks.ts": "4247261f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "ce15dcf9 kit",
-  "src/db/schema.ts": "2b5141c0 generated",
-  "src/db/seed.ts": "ceb2ebe7 generated",
-  "src/generated/access.test.ts": "14ac947f generated",
-  "src/generated/actions/contacted.server.ts": "d1b6f4c4 generated",
+  "src/db/schema.ts": "9e27e5f0 generated",
+  "src/db/seed.ts": "4984c031 generated",
+  "src/generated/access.test.ts": "1ea74e2d generated",
+  "src/generated/actions/contacted.server.ts": "4079a1b8 generated",
   "src/generated/actions/contacted.ts": "a1620500 generated",
-  "src/generated/actions/lost.server.ts": "78c2046e generated",
+  "src/generated/actions/lost.server.ts": "a13d7a46 generated",
   "src/generated/actions/lost.ts": "130b807e generated",
-  "src/generated/actions/quoted.server.ts": "0eed4b77 generated",
+  "src/generated/actions/quoted.server.ts": "e83172a4 generated",
   "src/generated/actions/quoted.ts": "46dd9fb0 generated",
-  "src/generated/actions/visited.server.ts": "4f97b9c8 generated",
+  "src/generated/actions/visited.server.ts": "b3d5b0a3 generated",
   "src/generated/actions/visited.ts": "15b11a8d generated",
-  "src/generated/actions/won.server.ts": "0f06ad40 generated",
+  "src/generated/actions/won.server.ts": "cdd4ce9e generated",
   "src/generated/actions/won.ts": "27ec39e2 generated",
+  "src/generated/actions/write-note.server.ts": "6dbaf3f1 generated",
+  "src/generated/actions/write-note.ts": "d983567c generated",
   "src/generated/activity.server.ts": "41dbf537 generated",
   "src/generated/app.ts": "4ee03e5c generated",
   "src/generated/custom.ts": "5801b2b0 generated",
-  "src/generated/dev-door.server.ts": "771b4b59 generated",
+  "src/generated/dev-door.server.ts": "58f2c061 generated",
   "src/generated/enquiry.formulas.ts": "247b77b2 generated",
   "src/generated/enquiry.import.server.ts": "d8694334 generated",
   "src/generated/enquiry.import.ts": "f07dd5b3 generated",
-  "src/generated/enquiry.schema.ts": "0fcaedbc generated",
-  "src/generated/enquiry.server.ts": "44bfeefd generated",
-  "src/generated/enquiry.ts": "ed811c87 generated",
+  "src/generated/enquiry.schema.ts": "6f9d158b generated",
+  "src/generated/enquiry.server.ts": "ac5ec1e2 generated",
+  "src/generated/enquiry.ts": "2206cd79 generated",
   "src/generated/hooks.ts": "ce6afbc5 generated",
   "src/generated/job.import.server.ts": "29c50380 generated",
   "src/generated/job.import.ts": "ac8b8693 generated",
@@ -99074,7 +99600,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "449ef7a5 kit",
   "src/kit/LegalPage.tsx": "f9a9df1e kit",
-  "src/kit/ModelForm.tsx": "3262ae24 kit",
+  "src/kit/ModelForm.tsx": "b29e446c kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -99115,7 +99641,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/model.ts": "d2a65a7f kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/page-guard.ts": "d8974971 kit",
+  "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
@@ -99132,7 +99658,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "2cb23692 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "fa86ab68 generated",
+  "src/lib/app-card.server.ts": "2f73f930 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "629809c9 generated",
@@ -99146,8 +99672,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/__root.tsx": "b6d05d9c generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/enquiries/$id.tsx": "c26f7785 generated",
-  "src/routes/enquiries/index.tsx": "912936de generated",
+  "src/routes/enquiries/$id.tsx": "38a61ae4 generated",
+  "src/routes/enquiries/index.tsx": "0e8fefb1 generated",
   "src/routes/enquiries/new.tsx": "6dbd7a5c generated",
   "src/routes/files/$model.$field.ts": "37c1c781 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
@@ -100305,7 +100831,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "449ef7a5 kit",
-  "src/kit/ModelForm.tsx": "3262ae24 kit",
+  "src/kit/ModelForm.tsx": "b29e446c kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -100337,7 +100863,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/model.ts": "d2a65a7f kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/page-guard.ts": "81f50b18 kit",
+  "src/kit/page-guard.ts": "40e51711 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
@@ -104559,7 +105085,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "449ef7a5 kit",
-  "src/kit/ModelForm.tsx": "3262ae24 kit",
+  "src/kit/ModelForm.tsx": "b29e446c kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -104601,7 +105127,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/model.ts": "d2a65a7f kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/page-guard.ts": "d8974971 kit",
+  "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
@@ -112191,7 +112717,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/ImportDialog.tsx": "0731fbe6 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "449ef7a5 kit",
-  "src/kit/ModelForm.tsx": "3262ae24 kit",
+  "src/kit/ModelForm.tsx": "b29e446c kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -112228,7 +112754,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/model.ts": "d2a65a7f kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/page-guard.ts": "d8974971 kit",
+  "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
@@ -127147,7 +127673,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Landing.tsx": "449ef7a5 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "3262ae24 kit",
+  "src/kit/ModelForm.tsx": "b29e446c kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -127193,7 +127719,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/model.ts": "d2a65a7f kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/page-guard.ts": "d8974971 kit",
+  "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
@@ -135674,7 +136200,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "3262ae24 kit",
+  "src/kit/ModelForm.tsx": "b29e446c kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -135722,7 +136248,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/outgoing.server.ts": "ea40c7dd kit",
   "src/kit/outgoing.ts": "7018c495 kit",
-  "src/kit/page-guard.ts": "d8974971 kit",
+  "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
@@ -174788,7 +175314,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "3262ae24 kit",
+  "src/kit/ModelForm.tsx": "b29e446c kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
@@ -174850,7 +175376,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/outgoing.server.ts": "ea40c7dd kit",
   "src/kit/outgoing.ts": "7018c495 kit",
-  "src/kit/page-guard.ts": "d8974971 kit",
+  "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/payments-providers.server.ts": "a5e5be72 kit",
   "src/kit/payments.server.ts": "f97dd771 kit",

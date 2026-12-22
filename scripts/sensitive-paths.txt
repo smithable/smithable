@@ -5,6 +5,7 @@
 scripts/sensitive-paths.txt
 scripts/sensitive-read.mjs
 scripts/merge-green.sh
+scripts/full-run.mjs
 scripts/gate.sh
 scripts/secret-scan.sh
 .github/**
