@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { imageAt } from "@smithable/core";
 import { git, gitRead, ownRepository, trailer, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
+import { hostRecord, type MediaSource } from "./media-cache.js";
 import { type LockedOperation, type Outcome, withOperationMutation } from "./op.js";
 import { queryRemovalArgs } from "./op-files.js";
 import { sha256 } from "./picture-style.js";
@@ -16,6 +17,12 @@ interface RedoFlags {
   mcp?: boolean;
   plan?: string;
   outcome?: Outcome;
+  /**
+   * The hosted service's source, for a stored picture put back: its sizes and origin are read from
+   * the service's record again, never taken from the change's own, so a picture the service no longer
+   * allows is not put back (picture-providers.md §4).
+   */
+  media?: MediaSource;
 }
 
 /**
@@ -126,8 +133,22 @@ async function redoLocked(
       outcome: flags.outcome,
     });
   }
-  return run(recorded.op, recorded.op === "applyTheme" ? args : (recorded.args ?? {}), {
+  // A stored picture put back is filled by the host from the service's record now, as when it was
+  // chosen; a record the service refuses leaves it without sizes, and the operation refuses it.
+  let again = recorded.op === "applyTheme" ? args : (recorded.args ?? {});
+  let filled = false;
+  if (recorded.op === "setSectionPicture" && typeof again.asset === "string" && flags.media) {
+    again = structuredClone(again);
+    try {
+      filled = await hostRecord(recorded.op, again, flags.media);
+    } catch {
+      io.err("The service could not be reached just now: the picture was not put back.\n");
+      return 1;
+    }
+  }
+  return run(recorded.op, again, {
     yes: true,
+    ...(filled ? { from: "host" as const } : {}),
     expectedRevision: projectRevision(dir),
     ...(recorded.op === "applyTheme" ? { requestId: randomUUID() } : {}),
     trailer: `Smithable-Redo: ${target.undo}`,
