@@ -93,6 +93,12 @@ export interface ThemeStyle {
     case: "none" | "upper";
     /** A section's heading block (the line over the title, the title, its lead): at the start, or centered. */
     align: "start" | "center";
+    /**
+     * The line height of the landing page's display titles (the hero's and each section's), apart
+     * from body text: regular as before, or tight for a display face set close (a title with an
+     * accented capital keeps regular, in the kit).
+     */
+    leading: "regular" | "tight";
   };
   /**
    * Column labels, eyebrows, tags and small figures. Left out, they follow the headings: their
@@ -127,7 +133,14 @@ export interface ThemeStyle {
 
 /** Today's modern shape: what a theme that says nothing looks like. */
 export const DEFAULT_STYLE: ThemeStyle = {
-  headings: { weight: 700, tracking: "tight", scale: "regular", case: "none", align: "start" },
+  headings: {
+    weight: 700,
+    tracking: "tight",
+    scale: "regular",
+    case: "none",
+    align: "start",
+    leading: "regular",
+  },
   labels: { case: "none", tracking: "normal" },
   surfaces: { cards: "bordered", sections: "open", dividers: "light", bands: "soft" },
   buttons: { shape: "rounded", weight: "regular" },
@@ -143,6 +156,7 @@ export const STYLE_VALUES = {
     scale: ["small", "regular", "large", "huge"],
     case: ["none", "upper"],
     align: ["start", "center"],
+    leading: ["regular", "tight"],
   },
   labels: { case: ["none", "upper"], tracking: ["normal", "wide"] },
   surfaces: {

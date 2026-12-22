@@ -23,6 +23,7 @@ const REACHED =
   "the app's own code tried to reach something outside the app, which this check stops.";
 export const KEPT_CONFIG = "kept.vitest.config.ts";
 const TEST = "src/generated/kept.test.ts";
+const CASES = "src/generated/kept-cases.json";
 const GUARD = "src/generated/kept-guard.ts";
 
 /** The files of a run, to be written into the copy; run with `vitest run --config kept.vitest.config.ts`. */
@@ -31,15 +32,25 @@ export function keptRunFiles(
   auth: AuthIR,
   rules: readonly KeptRule[],
 ): { path: string; content: string }[] {
-  const examples = rules.flatMap((rule) => {
+  const cases: Case[] = [];
+  const examples: string[] = [];
+  for (const rule of rules) {
     const model = ir.models.find((m) => m.name === keptModel(rule.about));
-    return model
-      ? rule.examples.flatMap((example, index) => {
-          const moment = readMoment(example.at);
-          return moment ? [exampleTest(model, rule, index, moment)] : [];
-        })
-      : [];
-  });
+    for (const [index, example] of rule.examples.entries()) {
+      const moment = readMoment(example.at);
+      if (!model || !moment) continue;
+      examples.push(exampleTest(model, cases.length, moment));
+      cases.push({
+        rule: rule.name,
+        index,
+        as: rule.as,
+        minutes: moment.minutes,
+        where: Object.fromEntries(
+          Object.entries(model.capacity?.where ?? {}).map(([k, v]) => [k, [v].flat()]),
+        ),
+      });
+    }
+  }
   return [
     {
       path: TEST,
@@ -48,39 +59,37 @@ export function keptRunFiles(
         tests: [HELPERS, ...examples],
       }),
     },
+    { path: CASES, content: `${JSON.stringify(cases, null, 2)}\n` },
     { path: GUARD, content: GUARD_SOURCE },
     { path: KEPT_CONFIG, content: CONFIG },
   ];
 }
 
+/** What an example is of, from the rule and the capacity: data beside the test, never its code. */
+interface Case {
+  rule: string;
+  index: number;
+  as: string;
+  minutes: number;
+  /** Who takes up a place, where the capacity says so: a field and the values that count. */
+  where: Record<string, unknown[]>;
+}
+
 /** One example: the record its date is on, placed around the real time, a place held by the person, and their cancel. */
-function exampleTest(
-  model: ModelIR,
-  rule: KeptRule,
-  index: number,
-  { ref, field, minutes }: KeptMoment,
-): string {
+function exampleTest(model: ModelIR, example: number, { ref, field }: KeptMoment): string {
   const type = model.fields.find((f) => f.name === ref)?.type;
   const on = type?.kind === "relation" ? type.model : "";
-  const holds = Object.fromEntries(
-    Object.entries(model.capacity?.where ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
-  );
-  // Who takes up a place, where the capacity says so (`where`).
-  const counts = Object.entries(model.capacity?.where ?? {})
-    .map(([k, v]) => ` && ${JSON.stringify(Array.isArray(v) ? v : [v])}.includes(r.${k} as never)`)
-    .join("");
   const table = `schema.${camel(plural(model.name))}`;
-  const name = JSON.stringify(rule.name);
-  return `test(${JSON.stringify(`${rule.name} ${index}`)}, () =>
-  tried(${name}, ${index}, async () => {
-    const viewer = signedIn(${JSON.stringify(rule.as)});
-    const on = insert${on}(stranger.id, { ${field}: new Date(Date.now() - ${minutes} * 60_000) });
-    const row = insert${model.name}(viewer.id, { ...${JSON.stringify(holds)}, ${ref}Id: on.id });
+  return `test("example ${example}", () =>
+  tried(${example}, async ({ as, minutes, where }) => {
+    const viewer = signedIn(as);
+    const on = insert${on}(stranger.id, { ${field}: new Date(Date.now() - minutes * 60_000) });
+    const row = insert${model.name}(viewer.id, { ...taking(where), ${ref}Id: on.id });
     return cancelled({
-      at: (on.${field} as Date).getTime() + ${minutes} * 60_000,
+      at: (on.${field} as Date).getTime() + minutes * 60_000,
       remove: () => ${camel(model.name)}Data.remove(viewer, row.id),
       read: () => db.select().from(${table}).all().find((r) => r.id === row.id),
-      held: () => db.select().from(${table}).all().filter((r) => r.${ref}Id === on.id${model.trash ? " && r.deletedAt === null" : ""}${counts}).length,
+      held: () => db.select().from(${table}).all().filter((r) => r.${ref}Id === on.id${model.trash ? " && r.deletedAt === null" : ""} && takes(r, where)).length,
     });
   }),
 );`;
@@ -89,18 +98,28 @@ function exampleTest(
 const IMPORTS = `import { writeFileSync } from "node:fs";
 import { afterAll, vi } from "vitest";
 import { Conflict as Refused } from "#/kit/access";
-import { setClockAt as holdClock, setClockOffset as releaseClock } from "#/kit/now";`;
+import { setClockAt as holdClock, setClockOffset as releaseClock } from "#/kit/now";
+import cases from "./kept-cases.json";`;
 
 const HELPERS = `type Found = { found: "allowed" | "refused" | "nothing" | "unclear"; says?: string };
 const attempts = (globalThis as { keptAttempts?: string[] }).keptAttempts as string[];
 
 const all: (Found & { rule: string; index: number })[] = [];
 const reached: Found = { found: "unclear", says: ${JSON.stringify(REACHED)} };
+type Case = { rule: string; index: number; as: string; minutes: number; where: Record<string, unknown[]> };
+/** The values that take up a place, and whether a record has them. */
+const taking = (where: Case["where"]) =>
+  Object.fromEntries(Object.entries(where).map(([field, values]) => [field, values[0]]));
+const takes = (row: object, where: Case["where"]) =>
+  Object.entries(where).every(([field, values]) => values.includes((row as Record<string, unknown>)[field]));
+
 /** Runs one example and keeps what it found, whatever happens in it. */
-async function tried(rule: string, index: number, run: () => Promise<Found>) {
+async function tried(example: number, run: (of: Case) => Promise<Found>) {
+  const of = (cases as Case[])[example] as Case;
+  const { rule, index } = of;
   let one: Found;
   try {
-    one = await run();
+    one = await run(of);
   } catch {
     one = { found: "unclear", says: "the records to try it with could not be made." };
   }

@@ -18,6 +18,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { createImports, type ImportEntry, type Imports } from "./bulk-import";
+import { type CutoutPlace, CutoutRow } from "./CutoutRow";
 import {
   emptyLibraryFilters,
   filterLibrary,
@@ -155,6 +156,7 @@ export function PhotoLibrary({
   slots,
   chooseSeveral,
   subject,
+  cutout,
   returnTo,
 }: {
   /** The dialog's title: where a choice goes (page, section, slot), or the library itself. */
@@ -182,6 +184,8 @@ export function PhotoLibrary({
   ) => Promise<string | undefined> | undefined;
   /** What the slot's picture shows, as recorded when it was placed: licensed suggestions of it. */
   subject?: string;
+  /** Given where a licensed cut-out of the subject may go: a split hero's own picture. */
+  cutout?: CutoutPlace | undefined;
   /** Where focus goes on close when the opener cannot take it: the slot's Choose media (T1842). */
   returnTo?: RefObject<HTMLElement | null>;
 }) {
@@ -556,6 +560,9 @@ export function PhotoLibrary({
         )}
         {choose && kind === "image" && subject && library?.hosted && (
           <SuggestedRow subject={subject} choose={choose} held={held} />
+        )}
+        {choose && kind === "image" && subject && library?.hosted && cutout && (
+          <CutoutRow subject={subject} place={cutout} held={held} />
         )}
         {!publicView &&
           library &&

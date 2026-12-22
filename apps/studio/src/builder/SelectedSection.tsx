@@ -1,8 +1,10 @@
 import {
+  cutoutLayout,
   type DashboardItem,
   drawsCards,
   fieldReads,
   humanize,
+  pageTokens,
   SECTION_LOOKS,
   SHAPE_LOOKS,
   sectionTakesPicture,
@@ -109,13 +111,19 @@ export function selectedSection(
   // the section cannot take is not offered (T1196), unless it is the one it has.
   const ir = spec.ir;
   const shortcuts = (section as { shortcuts?: string[] }).shortcuts?.length ?? 0;
+  const content = spec.content?.pages[page]?.sections?.[sectionName];
+  // A licensed cut-out stands beside the text alone (picture-providers.md §4): while the hero holds
+  // one, no other layout is offered, and replacing or removing the picture brings them back.
+  const cutout = section.kind === "hero" && content?.image?.library?.cutout === true;
   const applies = (key: string, value: string) =>
-    section.kind !== "hero" ||
-    key !== "layout" ||
-    value === layout ||
-    (value === "tiles"
-      ? shortcuts >= 2 && shortcuts <= 3
-      : value !== "stage" || Boolean(stagePage(ir)));
+    cutout && key === "layout"
+      ? value === "split"
+      : section.kind !== "hero" ||
+        key !== "layout" ||
+        value === layout ||
+        (value === "tiles"
+          ? shortcuts >= 2 && shortcuts <= 3
+          : value !== "stage" || Boolean(stagePage(ir)));
   const landings =
     section.kind === "footer" ? ir.pages.filter((item) => item.pattern.kind === "landing") : [];
   const siteHome =
@@ -145,7 +153,7 @@ export function selectedSection(
       section.kind === "hero" && layout === "plain" && look.field !== undefined
         ? String(look.field)
         : undefined;
-    if (section.kind === "hero" && key === "layout") {
+    if (section.kind === "hero" && key === "layout" && !cutout) {
       const shapes = SHAPE_LOOKS.filter(
         (name) => name === shapeNow || (spec.ux && fieldReads(spec.ux, page, name, themes)),
       );
@@ -174,7 +182,6 @@ export function selectedSection(
         : (look[key] ?? (key === "band" ? "none" : values[0]));
     return [{ key, values: values.map(String), current: String(current) }];
   });
-  const content = spec.content?.pages[page]?.sections?.[sectionName];
   const collage = section.kind === "mediaText" && layout === "collage";
   const gallery = section.kind === "gallery";
   const entries = section.kind === "features" || gallery || collage ? (content?.items ?? []) : [];
@@ -204,7 +211,21 @@ export function selectedSection(
     // A section with a picture of its own, and the one it has (none: the section shows its text).
     itemPictures,
     picture: sectionTakesPicture(section.kind) ? { image: content?.image } : undefined,
+    // Where a cut-out may be chosen: a split hero's own picture, with no film over it.
+    cutoutSurfaces:
+      section.kind === "hero" && cutoutLayout(look.layout) && !content?.image?.film
+        ? surfacesOf(spec.ux, page, themes)
+        : undefined,
   };
+}
+
+/** The page's background in light and in dark, as the theme draws it. */
+function surfacesOf(ux: Spec["ux"], page: string, themes: readonly ThemeIR[] | undefined) {
+  if (!ux) return undefined;
+  const found = (["light", "dark"] as const).flatMap(
+    (mode) => pageTokens(ux, page, mode, themes)?.background ?? [],
+  );
+  return found.length ? found : undefined;
 }
 
 const named = (kind: string, key: string, value: string) =>
@@ -443,7 +464,7 @@ export function SelectedSection({
   // an uploaded file leaves with the change that brought it. The click on the picture shown is the
   // confirmation a stored file's place asks for (media-storage.md §2): the photo library keeps it.
   const choosePicture = (
-    args: { src?: string; asset?: string; alt?: string },
+    { cutout, ...args }: { src?: string; asset?: string; alt?: string; cutout?: true },
     file?: { path: string; data: string },
     item?: number,
   ) =>
@@ -453,7 +474,15 @@ export function SelectedSection({
       (revision) =>
         api.lookChange(
           "setSectionPicture",
-          { page: section.page, section: section.section, ...args, item },
+          {
+            page: section.page,
+            section: section.section,
+            ...args,
+            item,
+            // A cut-out replaces only the picture the owner saw there: read as the change is made,
+            // after an earlier try of this form is undone.
+            ...(cutout ? { was: session.value("picture")?.split("\n")[0] ?? "" } : {}),
+          },
           revision,
           lookProject,
           file,
@@ -676,19 +705,22 @@ export function SelectedSection({
               }
               change={(args, file) => void choosePicture(args, file)}
               busy={busy}
+              surfaces={section.cutoutSurfaces}
             />
           </div>
         )}
-        {section.kind === "hero" && section.picture?.image && (
-          <SectionFilm
-            key={filmValue(section.picture.image.film)}
-            page={section.page}
-            section={section.section}
-            film={section.picture.image.film}
-            change={(picked, file) => void chooseFilm(picked, file)}
-            busy={busy}
-          />
-        )}
+        {section.kind === "hero" &&
+          section.picture?.image &&
+          !section.picture.image.library?.cutout && (
+            <SectionFilm
+              key={filmValue(section.picture.image.film)}
+              page={section.page}
+              section={section.section}
+              film={section.picture.image.film}
+              change={(picked, file) => void chooseFilm(picked, file)}
+              busy={busy}
+            />
+          )}
         {section.itemPictures.map(({ index, label, image }) => (
           <SectionPicture
             key={`${index}:${pictureValue(image)}`}
