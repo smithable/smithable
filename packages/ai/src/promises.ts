@@ -154,12 +154,25 @@ const HELPS =
   "can|could|may|might|will|should|must|also|then|usually|often|(?:want|need|have|get)s? to|has to|kan|får|ska|skall|vill|brukar|måste|bör|också|sedan|ofta";
 const SENDS =
   "(?:submit|send|fill|complete|use|make|request|ask|skicka|fylla|fyller|använda|använder|be|ber|begär)s?r?";
-/** What the same sender does first: "review and submit". Known verbs: "our contact details and send" is a list. */
-const FIRST =
-  "(?:review|check|read|see|browse|open|write|collect|gather|prepare|approve|print|sign|edit|update|take|receive|granska|läs|kontrollera|skriv|samla|öppna|se|ta)(?:e?s|r|er|a)?";
+const DOES =
+  "(?:review|check|read|see|browse|open|write|collect|gather|prepare|approve|print|sign|edit|update|take|receive)";
+/**
+ * What the same sender does first: "volunteers review and submit", "family reviews and submits". The
+ * two verbs agree: "our product reviews and send an enquiry" is a list, and the visitors send.
+ */
+const FIRST = [
+  [`(?<=(?:s|${HELPS}) )${DOES}`, String.raw`(?!\p{L}+s )`],
+  [`${DOES}s`, String.raw`(?=\p{L}+s )`],
+  ["(?:granska|läs|kontrollera|skriv|samla|öppna|se|ta)(?:r|er|a)?", ""],
+]
+  .map(
+    ([verb, agrees]) =>
+      String.raw`${verb}(?: (?!(?:${AND}) )[\p{L}-]+){0,4} (?:and|och) (?:(?:${HELPS}) )*${agrees}`,
+  )
+  .join("|");
 const SENT = String.raw`(?:[\p{L}-]*-)?(?:forms?(?!\p{L})|enquir|inquir|quotes?(?!\p{L})|estimates?(?!\p{L})|\p{L}*(?:formulär|förfråg|offert))`;
 const SENDER = new RegExp(
-  String.raw`(?:^|[,;:]|(?<!\p{L})(?:${AND})(?= )) ?(our |the |my |vår |våra |min |mina )?(?:[\p{L}-]+ )??([\p{L}-]+) (?:(?:${HELPS}) )*(?:${FIRST}(?: (?!(?:${AND}) )[\p{L}-]+){0,4} (?:and|och) (?:(?:${HELPS}) )*)?${SENDS}(?: (?!(?:${AND}) )[\p{L}-]+){0,6}? ${SENT}`,
+  String.raw`(?:^|[,;:]|(?<!\p{L})(?:${AND})(?= )) ?(our |the |my |vår |våra |min |mina )?(?:[\p{L}-]+ )??([\p{L}-]+) (?:(?:${HELPS}) )*(?:${FIRST})?${SENDS}(?: (?!(?:${AND}) )[\p{L}-]+){0,6}? ${SENT}`,
   "giu",
 );
 /** Those a public form is for, and the words that only carry on from whoever came before. */

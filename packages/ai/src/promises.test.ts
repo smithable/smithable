@@ -241,6 +241,8 @@ test.each([
   ["Visitors browse the catalogue, and our family submits the contact form.", []],
   ["Visitors browse the catalogue, and our volunteers usually have to fill in the form.", []],
   ["Visitors browse the catalogue, and our volunteers review and submit the contact form.", []],
+  ["Visitors browse the catalogue, and our family reviews and submits the contact form.", []],
+  ["Visitors browse, and our volunteer can review and submit the contact form.", []],
   ["Visitors browse, and our volunteers read the rules and then fill in the contact form.", []],
   ["Besökare ser katalogen, och våra volontärer granskar och skickar en förfrågan.", []],
   // Visitors all the same: named so, carried on from, or the only ones there are.
@@ -250,6 +252,8 @@ test.each([
   ["Our volunteers submit the contact form, and visitors submit the contact form.", [FORM]],
   ["A roofer's site. Homeowners request a quote.", [FORM]],
   ["Visitors see our services, our contact details and send an enquiry.", [CONTACT, FORM]],
+  ["Visitors can browse our services, our product reviews and send an enquiry.", [FORM]],
+  ["Visitors can browse our cakes, our latest update and send an enquiry.", [FORM]],
   ["Visitors read the news and submit the contact form.", [FORM]],
   ["Our site makes it easy to request a quote.", [FORM]],
   ["Our homepage should make people request a quote.", [FORM]],
