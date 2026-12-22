@@ -32,6 +32,7 @@ import {
 import { lossProblem, lossQuestion, lostAccess } from "./access-loss.js";
 import { answerOf, operationsOf } from "./answer-operations.js";
 import { checkAudience } from "./audience.js";
+import { elsewhere } from "./elsewhere.js";
 import {
   completeJson,
   type Paused,
@@ -356,9 +357,16 @@ export async function proposeChange(options: {
   const docs = (options.docs ?? []).map((d) => `${d.title} (${d.url}): ${d.text}`).join("\n");
   // Both searches run for every request that reaches a model, each labelled (T755).
   const heard = options.dictated ? `\n\n${DICTATED}` : "";
-  const around = `${heard}${said ? `\n\nThe conversation so far:\n${said}` : ""}${options.app ? `\n\nFrom this app:\n${options.app}` : ""}${docs ? `\n\nFrom the docs:\n${docs}` : ""}`;
+  // After a conversation the request is said again, last (T4660): with it only at the top, a
+  // small model answered the conversation's last request instead, twice in a row.
+  const conversation = said
+    ? `\n\nThe conversation so far (each request in it is answered already; read it only for what a follow-up refers to):\n${said}`
+    : "";
+  const now = said ? `\n\nThe request to answer now: ${options.request}` : "";
+  const app = options.app ? `\n\nFrom this app:\n${options.app}` : "";
+  const around = `${heard}${conversation}${app}${docs ? `\n\nFrom the docs:\n${docs}` : ""}${now}`;
   // A change's prompt carries no docs parts: it chooses operations, not words to quote (T844 A).
-  const aroundChange = `${heard}${said ? `\n\nThe conversation so far:\n${said}` : ""}${options.app ? `\n\nFrom this app:\n${options.app}` : ""}`;
+  const aroundChange = `${heard}${conversation}${app}${now}`;
   // Nothing of the app and nothing of the docs matches it (small talk, off topic): the short
   // conversation prompt answers it, not the whole app with its operations (T844 A). Should it be
   // a change after all, the model says so and the normal path below runs.
@@ -396,6 +404,8 @@ export async function proposeChange(options: {
   for (const [index, provider] of providers.entries()) {
     // Whether this model was told its plan takes access away (T3269): its next such plan is asked.
     let lossTold = false;
+    // Whether this model was told its plan changes nothing the request names (T4660).
+    let astrayTold = false;
     const prompted = promptFor(provider, context, files.plugins, options.kit);
     const { system, operations } = prompted;
     const user = prompted.user + aroundChange;
@@ -492,13 +502,22 @@ export async function proposeChange(options: {
       if (lost.length && (lossTold || attempt === REPAIRS))
         return { kind: "question", ...lossQuestion(lost), usage };
       if (lost.length) lossTold = true;
+      // A plan that changes none of what the request names: back to the model once, then not
+      // offered at all (T4660).
+      const astray =
+        checked.ok && !refused && !shut && !lost.length
+          ? elsewhere(ir, context, checked.operations)
+          : undefined;
+      if (astray && (astrayTold || attempt === REPAIRS))
+        return { kind: "none", reason: astray.reason, usage };
+      if (astray) astrayTold = true;
       const note = [
         typeof answer.note === "string" ? answer.note.trim() : undefined,
         audience && "note" in audience ? audience.note : undefined,
       ]
         .filter(Boolean)
         .join("\n\n");
-      if (checked.ok && !refused && !shut && !lost.length)
+      if (checked.ok && !refused && !shut && !lost.length && !astray)
         return {
           kind: "change",
           operations: checked.operations,
@@ -506,7 +525,9 @@ export async function proposeChange(options: {
           usage,
           ...(note ? { note } : {}),
         };
-      problem = checked.ok ? ((refused ?? shut ?? lossProblem(lost)) as string) : checked.message;
+      problem = checked.ok
+        ? ((refused ?? shut ?? (lost.length ? lossProblem(lost) : astray?.problem)) as string)
+        : checked.message;
       prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.`;
     }
   }
@@ -619,6 +640,9 @@ function dryRun(
       const detail = result.diagnostics.map((d) => d.message).join(" ");
       return { ok: false, message: `${op}: ${result.message}${detail ? ` ${detail}` : ""}` };
     }
+    // A step that leaves every file as it was is no change (T4660): a model repeating what is
+    // done already, like a title set to the text it has, would otherwise be applied and traced.
+    if (result.effects.length === 0 && unchanged(current, result.files)) continue;
     proposed.push({ op, args, description: result.description, destructive: result.destructive });
     effects.push(...result.effects);
     current = result.files;
