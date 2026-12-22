@@ -13,7 +13,10 @@ let committed: Tell | undefined;
 export function afterProjectChange(told: Tell | undefined): void {
   committed = told;
 }
-/** The current commit, read while the project is held; nothing when nobody is told. */
+/**
+ * The current commit; nothing when nobody is told. Read while the project is held, so before
+ * COMMIT or ROLLBACK: another writer may commit right after either.
+ */
 function headOf(root: string): string | undefined {
   try {
     return committed && (git(root, ["rev-parse", "--verify", "HEAD"]).out.trim() || undefined);
@@ -101,14 +104,15 @@ export async function withProjectMutation<T>(
     before = headOf(root);
     try {
       const result = await work(root);
+      now = headOf(root);
       database.exec("COMMIT");
       return result;
     } catch (error) {
+      now = headOf(root);
       database.exec("ROLLBACK");
       throw error;
     }
   } finally {
-    if (database) now = headOf(root);
     database?.close();
     release();
     if (turns.get(root) === tail) turns.delete(root);
@@ -124,15 +128,17 @@ export function withProjectMutationSync<T>(dir: string, work: (root: string) => 
     throw new ProjectBusyError("Another request is changing this project. Retry when it finishes.");
   const database = lock(root, 0);
   const before = headOf(root);
+  let now: string | undefined;
   try {
     const result = work(root);
+    now = headOf(root);
     database.exec("COMMIT");
     return result;
   } catch (error) {
+    now = headOf(root);
     database.exec("ROLLBACK");
     throw error;
   } finally {
-    const now = headOf(root);
     database.close();
     tell(root, before, now);
   }

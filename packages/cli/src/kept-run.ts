@@ -128,25 +128,17 @@ function linkedOut(dir: string, modules: string): string | undefined {
     return to.startsWith("..") || isAbsolute(to);
   };
   if (outside(root, realpathSync(dir))) return "folder node_modules";
-  const entries = (folder: string) => (existsSync(folder) ? readdirSync(folder) : []);
-  const packages = (folder: string) =>
-    entries(folder)
-      .filter((name) => !name.startsWith("."))
-      .flatMap((name) =>
-        name.startsWith("@") ? entries(join(folder, name)).map((one) => `${name}/${one}`) : [name],
-      )
-      .map((name) => ({ name, path: join(folder, name) }));
-  // pnpm keeps each package beside links to what it needs.
-  const store = join(root, ".pnpm");
-  const folders = [
-    root,
-    join(store, "node_modules"),
-    ...entries(store).map((one) => join(store, one, "node_modules")),
-  ];
-  // A link to nothing is no package.
-  return folders
-    .flatMap(packages)
-    .find(({ path }) => existsSync(path) && outside(realpathSync(path), root))?.name;
+  const link = readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((one) => one.isSymbolicLink())
+    .map((one) => join(one.parentPath, one.name))
+    // A link to nothing is no package.
+    .find((path) => existsSync(path) && outside(realpathSync(path), root));
+  return (
+    link &&
+    relative(root, link)
+      .split(/node_modules[\\/]/)
+      .at(-1)
+  );
 }
 
 /** One run in a copy of the revision, thrown away afterwards; two runs share nothing. */

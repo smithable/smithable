@@ -144,8 +144,10 @@ function rulesCheck(dir: string, revision: string, where: Where, noted?: Check):
     return file.ended || Date.now() - file.started < 2 * RULES_MOST
       ? file.check
       : check("inconclusive", "The check was cut off before it ended.", again);
-  if (noted ? noted.state === "not-configured" : !existsSync(join(dir, KEPT_PATH)))
-    return check("not-configured", "The app has no rule you asked to keep checked.");
+  const had = noted
+    ? noted.state !== "not-configured"
+    : git(dir, ["cat-file", "-e", `${revision}:${KEPT_PATH}`]).ok;
+  if (!had) return check("not-configured", "The app has no rule you asked to keep checked.");
   return where === "hosted"
     ? check("not-run", "Rules are not checked on the hosted service yet.")
     : check("not-run", "Not checked since your last change.", again);

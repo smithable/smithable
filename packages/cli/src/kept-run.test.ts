@@ -1,5 +1,6 @@
 import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import {
   checkOf,
   type KeptFound,
@@ -244,6 +245,9 @@ test("a package linked from another folder is not the revision's: nothing is tol
   expect(await said(inside("node_modules/.pnpm/shop@1.0.0/node_modules"))).toContain(
     "@acme/prices is linked from another",
   );
+  expect(await said(inside("node_modules/shop/node_modules"))).toContain(
+    "@acme/prices is linked from another",
+  );
   expect(await said((dir) => symlinkSync(outside, join(dir, "node_modules")))).toContain(
     "folder node_modules is linked from another",
   );
@@ -318,6 +322,42 @@ test("each commit a writer makes is told once, after it has let the project go",
     }),
   ).rejects.toThrow("refused");
   expect(told).toEqual([headOf(dir)]);
+});
+
+test("with edits not committed, verify --kept runs nothing and says why", async () => {
+  const dir = project();
+  writeFileSync(join(dir, "notes.md"), "not committed");
+  const io = captureIo();
+  expect(await run(["verify", "--kept", "--dir", dir], io)).toBe(1);
+  expect(io.stderr).toContain("commit");
+  expect(readRules(dir, headOf(dir), "local")).toBeUndefined();
+});
+
+test("the commit told is the writer's own, also when another one commits right after", async () => {
+  const dir = project();
+  const told: string[] = [];
+  afterProjectChange((_, revision) => told.push(revision));
+  // The project is free from COMMIT on: another process commits at once.
+  const exec = DatabaseSync.prototype.exec;
+  let mine = "";
+  const spy = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (
+    this: DatabaseSync,
+    sql: string,
+  ) {
+    exec.call(this, sql);
+    if (sql === "COMMIT") commit(dir, "another writer's");
+  });
+  try {
+    await withProjectMutation(dir, async () => {
+      mine = commit(dir, "mine");
+    });
+    withProjectMutationSync(dir, () => {
+      mine = `${mine} ${commit(dir, "mine again")}`;
+    });
+  } finally {
+    spy.mockRestore();
+  }
+  expect(told.join(" ")).toBe(mine);
 });
 
 test("verify --kept refuses a place it does not know", async () => {
