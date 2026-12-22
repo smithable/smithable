@@ -1,0 +1,131 @@
+// The honest plan (docs/design/honest-plan.md §3): what a model says that its answer leaves out of
+// the request, kept from one model to the next so that a part once named is never dropped in
+// silence, and put to the person as a plan. What the rules here cannot tell is whether a model
+// named every part it left out: that is measured.
+import type { ProjectFiles } from "@smithable/core";
+import type { ProposedOperation } from "./propose.js";
+
+/** A part of the request that a model checked against the operations and says they cannot do. */
+export interface Gap {
+  wants: string;
+  why: string;
+}
+
+/** The places an app has for custom code today. */
+export const PLACES = ["query", "action", "page", "hooks"] as const;
+
+/** Custom code that would do a part Smithable has nothing for. */
+export interface Work {
+  does: string;
+  place: (typeof PLACES)[number];
+}
+
+/** What an answer may say of the parts it leaves out; as the model wrote it, so nothing is sure. */
+export interface PlanAnswer {
+  leaves?: unknown;
+  settled?: unknown;
+  work?: unknown;
+  risks?: unknown;
+}
+
+/** What is known of the request's gaps after the answers so far. */
+export interface Named {
+  gaps: Gap[];
+  work: Work[];
+  risks: string[];
+}
+
+export const NOTHING_NAMED: Named = { gaps: [], work: [], risks: [] };
+
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+const fields = (value: unknown) =>
+  (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+
+/** Said for a gap whose model gave no reason: a part is not dropped for that. */
+const NO_REASON = "Smithable has nothing that does it.";
+/** Said when a model names custom work and no risk: a plan never says there is none. */
+const UNKNOWN_RISK = "I can't say beforehand what may not work.";
+
+/**
+ * The gaps after one more answer: those it names, and each earlier one it does not account for.
+ * An earlier part is done only when the answer says which of its own steps does it (`steps`, the
+ * operations that change something), and one it both settles and leaves is left.
+ */
+export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly string[]): Named {
+  const left = list(answer.leaves).flatMap((item) => {
+    const { wants, why, part } = fields(item);
+    const said = text(wants) || text(item);
+    const old = typeof part === "number" ? before.gaps[part - 1] : undefined;
+    if (!said && !old) return [];
+    return [{ part: old && part, wants: said || (old?.wants ?? ""), why: text(why) || old?.why }];
+  });
+  const settled = list(answer.settled).flatMap((item) => {
+    const { part, by } = fields(item);
+    const named = list(by).map(text).filter(Boolean);
+    return named.length && named.every((step) => steps.includes(step)) ? [part] : [];
+  });
+  const silent = before.gaps.filter(
+    (_, i) => !settled.includes(i + 1) && !left.some(({ part }) => part === i + 1),
+  );
+  const gaps: Gap[] = [];
+  for (const { wants, why } of [...left, ...silent])
+    if (!gaps.some((gap) => gap.wants.toLowerCase() === wants.toLowerCase()))
+      gaps.push({ wants, why: why || NO_REASON });
+  if (!gaps.length) return NOTHING_NAMED;
+  const work = list(answer.work).flatMap((item) => {
+    const { does, place } = fields(item);
+    const known = PLACES.find((p) => p === place);
+    return known && text(does) ? [{ does: text(does), place: known }] : [];
+  });
+  const risks = list(answer.risks).map(text).filter(Boolean);
+  // A model that names none has not looked for any; what the one before it found stands.
+  return work.length ? { gaps, work, risks } : { gaps, work: before.work, risks: before.risks };
+}
+
+/** What the next model is told of them: claims to check, each to be accounted for by its number. */
+export function gapClaim({ gaps }: Named): string {
+  return `A smaller model said that these parts of the request cannot be done:\n${gaps
+    .map(({ wants, why }, i) => `${i + 1}. ${wants} (${why})`)
+    .join(
+      "\n",
+    )}\nCheck each against the operations. For each number: when your operations do it, put {"part":<number>,"by":["<operation>"]} in "settled"; when they cannot, put it in "leaves" with its "part" number. A style rule that does it is "by":["style"].`;
+}
+
+/** The proposal's plan: what Smithable can do of a request now, and what it cannot. */
+export interface HonestPlan {
+  kind: "plan";
+  /** Checked like any change, and not applied. */
+  can?: {
+    operations: ProposedOperation[];
+    files: ProjectFiles;
+    note?: string;
+    warnings?: string[];
+  };
+  /** Each part it cannot do. Never empty. */
+  cannot: Gap[];
+  /** Empty when none of the places custom code has fits. */
+  work: Work[];
+  /** Never empty when there is work. */
+  risks: string[];
+  /** The rest of the request was neither done nor found impossible: he did not manage it. */
+  unsettled?: true;
+  /** What else he said: the nearest thing that can be done, or what the AI policy kept back. */
+  note?: string;
+}
+
+/** The plan for named gaps, in its words' order: what can be done, what cannot, what would. */
+export function planOf(
+  { gaps, work, risks }: Named,
+  more: Pick<HonestPlan, "can" | "unsettled" | "note">,
+): HonestPlan {
+  return {
+    kind: "plan",
+    ...(more.can ? { can: more.can } : {}),
+    cannot: gaps,
+    work,
+    risks: work.length && !risks.length ? [UNKNOWN_RISK] : work.length ? risks : [],
+    ...(more.unsettled ? { unsettled: true } : {}),
+    ...(more.note?.trim() ? { note: more.note.trim() } : {}),
+  };
+}

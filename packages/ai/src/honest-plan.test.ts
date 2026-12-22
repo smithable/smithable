@@ -1,0 +1,210 @@
+import { type SpecIR, validateSpec } from "@smithable/core";
+import { buildContext, buildIndex } from "@smithable/index";
+import { describe, expect, test } from "vitest";
+import { gapClaim, NOTHING_NAMED, namedAfter, planOf } from "./honest-plan.js";
+import { proposeChange } from "./propose.js";
+import type { Provider } from "./provider.js";
+
+const spec = Object.values(
+  import.meta.glob("../../../examples/crm/smithable.yml", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }),
+)[0] as string;
+const index = buildIndex({
+  ir: validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR,
+  generated: {},
+  custom: [],
+});
+
+const route = { wants: "the route between the customers", why: "Nothing works out a route." };
+const fax = { wants: "a fax to each customer", why: "Nothing sends a fax." };
+
+describe("a part once named is not dropped in silence", () => {
+  const before = { gaps: [route, fax], work: [], risks: [] };
+
+  test("one the next answer says nothing of is left", () => {
+    expect(namedAfter(before, { leaves: [] }, ["addField"]).gaps).toEqual([route, fax]);
+  });
+
+  test("one is done only by a step the answer has", () => {
+    const by = (steps: string[]) =>
+      namedAfter(before, { settled: [{ part: 1, by: steps }] }, ["addField"]).gaps;
+    expect(by(["addField"])).toEqual([fax]);
+    expect(by(["addMap"])).toEqual([route, fax]);
+    expect(by(["addField", "addMap"])).toEqual([route, fax]);
+    expect(by([])).toEqual([route, fax]);
+  });
+
+  test("one both settled and left is left, in the newer words, once", () => {
+    const answer = {
+      settled: [{ part: 1, by: ["addField"] }],
+      leaves: [
+        { part: 1, wants: "the shortest route", why: "" },
+        { wants: "A fax to each customer" },
+      ],
+    };
+    expect(namedAfter(before, answer, ["addField"]).gaps).toEqual([
+      { wants: "the shortest route", why: route.why },
+      { wants: "A fax to each customer", why: "Smithable has nothing that does it." },
+    ]);
+  });
+
+  test("what is not a part is none, and a line of its own is one", () => {
+    const answer = { leaves: [{ wants: " " }, null, 3, { part: 9 }, "a fax"] };
+    expect(namedAfter(NOTHING_NAMED, answer, []).gaps.map((g) => g.wants)).toEqual(["a fax"]);
+    expect(namedAfter(NOTHING_NAMED, { leaves: "none" }, [])).toEqual(NOTHING_NAMED);
+  });
+
+  test("custom work is only in the places there are, and its risks stand with it", () => {
+    const first = namedAfter(
+      NOTHING_NAMED,
+      {
+        leaves: [route],
+        work: [
+          { does: "asks a map service", place: "action" },
+          { does: "draws it", place: "wall" },
+        ],
+        risks: ["Unknown addresses."],
+      },
+      [],
+    );
+    expect(first.work).toEqual([{ does: "asks a map service", place: "action" }]);
+    expect(namedAfter(first, {}, [])).toEqual(first);
+    expect(planOf({ ...first, risks: [] }, {}).risks).toHaveLength(1);
+    expect(planOf({ ...first, work: [] }, {}).risks).toEqual([]);
+    // Nothing left: no work either.
+    expect(namedAfter(first, { settled: [{ part: 1, by: ["x"] }] }, ["x"])).toEqual(NOTHING_NAMED);
+  });
+
+  test("the next model is asked for each by its number", () => {
+    const claim = gapClaim(before);
+    expect(claim).toContain("1. the route between the customers (Nothing works out a route.)");
+    expect(claim).toContain("2. a fax to each customer");
+  });
+});
+
+describe("a request with a part that cannot be done", () => {
+  const request = "Add a mobile number to customers and show the route between them";
+  const phone = { op: "addField", args: { model: "Customer", field: "mobile", type: "phone" } };
+  const whole = { kind: "operations", operations: [phone], leaves: [] };
+  const partly = {
+    kind: "operations",
+    operations: [phone],
+    note: "The number is optional.",
+    leaves: [route],
+    work: [{ does: "asks a map service for the order", place: "action" }],
+    risks: ["Addresses the service does not find."],
+  };
+  const cannot = { kind: "none", reason: "I can't work out routes.", leaves: [route] };
+  const broken = {
+    kind: "operations",
+    operations: [{ op: "addField", args: { model: "Nobody", field: "mobile", type: "phone" } }],
+  };
+
+  function model(answers: unknown[], over: Partial<Provider> = {}) {
+    const prompts: string[] = [];
+    const provider: Provider = {
+      name: "stand-in",
+      tier: "smithable",
+      location: "eu",
+      price: { input: 0, output: 0 },
+      async complete({ user }) {
+        prompts.push(user);
+        const answer = answers.shift();
+        if (answer === undefined) throw new Error("not reached");
+        return { text: JSON.stringify(answer), model: "m", inputTokens: 1, outputTokens: 1 };
+      },
+      ...over,
+    };
+    return { prompts, provider };
+  }
+  const run = (...models: { provider: Provider }[]) =>
+    proposeChange({
+      request,
+      files: { spec },
+      context: buildContext(index, request),
+      providers: models.map(({ provider }) => provider),
+    });
+
+  test("gives both in their place, and is never an ordinary change", async () => {
+    const result = await run(model([partly]));
+    expect(result).toMatchObject({
+      kind: "plan",
+      can: { note: "The number is optional." },
+      cannot: [route],
+      work: [{ place: "action" }],
+      risks: ["Addresses the service does not find."],
+    });
+    if (result.kind !== "plan") return;
+    expect(result.can?.operations.map(({ op }) => op)).toEqual(["addField"]);
+    expect(result.can?.files.spec).toContain("mobile");
+    expect(result).not.toHaveProperty("unsettled");
+  });
+
+  test("goes to the stronger model with the part numbered, and is still named when it is silent", async () => {
+    const strong = model([whole]);
+    const result = await run(model([partly]), strong);
+    expect(strong.prompts[0]).toContain("1. the route between the customers");
+    expect(result).toMatchObject({ kind: "plan", cannot: [route], can: {} });
+  });
+
+  test("is a change when the stronger model says which of its steps does the part", async () => {
+    const settled = { ...whole, settled: [{ part: 1, by: ["addField"] }] };
+    expect((await run(model([partly]), model([settled]))).kind).toBe("change");
+    const claimed = { ...whole, settled: [{ part: 1, by: ["addRoute"] }] };
+    expect((await run(model([partly]), model([claimed]))).kind).toBe("plan");
+  });
+
+  test("the stronger model behind one address is asked once", async () => {
+    const one = model([partly, partly, whole], { stronger: { model: "strong", location: "eu" } });
+    expect((await run(one)).kind).toBe("plan");
+    expect(one.prompts).toHaveLength(2);
+  });
+
+  test("a cannot that names the part is a plan, with what he said and nothing to apply", async () => {
+    const result = await run(model([cannot]));
+    expect(result).toMatchObject({ kind: "plan", cannot: [route], note: cannot.reason, work: [] });
+    expect(result).not.toHaveProperty("can");
+    // No operation at all says the same.
+    const empty = await run(model([{ ...partly, operations: [] }]));
+    expect(empty).toMatchObject({ kind: "plan", cannot: [route] });
+    expect(empty).not.toHaveProperty("can");
+  });
+
+  test("a cannot that names no part, and what is already so, are no plan", async () => {
+    expect((await run(model([{ ...cannot, leaves: [] }]))).kind).toBe("none");
+    const already = { kind: "none", reason: "Already done: they have a phone.", leaves: [route] };
+    expect((await run(model([already]))).kind).toBe("none");
+  });
+
+  test("failing is no gap: it ends as failed, with no custom work", async () => {
+    const nothing = {
+      kind: "operations",
+      operations: [{ op: "setSearch", args: { page: "orders", fields: ["number", "customer"] } }],
+      work: [{ does: "it all", place: "page" }],
+    };
+    for (const answers of [[broken, broken, broken, broken], [nothing], []]) {
+      const result = await run(model(answers));
+      expect(result.kind).toBe("failed");
+      expect(JSON.stringify(result)).not.toContain('"work"');
+    }
+  });
+
+  test("what failed beside a named part is said to be unsettled", async () => {
+    const half = { ...broken, leaves: [route] };
+    // The checks refuse the stronger model's answers: the part named before stands, and so does
+    // the plan for the rest that passed them.
+    const after = await run(model([partly]), model([broken, broken, broken, broken]));
+    expect(after).toMatchObject({ kind: "plan", cannot: [route], can: {} });
+    expect(after).not.toHaveProperty("unsettled");
+    const none = await run(model([cannot]), model([half, half, half, half]));
+    expect(none).toMatchObject({ kind: "plan", unsettled: true });
+    expect(none).not.toHaveProperty("can");
+  });
+
+  test("a stronger model that cannot be reached leaves it failed, not impossible", async () => {
+    expect((await run(model([partly]), model([]))).kind).toBe("failed");
+  });
+});
