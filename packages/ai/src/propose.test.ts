@@ -863,6 +863,10 @@ describe("a change whose text is only a stand-in (T4771)", () => {
     "Remove the placeholder and write our address as the customers subtitle",
     "Replace the placeholder text in the customers subtitle with our address",
     "Replace some placeholder text in the customers subtitle with our address",
+    "Write our address as the customers subtitle without using placeholder text",
+    "Write our address as the customers subtitle and avoid using placeholder text",
+    "Write our address as the customers subtitle and stop using placeholder text",
+    "Write our address as the customers subtitle instead of using placeholder text",
     "Write our address in the customers subtitle, don't use placeholder text",
   ])("a request that speaks of one lets none through: %s", async (words) => {
     const model = scripted([titled("Placeholder"), titled("Storagatan 1, Mariehamn")]);
