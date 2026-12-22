@@ -17,6 +17,10 @@ export interface ContactValues {
   message: string;
 }
 
+/** An id for one submission: a second press, or a try after a failure, is the same one. */
+const newOnce = () =>
+  Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join("-");
+
 export function ContactOwner({
   recipient,
   viewer,
@@ -39,16 +43,18 @@ export function ContactOwner({
 } & (
   | {
       /** Resolves to whether the message stayed in the outbox (the preview sends no mail). */
-      onSend: (values: ContactValues) => Promise<{ kept?: boolean } | undefined>;
+      onSend: (values: ContactValues, once: string) => Promise<{ kept?: boolean } | undefined>;
       form?: never;
     }
   | {
       /** The kept model's form instead of name, email and message; it calls `sent` once sent. */
-      form: (sent: (kept?: boolean) => void, button: string) => React.ReactNode;
+      form: (sent: (kept?: boolean) => void, button: string, once: string) => React.ReactNode;
       onSend?: never;
     }
 )) {
   const id = useId();
+  // One for each form: once sent, the form is gone.
+  const [once] = useState(newOnce);
   const [values, setValues] = useState<ContactValues>({
     name: viewer?.name ?? "",
     email: viewer?.email ?? "",
@@ -61,7 +67,7 @@ export function ContactOwner({
     setState("sending");
     setFailure(undefined);
     try {
-      setState((await onSend?.(values))?.kept ? "kept" : "sent");
+      setState((await onSend?.(values, once))?.kept ? "kept" : "sent");
     } catch (error) {
       setFailure(refusalText(error, w.messageNotSent));
       setState("idle");
@@ -79,7 +85,7 @@ export function ContactOwner({
         </p>
       ) : form ? (
         <div className="mt-4">
-          {form((kept) => setState(kept ? "kept" : "sent"), button ?? w.send)}
+          {form((kept) => setState(kept ? "kept" : "sent"), button ?? w.send, once)}
         </div>
       ) : (
         <form

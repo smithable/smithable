@@ -258,7 +258,7 @@ export const w = {
   message: "Meddelande",
   messageKept:
     "Ditt meddelande ligger i förhandsvisningens utkorg, inte skickat: förhandsvisningen skickar ingen e-post.",
-  messageNotSent: "Meddelandet kunde inte skickas.",
+  messageNotSent: "Meddelandet kunde inte skickas, försök igen senare.",
   messageSent: "Ditt meddelande är skickat.",
   modelNotReached: "Modellen gick inte att nå.",
   month: "Månad",

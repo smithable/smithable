@@ -913,7 +913,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       {
         // "Contact the owner" on a record's page (marketplace.md §2.4).
-        files: ["src/kit/ContactOwner.tsx"],
+        files: ["src/kit/ContactOwner.tsx", "src/kit/contact.server.ts", "src/kit/contact.test.ts"],
         used: ({ ir, auth }) => hasSignIn(auth) && ir.pages.some((p) => p.contact),
       },
       {
