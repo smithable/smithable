@@ -87,7 +87,7 @@ No given-when-then language: it would be a second spec. A second kind of `about`
 
 **Nothing recorded is replayed.** A recorded scenario belongs to the source it was recorded on and is refused on any other ([sample-scenarios.md](../sample-scenarios.md)); that stays as it is, and this neither reads nor writes one. What lasts here is the example. The test is thrown away and made again.
 
-**After every change, by itself:** the kept rules alone, once the change is committed, in the background. They never roll a change back; undo is one step. Until they are done the state is *not run*. Measured on the Booking example with three examples (2026-12-22, a laptop with 8 cores): 3 seconds from the start of the check to its result with the machine at rest, 7 to 36 with twice as much work on it as it has cores. The change is answered before it starts. The tests of a run are stopped when 3 minutes have passed since it started, and it is then inconclusive.
+**After every change, by itself:** the kept rules alone, once the change is committed, in the background. They never roll a change back; undo is one step. Until they are done the state is *not run*. Measured on the Booking example with three examples (2026-12-22, a laptop with 8 cores): 3 seconds from the start of the check to its result with the machine at rest, and up to three quarters of a minute with twice as much work on it as it has cores. The change is answered before it starts. The tests of a run are stopped when 3 minutes have passed since it started, and it is then inconclusive.
 
 **What this changes in change-verified.md**, in the same pull request as the build:
 
