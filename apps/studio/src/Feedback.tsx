@@ -91,15 +91,19 @@ export function FeedbackDialog({
   const [done, setDone] = useState<string>();
   const [error, setError] = useState<string>();
   const [link, setLink] = useState<string>();
+  // By its values: the object is a new one each time the opener renders.
+  const [ofId, scope] = [of?.id, of?.scope];
   useEffect(() => {
     dialog.current?.showModal();
-    if (of)
-      api.smithReport(of.id, of.scope).then(
+  }, []);
+  useEffect(() => {
+    if (ofId !== undefined)
+      api.smithReport(ofId, scope).then(
         (parts) => (parts.ok ? setInfo(parts) : setError(parts.message)),
         (e: Error) => setError(e.message),
       );
     else api.feedback().then(setInfo, () => setInfo({ hosted: false, specFiles: {} }));
-  }, [of]);
+  }, [ofId, scope]);
   const ready = Boolean(info && !info.closed && (of || comment.trim()));
   const hasDraft =
     !done && (comment.trim() !== initialComment.current || Object.values(add).some(Boolean));
