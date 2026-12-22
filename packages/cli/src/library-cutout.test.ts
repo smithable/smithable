@@ -307,3 +307,26 @@ test("a stored picture with no library at all is compared too, mixed references 
   expect(cached.shown).toBe(false);
   expect(cached.faults).toBe(1);
 });
+
+test("a refused cached cut-out is gone even when a later picture's lookup throws", async () => {
+  const bytes = new TextEncoder().encode("synthetic webp");
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const OTHER = `m_${"b".repeat(32)}`;
+  const dir = project();
+  writeFileSync(
+    join(dir, "smithable.content.yml"),
+    `smithableContent: 0.1\npages:\n  home:\n    hero:\n      title: Pots\n      image: { asset: ${CUT}, alt: A jug, width: 1600 }\n    about:\n      title: About\n      image: { asset: ${OTHER}, alt: A cup, width: 1600 }\n`,
+  );
+  mkdirSync(join(dir, "public/media", CUT), { recursive: true });
+  writeFileSync(join(dir, "public/media", CUT, "w1600.webp"), bytes);
+  const done = await syncMedia(dir, {
+    record: async () => ({ "w1600.webp": hash }),
+    fetch: async () => ({ bytes, sha256: hash }),
+    sizes: async (asset) => {
+      if (asset === OTHER) throw new Error("timeout");
+      return undefined;
+    },
+  });
+  expect(existsSync(join(dir, "public/media", CUT, "w1600.webp"))).toBe(false);
+  expect(done.faults.length).toBe(2);
+});

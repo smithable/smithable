@@ -373,15 +373,17 @@ export async function syncMedia(
   const unmatched = new Set<string>();
   if (source.sizes)
     for (const [asset, said] of cutoutClaims({ content })) {
-      const truth = ASSET_ID.test(asset) ? await source.sizes(asset) : undefined;
-      if (!truth || [...said].some((claim) => claim !== (truth.library?.cutout === true)))
-        unmatched.add(asset);
+      // A lookup that throws verifies nothing either; each mismatch is evicted at once, so a later
+      // failure cannot leave an earlier one in the cache.
+      const truth = ASSET_ID.test(asset)
+        ? await source.sizes(asset).catch(() => undefined)
+        : undefined;
+      if (truth && [...said].every((claim) => claim === (truth.library?.cutout === true))) continue;
+      unmatched.add(asset);
+      if (ASSET_ID.test(asset)) dropMedia(dir, asset);
+      delete cached[asset];
+      done.faults.push(`${asset}: its cut-out marker is not the service's record's, or unverified`);
     }
-  for (const asset of unmatched) {
-    if (ASSET_ID.test(asset)) dropMedia(dir, asset);
-    delete cached[asset];
-    done.faults.push(`${asset}: its cut-out marker is not the service's record's, or unverified`);
-  }
   for (const { asset, variants } of mediaInUse({ content })) {
     if (unmatched.has(asset)) {
       done.missing.push(...variants.map((v) => `${asset}/${v}`));
