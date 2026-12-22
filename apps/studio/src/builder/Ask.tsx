@@ -12,6 +12,7 @@ import {
   type TraceEntry,
 } from "../api";
 import { ChatLog } from "../chat/Chat";
+import { useCloser } from "../closer";
 import type { GuideChip, GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
 import { usageReceipt } from "../receipt";
@@ -309,6 +310,9 @@ export function Ask({
     if (helpRequest === undefined) void api.dismissQuestion(id).catch(() => undefined);
   };
   const [busy, setBusy] = useState(false);
+  // The request being read, by a name of its own: "Looking closer…" is said of that one only.
+  const [turn, setTurn] = useState<string>();
+  const closer = useCloser(turn);
   const [output, setOutput] = useState("");
   // The next waiting request, once the app is in place and the box is free: out of the list
   // first, so another page does not take it too.
@@ -435,7 +439,10 @@ export function Ask({
       ]);
     }
     try {
+      const sent = `${Date.now()}-${Math.random()}`;
+      setTurn(sent);
       const next = await api.ask(text, {
+        turn: sent,
         scope: helpRequest !== undefined ? "reference-help" : undefined,
         conversation: [
           ...(trace
@@ -1047,8 +1054,8 @@ export function Ask({
           ? last.current && <p className={MINE}>{last.current.text}</p>
           : (busy || proposal) && request.trim() && <p className={MINE}>{request.trim()}</p>}
         {busy && !proposal && (
-          <p className={cx(SMITHS, "animate-pulse text-quiet")} aria-hidden="true">
-            …
+          <p className={cx(SMITHS, "animate-pulse text-quiet")} aria-hidden={!closer}>
+            {closer ? "Looking closer…" : "…"}
           </p>
         )}
         {proposal && (

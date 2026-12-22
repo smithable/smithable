@@ -286,10 +286,10 @@ export const DICTATED =
   "This request was dictated: a speech recogniser wrote it down, so a word may be one that sounds the same (add and ad, there and their, right and write). Read such words by what makes sense in this app, and ask back only when you truly cannot tell.";
 
 /**
- * Asks the allowed models, cheapest tier first, for the operations a request means. A model
- * gets two chances to repair an answer that does not apply; after that, or when it says no
- * operation can do it or fills in a stand-in for a text while a stronger model is allowed, the
- * request goes to the next tier.
+ * Asks the allowed models, cheapest first, for the operations a request means. A model mends an
+ * answer that does not apply a few times (`REPAIRS`); after that, or when it gives up (it says no
+ * operation can do it, changes nothing or something else, or fills in a stand-in for a text), the
+ * next step gets the request: the stronger model behind the same address, then the next provider.
  * Every tier gets the same semantic context.
  */
 export async function proposeChange(options: {
@@ -315,6 +315,10 @@ export async function proposeChange(options: {
   app?: string;
   /** What every app does by itself, in the kit's words (the adapter's kitSummary). */
   kit?: readonly string[];
+  /** Told when a model gave up and a stronger one gets the request: "Looking closer…". */
+  onCloser?: () => void;
+  /** What the AI policy kept from this request (see `heldBack`), said once when no model managed it. */
+  heldBack?: string | undefined;
 }): Promise<Proposal> {
   const { files, context, providers } = options;
   const usage: Usage[] = [];
@@ -393,6 +397,14 @@ export async function proposeChange(options: {
     };
   let problem = "";
   let none: string | undefined;
+  // What the model before said when it gave up: the next one gets it as a claim to check.
+  let claim = "";
+  const gaveUp = (said: string) => {
+    claim = `\n\n${said} Check that against the operations: propose the change when they can do it, and say that it cannot be done when they can't.`;
+  };
+  // The policy's sentence, said when the last model asked answered and did not manage it: one that
+  // could not be reached stopped for another reason.
+  let held = "";
   const said = (options.conversation ?? [])
     .map((turn) => `Person: ${turn.request}\nSmith: ${turn.reply}`)
     .join("\n");
@@ -452,12 +464,21 @@ export async function proposeChange(options: {
     let hollowTold = false;
     const prompted = promptFor(provider, context, files.plugins, options.kit);
     const { system, operations } = prompted;
-    const user = prompted.user + aroundChange;
+    // A model that gave up is followed by the stronger one behind its address, when the host names
+    // one: the marked call goes there. A second round of any kind already did, so it is asked on the
+    // first round only, and each model gives up once (docs/design/honest-plan.md §2).
+    const last = index === providers.length - 1;
+    const climbs = (attempt: number) => provider.stronger !== undefined && attempt === 0;
+    const climbed = (attempt: number) => provider.stronger !== undefined && attempt > 0;
+    const asked = () => `${prompted.user}${aroundChange}${claim ? `${claim}${now}` : ""}`;
+    let user = asked();
     const schema = answerSchema(operations);
     const fallbackSchema = answerSchema(operations, false);
     let prompt = user;
     for (let attempt = 0; attempt < 1 + REPAIRS; attempt++) {
       let answer: Answer;
+      // A stronger model's turn after one that answered: the next provider's, or the marked call's.
+      if (usage.length && (attempt === 0 ? index > 0 : climbs(attempt - 1))) options.onCloser?.();
       try {
         answer = (answerOf(
           await completeJson(
@@ -472,8 +493,10 @@ export async function proposeChange(options: {
         if (error instanceof PausedError) return { kind: "paused", paused: error.paused, usage };
         // Unreachable or not JSON: the next tier gets the request.
         problem = error instanceof Error ? error.message : String(error);
+        held = "";
         break;
       }
+      held = options.heldBack ? ` ${options.heldBack}` : "";
       if (answer.kind === "answer" && answer.text)
         return { kind: "answer", text: answer.text, concepts: [], usage };
       if (answer.kind === "question" && answer.question)
@@ -493,9 +516,14 @@ export async function proposeChange(options: {
           : placeholderIn(answer.note, "problem" in read ? [] : read.operations, options.request);
       if (hollow) {
         problem = hollow;
-        if (index < providers.length - 1) break;
-        if (hollowTold || attempt === REPAIRS)
-          return { kind: "failed", message: UNFINISHED, usage };
+        if (!climbs(attempt)) {
+          if (!last) {
+            gaveUp("A smaller model left a stand-in where a text belongs.");
+            break;
+          }
+          if (hollowTold || climbed(attempt) || attempt === REPAIRS)
+            return { kind: "failed", message: `${UNFINISHED}${held}`, usage };
+        }
         hollowTold = true;
         prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.${now}`;
         continue;
@@ -525,8 +553,12 @@ export async function proposeChange(options: {
         // A small model's "cannot" is not the last word while a stronger one is allowed.
         none =
           answer.reason ?? "I can't make that change here: none of the changes I can make does it.";
-        if (index === providers.length - 1) return { kind: "none", reason: none, usage };
-        break;
+        if (last && !climbs(attempt)) return { kind: "none", reason: `${none}${held}`, usage };
+        gaveUp(`A smaller model said this cannot be done: ${JSON.stringify(none)}.`);
+        if (!climbs(attempt)) break;
+        user = asked();
+        prompt = user;
+        continue;
       }
       const tried =
         "problem" in read
@@ -534,8 +566,15 @@ export async function proposeChange(options: {
           : dryRun(files, read.operations);
       const { checked, ask, beyond } = settled(files, tried, options.request);
       // Operations that leave every file as it was are no change: nothing to apply or trace.
-      if (checked.ok && unchanged(files, checked.files))
-        return { kind: "none", reason: NOTHING, usage };
+      if (checked.ok && unchanged(files, checked.files)) {
+        none = NOTHING;
+        if (last && !climbs(attempt)) return { kind: "none", reason: `${NOTHING}${held}`, usage };
+        gaveUp("A smaller model proposed operations that leave the app as it is.");
+        if (!climbs(attempt)) break;
+        user = asked();
+        prompt = user;
+        continue;
+      }
       const refused = checked.ok
         ? (beyond ?? options.check?.(files, checked.files, checked.effects))
         : undefined;
@@ -577,8 +616,12 @@ export async function proposeChange(options: {
         checked.ok && !refused && !shut && !lost.length
           ? elsewhere(ir, context, checked.operations)
           : undefined;
-      if (astray && (astrayTold || attempt === REPAIRS))
-        return { kind: "none", reason: astray.reason, usage };
+      if (astray && (astrayTold || climbed(attempt) || attempt === REPAIRS)) {
+        none = astray.reason;
+        if (last) return { kind: "none", reason: `${astray.reason}${held}`, usage };
+        gaveUp("A smaller model changed something else than what the request names.");
+        break;
+      }
       if (astray) astrayTold = true;
       // Who may do what is said from the plan itself, never in the model's words: it once said
       // visitors could see every project when the plan opened only the page (T4654).
@@ -608,8 +651,12 @@ export async function proposeChange(options: {
       prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.${now}`;
     }
   }
-  if (none !== undefined && !problem) return { kind: "none", reason: none, usage };
-  return { kind: "failed", message: `No model found a change that applies. ${problem}`, usage };
+  if (none !== undefined && !problem) return { kind: "none", reason: `${none}${held}`, usage };
+  return {
+    kind: "failed",
+    message: `No model found a change that applies. ${problem}${held}`,
+    usage,
+  };
 }
 
 /** Said when even the last model left a stand-in: he did not manage it, which is not that it cannot be done. */

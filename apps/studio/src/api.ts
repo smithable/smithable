@@ -774,6 +774,8 @@ export const api = {
       place?: { page?: string; section?: string };
       /** The request holds words heard by dictation, so sound-alike words may be wrong (T4186). */
       dictated?: boolean;
+      /** Names this request in the "closer" event. */
+      turn?: string;
     } = {},
   ) => call<Proposal>("/api/ask", { request, ...around }),
   openQuestion: () =>
@@ -811,7 +813,8 @@ export const api = {
         | "beta"
         | "people"
         | "runtime"
-        | "runtime-progress",
+        | "runtime-progress"
+        | "closer",
       data: unknown,
     ) => void,
   ): () => void {
@@ -827,6 +830,9 @@ export const api = {
     );
     source.addEventListener("runtime-progress", (e) =>
       onEvent("runtime-progress", JSON.parse((e as MessageEvent).data)),
+    );
+    source.addEventListener("closer", (e) =>
+      onEvent("closer", JSON.parse((e as MessageEvent).data)),
     );
     source.addEventListener("log", (e) => onEvent("log", JSON.parse((e as MessageEvent).data)));
     source.addEventListener("making", (e) =>

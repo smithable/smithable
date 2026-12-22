@@ -10,6 +10,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
+- `smithable record-kinds` names the kinds of records a project's own database holds.
 - In an app's picture field a picture can be replaced in its place, and a replaced picture no longer keeps the old description, only one typed while the new picture is sent (fixes `picture-replace-keeps-place` and `picture-replace-keeps-typed`).
 - In Studio a photo over 2 MB is scaled down instead of refused, settings under Behavior save on Enter, as under Content, and a button that opens a page visitors must sign in for says so.
 - On a record page visitors open, empty fields are left out and the last change is not shown (fix `visitor-record-blanks`).
