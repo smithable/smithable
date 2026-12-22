@@ -278,10 +278,10 @@ test("the access test covers the cancelling deadline also when the referenced re
   expect(byRole).toContain('rejects.toThrow("cancel-closed")');
   expect(tested("", "public: { read: [Session] }\n")).toBe(byRole);
   // The kept session's deadline is told from the other's, which is later.
-  expect(byRole).toContain("startsAt: new Date(kept.startsAt.getTime() + ");
+  expect(byRole).toContain("startsAt: new Date(kept.startsAt.getTime() + year)");
   // Only some are public: both sessions are such ones.
   const some = tested("", "public:\n  read:\n    - Session: { where: { state: published } }\n");
-  expect(some).toContain('const kept = insertSession(viewer.id, { state: "published" });');
+  expect(some).toContain('db.update(schema.sessions).set({ state: "published" })');
   expect(some).toContain('insertSession(viewer.id, { state: "published", startsAt: new Date(');
   // A role that is given the sessions comes before one that reads them as anyone does.
   const guest = "guest: { pages: [bookings], create: [Booking] }, ";

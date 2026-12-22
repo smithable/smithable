@@ -24295,10 +24295,11 @@ describe("the audit log", () => {
 describe("Booking keeps its place from session.startsAt on", () => {
   test("not moved to another session or deleted by its owner from then on, and who may change everyone's goes on", async () => {
     const viewer = signedIn("member");
-    const kept = insertSession(viewer.id);
-    const row = insertBooking(viewer.id, { sessionId: kept.id });
-    // The other one's deadline is a week later: the stored one's is what counts.
-    const other = insertSession(viewer.id, { startsAt: new Date(kept.startsAt.getTime() + 7 * 24 * 60 * 60_000) }).id;
+    const row = insertBooking(viewer.id, {});
+    const kept = db.select().from(schema.sessions).all().find((r) => r.id === row.sessionId) as typeof schema.sessions.$inferSelect;
+    // The other one's times are a year later: it is the kept one's that count.
+    const year = 365 * 24 * 60 * 60_000;
+    const other = insertSession(viewer.id, { startsAt: new Date(kept.startsAt.getTime() + year) }).id;
     const closes = kept.startsAt.getTime() - 0;
     try {
       for (const at of [closes, closes + 1]) {
@@ -24308,9 +24309,14 @@ describe("Booking keeps its place from session.startsAt on", () => {
       }
       // The same one sent back moves nothing.
       await bookingData.update(viewer, row.id, { sessionId: row.sessionId });
-      await bookingData.update(signedIn("admin"), row.id, { sessionId: other });
+      const admin = signedIn("admin");
+      await bookingData.update(admin, row.id, { sessionId: other });
+      await bookingData.update(admin, row.id, { sessionId: kept.id });
+      // Just before, its owner may do both.
       setClockAt(closes - 1);
-      await bookingData.remove(viewer, insertBooking(viewer.id, { sessionId: kept.id }).id);
+      await bookingData.update(viewer, row.id, { sessionId: other });
+      await bookingData.update(admin, row.id, { sessionId: kept.id });
+      await bookingData.remove(viewer, row.id);
     } finally {
       setClockOffset(0);
     }
@@ -38662,7 +38668,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "ee00e875 generated",
   "src/db/seed.ts": "64b9d0a4 generated",
-  "src/generated/access.test.ts": "730dc3c0 generated",
+  "src/generated/access.test.ts": "7bbf982c generated",
   "src/generated/actions/publish.server.ts": "921f0c4a generated",
   "src/generated/actions/publish.ts": "21bb5fc0 generated",
   "src/generated/activity.server.ts": "b8ebc789 generated",
