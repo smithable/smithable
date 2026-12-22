@@ -22,6 +22,7 @@ export function MarkdownEditor({
   record: _,
   values: _values,
   set: _set,
+  working: _working,
   timeZone: _timeZone,
   ...control
 }: FieldControlProps) {
