@@ -275,3 +275,14 @@ test("worth noting: a role with power over everyone's records and personal data 
   );
   expect(warnings.some((w) => /Contact.*email/.test(w))).toBe(true);
 });
+
+test("worth noting: a page visitors open and find empty, once and in plain words", () => {
+  const dir = fixture();
+  writeFileSync(
+    join(dir, "smithable.auth.yml"),
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\ndefaultRole: member\nroles: { admin: all, member: {} }\npublic: { pages: [notes] }\n",
+  );
+  expect(releaseReview(dir).warnings).toEqual([
+    "Visitors can open the notes page, but may not read Note records, so they find none there.",
+  ]);
+});

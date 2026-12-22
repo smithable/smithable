@@ -28,6 +28,7 @@ import {
   type UxIR,
   validateAuth,
   validateSpec,
+  visitorWarnings,
 } from "@smithable/core";
 import { noSignIn, summarize } from "@smithable/index";
 import { gitRead } from "./git.js";
@@ -601,6 +602,10 @@ export function releaseReview(dir: string, options: { hosted?: boolean } = {}) {
                 .filter((d) => d.severity === "warning" && WORTH_NOTING.has(d.code))
                 .map((d) => d.plain?.message ?? d.message),
             ),
+            // What visitors would find broken: a page with no records, a form they cannot send.
+            ...visitorWarnings(current.ir, current.auth, found)
+              .filter((w) => !WORTH_NOTING.has(w.code))
+              .map((w) => w.says),
           ]
         : [],
     assets: assetReview(dir),

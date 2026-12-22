@@ -621,6 +621,8 @@ Models are poor judges of their own confidence, so Smithable does not rely on se
 - If the model returns several candidate interpretations, or none validate, Smithable asks the user or escalates.
 - Low-certainty inference never mutates the app silently.
 - A model's plan that takes away a create, read or write a role, each person (their own records) or visitors had goes back to the model once; still taken away, it is put to the person as its own question, never only listed with what else the change touches. The request's words are not read to excuse a loss: a loss asked for costs one click (`lostAccess` in `@smithable/ai`, T3269).
+- A plan that opens a page to visitors and leaves the records it shows closed to them is one question, by the validator's own rule and without another model round: open those records for reading too, or keep them closed (`visitorGap` in `@smithable/ai`, T4654). The yes names the records and counts for those only; the read step is then added by rule. It is asked last, after a plan has passed every other check. Records are never opened silently.
+- What the validator warns about visitors is said in plain words (`visitorWarnings` in `@smithable/core`): the ones a change would bring, in Smith's answer and under what else it touches before Apply; all of them again before Publish. When a plan changes who may do what, the model's own note is left out, since the operations and these lines already say it from the plan.
 
 ### 9.5 Providers and policy
 

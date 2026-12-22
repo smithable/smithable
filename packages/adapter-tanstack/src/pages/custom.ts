@@ -38,7 +38,7 @@ export function customPageFromEdit(
   if (!page) throw new Error(`Unknown page ${pageId}`);
   const p =
     page.pattern.kind === "dashboard"
-      ? dashboardParts(page, page.pattern.items, ir, t, options.ux ?? emptyUx())
+      ? dashboardParts(page, page.pattern.items, ir, t, options.ux ?? emptyUx(), options.auth)
       : listParts(
           page,
           crudModel(ir, page),
@@ -50,7 +50,15 @@ export function customPageFromEdit(
         );
   const generatedRoute = routeBlock(
     page.pattern.kind === "dashboard"
-      ? dashboardRoute(page, page.pattern.items, ir, t, options.ux ?? emptyUx(), false)
+      ? dashboardRoute(
+          page,
+          page.pattern.items,
+          ir,
+          t,
+          options.ux ?? emptyUx(),
+          false,
+          options.auth,
+        )
       : listRoute(
           page,
           crudModel(ir, page),
@@ -111,7 +119,14 @@ export function customPageSource(ir: SpecIR, pageId: string, options: GenerateOp
   if (!page) throw new Error(`Unknown page ${pageId}`);
 
   if (page.pattern.kind === "dashboard") {
-    const p = dashboardParts(page, page.pattern.items, ir, t, options.ux ?? emptyUx());
+    const p = dashboardParts(
+      page,
+      page.pattern.items,
+      ir,
+      t,
+      options.ux ?? emptyUx(),
+      options.auth,
+    );
     p.view.add("@tanstack/react-router", "getRouteApi");
     return `// Your version of the "${page.id}" page. Smithable created it from the generated page and never
 // changes it. The route (loading, search, access) stays generated: read its data with \`route\`.

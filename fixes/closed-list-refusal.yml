@@ -1,0 +1,9 @@
+id: closed-list-refusal
+title: A page open to visitors answered them with an error when they may not read its records, or only some of the records it reads (a dashboard's other figures, a calendar's day columns and lengths, a filter's choices); they now get the refusal for the first, and the rest of the page for the second.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/page-guard.ts]
+  features: [page:crud, page:calendar, page:dashboard, page:articles, page:order]
+migration: none
