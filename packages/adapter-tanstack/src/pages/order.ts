@@ -5,7 +5,16 @@ import { kebab, type ModelIR, type PageIR, type PatternOf, titleField } from "@s
 import { fieldUi } from "../data.js";
 import { payToCreate } from "../payments.js";
 import type { GenContext } from "../shared.js";
-import { guard, HEADER, importList, indexPath, literal, names, scalarField } from "../shared.js";
+import {
+  closedToVisitors,
+  guard,
+  HEADER,
+  importList,
+  indexPath,
+  literal,
+  names,
+  scalarField,
+} from "../shared.js";
 
 export function orderRoute(
   page: PageIR & { pattern: PatternOf<"order"> },
@@ -98,7 +107,7 @@ const placeOrder = createServerFn({ method: "POST" })
   });
 
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}  loader: () => readMenu(),
+${guard(`pageAccess[${JSON.stringify(page.id)}]`, closedToVisitors(page, from, ctx.auth))}${t.head(page)}  loader: () => readMenu(),
   component: OrderRoute,
 });
 

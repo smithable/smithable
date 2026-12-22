@@ -92,10 +92,10 @@ export const PAGE_GENERATORS: {
   },
   dashboard: {
     kit: ["src/kit/Dashboard.tsx", "src/kit/aggregate.ts"],
-    routes: (page, { ir, t, ux, options }) => {
+    routes: (page, { ir, t, ux, auth, options }) => {
       const custom = options.customPages?.includes(page.id) ?? false;
       return {
-        "index.tsx": dashboardRoute(page, page.pattern.items, ir, t, ux, custom),
+        "index.tsx": dashboardRoute(page, page.pattern.items, ir, t, ux, custom, auth),
       };
     },
   },

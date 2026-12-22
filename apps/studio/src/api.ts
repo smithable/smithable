@@ -280,6 +280,8 @@ export type Proposal = { usage: string; id: string } & (
         description: string;
         destructive: boolean;
       }[];
+      /** What it leaves wrong for visitors: said again once it is applied. */
+      warnings?: string[];
       /** What it will do, before Apply: its consequences, every check not run (change-verified.md). */
       verification?: Verification;
       /** What to know about the plan, e.g. that only administrators open a new page (T760). */

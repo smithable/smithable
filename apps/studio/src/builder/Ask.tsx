@@ -590,7 +590,7 @@ export function Ask({
       // The app moved since it was proposed: the same proposal, with what it does now, asked again.
       if (result.stale && proposal.kind === "change") {
         // What it did before is not what it does now: without a new answer, none is shown.
-        const { verification: _old, ...rest } = proposal;
+        const { verification: _old, warnings: _said, ...rest } = proposal;
         setProposal({
           ...rest,
           ...(result.verification ? { verification: result.verification } : {}),
@@ -605,7 +605,12 @@ export function Ask({
       // The thread already says what was done, from the change log: the reply adds only what
       // it cost, so the change is not told twice.
       setOutput(
-        result.ok && done.length ? `${usageReceipt(proposal.usage, "done")}.` : result.output,
+        result.ok && done.length
+          ? [
+              `${usageReceipt(proposal.usage, "done")}.`,
+              ...((proposal.kind === "change" && proposal.warnings) || []),
+            ].join(" ")
+          : result.output,
       );
       if (result.retry) return;
       setProposal(undefined);
