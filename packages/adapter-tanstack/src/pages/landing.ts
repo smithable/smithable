@@ -124,11 +124,14 @@ const KIT_IDS: Partial<Record<LandingSection["kind"], string>> = {
 
 /**
  * The id a section of these is rendered with, which a button that leads to it names: the kit's own
- * for a kind the page has once, else the section's name.
+ * for the first of its kind (so /#contact goes on working), unless another section is named that;
+ * else the section's name.
  */
 function sectionAnchor(sections: LandingSection[], section: LandingSection): string {
   const kit = KIT_IDS[section.kind];
-  return kit && sections.every((s) => s === section || (s.kind !== section.kind && s.name !== kit))
+  return kit &&
+    sections.find((s) => s.kind === section.kind)?.name === section.name &&
+    !sections.some((s) => s.name === kit && s.name !== section.name)
     ? kit
     : section.name;
 }

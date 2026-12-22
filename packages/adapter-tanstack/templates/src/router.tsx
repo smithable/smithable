@@ -1,4 +1,4 @@
-import { createRouter } from "@tanstack/react-router";
+import { type AnyRouter, createRouter } from "@tanstack/react-router";
 import { createIsomorphicFn } from "@tanstack/react-start";
 import { Loading } from "./kit/AppShell";
 import { routeTree } from "./routeTree.gen";
@@ -10,6 +10,37 @@ import { routeTree } from "./routeTree.gen";
 const ssrOptions = createIsomorphicFn().server(() => ({
   nonce: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))),
 }));
+
+/**
+ * Moves the keyboard to the part a pressed link names, once its page shows. Only the visitor's own
+ * press does: not a first load, Back or a page loading its data again, and not once they have gone
+ * on to something else.
+ */
+function followParts(router: AnyRouter) {
+  let pressed: HTMLAnchorElement | undefined;
+  document.addEventListener(
+    "click",
+    (event) => {
+      const link = (event.target as Element).closest<HTMLAnchorElement>("a[href*='#']");
+      const elsewhere = event.button || event.metaKey || event.ctrlKey || event.shiftKey;
+      pressed = link && !elsewhere && !event.altKey ? link : undefined;
+    },
+    true,
+  );
+  router.subscribe("onRendered", ({ toLocation }) => {
+    const link = pressed;
+    pressed = undefined;
+    const held = document.activeElement;
+    if (!link || decodeURIComponent(link.hash) !== `#${toLocation.hash}`) return;
+    if (held !== link && held !== document.body) return;
+    const part = document.getElementById(toLocation.hash);
+    if (!part) return;
+    // A link pressed again leaves the address as it was, so it is scrolled to here.
+    part.scrollIntoView();
+    if (part.tabIndex < 0) part.tabIndex = -1;
+    part.focus({ preventScroll: true });
+  });
+}
 
 export function getRouter() {
   const router = createRouter({
@@ -26,19 +57,7 @@ export function getRouter() {
     ssr: ssrOptions(),
   });
   // A button or link to a part of a page puts the keyboard there too, so Tab goes on from it.
-  router.subscribe("onRendered", ({ toLocation, hrefChanged }) => {
-    if (typeof document === "undefined" || !toLocation.hash) return;
-    // The same place loaded again (fresh data) leaves the keyboard be; its link pressed again
-    // does not.
-    const pressed = document.activeElement?.closest("a[href*='#']");
-    if (!hrefChanged && !pressed) return;
-    const part = document.getElementById(toLocation.hash);
-    if (!part) return;
-    // The router scrolls to a new address; a link pressed again is scrolled to here.
-    if (pressed) part.scrollIntoView();
-    if (part.tabIndex < 0) part.tabIndex = -1;
-    part.focus({ preventScroll: true });
-  });
+  if (typeof document !== "undefined") followParts(router);
   return router;
 }
 

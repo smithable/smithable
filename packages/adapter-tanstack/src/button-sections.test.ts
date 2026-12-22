@@ -88,3 +88,19 @@ test("a part no kit id names is given one when a button leads to it, or when its
   expect(home).toMatch(/<CallToAction\n {10}texts="pages\.home\.close"\n {10}id="close"/);
   expect(home).toMatch(/<Hero\n {10}texts="pages\.home\.hero"\n {10}id="hero"/);
 });
+
+test("the first of two parts of a kind keeps the kit's id, so /#contact goes on working", () => {
+  const two = validateSpec({
+    path: "smithable.yml",
+    text: spec.replace(
+      "      close:\n",
+      "      enquire:\n        contact:\n        form: Message\n      close:\n",
+    ),
+  }).ir as SpecIR;
+  const page = generateApp(two, { smithableVersion: "0.0.0", auth, content: words }).find(
+    (f) => f.path === "src/routes/index.tsx",
+  )?.content;
+  expect(page).toContain('link={{ to: "/", hash: "contact", label: "Get started" }}');
+  expect(page).toContain('id="enquire"');
+  expect(page).not.toContain('id="visit"');
+});

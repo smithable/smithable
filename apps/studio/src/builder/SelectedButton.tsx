@@ -42,7 +42,11 @@ export function selectedButton(selection: Selection | undefined, spec: Spec) {
       return [
         [to.id, title],
         ...partSections(to)
-          .filter((s) => s.kind !== "footer" && !(to.id === pageId && s.kind === "hero"))
+          // Not the hero the button sits in, unless the spec already names it.
+          .filter(
+            (s) =>
+              s.kind !== "footer" && !(to.id === pageId && s.kind === "hero" && s.name !== part),
+          )
           .map((s): [string, string] => [
             `${to.id}#${s.name}`,
             `${title}: ${spec.content?.pages[to.id]?.sections?.[s.name]?.title ?? humanize(s.name)}`,
