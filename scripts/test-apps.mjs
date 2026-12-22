@@ -5023,12 +5023,14 @@ async function painterFlow(dir, base) {
       [`/jobs/${chosen.id}`, "From A Job"],
     ]) {
       if (path) await open(page, `${base}${path}`);
-      const asking = page.locator("form").filter({ has: page.getByLabel(/^(Your )?message/i) });
-      if (!path && (await asking.getByLabel("Job", { exact: true }).count()))
+      const asking = page
+        .locator("form")
+        .filter({ has: page.getByLabel(/^What you would like painted/) });
+      if (!path && (await asking.getByLabel(/^About the job/).count()))
         throw new Error("the front page's form asks for a job");
-      await asking.getByLabel(/^(Your )?name/i).fill(name);
-      await asking.getByLabel(/^(Your )?email/i).fill("visitor@example.ax");
-      await asking.getByLabel(/^(Your )?message/i).fill("Please paint our porch.");
+      await asking.getByLabel(/^Name/).fill(name);
+      await asking.getByLabel(/^Email/).fill("visitor@example.ax");
+      await asking.getByLabel(/^What you would like painted/).fill("Please paint our porch.");
       await asking.getByRole("button", { name: "Send enquiry", exact: true }).click();
       await page.getByText(/^Thank you\./).waitFor();
     }
