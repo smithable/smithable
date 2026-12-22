@@ -41,6 +41,16 @@ export const COMMANDS: Command[] = [
     options: [],
   },
   {
+    name: "custom-code",
+    usage: "custom-code [dir]",
+    text: [
+      "Say what the app's own code (src/custom/) newly uses that it may not, a line each, with what",
+      "to use instead. Fails when there is any; nothing is installed, so a commit hook can call it.",
+      "--no-plugins runs none of the project's code: it fails when the project declares a plugin.",
+    ],
+    options: ["no-plugins"],
+  },
+  {
     name: "review-assets",
     usage: "review-assets [dir] [--approve <digest>]",
     text: [
