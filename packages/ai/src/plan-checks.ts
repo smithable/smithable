@@ -1,0 +1,118 @@
+// What a plan does that the person would not expect, said with it before Apply (T4661), by rule
+// and with no model. In the contractor walkthrough Smith said Done to three plans that did
+// something else: a mail notice to the record's owner on a model visitors create (a visitor's
+// record has no owner, so nothing is ever sent), a price only the app may fill in that nothing in
+// the app fills (the owner could not either), and "the home page's heading" changed as the page's
+// title, which is its name in menus and the browser tab. Each is said only when the plan brings it:
+// what was already so before the plan is not this plan's doing.
+import {
+  type AuthIR,
+  humanize,
+  type ModelIR,
+  modelAccess,
+  type ProjectFiles,
+  type SpecIR,
+  validateAuth,
+  validateSpec,
+} from "@smithable/core";
+
+const parsed = (files: ProjectFiles) => {
+  const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir;
+  const auth =
+    ir && files.auth !== undefined
+      ? validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir).auth
+      : undefined;
+  return { ir, auth };
+};
+
+/** The plain sentences for what the plan brings that the person should know before Apply. */
+export function planWarnings(
+  before: ProjectFiles,
+  after: ProjectFiles,
+  request: string,
+  operations: readonly { op: string; args: Record<string, unknown> }[],
+): string[] {
+  const was = parsed(before);
+  const now = parsed(after);
+  if (!now.ir) return [];
+  const brought = (lines: string[], old: string[]) => lines.filter((l) => !old.includes(l));
+  return [
+    ...brought(
+      ownerlessNotices(now.ir, now.auth),
+      was.ir ? ownerlessNotices(was.ir, was.auth) : [],
+    ),
+    ...brought(unfillable(now.ir), was.ir ? unfillable(was.ir) : []),
+    ...titleForHeading(request, operations),
+  ];
+}
+
+/** Mail to the owner of records visitors make: those records have no owner. */
+function ownerlessNotices(ir: SpecIR, auth: AuthIR | undefined): string[] {
+  if (!auth) return [];
+  return ir.outgoing.flatMap((entry) => {
+    if (entry.recipient?.kind !== "owner" || !("model" in entry.when)) return [];
+    const model = ir.models.find((m) => m.name === (entry.when as { model: string }).model);
+    // An owner by address or through a reference can be set on a visitor's record too.
+    if (!model || model.ownerKind !== undefined || !modelAccess(model, auth).create.public)
+      return [];
+    const what = humanize(model.name).toLowerCase();
+    return [
+      `The mail ${entry.name} goes to the ${what}'s owner, but a ${what} a visitor sends has no owner, so no mail goes out for those. Send it to a role, like the administrators, or to an address instead.`,
+    ];
+  });
+}
+
+/** Fields only the app may fill in, which nothing in the app fills: nobody can, the owner included. */
+function unfillable(ir: SpecIR): string[] {
+  return ir.models.flatMap((model) =>
+    model.fields
+      .filter(
+        (f) =>
+          f.byApp &&
+          !f.formula &&
+          !f.sequence &&
+          f.default === undefined &&
+          !f.defaultFormula &&
+          !f.defaultMe &&
+          !filledBy(ir, model, f.name),
+      )
+      .map(
+        (f) =>
+          `Nobody can fill in ${humanize(model.name).toLowerCase()}'s ${humanize(f.name).toLowerCase()}, the owner included: only the app may set it, and nothing in the app does (no default, action or incoming call).`,
+      ),
+  );
+}
+
+/** Whether an action, an incoming call or custom code may set the field: unsure is yes. */
+function filledBy(ir: SpecIR, model: ModelIR, field: string): boolean {
+  const sets = (values: readonly { field: string }[]) => values.some((v) => v.field === field);
+  return (
+    ir.actions.some((a) =>
+      a.custom
+        ? (a.touches?.writes ?? []).some(
+            (w) => w.model === model.name && (!w.fields || w.fields.includes(field)),
+          )
+        : (a.on === model.name && (sets(a.set) || sets(a.copy ?? []))) ||
+          (a.add ?? []).some((add) => add.model === model.name && sets(add.values)),
+    ) ||
+    // An incoming call's values, wherever it puts them; custom code may set anything.
+    ir.incoming.some((i) => i.custom || JSON.stringify(i).includes(`"field":"${field}"`))
+  );
+}
+
+/** A request for a heading answered with the page's own title, its name in menus and the tab. */
+function titleForHeading(
+  request: string,
+  operations: readonly { op: string; args: Record<string, unknown> }[],
+): string[] {
+  if (!/\b(heading|headline)\b/i.test(request) || operations.length === 0) return [];
+  const pageTitle = (args: Record<string, unknown>) =>
+    Array.isArray(args.path) &&
+    args.path.length === 3 &&
+    args.path[0] === "pages" &&
+    args.path[2] === "title";
+  if (!operations.every((o) => o.op === "setText" && pageTitle(o.args))) return [];
+  return [
+    "You asked for a heading, and this changes the page's own title: its name in the menu and the browser tab, not the heading on the page. The big text at the top is the first section's title.",
+  ];
+}

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { searchPhrases } from "@smithable/ai";
+import { LOSS_NO, type Proposal, searchPhrases } from "@smithable/ai";
 import { applyProposal, proposalOutcome, proposeFor, providersFor, usageLine } from "./ask.js";
 import { logTokens } from "./context.js";
 import type { Outcome } from "./op.js";
@@ -84,11 +84,21 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     const previous = pending[slot];
     if (previous) proposalOutcome(dir, previous.id, "declined");
     const id = randomUUID();
-    const proposal = await proposeFor(dir, quiet, String(request ?? ""), id, {
-      conversation: turns,
-      docs: parts,
-      dictated: dictated === true,
-    });
+    // "No, keep it" to a question about access the plan took away: that plan without those
+    // steps, kept with the question, and no second model call (T4661).
+    const kept =
+      previous?.proposal?.kind === "question" &&
+      previous.proposal.keep &&
+      String(request) === `${previous.request} (${LOSS_NO})`
+        ? previous.proposal.keep
+        : undefined;
+    const proposal: Proposal | undefined = kept
+      ? { kind: "change", ...kept, usage: [], generator: "kept access" }
+      : await proposeFor(dir, quiet, String(request ?? ""), id, {
+          conversation: turns,
+          docs: parts,
+          dictated: dictated === true,
+        });
     const before =
       proposal?.kind === "change" ? proposalVerification(proposal.operations) : undefined;
     pending[slot] = proposal
@@ -112,7 +122,9 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         usage: usageLine(proposal.usage),
       });
     }
-    const { usage, ...rest } = proposal;
+    const { usage, ...all } = proposal;
+    // The kept plan stays here, for the answer; the page needs the question alone.
+    const { keep: _keep, ...rest } = all as typeof all & { keep?: unknown };
     return json({
       ...rest,
       id,
