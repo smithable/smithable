@@ -12,6 +12,7 @@ import {
   type Proposal,
   type Provider,
   parsePolicy,
+  partOf,
   proposeChange,
   type ResponseStore,
   route,
@@ -359,6 +360,12 @@ export async function proposeFor(
       return was && will ? requiredButEmpty(dir, was, will, effects) : undefined;
     },
   });
+  const steps =
+    proposal.kind === "change"
+      ? proposal.operations
+      : proposal.kind === "plan"
+        ? proposal.can?.operations
+        : undefined;
   // With the outcome logged under the same id (proposalOutcome), a request, its context, the
   // answer and whether it was applied: the start of a training set (ARCHITECTURE §9.2).
   logTokens(dir, {
@@ -372,9 +379,7 @@ export async function proposeFor(
         ? "generator"
         : proposal.usage.at(-1)?.tier,
     kind: proposal.kind,
-    ...(proposal.kind === "change"
-      ? { operations: proposal.operations.map(({ op, args }) => ({ op, args })) }
-      : {}),
+    ...(steps ? { operations: steps.map(({ op, args }) => ({ op, args })) } : {}),
   });
   return proposal;
 }
@@ -492,6 +497,39 @@ export function pausedText(paused: Paused): string {
   return `${why}; it continues on ${until}. Changes made by rule, with no model, still work.${paused.invite ? ` Invite someone: ${paused.invite}` : ""}`;
 }
 
+const PLACE_WORDS = {
+  query: "a list of its own",
+  action: "what a button does",
+  page: "a page of its own",
+  hooks: "what follows when a record changes",
+};
+
+/** A plan in plain lines (docs/design/honest-plan.md §3). */
+export function planLines(plan: Extract<Proposal, { kind: "plan" }>): string {
+  return [
+    ...(plan.can
+      ? ["I can do a part of this:", ...plan.can.operations.map((o) => `  - ${o.description}`)]
+      : plan.note
+        ? [plan.note]
+        : []),
+    "I can't do this part:",
+    ...plan.cannot.map(({ wants, why }) => `  - ${wants}: ${why}`),
+    ...(plan.unsettled
+      ? ["I didn't manage the rest of it. That may still be possible: ask for it by itself."]
+      : []),
+    ...(plan.work.length
+      ? [
+          "It could be built as custom code:",
+          ...plan.work.map(({ does, place }) => `  - ${does} (${PLACE_WORDS[place]})`),
+          "What may still not work:",
+          ...plan.risks.map((risk) => `  - ${risk}`),
+        ]
+      : ["I don't know a way to build that in this app."]),
+    ...(plan.can && plan.note ? [plan.note] : []),
+    "",
+  ].join("\n");
+}
+
 /**
  * `smithable ask "<request>"`: a model proposes the operations a request means; they are
  * shown in plain language and applied only after confirmation (ARCHITECTURE §9.4).
@@ -500,7 +538,7 @@ export async function ask(
   dir: string,
   io: Io,
   request: string | undefined,
-  flags: { yes: boolean },
+  flags: { yes: boolean; part?: boolean },
 ): Promise<number> {
   if (!request) {
     io.err('ask needs a request, like: smithable ask "Customers should have a website"\n');
@@ -508,13 +546,31 @@ export async function ask(
   }
   const id = randomUUID();
   const base = projectRevision(dir);
-  const proposal = await proposeFor(dir, io, request, id, {
+  let proposal = await proposeFor(dir, io, request, id, {
     onCloser: () => io.out("Looking closer…\n"),
   });
   if (!proposal) return 1;
   io.out(
     `${usageLine(proposal.usage, proposal.kind === "change" || proposal.kind === "answer" ? proposal.generator : undefined)}\n`,
   );
+  if (proposal.kind === "plan") {
+    io.out(planLines(proposal));
+    const part = partOf(proposal);
+    // A choice of its own: --yes says yes to a whole change, never to a half taken for one.
+    const asks = !flags.yes && process.stdin.isTTY;
+    if (part && !flags.part && !asks)
+      io.out("Nothing was changed. Add --part to do the part I can.\n");
+    const chosen: true | number =
+      part && flags.part ? true : part && asks ? await confirm(io, "Do the part I can?", false) : 1;
+    if (!part || chosen !== true) {
+      proposalOutcome(dir, id, "declined");
+      // Nothing that can be done is an answer, as any "I can't" is. A part not taken is not, nor
+      // is a rest he did not manage.
+      if (part && chosen !== true) return chosen;
+      return proposal.unsettled ? 1 : 0;
+    }
+    proposal = { ...part, usage: proposal.usage };
+  }
   switch (proposal.kind) {
     case "failed":
       io.err(`${proposal.message}\n`);
