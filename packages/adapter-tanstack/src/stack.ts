@@ -13,7 +13,7 @@ export const STACK_INSTALL_INPUTS = {
     "drizzle-orm": "0.45.4",
     "drizzle-zod": "0.8.3",
     "lucide-react": "1.48.0",
-    nodemailer: "10.6.9",
+    nodemailer: "10.6.11",
     react: "19.3.1",
     "react-dom": "19.3.1",
     srvx: "1.0.10",
@@ -117,9 +117,9 @@ export const RELEASE_AGE_EXCEPTIONS: readonly {
 }[] = [
   {
     name: "nodemailer",
-    version: "10.6.9",
-    advisories: ["GHSA-88gx-fmgj-xx9h", "GHSA-x4pp-6hmm-9gm8"],
-    task: "T4524",
+    version: "10.6.11",
+    advisories: ["GHSA-ppgq-hq5v-jvjg"],
+    task: "T4748",
   },
 ];
 
