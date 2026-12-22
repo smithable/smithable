@@ -590,7 +590,7 @@ export function Ask({
       // The app moved since it was proposed: the same proposal, with what it does now, asked again.
       if (result.stale && proposal.kind === "change") {
         // What it did before is not what it does now: without a new answer, none is shown.
-        const { verification: _old, ...rest } = proposal;
+        const { verification: _old, warnings: _said, ...rest } = proposal;
         setProposal({
           ...rest,
           ...(result.verification ? { verification: result.verification } : {}),
