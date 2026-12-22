@@ -1,3 +1,4 @@
+import { answerOf } from "./answer-operations.js";
 import {
   type CompletionRequest,
   CutOffAnswerError,
@@ -59,7 +60,34 @@ export function repairDraftJson(text: string): string | undefined {
   return undefined;
 }
 
-/** One punctuation repair pass, otherwise one fresh request naming the error. */
+/**
+ * The one JSON object with operations in an answer that has text around it: a sentence before it,
+ * a code fence, a stray tag (59 of 182 kept draft answers, T4808). Nothing when there is none, or
+ * when "operations" stands anywhere else in the text: which of two was meant is the model's to say.
+ */
+export function operationsInText(text: string): unknown {
+  let depth = 0;
+  let start = 0;
+  let only: unknown;
+  // Brackets inside a string do not count. A JSON string stays on its line, so a lone quote in the
+  // text before the answer reaches no further than the end of its own.
+  for (const { 0: token, index } of text.matchAll(/[{}[\]]|"(?:[^"\\\n]|\\.)*"?/g)) {
+    if (/[{[]/.test(token[0] as string) && depth++ === 0) start = index;
+    if (!/[}\]]/.test(token[0] as string) || depth === 0 || --depth > 0) continue;
+    try {
+      const answer = answerOf(JSON.parse(text.slice(start, index + 1)));
+      if (!answer || typeof answer !== "object" || !("operations" in answer)) continue;
+      const rest = text.slice(0, start) + text.slice(index + 1);
+      if (only !== undefined || /"operations\\?"/.test(rest)) return undefined;
+      only = answer;
+    } catch {
+      // Brackets in the text around the answer.
+    }
+  }
+  return only;
+}
+
+/** What can be read of an answer that is not plain JSON, otherwise one fresh request naming the error. */
 export async function completeDraftJson(
   provider: Provider,
   request: CompletionRequest,
@@ -80,6 +108,8 @@ export async function completeDraftJson(
       if (error instanceof JsonAnswerError) {
         const repaired = repairDraftJson(error.text);
         if (repaired !== undefined) return JSON.parse(repaired);
+        const inText = operationsInText(error.text);
+        if (inText !== undefined) return inText;
       } else if (
         !(error instanceof CutOffAnswerError) &&
         !(error instanceof FailedAnswerError && error.malformed)

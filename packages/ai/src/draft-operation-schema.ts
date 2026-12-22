@@ -11,6 +11,10 @@ export const OWN_WORDS =
 export const REMEDY =
   "Answer with only the operations that put this right for what the description wants (usually setPublic with the whole list; removeSection for a landing section that shows what visitors may not read), or with no operations if it is as intended.";
 
+/** What a round only about what the app promises and lacks asks for. */
+export const ADD =
+  "Answer with only the operations that add what is missing, or with no operations if it is there. Who may see, read or add what stays as it is: an operation that changes it is left out.";
+
 /** The landing page's notes in the request, one of which a website draft gets. */
 export const FULL_LANDING =
   "\nThe result needs a landing page with the source home page's content. Start it with addLandingPage.";

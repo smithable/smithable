@@ -64,6 +64,15 @@ function visibleProposal(proposal) {
       return { kind: "answer", text: proposal.text };
     case "none":
       return { kind: "refusal", text: proposal.reason };
+    case "plan":
+      return {
+        kind: "plan",
+        text: [
+          ...(proposal.can?.operations ?? []).map(({ description }) => `I can: ${description}`),
+          ...proposal.cannot.map(({ wants, why }) => `I can't: ${wants}. ${why}`),
+        ].join(". "),
+        buttons: [...(proposal.can ? ["Do the part you can"] : []), "Leave it"],
+      };
     case "paused":
       return { kind: "failed", text: "Free building is paused." };
     default:

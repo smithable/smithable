@@ -21,6 +21,7 @@ export type CheckId =
   | "generate"
   | "migrate"
   | "data"
+  | "surface"
   | "dependencies"
   | "typecheck"
   | "tests"
@@ -87,6 +88,8 @@ export const CHECKS: readonly { id: CheckId; kind: CheckKind }[] = [
   { id: "generate", kind: "deterministic" },
   { id: "migrate", kind: "deterministic" },
   { id: "data", kind: "deterministic" },
+  // The app's own code on the approved surface (custom-code-surface.md §4).
+  { id: "surface", kind: "deterministic" },
   { id: "dependencies", kind: "deterministic" },
   { id: "typecheck", kind: "deterministic" },
   { id: "tests", kind: "unit" },
@@ -108,6 +111,7 @@ export const DEPTH_CHECKS: Record<Depth, readonly CheckId[]> = {
     "data",
     "kept",
     "outside",
+    "surface",
     "dependencies",
     "typecheck",
     "tests",
@@ -119,6 +123,7 @@ export const DEPTH_CHECKS: Record<Depth, readonly CheckId[]> = {
     "data",
     "kept",
     "outside",
+    "surface",
     "dependencies",
     "typecheck",
     "tests",
@@ -129,6 +134,7 @@ export const DEPTH_CHECKS: Record<Depth, readonly CheckId[]> = {
 export const DEPTHS: readonly Depth[] = ["change", "tests", "browser"];
 
 const DEEPER: Partial<Record<CheckId, Depth>> = {
+  surface: "tests",
   dependencies: "tests",
   typecheck: "tests",
   tests: "tests",
@@ -176,7 +182,8 @@ export function unverified(
 /**
  * Sets a check's state. A check that fails makes every later check not run, with it as the
  * reason (§2.2); `at` is the time it ran, and a check that did not run keeps none. The kept rules
- * stand apart: only a change that was not committed blocks them, and they block nothing.
+ * stand apart: only a change that was not committed blocks them, and they block nothing. Nor does
+ * `surface`: code that takes what it may not is still type-checked and tested.
  */
 export function setCheck(
   v: Verification,
@@ -197,7 +204,7 @@ export function setCheck(
     ...(ran ? { at: more.at ?? new Date().toISOString() } : {}),
     ...(more.evidence ? { evidence: more.evidence } : {}),
   };
-  if (state === "failed" && id !== "kept")
+  if (state === "failed" && id !== "kept" && id !== "surface")
     for (let i = index + 1; i < v.checks.length; i++) {
       const later = v.checks[i] as Check;
       if (later.id === "kept" && (AFTER_COMMIT.includes(id) || later.state === "not-configured"))

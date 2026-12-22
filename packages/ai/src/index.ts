@@ -22,6 +22,7 @@ export {
   visitorFlaws,
   websiteDraftProblem,
 } from "./draft-operations.js";
+export { type Gap, type HonestPlan, PLACES, partOf, type Work } from "./honest-plan.js";
 export {
   LANGUAGE_NAMES,
   languageQuestion,
@@ -35,6 +36,7 @@ export { noticeMissing } from "./notice-asked.js";
 export { searchPhrases } from "./phrases.js";
 export type { PickedPictures, PictureCredit, PictureEntry } from "./pictures.js";
 export { eligiblePictures, pickPictures } from "./pictures.js";
+export { photosToAdd, type Unkept, unkeptPromises } from "./promises.js";
 export type { Proposal, ProposedOperation } from "./propose.js";
 export { plainSchema, proposeChange } from "./propose.js";
 export type {

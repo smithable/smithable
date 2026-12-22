@@ -127,7 +127,8 @@ const ruleRight = (r, p) => {
       (ops) => got === [...new Set(ops)].sort().join(),
     );
   }
-  if (p.kind === "none") return r.kind === "custom-code" || !(r.outcome?.operations ?? []).length;
+  if (p.kind === "none" || (p.kind === "plan" && !p.can))
+    return r.kind === "custom-code" || !(r.outcome?.operations ?? []).length;
   if (p.kind === "question") return r.kind === "ambiguous";
   return false;
 };

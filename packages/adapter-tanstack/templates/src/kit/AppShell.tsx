@@ -1,6 +1,6 @@
 // Smithable app kit: the application frame with navigation menus and the signed-in user; the
 // menu stays in view while the page scrolls (a sidebar on wide screens, a bar at the top on a phone).
-import { Link, type LinkProps, useRouterState } from "@tanstack/react-router";
+import { Link, type LinkProps } from "@tanstack/react-router";
 import { LogOut, type LucideIcon, Menu, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
@@ -11,6 +11,7 @@ import { AppLink } from "./AppLink";
 import { allows, type Rule, type Viewer } from "./access";
 import { nameLetters } from "./app-name";
 import { ConsentSettings } from "./Consent";
+import { useDrawnPath } from "./drawn-path";
 import { formatValue } from "./format";
 import { type AppUi, menuItemMarker, navigationMarker, textMarker } from "./model";
 import { type Person, personNow } from "./time-text";
@@ -99,7 +100,7 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
   // Sign in, the page they are on, so there is none.
   const anyPage = shell.menus.some((m) => m.items.some((i) => allows(i.access, shell.viewer)));
   const menu = Boolean(shell.viewer) || anyPage;
-  const pathname = useRouterState({ select: (s) => (s.resolvedLocation ?? s.location).pathname });
+  const pathname = useDrawnPath();
   const rule = menuOf(shell.menuRules, pathname);
   // Top and side change where the links sit; auto and unsaid are the app's navigation. None draws
   // no links: the bar or sidebar keeps the name and the person's own part.

@@ -35,6 +35,17 @@ import { answerOf, operationsOf } from "./answer-operations.js";
 import { checkAudience } from "./audience.js";
 import { stageActions } from "./draft-operations.js";
 import { elsewhere } from "./elsewhere.js";
+import {
+  ALREADY,
+  gapClaim,
+  type HonestPlan,
+  leftLines,
+  type Named,
+  NOTHING_NAMED,
+  namedAfter,
+  PLACES,
+  planOf,
+} from "./honest-plan.js";
 import { placeholderIn } from "./placeholder.js";
 import { planWarnings } from "./plan-checks.js";
 import {
@@ -91,6 +102,8 @@ export type Proposal =
   /** A question about the app, answered rather than applied (docs/design/studio-v2.md §4). */
   | { kind: "answer"; text: string; concepts: string[]; usage: Usage[]; generator?: string }
   | { kind: "none"; reason: string; usage: Usage[] }
+  /** A part of the request that cannot be done, named (docs/design/honest-plan.md §3). */
+  | (HonestPlan & { usage: Usage[] })
   /**
    * A look no operation or theme setting gives: one style rule set on the kit's hooks, checked,
    * written for any page; where it applies is asked next (docs/design/smith-style-rules.md).
@@ -102,7 +115,7 @@ export type Proposal =
 
 const SYSTEM = `You change a Smithable app. Smithable apps are described by a spec, and change only through operations.
 Answer with JSON only:
-- {"kind":"operations","operations":[{"op":"<operation>","args":{…}}],"note":"…"} to propose the requested change (one or more operations), with any assumption stated plainly in note, never who may see or do what: the app says that from the operations. The person sees the proposal and confirms before anything is applied.
+- {"kind":"operations","operations":[{"op":"<operation>","args":{…}}],"note":"…"} to propose the requested change (one or more operations), with any assumption stated plainly in note, never who may see or do what: the app says that from the operations. The person sees the proposal and confirms before anything is applied. When a part of the request is one no operation can do, propose the rest and name that part in "leaves".
 - {"kind":"question","question":"…","options":["…","…"]} only when two plausible readings would change different things, or a necessary target cannot be identified from the app and conversation. Name those readings in the options. Do not ask just to confirm an instruction or a reasonable presentation choice: propose it with its assumption instead.
 - {"kind":"answer","text":"…"} when the request is a question about the app (who can do what, what something is, whether it is public, what happens when), answered in one to three plain sentences from the app as described; never a change.
 - {"kind":"answer","text":"…"} also for a greeting, thanks or other small talk: one or two friendly sentences, like a chat, that suggest something to change or ask about this app. Never answer "none" to small talk.
@@ -111,6 +124,8 @@ Answer with JSON only:
 - {"kind":"style","rule":"…","note":"…"} when the request is a look (colour, background, border, radius, shadow, spacing inside a part, type size, weight or style, opacity) that no operation or theme setting gives: one CSS rule set on the kit's hooks only ([data-kit="…"], [data-part="…"], [data-field="…"], combined by descendant), never naming a page or section (the person is asked where it applies), with only these properties: ${Object.keys(STYLE_PROPERTIES).join(", ")}; colours as the theme's variables (var(--primary)) where one fits, sizes in rem, borders and shadows in px. In note, one sentence on what it changes. Never for moving, hiding or sizing a part.
 - {"kind":"none","reason":"…"} when the request is a change no offered operation can do. Check the operation arguments first: actions, outgoing messages, timers and formulas have built-in operations; only behavior beyond those needs custom code.
 The reason is said to the person, as you, in one to three friendly sentences: what cannot be done here, then the nearest thing that can (an operation that comes close, or custom code; a look the app has no setting for is a "style" answer, not "none"). When the app already does it by itself (the kit's list below), say so and how, not that it cannot be done.
+"leaves" is in every answer: what the request asks that your answer does not do because no operation can, one {"wants":"<the part, in the person's words>","why":"<what is missing, in one plain sentence>"} each; [] when your answer does it all, when it is already done, and for a question or an answer. Never leave a part out without naming it, and never name what an operation does or what an access rule or a check refuses.
+With anything in "leaves", also give "work": custom code that would do it, one {"does":"<what it would do>","place":"query" | "action" | "page" | "hooks"} each (a query computes from records, an action runs when somebody presses a button, a page is a whole page of its own, hooks run when a record changes or daily), [] when none of these places fits; and "risks": what may still not work once it is built, one plain sentence each. Give no time and no price.
 Do only what is asked: add no fields, required flags (!), searches, pages or menus the request does not mention. A new field is optional (no "!") unless the request says it must always be filled in; "should have" is not "must".
 An instruction stays an instruction even when politely phrased as a question: "Can you add…", "I want…", Swedish "Kan du lägga till…", "Jag vill…", Finnish "Voitko lisätä…", "Haluan…". Propose it, rather than explaining how or asking whether to do it. Read follow-ups ("make it required", "no, by priority") with the conversation's previous target. Never invent a missing target or grant access to a role merely mentioned as the records being listed.
 If the app already does what is asked, answer {"kind":"none","reason":"Already done: …"}. Never change or remove an existing field, page, menu entry or rule unless the request asks for exactly that; a changed menu lists every page that stays in it.
@@ -198,7 +213,7 @@ export function answerSchema(operations: AnyOperation[], strict = true): object 
       };
   return {
     type: "object",
-    required: ["kind"],
+    required: ["kind", "leaves"],
     properties: {
       kind: { enum: ["operations", "question", "answer", "style", "none"] },
       rule: { type: "string" },
@@ -208,6 +223,38 @@ export function answerSchema(operations: AnyOperation[], strict = true): object 
       text: { type: "string" },
       reason: { type: "string" },
       note: { type: "string" },
+      leaves: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["wants", "why"],
+          properties: {
+            wants: { type: "string" },
+            why: { type: "string" },
+            part: { type: "integer" },
+          },
+        },
+      },
+      settled: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["part", "by"],
+          properties: {
+            part: { type: "integer" },
+            by: { type: "array", items: { type: "string" } },
+          },
+        },
+      },
+      work: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["does", "place"],
+          properties: { does: { type: "string" }, place: { enum: [...PLACES] } },
+        },
+      },
+      risks: { type: "array", items: { type: "string" } },
     },
   };
 }
@@ -280,6 +327,11 @@ interface Answer {
   reason?: string;
   note?: string;
   rule?: string;
+  /** What the answer leaves out of the request, and what is known of it (honest-plan.ts). */
+  leaves?: unknown;
+  settled?: unknown;
+  work?: unknown;
+  risks?: unknown;
 }
 
 /** Said to the model only for a request that was dictated (T4186). */
@@ -397,15 +449,34 @@ export async function proposeChange(options: {
       usage,
     };
   let problem = "";
-  let none: string | undefined;
   // What the model before said when it gave up: the next one gets it as a claim to check.
   let claim = "";
+  // The parts of the request a model named as not to be done, and the last plan for the rest that
+  // passed every check (docs/design/honest-plan.md §3).
+  let named: Named = NOTHING_NAMED;
+  let partial: HonestPlan["can"];
+  /** The end when no model managed it: a plan when parts were named, and else that he failed. */
+  const ended = (message: string): Proposal =>
+    named.gaps.length
+      ? {
+          ...planOf(named, {
+            ...(partial ? { can: partial } : { unsettled: true as const }),
+            note: held,
+          }),
+          usage,
+        }
+      : { kind: "failed", message: `${message}${held}`, usage };
   const gaveUp = (said: string) => {
+    if (named.gaps.length) {
+      claim = `\n\n${gapClaim(named)}`;
+      return;
+    }
     claim = `\n\n${said} Check that against the operations: propose the change when they can do it, and say that it cannot be done when they can't.`;
   };
   // The policy's sentence, said when the last model asked answered and did not manage it: one that
   // could not be reached stopped for another reason.
   let held = "";
+  let reached = false;
   const said = (options.conversation ?? [])
     .map((turn) => `Person: ${turn.request}\nSmith: ${turn.reply}`)
     .join("\n");
@@ -476,6 +547,15 @@ export async function proposeChange(options: {
     const schema = answerSchema(operations);
     const fallbackSchema = answerSchema(operations, false);
     let prompt = user;
+    /** An answer that cannot be applied may still name a part rightly: heard once per answer. */
+    const hear = (answer: Answer) => {
+      named = namedAfter(named, answer, []);
+      if (named.gaps.length) claim = `\n\n${gapClaim(named)}`;
+    };
+    const again = (answer: Answer) => {
+      user = asked();
+      prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.${now}`;
+    };
     for (let attempt = 0; attempt < 1 + REPAIRS; attempt++) {
       let answer: Answer;
       // A stronger model's turn after one that answered: the next provider's, or the marked call's.
@@ -495,11 +575,18 @@ export async function proposeChange(options: {
         // Unreachable or not JSON: the next tier gets the request.
         problem = error instanceof Error ? error.message : String(error);
         held = "";
+        reached = false;
         break;
       }
       held = options.heldBack ? ` ${options.heldBack}` : "";
+      reached = true;
+      // Words are no plan, so what is left out is said beside them.
+      const beside = (text: string, steps: string[] = []) =>
+        [text, ...leftLines(namedAfter(named, answer, [ALREADY, ...steps]))]
+          .filter(Boolean)
+          .join("\n\n");
       if (answer.kind === "answer" && answer.text)
-        return { kind: "answer", text: answer.text, concepts: [], usage };
+        return { kind: "answer", text: beside(answer.text), concepts: [], usage };
       if (answer.kind === "question" && answer.question)
         return {
           kind: "question",
@@ -507,6 +594,14 @@ export async function proposeChange(options: {
           options: answer.options ?? [],
           usage,
         };
+      // No operation at all beside a named part is a "cannot", whatever it calls itself.
+      if (
+        answer.kind === "operations" &&
+        Array.isArray(answer.operations) &&
+        !answer.operations.length &&
+        namedAfter(NOTHING_NAMED, answer, []).gaps.length
+      )
+        answer = { ...answer, kind: "none" };
       // The list as it is or from a JSON string; another shape is said, for the next round (T1718).
       const read = operationsOf(answer);
       // A stand-in for a text is giving up: the next model gets the request, and the last one a
@@ -517,16 +612,16 @@ export async function proposeChange(options: {
           : placeholderIn(answer.note, "problem" in read ? [] : read.operations, options.request);
       if (hollow) {
         problem = hollow;
+        hear(answer);
         if (!climbs(attempt)) {
           if (!last) {
             gaveUp("A smaller model left a stand-in where a text belongs.");
             break;
           }
-          if (hollowTold || climbed(attempt) || attempt === REPAIRS)
-            return { kind: "failed", message: `${UNFINISHED}${held}`, usage };
+          if (hollowTold || climbed(attempt) || attempt === REPAIRS) return ended(UNFINISHED);
         }
         hollowTold = true;
-        prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.${now}`;
+        again(answer);
         continue;
       }
       if (answer.kind === "style") {
@@ -537,24 +632,39 @@ export async function proposeChange(options: {
           : checked.where.kind !== "everywhere"
             ? "the rule names a page or section; write it for any page, where it applies is asked"
             : undefined;
-        if (!wrong)
+        if (!wrong) {
+          // A look is one rule with one yes, so a part it leaves out is said in its note.
+          const note = beside(typeof answer.note === "string" ? answer.note.trim() : "", ["style"]);
           return {
             kind: "style",
             rule: String(answer.rule).trim(),
-            ...(typeof answer.note === "string" && answer.note.trim()
-              ? { note: answer.note.trim() }
-              : {}),
+            ...(note ? { note } : {}),
             usage,
           };
+        }
         problem = `The style rule is refused: ${wrong}`;
-        prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.${now}`;
+        hear(answer);
+        again(answer);
         continue;
       }
       if (answer.kind === "none") {
         // A small model's "cannot" is not the last word while a stronger one is allowed.
-        none =
+        const none =
           answer.reason ?? "I can't make that change here: none of the changes I can make does it.";
-        if (last && !climbs(attempt)) return { kind: "none", reason: `${none}${held}`, usage };
+        // "Already done" may be said of the one half only: what was named before it is accounted for
+        // by its number here too.
+        const known = named.gaps.length;
+        named = namedAfter(named, answer, [ALREADY]);
+        // The checked plan for the rest stands, unless this answer speaks of the rest too: as so
+        // already, or as one more part that cannot be done.
+        if (/^already done\b/i.test(none) || named.gaps.length > known) partial = undefined;
+        if (last && !climbs(attempt))
+          return named.gaps.length
+            ? {
+                ...planOf(named, { ...(partial ? { can: partial } : {}), note: `${none}${held}` }),
+                usage,
+              }
+            : { kind: "none", reason: `${none}${held}`, usage };
         gaveUp(`A smaller model said this cannot be done: ${JSON.stringify(none)}.`);
         if (!climbs(attempt)) break;
         user = asked();
@@ -568,8 +678,8 @@ export async function proposeChange(options: {
       const { checked, ask, beyond } = settled(files, tried, options.request);
       // Operations that leave every file as it was are no change: nothing to apply or trace.
       if (checked.ok && unchanged(files, checked.files)) {
-        none = NOTHING;
-        if (last && !climbs(attempt)) return { kind: "none", reason: `${NOTHING}${held}`, usage };
+        hear(answer);
+        if (last && !climbs(attempt)) return ended(NOTHING_FOUND);
         gaveUp("A smaller model proposed operations that leave the app as it is.");
         if (!climbs(attempt)) break;
         user = asked();
@@ -587,7 +697,7 @@ export async function proposeChange(options: {
       if (audience && "answer" in audience)
         return {
           kind: "answer",
-          text: audience.answer,
+          text: beside(audience.answer),
           concepts: [],
           usage,
           generator: "same page",
@@ -608,7 +718,15 @@ export async function proposeChange(options: {
               astray: (steps) => elsewhere(ir, context, steps) !== undefined,
             })
           : undefined;
-        return { kind: "question", ...lossQuestion(lost), usage, ...(keep ? { keep } : {}) };
+        // A plan that leaves a part out has no "No, keep it" of its own: that answer asks again, so
+        // the part is named then too.
+        const whole = !namedAfter(named, answer, []).gaps.length;
+        return {
+          kind: "question",
+          ...lossQuestion(lost),
+          usage,
+          ...(keep && whole ? { keep } : {}),
+        };
       }
       if (lost.length) lossTold = true;
       // A plan that changes none of what the request names: back to the model once, then not
@@ -618,8 +736,8 @@ export async function proposeChange(options: {
           ? elsewhere(ir, context, checked.operations)
           : undefined;
       if (astray && (astrayTold || climbed(attempt) || attempt === REPAIRS)) {
-        none = astray.reason;
-        if (last) return { kind: "none", reason: `${astray.reason}${held}`, usage };
+        hear(answer);
+        if (last) return ended(astray.reason);
         gaveUp("A smaller model changed something else than what the request names.");
         break;
       }
@@ -637,27 +755,35 @@ export async function proposeChange(options: {
       // Asked last: a plan sent back to the model is not one to ask about.
       if (checked.ok && !refused && !shut && !lost.length && !astray) {
         if (ask) return { kind: "question", ...ask, usage };
-        return {
-          kind: "change",
+        const plan = {
           operations: checked.operations,
           files: checked.files,
-          usage,
           ...(note ? { note } : {}),
           ...warned(files, checked.files),
         };
+        named = namedAfter(named, answer, [ALREADY, ...checked.operations.map(({ op }) => op)]);
+        if (!named.gaps.length) return { kind: "change", ...plan, usage };
+        // A part left out is giving up too: the stronger model may know an operation for it.
+        partial = plan;
+        if (last && !climbs(attempt))
+          return { ...planOf(named, { can: partial, note: held }), usage };
+        gaveUp("");
+        if (!climbs(attempt)) break;
+        user = asked();
+        prompt = user;
+        continue;
       }
       problem = checked.ok
         ? ((refused ?? shut ?? (lost.length ? lossProblem(lost) : astray?.problem)) as string)
         : checked.message;
-      prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.${now}`;
+      hear(answer);
+      again(answer);
     }
   }
-  if (none !== undefined && !problem) return { kind: "none", reason: `${none}${held}`, usage };
-  return {
-    kind: "failed",
-    message: `No model found a change that applies. ${problem}${held}`,
-    usage,
-  };
+  const message = `No model found a change that applies. ${problem}`;
+  // A model that could not be reached has checked nothing: he did not manage it, and what a smaller
+  // one named is no gap yet.
+  return reached ? ended(message) : { kind: "failed", message, usage };
 }
 
 /** Said when even the last model left a stand-in: he did not manage it, which is not that it cannot be done. */
@@ -745,6 +871,9 @@ function questionTier(files: ProjectFiles, ir: SpecIR, request: string) {
 }
 
 const NOTHING = "This changes nothing.";
+/** Said when a model's plan came to nothing: that is his failing, not that it cannot be done. */
+const NOTHING_FOUND =
+  "What I came up with changes nothing: it may be so already. If it isn't, it may still be possible; ask again in other words.";
 
 /** Whether every file is as it was (a setting put back to what it already is). */
 function unchanged(before: ProjectFiles, after: ProjectFiles): boolean {
