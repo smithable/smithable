@@ -1,10 +1,10 @@
 # What custom code may use: an approved surface, and the check that holds it (design)
 
-Status: proposed 2026-12-22 (T4650). Nothing is built. Johan's decision the same day: "The custom code should only used approved testable interfaces, hooks etc I think, if it's not already like that, at least for what's built via Studio/MCP (built "by us"). If someone builds their own app on local checkout perhaps we will have less restrictions."
+Status: proposed 2026-12-22 (T4650). Nothing is built. The decision it answers, of the same day: custom code that Smithable builds, through Studio or MCP, uses only approved interfaces that can be tested. An owner who writes their own code on a local checkout may have fewer limits.
 
-It is not like that today. This note says what the approved surface is, what must be made before it is enough, how it is checked, how an owner steps outside it knowingly, and how it stays the same from one release to the next.
+It is not like that today. This note says what the surface is, what must be made before it is enough, how it is checked, how an owner steps outside it knowingly, and how it stays the same from one release to the next.
 
-The surface and its check are part of the engine and public: an app that is exported builds and runs without Smithable (rule 4), so everything its code calls is in the app itself.
+The surface and its check are part of the engine and public: an exported app builds and runs without Smithable (rule 4), so everything its code calls is in the app itself. No spec construct is added.
 
 ## 1. What main does today
 
@@ -14,11 +14,11 @@ Read at `23e07d998`.
 |---|---|---|
 | A | `docs/ARCHITECTURE.md:511` | "Custom files may import anything from `generated/` and `kit/`." No list, and nothing about `#/db` or `#/lib`. |
 | B | `packages/cli/src/code.ts:434` | The coder is told: "Read and write data only through the functions in src/generated/*.server.ts." Nothing checks that it did. |
-| C | `docs/site/code.md` | An owner is told the opposite: "the code is trusted: it reads and writes the database directly", with an example that does. |
+| C | `docs/site/code.md` | An owner is told the opposite: "the code is trusted: it reads and writes the database directly". Its example merges two customers by hand, which has since become a standard action. |
 | D | `packages/cli/src/mcp.ts:37` | An agent that works through MCP is told where custom files are and what it may not edit. What they may import is not mentioned. |
 | E | `code.ts:draftCode` | What is checked is *where* the coder wrote: only `src/custom/`, in a copy. Then the type check and the tests run. |
 
-**What the examples use.** Of the fourteen files in `examples/*/src/custom`, the ten that are code and not a test or a stylesheet import:
+**What the examples use.** `examples/*/src/custom` has ten code files (and three tests and a stylesheet). They import:
 
 | From | For |
 |---|---|
@@ -29,137 +29,155 @@ Read at `23e07d998`.
 | `#/kit/Landing`, `AppLink`, `contact-href` | drawing |
 | `#/kit/now`, `format`, `time-text`, `zoned` | the clock, dates and amounts |
 | `react`, `@tanstack/react-start` (`createServerFn`) | |
-| **`#/db`, `#/db/schema`, `drizzle-orm`** | three files: a filter (kiosk), a read that must be of one moment (restaurant), several records made all at once or not at all (crm) |
+| **`#/db`, `#/db/schema`, `drizzle-orm`** | three files, each for a reason of its own (below) |
 
-So most code is on a narrow surface already, and the three that are not each lack one thing the data functions do not offer. Those are §3.
+- **Kiosk, `UpcomingStops`:** a condition for `list`.
+- **CRM, `schedule-follow-ups`:** several records, all or nothing.
+- **Restaurant, `ServiceMenu`:** the menu of today, read on purpose *without* giving visitors the right to read menus that are drafts or still to come. That is an access decision made in code.
 
-**The data functions are not that surface as they are.** `<model>Data` is what the generated pages, the API and the timers share, so beside `list` and `create` it has functions that take no viewer (`computedRows`, `purge`) and arguments that switch a check over to its caller: `update`'s fourth, the name of an action, says that the action has checked access itself. They are right where they are called today. Code written by a model should not have them within reach.
+The first two are §3. The third is not something a surface should offer (§5).
+
+**The data functions are not the surface as they are.** `<model>Data` is shared by the generated pages, the API and the timers. Beside `list` and `create` it has functions that take no viewer and arguments that hand a check over to whoever calls. Generated code knows which is which. A model that writes custom code should not have to.
 
 ## 2. The surface
 
-Six groups, each with named modules, typed inputs and outputs, and a test of its own. "Use modules" are new; the rest is there today.
+Six groups, each with named modules, typed inputs and outputs, and a test. "Use modules" are new; the rest is there today.
 
 | Group | Entry points | May |
 |---|---|---|
-| **Records** | `#/generated/use/<model>.server`: `list`, `first`, `get`, `create`, `update`, `remove`, `saved` and `toggleSaved` where the model has them | read and write that model, as the caller may |
-| **Several at once** | `#/generated/use/together.server`: `together(caller, (use) => …)` | the same, all or nothing |
-| **Who is asking** | `currentViewer` (`#/lib/viewer.server`), `guardPage` (`#/kit/page-guard`), `pageAccess` (`#/generated/pages`), `app` (`#/generated/app`), `language`, `now` | read |
+| **Records** | `#/generated/use/<model>.server`: `list`, `first`, `get`, `create`, `update`, `remove`, `saved` and `toggleSaved` where the model has them; the types of its record, values and condition | read and write that model, as the caller may |
+| **Several at once** | `#/generated/use/together.server`: `together` | the same, all or nothing |
+| **Who is asking** | `currentCaller` and the type `Caller` (`#/generated/use/caller.server`), `guardPage`, `pageAccess`, `app`, `language`, `now` | read |
 | **Hook points** | the types in `#/generated/hooks`, `actions/<name>`, `queries/<name>`, `incoming/<name>` and `custom` | what they are given |
 | **Telling** | `tell`, `tellMail` (`#/kit/tell.server`), `sendMail` (`#/kit/mail`) | send through the app's own settings |
-| **Drawing** | `PageHeader`, `Section`, `Hero`, `TextSection`, `MediaText`, `RecordCards`, `AppLink`, `SaveButton`, `contactHref`, the text functions of `format`, `time-text` and `zoned`, and `#/components/ui/*` | nothing but draw |
+| **Drawing** | `PageHeader`; `Section`, `Hero`, `TextSection`, `MediaText`, `RecordCards` and the type `LandingLink` (`#/kit/Landing`); `AppLink`, `SaveButton`, `contactHref`; the text functions of `format`, `time-text` and `zoned`; `#/components/ui/*` | nothing but draw |
 
-Beside them: `react`, `createServerFn` and `useServerFn` from `@tanstack/react-start`, the hooks for links and routes of `@tanstack/react-router`, `zod`, the packages `smithable.context.yml` declares (`setPackage`), and the project's other files in `src/custom/`. A test may also use `vitest` and `#/kit/testing` (§3.4).
+Beside them: `react`; `createServerFn` and `useServerFn` (`@tanstack/react-start`); `getRouteApi`, `Link` and the navigation hooks (`@tanstack/react-router`); `zod`; the packages `smithable.context.yml` declares; and the project's other files in `src/custom/`. A test may also use `vitest`, `outbox` (`#/kit/mail`) and `#/kit/testing` (§3.4).
+
+**A customized page starts from generated code,** so it imports what the generated page does (`#/kit/ModelTable`, the model's own server functions). The generator can make that starting file again at any time. What it imports is allowed in that one file, and nothing more.
 
 **A use module is a thin file.** It hands the call on to `<model>Data` and has only the arguments a caller outside the generated code should give:
 
 ```ts
 // src/generated/use/order.server.ts
 export const orders = {
-  /** The orders this person may read, newest first unless `order` says otherwise. */
-  list(caller: Caller, ask?: { where?: OrderWhere; order?: OrderSort; limit?: number }): Promise<Order[]>,
-  get(caller: Caller, id: number): Promise<Order | null>,
-  create(caller: Caller, values: OrderValues): Promise<Order>,
-  update(caller: Caller, id: number, values: Partial<OrderValues>): Promise<Order>,
-  remove(caller: Caller, id: number): Promise<void>,
+  /** The orders this person may read, newest first unless `order` says otherwise; all of them without `limit`. */
+  list(caller: Caller | null, ask?: { where?: OrderWhere; order?: OrderSort; limit?: number }): Promise<Order[]>,
+  get(caller: Caller | null, id: number): Promise<Order | null>,
+  create(caller: Caller | null, values: OrderValues): Promise<Order>,
+  update(caller: Caller | null, id: number, values: Partial<OrderValues>): Promise<Order>,
+  remove(caller: Caller | null, id: number): Promise<void>,
 };
 ```
 
 It has no Drizzle type in it. That is what lets the database under it change without the custom code.
 
-**A caller is handed out, not made up.** Access rests on the first argument, and `Viewer` is an ordinary object type today: `{ role: "admin", … }` type-checks. `Caller` is a `Viewer` with a mark only the generated code can give (a unique symbol that is not exported), and `null` for a visitor. `currentViewer`, an action, a hook and an incoming call give one. Making one up is then a type error, and a cast to it is refused by the check (§4).
+**A caller is handed out, not made up.** Access rests on the first argument, so a type is not enough: an object can be built, copied or changed.
+
+- `currentCaller`, an action, a hook, an incoming call and a daily job give a `Caller`: a frozen copy of who it is. `null` is a visitor, as today.
+- The module that makes them remembers each one it made. A use module refuses any other object, at run time: one written by hand, a copy with another role, one from a test helper outside a test.
+- The app's own caller, which a daily job gets, counts only while that job runs. Kept in a variable and used later, it is refused.
+- In types, `Caller` is a `Viewer` with a mark, so the mistake shows in the type check first. A function that takes a `Viewer` still accepts it: code written before does not change.
 
 **Not on the surface,** with what is used instead:
 
 | Not | Instead |
 |---|---|
 | `#/db`, `#/db/schema`, `drizzle-orm` | the use modules, `together` |
-| `<model>Data` and everything else in `generated/` and `kit/` that is not named above | ask for it to be added (§6) |
-| `process.env` | the target of an outgoing entry holds its address and secret as settings; `tell` calls it |
-| Node's own modules (`node:fs`, `node:child_process`, …) | nothing: a file is a record's file field |
-| `src/custom/auth.ts`, a plugin's folder | they have contracts of their own and are not held to this one |
+| `<model>Data`, and anything in `generated/`, `kit/` and `lib/` that is not named above | ask for it to be added (§6) |
+| Reading more than the caller may | a rule in the spec; else the owner's own code (§5) |
+| `process.env` | an outgoing entry's address and secret are settings; `tell` calls it |
+| Node's own modules (`node:fs`, …) | nothing: a file is a record's file field |
 
 `fetch` stays. A call that needs its answer at once has no other way, and on a hosted app it leaves through the host's own gate, as today.
+
+`src/custom/auth.ts` and a plugin's folder have contracts of their own and are not held to this one.
 
 ## 3. What has to be made first
 
 Without these, refusing `#/db` would only refuse useful code.
 
-1. **A filter by field names.** `list` takes a Drizzle condition. The API already turns `{ status: "open", startsAt: { from: … } }` into one, checked against the model (`whereOf` and `sortOf`, `kit/where.ts`). The use modules take the same object, typed per model. The kiosk's file needs only this.
-2. **Several changes, all or nothing.** `together(caller, (use) => { … })` runs its steps in one transaction; `use.orders.update(…)` makes the same checks as the function outside it. The steps are synchronous, as SQLite's transactions are. Hooks, mails and Activity's lines come after the commit, in the steps' order, and none of them when a step fails. Today each data function opens its own transaction, so the part inside it is taken out as a function that is given one. The generator does that in one place already (`eraseIn`). An incoming call's `claim` is the first step of the same thing, so a call is still marked done in the commit of its writes. The restaurant's read of one moment and the crm's series of follow-ups both become this.
-3. **A daily job has a caller.** `daily` is called with nothing today, so a job can only use the database. It gets the caller the timers have: the app itself, named as such in Activity. A job may then do what a timer may. This is an access rule and is reviewed as one.
-4. **A caller in a test.** `#/kit/testing`: `caller("sales")` gives one with that role and `visitor` is `null`. It is refused outside a test file and throws outside a test run. A test then makes its records the way the app does, and not by an insert that skips the rules.
+1. **A condition by field names.** The API already turns `{ status: "open", startsAt: { from: … } }` into a condition checked against the model (`whereOf` and `sortOf`, `kit/where.ts`), strict bounds too (`over`, `under`), which the kiosk needs. The use modules take the same object, typed per model.
 
-The three examples and `docs/site/code.md` change with it. The site's example is a merge of two customers, which `together` can say.
+2. **Several changes, all or nothing:** `together(caller, (use) => { … }, { claim? })`.
+   - The callback is synchronous, as SQLite's transactions are, and its functions are too: `use.orders.update(…)` returns the record and not a promise. A callback that returns a promise is refused, and the transaction undone.
+   - Each step makes the same checks as the function outside it, on the records as they are in that transaction. Its line in Activity and what the spec's outgoing entries queue are written *in* the transaction, as each data function does now: they are there if the change is.
+   - Hooks run after the commit, in the steps' order. When one throws, the others still run, and then the first error is thrown, marked as one that came after the change was saved. A single change has that mark today for a record made or changed (`committed`, `generated/hooks.ts`) and not for one deleted; it gets it there too.
+   - An incoming call's `claim` is given as an option and runs first in the same transaction, so the call is marked done in the commit of its writes, and the custom code never holds the transaction itself.
+   - `sendMail`, `tell` and `fetch` cannot be taken back, so they belong after it. The check refuses them inside the callback. One called from a helper inside it is not seen; the page about code says so.
+
+   Today each data function opens its own transaction, so the part inside is taken out as a function that is given one, as `eraseIn` is already.
+
+3. **A daily job has a caller.** `daily` is called with nothing today, so a job can act as a visitor or use the database. It gets the caller the timers have: the app itself, named as such in Activity. This is an access rule and is reviewed as one.
+
+4. **A caller in a test.** `#/kit/testing`: `caller("sales")` gives one with that role. It throws outside a test run. A test then makes its records the way the app does, and not by an insert that skips the rules.
+
+`docs/site/code.md` changes with it: its example becomes the CRM's *Schedule follow-ups*, the custom action the starter has.
 
 ## 4. The check
 
-**What it reads.** Each file under `src/custom/`, parsed (`@babel/parser`, which the CLI has), not matched by patterns. It refuses, with the line and what to use instead:
+**What it reads.** Each file under `src/custom/`, parsed (`@babel/parser`, which the CLI has), not matched by patterns, with every import resolved to the file it means. It refuses, with the line and what to use instead:
 
-- an import, re-export or `import()` of a module that is not on the surface, or of a name the surface does not have there;
-- `import *` of a module of the app, and an `import()` whose address is not a plain text: what it takes cannot be read;
-- `require`, `process.env`, `import.meta.env` other than `DEV`, `PROD` and `SSR`;
-- a cast to `Caller`;
-- `#/kit/testing` or `vitest` in a file that is not a test.
+- a module that is not on the surface, or a name the surface does not have there, by import or re-export;
+- `import *` and `import()` of a module of the app outside `src/custom/`, and an `import()` whose address is not a plain text: what they take cannot be read;
+- `require`, `process.env`, and `import.meta.env` other than `DEV`, `PROD` and `SSR`;
+- a test, or `#/kit/testing`, imported by a file that is not a test;
+- `sendMail`, `tell` or `fetch` in the callback of `together`.
 
 > src/custom/actions/plan.ts:3 uses #/db. Custom code reads and changes records through #/generated/use/order.server, which keeps the access rules.
 
-**Where it lives.** The list is data in the adapter (`surface.ts`), since it names the stack's modules; the generator writes it into the app's `README.md` for whoever writes there. The parser and the check are in the CLI. The app gets no lint tool, no new package and no test about Smithable: an exported app has nothing in it that refers to the check.
+**What is not on the surface today** is written down once, by the first `generate` or `upgrade` that has the check: `.smithable/custom-code.json`, committed with the app, lists each file with the modules and names it takes from outside. An update therefore turns no app red. The list only gets shorter: what a file no longer uses is taken off it.
 
-**Where it runs:**
+**Who is held to what:**
 
-| | When | A refusal |
+| | When | |
 |---|---|---|
-| **Smith** (`smithable code`, Ask, Studio) | on the coder's copy, before anything reaches the project | goes back to the coder once, with the lines above; the second time nothing is applied and the person is told why |
-| **MCP** | in the result of `smithable_verify`, and in every operation's result while a file is outside | a failed check, `surface`, beside `typecheck`; the agent's file stays, as a failed type check leaves it today |
-| **CLI** | `smithable verify`, `smithable validate` | the same check; `validate` reports it as a warning |
-| **Studio** | the change's line and the release review | in words, with the file |
+| **Smith** (`smithable code`, Ask, Studio) | on the coder's copy, before anything reaches the project | Every file he changes ends on the surface, *whole*: what it used from before goes too. A refusal goes back to the coder once, with the lines above. The second time nothing is applied, and the person is told why. |
+| **An agent through MCP** | in `smithable_verify`, and before each operation | A use that is neither on the surface nor on the list fails the check `surface`, beside `typecheck`. No operation is made through MCP until it is gone. The agent's file is left as it is, since it wrote it itself. |
+| **Publishing** | in the release review | The same failure stops the release, whoever wrote the file. The owner either changes it or says that the file is their own (§5). |
+| **A person's own edits** | `smithable validate`, `smithable verify` | `validate` warns; `verify` fails the check. Operations go on. |
 
-The instructions of the coder and of the MCP server carry the list instead of today's one sentence (B) or none (D), so the check is the second thing that stops a mistake and not the first.
+The instructions of the coder and of the MCP server carry the list, instead of today's one sentence (B) or none (D). The check is the second thing that stops a mistake, not the first.
 
-**Nothing new from outside.** An app made before this has files that are outside already. The check does not fail them: it lists them. What is refused is a *change by Smith* that leaves a file with an import from outside that it did not have before. A file is never made worse, and an app that has never been checked does not turn red with an update.
+**Packages.** A declared package is allowed because a person has said yes to it by name and version. Smith may propose one, as a change of its own before the code that needs it. What a package does inside is not read.
 
-**What it is not.** It is not a sandbox. Code that wants to get round it can, and what keeps an app apart from others is the host's own isolation. It keeps honest code on interfaces that are tested, and says when code is not. The words in Studio and in the docs say no more than that.
+**Where it lives.** The list is data in the adapter (`surface.ts`), since it names the stack's modules; the generator writes it into the app's `README.md` for whoever writes there. The parser and the check are in the CLI. The app gets no lint tool, no new package and no test about Smithable.
+
+**What it is not.** It is not a sandbox. Code that wants to get round it can, and what keeps one app apart from another is the host's own isolation. An agent with its own editor on the owner's machine can write anything there, this list too; it is then in the diff. What the check gives is that nothing Smith applies, and nothing that is published, leaves the surface without someone having said so. The words in Studio and in the docs claim no more than that.
 
 ## 5. An owner's own code
 
-The owner of a local project may go outside. It is said per file, in the file that says how the app is built:
+The owner of a local project may go outside, one file at a time: `smithable own src/custom/actions/merge.ts`, and `--back` to undo it. The file is put under `own` in `.smithable/custom-code.json`, as one commit that `smithable undo` takes back. It is how the project is checked and not what the app is, so it is no key in a spec file.
 
-```yaml
-# smithable.context.yml
-ownCode: [src/custom/actions/merge-customers.ts]   # not held to the approved surface
-```
+- What it means is said before it is done: "This file may use the database directly. Its access rules are then yours to keep, and an update of Smithable may break it."
+- It is a command for a person. It is not an operation, no model or MCP client is offered it, and the coder cannot write outside `src/custom/`.
+- **Smith does not write in such a file.** Asked to, he says that it is the owner's own and why. A file that Smith does change may go on importing one that it imported already, and may not start to.
+- `verify` names the files each time: "1 file is outside the approved surface by your choice."
+- A host may refuse them when an app is published; the check takes that as an option. The engine's default is to allow them.
 
-- `freeFile <path>` adds one and `holdFile <path>` takes it out. Both are ordinary changes: one commit, one undo. Neither is offered to a model or an MCP client, in the way of `confirmRule`, and a change by Smith that touches the key is refused.
-- The consequence is said before it is done: "This file may use the database directly. Its access rules are then yours to keep, and an update of Smithable may break it."
-- `verify` names the files each time: "1 file is outside the approved surface by your choice." It is a passed check with a note, never a silent one.
-- Smith does not write in such a file unless the person names it, and says first that its access rules are not checked.
-- An agent on the owner's own machine can edit any file, this one too. Then it is in the diff and in what `verify` says. That is as far as it goes on a machine that is the owner's.
-- A host may refuse free files when an app is published. The check takes that as an option; the engine's default is to allow them.
-
-**The five questions of ARCHITECTURE §2.4,** since `ownCode` is a new key. *Common:* any app with code of its own may need it. *Deterministic:* a list of paths. *Less ambiguity:* without it, a file outside the surface is either a mistake or a choice, and nobody can tell which. *Neutral:* it names no technology, and stands in the one file that may. *Better than free text:* `guidance` is read by a model and cannot be checked. A comment at the top of the file was the other way: it needs no key, but the coder that writes the file could write it too.
+**A starter may bring one.** The restaurant's read of today's menu becomes a small file of its own, apart from the section that draws it, with its tests: a draft, a menu still to come and a page the visitor may not open all give nothing. Smith can then change how the menu looks and not what is let out. If more apps need to show a part of what a visitor may not read, that is a rule for the spec and gets a note of its own.
 
 ## 6. How it stays the same
 
-- **Each entry has a test that names it.** A test in the adapter goes through `surface.ts`: the module exists in every example app that should have it, exports the name, and is covered by the test the entry names. Its written signatures are kept as a snapshot, so a changed argument fails until someone has decided on it.
-- **Adding is free.** A name is added with its test and a line in the CHANGELOG. Smith asking for something that is missing is worth a task: it is how the list grows.
-- **Taking away takes two releases of the stack profile.** The old name stays, marked `@deprecated` with what replaces it, until the profile after next. The check says it as a warning first. `smithable upgrade` lists the files that use one, as it lists those that no longer type-check.
-- **The rest of `kit/` and `generated/` is ours to change** in any release, as it is today. The difference is that this is now written down, and that code on the surface does not notice.
-- An app that is detached keeps the use modules as ordinary files.
+- **Each entry has a test that names it.** A test in the adapter goes through `surface.ts`: the module exists in every example app that should have it, exports the name, and is covered by the test the entry names. The written signatures are kept as a snapshot, so a changed argument fails until someone has decided on it.
+- **What the generator writes passes.** Every stub, and a customized page of each kind, goes through the check as it is made.
+- **Adding is free.** A name is added with its test and a line in the CHANGELOG. When Smith had to give up for something that is missing, that is worth a task: it is how the list grows.
+- **Taking away takes two releases of the stack profile.** The old name stays, marked `@deprecated` with what replaces it, until the profile after next, and the check warns. `smithable upgrade` lists the files that use one, as it lists those that no longer type-check.
+- **The rest of `kit/` and `generated/` is ours to change** in any release, as today. The difference is that this is written down.
+- A detached app keeps the use modules as ordinary files.
 
 ## 7. The slices
 
-Each is one pull request with its tests; a slice that changes what ARCHITECTURE §6.4 says changes it there.
+Each is one pull request with its tests, and changes what ARCHITECTURE §6.4 says with it.
 
-1. **The use modules and the caller:** the filter by field names, the marked `Caller`, `caller()` for tests, the kiosk example on them. *Done when* every example app type-checks, a made-up caller does not, and the access tests pass through a use module for every role.
-2. **`together`, and the daily job's caller:** the transaction parts taken out of the data functions, `claim` on it, the restaurant and crm examples and the site's page. *Done when* a failing third step leaves no record, no hook run, no mail and no line in Activity. On the sensitive list: it touches access and what is sent.
-3. **The list and the check:** `surface.ts` with its own test, the check in the coder's path and in `verify`, the instructions of the coder and of MCP. *Done when* the draft of a scripted coder that imports `#/db` is refused with the right line, the second round is made, nothing is applied after it, and all examples pass.
-4. **An owner's own files:** `ownCode`, its two operations, the words in `verify`, Studio and the release review. *Done when* a model and an MCP client cannot reach either operation, and undo takes a freed file back.
-
-Slices 1 and 3 can be made side by side; the check goes on for Smith only when 2 is in, since code that needs a transaction has nowhere to go before that.
+1. **The caller and the use modules,** the condition by field names, `caller()` for tests. The kiosk's file, the status page's and the restaurant's two that only read go over to them. *Done when* a built, copied, changed and outlived caller is each refused; the access tests pass through a use module for every role; and an app with code from before (a `Viewer` parameter, an incoming handler with two arguments, a daily job with none, a plugin's hooks) type-checks and passes unchanged. **Sensitive:** access.
+2. **`together`, the daily job's caller and `claim` on it.** The CRM's action and the site's page go over. *Done when* a failing third step leaves no record, no line in Activity, nothing queued and no hook run; a hook that fails after the commit leaves the change, runs the others and is marked; a call delivered twice acts once; and a caller without the right is refused at the step that needs it. **Sensitive:** access and what is sent.
+3. **The list and the check,** with what is outside today written down, in the coder's path, `verify`, MCP and the release review. *Done when* a scripted coder's draft that uses `#/db` is refused with the right line and its corrected second one is applied; a second bad one applies nothing; an operation through MCP is refused until the file is right; an app from before stays green; every stub and example passes; and a detached app builds. It can be written beside slice 1, but goes on after slice 2, since code that needs a transaction has nowhere to go before that.
+4. **An owner's own files:** `smithable own`, the words in `verify`, Studio and the release review, the restaurant's file. *Done when* no model or MCP client can reach it, Smith refuses to write in such a file or to start importing it, and undo takes it back.
 
 ## 8. Not in it
 
 - Components ready to use, built on this surface. They are a later step and need it first.
 - Limits on what a page may load in the browser: that is the app's content policy.
-- Custom sign-in (`src/custom/auth.ts`) and project plugins, which have their own contracts.
+- Custom sign-in and project plugins, which have their own contracts.
 - A check of what the code *means*. A rule it should follow has a test, as today (ARCHITECTURE §9.1).
