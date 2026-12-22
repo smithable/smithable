@@ -131,6 +131,11 @@ test("a browser package that a server's package links to, however far, counts as
   const peer = (path) => lock().replace("{middle: 1.0.0}", `{middle: 1.0.0, ours: 'link:${path}'}`);
   assert.throws(() => view(peer("vendor")), /links to vendor/);
   assert.equal(view(peer("packages/core")), false);
+  const without = lock().replace(
+    /^importers:/gm,
+    "settings: {excludeLinksFromLockfile: true}\nimporters:",
+  );
+  assert.throws(() => view(without), /excludeLinksFromLockfile/);
   // A generated app only builds with it; a package of the engine that depends on it runs it.
   const css = lock().replaceAll("api", "tailwindcss");
   assert.equal(lockedReleases(css).get("tailwindcss@1.0.0").server, true);

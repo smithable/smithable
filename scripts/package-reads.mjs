@@ -90,7 +90,12 @@ export function lockedReleases(text) {
   for (const document of parseAllDocuments(text)) {
     if (document.errors.length)
       throw new Error(`the lockfile cannot be read: ${document.errors[0]}`);
-    const { importers = {}, packages = {}, snapshots = {}, overrides = {} } = document.toJS() ?? {};
+    const lock = document.toJS() ?? {};
+    const { importers = {}, packages = {}, snapshots = {}, overrides = {} } = lock;
+    if (lock.settings?.excludeLinksFromLockfile)
+      throw new Error(
+        "the lockfile leaves out links between our packages (excludeLinksFromLockfile)",
+      );
     const overridden = Object.entries(overrides).flatMap(overriddenNames);
     const key = (name, version) =>
       `${name}@${version}` in snapshots ? `${name}@${version}` : version;
