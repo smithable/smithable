@@ -62,7 +62,14 @@ function nodePackages(importers) {
   for (const path of found)
     for (const [group, entries] of groupsOf(importers[path]))
       for (const { version } of TOOLS.includes(group) ? [] : Object.values(entries))
-        if (version.startsWith("link:")) found.add(posix.join(path, version.slice(5)));
+        if (version.startsWith("link:")) {
+          const target = posix.join(path, version.slice(5));
+          if (!(target in importers))
+            throw new Error(
+              `the lockfile cannot be read: ${path} links to ${target}, no workspace package`,
+            );
+          found.add(target);
+        }
   return found;
 }
 
@@ -104,8 +111,12 @@ export function lockedReleases(text) {
       if (!(at in snapshots)) throw new Error(`the lockfile cannot be read: it has no ${at}`);
       server.add(at);
       const { dependencies, optionalDependencies } = snapshots[at] ?? {};
-      for (const [name, version] of Object.entries({ ...dependencies, ...optionalDependencies }))
+      for (const [name, version] of Object.entries({ ...dependencies, ...optionalDependencies })) {
+        // Here a link is from the root, and nodePackages has not seen it.
+        if (version.startsWith("link:") && !inNode.has(posix.normalize(version.slice(5))))
+          throw new Error(`the lockfile cannot be read: ${at} links to ${version.slice(5)}`);
         queue.push(key(name, version));
+      }
     }
     const names = new Set([...server].map(bare));
     for (const [id, { resolution }] of Object.entries(packages)) {

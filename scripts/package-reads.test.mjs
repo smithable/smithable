@@ -50,6 +50,7 @@ importers:
     dependencies:
       api: {specifier: ${api}, version: ${api}(peer@1.0.0)}
       '@smithable/core': {specifier: 'workspace:*', version: link:../core}
+  packages/core: {}
   apps/studio:
     dependencies:
       view: {specifier: ${view}, version: ${view}}
@@ -125,6 +126,11 @@ test("a browser package that a server's package links to, however far, counts as
   assert.equal(view(linked("dependencies")), true);
   assert.equal(view(linked("devDependencies")), false);
   assert.equal(view(lock()), false);
+  // One that cannot be followed is refused, from a package of ours or from the registry's.
+  assert.throws(() => view(lock().replace("link:../core", "link:../../vendor")), /links to vendor/);
+  const peer = (path) => lock().replace("{middle: 1.0.0}", `{middle: 1.0.0, ours: 'link:${path}'}`);
+  assert.throws(() => view(peer("vendor")), /links to vendor/);
+  assert.equal(view(peer("packages/core")), false);
   // A generated app only builds with it; a package of the engine that depends on it runs it.
   const css = lock().replaceAll("api", "tailwindcss");
   assert.equal(lockedReleases(css).get("tailwindcss@1.0.0").server, true);
