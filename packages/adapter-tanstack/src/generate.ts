@@ -48,6 +48,7 @@ import { mergeActionModule, mergeActionServer } from "./merge.js";
 import { named, nameModule } from "./names.js";
 import { closesModule, closing } from "./occupies.js";
 import {
+  hasOutbox,
   linkEntries,
   linkedModels,
   liveModels,
@@ -250,6 +251,7 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
         "inArray",
       ]);
   if (content?.languages?.length) translatedApp(files, ctx);
+  if (hasOutbox(ir)) outboxStart(files);
   if (files.some((f) => f.path === "src/lib/auth.ts")) personTime(files);
   if (files.some((f) => f.path === "src/lib/auth.ts") && ir.models.some((m) => m.window))
     seesAll(files);
@@ -379,6 +381,22 @@ const personTime = createMiddleware().server(({ request, next }) =>
     .split('import { traced } from "#/kit/trace.server";')
     .join(`import { inPersonTime } from "#/kit/person-time.server";
 ${start.content.includes('from "#/lib/auth"') ? "" : 'import { auth } from "#/lib/auth";\n'}import { traced } from "#/kit/trace.server";`);
+}
+
+/**
+ * The outbox starts with its module, which only a page that sends would load. The host asks for the
+ * app's health by itself, so what was queued before a restart goes out without a visitor.
+ */
+function outboxStart(files: { path: string; content: string }[]): void {
+  const health = files.find((f) => f.path === "src/routes/health.ts");
+  if (!health) return;
+  health.content = health.content
+    .split('import { db } from "#/db";\n')
+    .join('import { db } from "#/db";\nimport { log } from "#/kit/log.server";\n')
+    .split("        return Response.json")
+    .join(`        // Starts the outbox after a restart; whether it could is not the app's health.
+        import("#/kit/outgoing.server").catch((error) => log.error("The outbox did not start", { error }));
+        return Response.json`);
 }
 
 /**
@@ -867,13 +885,12 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       {
         // Outgoing mail (integrations.md §4.1b): the outbox and its sender.
-        files: [
-          "src/kit/outgoing.ts",
-          "src/kit/outgoing.server.ts",
-          "src/kit/call.server.ts",
-          // Telling from src/custom code (integrations.md §4.3).
-          "src/kit/tell.server.ts",
-        ],
+        files: ["src/kit/outgoing.ts", "src/kit/outgoing.server.ts", "src/kit/call.server.ts"],
+        used: ({ ir }) => hasOutbox(ir),
+      },
+      {
+        // Telling from src/custom code (integrations.md §4.3).
+        files: ["src/kit/tell.server.ts"],
         used: ({ ir }) => ir.outgoing.length > 0,
       },
       {

@@ -24,6 +24,7 @@ import { hasKeys } from "../keys.js";
 import { nameFunction } from "../names.js";
 import { actionGivesUp, byRole, closing, keepsPlace, movingKeys } from "../occupies.js";
 import "../payments.js";
+import { sendable } from "../outgoing.js";
 import {
   addable,
   addressOwnedForm,
@@ -992,9 +993,10 @@ function changeTells(model: ModelIR, t: Texts, ir: SpecIR) {
  * "Contact the owner" (marketplace.md §2.4): a server function that mails the record's owner (or
  * the user a field names), with the record's title and link in the subject and the sender as
  * reply-to, limited like other writes; the recipient's address never leaves the server. With
- * `keep`, a copy is stored through that model's create rule before the mail is sent
- * (src/kit/contact.server.ts), and an app with an outbox sends it from there. With `keep` alone it
- * mails nobody: the kept record is made as any other, so the app's own outgoing entries tell of it.
+ * `keep`, a copy is stored through that model's create rule, also when nobody can be mailed (if it
+ * has all the sender wrote); the mail follows it (src/kit/contact.server.ts) by the outbox, with
+ * the copy's own fields and link. With `keep` alone it mails nobody: the kept record is made as any
+ * other, so the app's own outgoing entries tell of it.
  */
 function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR) {
   const contact = page.contact as { to?: string; keep?: string; link?: string };
@@ -1012,12 +1014,17 @@ function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR) {
   // A kept copy: the keep model's name, email and message fields, and its one reference to this
   // page's model, which the server fills with the record (never from the request).
   const linkKey = contact.link ? `${contact.link}Id` : undefined;
-  // Only a kept message: the outbox would keep one the app says it does not.
-  const queued = mails && keep !== undefined && ir.outgoing.length > 0;
   const sent = ["name", "email", "message"];
+  // A copy without one of them cannot stand in for the mail: with nobody to mail, it is refused.
+  const whole = keep && sent.every((f) => keep.fields.some((k) => k.name === f));
   // Fields of its own the sender fills: then the block asks the kept model's form, the landing
   // contact form's (ModelForm, by its rule), with the reference left out.
   const asks = keep ? keepAsks(keep, contact.link) : false;
+  // What the mail says beside the message: the fields the sender filled in. Its link is the copy's
+  // page, where it has one.
+  const more =
+    mails && keep && asks ? sendable(keep).filter((f) => asked(keep, contact.link)(f)) : [];
+  const keptRoute = keep && ir.pages.find((p) => pageModel(p) === keep.name)?.route;
   const kept = keep
     ? [
         ...(asks ? ["...fields"] : []),
@@ -1050,18 +1057,17 @@ function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR) {
           : `    const recipient = ${contact.to === "owner" && creatorOwned(model) ? `${n.data}.ownerOf(viewer, row.id)` : `row.${key}`};
     const to = recipient ? db.select({ email: user.email }).from(user).where(eq(user.id, recipient)).get() : undefined;`
       }
-    if (!to?.email) throw new Error("The ${quotedText(recipient)} cannot be reached.");
-`
+${whole ? "" : `    if (!to?.email) throw new Error("The ${quotedText(recipient)} cannot be reached.");\n`}`
     : "";
   const mail = mails
     ? `    const name = ${title === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : `String(row.${title})`};
-    const link = \`\${process.env.BETTER_AUTH_URL ?? ""}${page.route === "/" ? "" : page.route}/\${row.id}\`;
-    const mail = {
-      to: to.email,
+    // The record's address, or that of the copy that is kept.
+    const mail = (path: string${more.length ? ", more: string" : ""}) => ({
+      to: to?.email,
       replyTo: \`"\${sender.name.replace(/["\\\\<>\\r\\n]/g, "")}" <\${sender.email}>\`,
       subject: \`About “\${name}”\`,
-      text: \`\${sender.name} (\${sender.email}) wrote about “\${name}”:\\n\\n\${sender.message}\\n\\n\${link}\\n\`,
-    };
+      text: \`\${sender.name} (\${sender.email}) wrote about “\${name}”:\\n\\n\${sender.message}\\n\\n${more.length ? "${more}" : ""}\${process.env.BETTER_AUTH_URL ?? ""}\${path}\\n\`,
+    });
 `
     : "";
   return {
@@ -1070,9 +1076,9 @@ import { getRequestHeaders } from "@tanstack/react-start/server";
 ${mails ? 'import { eq } from "drizzle-orm";\n' : ""}import { z } from "zod";
 ${mails ? 'import { db } from "#/db";\nimport { user } from "#/db/schema";\n' : ""}import { ${n.data} } from "#/generated/${kebab(model.name)}.server";
 ${kn && keep ? `import { ${kn.data} } from "#/generated/${kebab(keep.name)}.server";\n` : ""}${asks && kn ? `import { ${kn.ui} as keptUi } from "${kn.module}";\nimport { ${kn.schema} as keptSchema } from "${kn.module}.schema";\n` : ""}import { ContactOwner } from "#/kit/ContactOwner";
-import { ${mails ? "mailOwner, " : ""}sendOnce } from "#/kit/contact.server";
+import { ${more.length ? "fieldLines, " : ""}${mails ? "mailOwner, " : ""}sendOnce } from "#/kit/contact.server";
 import { writeAllowed } from "#/kit/limit";
-${mails ? 'import { mailConfigured } from "#/kit/mail";\n' : ""}${queued ? 'import { queueContact } from "#/kit/outgoing.server";\n' : ""}import { currentViewer } from "#/lib/viewer.server";
+${mails ? 'import { mailConfigured } from "#/kit/mail";\n' : ""}${mails && keep ? 'import { queueContact } from "#/kit/outgoing.server";\n' : ""}import { currentViewer } from "#/lib/viewer.server";
 `,
     fn: `
 /** A message about this ${inert(n.label.toLowerCase())} ${mails ? `to its ${inert(recipient)}, by mail; their address stays here` : "kept by the app"}. */
@@ -1090,11 +1096,12 @@ ${mail}    await sendOnce(data._once, [${JSON.stringify(page.id)}, row.id, viewe
       ${mails ? "const kept = " : ""}await ${kn.data}.create(viewer, { ${kept.join(", ")} });${
         mails
           ? `
-      await mailOwner(viewer, mail, { model: ${JSON.stringify(keep.name)}, record: kept.id }${queued ? ", queueContact" : ""});`
+      const about = { model: ${JSON.stringify(keep.name)}, record: kept.id };
+      await mailOwner(viewer, mail(${keptRoute ? pathTo(keptRoute, "kept") : pathTo(page.route, "row")}${more.length ? `, fieldLines(keptUi, ${JSON.stringify(more.map((f) => f.name))}, kept, app)` : ""}), about, queueContact);`
           : ""
       }`
         : `
-      await mailOwner(viewer, mail);`
+      await mailOwner(viewer, mail(${pathTo(page.route, "row")}));`
     }
     });
     return { sent: true, kept: ${mails ? "!mailConfigured()" : "false"} };
@@ -1129,13 +1136,18 @@ ${mail}    await sendOnce(data._once, [${JSON.stringify(page.id)}, row.id, viewe
  * message and its reference to the record): the ones its form asks (not filled by the app).
  */
 function keepAsks(keep: ModelIR, link: string | undefined): boolean {
-  return keep.fields.some(
-    (f) =>
-      !f.formula &&
-      !f.byApp &&
-      f.name !== link &&
-      f.name !== keep.ownedBy &&
-      !(f.type.kind === "relation" && f.type.many) &&
-      !["name", "email", "message"].includes(f.name),
-  );
+  return keep.fields.some(asked(keep, link));
 }
+
+/** Whether a field of the kept model is one its form asks. */
+const asked = (keep: ModelIR, link: string | undefined) => (f: FieldIR) =>
+  !f.formula &&
+  !f.byApp &&
+  f.name !== link &&
+  f.name !== keep.ownedBy &&
+  !(f.type.kind === "relation" && f.type.many) &&
+  !["name", "email", "message"].includes(f.name);
+
+/** A record's path in the generated code. */
+const pathTo = (route: string, record: string) =>
+  `\`${route === "/" ? "" : route}/\${${record}.id}\``;

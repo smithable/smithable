@@ -16,6 +16,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, request } from "node:http";
@@ -4887,6 +4888,85 @@ async function marketplaceFlow(dir, base) {
     failures.push("marketplace flow");
   } finally {
     await browser.close();
+  }
+}
+
+/**
+ * The builder as an engine before T4667 made it, without the outbox's tables, then upgraded: the
+ * migration it had stays as it is, and the one added only creates those tables and their indexes.
+ * Applied to a database that has a message in it, it leaves the message and makes an outbox that
+ * takes a row and finds the due ones by its index.
+ */
+function contactOutboxMigration(dir) {
+  const older = `${dir}-older`;
+  const put = (path, text) => writeFileSync(join(older, path), text);
+  const text = (path) => readFileSync(join(dir, path), "utf8");
+  // As the app's src/db/index.ts applies them.
+  const migrated = (code) =>
+    JSON.parse(
+      run(
+        "node",
+        [
+          "-e",
+          `const db = new (require("better-sqlite3"))("app.db");
+db.pragma("foreign_keys = OFF");
+require("drizzle-orm/better-sqlite3/migrator").migrate(require("drizzle-orm/better-sqlite3").drizzle(db), { migrationsFolder: "drizzle" });
+db.pragma("foreign_keys = ON");
+${code}`,
+        ],
+        older,
+      ),
+    );
+  const kept = `const kept = () => db.prepare("SELECT * FROM enquiries").all();`;
+  const migrations = () =>
+    readdirSync(join(older, "drizzle"))
+      .filter((f) => f.endsWith(".sql"))
+      .sort()
+      .map((f) => readFileSync(join(older, "drizzle", f), "utf8"));
+  try {
+    mkdirSync(join(older, "src/db"), { recursive: true });
+    for (const file of ["package.json", "drizzle.config.ts"]) put(file, text(file));
+    symlinkSync(join(dir, "node_modules"), join(older, "node_modules"));
+    const schema = text("src/db/schema.ts");
+    const before = schema.replace(
+      /export const outgoing(?:Mail|Call) = sqliteTable\([\s\S]*?\n\);\n/g,
+      "",
+    );
+    if (before === schema) throw new Error("the builder's schema has no outbox");
+    put("src/db/schema.ts", before);
+    run("node_modules/.bin/drizzle-kit", ["generate"], older);
+    const had = migrations();
+    const message = migrated(`${kept}
+db.prepare("INSERT INTO enquiries (name, email, message, status, follow_up_on, created_at, updated_at) VALUES ('Sample', 'sample@example.com', 'Paint the porch', 'new', '2026-01-02', 1, 1)").run();
+console.log(JSON.stringify(kept()));`);
+    if (message.length !== 1) throw new Error("the older app did not keep the message");
+    put("src/db/schema.ts", schema);
+    run("node_modules/.bin/drizzle-kit", ["generate"], older);
+    const has = migrations();
+    if (has.length !== had.length + 1 || had.some((sql, i) => sql !== has[i]))
+      throw new Error(`${had.length} migrations became ${has.length}, or one of them changed`);
+    for (const sql of has.at(-1).split("--> statement-breakpoint"))
+      if (!/^\s*CREATE (?:TABLE|INDEX) `outgoing_(?:mail|call)/.test(sql))
+        throw new Error(`the added migration does more than create the outbox: ${sql.trim()}`);
+    const after = migrated(`${kept}
+db.prepare("INSERT INTO outgoing_mail (created_at, entry, \\"to\\", subject, text, next_at) VALUES (1, ':contact', 'owner@example.com', 'Sample', 'Paint the porch', 1)").run();
+db.prepare("INSERT INTO outgoing_call (created_at, entry, target, body, next_at) VALUES (1, 'sample', 'sample', '{}', 1)").run();
+const due = (table) => {
+  const sql = "FROM " + table + " WHERE sent_at IS NULL AND failed_at IS NULL AND next_at <= 2";
+  return { rows: db.prepare("SELECT tries " + sql).all(), plan: db.prepare("EXPLAIN QUERY PLAN SELECT tries " + sql).all().map((r) => r.detail).join() };
+};
+console.log(JSON.stringify({ kept: kept(), broken: db.pragma("foreign_key_check"), mail: due("outgoing_mail"), call: due("outgoing_call") }));`);
+    if (JSON.stringify(after.kept) !== JSON.stringify(message) || after.broken.length)
+      throw new Error(`the upgrade changed the kept message: ${JSON.stringify(after)}`);
+    for (const table of ["mail", "call"])
+      if (
+        after[table].rows.length !== 1 ||
+        after[table].rows[0].tries !== 0 ||
+        !after[table].plan.includes(`outgoing_${table}_due`)
+      )
+        throw new Error(`the added outbox does not work: ${JSON.stringify(after[table])}`);
+  } finally {
+    rmSync(older, { recursive: true, force: true });
   }
 }
 
@@ -12795,6 +12875,11 @@ test("the session cookie's name and attributes", async () => {
       }
       if (example === "restaurant") await restaurantFlow(base);
       if (example === "painter") await painterFlow(dir, base);
+      if (example === "builder")
+        step(
+          "an app made before its contact form had an outbox gets it by one added migration",
+          () => contactOutboxMigration(dir),
+        );
       if (example === "crm") {
         await importFlow(dir, base);
         const browser = await chromium.launch();
