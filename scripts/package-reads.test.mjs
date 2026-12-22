@@ -120,6 +120,17 @@ test("a lockfile's other forms: an alias by its own name, a release in two docum
     )
     .replaceAll("  lint@1.0.0:", "  drizzle-kit@0.31.1:");
   assert.equal(lockedReleases(alias).get("drizzle-kit@0.31.1").server, true);
+  const pulledIn = lock()
+    .replace(
+      "  lint@1.0.0: {}",
+      "  lint@1.0.0:\n    dependencies: {drizzle-kit: 0.31.1}\n  drizzle-kit@0.31.1: {}",
+    )
+    .replace(
+      "packages:\n  api",
+      "packages:\n  drizzle-kit@0.31.1:\n    resolution: {integrity: sha512-d}\n  api",
+    );
+  assert.equal(lockedReleases(pulledIn).get("drizzle-kit@0.31.1").server, true);
+  assert.equal(lockedReleases(pulledIn).get("lint@1.0.0").server, false);
   const tool = lock()
     .split("\n---\n")[1]
     .replace("  packages/cli:\n    dependencies:", "  packages/cli:\n    devDependencies:");
@@ -135,8 +146,16 @@ test("a lockfile's other forms: an alias by its own name, a release in two docum
 });
 
 test("an override in the lockfile and a pin in two groups need a read; two files for one release stop the check", () => {
-  for (const key of ["lint", "view>lint", "lint@1", "'@s/view@1>lint@^1.0.0'"]) {
-    const overridden = `${lock()}overrides:\n  ${key}: 1.0.0\n`;
+  for (const [key, value] of [
+    ["lint", "1.0.0"],
+    ["view>lint", "1.0.0"],
+    ["lint@1", "1.0.0"],
+    ["'@s/view@1>lint@^1.0.0'", "1.0.0"],
+    ["'lint@>=1.0.0'", "1.0.0"],
+    ["'view@1 || >=2>lint@<1 || >1'", "1.0.0"],
+    ["other", "npm:lint@1.0.0"],
+  ]) {
+    const overridden = `${lock()}overrides:\n  ${key}: ${value}\n`;
     const releases = lockedReleases(overridden);
     assert.equal(releases.get("lint@1.0.0").server, true, key);
     assert.equal(releases.get("view@1.0.0").server, false, key);

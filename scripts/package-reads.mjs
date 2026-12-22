@@ -51,6 +51,16 @@ const idOf = (key) => {
   return { name: key.slice(0, at), version: key.slice(at + 1) };
 };
 
+/**
+ * The packages one override touches: "parent@1>name@>=2" names the last one, split where pnpm splits
+ * it (a ">" after a space, "|" or "@" belongs to a range), and "npm:other@3" puts another in its place.
+ */
+function overriddenNames([selector, value]) {
+  const name = (text) => text.replace(/(?<=.)@.*$/, "");
+  const target = name(selector.split(/(?<=[^ |@])>/).at(-1));
+  return value.startsWith("npm:") ? [target, name(value.slice(4))] : [target];
+}
+
 /** A pnpm lockfile's releases, as "name@version" with the hash of each file and whether a server runs it. */
 export function lockedReleases(text) {
   const releases = new Map();
@@ -58,13 +68,7 @@ export function lockedReleases(text) {
     if (document.errors.length)
       throw new Error(`the lockfile cannot be read: ${document.errors[0]}`);
     const { importers = {}, packages = {}, snapshots = {}, overrides = {} } = document.toJS() ?? {};
-    // "parent@1>name@2" overrides name: every release of it needs a read, wherever it is used.
-    const overridden = Object.keys(overrides).map((key) =>
-      key
-        .split(">")
-        .at(-1)
-        .replace(/(?<=.)@.*$/, ""),
-    );
+    const overridden = Object.entries(overrides).flatMap(overriddenNames);
     const key = (name, version) =>
       `${name}@${version}` in snapshots ? `${name}@${version}` : version;
     const queue = Object.entries(importers).flatMap(([importer, groups]) =>
@@ -75,6 +79,8 @@ export function lockedReleases(text) {
           .filter((at) => runsInServer(importer, group, idOf(bare(at)).name)),
       ),
     );
+    // A sensitive package counts wherever it is, also where only a tool pulls it in.
+    queue.push(...Object.keys(snapshots).filter((at) => SENSITIVE.includes(idOf(bare(at)).name)));
     const server = new Set();
     for (const at of queue) {
       if (server.has(at) || at.startsWith("link:")) continue; // link: is a package of this repository
