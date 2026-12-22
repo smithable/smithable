@@ -7209,14 +7209,20 @@ async function askPanelFlow(dir, base) {
             }),
           [words, isFinal, which],
         );
+      // Heard words come from outside React, which draws them a moment later: wait for that.
       await hear("my ta", false);
+      await askSheet.locator('[data-part="dictation-hearing"]').waitFor();
       if ((await questionBox.inputValue()) !== "show")
         throw new Error("words still being worked on were put in the box");
       await hear("my tasks", true);
-      if ((await questionBox.inputValue()) !== "show my tasks")
-        throw new Error(
-          `dictation did not add to what was typed: ${await questionBox.inputValue()}`,
-        );
+      const until = Date.now() + 5000 * P;
+      while ((await questionBox.inputValue()) !== "show my tasks") {
+        if (Date.now() > until)
+          throw new Error(
+            `dictation did not add to what was typed: ${await questionBox.inputValue()}`,
+          );
+        await page.waitForTimeout(50);
+      }
       // Never sent by itself: no turn in the log.
       if (await askSheet.locator('[data-chat="turn"]').count())
         throw new Error("dictation sent the question");
