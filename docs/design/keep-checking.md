@@ -1,6 +1,6 @@
 # Keep checking this: a rule the owner confirmed, checked after every change (design)
 
-Status: proposed 2026-12-22 (T4641), the first slice of business scenarios written as examples (T503). Johan's yes the same day to "Keep checking this (Smithable rechecks a business rule after every change)". One slice only: the cancelling deadline in Booking. Nothing is built. Builds on [change-verified.md](change-verified.md) (what a change verified), [booking.md](booking.md) §6 and §7 (the deadlines) and the app's development clock ([sample-users.md](sample-users.md) §3).
+Status: proposed 2026-12-22 (T4641), the first slice of business scenarios written as examples (T503). Johan's yes the same day to "Keep checking this (Smithable rechecks a business rule after every change)". One slice only: the cancelling deadline in Booking. Nothing is built. Builds on [change-verified.md](change-verified.md) (what a change verified) and [booking.md](booking.md) §6 and §7 (the deadlines).
 
 ## 1. Why the app's own tests are not enough
 
@@ -21,7 +21,7 @@ So the expectation must be kept apart from the rule, in the owner's words, and m
 ## 2. What the owner does
 
 1. **Asks.** Beside the deadline in Studio: *Keep checking this*. (Later: the same from Smith.)
-2. **Answers, before seeing what the app does.** Studio makes three moments around the deadline by rule, with no model, and asks each as a question: "A class starts at 18:00. At 17:50, may a member cancel their place?" Yes or No. The app's present behaviour is not shown or preselected, since a confirmed copy of what the app does would prove nothing.
+2. **Answers, before seeing what the app does.** Studio makes three moments around the deadline by rule, with no model, and asks each as a question: "A class starts at 18:00. At 17:50, may a member cancel their place? At 18:00, as it starts? At 19:00?" Yes or No to each. The app's present behaviour is not shown or preselected, since a confirmed copy of what the app does would prove nothing.
 3. **Confirms** the sentence and the three answers together.
 4. **Sees it run.** When an answer is not what the app does, the check fails at once: the first fault it finds may be one that was there already.
 
@@ -37,9 +37,9 @@ rules:
     about: Booking.capacity.cancelUntil
     as: member
     examples:
-      - { at: 1 day before session.startsAt, then: allowed }
       - { at: 10 minutes before session.startsAt, then: allowed }
-      - { at: 1 minute after session.startsAt, then: refused }
+      - { at: session.startsAt, then: refused }
+      - { at: 1 hour after session.startsAt, then: refused }
     confirmed: { of: 9f2c41d07ab3e655, on: 2026-12-22 }
 ```
 
@@ -69,31 +69,44 @@ No given-when-then language: it would be a second spec. A second kind of `about`
 
 ## 4. How it runs
 
-**Compiled again for each revision.** The generator writes `src/generated/kept.test.ts` from the kept rules and the spec of that revision: one test per example, which inserts a member, a class and a booking, sets the development clock to the example's moment and calls the app's own `bookingData.remove` as that member. So it runs the code that serves the page, custom hooks included. The records are made as the access test makes them; that helper moves to a file both use.
+**Compiled again for each revision.** From the kept rules and the spec of that revision the adapter makes one test per example. It inserts a member, a class and a booking, calls the app's own `bookingData.remove` as that member, and then reads the database again. So it runs the code that serves the page, custom hooks included. The records are made by the generator code the access test uses.
 
-**On a fresh, disposable runner, tied to one revision.** The run gets a copy of the committed revision (never the folder being worked in), as a coder's draft does today, with the installed packages, its own empty database and data folder, and no mail. The files are generated there by the engine that will be named in the result. The copy is thrown away afterwards. Two runs share nothing, and a change made meanwhile is not in it.
+- **The class is placed around the real time**, not the clock around the class: for "10 minutes before", it starts ten minutes from now. The app's clock is held at that instant for the test, so "as it starts" is exact, and custom code that reads the computer's own clock sees the same time to within a moment. The deadline's own instant is closed ([booking.md](booking.md) §6), and an example always tries it.
+- **What counts is what is stored.** *Allowed* means the call succeeded, and a fresh read finds the booking gone (or in the trash) and its place free. *Refused* means `cancel-closed`, and a fresh read finds the booking as it was. A call that says yes and does nothing is a failure.
 
-- The result is kept for the revision and the engine it ran on, and for no other. When a newer revision was committed meanwhile, the newer one is still *not run*.
-- Each example starts from its own new records, and the clock is put back after it.
-- The run is given the list of examples it must report. One that is missing, skipped or there twice makes its rule inconclusive, as does a report that cannot be read.
+**On a fresh, disposable runner.** The run gets a copy of the committed revision, never the folder being worked in, as a coder's draft does today, with the installed packages and its own empty database and data folder. The test file is written in that copy only: it is no part of the app, and the app's own test run never finds it. The copy is thrown away afterwards, and two runs share nothing.
+
+- **Nothing goes out.** The run gets none of the app's secrets or mail settings, mail stays in the copy's outbox, and the runner refuses outgoing connections. This matters more here than for the app's tests, since it runs unasked after every change. An example whose code tried to connect is inconclusive and says so.
+- **Every example answers.** The run is given the list of examples it must report. One that is missing, skipped or there twice makes its rule inconclusive, as does a report that cannot be read.
+
+**A result belongs to a revision, a place and an engine.** It is kept as change-verified.md §3.2 keeps every result, per commit and place; one made by another engine counts as *not run*. A pass on somebody's computer is never shown for the hosted app.
+
+- With uncommitted edits the state is *not run*, and says why.
+- Each run takes a number when it starts. Its result is written, under the project's write lock and into the `kept` check alone, only when no run with a higher number has started for the same revision and place. An older run that ends late is dropped.
 
 **Nothing recorded is replayed.** A recorded scenario belongs to the source it was recorded on and is refused on any other ([sample-scenarios.md](../sample-scenarios.md)); that stays as it is, and this neither reads nor writes one. What lasts here is the example. The test is thrown away and made again.
 
-**After every change, by itself:** the kept tests alone, once the change is committed, in the background. They never roll a change back; undo is one step. Until they are done the state is *not run*. `smithable verify --depth tests` runs them too. The first slice measures what this adds to a change and writes it here; if it is slow it is made faster, not left out.
+**After every change, by itself:** the kept rules alone, once the change is committed, in the background. They never roll a change back; undo is one step. Until they are done the state is *not run*. The first slice measures what this takes and writes it here; if it is slow it is made faster, not left out.
+
+**What this changes in change-verified.md**, in the same pull request as the build:
+
+- §3: the check id `kept`, of kind `unit`, with a state per rule in its evidence, and `kept` as something a consequence can be about.
+- §3.1 and §2.2, the order: `kept` comes after `tests`, but neither blocks the other, nor `browser`. Only a change that was not committed blocks it. Code that does not compile makes it inconclusive.
+- §3.3 and §6, the depth: `kept` belongs to depth `change`, as the one check that is filled in after the answer. The change itself is not slowed; the deeper checks still run only when asked.
 
 ## 5. What it says
 
-One more check in the change's result, `kept`, of kind `unit`, with the states of change-verified.md §2 and no others. It lists each rule with its own state; the check has the worst of them, in the order failed, inconclusive, not run, passed.
+The `kept` check has the states of change-verified.md §2 and no others. It lists each rule with its own state; the check has the worst of them, in the order failed, inconclusive, not run, passed.
 
 | State | When | What the owner reads |
 |---|---|---|
 | passed | the rule is confirmed, every example ran on this revision and came out as confirmed, and the spec's own deadline gives the same answers | "Late cancelling: still as you confirmed (3 of 3)." |
-| failed | an example ran and came out the other way | "1 minute after the class starts, a member could cancel. You said they may not." |
+| failed | an example ran and came out the other way | "As the class starts, a member could cancel. You said they may not." |
 | inconclusive | it cannot be told: the records could not be made, the run was cut off, the cancel was refused for another reason than the deadline, the rule is not confirmed, something it needs is gone, or the examples came out right while the spec now says otherwise (§6) | the reason, and what to do: "The role member is gone. Who should this rule be about now?" |
 | not run | no run for this revision yet, or an earlier check failed | "Not checked since your last change." |
 | not configured | the app has no kept rule | nothing, or the offer to keep one |
 
-- A result belongs to one revision and one engine, as every check's. After an upgrade of the engine the rule is not run until it has run.
+- After an upgrade of the engine a rule is *not run* until it has run again.
 - Only *passed* is green. A count never hides a state: "2 rules hold, 1 not checked", never "2 of 2".
 - It says what it covers: the app's own code, not a click in a browser.
 
@@ -128,14 +141,14 @@ The forecast can only take green away. It never makes a rule pass: that takes th
 ## 8. Undecided
 
 1. Does a failed kept rule stop Publish? Recommended: no, it asks once more and names the rule. The owner may need to publish something urgent.
-2. On the hosted service: in the project's own workspace, where its tests run. Nothing new is needed for this slice.
+2. Where it runs on the hosted service. Recommended: in the project's own workspace, where its tests run. That the workspace can hold the copy and refuse outgoing connections is not shown yet; until it is, the hosted service says *not run*.
 
 ## 9. The smallest slice, as proposed tasks
 
 One rule in Booking, one deliberate failure. In this order, each merged by itself:
 
 1. **Core: the file and its operations.** `smithable.kept.yml` as a companion with its schema, `keepRule`, `confirmRule` and `dropRule` kept from models, renames followed, what is gone reported as a warning, the forecast as a pure function with its consequence before Apply. The spec reference and ARCHITECTURE §8 with it. *Done when* unit tests show a rename keeping the rule confirmed, a hand edit of any part making it unconfirmed, a removed role asking for review and staying unconfirmed when it is made again, and a moved deadline naming exactly the answer that conflicts.
-2. **Adapter and CLI: compile, run, say.** `src/generated/kept.test.ts`, the `kept` check in `verify` and after each operation, one state per rule. *Done when*, on the Booking example, the rule passes; with `cancelUntil` taken out it fails with the sentence of §5 while every other test of the app is green; a run that is cut off, or that leaves an example out, is inconclusive; a run overtaken by a newer change leaves the newer one not run; and the time it adds to a change is written in this note.
+2. **Adapter and CLI: compile, run, say.** The test made in a disposable copy with nothing going out, the `kept` check in `verify` and after each operation, one state per rule, and the changes to change-verified.md named in §4. *Done when*, on the Booking example, the rule passes; with `cancelUntil` taken out it fails with the sentence of §5 while every other test of the app is green; a run that is cut off, or that leaves an example out, is inconclusive; a run overtaken by a newer change leaves the newer one not run; an older run that ends late changes nothing; a cancel that says yes and leaves the booking fails; a hook that tries to connect is stopped; and the time it adds to a change is written in this note.
 3. **Studio: keep, see, answer.** The three questions, the rule in the change's line and in the release review, the two answers to a conflict. *Done when* a browser walk keeps the rule, takes the deadline out, reads the failure, undoes it and sees the rule pass again, and at no step shows green for a check that has not run.
 
 Afterwards, and only when an app asks: a second kind of rule, then Smith's part.
