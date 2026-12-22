@@ -1,7 +1,7 @@
 // The mails and notices of a draft that were refused and are not in the app (T4806). The description
 // asked for each, so none goes missing without a word: a later step settles one only when it is
 // plainly the same notice, and what is uncertain stays named.
-import type { OutgoingIR, SpecIR } from "@smithable/core";
+import { type OutgoingIR, recipientText, type SpecIR } from "@smithable/core";
 import type { Step } from "./draft-access.js";
 
 export interface Refusal {
@@ -37,6 +37,13 @@ function mends(step: Step, refused: Step, ir: SpecIR | undefined): boolean {
   );
 }
 
+/** The same values, whatever their order. */
+const alike = (a: object, b: object) => {
+  const sorted = (o: object) =>
+    JSON.stringify(Array.isArray(o) ? [...o].sort() : Object.entries(o).sort());
+  return sorted(a) === sorted(b);
+};
+
 /** An entry's trigger, as a step writes it. */
 function triggerIn({ when }: OutgoingIR): string {
   if ("custom" in when) return when.custom;
@@ -45,17 +52,20 @@ function triggerIn({ when }: OutgoingIR): string {
 }
 
 /**
- * Whether the app has the refused notice already, a starter's own too: its name, trigger and
- * channels, and not to someone else than the draft's step for it said.
+ * Whether the app has the refused notice already, a starter's own too: its name, trigger, channels,
+ * recipient, and which records and changes it is for. One to someone else is not it.
  */
-function present({ step }: Refusal, done: Step[], ir: SpecIR | undefined): boolean {
+function present({ step }: Refusal, ir: SpecIR | undefined): boolean {
   const entry = ir?.outgoing.find((o) => o.name === nameOf(step));
   if (!entry || triggerIn(entry) !== triggerOf(step)) return false;
   const has: string[] = entry.channels ?? [entry.to];
-  const made = done.find((s) => isNotice(s) && nameOf(s) === nameOf(step));
+  const whom = entry.recipient && recipientText(entry.recipient);
+  const { recipient, where, fields } = step.args;
   return (
     channelsIn(step).every((c) => has.includes(c)) &&
-    (!made || made.args.recipient === step.args.recipient)
+    recipient === whom &&
+    alike(where ?? {}, entry.where ?? {}) &&
+    alike(fields ?? [], entry.fields ?? [])
   );
 }
 
@@ -82,5 +92,5 @@ export function missingNotices(
   // Each mends one at most, its own name's first, so their order does not matter.
   const steps = [...done.slice(before).filter(isNotice), ...again.map((r) => r.step)];
   for (const step of steps.filter((s) => !mend(s, true))) mend(step, false);
-  return [...left, ...again.filter((r) => !present(r, done, ir))];
+  return [...left, ...again.filter((r) => !present(r, ir))];
 }
