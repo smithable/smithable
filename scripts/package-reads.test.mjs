@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { STACK_PROFILE } from "../packages/adapter-tanstack/src/stack.ts";
 import {
   changeHash,
   lockedReleases,
@@ -136,13 +137,6 @@ test("a browser package that a server's package links to, however far, counts as
     "settings: {excludeLinksFromLockfile: true}\nimporters:",
   );
   assert.throws(() => view(without), /excludeLinksFromLockfile/);
-  // A generated app only builds with it; a package of the engine that depends on it runs it.
-  const css = lock().replaceAll("api", "tailwindcss");
-  assert.equal(lockedReleases(css).get("tailwindcss@1.0.0").server, true);
-  assert.equal(
-    pinnedReleases({ dependencies: { tailwindcss: "1.0.0" } }).get("tailwindcss@1.0.0").server,
-    false,
-  );
   const injected = "  packages/cli:\n    dependenciesMeta: {'@smithable/core': {injected: true}}\n";
   assert.equal(view(lock().replace("  packages/cli:\n", injected)), false);
 });
@@ -307,12 +301,17 @@ test("a security fix taken early, deep in the tree: bound to its lockfile change
   );
 });
 
-test("the app's pins: runtime packages, drizzle-kit and every override need a read; fonts, types and the build do not", async () => {
+test("the app's pins: what it runs or its dev server loads, and every override, needs a read; fonts, types and test tools do not", async () => {
   const base = {
     dependencies: { zod: "4.0.0", tailwindcss: "4.0.0" },
     markdown: { "react-markdown": "10.0.0" },
     fonts: { "@fontsource/bungee": "5.0.0" },
-    devDependencies: { "drizzle-kit": "0.31.0", vite: "8.0.0" },
+    devDependencies: {
+      "drizzle-kit": "0.31.0",
+      vite: "8.0.0",
+      vitest: "5.0.0",
+      "@types/node": "26.0.0",
+    },
     overrides: { esbuild: "0.28.0", "@tailwindcss/vite": "4.0.0" },
   };
   const head = JSON.parse(JSON.stringify(base).replaceAll(/\.0"/g, '.1"'));
@@ -327,9 +326,23 @@ test("the app's pins: runtime packages, drizzle-kit and every override need a re
   const releases = newReleases(pinnedReleases(base), pinnedReleases(head), []);
   assert.deepEqual(
     releases.filter((r) => r.server).map((r) => r.name),
-    ["zod", "react-markdown", "drizzle-kit", "esbuild", "@tailwindcss/vite"],
+    ["zod", "tailwindcss", "react-markdown", "drizzle-kit", "vite", "esbuild", "@tailwindcss/vite"],
   );
-  assert.equal(releases.length, 8);
+  assert.equal(releases.length, 10);
+  // Of the real profile, what Studio's preview starts on the host: vite with its configuration's plugins,
+  // and before it the router's tool and tsx.
+  const pins = [...pinnedReleases(STACK_PROFILE)];
+  const read = pins.filter(([, r]) => r.server).map(([id]) => id.replace(/@[^@]*$/, ""));
+  for (const name of [
+    "vite",
+    "@vitejs/plugin-react",
+    "@tailwindcss/vite",
+    "tailwindcss",
+    "@tanstack/react-start",
+    "@tanstack/router-cli",
+    "tsx",
+  ])
+    assert.ok(read.includes(name), name);
   assert.match(
     await failures([releases[0]], [record("zod@4.0.1", "4.0.0")]),
     /hash of its file could not be read/,

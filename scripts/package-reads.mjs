@@ -24,12 +24,16 @@ const { parseAllDocuments } = createRequire(
   new URL("../packages/core/package.json", import.meta.url),
 )("yaml");
 
-/** Groups of a lockfile's or the profile's dependencies that no server runs: tools, and pnpm itself. */
+/** A lockfile's groups of dependencies that no server runs: tools, and pnpm itself. */
 const TOOLS = ["devDependencies", "packageManagerDependencies"];
 /** Workspace packages whose dependencies are bundled for a browser. Any other one runs in Node, with what it links to. */
 const BROWSER = ["apps/studio", "apps/theme-lab", "packages/look-editor"];
-/** Dependencies of a generated app that only its build runs, or that hold no code. */
-const BUILD_ONLY = /^(@tailwindcss\/vite|tailwindcss|@fontsource(-variable)?\/.+)$/;
+/**
+ * Pins of a generated app that no server runs: its fonts, types and test tools. Every other one does,
+ * its development dependencies too: Studio's preview serves the app with vite's dev server, after the
+ * router's tool and tsx, and the hosted service runs that for every project.
+ */
+const APP_TOOLS = /^(@fontsource(-variable)?\/.+|@types\/.+|@playwright\/test|typescript|vitest)$/;
 /** Development dependencies that are sensitive: drizzle-kit makes the migrations and is in the image. */
 const SENSITIVE = ["drizzle-kit"];
 /**
@@ -40,9 +44,9 @@ const SENSITIVE = ["drizzle-kit"];
  */
 const SCANNERS = {};
 
-/** Whether a server runs a dependency; `exempt` says that where it is listed, no server does. */
-const runsInServer = (exempt, group, name) =>
-  group === "overrides" || SENSITIVE.includes(name) || (!TOOLS.includes(group) && !exempt);
+/** Whether a server runs a dependency of a workspace package, which is `bundled` when a browser runs it. */
+const runsInServer = (bundled, group, name) =>
+  SENSITIVE.includes(name) || (!TOOLS.includes(group) && !bundled);
 
 /** A lockfile key without its peers. A patch of ours is dropped too: it is this repository's code, reviewed there. */
 const bare = (key) => key.replace(/\(.*$/, "");
@@ -176,7 +180,7 @@ export const pinnedReleases = (profile) =>
       .map(([group, pins]) =>
         Object.entries(pins).map(([name, version]) => [
           `${name}@${version}`,
-          { server: runsInServer(BUILD_ONLY.test(name), group, name) },
+          { server: group === "overrides" || !APP_TOOLS.test(name) },
         ]),
       ),
   );
