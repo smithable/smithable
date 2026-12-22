@@ -293,6 +293,8 @@ test("few tokens: every starter's tools and summary stay within a budget", () =>
     // assignee is not you", which the support starter now says; and by 300 on 2026-10-29 for a
     // merge's `other` and `choices` and a split's `move` in run, which the CRM starter now has; and
     // by 100 on 2026-11-23 for a time's zone in add and change, T1307, so a model stops guessing it).
+    // The summary's base grew by 30 on 2026-12-22 for the team's own note on an enquiry and the
+    // action that writes it, which the painter starter now has (T4659).
     // The one part of the tools that does grow with the app is the list of its models' names,
     // which each tool that takes a model repeats (six of them); it is counted apart, so an app
     // of many models (ultra has fourteen) is held to the same budget as one of three (T3064).
@@ -301,7 +303,7 @@ test("few tokens: every starter's tools and summary stay within a budget", () =>
     expect(tools.length - 1, `${starter}: tools that list the models`).toBeLessThanOrEqual(6);
     expect(tools.join("").length, `${starter}: tools`).toBeLessThan(4250);
     expect(offer.summary.length, `${starter}: summary`).toBeLessThan(
-      320 + 260 * starterIr.models.length,
+      350 + 260 * starterIr.models.length,
     );
   }
 });

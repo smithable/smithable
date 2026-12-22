@@ -5,6 +5,7 @@ import type { SpecIR } from "./ir.js";
 import { slotName } from "./media.js";
 import type { Effect, OperationArgs } from "./operation.js";
 import { validateSpec } from "./spec.js";
+import { visitorWarnings } from "./visitor-warnings.js";
 
 /**
  * What a change will do and what was verified (docs/design/change-verified.md): one object, read
@@ -272,6 +273,11 @@ export function verificationBefore(
   if (!before || !after) return v;
   v.changed = changedBy(before.ir, after.ir, result.effects);
   v.consequences = [
+    ...newFor(before, after).map((says) => ({
+      about: "access" as const,
+      says,
+      undo: "full" as const,
+    })),
     ...recordConsequences(before.ir, after.ir, result.effects),
     ...accessConsequences(before, after),
     ...customConsequences(v.changed, result.effects, context.custom),
@@ -293,17 +299,33 @@ export function verificationBefore(
   return v;
 }
 
-function specOf(files: ProjectFiles): { ir: SpecIR; auth?: AuthIR } | undefined {
+/** An app's files as read: its spec, its access and what the validator warns about visitors. */
+interface Read {
+  ir: SpecIR;
+  auth?: AuthIR;
+  visitors: string[];
+}
+
+function specOf(files: ProjectFiles): Read | undefined {
   const ir = validateSpec(
     { path: "smithable.yml", text: files.spec },
     files.plugins ? { plugins: files.plugins } : {},
   ).ir;
   if (!ir) return undefined;
-  const auth =
-    files.auth === undefined
-      ? undefined
-      : validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir).auth;
-  return { ir, ...(auth ? { auth } : {}) };
+  if (files.auth === undefined) return { ir, visitors: [] };
+  const { auth, diagnostics } = validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir);
+  return auth
+    ? { ir, auth, visitors: visitorWarnings(ir, auth, diagnostics).map((w) => w.says) }
+    : { ir, visitors: [] };
+}
+
+const newFor = (before: Read, after: Read) =>
+  after.visitors.filter((says) => !before.visitors.includes(says));
+
+/** What the validator warns about visitors after a change and did not before it (T4654). */
+export function newVisitorWarnings(before: ProjectFiles, after: ProjectFiles): string[] {
+  const [was, is] = [specOf(before), specOf(after)];
+  return was && is ? newFor(was, is) : [];
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
