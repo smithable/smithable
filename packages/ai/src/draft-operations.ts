@@ -522,7 +522,7 @@ function addingSteps(files: ProjectFiles, steps: Step[]): Step[] {
     field({ op, args })?.type.kind === "relation";
   return steps.flatMap((step) => {
     const { op, args } = step;
-    if (ADDS.has(op) || (FIELD_RULES.has(op) && !field(step)))
+    if (ADDS.has(op) || (ir && FIELD_RULES.has(op) && !field(step)))
       return REACHES.test(JSON.stringify(args)) ? [] : [step];
     const section =
       op === "removeSection" &&
