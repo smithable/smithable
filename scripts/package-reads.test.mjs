@@ -305,6 +305,14 @@ test("the app's pins: runtime packages, drizzle-kit and every override need a re
     overrides: { esbuild: "0.28.0", "@tailwindcss/vite": "4.0.0" },
   };
   const head = JSON.parse(JSON.stringify(base).replaceAll(/\.0"/g, '.1"'));
+  // A group the script has not heard of counts too; what is no group of packages does not.
+  const more = pinnedReleases({
+    id: "x",
+    optionalDependencies: { sharp: "0.34.5" },
+    retiredOverrides: ["a>b"],
+    advisories: { "GHSA-1": "a reason" },
+  });
+  assert.deepEqual([...more], [["sharp@0.34.5", { integrity: undefined, server: true }]]);
   const releases = newReleases(pinnedReleases(base), pinnedReleases(head), []);
   assert.deepEqual(
     releases.filter((r) => r.server).map((r) => r.name),

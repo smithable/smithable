@@ -146,15 +146,20 @@ export function merged(...sources) {
   return all;
 }
 
-/** The profile's exact pins, each with whether a server runs it. The overrides are security fixes: always read. */
+/**
+ * The profile's exact pins, each with whether a server runs it. The overrides are security fixes: always
+ * read. Every group of packages in the profile counts, so that a new one is not left out.
+ */
 export const pinnedReleases = (profile) =>
   merged(
-    ...["dependencies", "markdown", "fonts", "devDependencies", "overrides"].map((group) =>
-      Object.entries(profile[group] ?? {}).map(([name, version]) => [
-        `${name}@${version}`,
-        { server: runsInServer(BUILD_ONLY.test(name), group, name) },
-      ]),
-    ),
+    ...Object.entries(profile)
+      .filter(([group, pins]) => group !== "advisories" && pins?.constructor === Object)
+      .map(([group, pins]) =>
+        Object.entries(pins).map(([name, version]) => [
+          `${name}@${version}`,
+          { server: runsInServer(BUILD_ONLY.test(name), group, name) },
+        ]),
+      ),
   );
 
 /**
