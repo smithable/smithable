@@ -268,6 +268,17 @@ const sendsFiles = (model: ModelIR) =>
     (f) => isUpload(f) && !f.formula && (f.required || f.unique) && f.name !== model.ownedBy,
   );
 
+/** Keeps a read condition while a second row may use another key it permits: tryInsert's last argument. */
+const otherKeys = (model: ModelIR, where: Condition = {}) => {
+  const permitted = Object.entries(where).filter(
+    ([key, wanted]) =>
+      Array.isArray(wanted) &&
+      wanted.length > 1 &&
+      model.unique?.some(({ fields }) => fields.includes(key)),
+  );
+  return permitted.length ? `, ${literal(Object.fromEntries(permitted))}` : "";
+};
+
 /**
  * A Vitest file that proves the effective access for every model and role, through the
  * same data functions the app uses, against the test database.
@@ -1062,14 +1073,7 @@ ${cases.join("\n")}
       const compound = Boolean(model.unique?.length);
       singletonMergeChecks ||=
         compound && roles.some((role) => role !== null && allowed.roles.includes(role));
-      // Keep the read condition while allowing the second row to use another permitted key.
-      const permitted = Object.entries(access.read.where ?? {}).filter(
-        ([key, wanted]) =>
-          Array.isArray(wanted) &&
-          wanted.length > 1 &&
-          model.unique?.some(({ fields }) => fields.includes(key)),
-      );
-      const extra = permitted.length ? `, ${literal(Object.fromEntries(permitted))}` : "";
+      const extra = otherKeys(model, access.read.where);
       const pairOf = (owner: string) =>
         `    const one = insert${model.name}(${owner}, ${values});\n    const two = ${compound ? "tryInsert" : "insert"}${model.name}(${owner}, ${values}${extra});\n`;
       describes.push(`describe(${JSON.stringify(`the ${action.name} action`)}, () => {
@@ -1361,7 +1365,12 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
     const set = (values: string[]) => (values.length ? `{ ${values.join(", ")} }` : "{}");
     const key = `${c.per}Id`;
     const table = tableRef(target);
-    const open = fit(modelAccess(target, auth).read.where);
+    const where = modelAccess(target, auth).read.where;
+    const open = fit(where);
+    // A compound key may leave no room for a second one that is public: then only the deletion is tested.
+    const scarce = open.length > 0 && Boolean(target.unique?.length);
+    const insertOther = `${scarce ? "tryInsert" : "insert"}${target.name}`;
+    const ifOther = scarce ? "if (other !== undefined) " : "";
     // The times a place in the other one closes at, too: moving there is still open.
     const later = [...new Set([at.name, c.closes?.field.split(".")[1]])]
       .filter((name) => target.fields.some((f) => f.name === name && f.required))
@@ -1373,22 +1382,22 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
     const kept = db.select().from(${table}).all().find((r) => r.id === row.${key}) as typeof ${table}.$inferSelect;
 ${open.length ? `    db.update(${table}).set(${set(open)}).where(eq(${table}.id, kept.id)).run();\n` : ""}    // The other one's times are a year later: it is the kept one's that count.
     const year = 365 * 24 * 60 * 60_000;
-    const other = insert${target.name}(viewer.id, ${set([...open, ...later])}).id;
+    const other = ${insertOther}(viewer.id, ${set([...open, ...later])}${scarce ? otherKeys(target, where) : ""})${scarce ? "?" : ""}.id;
     const closes = kept.${at.name}.getTime() - ${deadlineMs(c.cancelUntil as DeadlineIR)};
     try {
       for (const at of [closes, closes + 1]) {
         setClockAt(at);
-        await expect(${data}.update(viewer, row.id, { ${key}: other })).rejects.toThrow("change-closed");
+        ${ifOther}await expect(${data}.update(viewer, row.id, { ${key}: other })).rejects.toThrow("change-closed");
         await expect(${data}.remove(viewer, row.id)).rejects.toThrow("cancel-closed");
       }
       // The same one sent back moves nothing.
       await ${data}.update(viewer, row.id, { ${key}: row.${key} });
       const admin = signedIn("admin");
-      await ${data}.update(admin, row.id, { ${key}: other });
+      ${ifOther}await ${data}.update(admin, row.id, { ${key}: other });
       await ${data}.update(admin, row.id, { ${key}: kept.id });
       // Just before, its owner may do both.
       setClockAt(closes - 1);
-      await ${data}.update(viewer, row.id, { ${key}: other });
+      ${ifOther}await ${data}.update(viewer, row.id, { ${key}: other });
       await ${data}.update(admin, row.id, { ${key}: kept.id });
       await ${data}.remove(viewer, row.id);
     } finally {

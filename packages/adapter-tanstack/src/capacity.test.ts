@@ -249,16 +249,14 @@ test("closesChanges: a counted place is kept by the stored session's deadline; w
 });
 
 test("the access test covers the cancelling deadline also when the referenced record is public", () => {
-  const timed = validateSpec({
-    path: "smithable.yml",
-    text: spec
-      .replace(
-        "max: session.capacity,",
-        "max: session.capacity, cancelUntil: session.startsAt, closesChanges: true,",
-      )
-      .replace("startsAt: datetime!", "startsAt: datetime!\n      state: draft | published"),
-  }).ir as SpecIR;
-  const tested = (read: string, open: string, before = "") => {
+  const text = spec
+    .replace(
+      "max: session.capacity,",
+      "max: session.capacity, cancelUntil: session.startsAt, closesChanges: true,",
+    )
+    .replace("startsAt: datetime!", "startsAt: datetime!\n      state: draft | published");
+  const tested = (read: string, open: string, before = "", spec = text) => {
+    const timed = validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR;
     const access = validateAuth(
       {
         path: "smithable.auth.yml",
@@ -283,6 +281,14 @@ test("the access test covers the cancelling deadline also when the referenced re
   const some = tested("", "public:\n  read:\n    - Session: { where: { state: published } }\n");
   expect(some).toContain('db.update(schema.sessions).set({ state: "published" })');
   expect(some).toContain('insertSession(viewer.id, { state: "published", startsAt: new Date(');
+  // Two of them share no compound key: the other one takes another value that is public, if there is one.
+  const paired = text
+    .replace("  Session:\n", "  Session:\n    unique: [[state, room]]\n")
+    .replace("state: draft | published", "state: draft | published\n      room: a | b | c");
+  const rooms = "public:\n  read:\n    - Session: { where: { state: published, room: [a, b] } }\n";
+  const pair = tested("", rooms, "", paired);
+  expect(pair).toContain('+ year) }, { room: ["a", "b"] })?.id;');
+  expect(pair).toContain("if (other !== undefined) await bookingData.update(viewer, row.id");
   // A role that is given the sessions comes before one that reads them as anyone does.
   const guest = "guest: { pages: [bookings], create: [Booking] }, ";
   expect(
