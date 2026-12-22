@@ -10,6 +10,18 @@ afterEach(() => {
 
 class Conflict extends Error {}
 
+// The kit's own, without the rest of mail.ts (nodemailer is the app's).
+const refusedBy = new Function(
+  `${stripTypeScriptTypes(
+    /export (function refusedBy[\s\S]*?\n\})/.exec(
+      readFileSync(
+        new URL("../../adapter-tanstack/templates/src/kit/mail.ts", import.meta.url),
+        "utf8",
+      ),
+    )?.[1] ?? "",
+  )}; return refusedBy;`,
+)() as (error: unknown) => string;
+
 function fixture() {
   vi.useFakeTimers();
   type Row = {
@@ -20,14 +32,17 @@ function fixture() {
     error?: string;
     tries: number;
     createdAt: Date;
-    body: string;
-    target: string;
+    body?: string;
+    target?: string;
+    entry?: string;
   };
+  const audited: object[] = [];
+  const log = { warn: vi.fn(), error: vi.fn() };
   const rows = { mail: [] as Row[], call: [] as Row[] };
   const table = (kind: "mail" | "call") => ({ kind, id: "id", nextAt: "nextAt" });
   const mail = table("mail");
   const call = table("call");
-  const storage = { failures: 0 };
+  const storage = { failures: 0, words: "database is locked" };
   const db = {
     select: () => ({
       from: (t: typeof mail) => ({
@@ -43,6 +58,14 @@ function fixture() {
         }),
       }),
     }),
+    insert: (t: typeof mail) => ({
+      values: (values: object) => ({
+        run: () => {
+          const now = new Date();
+          rows[t.kind].push({ id: 90, tries: 0, createdAt: now, nextAt: now, ...values });
+        },
+      }),
+    }),
     update: (t: typeof mail) => ({
       set: (values: object) => ({
         where: (id: number) => ({
@@ -55,7 +78,7 @@ function fixture() {
     transaction: (fn: (tx: unknown) => void) => {
       if (storage.failures > 0) {
         storage.failures--;
-        throw Object.assign(new Error("database is locked"), { code: "SQLITE_BUSY" });
+        throw Object.assign(new Error(storage.words), { code: "SQLITE_BUSY" });
       }
       return fn(db);
     },
@@ -81,6 +104,7 @@ function fixture() {
       "isNull",
       "lte",
       "sendMail",
+      "refusedBy",
       "mailConfigured",
       "audit",
       "log",
@@ -93,7 +117,7 @@ function fixture() {
       "createHmac",
       "outsideTrace",
       "Conflict",
-      `${source}; return {sendDue, workedOut};`,
+      `${source}; return {sendDue, workedOut, queueContact};`,
     )(
       db,
       mail,
@@ -103,9 +127,10 @@ function fixture() {
       () => {},
       () => {},
       sendMail,
+      refusedBy,
       () => true,
-      () => {},
-      { warn: vi.fn(), error: vi.fn() },
+      (_tx: unknown, _viewer: unknown, line: object) => audited.push(line),
+      log,
       post,
       () => true,
       () => undefined,
@@ -117,6 +142,7 @@ function fixture() {
       Conflict,
     ) as {
       sendDue(): Promise<number>;
+      queueContact(mail: object, kept?: object): void;
       workedOut(fields: [string, string, () => unknown, (v: unknown) => string][]): {
         labels: [string, string][];
         values: Record<string, string>;
@@ -132,7 +158,7 @@ function fixture() {
     body: "{}",
     target: "test",
   });
-  return { rows, row, post, sendMail, load, storage };
+  return { rows, row, post, sendMail, load, storage, audited, log };
 }
 
 afterEach(() => vi.unstubAllEnvs());
@@ -316,4 +342,75 @@ test("worked-out values a mail names: written as the page writes them; one with 
       ],
     ]),
   ).toThrow(new Conflict("full"));
+});
+
+// T4652: a visitor's message, whose mail server repeats the address and the words it refuses.
+const written = {
+  to: "owner@shop.example",
+  replyTo: '"Karin" <karin@home.example>',
+  subject: "About “Porch”",
+  text: "Karin (karin@home.example) wrote: paint our porch",
+};
+const echoes = () =>
+  Object.assign(new Error(`554 refused karin@home.example: ${written.text}`), {
+    code: "EMESSAGE",
+    responseCode: 554,
+    response: `554 ${written.text}`,
+  });
+
+test("a contact form's mail that is refused, tried again and given up says only the server's codes", async () => {
+  const f = fixture();
+  f.sendMail.mockImplementation(async () => {
+    throw echoes();
+  });
+  f.load().queueContact(written, { model: "Enquiry", record: 40 });
+  await vi.advanceTimersByTimeAsync(0);
+  const [row] = f.rows.mail;
+  expect(row).toMatchObject({ entry: "contact", tries: 1, error: "EMESSAGE 554" });
+  expect(f.audited).toEqual([]);
+  await vi.advanceTimersByTimeAsync(60_000);
+  await f.load().sendDue();
+  expect(row).toMatchObject({ tries: 2, error: "EMESSAGE 554" });
+  await vi.advanceTimersByTimeAsync(24 * 3600_000);
+  await f.load().sendDue();
+  expect(row?.failedAt).toBeInstanceOf(Date);
+  expect(f.audited).toEqual([
+    {
+      action: "mail not sent",
+      model: "Enquiry",
+      record: 40,
+      details: {
+        outgoing: "contact",
+        email: "owner@shop.example",
+        mail: 90,
+        error: "EMESSAGE 554",
+      },
+    },
+  ]);
+  expect(f.log.warn).toHaveBeenCalledTimes(3);
+  expect(
+    JSON.stringify([row?.error, f.audited, f.log.warn.mock.calls, f.log.error.mock.calls]),
+  ).not.toMatch(/karin|porch/i);
+});
+
+test("a contact form's mail whose result cannot be recorded says only the database's code", async () => {
+  const f = fixture();
+  f.rows.mail.push({ ...f.row(1), entry: "contact" });
+  f.storage.failures = 10;
+  f.storage.words = "params: karin@home.example, paint our porch";
+  const sending = f.load().sendDue();
+  await vi.advanceTimersByTimeAsync(200_000);
+  await sending;
+  expect(f.rows.mail[0]?.error).toBe("The result was not recorded: SQLITE_BUSY");
+  const said = f.log.error.mock.calls.map(([line, values]) => `${line} ${values?.error}`).join();
+  expect(said).toContain("SQLITE_BUSY");
+  expect(JSON.stringify(f.audited) + said).not.toMatch(/karin|porch/i);
+});
+
+test("any other mail keeps the mail server's words, for the app's administrator", async () => {
+  const f = fixture();
+  f.rows.mail.push({ ...f.row(1), entry: "projectMade" });
+  f.sendMail.mockRejectedValueOnce(new Error("550 no such user"));
+  await f.load().sendDue();
+  expect(f.rows.mail[0]?.error).toBe("550 no such user");
 });
