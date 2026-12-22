@@ -363,6 +363,18 @@ describe("a request with a part that cannot be done", () => {
   });
 
   test("a stronger model that cannot be reached leaves it failed, not impossible", async () => {
-    expect((await run(model([partly]), model([]))).kind).toBe("failed");
+    const result = await run(model([partly]), model([]));
+    // Its report says that only a smaller model answered, and which operations it tried (T4694).
+    expect(result).toMatchObject({ kind: "failed", unreached: true, tried: ["addField"] });
+    // One whose answer could not be read did answer, alone or after a smaller one.
+    const unread = () =>
+      model([], {
+        complete: async () => ({ text: "{no", model: "m", inputTokens: 1, outputTokens: 1 }),
+      });
+    for (const providers of [[unread()], [model([partly]), unread()]]) {
+      const answered = await run(...providers);
+      expect(answered.kind).toBe("failed");
+      expect(answered).not.toHaveProperty("unreached");
+    }
   });
 });

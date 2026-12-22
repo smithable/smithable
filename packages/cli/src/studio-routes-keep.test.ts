@@ -107,6 +107,8 @@ test("Studio is told when a stronger model gets the request (T4692)", async () =
 });
 
 test("the part of a plan becomes a change with its own Apply, bound to that plan (T4693)", async () => {
+  // This machine's own choice on reports stays out of it.
+  vi.stubEnv("XDG_CONFIG_HOME", "/nowhere");
   const { ctx, call } = studio();
   const planned = {
     kind: "plan" as const,
@@ -119,7 +121,8 @@ test("the part of a plan becomes a change with its own Apply, bound to that plan
   revision.now = "r5";
   vi.mocked(proposeFor).mockImplementation(async () => planned);
   const first = await call("/api/ask", { request: "Add a place and a route" });
-  expect(first).toMatchObject({ kind: "plan", cannot: planned.cannot });
+  // Its report is offered, and nothing of it is sent or kept.
+  expect(first).toMatchObject({ kind: "plan", cannot: planned.cannot, report: "offer" });
   expect(JSON.stringify(first)).not.toContain("files");
   // The plan itself is nothing to apply.
   vi.mocked(applyProposal).mockClear();
