@@ -1,6 +1,6 @@
 /** The managed inputs also used to emit package.json and reconcile workspace overrides. */
 export const STACK_INSTALL_INPUTS = {
-  packageManager: "pnpm@12.6.0",
+  packageManager: "pnpm@12.30.1",
   dependencies: {
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-router": "1.170.46",

@@ -144,7 +144,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > pa
   "name": "team-tasks",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "imports": {
     "#/*": "./src/*"
   },
@@ -235,7 +235,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sm
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
+  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
 }
 "
 `;
@@ -14940,12 +14940,12 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "7b871a7d generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "2fe71465 generated",
+  "package.json": "4ceefcf1 generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "ebbd34a1 generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "61c852e3 generated",
+  "smithable.lock": "2732d564 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -15286,7 +15286,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   "name": "harbour-cuts",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "imports": {
     "#/*": "./src/*"
   },
@@ -15377,7 +15377,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
+  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
 }
 "
 `;
@@ -23887,12 +23887,12 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "5ccabba5 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "2dc321f2 generated",
+  "package.json": "722f6f94 generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "3806c8e2 generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "61c852e3 generated",
+  "smithable.lock": "2732d564 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -24215,7 +24215,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   "name": "stillwater-yoga",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "imports": {
     "#/*": "./src/*"
   },
@@ -24306,7 +24306,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
+  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
 }
 "
 `;
@@ -40817,12 +40817,12 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "3857cf41 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "4674cb9d generated",
+  "package.json": "815baa99 generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "d6f525dd generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "61c852e3 generated",
+  "smithable.lock": "2732d564 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -41223,7 +41223,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   "name": "northshore-joinery",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "imports": {
     "#/*": "./src/*"
   },
@@ -41314,7 +41314,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
+  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
 }
 "
 `;
@@ -50175,12 +50175,12 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "796a0516 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "083155d6 generated",
+  "package.json": "3ab75498 generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "8a054009 generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "61c852e3 generated",
+  "smithable.lock": "2732d564 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -50510,7 +50510,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   "name": "northbay-accounting",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "imports": {
     "#/*": "./src/*"
   },
@@ -50601,7 +50601,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
+  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
 }
 "
 `;
@@ -56633,12 +56633,12 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "3be4f810 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "ec49bada generated",
+  "package.json": "ec1af62c generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "bdc9ad9a generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "61c852e3 generated",
+  "smithable.lock": "2732d564 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -56943,7 +56943,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > pa
   "name": "acme-crm",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "imports": {
     "#/*": "./src/*"
   },
@@ -57034,7 +57034,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sm
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
+  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
 }
 "
 `;
@@ -67415,12 +67415,12 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "2be9dd13 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "5b832122 generated",
+  "package.json": "ed3d12c4 generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "a04fad4d generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "61c852e3 generated",
+  "smithable.lock": "2732d564 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -67748,7 +67748,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   "name": "invoicely",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "imports": {
     "#/*": "./src/*"
   },
@@ -67839,7 +67839,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
+  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
 }
 "
 `;
@@ -78780,12 +78780,12 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "ec41c142 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "32e55491 generated",
+  "package.json": "c6fab4bd generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "07f97e21 generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "61c852e3 generated",
+  "smithable.lock": "2732d564 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -79137,7 +79137,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
   "name": "kiosken",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "imports": {
     "#/*": "./src/*"
   },
@@ -79285,7 +79285,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
+  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
 }
 "
 `;
@@ -91727,14 +91727,14 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "c97b60b3 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "5dda5d39 generated",
+  "package.json": "b64f7a75 generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "70fe2e53 generated",
   "public/manifest.webmanifest": "846aa0c7 generated",
   "public/sw.js": "107e85e9 generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "61c852e3 generated",
+  "smithable.lock": "2732d564 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -92092,7 +92092,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   "name": "torget",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "imports": {
     "#/*": "./src/*"
   },
@@ -92183,7 +92183,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
+  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
 }
 "
 `;
@@ -97721,12 +97721,12 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "7fb7f25f generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "fb75b94a generated",
+  "package.json": "b65acc1c generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "1c3b511c generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "61c852e3 generated",
+  "smithable.lock": "2732d564 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -98041,7 +98041,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   "name": "fairweather-painters",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "imports": {
     "#/*": "./src/*"
   },
@@ -98132,7 +98132,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
+  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
 }
 "
 `;
@@ -105876,12 +105876,12 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "17525d5e generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "c37d49d0 generated",
+  "package.json": "ae768a46 generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "bb99542b generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "61c852e3 generated",
+  "smithable.lock": "2732d564 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -106189,7 +106189,7 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   "name": "foldmark",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "imports": {
     "#/*": "./src/*"
   },
@@ -106280,7 +106280,7 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
+  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
 }
 "
 `;
@@ -107241,12 +107241,12 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "d03b2ead generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "41c9fcb9 generated",
+  "package.json": "088790f5 generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "608c5bc6 generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "61c852e3 generated",
+  "smithable.lock": "2732d564 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -107487,7 +107487,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   "name": "our-collection",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "imports": {
     "#/*": "./src/*"
   },
@@ -107578,7 +107578,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
+  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
 }
 "
 `;
@@ -111753,12 +111753,12 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "d6b02695 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "a1a949b0 generated",
+  "package.json": "b33cb2a6 generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "d370f823 generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "61c852e3 generated",
+  "smithable.lock": "2732d564 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -112051,7 +112051,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   "name": "alder-quay",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "imports": {
     "#/*": "./src/*"
   },
@@ -112142,7 +112142,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
+  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
 }
 "
 `;
@@ -120068,12 +120068,12 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "ee47b14e generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "579af58e generated",
+  "package.json": "cf3d2ce0 generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "ebbede8f generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "61c852e3 generated",
+  "smithable.lock": "2732d564 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -120381,7 +120381,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
   "name": "northwind-status",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "imports": {
     "#/*": "./src/*"
   },
@@ -120472,7 +120472,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
+  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
 }
 "
 `;
@@ -135696,12 +135696,12 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "b7a82b24 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "1b85b961 generated",
+  "package.json": "ba77c7cd generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "44f7ef50 generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "61c852e3 generated",
+  "smithable.lock": "2732d564 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -136059,7 +136059,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   "name": "harbour-support",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "imports": {
     "#/*": "./src/*"
   },
@@ -136150,7 +136150,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
+  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
 }
 "
 `;
@@ -144658,12 +144658,12 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "0a428416 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "4aa7d09a generated",
+  "package.json": "79bc246c generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "21a3a3f2 generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "61c852e3 generated",
+  "smithable.lock": "2732d564 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",
@@ -144991,7 +144991,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
   "name": "fallowglass-workshop",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.30.1",
   "imports": {
     "#/*": "./src/*"
   },
@@ -145082,7 +145082,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
   "spec": "0.1",
   "adapter": "tanstack",
   "stackProfile": "2026-09",
-  "stackPinsHash": "be90574691619c4cf458119e9780c92f7c34e82c50681a24b7c231deb373c03e"
+  "stackPinsHash": "6105a9f1d7cffb5c79df7f875e655ebb7ff1ab132302dcd1aee314951563999b"
 }
 "
 `;
@@ -185717,12 +185717,12 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
   "README.md": "c821a0f5 generated",
   "drizzle.config.ts": "0987fb48 kit",
-  "package.json": "e8106668 generated",
+  "package.json": "c146f6ae generated",
   "playwright.config.ts": "5ffef2a7 kit",
   "pnpm-workspace.yaml": "256fc4a7 scaffold",
   "public/favicon.svg": "6b309d9c generated",
   "server.mjs": "d769c273 kit",
-  "smithable.lock": "61c852e3 generated",
+  "smithable.lock": "2732d564 generated",
   "src/components/ui/badge.tsx": "7c9b048e kit",
   "src/components/ui/button.tsx": "8de40520 kit",
   "src/components/ui/card.tsx": "8f8b2feb kit",

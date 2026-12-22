@@ -18,6 +18,7 @@ import {
   RELEASE_AGE_MS,
 } from "../packages/cli/src/advisories.ts";
 import { ageFailures } from "./release-age-registry.mjs";
+import { profilePins } from "./stack-advisories.mjs";
 
 const registry = process.env.NPM_REGISTRY ?? "https://registry.npmjs.org";
 const asOf = Date.now();
@@ -28,13 +29,7 @@ if (lockAt > 0 && !lockFile) {
   process.exit(2);
 }
 
-const pins = {
-  ...STACK_PROFILE.dependencies,
-  ...STACK_PROFILE.markdown,
-  ...STACK_PROFILE.fonts,
-  ...STACK_PROFILE.devDependencies,
-  ...STACK_PROFILE.overrides,
-};
+const pins = profilePins();
 const problems = exceptionProblems(RELEASE_AGE_EXCEPTIONS, pins);
 if (problems.length) {
   console.error(
