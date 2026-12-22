@@ -1,6 +1,7 @@
-// The two optional setup questions, kept in App so folding or moving Smith loses no answer.
+// The three optional setup questions, kept in App so folding or moving Smith loses no answer.
 import { useState } from "react";
-import { ownerAskedKey, zoneAskedKey } from "./guide";
+import { sampleFirmOf } from "./FirmCheck";
+import { firmAskedKey, ownerAskedKey, zoneAskedKey } from "./guide";
 import { adminsOf } from "./OwnerCheck";
 import { sameClock, zoneOf } from "./TimeZoneCheck";
 
@@ -40,18 +41,23 @@ export function useStudioQuestion({
   app,
   spec,
   auth,
+  content,
   ready,
   onUseZone,
   onChooseZone,
   onSetAdmins,
+  onOpenFirm,
 }: {
   app?: string;
   spec?: string;
   auth?: string;
+  content?: string;
   ready: boolean;
   onUseZone: (zone: string) => Promise<boolean>;
   onChooseZone: () => void;
   onSetAdmins: (admins: string[]) => Promise<boolean>;
+  /** Opens the firm's details in the Content tab. */
+  onOpenFirm: () => void;
 }): StudioQuestion | undefined {
   const [settled, setSettled] = useState<string[]>([]);
   const [spoken, setSpoken] = useState<string[]>([]);
@@ -146,9 +152,27 @@ export function useStudioQuestion({
         },
       ],
     };
+  } else if (!auth || done(ownerAskedKey(app))) {
+    const key = firmAskedKey(app);
+    const firm = sampleFirmOf(content);
+    if (!firm || done(key)) return undefined;
+    question = {
+      id: key,
+      text: `The site still shows the starter's made-up firm, ${firm}, with its address and email. Write yours once, and every page that shows them follows.`,
+      close: () => settle(key),
+      choices: [
+        {
+          label: "Write our details",
+          act: () => {
+            onOpenFirm();
+            settle(key);
+          },
+        },
+        { label: "Not now", act: () => settle(key) },
+      ],
+    };
   } else {
     const key = ownerAskedKey(app);
-    if (!auth || done(key)) return undefined;
     const mine = adminsOf(auth);
     const valid = draft.emailValid && Boolean(draft.email.trim());
     question = {

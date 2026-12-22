@@ -23,7 +23,9 @@ export function StudioQuestionCard({
           ? "question-acknowledged"
           : question.email || question.id.startsWith("ownerAsked:")
             ? "owner-check"
-            : "time-zone-check"
+            : question.id.startsWith("firmAsked:")
+              ? "firm-check"
+              : "time-zone-check"
       }
       role={question.acknowledged ? "status" : undefined}
       aria-label="A question from Smith"
