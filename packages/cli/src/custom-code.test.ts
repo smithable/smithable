@@ -142,13 +142,15 @@ test("verify fails the check, validate warns, and the release review says why it
 
 test("smithable custom-code is the check alone, with an exit code for a hook", async () => {
   const dir = await app();
-  const call = async () => {
+  const call = async (target = dir) => {
     const io = captureIo();
-    return { code: await run(["custom-code", dir], io), out: io.stdout, err: io.stderr };
+    return { code: await run(["custom-code", target], io), out: io.stdout, err: io.stderr };
   };
   expect(await call()).toEqual({ code: 0, out: "", err: "" });
   put(dir, PLAN, BAD);
   expect(await call()).toEqual({ code: 1, out: `${LINE}\n`, err: "" });
+  // The spec's own path names the same app, with the same answer.
+  expect(await call(join(dir, "smithable.yml"))).toEqual({ code: 1, out: `${LINE}\n`, err: "" });
   // What was there before the check is no reason to stop, and neither is an app without the list.
   put(dir, CUSTOM_CODE, JSON.stringify({ version: 1, outside: { [PLAN]: ["#/db db"] } }));
   expect((await call()).code).toBe(0);
