@@ -80,7 +80,7 @@ export function laneState({ now, since, main, checks, uncovered, opened }) {
   if (late != null) return is("frozen", "a batch has had no result for 20 minutes");
   if (running) return is("pending", `the broad checks run on ${running.sha.slice(0, 9)}`);
   if (opened != null) return is("pending", "a batch is being merged");
-  const unhealed = all.find((c) => bad(c) && healedAt(c) > now);
+  const unhealed = all.find((c) => bad(c) && healedAt(c) === Number.POSITIVE_INFINITY);
   if (unhealed)
     return {
       ...is(
@@ -225,7 +225,7 @@ function read() {
   for (const m of open?.members ?? []) held.add(m.head);
   const heads = api(
     `actions/workflows/ci.yml/runs?event=pull_request&created=%3E%3D${new Date(since).toISOString()}&per_page=100`,
-    '.workflow_runs[] | select(.display_title | startswith("Fast lane: ")) | .head_sha',
+    '.workflow_runs[] | select(.display_title | startswith("Fast lane: ")) | .head_sha | @json',
   );
   const passed = checks.filter((c) => c.conclusion === "success").map((c) => c.sha);
   const uncovered = [...new Set(heads)].filter(
