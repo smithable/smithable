@@ -12,17 +12,19 @@ const STAND_IN =
 const IN_TEXT = only(STAND_IN);
 /** A note is never a hint in a field or a status, so more counts there. */
 const IN_NOTE = only(
-  `${STAND_IN}|insert .{1,40} here|note|todo|tbd|dummy|\\.{3}|…|platshållar(?:e|text)|paikkamerkki|platzhalter(?:text)?`,
+  `${STAND_IN}|insert .{1,40} here|(?:placeholder )?note|todo|tbd|dummy|\\.{3}|…|platshållar(?:e|text)|paikkamerkki|platzhalter(?:text)?`,
 );
 
 /** The operations that write what an app says, and those of their arguments that name a place. */
 const WRITES = new Set(["setText", "setTexts", "setAssistantTexts", "setBusiness", "setItems"]);
 const PLACES = new Set(["path", "page", "section", "language"]);
 
-/** The person asks for such a text: "with placeholder text", never "replace the placeholder text". */
+/**
+ * The person asks for such a text: "with placeholder text", never "replace some placeholder text"
+ * or "don't use placeholder text".
+ */
 const ASKED_FOR =
-  /\b(?:with|use|using|add|put|write|some)\s+(?:in\s+)?(?:an?\s+|some\s+)?(?:(?:placeholder|dummy|filler)\s+(?:text|content|copy)|lorem ipsum)/i;
-const NOT = /\b(?:no|not|never|without|don['’]?t)\b/i;
+  /(?<!\b(?:not|never|no|don['’]?t)\s+)\b(?:with|use|using|add|put|write)\s+(?:in\s+)?(?:an?\s+|some\s+)?(?:(?:placeholder|dummy|filler)\s+(?:text|content|copy)|lorem ipsum)/i;
 
 /** The first text in a value that is only a stand-in and that the request does not quote. */
 function standIn(value: unknown, asked: string): string | undefined {
@@ -52,7 +54,7 @@ export function placeholderIn(
 ): string | undefined {
   if (typeof note === "string" && IN_NOTE.test(note))
     return `the note is only "${note.trim().slice(0, 60)}". Say in it what you assumed, or leave it out, and check that the operations do what was asked`;
-  if (ASKED_FOR.test(asked) && !NOT.test(asked)) return undefined;
+  if (ASKED_FOR.test(asked)) return undefined;
   const text = standIn(
     operations.filter((step) => WRITES.has(step.op ?? "")).map((step) => step.args),
     asked,

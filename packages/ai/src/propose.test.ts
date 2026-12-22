@@ -796,7 +796,7 @@ describe("a change whose text is only a stand-in (T4771)", () => {
     },
   );
 
-  test.each(["TODO", "…", "Platshållare", "[insert address here]"])(
+  test.each(["TODO", "…", "Placeholder note", "Platshållare", "[insert address here]"])(
     "a note that is only %s",
     async (note) => {
       const model = scripted([{ ...addPhone, note }, addPhone]);
@@ -823,7 +823,12 @@ describe("a change whose text is only a stand-in (T4771)", () => {
       'Set the customers subtitle to "Your text here"',
       titled("Your text here"),
     ],
-    ["another script before …", request, titled("検索…")],
+    [
+      "asked for beside a no",
+      "Add a customers subtitle with placeholder text, but no phone number",
+      titled("Lorem ipsum"),
+    ],
+    ["a note in another script", request, { ...addPhone, note: "検索…" }],
     [
       "a name, not a text",
       "Customers need one more thing to fill in, called placeholder",
@@ -840,9 +845,24 @@ describe("a change whose text is only a stand-in (T4771)", () => {
     expect(model.prompts).toHaveLength(1);
   });
 
+  test("an earlier request for such a text lets none through now", async () => {
+    const words = "Write our address as the customers subtitle";
+    const model = scripted([titled("Placeholder"), titled("Storagatan 1, Mariehamn")]);
+    const result = await proposeChange({
+      request: words,
+      files: { spec },
+      context: buildContext(index, words),
+      providers: [model],
+      conversation: [{ request: "Fill the home page with placeholder text", reply: "Done." }],
+    });
+    expect(result.kind).toBe("change");
+    expect(model.prompts).toHaveLength(2);
+  });
+
   test.each([
     "Remove the placeholder and write our address as the customers subtitle",
     "Replace the placeholder text in the customers subtitle with our address",
+    "Replace some placeholder text in the customers subtitle with our address",
     "Write our address in the customers subtitle, don't use placeholder text",
   ])("a request that speaks of one lets none through: %s", async (words) => {
     const model = scripted([titled("Placeholder"), titled("Storagatan 1, Mariehamn")]);
