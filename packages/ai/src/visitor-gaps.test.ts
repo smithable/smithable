@@ -144,6 +144,44 @@ test("the model cannot open what the person's answer did not", async () => {
   expect(plan.warnings?.join()).toMatch(/Anyone on the internet can read Project.*email/);
 });
 
+test("words after a yes void it for what the model opens too", async () => {
+  const opens = {
+    kind: "operations",
+    operations: [{ op: "setPublic", args: { pages: ["projects"], read: ["Project"] } }],
+  };
+  for (const more of ["(that is what I refuse)", "(Yes, take it away: x) (no, wait)"]) {
+    const { result } = await ask(`${REQUEST} (${YES}) ${more}`, [opens, pageOnly]);
+    expect(result).toMatchObject({ kind: "question", options: [YES, NO] });
+  }
+});
+
+test("a yes stays with the records it was given for, through renames", async () => {
+  const swapped = {
+    kind: "operations",
+    operations: [
+      { op: "renameModel", args: { from: "Project", to: "Job" } },
+      { op: "renameModel", args: { from: "Task", to: "Project" } },
+      { op: "setPublic", args: { pages: ["tasks"], read: ["Project"] } },
+    ],
+  };
+  const taken = await ask(`${REQUEST} (${YES})`, [swapped, pageOnly]);
+  expect(taken.asked).toBe(2);
+  expect(change(taken.result).files.auth).toContain("read: [Project]");
+  // The question names a renamed kind with what it was, and its yes opens that one.
+  const renamed = {
+    kind: "operations",
+    operations: [
+      { op: "renameModel", args: { from: "Project", to: "Job" } },
+      { op: "setPublic", args: { pages: ["projects"] } },
+    ],
+  };
+  const asked = (await ask(REQUEST, [renamed])).result;
+  const yes = "Yes, let visitors read every Job (was Project) record";
+  expect(asked).toMatchObject({ kind: "question", options: [yes, expect.any(String)] });
+  const plan = change((await ask(`${REQUEST} (${yes})`, [renamed])).result);
+  expect(plan.files.auth).toContain("read: [Job]");
+});
+
 test("opening more keeps the limit on records open already", async () => {
   const limited = `${auth}public: { read: [{ Task: { where: { done: true } } }] }\n`;
   const files = {

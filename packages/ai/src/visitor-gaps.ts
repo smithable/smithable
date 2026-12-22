@@ -14,7 +14,6 @@ import {
   validateSpec,
   visitorWarnings,
 } from "@smithable/core";
-import { LOSS_NO } from "./access-loss.js";
 
 const parsed = (files: ProjectFiles) => {
   const ir = validateSpec(
@@ -56,32 +55,28 @@ export const gapYes = (models: string[]) =>
   `Yes, let visitors read every ${namesOf(models)} record`;
 export const gapNo = (models: string[]) => `No, keep ${namesOf(models)} records closed to visitors`;
 
-const ANSWER = String.raw`(?:Yes, let visitors read every ([\w, ]+) record|No, keep ([\w, ]+) records closed to visitors)`;
+const ANSWER = String.raw`(?:Yes, let visitors read every ([\w, ()]+?) record|No, keep ([\w, ()]+?) records closed to visitors)`;
 const ANSWERS = new RegExp(String.raw`\s*\(${ANSWER}\)`, "g");
 
 /** The request without these answers: what the rules that read its words are given. */
 export const withoutGapAnswer = (request: string) => request.replace(ANSWERS, "").trim();
 
-/**
- * Whether the request ends with this answer as Studio sends an option, "… (answer)". Only the
- * answer to a loss (access-loss.ts) may follow it: any other words may take it back.
- */
-function answered(request: string, answer: string): boolean {
-  const said = request.trim();
-  const at = said.lastIndexOf(`(${answer})`);
-  const rest = at < 0 ? "" : said.slice(at + answer.length + 2).trim();
-  return (
-    said === answer ||
-    (at >= 0 &&
-      (rest === "" || rest === `(${LOSS_NO})` || /^\(Yes, take it away: [^()]*\)$/.test(rest)))
-  );
-}
+/** The answer to a loss (access-loss.ts), which names a renamed model in brackets too. */
+const LOSS_ANSWER = /^\((?:No, keep it|Yes, take it away: (?:[^()]|\([^()]*\))*)\)$/;
 
-/** The records the person's last answer lets visitors read; undefined when none was given. */
-function agreed(request: string): string[] | undefined {
-  const last =
-    [...request.matchAll(ANSWERS)].at(-1) ?? new RegExp(`^${ANSWER}$`).exec(request.trim());
-  return last ? (last[1]?.split(/, | and /) ?? []) : undefined;
+/**
+ * The person's last answer, by the records it names; undefined when none was given. It counts at
+ * the request's end, as Studio sends an option, "… (answer)", or alone. Only the answer to a loss
+ * may follow it: other words may take it back, so then it names none.
+ */
+function answered(request: string): { yes: string[]; no: string[] } | undefined {
+  const said = request.trim();
+  const last = [...said.matchAll(ANSWERS)].at(-1) ?? new RegExp(`^${ANSWER}$`).exec(said);
+  if (!last) return undefined;
+  const rest = said.slice(last.index + last[0].length).trim();
+  const names = (text?: string) =>
+    text && (rest === "" || LOSS_ANSWER.test(rest)) ? text.split(/, | and /) : [];
+  return { yes: names(last[1]), no: names(last[2]) };
 }
 
 export type VisitorGap =
@@ -108,12 +103,23 @@ export function visitorGap(
   const was = parsed(before);
   const is = parsed(after);
   if (!is) return undefined;
+  // A renamed model is named with what it was, so a yes stays with those very records.
+  const named = (name: string) => {
+    const first = effects.reduceRight(
+      (n, e) => (e.kind === "rename-model" && e.to === n ? e.from : n),
+      name,
+    );
+    return first === name ? name : `${name} (was ${first})`;
+  };
   // What the person answered holds for what the model plans as well.
-  const yes = agreed(request);
-  if (yes) {
+  const said = answered(request);
+  if (said) {
     const now = renamed(effects);
     const had = was?.auth.public.read.map((m) => now("rename-model", m)) ?? [];
-    const extra = is.auth.public.read.filter((m) => !had.includes(m) && !yes.includes(m));
+    const extra = is.auth.public.read
+      .filter((m) => !had.includes(m))
+      .map(named)
+      .filter((m) => !said.yes.includes(m));
     if (extra.length)
       return {
         problem: `It lets visitors read ${namesOf(extra)} records, which the person did not agree to. Leave them out of "read".`,
@@ -122,18 +128,20 @@ export function visitorGap(
   const gaps = opened(was, is, effects);
   if (!gaps.length) return undefined;
   const models = [...new Set(gaps.flatMap((g) => g.models))];
-  if (answered(request, gapNo(models))) return undefined;
+  const names = models.map(named);
+  // Closed, as the person said: the plan's warnings say what visitors find.
+  if (names.every((n) => said?.no.includes(n))) return undefined;
   const add = { op: "setPublic", args: { read: [...is.auth.public.read, ...models] } };
-  if (answered(request, gapYes(models))) return { add };
+  if (names.every((n) => said?.yes.includes(n))) return { add };
   const open = apply(add);
   const known = new Set(is.warnings.map((w) => w.says));
   const shows = (open && parsed(open)?.warnings.filter((w) => !known.has(w.says))) || [];
   const pages = gaps.map((g) => humanize(g.page).toLowerCase());
   return {
     question: [
-      `Visitors could open the ${namesOf(pages)} ${pages.length > 1 ? "pages" : "page"}, but ${namesOf(models)} records are closed to them, so they would find none there. Should visitors be able to read every ${namesOf(models)} record?`,
+      `Visitors could open the ${namesOf(pages)} ${pages.length > 1 ? "pages" : "page"}, but ${namesOf(names)} records are closed to them, so they would find none there. Should visitors be able to read every ${namesOf(names)} record?`,
       ...shows.map((w) => `If so: ${w.says}`),
     ].join(" "),
-    options: [gapYes(models), gapNo(models)],
+    options: [gapYes(names), gapNo(names)],
   };
 }
