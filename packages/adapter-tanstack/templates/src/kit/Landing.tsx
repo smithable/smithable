@@ -1979,16 +1979,18 @@ function HeroView({
         <div
           className={cn("flex items-center justify-center", imageSide === "right" && "lg:order-2")}
         >
-          <img
-            src={image.src}
-            alt={image.alt}
-            srcSet={image.srcSet}
-            sizes={image.srcSet && "(min-width: 1024px) 50vw, 100vw"}
-            width={1200}
-            height={800}
-            fetchPriority="high"
-            className="aspect-[3/2] w-full bg-transparent object-contain object-center"
-          />
+          <AiMarked generated={image.generated} kind={image.kind} full className="w-full">
+            <img
+              src={image.src}
+              alt={image.alt}
+              srcSet={image.srcSet}
+              sizes={image.srcSet && "(min-width: 1024px) 50vw, 100vw"}
+              width={1200}
+              height={800}
+              fetchPriority="high"
+              className="aspect-[3/2] w-full bg-transparent object-contain object-center"
+            />
+          </AiMarked>
         </div>
         {text}
         {!shortcutList && more && (

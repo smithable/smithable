@@ -84,9 +84,10 @@ test("the split hero draws a cut-out whole, on the theme's surface, on either si
     "shadow",
     "border",
     "rounded",
-    "AiMarked",
   ])
     expect(at, crop).not.toContain(crop);
+  // Marked when an AI made it, like every other picture (AiMark.tsx); the mark adds no frame.
+  expect(at).toContain("<AiMarked generated={image.generated} kind={image.kind} full");
   expect(at).not.toMatch(/bg-(?!transparent)/);
   // The ordinary split hero is still there after it, unchanged.
   expect(kit).toContain("object-cover");
