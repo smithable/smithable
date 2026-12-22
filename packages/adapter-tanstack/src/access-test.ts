@@ -1,6 +1,7 @@
 import {
   type AuthIR,
   actionAccess,
+  type Condition,
   camel,
   conditionText,
   type DeadlineIR,
@@ -46,7 +47,6 @@ import {
   modelNamed,
   ownerKey,
   references,
-  tableRef,
   threadLists,
   userFields,
 } from "./shared.js";
@@ -1339,32 +1339,37 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
     const at = target.fields.find((f) => f.name === c.cancelUntil?.field.split(".")[1]);
     const { write, delete: remove } = modelAccess(m, auth);
     const read = modelAccess(target, auth).read;
-    // Who changes their own only, and may read the record they would move to: any role, when it is public.
-    const role = roles.find(
+    // Who changes their own only, and may read the record they would move to: a role that is given it,
+    // else any, when it is public.
+    const own = roles.filter(
       (r) =>
         r !== null &&
         write.owner &&
         remove.owner &&
         !write.roles.includes(r) &&
-        !remove.roles.includes(r) &&
-        (read.public || read.roles.includes(r)),
+        !remove.roles.includes(r),
     );
+    const role = own.find((r) => r !== null && read.roles.includes(r)) ?? (read.public && own[0]);
     return role && at?.required ? [{ m, c, target, at, role }] : [];
   });
   for (const { m, c, target, at, role } of keepers) {
     const data = `${camel(m.name)}Data`;
-    const holds = JSON.stringify(
-      Object.fromEntries(
-        Object.entries(c.where ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
-      ),
-    );
+    // The values that fit a condition, a list of them with its first one, each followed by a comma.
+    const fit = (where: Condition = {}) =>
+      Object.entries(where)
+        .map(([k, v]) => `${k}: ${JSON.stringify(Array.isArray(v) ? v[0] : v)}, `)
+        .join("");
     const key = `${c.per}Id`;
+    const open = fit(modelAccess(target, auth).read.where);
+    const held = `{ ${fit(c.where)}${key}: kept.id }`;
     describes.push(`describe("${m.name} keeps its place from ${deadlineText(c.cancelUntil as DeadlineIR)} on", () => {
   test("not moved to another ${c.per} or deleted by its owner from then on, and who may change everyone's goes on", async () => {
     const viewer = signedIn(${JSON.stringify(role)});
-    const row = insert${m.name}(viewer.id, ${holds});
-    const other = insert${target.name}(viewer.id).id;
-    const closes = (db.select().from(${tableRef(target)}).all().find((r) => r.id === row.${key})?.${at.name} as Date).getTime() - ${deadlineMs(c.cancelUntil as DeadlineIR)};
+    const kept = insert${target.name}(viewer.id${open && `, { ${open.slice(0, -2)} }`});
+    const row = insert${m.name}(viewer.id, ${held});
+    // The other one's deadline is a week later: the stored one's is what counts.
+    const other = insert${target.name}(viewer.id, { ${open}${at.name}: new Date(kept.${at.name}.getTime() + 7 * 24 * 60 * 60_000) }).id;
+    const closes = kept.${at.name}.getTime() - ${deadlineMs(c.cancelUntil as DeadlineIR)};
     try {
       for (const at of [closes, closes + 1]) {
         setClockAt(at);
@@ -1375,7 +1380,7 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
       await ${data}.update(viewer, row.id, { ${key}: row.${key} });
       await ${data}.update(signedIn("admin"), row.id, { ${key}: other });
       setClockAt(closes - 1);
-      await ${data}.remove(viewer, insert${m.name}(viewer.id, ${holds}).id);
+      await ${data}.remove(viewer, insert${m.name}(viewer.id, ${held}).id);
     } finally {
       setClockOffset(0);
     }

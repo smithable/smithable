@@ -251,16 +251,18 @@ test("closesChanges: a counted place is kept by the stored session's deadline; w
 test("the access test covers the cancelling deadline also when the referenced record is public", () => {
   const timed = validateSpec({
     path: "smithable.yml",
-    text: spec.replace(
-      "max: session.capacity,",
-      "max: session.capacity, cancelUntil: session.startsAt, closesChanges: true,",
-    ),
+    text: spec
+      .replace(
+        "max: session.capacity,",
+        "max: session.capacity, cancelUntil: session.startsAt, closesChanges: true,",
+      )
+      .replace("startsAt: datetime!", "startsAt: datetime!\n      state: draft | published"),
   }).ir as SpecIR;
-  const tested = (read: string, open: string) => {
+  const tested = (read: string, open: string, before = "") => {
     const access = validateAuth(
       {
         path: "smithable.auth.yml",
-        text: `smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: private\nroles: { member: { pages: [bookings], ${read}create: [Booking] } }\n${open}`,
+        text: `smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: private\nroles: { ${before}member: { pages: [bookings], ${read}create: [Booking] } }\n${open}`,
       },
       timed,
     ).auth as AuthIR;
@@ -275,6 +277,17 @@ test("the access test covers the cancelling deadline also when the referenced re
   const byRole = tested("read: [Session], ", "");
   expect(byRole).toContain('rejects.toThrow("cancel-closed")');
   expect(tested("", "public: { read: [Session] }\n")).toBe(byRole);
+  // The kept session's deadline is told from the other's, which is later.
+  expect(byRole).toContain("startsAt: new Date(kept.startsAt.getTime() + ");
+  // Only some are public: both sessions are such ones.
+  const some = tested("", "public:\n  read:\n    - Session: { where: { state: published } }\n");
+  expect(some).toContain('const kept = insertSession(viewer.id, { state: "published" });');
+  expect(some).toContain('insertSession(viewer.id, { state: "published", startsAt: new Date(');
+  // A role that is given the sessions comes before one that reads them as anyone does.
+  const guest = "guest: { pages: [bookings], create: [Booking] }, ";
+  expect(
+    tested("read: [Session], ", "public: { read: [Session] }\ndefaultRole: member\n", guest),
+  ).toBe(byRole);
   // Nobody but the administrators reads the sessions: no one to test it as.
   expect(tested("", "")).toBeUndefined();
 });
