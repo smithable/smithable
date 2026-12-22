@@ -11,8 +11,8 @@ export async function handle(body: unknown, caller: Caller, claim?: Claim): Prom
   await together(
     caller,
     (use) => {
-      const customer = use.customers.create({ name: from, note: null });
-      use.orders.create({ number, customerId: customer.id, dueOn: null });
+      const customer = use.customers.create({ name: from });
+      use.orders.create({ number, customerId: customer.id });
     },
     { claim },
   );

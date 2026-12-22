@@ -51,7 +51,7 @@ export async function scheduleFollowUps(
 }
 ```
 
-The function gets the input, where a reference arrives as the record's id, and the person running it (the stub's `_viewer`, without the underscore once you use it); it returns the output if one is declared. By the time it runs, the generated server function has checked that this person may run the action and may read every record the input names. To read and change records as that person, hand `viewer` on as it is to the functions in `src/generated/use/`: `orders.list(viewer, { where: { status: "open" } })`, and `get`, `create`, `update` and `remove`. They keep the app's access rules, and refuse a viewer your code made up, copied or kept from another request.
+The function gets the input, where a reference arrives as the record's id, and the person running it (the stub's `_viewer`, without the underscore once you use it); it returns the output if one is declared. By the time it runs, the generated server function has checked that this person may run the action and may read every record the input names. To read and change records as that person, hand `viewer` on as it is to the functions in `src/generated/use/`: `orders.list(viewer, { where: { status: "open" } })`, and `get`, `create`, `update` and `remove`. They keep the app's access rules, and refuse a viewer your code made up, copied or kept from another request. `create` takes the fields that must have a value; one that may be empty can be left out, so a field added to the spec later breaks no code.
 
 ### Several changes, all or none
 
@@ -68,11 +68,7 @@ export async function scheduleFollowUps(
   // …
   await together(viewer, (use) => {
     for (let i = 0; i < count; i++)
-      use.followUps.create({
-        customerId: customer,
-        dueOn: daysAfter(today, i * everyDays),
-        note: null,
-      });
+      use.followUps.create({ customerId: customer, dueOn: daysAfter(today, i * everyDays) });
   });
   return { created: count };
 }

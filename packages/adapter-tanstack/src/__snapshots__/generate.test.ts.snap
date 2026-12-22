@@ -10579,7 +10579,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { NoteSettable } from "../note.schema";
 import { noteData } from "../note.server";
@@ -10587,8 +10587,8 @@ import { noteData } from "../note.server";
 /** One of the notes, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type NoteRecord = Awaited<ReturnType<typeof noteData.list>>[number];
 
-/** What one is made of. */
-export type NoteValues = NoteSettable;
+/** What one is made of; what may be empty may be left out. */
+export type NoteValues = Given<NoteSettable>;
 
 /** Which notes: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface NoteWhere {
@@ -10635,7 +10635,7 @@ export const notes = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: NoteValues) {
-    return noteData.create(accepted(caller), values);
+    return noteData.create(accepted(caller), values as NoteSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -10656,7 +10656,7 @@ export const notesTogether = (run: Run) => ({
   /** The note as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => noteData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: NoteValues) => writes(run, (viewer) => noteData.createNow(viewer, values)),
+  create: (values: NoteValues) => writes(run, (viewer) => noteData.createNow(viewer, values as NoteSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<NoteValues>) => writes(run, (viewer) => noteData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the notes have one. */
@@ -10672,7 +10672,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { ProjectSettable } from "../project.schema";
 import { projectData } from "../project.server";
@@ -10680,8 +10680,8 @@ import { projectData } from "../project.server";
 /** One of the projects, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type ProjectRecord = Awaited<ReturnType<typeof projectData.list>>[number];
 
-/** What one is made of. */
-export type ProjectValues = ProjectSettable;
+/** What one is made of; what may be empty may be left out. */
+export type ProjectValues = Given<ProjectSettable>;
 
 /** Which projects: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface ProjectWhere {
@@ -10726,7 +10726,7 @@ export const projects = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: ProjectValues) {
-    return projectData.create(accepted(caller), values);
+    return projectData.create(accepted(caller), values as ProjectSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -10747,7 +10747,7 @@ export const projectsTogether = (run: Run) => ({
   /** The project as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => projectData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: ProjectValues) => writes(run, (viewer) => projectData.createNow(viewer, values)),
+  create: (values: ProjectValues) => writes(run, (viewer) => projectData.createNow(viewer, values as ProjectSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<ProjectValues>) => writes(run, (viewer) => projectData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the projects have one. */
@@ -10763,7 +10763,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { TaskSettable } from "../task.schema";
 import { taskData } from "../task.server";
@@ -10771,8 +10771,8 @@ import { taskData } from "../task.server";
 /** One of the tasks, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type TaskRecord = Awaited<ReturnType<typeof taskData.list>>[number];
 
-/** What one is made of. */
-export type TaskValues = TaskSettable;
+/** What one is made of; what may be empty may be left out. */
+export type TaskValues = Given<TaskSettable>;
 
 /** Which tasks: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface TaskWhere {
@@ -10825,7 +10825,7 @@ export const tasks = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: TaskValues) {
-    return taskData.create(accepted(caller), values);
+    return taskData.create(accepted(caller), values as TaskSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -10846,7 +10846,7 @@ export const tasksTogether = (run: Run) => ({
   /** The task as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => taskData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: TaskValues) => writes(run, (viewer) => taskData.createNow(viewer, values)),
+  create: (values: TaskValues) => writes(run, (viewer) => taskData.createNow(viewer, values as TaskSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<TaskValues>) => writes(run, (viewer) => taskData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the tasks have one. */
@@ -14936,9 +14936,9 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/task.ts": "591e4cb3 generated",
   "src/generated/uploads.ts": "6ec68493 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/generated/use/note.server.ts": "420ab8ac generated",
-  "src/generated/use/project.server.ts": "48126bcb generated",
-  "src/generated/use/task.server.ts": "a58cff6c generated",
+  "src/generated/use/note.server.ts": "1b7359c7 generated",
+  "src/generated/use/project.server.ts": "bf10d9da generated",
+  "src/generated/use/task.server.ts": "bf6d0425 generated",
   "src/generated/use/together.server.ts": "2d3d121c generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "05164b50 generated",
@@ -14983,7 +14983,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/caller.server.ts": "3bb21165 kit",
   "src/kit/chat.css": "036e8dd9 kit",
-  "src/kit/condition.ts": "d4f8c1f5 kit",
+  "src/kit/condition.ts": "c684a7a4 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
@@ -20233,7 +20233,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { AppointmentSettable } from "../appointment.schema";
 import { appointmentData } from "../appointment.server";
@@ -20241,8 +20241,8 @@ import { appointmentData } from "../appointment.server";
 /** One of the appointments, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type AppointmentRecord = Awaited<ReturnType<typeof appointmentData.list>>[number];
 
-/** What one is made of. */
-export type AppointmentValues = AppointmentSettable;
+/** What one is made of; what may be empty may be left out. */
+export type AppointmentValues = Given<AppointmentSettable>;
 
 /** Which appointments: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface AppointmentWhere {
@@ -20297,7 +20297,7 @@ export const appointments = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: AppointmentValues) {
-    return appointmentData.create(accepted(caller), values);
+    return appointmentData.create(accepted(caller), values as AppointmentSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -20318,7 +20318,7 @@ export const appointmentsTogether = (run: Run) => ({
   /** The appointment as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => appointmentData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: AppointmentValues) => writes(run, (viewer) => appointmentData.createNow(viewer, values)),
+  create: (values: AppointmentValues) => writes(run, (viewer) => appointmentData.createNow(viewer, values as AppointmentSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<AppointmentValues>) => writes(run, (viewer) => appointmentData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the appointments have one. */
@@ -20334,7 +20334,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { BarberSettable } from "../barber.schema";
 import { barberData } from "../barber.server";
@@ -20342,8 +20342,8 @@ import { barberData } from "../barber.server";
 /** One of the barbers, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type BarberRecord = Awaited<ReturnType<typeof barberData.list>>[number];
 
-/** What one is made of. */
-export type BarberValues = BarberSettable;
+/** What one is made of; what may be empty may be left out. */
+export type BarberValues = Given<BarberSettable>;
 
 /** Which barbers: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface BarberWhere {
@@ -20388,7 +20388,7 @@ export const barbers = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: BarberValues) {
-    return barberData.create(accepted(caller), values);
+    return barberData.create(accepted(caller), values as BarberSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -20409,7 +20409,7 @@ export const barbersTogether = (run: Run) => ({
   /** The barber as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => barberData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: BarberValues) => writes(run, (viewer) => barberData.createNow(viewer, values)),
+  create: (values: BarberValues) => writes(run, (viewer) => barberData.createNow(viewer, values as BarberSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<BarberValues>) => writes(run, (viewer) => barberData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the barbers have one. */
@@ -20443,7 +20443,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { ServiceSettable } from "../service.schema";
 import { serviceData } from "../service.server";
@@ -20451,8 +20451,8 @@ import { serviceData } from "../service.server";
 /** One of the services, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type ServiceRecord = Awaited<ReturnType<typeof serviceData.list>>[number];
 
-/** What one is made of. */
-export type ServiceValues = ServiceSettable;
+/** What one is made of; what may be empty may be left out. */
+export type ServiceValues = Given<ServiceSettable>;
 
 /** Which services: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface ServiceWhere {
@@ -20501,7 +20501,7 @@ export const services = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: ServiceValues) {
-    return serviceData.create(accepted(caller), values);
+    return serviceData.create(accepted(caller), values as ServiceSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -20522,7 +20522,7 @@ export const servicesTogether = (run: Run) => ({
   /** The service as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => serviceData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: ServiceValues) => writes(run, (viewer) => serviceData.createNow(viewer, values)),
+  create: (values: ServiceValues) => writes(run, (viewer) => serviceData.createNow(viewer, values as ServiceSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<ServiceValues>) => writes(run, (viewer) => serviceData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the services have one. */
@@ -20538,7 +20538,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { TimeOffSettable } from "../time-off.schema";
 import { timeOffData } from "../time-off.server";
@@ -20546,8 +20546,8 @@ import { timeOffData } from "../time-off.server";
 /** One of the time offs, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type TimeOffRecord = Awaited<ReturnType<typeof timeOffData.list>>[number];
 
-/** What one is made of. */
-export type TimeOffValues = TimeOffSettable;
+/** What one is made of; what may be empty may be left out. */
+export type TimeOffValues = Given<TimeOffSettable>;
 
 /** Which time offs: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface TimeOffWhere {
@@ -20596,7 +20596,7 @@ export const timeOffs = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: TimeOffValues) {
-    return timeOffData.create(accepted(caller), values);
+    return timeOffData.create(accepted(caller), values as TimeOffSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -20617,7 +20617,7 @@ export const timeOffsTogether = (run: Run) => ({
   /** The time off as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => timeOffData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: TimeOffValues) => writes(run, (viewer) => timeOffData.createNow(viewer, values)),
+  create: (values: TimeOffValues) => writes(run, (viewer) => timeOffData.createNow(viewer, values as TimeOffSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<TimeOffValues>) => writes(run, (viewer) => timeOffData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the time offs have one. */
@@ -23830,11 +23830,11 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/time-off.server.ts": "42e9a678 generated",
   "src/generated/time-off.ts": "8160ce81 generated",
   "src/generated/uploads.ts": "5bb6db2d generated",
-  "src/generated/use/appointment.server.ts": "8d78e7ca generated",
-  "src/generated/use/barber.server.ts": "187bee41 generated",
+  "src/generated/use/appointment.server.ts": "856f8a55 generated",
+  "src/generated/use/barber.server.ts": "f68436c8 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/generated/use/service.server.ts": "16e349c6 generated",
-  "src/generated/use/time-off.server.ts": "f6cc0128 generated",
+  "src/generated/use/service.server.ts": "142b4479 generated",
+  "src/generated/use/time-off.server.ts": "4958c749 generated",
   "src/generated/use/together.server.ts": "ed353d31 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -23875,7 +23875,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/call.server.ts": "5cd3432b kit",
   "src/kit/caller.server.ts": "3bb21165 kit",
   "src/kit/chat.css": "036e8dd9 kit",
-  "src/kit/condition.ts": "d4f8c1f5 kit",
+  "src/kit/condition.ts": "c684a7a4 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
@@ -33751,7 +33751,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { BookingSettable } from "../booking.schema";
 import { bookingData } from "../booking.server";
@@ -33759,8 +33759,8 @@ import { bookingData } from "../booking.server";
 /** One of the bookings, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type BookingRecord = Awaited<ReturnType<typeof bookingData.list>>[number];
 
-/** What one is made of. */
-export type BookingValues = BookingSettable;
+/** What one is made of; what may be empty may be left out. */
+export type BookingValues = Given<BookingSettable>;
 
 /** Which bookings: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface BookingWhere {
@@ -33805,7 +33805,7 @@ export const bookings = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: BookingValues) {
-    return bookingData.create(accepted(caller), values);
+    return bookingData.create(accepted(caller), values as BookingSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -33826,7 +33826,7 @@ export const bookingsTogether = (run: Run) => ({
   /** The booking as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => bookingData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: BookingValues) => writes(run, (viewer) => bookingData.createNow(viewer, values)),
+  create: (values: BookingValues) => writes(run, (viewer) => bookingData.createNow(viewer, values as BookingSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<BookingValues>) => writes(run, (viewer) => bookingData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the bookings have one. */
@@ -33860,7 +33860,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { ClassTypeSettable } from "../class-type.schema";
 import { classTypeData } from "../class-type.server";
@@ -33868,8 +33868,8 @@ import { classTypeData } from "../class-type.server";
 /** One of the class types, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type ClassTypeRecord = Awaited<ReturnType<typeof classTypeData.list>>[number];
 
-/** What one is made of. */
-export type ClassTypeValues = ClassTypeSettable;
+/** What one is made of; what may be empty may be left out. */
+export type ClassTypeValues = Given<ClassTypeSettable>;
 
 /** Which class types: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface ClassTypeWhere {
@@ -33918,7 +33918,7 @@ export const classTypes = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: ClassTypeValues) {
-    return classTypeData.create(accepted(caller), values);
+    return classTypeData.create(accepted(caller), values as ClassTypeSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -33939,7 +33939,7 @@ export const classTypesTogether = (run: Run) => ({
   /** The class type as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => classTypeData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: ClassTypeValues) => writes(run, (viewer) => classTypeData.createNow(viewer, values)),
+  create: (values: ClassTypeValues) => writes(run, (viewer) => classTypeData.createNow(viewer, values as ClassTypeSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<ClassTypeValues>) => writes(run, (viewer) => classTypeData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the class types have one. */
@@ -33955,7 +33955,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { InstructorSettable } from "../instructor.schema";
 import { instructorData } from "../instructor.server";
@@ -33963,8 +33963,8 @@ import { instructorData } from "../instructor.server";
 /** One of the instructors, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type InstructorRecord = Awaited<ReturnType<typeof instructorData.list>>[number];
 
-/** What one is made of. */
-export type InstructorValues = InstructorSettable;
+/** What one is made of; what may be empty may be left out. */
+export type InstructorValues = Given<InstructorSettable>;
 
 /** Which instructors: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface InstructorWhere {
@@ -34009,7 +34009,7 @@ export const instructors = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: InstructorValues) {
-    return instructorData.create(accepted(caller), values);
+    return instructorData.create(accepted(caller), values as InstructorSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -34030,7 +34030,7 @@ export const instructorsTogether = (run: Run) => ({
   /** The instructor as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => instructorData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: InstructorValues) => writes(run, (viewer) => instructorData.createNow(viewer, values)),
+  create: (values: InstructorValues) => writes(run, (viewer) => instructorData.createNow(viewer, values as InstructorSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<InstructorValues>) => writes(run, (viewer) => instructorData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the instructors have one. */
@@ -34046,7 +34046,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { MessageSettable } from "../message.schema";
 import { messageData } from "../message.server";
@@ -34054,8 +34054,8 @@ import { messageData } from "../message.server";
 /** One of the messages, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type MessageRecord = Awaited<ReturnType<typeof messageData.list>>[number];
 
-/** What one is made of. */
-export type MessageValues = MessageSettable;
+/** What one is made of; what may be empty may be left out. */
+export type MessageValues = Given<MessageSettable>;
 
 /** Which messages: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface MessageWhere {
@@ -34102,7 +34102,7 @@ export const messages = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: MessageValues) {
-    return messageData.create(accepted(caller), values);
+    return messageData.create(accepted(caller), values as MessageSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -34123,7 +34123,7 @@ export const messagesTogether = (run: Run) => ({
   /** The message as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => messageData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: MessageValues) => writes(run, (viewer) => messageData.createNow(viewer, values)),
+  create: (values: MessageValues) => writes(run, (viewer) => messageData.createNow(viewer, values as MessageSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<MessageValues>) => writes(run, (viewer) => messageData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the messages have one. */
@@ -34139,7 +34139,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { PostSettable } from "../post.schema";
 import { postData } from "../post.server";
@@ -34147,8 +34147,8 @@ import { postData } from "../post.server";
 /** One of the posts, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type PostRecord = Awaited<ReturnType<typeof postData.list>>[number];
 
-/** What one is made of. */
-export type PostValues = PostSettable;
+/** What one is made of; what may be empty may be left out. */
+export type PostValues = Given<PostSettable>;
 
 /** Which posts: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface PostWhere {
@@ -34201,7 +34201,7 @@ export const posts = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: PostValues) {
-    return postData.create(accepted(caller), values);
+    return postData.create(accepted(caller), values as PostSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -34222,7 +34222,7 @@ export const postsTogether = (run: Run) => ({
   /** The post as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => postData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: PostValues) => writes(run, (viewer) => postData.createNow(viewer, values)),
+  create: (values: PostValues) => writes(run, (viewer) => postData.createNow(viewer, values as PostSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<PostValues>) => writes(run, (viewer) => postData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the posts have one. */
@@ -34238,7 +34238,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { SessionSettable } from "../session.schema";
 import { sessionData } from "../session.server";
@@ -34246,8 +34246,8 @@ import { sessionData } from "../session.server";
 /** One of the sessions, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type SessionRecord = Awaited<ReturnType<typeof sessionData.list>>[number];
 
-/** What one is made of. */
-export type SessionValues = SessionSettable;
+/** What one is made of; what may be empty may be left out. */
+export type SessionValues = Given<SessionSettable>;
 
 /** Which sessions: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface SessionWhere {
@@ -34296,7 +34296,7 @@ export const sessions = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: SessionValues) {
-    return sessionData.create(accepted(caller), values);
+    return sessionData.create(accepted(caller), values as SessionSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -34317,7 +34317,7 @@ export const sessionsTogether = (run: Run) => ({
   /** The session as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => sessionData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: SessionValues) => writes(run, (viewer) => sessionData.createNow(viewer, values)),
+  create: (values: SessionValues) => writes(run, (viewer) => sessionData.createNow(viewer, values as SessionSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<SessionValues>) => writes(run, (viewer) => sessionData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the sessions have one. */
@@ -40689,13 +40689,13 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/timers.server.ts": "63dcf160 generated",
   "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/uploads.ts": "c9709b7a generated",
-  "src/generated/use/booking.server.ts": "1b64a2a4 generated",
+  "src/generated/use/booking.server.ts": "3da2c741 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/generated/use/class-type.server.ts": "051aea3d generated",
-  "src/generated/use/instructor.server.ts": "ebf3adc1 generated",
-  "src/generated/use/message.server.ts": "dab5c9fa generated",
-  "src/generated/use/post.server.ts": "6ae627ac generated",
-  "src/generated/use/session.server.ts": "b7a6d640 generated",
+  "src/generated/use/class-type.server.ts": "4de92340 generated",
+  "src/generated/use/instructor.server.ts": "723615e8 generated",
+  "src/generated/use/message.server.ts": "e05eeef9 generated",
+  "src/generated/use/post.server.ts": "d9b5decf generated",
+  "src/generated/use/session.server.ts": "0f1c095b generated",
   "src/generated/use/together.server.ts": "291624d7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
@@ -40749,7 +40749,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/caller.server.ts": "3bb21165 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/clock.ts": "0fb76fbc kit",
-  "src/kit/condition.ts": "d4f8c1f5 kit",
+  "src/kit/condition.ts": "c684a7a4 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
@@ -45882,7 +45882,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { EnquirySettable } from "../enquiry.schema";
 import { enquiryData } from "../enquiry.server";
@@ -45890,8 +45890,8 @@ import { enquiryData } from "../enquiry.server";
 /** One of the enquiries, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type EnquiryRecord = Awaited<ReturnType<typeof enquiryData.list>>[number];
 
-/** What one is made of. */
-export type EnquiryValues = EnquirySettable;
+/** What one is made of; what may be empty may be left out. */
+export type EnquiryValues = Given<EnquirySettable>;
 
 /** Which enquiries: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface EnquiryWhere {
@@ -45946,7 +45946,7 @@ export const enquiries = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: EnquiryValues) {
-    return enquiryData.create(accepted(caller), values);
+    return enquiryData.create(accepted(caller), values as EnquirySettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -45967,7 +45967,7 @@ export const enquiriesTogether = (run: Run) => ({
   /** The enquiry as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => enquiryData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: EnquiryValues) => writes(run, (viewer) => enquiryData.createNow(viewer, values)),
+  create: (values: EnquiryValues) => writes(run, (viewer) => enquiryData.createNow(viewer, values as EnquirySettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<EnquiryValues>) => writes(run, (viewer) => enquiryData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the enquiries have one. */
@@ -45983,7 +45983,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { ProjectSettable } from "../project.schema";
 import { projectData } from "../project.server";
@@ -45991,8 +45991,8 @@ import { projectData } from "../project.server";
 /** One of the projects, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type ProjectRecord = Awaited<ReturnType<typeof projectData.list>>[number];
 
-/** What one is made of. */
-export type ProjectValues = ProjectSettable;
+/** What one is made of; what may be empty may be left out. */
+export type ProjectValues = Given<ProjectSettable>;
 
 /** Which projects: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface ProjectWhere {
@@ -46043,7 +46043,7 @@ export const projects = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: ProjectValues) {
-    return projectData.create(accepted(caller), values);
+    return projectData.create(accepted(caller), values as ProjectSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -46064,7 +46064,7 @@ export const projectsTogether = (run: Run) => ({
   /** The project as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => projectData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: ProjectValues) => writes(run, (viewer) => projectData.createNow(viewer, values)),
+  create: (values: ProjectValues) => writes(run, (viewer) => projectData.createNow(viewer, values as ProjectSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<ProjectValues>) => writes(run, (viewer) => projectData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the projects have one. */
@@ -46080,7 +46080,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { ServiceSettable } from "../service.schema";
 import { serviceData } from "../service.server";
@@ -46088,8 +46088,8 @@ import { serviceData } from "../service.server";
 /** One of the services, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type ServiceRecord = Awaited<ReturnType<typeof serviceData.list>>[number];
 
-/** What one is made of. */
-export type ServiceValues = ServiceSettable;
+/** What one is made of; what may be empty may be left out. */
+export type ServiceValues = Given<ServiceSettable>;
 
 /** Which services: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface ServiceWhere {
@@ -46136,7 +46136,7 @@ export const services = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: ServiceValues) {
-    return serviceData.create(accepted(caller), values);
+    return serviceData.create(accepted(caller), values as ServiceSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -46157,7 +46157,7 @@ export const servicesTogether = (run: Run) => ({
   /** The service as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => serviceData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: ServiceValues) => writes(run, (viewer) => serviceData.createNow(viewer, values)),
+  create: (values: ServiceValues) => writes(run, (viewer) => serviceData.createNow(viewer, values as ServiceSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<ServiceValues>) => writes(run, (viewer) => serviceData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the services have one. */
@@ -49977,9 +49977,9 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/site.ts": "6c048661 generated",
   "src/generated/uploads.ts": "947c5c8c generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/generated/use/enquiry.server.ts": "3a145a15 generated",
-  "src/generated/use/project.server.ts": "08cec64b generated",
-  "src/generated/use/service.server.ts": "2b32801e generated",
+  "src/generated/use/enquiry.server.ts": "4e3364a2 generated",
+  "src/generated/use/project.server.ts": "f3606912 generated",
+  "src/generated/use/service.server.ts": "4342fd09 generated",
   "src/generated/use/together.server.ts": "a57401cf generated",
   "src/generated/users.server.ts": "e4665064 generated",
   "src/generated/users.test.ts": "13c9a6d3 generated",
@@ -50024,7 +50024,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/call.server.ts": "5cd3432b kit",
   "src/kit/caller.server.ts": "3bb21165 kit",
   "src/kit/chat.css": "036e8dd9 kit",
-  "src/kit/condition.ts": "d4f8c1f5 kit",
+  "src/kit/condition.ts": "c684a7a4 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/contact.server.ts": "e8ab0f9d kit",
@@ -53036,7 +53036,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { EmployeeSettable } from "../employee.schema";
 import { employeeData } from "../employee.server";
@@ -53044,8 +53044,8 @@ import { employeeData } from "../employee.server";
 /** One of the employees, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type EmployeeRecord = Awaited<ReturnType<typeof employeeData.list>>[number];
 
-/** What one is made of. */
-export type EmployeeValues = EmployeeSettable;
+/** What one is made of; what may be empty may be left out. */
+export type EmployeeValues = Given<EmployeeSettable>;
 
 /** Which employees: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface EmployeeWhere {
@@ -53094,7 +53094,7 @@ export const employees = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: EmployeeValues) {
-    return employeeData.create(accepted(caller), values);
+    return employeeData.create(accepted(caller), values as EmployeeSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -53115,7 +53115,7 @@ export const employeesTogether = (run: Run) => ({
   /** The employee as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => employeeData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: EmployeeValues) => writes(run, (viewer) => employeeData.createNow(viewer, values)),
+  create: (values: EmployeeValues) => writes(run, (viewer) => employeeData.createNow(viewer, values as EmployeeSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<EmployeeValues>) => writes(run, (viewer) => employeeData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the employees have one. */
@@ -53131,7 +53131,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { MessageSettable } from "../message.schema";
 import { messageData } from "../message.server";
@@ -53139,8 +53139,8 @@ import { messageData } from "../message.server";
 /** One of the messages, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type MessageRecord = Awaited<ReturnType<typeof messageData.list>>[number];
 
-/** What one is made of. */
-export type MessageValues = MessageSettable;
+/** What one is made of; what may be empty may be left out. */
+export type MessageValues = Given<MessageSettable>;
 
 /** Which messages: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface MessageWhere {
@@ -53193,7 +53193,7 @@ export const messages = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: MessageValues) {
-    return messageData.create(accepted(caller), values);
+    return messageData.create(accepted(caller), values as MessageSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -53214,7 +53214,7 @@ export const messagesTogether = (run: Run) => ({
   /** The message as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => messageData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: MessageValues) => writes(run, (viewer) => messageData.createNow(viewer, values)),
+  create: (values: MessageValues) => writes(run, (viewer) => messageData.createNow(viewer, values as MessageSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<MessageValues>) => writes(run, (viewer) => messageData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the messages have one. */
@@ -56365,8 +56365,8 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/site.ts": "a2b0ca29 generated",
   "src/generated/uploads.ts": "d0f959f1 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/generated/use/employee.server.ts": "09bc2e52 generated",
-  "src/generated/use/message.server.ts": "8f78f22a generated",
+  "src/generated/use/employee.server.ts": "98493ad7 generated",
+  "src/generated/use/message.server.ts": "13f8ebcd generated",
   "src/generated/use/together.server.ts": "43ab12b6 generated",
   "src/generated/users.server.ts": "6433a732 generated",
   "src/generated/users.test.ts": "4c412bdf generated",
@@ -56406,7 +56406,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/caller.server.ts": "3bb21165 kit",
   "src/kit/chat.css": "036e8dd9 kit",
-  "src/kit/condition.ts": "d4f8c1f5 kit",
+  "src/kit/condition.ts": "c684a7a4 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
@@ -62858,7 +62858,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { CustomerSettable } from "../customer.schema";
 import { customerData } from "../customer.server";
@@ -62866,8 +62866,8 @@ import { customerData } from "../customer.server";
 /** One of the customers, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type CustomerRecord = Awaited<ReturnType<typeof customerData.list>>[number];
 
-/** What one is made of. */
-export type CustomerValues = CustomerSettable;
+/** What one is made of; what may be empty may be left out. */
+export type CustomerValues = Given<CustomerSettable>;
 
 /** Which customers: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface CustomerWhere {
@@ -62922,7 +62922,7 @@ export const customers = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: CustomerValues) {
-    return customerData.create(accepted(caller), values);
+    return customerData.create(accepted(caller), values as CustomerSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -62943,7 +62943,7 @@ export const customersTogether = (run: Run) => ({
   /** The customer as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => customerData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: CustomerValues) => writes(run, (viewer) => customerData.createNow(viewer, values)),
+  create: (values: CustomerValues) => writes(run, (viewer) => customerData.createNow(viewer, values as CustomerSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<CustomerValues>) => writes(run, (viewer) => customerData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the customers have one. */
@@ -62959,7 +62959,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { FollowUpSettable } from "../follow-up.schema";
 import { followUpData } from "../follow-up.server";
@@ -62967,8 +62967,8 @@ import { followUpData } from "../follow-up.server";
 /** One of the follow ups, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type FollowUpRecord = Awaited<ReturnType<typeof followUpData.list>>[number];
 
-/** What one is made of. */
-export type FollowUpValues = FollowUpSettable;
+/** What one is made of; what may be empty may be left out. */
+export type FollowUpValues = Given<FollowUpSettable>;
 
 /** Which follow ups: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface FollowUpWhere {
@@ -63017,7 +63017,7 @@ export const followUps = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: FollowUpValues) {
-    return followUpData.create(accepted(caller), values);
+    return followUpData.create(accepted(caller), values as FollowUpSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -63038,7 +63038,7 @@ export const followUpsTogether = (run: Run) => ({
   /** The follow up as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => followUpData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: FollowUpValues) => writes(run, (viewer) => followUpData.createNow(viewer, values)),
+  create: (values: FollowUpValues) => writes(run, (viewer) => followUpData.createNow(viewer, values as FollowUpSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<FollowUpValues>) => writes(run, (viewer) => followUpData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the follow ups have one. */
@@ -63054,7 +63054,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { OrderSettable } from "../order.schema";
 import { orderData } from "../order.server";
@@ -63062,8 +63062,8 @@ import { orderData } from "../order.server";
 /** One of the orders, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type OrderRecord = Awaited<ReturnType<typeof orderData.list>>[number];
 
-/** What one is made of. */
-export type OrderValues = OrderSettable;
+/** What one is made of; what may be empty may be left out. */
+export type OrderValues = Given<OrderSettable>;
 
 /** Which orders: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface OrderWhere {
@@ -63116,7 +63116,7 @@ export const orders = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: OrderValues) {
-    return orderData.create(accepted(caller), values);
+    return orderData.create(accepted(caller), values as OrderSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -63137,7 +63137,7 @@ export const ordersTogether = (run: Run) => ({
   /** The order as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => orderData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: OrderValues) => writes(run, (viewer) => orderData.createNow(viewer, values)),
+  create: (values: OrderValues) => writes(run, (viewer) => orderData.createNow(viewer, values as OrderSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<OrderValues>) => writes(run, (viewer) => orderData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the orders have one. */
@@ -67102,9 +67102,9 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/roles.ts": "1cc6979a generated",
   "src/generated/trash.server.ts": "bd5ac85e generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/generated/use/customer.server.ts": "7d7d4b30 generated",
-  "src/generated/use/follow-up.server.ts": "5c35f6ab generated",
-  "src/generated/use/order.server.ts": "df619b18 generated",
+  "src/generated/use/customer.server.ts": "15a9bba9 generated",
+  "src/generated/use/follow-up.server.ts": "5c55a6ec generated",
+  "src/generated/use/order.server.ts": "a48e1617 generated",
   "src/generated/use/together.server.ts": "c70188c7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "d1908575 generated",
@@ -67153,7 +67153,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/caller.server.ts": "3bb21165 kit",
   "src/kit/chat.css": "036e8dd9 kit",
-  "src/kit/condition.ts": "d4f8c1f5 kit",
+  "src/kit/condition.ts": "c684a7a4 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
@@ -74897,7 +74897,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { BusinessProfileSettable } from "../business-profile.schema";
 import { businessProfileData } from "../business-profile.server";
@@ -74905,8 +74905,8 @@ import { businessProfileData } from "../business-profile.server";
 /** One of the business profiles, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type BusinessProfileRecord = Awaited<ReturnType<typeof businessProfileData.list>>[number];
 
-/** What one is made of. */
-export type BusinessProfileValues = BusinessProfileSettable;
+/** What one is made of; what may be empty may be left out. */
+export type BusinessProfileValues = Given<BusinessProfileSettable>;
 
 /** Which business profiles: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface BusinessProfileWhere {
@@ -74968,7 +74968,7 @@ export const businessProfiles = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: BusinessProfileValues) {
-    return businessProfileData.create(accepted(caller), values);
+    return businessProfileData.create(accepted(caller), values as BusinessProfileSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -74989,7 +74989,7 @@ export const businessProfilesTogether = (run: Run) => ({
   /** The business profile as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => businessProfileData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: BusinessProfileValues) => writes(run, (viewer) => businessProfileData.createNow(viewer, values)),
+  create: (values: BusinessProfileValues) => writes(run, (viewer) => businessProfileData.createNow(viewer, values as BusinessProfileSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<BusinessProfileValues>) => writes(run, (viewer) => businessProfileData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the business profiles have one. */
@@ -75023,7 +75023,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { ClientSettable } from "../client.schema";
 import { clientData } from "../client.server";
@@ -75031,8 +75031,8 @@ import { clientData } from "../client.server";
 /** One of the clients, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type ClientRecord = Awaited<ReturnType<typeof clientData.list>>[number];
 
-/** What one is made of. */
-export type ClientValues = ClientSettable;
+/** What one is made of; what may be empty may be left out. */
+export type ClientValues = Given<ClientSettable>;
 
 /** Which clients: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface ClientWhere {
@@ -75081,7 +75081,7 @@ export const clients = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: ClientValues) {
-    return clientData.create(accepted(caller), values);
+    return clientData.create(accepted(caller), values as ClientSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -75102,7 +75102,7 @@ export const clientsTogether = (run: Run) => ({
   /** The client as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => clientData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: ClientValues) => writes(run, (viewer) => clientData.createNow(viewer, values)),
+  create: (values: ClientValues) => writes(run, (viewer) => clientData.createNow(viewer, values as ClientSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<ClientValues>) => writes(run, (viewer) => clientData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the clients have one. */
@@ -75118,7 +75118,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { InvoiceSettable } from "../invoice.schema";
 import { invoiceData } from "../invoice.server";
@@ -75126,8 +75126,8 @@ import { invoiceData } from "../invoice.server";
 /** One of the invoices, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type InvoiceRecord = Awaited<ReturnType<typeof invoiceData.list>>[number];
 
-/** What one is made of. */
-export type InvoiceValues = InvoiceSettable;
+/** What one is made of; what may be empty may be left out. */
+export type InvoiceValues = Given<InvoiceSettable>;
 
 /** Which invoices: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface InvoiceWhere {
@@ -75184,7 +75184,7 @@ export const invoices = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: InvoiceValues) {
-    return invoiceData.create(accepted(caller), values);
+    return invoiceData.create(accepted(caller), values as InvoiceSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -75205,7 +75205,7 @@ export const invoicesTogether = (run: Run) => ({
   /** The invoice as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => invoiceData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: InvoiceValues) => writes(run, (viewer) => invoiceData.createNow(viewer, values)),
+  create: (values: InvoiceValues) => writes(run, (viewer) => invoiceData.createNow(viewer, values as InvoiceSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<InvoiceValues>) => writes(run, (viewer) => invoiceData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the invoices have one. */
@@ -75221,7 +75221,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { InvoiceLineSettable } from "../invoice-line.schema";
 import { invoiceLineData } from "../invoice-line.server";
@@ -75229,8 +75229,8 @@ import { invoiceLineData } from "../invoice-line.server";
 /** One of the invoice lines, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type InvoiceLineRecord = Awaited<ReturnType<typeof invoiceLineData.list>>[number];
 
-/** What one is made of. */
-export type InvoiceLineValues = InvoiceLineSettable;
+/** What one is made of; what may be empty may be left out. */
+export type InvoiceLineValues = Given<InvoiceLineSettable>;
 
 /** Which invoice lines: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface InvoiceLineWhere {
@@ -75281,7 +75281,7 @@ export const invoiceLines = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: InvoiceLineValues) {
-    return invoiceLineData.create(accepted(caller), values);
+    return invoiceLineData.create(accepted(caller), values as InvoiceLineSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -75302,7 +75302,7 @@ export const invoiceLinesTogether = (run: Run) => ({
   /** The invoice line as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => invoiceLineData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: InvoiceLineValues) => writes(run, (viewer) => invoiceLineData.createNow(viewer, values)),
+  create: (values: InvoiceLineValues) => writes(run, (viewer) => invoiceLineData.createNow(viewer, values as InvoiceLineSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<InvoiceLineValues>) => writes(run, (viewer) => invoiceLineData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the invoice lines have one. */
@@ -78419,11 +78419,11 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/timers.server.ts": "6058e339 generated",
   "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/uploads.ts": "5d013cc3 generated",
-  "src/generated/use/business-profile.server.ts": "e25034f2 generated",
+  "src/generated/use/business-profile.server.ts": "e988ad95 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/generated/use/client.server.ts": "6a0fcdf4 generated",
-  "src/generated/use/invoice-line.server.ts": "5ef0aadd generated",
-  "src/generated/use/invoice.server.ts": "aea19baa generated",
+  "src/generated/use/client.server.ts": "3089a17f generated",
+  "src/generated/use/invoice-line.server.ts": "fa2149c0 generated",
+  "src/generated/use/invoice.server.ts": "506447d7 generated",
   "src/generated/use/together.server.ts": "7af68b6e generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -78474,7 +78474,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/caller.server.ts": "3bb21165 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/clock.ts": "0fb76fbc kit",
-  "src/kit/condition.ts": "d4f8c1f5 kit",
+  "src/kit/condition.ts": "c684a7a4 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
@@ -86304,7 +86304,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { CateringEnquirySettable } from "../catering-enquiry.schema";
 import { cateringEnquiryData } from "../catering-enquiry.server";
@@ -86312,8 +86312,8 @@ import { cateringEnquiryData } from "../catering-enquiry.server";
 /** One of the catering enquiries, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type CateringEnquiryRecord = Awaited<ReturnType<typeof cateringEnquiryData.list>>[number];
 
-/** What one is made of. */
-export type CateringEnquiryValues = CateringEnquirySettable;
+/** What one is made of; what may be empty may be left out. */
+export type CateringEnquiryValues = Given<CateringEnquirySettable>;
 
 /** Which catering enquiries: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface CateringEnquiryWhere {
@@ -86368,7 +86368,7 @@ export const cateringEnquiries = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: CateringEnquiryValues) {
-    return cateringEnquiryData.create(accepted(caller), values);
+    return cateringEnquiryData.create(accepted(caller), values as CateringEnquirySettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -86389,7 +86389,7 @@ export const cateringEnquiriesTogether = (run: Run) => ({
   /** The catering enquiry as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => cateringEnquiryData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: CateringEnquiryValues) => writes(run, (viewer) => cateringEnquiryData.createNow(viewer, values)),
+  create: (values: CateringEnquiryValues) => writes(run, (viewer) => cateringEnquiryData.createNow(viewer, values as CateringEnquirySettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<CateringEnquiryValues>) => writes(run, (viewer) => cateringEnquiryData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the catering enquiries have one. */
@@ -86405,7 +86405,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { DishSettable } from "../dish.schema";
 import { dishData } from "../dish.server";
@@ -86413,8 +86413,8 @@ import { dishData } from "../dish.server";
 /** One of the dishes, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type DishRecord = Awaited<ReturnType<typeof dishData.list>>[number];
 
-/** What one is made of. */
-export type DishValues = DishSettable;
+/** What one is made of; what may be empty may be left out. */
+export type DishValues = Given<DishSettable>;
 
 /** Which dishes: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface DishWhere {
@@ -86469,7 +86469,7 @@ export const dishes = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: DishValues) {
-    return dishData.create(accepted(caller), values);
+    return dishData.create(accepted(caller), values as DishSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -86490,7 +86490,7 @@ export const dishesTogether = (run: Run) => ({
   /** The dish as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => dishData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: DishValues) => writes(run, (viewer) => dishData.createNow(viewer, values)),
+  create: (values: DishValues) => writes(run, (viewer) => dishData.createNow(viewer, values as DishSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<DishValues>) => writes(run, (viewer) => dishData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the dishes have one. */
@@ -86506,7 +86506,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { OrderSettable } from "../order.schema";
 import { orderData } from "../order.server";
@@ -86514,8 +86514,8 @@ import { orderData } from "../order.server";
 /** One of the orders, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type OrderRecord = Awaited<ReturnType<typeof orderData.list>>[number];
 
-/** What one is made of. */
-export type OrderValues = OrderSettable;
+/** What one is made of; what may be empty may be left out. */
+export type OrderValues = Given<OrderSettable>;
 
 /** Which orders: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface OrderWhere {
@@ -86572,7 +86572,7 @@ export const orders = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: OrderValues) {
-    return orderData.create(accepted(caller), values);
+    return orderData.create(accepted(caller), values as OrderSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -86593,7 +86593,7 @@ export const ordersTogether = (run: Run) => ({
   /** The order as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => orderData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: OrderValues) => writes(run, (viewer) => orderData.createNow(viewer, values)),
+  create: (values: OrderValues) => writes(run, (viewer) => orderData.createNow(viewer, values as OrderSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<OrderValues>) => writes(run, (viewer) => orderData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the orders have one. */
@@ -86609,7 +86609,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { OrderLineSettable } from "../order-line.schema";
 import { orderLineData } from "../order-line.server";
@@ -86617,8 +86617,8 @@ import { orderLineData } from "../order-line.server";
 /** One of the order lines, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type OrderLineRecord = Awaited<ReturnType<typeof orderLineData.list>>[number];
 
-/** What one is made of. */
-export type OrderLineValues = OrderLineSettable;
+/** What one is made of; what may be empty may be left out. */
+export type OrderLineValues = Given<OrderLineSettable>;
 
 /** Which order lines: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface OrderLineWhere {
@@ -86667,7 +86667,7 @@ export const orderLines = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: OrderLineValues) {
-    return orderLineData.create(accepted(caller), values);
+    return orderLineData.create(accepted(caller), values as OrderLineSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -86688,7 +86688,7 @@ export const orderLinesTogether = (run: Run) => ({
   /** The order line as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => orderLineData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: OrderLineValues) => writes(run, (viewer) => orderLineData.createNow(viewer, values)),
+  create: (values: OrderLineValues) => writes(run, (viewer) => orderLineData.createNow(viewer, values as OrderLineSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<OrderLineValues>) => writes(run, (viewer) => orderLineData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the order lines have one. */
@@ -86704,7 +86704,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { StopSettable } from "../stop.schema";
 import { stopData } from "../stop.server";
@@ -86712,8 +86712,8 @@ import { stopData } from "../stop.server";
 /** One of the stops, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type StopRecord = Awaited<ReturnType<typeof stopData.list>>[number];
 
-/** What one is made of. */
-export type StopValues = StopSettable;
+/** What one is made of; what may be empty may be left out. */
+export type StopValues = Given<StopSettable>;
 
 /** Which stops: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface StopWhere {
@@ -86768,7 +86768,7 @@ export const stops = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: StopValues) {
-    return stopData.create(accepted(caller), values);
+    return stopData.create(accepted(caller), values as StopSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -86789,7 +86789,7 @@ export const stopsTogether = (run: Run) => ({
   /** The stop as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => stopData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: StopValues) => writes(run, (viewer) => stopData.createNow(viewer, values)),
+  create: (values: StopValues) => writes(run, (viewer) => stopData.createNow(viewer, values as StopSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<StopValues>) => writes(run, (viewer) => stopData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the stops have one. */
@@ -91328,11 +91328,11 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/stop.ts": "ce16e66c generated",
   "src/generated/uploads.ts": "56eb93d6 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/generated/use/catering-enquiry.server.ts": "f05089c8 generated",
-  "src/generated/use/dish.server.ts": "2108f140 generated",
-  "src/generated/use/order-line.server.ts": "1cc0a3f2 generated",
-  "src/generated/use/order.server.ts": "995e880d generated",
-  "src/generated/use/stop.server.ts": "415128e2 generated",
+  "src/generated/use/catering-enquiry.server.ts": "4f70f7bb generated",
+  "src/generated/use/dish.server.ts": "5b5eb1fb generated",
+  "src/generated/use/order-line.server.ts": "74cccfad generated",
+  "src/generated/use/order.server.ts": "ed0d187a generated",
+  "src/generated/use/stop.server.ts": "eb7ff757 generated",
   "src/generated/use/together.server.ts": "c7b1a180 generated",
   "src/generated/users.server.ts": "b6c3d09c generated",
   "src/generated/users.test.ts": "bbe41681 generated",
@@ -91375,7 +91375,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/call.server.ts": "5cd3432b kit",
   "src/kit/caller.server.ts": "3bb21165 kit",
   "src/kit/chat.css": "036e8dd9 kit",
-  "src/kit/condition.ts": "d4f8c1f5 kit",
+  "src/kit/condition.ts": "c684a7a4 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
@@ -94482,7 +94482,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { ItemSettable } from "../item.schema";
 import { itemData } from "../item.server";
@@ -94490,8 +94490,8 @@ import { itemData } from "../item.server";
 /** One of the items, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type ItemRecord = Awaited<ReturnType<typeof itemData.list>>[number];
 
-/** What one is made of. */
-export type ItemValues = ItemSettable;
+/** What one is made of; what may be empty may be left out. */
+export type ItemValues = Given<ItemSettable>;
 
 /** Which items: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface ItemWhere {
@@ -94546,7 +94546,7 @@ export const items = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: ItemValues) {
-    return itemData.create(accepted(caller), values);
+    return itemData.create(accepted(caller), values as ItemSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -94577,7 +94577,7 @@ export const itemsTogether = (run: Run) => ({
   /** The item as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => itemData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: ItemValues) => writes(run, (viewer) => itemData.createNow(viewer, values)),
+  create: (values: ItemValues) => writes(run, (viewer) => itemData.createNow(viewer, values as ItemSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<ItemValues>) => writes(run, (viewer) => itemData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the items have one. */
@@ -97224,7 +97224,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/site.ts": "40202615 generated",
   "src/generated/uploads.ts": "70648c83 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/generated/use/item.server.ts": "5fd5e69a generated",
+  "src/generated/use/item.server.ts": "80bf1187 generated",
   "src/generated/use/together.server.ts": "17654a7e generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -97269,7 +97269,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/caller.server.ts": "3bb21165 kit",
   "src/kit/chat.css": "036e8dd9 kit",
-  "src/kit/condition.ts": "d4f8c1f5 kit",
+  "src/kit/condition.ts": "c684a7a4 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/contact.server.ts": "e8ab0f9d kit",
@@ -101627,7 +101627,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { EnquirySettable } from "../enquiry.schema";
 import { enquiryData } from "../enquiry.server";
@@ -101635,8 +101635,8 @@ import { enquiryData } from "../enquiry.server";
 /** One of the enquiries, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type EnquiryRecord = Awaited<ReturnType<typeof enquiryData.list>>[number];
 
-/** What one is made of. */
-export type EnquiryValues = EnquirySettable;
+/** What one is made of; what may be empty may be left out. */
+export type EnquiryValues = Given<EnquirySettable>;
 
 /** Which enquiries: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface EnquiryWhere {
@@ -101693,7 +101693,7 @@ export const enquiries = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: EnquiryValues) {
-    return enquiryData.create(accepted(caller), values);
+    return enquiryData.create(accepted(caller), values as EnquirySettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -101714,7 +101714,7 @@ export const enquiriesTogether = (run: Run) => ({
   /** The enquiry as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => enquiryData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: EnquiryValues) => writes(run, (viewer) => enquiryData.createNow(viewer, values)),
+  create: (values: EnquiryValues) => writes(run, (viewer) => enquiryData.createNow(viewer, values as EnquirySettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<EnquiryValues>) => writes(run, (viewer) => enquiryData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the enquiries have one. */
@@ -101730,7 +101730,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { JobSettable } from "../job.schema";
 import { jobData } from "../job.server";
@@ -101738,8 +101738,8 @@ import { jobData } from "../job.server";
 /** One of the jobs, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type JobRecord = Awaited<ReturnType<typeof jobData.list>>[number];
 
-/** What one is made of. */
-export type JobValues = JobSettable;
+/** What one is made of; what may be empty may be left out. */
+export type JobValues = Given<JobSettable>;
 
 /** Which jobs: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface JobWhere {
@@ -101792,7 +101792,7 @@ export const jobs = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: JobValues) {
-    return jobData.create(accepted(caller), values);
+    return jobData.create(accepted(caller), values as JobSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -101813,7 +101813,7 @@ export const jobsTogether = (run: Run) => ({
   /** The job as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => jobData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: JobValues) => writes(run, (viewer) => jobData.createNow(viewer, values)),
+  create: (values: JobValues) => writes(run, (viewer) => jobData.createNow(viewer, values as JobSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<JobValues>) => writes(run, (viewer) => jobData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the jobs have one. */
@@ -105339,8 +105339,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/site.ts": "a270f1db generated",
   "src/generated/uploads.ts": "d176eeee generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/generated/use/enquiry.server.ts": "50180da7 generated",
-  "src/generated/use/job.server.ts": "bcfa1e99 generated",
+  "src/generated/use/enquiry.server.ts": "7c212464 generated",
+  "src/generated/use/job.server.ts": "e10821b2 generated",
   "src/generated/use/together.server.ts": "755d886f generated",
   "src/generated/users.server.ts": "2b6a940e generated",
   "src/generated/users.test.ts": "cce68f5b generated",
@@ -105385,7 +105385,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/call.server.ts": "5cd3432b kit",
   "src/kit/caller.server.ts": "3bb21165 kit",
   "src/kit/chat.css": "036e8dd9 kit",
-  "src/kit/condition.ts": "d4f8c1f5 kit",
+  "src/kit/condition.ts": "c684a7a4 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/contact.server.ts": "e8ab0f9d kit",
@@ -106647,7 +106647,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/caller.server.ts": "3bb21165 kit",
   "src/kit/chat.css": "036e8dd9 kit",
-  "src/kit/condition.ts": "d4f8c1f5 kit",
+  "src/kit/condition.ts": "c684a7a4 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
@@ -109196,7 +109196,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { ItemSettable } from "../item.schema";
 import { itemData } from "../item.server";
@@ -109204,8 +109204,8 @@ import { itemData } from "../item.server";
 /** One of the items, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type ItemRecord = Awaited<ReturnType<typeof itemData.list>>[number];
 
-/** What one is made of. */
-export type ItemValues = ItemSettable;
+/** What one is made of; what may be empty may be left out. */
+export type ItemValues = Given<ItemSettable>;
 
 /** Which items: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface ItemWhere {
@@ -109256,7 +109256,7 @@ export const items = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: ItemValues) {
-    return itemData.create(accepted(caller), values);
+    return itemData.create(accepted(caller), values as ItemSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -109277,7 +109277,7 @@ export const itemsTogether = (run: Run) => ({
   /** The item as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => itemData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: ItemValues) => writes(run, (viewer) => itemData.createNow(viewer, values)),
+  create: (values: ItemValues) => writes(run, (viewer) => itemData.createNow(viewer, values as ItemSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<ItemValues>) => writes(run, (viewer) => itemData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the items have one. */
@@ -111086,7 +111086,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "fd46fd2b generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/generated/use/item.server.ts": "9d3e399c generated",
+  "src/generated/use/item.server.ts": "194959f7 generated",
   "src/generated/use/together.server.ts": "17654a7e generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "e53a5289 kit",
@@ -111127,7 +111127,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/caller.server.ts": "3bb21165 kit",
   "src/kit/chat.css": "036e8dd9 kit",
-  "src/kit/condition.ts": "d4f8c1f5 kit",
+  "src/kit/condition.ts": "c684a7a4 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
@@ -115042,7 +115042,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { DishSettable } from "../dish.schema";
 import { dishData } from "../dish.server";
@@ -115050,8 +115050,8 @@ import { dishData } from "../dish.server";
 /** One of the dishes, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type DishRecord = Awaited<ReturnType<typeof dishData.list>>[number];
 
-/** What one is made of. */
-export type DishValues = DishSettable;
+/** What one is made of; what may be empty may be left out. */
+export type DishValues = Given<DishSettable>;
 
 /** Which dishes: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface DishWhere {
@@ -115108,7 +115108,7 @@ export const dishes = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: DishValues) {
-    return dishData.create(accepted(caller), values);
+    return dishData.create(accepted(caller), values as DishSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -115129,7 +115129,7 @@ export const dishesTogether = (run: Run) => ({
   /** The dish as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => dishData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: DishValues) => writes(run, (viewer) => dishData.createNow(viewer, values)),
+  create: (values: DishValues) => writes(run, (viewer) => dishData.createNow(viewer, values as DishSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<DishValues>) => writes(run, (viewer) => dishData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the dishes have one. */
@@ -115145,7 +115145,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { MenuSettable } from "../menu.schema";
 import { menuData } from "../menu.server";
@@ -115153,8 +115153,8 @@ import { menuData } from "../menu.server";
 /** One of the menus, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type MenuRecord = Awaited<ReturnType<typeof menuData.list>>[number];
 
-/** What one is made of. */
-export type MenuValues = MenuSettable;
+/** What one is made of; what may be empty may be left out. */
+export type MenuValues = Given<MenuSettable>;
 
 /** Which menus: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface MenuWhere {
@@ -115205,7 +115205,7 @@ export const menus = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: MenuValues) {
-    return menuData.create(accepted(caller), values);
+    return menuData.create(accepted(caller), values as MenuSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -115226,7 +115226,7 @@ export const menusTogether = (run: Run) => ({
   /** The menu as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => menuData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: MenuValues) => writes(run, (viewer) => menuData.createNow(viewer, values)),
+  create: (values: MenuValues) => writes(run, (viewer) => menuData.createNow(viewer, values as MenuSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<MenuValues>) => writes(run, (viewer) => menuData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the menus have one. */
@@ -115242,7 +115242,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { ServiceHourSettable } from "../service-hour.schema";
 import { serviceHourData } from "../service-hour.server";
@@ -115250,8 +115250,8 @@ import { serviceHourData } from "../service-hour.server";
 /** One of the service hours, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type ServiceHourRecord = Awaited<ReturnType<typeof serviceHourData.list>>[number];
 
-/** What one is made of. */
-export type ServiceHourValues = ServiceHourSettable;
+/** What one is made of; what may be empty may be left out. */
+export type ServiceHourValues = Given<ServiceHourSettable>;
 
 /** Which service hours: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface ServiceHourWhere {
@@ -115298,7 +115298,7 @@ export const serviceHours = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: ServiceHourValues) {
-    return serviceHourData.create(accepted(caller), values);
+    return serviceHourData.create(accepted(caller), values as ServiceHourSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -115319,7 +115319,7 @@ export const serviceHoursTogether = (run: Run) => ({
   /** The service hour as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => serviceHourData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: ServiceHourValues) => writes(run, (viewer) => serviceHourData.createNow(viewer, values)),
+  create: (values: ServiceHourValues) => writes(run, (viewer) => serviceHourData.createNow(viewer, values as ServiceHourSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<ServiceHourValues>) => writes(run, (viewer) => serviceHourData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the service hours have one. */
@@ -115382,7 +115382,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { VenueSettable } from "../venue.schema";
 import { venueData } from "../venue.server";
@@ -115390,8 +115390,8 @@ import { venueData } from "../venue.server";
 /** One of the venues, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type VenueRecord = Awaited<ReturnType<typeof venueData.list>>[number];
 
-/** What one is made of. */
-export type VenueValues = VenueSettable;
+/** What one is made of; what may be empty may be left out. */
+export type VenueValues = Given<VenueSettable>;
 
 /** Which venues: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface VenueWhere {
@@ -115447,7 +115447,7 @@ export const venues = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: VenueValues) {
-    return venueData.create(accepted(caller), values);
+    return venueData.create(accepted(caller), values as VenueSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -115468,7 +115468,7 @@ export const venuesTogether = (run: Run) => ({
   /** The venue as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => venueData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: VenueValues) => writes(run, (viewer) => venueData.createNow(viewer, values)),
+  create: (values: VenueValues) => writes(run, (viewer) => venueData.createNow(viewer, values as VenueSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<VenueValues>) => writes(run, (viewer) => venueData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the venues have one. */
@@ -119358,11 +119358,11 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/service-hour.ts": "f4a13a77 generated",
   "src/generated/site.ts": "997347ac generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/generated/use/dish.server.ts": "3a4822f1 generated",
-  "src/generated/use/menu.server.ts": "321a088b generated",
-  "src/generated/use/service-hour.server.ts": "ea55eff3 generated",
+  "src/generated/use/dish.server.ts": "ac6286ca generated",
+  "src/generated/use/menu.server.ts": "dd0f5354 generated",
+  "src/generated/use/service-hour.server.ts": "50900706 generated",
   "src/generated/use/together.server.ts": "1bca6022 generated",
-  "src/generated/use/venue.server.ts": "54e93309 generated",
+  "src/generated/use/venue.server.ts": "87dfb2f2 generated",
   "src/generated/users.server.ts": "0d4c6346 generated",
   "src/generated/users.test.ts": "991a5259 generated",
   "src/generated/venue.schema.ts": "14b2684a generated",
@@ -119401,7 +119401,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/caller.server.ts": "3bb21165 kit",
   "src/kit/chat.css": "036e8dd9 kit",
-  "src/kit/condition.ts": "d4f8c1f5 kit",
+  "src/kit/condition.ts": "c684a7a4 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
@@ -129675,7 +129675,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { ComponentSettable } from "../component.schema";
 import { componentData } from "../component.server";
@@ -129683,8 +129683,8 @@ import { componentData } from "../component.server";
 /** One of the components, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type ComponentRecord = Awaited<ReturnType<typeof componentData.list>>[number];
 
-/** What one is made of. */
-export type ComponentValues = ComponentSettable;
+/** What one is made of; what may be empty may be left out. */
+export type ComponentValues = Given<ComponentSettable>;
 
 /** Which components: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface ComponentWhere {
@@ -129731,7 +129731,7 @@ export const components = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: ComponentValues) {
-    return componentData.create(accepted(caller), values);
+    return componentData.create(accepted(caller), values as ComponentSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -129752,7 +129752,7 @@ export const componentsTogether = (run: Run) => ({
   /** The component as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => componentData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: ComponentValues) => writes(run, (viewer) => componentData.createNow(viewer, values)),
+  create: (values: ComponentValues) => writes(run, (viewer) => componentData.createNow(viewer, values as ComponentSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<ComponentValues>) => writes(run, (viewer) => componentData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the components have one. */
@@ -129768,7 +129768,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { IncidentSettable } from "../incident.schema";
 import { incidentData } from "../incident.server";
@@ -129776,8 +129776,8 @@ import { incidentData } from "../incident.server";
 /** One of the incidents, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type IncidentRecord = Awaited<ReturnType<typeof incidentData.list>>[number];
 
-/** What one is made of. */
-export type IncidentValues = IncidentSettable;
+/** What one is made of; what may be empty may be left out. */
+export type IncidentValues = Given<IncidentSettable>;
 
 /** Which incidents: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface IncidentWhere {
@@ -129830,7 +129830,7 @@ export const incidents = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: IncidentValues) {
-    return incidentData.create(accepted(caller), values);
+    return incidentData.create(accepted(caller), values as IncidentSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -129851,7 +129851,7 @@ export const incidentsTogether = (run: Run) => ({
   /** The incident as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => incidentData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: IncidentValues) => writes(run, (viewer) => incidentData.createNow(viewer, values)),
+  create: (values: IncidentValues) => writes(run, (viewer) => incidentData.createNow(viewer, values as IncidentSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<IncidentValues>) => writes(run, (viewer) => incidentData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the incidents have one. */
@@ -129867,7 +129867,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { IncidentUpdateSettable } from "../incident-update.schema";
 import { incidentUpdateData } from "../incident-update.server";
@@ -129875,8 +129875,8 @@ import { incidentUpdateData } from "../incident-update.server";
 /** One of the incident updates, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type IncidentUpdateRecord = Awaited<ReturnType<typeof incidentUpdateData.list>>[number];
 
-/** What one is made of. */
-export type IncidentUpdateValues = IncidentUpdateSettable;
+/** What one is made of; what may be empty may be left out. */
+export type IncidentUpdateValues = Given<IncidentUpdateSettable>;
 
 /** Which incident updates: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface IncidentUpdateWhere {
@@ -129925,7 +129925,7 @@ export const incidentUpdates = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: IncidentUpdateValues) {
-    return incidentUpdateData.create(accepted(caller), values);
+    return incidentUpdateData.create(accepted(caller), values as IncidentUpdateSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -129946,7 +129946,7 @@ export const incidentUpdatesTogether = (run: Run) => ({
   /** The incident update as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => incidentUpdateData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: IncidentUpdateValues) => writes(run, (viewer) => incidentUpdateData.createNow(viewer, values)),
+  create: (values: IncidentUpdateValues) => writes(run, (viewer) => incidentUpdateData.createNow(viewer, values as IncidentUpdateSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<IncidentUpdateValues>) => writes(run, (viewer) => incidentUpdateData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the incident updates have one. */
@@ -129962,7 +129962,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { MaintenanceSettable } from "../maintenance.schema";
 import { maintenanceData } from "../maintenance.server";
@@ -129970,8 +129970,8 @@ import { maintenanceData } from "../maintenance.server";
 /** One of the maintenances, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type MaintenanceRecord = Awaited<ReturnType<typeof maintenanceData.list>>[number];
 
-/** What one is made of. */
-export type MaintenanceValues = MaintenanceSettable;
+/** What one is made of; what may be empty may be left out. */
+export type MaintenanceValues = Given<MaintenanceSettable>;
 
 /** Which maintenances: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface MaintenanceWhere {
@@ -130022,7 +130022,7 @@ export const maintenances = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: MaintenanceValues) {
-    return maintenanceData.create(accepted(caller), values);
+    return maintenanceData.create(accepted(caller), values as MaintenanceSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -130043,7 +130043,7 @@ export const maintenancesTogether = (run: Run) => ({
   /** The maintenance as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => maintenanceData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: MaintenanceValues) => writes(run, (viewer) => maintenanceData.createNow(viewer, values)),
+  create: (values: MaintenanceValues) => writes(run, (viewer) => maintenanceData.createNow(viewer, values as MaintenanceSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<MaintenanceValues>) => writes(run, (viewer) => maintenanceData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the maintenances have one. */
@@ -134944,10 +134944,10 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "39b04dfb generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/generated/use/component.server.ts": "3280af01 generated",
-  "src/generated/use/incident-update.server.ts": "c610021b generated",
-  "src/generated/use/incident.server.ts": "6724988f generated",
-  "src/generated/use/maintenance.server.ts": "cd9f6db6 generated",
+  "src/generated/use/component.server.ts": "e674546a generated",
+  "src/generated/use/incident-update.server.ts": "7e0f02f4 generated",
+  "src/generated/use/incident.server.ts": "4d153006 generated",
+  "src/generated/use/maintenance.server.ts": "050c81cd generated",
   "src/generated/use/together.server.ts": "bde0a7f7 generated",
   "src/generated/users.server.ts": "be260ebc generated",
   "src/generated/users.test.ts": "4e2119d0 generated",
@@ -134998,7 +134998,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/caller.server.ts": "3bb21165 kit",
   "src/kit/chat.css": "036e8dd9 kit",
-  "src/kit/condition.ts": "d4f8c1f5 kit",
+  "src/kit/condition.ts": "c684a7a4 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
@@ -140290,7 +140290,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { MessageSettable } from "../message.schema";
 import { messageData } from "../message.server";
@@ -140298,8 +140298,8 @@ import { messageData } from "../message.server";
 /** One of the messages, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type MessageRecord = Awaited<ReturnType<typeof messageData.list>>[number];
 
-/** What one is made of. */
-export type MessageValues = MessageSettable;
+/** What one is made of; what may be empty may be left out. */
+export type MessageValues = Given<MessageSettable>;
 
 /** Which messages: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface MessageWhere {
@@ -140350,7 +140350,7 @@ export const messages = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: MessageValues) {
-    return messageData.create(accepted(caller), values);
+    return messageData.create(accepted(caller), values as MessageSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -140371,7 +140371,7 @@ export const messagesTogether = (run: Run) => ({
   /** The message as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => messageData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: MessageValues) => writes(run, (viewer) => messageData.createNow(viewer, values)),
+  create: (values: MessageValues) => writes(run, (viewer) => messageData.createNow(viewer, values as MessageSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<MessageValues>) => writes(run, (viewer) => messageData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the messages have one. */
@@ -140387,7 +140387,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { SupportCaseSettable } from "../support-case.schema";
 import { supportCaseData } from "../support-case.server";
@@ -140395,8 +140395,8 @@ import { supportCaseData } from "../support-case.server";
 /** One of the support cases, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type SupportCaseRecord = Awaited<ReturnType<typeof supportCaseData.list>>[number];
 
-/** What one is made of. */
-export type SupportCaseValues = SupportCaseSettable;
+/** What one is made of; what may be empty may be left out. */
+export type SupportCaseValues = Given<SupportCaseSettable>;
 
 /** Which support cases: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface SupportCaseWhere {
@@ -140449,7 +140449,7 @@ export const supportCases = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: SupportCaseValues) {
-    return supportCaseData.create(accepted(caller), values);
+    return supportCaseData.create(accepted(caller), values as SupportCaseSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -140470,7 +140470,7 @@ export const supportCasesTogether = (run: Run) => ({
   /** The support case as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => supportCaseData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: SupportCaseValues) => writes(run, (viewer) => supportCaseData.createNow(viewer, values)),
+  create: (values: SupportCaseValues) => writes(run, (viewer) => supportCaseData.createNow(viewer, values as SupportCaseSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<SupportCaseValues>) => writes(run, (viewer) => supportCaseData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the support cases have one. */
@@ -143839,8 +143839,8 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/support-case.ts": "76ebb21d generated",
   "src/generated/uploads.ts": "09e49778 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/generated/use/message.server.ts": "e0765b12 generated",
-  "src/generated/use/support-case.server.ts": "d786b286 generated",
+  "src/generated/use/message.server.ts": "adbb5e6d generated",
+  "src/generated/use/support-case.server.ts": "df484f3f generated",
   "src/generated/use/together.server.ts": "b446c2f7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "41f53328 generated",
@@ -143888,7 +143888,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/call.server.ts": "5cd3432b kit",
   "src/kit/caller.server.ts": "3bb21165 kit",
   "src/kit/chat.css": "036e8dd9 kit",
-  "src/kit/condition.ts": "d4f8c1f5 kit",
+  "src/kit/condition.ts": "c684a7a4 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
@@ -169895,7 +169895,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { AppointmentSettable } from "../appointment.schema";
 import { appointmentData } from "../appointment.server";
@@ -169903,8 +169903,8 @@ import { appointmentData } from "../appointment.server";
 /** One of the appointments, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type AppointmentRecord = Awaited<ReturnType<typeof appointmentData.list>>[number];
 
-/** What one is made of. */
-export type AppointmentValues = AppointmentSettable;
+/** What one is made of; what may be empty may be left out. */
+export type AppointmentValues = Given<AppointmentSettable>;
 
 /** Which appointments: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface AppointmentWhere {
@@ -169955,7 +169955,7 @@ export const appointments = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: AppointmentValues) {
-    return appointmentData.create(accepted(caller), values);
+    return appointmentData.create(accepted(caller), values as AppointmentSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -169976,7 +169976,7 @@ export const appointmentsTogether = (run: Run) => ({
   /** The appointment as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => appointmentData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: AppointmentValues) => writes(run, (viewer) => appointmentData.createNow(viewer, values)),
+  create: (values: AppointmentValues) => writes(run, (viewer) => appointmentData.createNow(viewer, values as AppointmentSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<AppointmentValues>) => writes(run, (viewer) => appointmentData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the appointments have one. */
@@ -169992,7 +169992,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { BenchSettable } from "../bench.schema";
 import { benchData } from "../bench.server";
@@ -170000,8 +170000,8 @@ import { benchData } from "../bench.server";
 /** One of the benches, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type BenchRecord = Awaited<ReturnType<typeof benchData.list>>[number];
 
-/** What one is made of. */
-export type BenchValues = BenchSettable;
+/** What one is made of; what may be empty may be left out. */
+export type BenchValues = Given<BenchSettable>;
 
 /** Which benches: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface BenchWhere {
@@ -170046,7 +170046,7 @@ export const benches = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: BenchValues) {
-    return benchData.create(accepted(caller), values);
+    return benchData.create(accepted(caller), values as BenchSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -170067,7 +170067,7 @@ export const benchesTogether = (run: Run) => ({
   /** The bench as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => benchData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: BenchValues) => writes(run, (viewer) => benchData.createNow(viewer, values)),
+  create: (values: BenchValues) => writes(run, (viewer) => benchData.createNow(viewer, values as BenchSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<BenchValues>) => writes(run, (viewer) => benchData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the benches have one. */
@@ -170083,7 +170083,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { BenchMaintenanceSettable } from "../bench-maintenance.schema";
 import { benchMaintenanceData } from "../bench-maintenance.server";
@@ -170091,8 +170091,8 @@ import { benchMaintenanceData } from "../bench-maintenance.server";
 /** One of the bench maintenances, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type BenchMaintenanceRecord = Awaited<ReturnType<typeof benchMaintenanceData.list>>[number];
 
-/** What one is made of. */
-export type BenchMaintenanceValues = BenchMaintenanceSettable;
+/** What one is made of; what may be empty may be left out. */
+export type BenchMaintenanceValues = Given<BenchMaintenanceSettable>;
 
 /** Which bench maintenances: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface BenchMaintenanceWhere {
@@ -170141,7 +170141,7 @@ export const benchMaintenances = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: BenchMaintenanceValues) {
-    return benchMaintenanceData.create(accepted(caller), values);
+    return benchMaintenanceData.create(accepted(caller), values as BenchMaintenanceSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -170162,7 +170162,7 @@ export const benchMaintenancesTogether = (run: Run) => ({
   /** The bench maintenance as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => benchMaintenanceData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: BenchMaintenanceValues) => writes(run, (viewer) => benchMaintenanceData.createNow(viewer, values)),
+  create: (values: BenchMaintenanceValues) => writes(run, (viewer) => benchMaintenanceData.createNow(viewer, values as BenchMaintenanceSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<BenchMaintenanceValues>) => writes(run, (viewer) => benchMaintenanceData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the bench maintenances have one. */
@@ -170178,7 +170178,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { BookingSettable } from "../booking.schema";
 import { bookingData } from "../booking.server";
@@ -170186,8 +170186,8 @@ import { bookingData } from "../booking.server";
 /** One of the bookings, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type BookingRecord = Awaited<ReturnType<typeof bookingData.list>>[number];
 
-/** What one is made of. */
-export type BookingValues = BookingSettable;
+/** What one is made of; what may be empty may be left out. */
+export type BookingValues = Given<BookingSettable>;
 
 /** Which bookings: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface BookingWhere {
@@ -170232,7 +170232,7 @@ export const bookings = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: BookingValues) {
-    return bookingData.create(accepted(caller), values);
+    return bookingData.create(accepted(caller), values as BookingSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -170253,7 +170253,7 @@ export const bookingsTogether = (run: Run) => ({
   /** The booking as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => bookingData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: BookingValues) => writes(run, (viewer) => bookingData.createNow(viewer, values)),
+  create: (values: BookingValues) => writes(run, (viewer) => bookingData.createNow(viewer, values as BookingSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<BookingValues>) => writes(run, (viewer) => bookingData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the bookings have one. */
@@ -170287,7 +170287,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { EmployeeSettable } from "../employee.schema";
 import { employeeData } from "../employee.server";
@@ -170295,8 +170295,8 @@ import { employeeData } from "../employee.server";
 /** One of the employees, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type EmployeeRecord = Awaited<ReturnType<typeof employeeData.list>>[number];
 
-/** What one is made of. */
-export type EmployeeValues = EmployeeSettable;
+/** What one is made of; what may be empty may be left out. */
+export type EmployeeValues = Given<EmployeeSettable>;
 
 /** Which employees: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface EmployeeWhere {
@@ -170345,7 +170345,7 @@ export const employees = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: EmployeeValues) {
-    return employeeData.create(accepted(caller), values);
+    return employeeData.create(accepted(caller), values as EmployeeSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -170366,7 +170366,7 @@ export const employeesTogether = (run: Run) => ({
   /** The employee as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => employeeData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: EmployeeValues) => writes(run, (viewer) => employeeData.createNow(viewer, values)),
+  create: (values: EmployeeValues) => writes(run, (viewer) => employeeData.createNow(viewer, values as EmployeeSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<EmployeeValues>) => writes(run, (viewer) => employeeData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the employees have one. */
@@ -170382,7 +170382,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { GuideSettable } from "../guide.schema";
 import { guideData } from "../guide.server";
@@ -170390,8 +170390,8 @@ import { guideData } from "../guide.server";
 /** One of the guides, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type GuideRecord = Awaited<ReturnType<typeof guideData.list>>[number];
 
-/** What one is made of. */
-export type GuideValues = GuideSettable;
+/** What one is made of; what may be empty may be left out. */
+export type GuideValues = Given<GuideSettable>;
 
 /** Which guides: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface GuideWhere {
@@ -170446,7 +170446,7 @@ export const guides = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: GuideValues) {
-    return guideData.create(accepted(caller), values);
+    return guideData.create(accepted(caller), values as GuideSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -170467,7 +170467,7 @@ export const guidesTogether = (run: Run) => ({
   /** The guide as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => guideData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: GuideValues) => writes(run, (viewer) => guideData.createNow(viewer, values)),
+  create: (values: GuideValues) => writes(run, (viewer) => guideData.createNow(viewer, values as GuideSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<GuideValues>) => writes(run, (viewer) => guideData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the guides have one. */
@@ -170483,7 +170483,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { KitLineSettable } from "../kit-line.schema";
 import { kitLineData } from "../kit-line.server";
@@ -170491,8 +170491,8 @@ import { kitLineData } from "../kit-line.server";
 /** One of the kit lines, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type KitLineRecord = Awaited<ReturnType<typeof kitLineData.list>>[number];
 
-/** What one is made of. */
-export type KitLineValues = KitLineSettable;
+/** What one is made of; what may be empty may be left out. */
+export type KitLineValues = Given<KitLineSettable>;
 
 /** Which kit lines: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface KitLineWhere {
@@ -170541,7 +170541,7 @@ export const kitLines = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: KitLineValues) {
-    return kitLineData.create(accepted(caller), values);
+    return kitLineData.create(accepted(caller), values as KitLineSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -170562,7 +170562,7 @@ export const kitLinesTogether = (run: Run) => ({
   /** The kit line as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => kitLineData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: KitLineValues) => writes(run, (viewer) => kitLineData.createNow(viewer, values)),
+  create: (values: KitLineValues) => writes(run, (viewer) => kitLineData.createNow(viewer, values as KitLineSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<KitLineValues>) => writes(run, (viewer) => kitLineData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the kit lines have one. */
@@ -170578,7 +170578,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { KitOrderSettable } from "../kit-order.schema";
 import { kitOrderData } from "../kit-order.server";
@@ -170586,8 +170586,8 @@ import { kitOrderData } from "../kit-order.server";
 /** One of the kit orders, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type KitOrderRecord = Awaited<ReturnType<typeof kitOrderData.list>>[number];
 
-/** What one is made of. */
-export type KitOrderValues = KitOrderSettable;
+/** What one is made of; what may be empty may be left out. */
+export type KitOrderValues = Given<KitOrderSettable>;
 
 /** Which kit orders: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface KitOrderWhere {
@@ -170638,7 +170638,7 @@ export const kitOrders = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: KitOrderValues) {
-    return kitOrderData.create(accepted(caller), values);
+    return kitOrderData.create(accepted(caller), values as KitOrderSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -170659,7 +170659,7 @@ export const kitOrdersTogether = (run: Run) => ({
   /** The kit order as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => kitOrderData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: KitOrderValues) => writes(run, (viewer) => kitOrderData.createNow(viewer, values)),
+  create: (values: KitOrderValues) => writes(run, (viewer) => kitOrderData.createNow(viewer, values as KitOrderSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<KitOrderValues>) => writes(run, (viewer) => kitOrderData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the kit orders have one. */
@@ -170675,7 +170675,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { MemberProfileSettable } from "../member-profile.schema";
 import { memberProfileData } from "../member-profile.server";
@@ -170683,8 +170683,8 @@ import { memberProfileData } from "../member-profile.server";
 /** One of the member profiles, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type MemberProfileRecord = Awaited<ReturnType<typeof memberProfileData.list>>[number];
 
-/** What one is made of. */
-export type MemberProfileValues = MemberProfileSettable;
+/** What one is made of; what may be empty may be left out. */
+export type MemberProfileValues = Given<MemberProfileSettable>;
 
 /** Which member profiles: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface MemberProfileWhere {
@@ -170738,7 +170738,7 @@ export const memberProfiles = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: MemberProfileValues) {
-    return memberProfileData.create(accepted(caller), values);
+    return memberProfileData.create(accepted(caller), values as MemberProfileSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -170759,7 +170759,7 @@ export const memberProfilesTogether = (run: Run) => ({
   /** The member profile as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => memberProfileData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: MemberProfileValues) => writes(run, (viewer) => memberProfileData.createNow(viewer, values)),
+  create: (values: MemberProfileValues) => writes(run, (viewer) => memberProfileData.createNow(viewer, values as MemberProfileSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<MemberProfileValues>) => writes(run, (viewer) => memberProfileData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the member profiles have one. */
@@ -170775,7 +170775,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { MessageSettable } from "../message.schema";
 import { messageData } from "../message.server";
@@ -170783,8 +170783,8 @@ import { messageData } from "../message.server";
 /** One of the messages, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type MessageRecord = Awaited<ReturnType<typeof messageData.list>>[number];
 
-/** What one is made of. */
-export type MessageValues = MessageSettable;
+/** What one is made of; what may be empty may be left out. */
+export type MessageValues = Given<MessageSettable>;
 
 /** Which messages: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface MessageWhere {
@@ -170835,7 +170835,7 @@ export const messages = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: MessageValues) {
-    return messageData.create(accepted(caller), values);
+    return messageData.create(accepted(caller), values as MessageSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -170856,7 +170856,7 @@ export const messagesTogether = (run: Run) => ({
   /** The message as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => messageData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: MessageValues) => writes(run, (viewer) => messageData.createNow(viewer, values)),
+  create: (values: MessageValues) => writes(run, (viewer) => messageData.createNow(viewer, values as MessageSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<MessageValues>) => writes(run, (viewer) => messageData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the messages have one. */
@@ -170872,7 +170872,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { RepairSettable } from "../repair.schema";
 import { repairData } from "../repair.server";
@@ -170880,8 +170880,8 @@ import { repairData } from "../repair.server";
 /** One of the repairs, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type RepairRecord = Awaited<ReturnType<typeof repairData.list>>[number];
 
-/** What one is made of. */
-export type RepairValues = RepairSettable;
+/** What one is made of; what may be empty may be left out. */
+export type RepairValues = Given<RepairSettable>;
 
 /** Which repairs: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface RepairWhere {
@@ -170942,7 +170942,7 @@ export const repairs = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: RepairValues) {
-    return repairData.create(accepted(caller), values);
+    return repairData.create(accepted(caller), values as RepairSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -170963,7 +170963,7 @@ export const repairsTogether = (run: Run) => ({
   /** The repair as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => repairData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: RepairValues) => writes(run, (viewer) => repairData.createNow(viewer, values)),
+  create: (values: RepairValues) => writes(run, (viewer) => repairData.createNow(viewer, values as RepairSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<RepairValues>) => writes(run, (viewer) => repairData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the repairs have one. */
@@ -170979,7 +170979,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { RepairKitSettable } from "../repair-kit.schema";
 import { repairKitData } from "../repair-kit.server";
@@ -170987,8 +170987,8 @@ import { repairKitData } from "../repair-kit.server";
 /** One of the repair kits, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type RepairKitRecord = Awaited<ReturnType<typeof repairKitData.list>>[number];
 
-/** What one is made of. */
-export type RepairKitValues = RepairKitSettable;
+/** What one is made of; what may be empty may be left out. */
+export type RepairKitValues = Given<RepairKitSettable>;
 
 /** Which repair kits: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface RepairKitWhere {
@@ -171037,7 +171037,7 @@ export const repairKits = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: RepairKitValues) {
-    return repairKitData.create(accepted(caller), values);
+    return repairKitData.create(accepted(caller), values as RepairKitSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -171058,7 +171058,7 @@ export const repairKitsTogether = (run: Run) => ({
   /** The repair kit as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => repairKitData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: RepairKitValues) => writes(run, (viewer) => repairKitData.createNow(viewer, values)),
+  create: (values: RepairKitValues) => writes(run, (viewer) => repairKitData.createNow(viewer, values as RepairKitSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<RepairKitValues>) => writes(run, (viewer) => repairKitData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the repair kits have one. */
@@ -171074,7 +171074,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { RepairUpdateSettable } from "../repair-update.schema";
 import { repairUpdateData } from "../repair-update.server";
@@ -171082,8 +171082,8 @@ import { repairUpdateData } from "../repair-update.server";
 /** One of the repair updates, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type RepairUpdateRecord = Awaited<ReturnType<typeof repairUpdateData.list>>[number];
 
-/** What one is made of. */
-export type RepairUpdateValues = RepairUpdateSettable;
+/** What one is made of; what may be empty may be left out. */
+export type RepairUpdateValues = Given<RepairUpdateSettable>;
 
 /** Which repair updates: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface RepairUpdateWhere {
@@ -171128,7 +171128,7 @@ export const repairUpdates = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: RepairUpdateValues) {
-    return repairUpdateData.create(accepted(caller), values);
+    return repairUpdateData.create(accepted(caller), values as RepairUpdateSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -171149,7 +171149,7 @@ export const repairUpdatesTogether = (run: Run) => ({
   /** The repair update as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => repairUpdateData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: RepairUpdateValues) => writes(run, (viewer) => repairUpdateData.createNow(viewer, values)),
+  create: (values: RepairUpdateValues) => writes(run, (viewer) => repairUpdateData.createNow(viewer, values as RepairUpdateSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<RepairUpdateValues>) => writes(run, (viewer) => repairUpdateData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the repair updates have one. */
@@ -171165,7 +171165,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { eq, sql } from "drizzle-orm";
 import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf, type Within } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { SessionSettable } from "../session.schema";
 import { sessionData } from "../session.server";
@@ -171173,8 +171173,8 @@ import { sessionData } from "../session.server";
 /** One of the sessions, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type SessionRecord = Awaited<ReturnType<typeof sessionData.list>>[number];
 
-/** What one is made of. */
-export type SessionValues = SessionSettable;
+/** What one is made of; what may be empty may be left out. */
+export type SessionValues = Given<SessionSettable>;
 
 /** Which sessions: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface SessionWhere {
@@ -171231,7 +171231,7 @@ export const sessions = {
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: SessionValues) {
-    return sessionData.create(accepted(caller), values);
+    return sessionData.create(accepted(caller), values as SessionSettable);
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -171262,7 +171262,7 @@ export const sessionsTogether = (run: Run) => ({
   /** The session as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => sessionData.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: SessionValues) => writes(run, (viewer) => sessionData.createNow(viewer, values)),
+  create: (values: SessionValues) => writes(run, (viewer) => sessionData.createNow(viewer, values as SessionSettable)),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<SessionValues>) => writes(run, (viewer) => sessionData.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the sessions have one. */
@@ -184923,21 +184923,21 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/trash.server.ts": "431ca16b generated",
   "src/generated/uploads.ts": "19176939 generated",
-  "src/generated/use/appointment.server.ts": "42cb153d generated",
-  "src/generated/use/bench-maintenance.server.ts": "2a3b6a41 generated",
-  "src/generated/use/bench.server.ts": "c7b47ae3 generated",
-  "src/generated/use/booking.server.ts": "71999ad2 generated",
+  "src/generated/use/appointment.server.ts": "39806e8a generated",
+  "src/generated/use/bench-maintenance.server.ts": "98105b1c generated",
+  "src/generated/use/bench.server.ts": "d8fce84c generated",
+  "src/generated/use/booking.server.ts": "5dd4f421 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/generated/use/employee.server.ts": "3efce3c2 generated",
-  "src/generated/use/guide.server.ts": "395cdbe0 generated",
-  "src/generated/use/kit-line.server.ts": "4d55097a generated",
-  "src/generated/use/kit-order.server.ts": "f4ba4b26 generated",
-  "src/generated/use/member-profile.server.ts": "40790964 generated",
-  "src/generated/use/message.server.ts": "3885cf4b generated",
-  "src/generated/use/repair-kit.server.ts": "eeb4206c generated",
-  "src/generated/use/repair-update.server.ts": "c71ed07a generated",
-  "src/generated/use/repair.server.ts": "a5216e82 generated",
-  "src/generated/use/session.server.ts": "e0451656 generated",
+  "src/generated/use/employee.server.ts": "dac6162f generated",
+  "src/generated/use/guide.server.ts": "314463eb generated",
+  "src/generated/use/kit-line.server.ts": "d143030b generated",
+  "src/generated/use/kit-order.server.ts": "95abaa27 generated",
+  "src/generated/use/member-profile.server.ts": "0a7c4e6d generated",
+  "src/generated/use/message.server.ts": "86693622 generated",
+  "src/generated/use/repair-kit.server.ts": "6eb5018b generated",
+  "src/generated/use/repair-update.server.ts": "b1d6302b generated",
+  "src/generated/use/repair.server.ts": "fd567615 generated",
+  "src/generated/use/session.server.ts": "4f9eb5a5 generated",
   "src/generated/use/together.server.ts": "4a2ef53d generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "c6704daf generated",
@@ -185008,7 +185008,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/caller.server.ts": "3bb21165 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/clock.ts": "0fb76fbc kit",
-  "src/kit/condition.ts": "d4f8c1f5 kit",
+  "src/kit/condition.ts": "c684a7a4 kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",

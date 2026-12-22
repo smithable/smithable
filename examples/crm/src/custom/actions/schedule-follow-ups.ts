@@ -33,11 +33,7 @@ export async function scheduleFollowUps(
   // All at once or not at all.
   await together(viewer, (use) => {
     for (let i = 0; i < count; i++)
-      use.followUps.create({
-        customerId: customer,
-        dueOn: daysAfter(today, i * everyDays),
-        note: null,
-      });
+      use.followUps.create({ customerId: customer, dueOn: daysAfter(today, i * everyDays) });
   });
   return { created: count };
 }

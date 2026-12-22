@@ -98,7 +98,7 @@ export function recordsModule(model: ModelIR, ir: SpecIR, t: Texts, auth: AuthIR
 // checks access, writes the activity line and runs the hooks, as the app's own pages do.
 ${own ? `import { ${own.startsWith("eq(") ? "eq, " : ""}sql } from "drizzle-orm";\n` : ""}import * as schema from "#/db/schema";
 import { accepted, type Caller } from "#/kit/caller.server";
-import { conditionOf, type Is, limitOf, sortOf${ranged ? ", type Within" : ""} } from "#/kit/condition";
+import { conditionOf, type Given, type Is, limitOf, sortOf${ranged ? ", type Within" : ""} } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { ${n.settableValues} } from "../${kebab(model.name)}.schema";
 import { ${n.data} } from "../${kebab(model.name)}.server";
@@ -106,8 +106,8 @@ import { ${n.data} } from "../${kebab(model.name)}.server";
 /** One of the ${many}, as the functions below give it: amounts in cents, a date as "2026-10-05". */
 export type ${model.name}Record = Awaited<ReturnType<typeof ${n.data}.list>>[number];
 
-/** What one is made of. */
-export type ${model.name}Values = ${n.settableValues};
+/** What one is made of; what may be empty may be left out. */
+export type ${model.name}Values = Given<${n.settableValues}>;
 
 /** Which ${many}: every line must fit, each by a value the record holds, several, or a range; null is an empty one. */
 export interface ${model.name}Where {
@@ -153,7 +153,7 @@ ${
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: ${model.name}Values) {
-    return ${n.data}.create(accepted(caller), values);
+    return ${n.data}.create(accepted(caller), values as ${n.settableValues});
   },
 
   /** Changes the values given; the others stay as they are. */
@@ -188,7 +188,7 @@ export const ${stepsOf(n)} = (run: Run) => ({
   /** The ${one} as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => ${n.data}.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: ${model.name}Values) => writes(run, (viewer) => ${n.data}.createNow(viewer, values)),
+  create: (values: ${model.name}Values) => writes(run, (viewer) => ${n.data}.createNow(viewer, values as ${n.settableValues})),
   /** Changes the values given; the others stay as they are. */
   update: (id: number, values: Partial<${model.name}Values>) => writes(run, (viewer) => ${n.data}.updateNow(viewer, id, values)),
   /** Deletes it, to the trash where the ${many} have one. */

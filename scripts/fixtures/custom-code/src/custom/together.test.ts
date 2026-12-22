@@ -25,8 +25,8 @@ import { given } from "./incoming/order-received";
 
 const admin = caller("admin");
 const sales = caller("sales");
-const { id: customer } = await customers.create(admin, { name: "Harbour Ab", note: null });
-const order = (number: string) => ({ number, customerId: customer, dueOn: null });
+const { id: customer } = await customers.create(admin, { name: "Harbour Ab" });
+const order = (number: string) => ({ number, customerId: customer });
 
 /** How much there is of everything a change leaves behind. */
 const kept = () =>
@@ -49,7 +49,7 @@ async function nothing(run: () => Promise<unknown>, why: string | typeof AccessD
 test("the steps are made together, each on what the ones before it left", async () => {
   const before = kept() as number[];
   const total = await together(admin, (use) => {
-    const made = use.customers.create({ name: "Quay Oy", note: null });
+    const made = use.customers.create({ name: "Quay Oy" });
     const one = use.orders.create({ ...order("T1"), customerId: made.id, total: 500 });
     expect(use.orders.update(one.id, { total: 700 }).total).toBe(700);
     expect(use.orders.get(one.id)?.total).toBe(700);
@@ -69,7 +69,7 @@ test("a third step that fails leaves nothing of the first two", async () => {
   await nothing(
     () =>
       together(admin, (use) => {
-        const made = use.customers.create({ name: "Gone Ab", note: null });
+        const made = use.customers.create({ name: "Gone Ab" });
         use.orders.create({ ...order("G1"), customerId: made.id });
         use.orders.create({ ...order("G2"), customerId: 999_999 });
       }),
@@ -224,7 +224,7 @@ test("what the callback does to a record it was given reaches no hook and no mar
 });
 
 test("a delete's hook that fails is marked too", async () => {
-  const { id } = await customers.create(admin, { name: "Leaves", note: null });
+  const { id } = await customers.create(admin, { name: "Leaves" });
   fails.onDelete = id;
   const error = await customers.remove(admin, id).catch((e: unknown) => e);
   expect(error).toMatchObject({ message: "The hook of a delete failed." });
