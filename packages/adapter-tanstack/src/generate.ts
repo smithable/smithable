@@ -134,7 +134,11 @@ function withoutSignIn(files: GeneratedFile[]): void {
       "sends visitors to sign in, and refuses users without the role.",
       "refuses a page that is not public.",
     ],
-    ["viewer: Viewer | null, href: string)", "viewer: Viewer | null, _href: string)"],
+    ["  href: string,\n", "  _href: string,\n"],
+    [
+      "  if (closed && !viewer) {\n    refusedStatus(401);\n    throw new AccessDenied(false);\n  }\n  if (allows(rule, viewer)) return;",
+      "  if (!closed && allows(rule, viewer)) return;",
+    ],
     [
       "  if (!viewer) throw redirect({ href: `/sign-in?redirect=${encodeURIComponent(href)}` });\n",
       "",

@@ -10,6 +10,7 @@ import { siteValue } from "../menu-rules.js";
 import {
   addressOwned,
   attr,
+  closedToVisitors,
   type GenContext,
   guard,
   HEADER,
@@ -110,7 +111,7 @@ const cardOf = (row: Row) => ({
 }
 
 function listRoute(page: ArticlesPage, ctx: GenContext): string {
-  const { imports, code, n, by } = shared(page, ctx);
+  const { imports, code, n, model, by } = shared(page, ctx);
   const framed = publicArticles(page, ctx);
   imports
     .add("@tanstack/react-router", "createFileRoute")
@@ -143,7 +144,7 @@ const getArticles = createServerFn()
   });
 
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${ctx.t.head(page)}  validateSearch: (s: Search) => optional({ page: count(s.page) }),
+${guard(`pageAccess[${JSON.stringify(page.id)}]`, closedToVisitors(page, model, ctx.auth))}${ctx.t.head(page)}  validateSearch: (s: Search) => optional({ page: count(s.page) }),
   loaderDeps: ({ search }) => ({ page: search.page ?? 1 }),
   loader: ({ deps }) => getArticles({ data: deps.page }),
   component: ArticlesPage,

@@ -15,6 +15,7 @@ import { looks, reserveElement } from "../data.js";
 import { nameFunction } from "../names.js";
 import {
   attr,
+  closedToVisitors,
   composedName,
   dataKey,
   dataRoute,
@@ -93,6 +94,15 @@ export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
   // Places on a record (a session's bookings): its panel lets people book one.
   const reserve = reserveElement(model, ctx, (m, ...ns) => imports.add(m, ...ns), "id");
 
+  // Other records the calendar reads that visitors may not: left out for them, the rest stays. When
+  // the calendar's own are such, the page refuses them before anything is read.
+  const closed = closedToVisitors(page, model, ctx.auth);
+  const refusable = (target: ModelIR) => {
+    if (closed || !closedToVisitors(page, target, ctx.auth)) return false;
+    imports.add("#/kit/access", "unlessRefused");
+    return true;
+  };
+
   // How long a record lasts: its end, a duration here or one reference away, else an hour (or the day).
   let lengths = "";
   let end: string;
@@ -103,7 +113,7 @@ export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
     const target = modelNamed(ir, (field(ref).type as { model: string }).model);
     const tn = names(target, t);
     imports.add(`${tn.module}.server`, tn.data);
-    lengths = `\n    // How long each ${target.name} lasts, among those the viewer may read.\n    const minutes = new Map((await ${tn.data}.list(viewer)).map((r) => [r.id, r.${minutes}]));`;
+    lengths = `\n    // How long each ${target.name} lasts, among those the viewer may read.\n    const minutes = new Map((${refusable(target) ? `(await ${tn.data}.list(viewer).catch(unlessRefused)) ?? []` : `await ${tn.data}.list(viewer)`}).map((r) => [r.id, r.${minutes}]));`;
     end = `new Date(row.${starts.name}.getTime() + (minutes.get(row.${ref}Id) ?? 60) * 60_000)`;
   } else if (pattern.duration)
     end = `new Date(row.${starts.name}.getTime() + (row.${pattern.duration} ?? 60) * 60_000)`;
@@ -145,7 +155,7 @@ export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
     lanes = `
       // Whose time the records take, among those the viewer may read, in their order (as "anyone"
       // takes them): the day view's columns.
-      lanes: (await ${ln.data}.list(viewer)).map((r) => ({ id: r.id, title: ${laneTitle === "id" ? `\`#\${r.id}\`` : `String(r.${laneTitle} ?? "")`} })).sort((a, b) => a.id - b.id),`;
+      lanes: ${refusable(laneModel) ? `(await ${ln.data}.list(viewer).catch(unlessRefused))?` : `(await ${ln.data}.list(viewer))`}.map((r) => ({ id: r.id, title: ${laneTitle === "id" ? `\`#\${r.id}\`` : `String(r.${laneTitle} ?? "")`} })).sort((a, b) => a.id - b.id),`;
   }
 
   // The blocks' colour and places left (the ux file's calendar, look-gap §4).
@@ -196,6 +206,7 @@ export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
         shownUx?.filtersShown,
         shownUx?.filterPick,
         shownUx?.filtersLook,
+        ctx.auth,
       )
     : undefined;
   if (filtering) {
@@ -257,7 +268,7 @@ ${filtering?.options.length ? `      options: { ${filtering.options.join(", ")} 
   });
 ${filtering ? filtering.picks.join("") : ""}
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${ctx.t.head(page)}  validateSearch: (s: Search) => optional({${
+${guard(`pageAccess[${JSON.stringify(page.id)}]`, closed)}${ctx.t.head(page)}  validateSearch: (s: Search) => optional({${
     laneModel
       ? `
     day: shaped(s.day, /^\\d{4}-\\d{2}-\\d{2}$/),`

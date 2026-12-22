@@ -38,6 +38,7 @@ import { siteValue } from "../menu-rules.js";
 import { nameFunction } from "../names.js";
 import {
   attr,
+  closedToVisitors,
   code,
   composedName,
   dataKey,
@@ -185,8 +186,7 @@ export function landingRoute(
   // A public page's model visitors may not read (whoever signs in reads at least their own): its
   // section, figure or stage is left out for them, as a chart is (below), and the rest of the page
   // shows. The refusal stays the list's own.
-  const refusable = (name: string) =>
-    pageAccess(page, auth).public && !modelAccess(modelNamed(ir, name), auth).read.public;
+  const refusable = (name: string) => closedToVisitors(page, modelNamed(ir, name), auth);
   const unlessRefused = (name: string, code: string) =>
     refusable(name) ? `${camel(plural(name))} && ${code}` : code;
   const lists = [

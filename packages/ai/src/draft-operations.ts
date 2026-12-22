@@ -15,6 +15,7 @@ import {
   type ProjectFiles,
   pageAccess,
   type SpecIR,
+  VISITOR_WARNINGS,
   validateAuth,
   validateSpec,
   validateUx,
@@ -409,17 +410,6 @@ const mended = (files: ProjectFiles, done: Step[]) =>
     done,
   );
 
-/** The validator's warnings that mean a visitor finds the app broken or too open. */
-const VISITOR_FLAWS = new Set([
-  "public-page-closed-records",
-  "shortcut-closed",
-  "contact-form-closed",
-  "public-create-unreached",
-  "public-personal-data",
-  "mine-public",
-  "visitors-read-drafts",
-]);
-
 /**
  * What a valid draft still gets wrong for visitors, in the validator's words: a public page
  * whose records they may not read, a contact form they cannot send, a person's contact details
@@ -480,7 +470,7 @@ function flawsOf(
           },
         ]
       : []),
-    ...diagnostics.filter((d) => d.severity === "warning" && VISITOR_FLAWS.has(d.code)),
+    ...diagnostics.filter((d) => d.severity === "warning" && VISITOR_WARNINGS.has(d.code)),
     ...(auth ? unsaidChoices(ir, auth) : []).map(({ model, field }) => ({
       code: "public-create-unsaid",
       message: `Visitors may add a ${model}, and ${model}.${field} is a choice that does not say whose it is: the visitor's pick (setFieldRules ${model} ${field} by person) or the app's, a stage, with its start (setFieldRules ${model} ${field} by app and setFieldDefault).`,

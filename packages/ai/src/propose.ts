@@ -9,6 +9,7 @@ import {
   checkStyleRule,
   type Effect,
   forModels,
+  newVisitorWarnings,
   type OperationArgs,
   operationsFor,
   PEOPLE_PATH,
@@ -42,6 +43,7 @@ import {
   type Usage,
 } from "./provider.js";
 import { smallTalk } from "./small-talk.js";
+import { visitorGap, withoutGapAnswer } from "./visitor-gaps.js";
 
 export interface ProposedOperation {
   op: string;
@@ -61,6 +63,8 @@ export type Proposal =
       generator?: string;
       /** What the person should know about the plan, said with it (T760: who can open a page). */
       note?: string;
+      /** What it would leave wrong for visitors, by the validator: said before Apply and after. */
+      warnings?: string[];
     }
   | { kind: "question"; question: string; options: string[]; usage: Usage[] }
   /** A question about the app, answered rather than applied (docs/design/studio-v2.md §4). */
@@ -77,7 +81,7 @@ export type Proposal =
 
 const SYSTEM = `You change a Smithable app. Smithable apps are described by a spec, and change only through operations.
 Answer with JSON only:
-- {"kind":"operations","operations":[{"op":"<operation>","args":{…}}],"note":"…"} to propose the requested change (one or more operations), with any assumption stated plainly in note. The person sees the proposal and confirms before anything is applied.
+- {"kind":"operations","operations":[{"op":"<operation>","args":{…}}],"note":"…"} to propose the requested change (one or more operations), with any assumption stated plainly in note, never who may see or do what: the app says that from the operations. The person sees the proposal and confirms before anything is applied.
 - {"kind":"question","question":"…","options":["…","…"]} only when two plausible readings would change different things, or a necessary target cannot be identified from the app and conversation. Name those readings in the options. Do not ask just to confirm an instruction or a reasonable presentation choice: propose it with its assumption instead.
 - {"kind":"answer","text":"…"} when the request is a question about the app (who can do what, what something is, whether it is public, what happens when), answered in one to three plain sentences from the app as described; never a change.
 - {"kind":"answer","text":"…"} also for a greeting, thanks or other small talk: one or two friendly sentences, like a chat, that suggest something to change or ask about this app. Never answer "none" to small talk.
@@ -313,32 +317,43 @@ export async function proposeChange(options: {
       usage,
       generator: answered.rule,
     };
-  const phrased = ir && phraseTier(files, ir, options.request);
+  // The answer to a question about visitors is the plan's to settle, not the request's words.
+  const bare = withoutGapAnswer(options.request);
+  const phrased = ir && phraseTier(files, ir, bare);
   // The rules read it and it cannot be done as asked (the field is there already, no field has
   // that name): the reason, not a model that would meet the same.
-  const why = phrased || !ir ? undefined : refusalTier(files, ir, options.request);
+  const why = phrased || !ir ? undefined : refusalTier(files, ir, bare);
   if (why) return { kind: "none", reason: why.refusal, usage };
   if (phrased) {
-    const checked = dryRun(files, phrased.operations);
+    const { checked, ask, beyond } = settled(
+      files,
+      dryRun(files, phrased.operations),
+      options.request,
+    );
     if (checked.ok && unchanged(files, checked.files))
       return { kind: "none", reason: NOTHING, usage };
-    const refused = checked.ok ? options.check?.(files, checked.files, checked.effects) : undefined;
+    const refused = checked.ok
+      ? (beyond ?? options.check?.(files, checked.files, checked.effects))
+      : undefined;
     // Who the new pages are for (T760): a missing access goes on to a model, which can add it.
     const audience =
       checked.ok && !refused
-        ? checkAudience(files, checked.files, options.request, checked.operations)
+        ? checkAudience(files, checked.files, bare, checked.operations)
         : undefined;
     if (audience && "answer" in audience)
       return { kind: "answer", text: audience.answer, concepts: [], usage, generator: "same page" };
-    if (checked.ok && !refused && !(audience && "problem" in audience))
+    if (checked.ok && !refused && !(audience && "problem" in audience)) {
+      if (ask) return { kind: "question", ...ask, usage };
       return {
         kind: "change",
         operations: checked.operations,
         files: checked.files,
         usage,
         generator: phrased.rule,
+        ...warned(files, checked.files),
         ...(audience && "note" in audience ? { note: audience.note } : {}),
       };
+    }
   }
   // Said for the maker: what is missing and where to read how (the stranger walk, 2026-10-07).
   if (providers.length === 0)
@@ -469,20 +484,21 @@ export async function proposeChange(options: {
       }
       // The list as it is or from a JSON string; another shape is said, for the next round (T1718).
       const read = operationsOf(answer);
-      const checked =
+      const tried =
         "problem" in read
           ? ({ ok: false, message: `The answer has no operations: ${read.problem}.` } as const)
           : dryRun(files, read.operations);
+      const { checked, ask, beyond } = settled(files, tried, options.request);
       // Operations that leave every file as it was are no change: nothing to apply or trace.
       if (checked.ok && unchanged(files, checked.files))
         return { kind: "none", reason: NOTHING, usage };
       const refused = checked.ok
-        ? options.check?.(files, checked.files, checked.effects)
+        ? (beyond ?? options.check?.(files, checked.files, checked.effects))
         : undefined;
       // Who the new pages are for (T760): the app's own page, or the access the request named.
       const audience =
         checked.ok && !refused
-          ? checkAudience(files, checked.files, options.request, checked.operations)
+          ? checkAudience(files, checked.files, bare, checked.operations)
           : undefined;
       if (audience && "answer" in audience)
         return {
@@ -497,7 +513,7 @@ export async function proposeChange(options: {
       // once, and when the plan still takes it away, put to the person as its own question.
       const lost =
         checked.ok && !refused && !shut
-          ? lostAccess(files, checked.files, options.request, checked.operations)
+          ? lostAccess(files, checked.files, bare, checked.operations)
           : [];
       if (lost.length && (lossTold || attempt === REPAIRS))
         return { kind: "question", ...lossQuestion(lost), usage };
@@ -511,20 +527,27 @@ export async function proposeChange(options: {
       if (astray && (astrayTold || attempt === REPAIRS))
         return { kind: "none", reason: astray.reason, usage };
       if (astray) astrayTold = true;
+      // Who may do what is said from the plan itself, never in the model's words: it once said
+      // visitors could see every project when the plan opened only the page (T4654).
+      const access = checked.ok && checked.files.auth !== files.auth;
       const note = [
-        typeof answer.note === "string" ? answer.note.trim() : undefined,
+        typeof answer.note === "string" && !access ? answer.note.trim() : undefined,
         audience && "note" in audience ? audience.note : undefined,
       ]
         .filter(Boolean)
         .join("\n\n");
-      if (checked.ok && !refused && !shut && !lost.length && !astray)
+      // Asked last: a plan sent back to the model is not one to ask about.
+      if (checked.ok && !refused && !shut && !lost.length && !astray) {
+        if (ask) return { kind: "question", ...ask, usage };
         return {
           kind: "change",
           operations: checked.operations,
           files: checked.files,
           usage,
           ...(note ? { note } : {}),
+          ...warned(files, checked.files),
         };
+      }
       problem = checked.ok
         ? ((refused ?? shut ?? (lost.length ? lossProblem(lost) : astray?.problem)) as string)
         : checked.message;
@@ -621,6 +644,31 @@ const NOTHING = "This changes nothing.";
 function unchanged(before: ProjectFiles, after: ProjectFiles): boolean {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)] as (keyof ProjectFiles)[]);
   return [...keys].every((k) => JSON.stringify(before[k]) === JSON.stringify(after[k]));
+}
+
+const warned = (before: ProjectFiles, after: ProjectFiles) => {
+  const warnings = newVisitorWarnings(before, after);
+  return warnings.length ? { warnings } : {};
+};
+
+type Checked = ReturnType<typeof dryRun>;
+
+/** The plan with the records a page it opens to visitors needs, once the person has said (T4654). */
+function settled(
+  files: ProjectFiles,
+  checked: Checked,
+  request: string,
+): { checked: Checked; ask?: { question: string; options: string[] }; beyond?: string } {
+  if (!checked.ok) return { checked };
+  const gap = visitorGap(files, checked.files, checked.effects, request, ({ op, args }) => {
+    const result = applyOperation(checked.files, op, args);
+    return result.ok ? result.files : undefined;
+  });
+  if (!gap) return { checked };
+  if ("problem" in gap) return { checked, beyond: gap.problem };
+  return "add" in gap
+    ? { checked: dryRun(files, [...checked.operations, gap.add]) }
+    : { checked, ask: gap };
 }
 
 /** Applies the operations one after the other to copies of the files. */

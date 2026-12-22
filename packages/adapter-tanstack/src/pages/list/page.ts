@@ -26,6 +26,7 @@ import { closing } from "../../occupies.js";
 import {
   addressOwned,
   attr,
+  closedToVisitors,
   code,
   DATA_LIMIT,
   dataKey,
@@ -129,6 +130,7 @@ export function listParts(
           ux.pages[page.id]?.filterPick,
           ux.pages[page.id]?.filtersLook,
           sorted?.replace(/^-/, ""),
+          auth,
         )
       : undefined;
   const filtering = search && "filtering" in search ? search.filtering : undefined;
@@ -341,7 +343,7 @@ export function listParts(
     : searchable
       ? "{ q, all: true }"
       : "{ all: true }";
-  const options = `${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}${
+  const options = `${guard(`pageAccess[${JSON.stringify(page.id)}]`, !within && closedToVisitors(page, model, auth))}${t.head(page)}${
     search
       ? search.options
       : capped
