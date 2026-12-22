@@ -301,7 +301,7 @@ test("a security fix taken early, deep in the tree: bound to its lockfile change
   );
 });
 
-test("the app's pins: what it runs or its dev server loads, and every override, needs a read; fonts, types and test tools do not", async () => {
+test("the app's pins: all that a process runs, its tools too, and every override need a read; fonts and types do not", async () => {
   const base = {
     dependencies: { zod: "4.0.0", tailwindcss: "4.0.0" },
     markdown: { "react-markdown": "10.0.0" },
@@ -326,11 +326,20 @@ test("the app's pins: what it runs or its dev server loads, and every override, 
   const releases = newReleases(pinnedReleases(base), pinnedReleases(head), []);
   assert.deepEqual(
     releases.filter((r) => r.server).map((r) => r.name),
-    ["zod", "tailwindcss", "react-markdown", "drizzle-kit", "vite", "esbuild", "@tailwindcss/vite"],
+    [
+      "zod",
+      "tailwindcss",
+      "react-markdown",
+      "drizzle-kit",
+      "vite",
+      "vitest",
+      "esbuild",
+      "@tailwindcss/vite",
+    ],
   );
   assert.equal(releases.length, 10);
-  // Of the real profile, what Studio's preview starts on the host: vite with its configuration's plugins,
-  // and before it the router's tool and tsx.
+  // Of the real profile, what the host runs: vite with its configuration's plugins for the preview, before
+  // it the router's tool and tsx, and the type check and the tests of a publish.
   const pins = [...pinnedReleases(STACK_PROFILE)];
   const read = pins.filter(([, r]) => r.server).map(([id]) => id.replace(/@[^@]*$/, ""));
   for (const name of [
@@ -341,6 +350,9 @@ test("the app's pins: what it runs or its dev server loads, and every override, 
     "@tanstack/react-start",
     "@tanstack/router-cli",
     "tsx",
+    "typescript",
+    "vitest",
+    "@playwright/test",
   ])
     assert.ok(read.includes(name), name);
   assert.match(

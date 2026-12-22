@@ -29,11 +29,11 @@ const TOOLS = ["devDependencies", "packageManagerDependencies"];
 /** Workspace packages whose dependencies are bundled for a browser. Any other one runs in Node, with what it links to. */
 const BROWSER = ["apps/studio", "apps/theme-lab", "packages/look-editor"];
 /**
- * Pins of a generated app that no server runs: its fonts, types and test tools. Every other one does,
- * its development dependencies too: Studio's preview serves the app with vite's dev server, after the
- * router's tool and tsx, and the hosted service runs that for every project.
+ * Pins of a generated app that hold no code a process runs: its fonts and types. Every other one runs
+ * on the host, its development dependencies too: Studio's preview serves the app with vite's dev
+ * server, and the hosted service type-checks and tests each project.
  */
-const APP_TOOLS = /^(@fontsource(-variable)?\/.+|@types\/.+|@playwright\/test|typescript|vitest)$/;
+const APP_DATA = /^(@fontsource(-variable)?|@types)\/.+$/;
 /** Development dependencies that are sensitive: drizzle-kit makes the migrations and is in the image. */
 const SENSITIVE = ["drizzle-kit"];
 /**
@@ -180,7 +180,7 @@ export const pinnedReleases = (profile) =>
       .map(([group, pins]) =>
         Object.entries(pins).map(([name, version]) => [
           `${name}@${version}`,
-          { server: group === "overrides" || !APP_TOOLS.test(name) },
+          { server: group === "overrides" || !APP_DATA.test(name) },
         ]),
       ),
   );
