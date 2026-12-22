@@ -72,6 +72,7 @@ const dir = newApp("booking", "cutout");
 const save = () => {
   const git = (...args) =>
     run(["git", "-c", "user.name=check", "-c", "user.email=check@example.invalid", ...args], dir);
+  if (!git("status", "--porcelain").trim()) return;
   git("add", "-A");
   git("commit", "-qm", "step");
 };
