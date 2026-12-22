@@ -8,35 +8,37 @@ No spec construct is added: this is what Smith answers, not what an app is. Buil
 
 Read at `80b824d9f`. All lines are in `packages/ai/src/propose.ts` unless named.
 
-**He climbs already** when a model cannot be reached or answers no JSON (from 427), when its answer still fails the checks after four repairs (415, `REPAIRS` in `provider.ts:564`), and when it says "cannot" and another provider is left (463–469).
+**He climbs already** when a model cannot be reached or answers no JSON (from 427), when its answer still fails the checks after four repairs (415, `REPAIRS` in `provider.ts:564`), and when it says "cannot" and another provider is left (463–469). A plan that changes something else than what was named goes back once, and then ends the request (505–513). A service that has paused building ends it at once (428), which is right: no other model there would answer.
 
 **What is missing:**
 
 | | Where | What happens |
 |---|---|---|
-| A | 467, 422 | The ladder's steps are *providers*. A host may give the engine one address that stands for several models. Its small model is then also the last, so its "cannot" ends the request. The mark that asks such an address for its stronger model (`repair`, sent as `X-Smithable-Repair`) is set only after an answer that failed the checks. |
-| B | 477–478, 511–512 | A plan that changes nothing, or changes something else than what was named, ends the request at the first model that makes it, also when a stronger one is left. |
+| A | 467, 422 | The ladder's steps are *providers*. A host may give the engine one address that stands for several models. Its small model is then also the last, so its "cannot" ends the request. The mark that asks such an address for its stronger model (`repair`, sent as `X-Smithable-Repair`) is set only on a second round, after an answer that could not be used. A "cannot" gets no second round. |
+| B | 477–478, 511–512 | A plan that changes nothing ends the request at the first model that makes it, and one that changes something else does after its second round, also when a stronger provider is left. |
 | C | 520–527 | A plan that does a part of what was asked is offered like a whole one. What it leaves out is said only if the model happens to write it in `note`. |
 | D | 467, 534–535 | The end is one sentence. "Custom code" may be mentioned; nothing says what it would take, and there is no next step. |
 | E | `packages/cli/src/ask.ts:549–571`, `code.ts:391` | Custom code is written only for a place that exists (a query, an action, a page, the hooks), after the change was applied, and nothing is said before of time or cost. |
-| F | `apps/studio/src/Report.tsx`, `Feedback.tsx` | A failed *operation* can be reported, and feedback written by hand. Smith giving up offers neither. |
+| F | `packages/cli/src/report.ts:134`, `apps/studio/src/shared.tsx:1125`, `Feedback.tsx:21` | A failed *operation* or a stuck preview can be reported, and feedback written by hand. Smith giving up offers neither. |
 
 ## 2. He tries harder
 
 A model has **given up** when it says "cannot", when its plan changes nothing or something else, when its answers keep failing the checks, or when it says that its plan leaves out a part of the request (§3). Whichever it is, the next step gets the request, until the strongest allowed one has answered.
 
-- **A step is a model, not an address.** A provider can say that a stronger model stands behind it (`stronger: true`; a host sets it beside the model's address). Then it is asked once more with the mark it already understands. A provider that does not say so is not asked twice: the same model would only be paid again.
+- **A step is a model, not an address.** A provider may name the stronger model behind it: `stronger: { model, location }`, set by the host beside the address. When that step is allowed, the address is asked again with the mark it already understands. A provider that names none is not asked again: the same model would only be paid twice.
+- **Every step passes the AI policy by itself,** the one behind an address too. `route` (`provider.ts:522`) checks a provider's own location today; the same check is made of `stronger.location` before the mark is ever sent, the repair rounds of today included. A location that is not said is not allowed under any policy but `best-available`. The host answers for what it says, as it does for a provider's location now.
+- **Each model gives up once.** Where a repair round has already reached the stronger model, that was its turn, and it is not asked again for the same reason. All steps there are get their turn; "cannot" is rare, and the person sees that he is looking closer.
 - **The stronger model gets the claim, not the verdict:** "A smaller model said this cannot be done, because …. Check that against the operations." It may agree.
-- **Once up, never down, at most once a step.** The best partial plan found so far is kept, for §3.
-- **A question still goes to the person at once.** Asking is no giving up.
-- **The AI policy bounds the ladder, as now** (`route`, `provider.ts:522`): no step goes to a model the policy leaves out. When the policy is why he stopped, he says so as a fact, once: "Your setting keeps this app's AI in the EU; I used the strongest model it allows." He never asks anybody to loosen it.
-- **It is seen.** Studio says "Looking closer…" during the second step, and the usage line counts every call, as now.
+- **What one model named as left out stays named.** The next answer must account for each such part: done, by which of its operations, or still left. One it says nothing of counts as left. A gap once seen cannot vanish because a later answer is silent about it.
+- **A question still goes to the person at once.** Asking is no giving up. A paused service still ends the request, and says so.
+- **When the policy is why he stopped,** he says so as a fact, once: "Your setting keeps this app's AI in the EU; I used the strongest model it allows." He never asks anybody to loosen it.
+- **It is seen.** Studio says "Looking closer…" during a further step, and the usage line counts every call, as now.
 
 ## 3. The honest plan
 
 When the strongest allowed model has given up, or its plan leaves something out, the answer is a plan.
 
-Every answer with operations gains one field the model must fill: `leaves`, what the request asks that these operations do not do, one line each, empty when they do it all. With a line in it the answer is never offered as an ordinary change.
+Every answer with operations gains one field the model must fill: `leaves`, what the request asks that these operations do not do, one line each, empty when they do it all. With a line in it, its own or one carried from an earlier step (§2), the answer is never offered as an ordinary change.
 
 ```ts
 | {
@@ -67,7 +69,7 @@ What the person reads:
 - **Nothing is applied without its own yes.** *Do the part you can* shows the ordinary preview with its consequences and Apply. *Build the rest* is a second yes. One never implies the other.
 - **`work` may be empty.** Where none of the places fits, he says "I don't know a way to build this in this app", and there is no Build button and no estimate. More places are for the note about interfaces for custom code, not for this one.
 - **No coder set up:** the plan is shown, without the Build button, and says what a developer would have to write.
-- **Building** runs today's `writeCode`, one place at a time: in a copy, only in `src/custom/`, kept only when the type check and the tests pass, and one undo takes it back. A failed build changes nothing and ends in §5.
+- **Building is one change, however many places it has.** Today each `writeCode` makes its own commit, so a second place that fails would leave the first behind. Here all places are written in one copy, only in `src/custom/`, and become one commit when the type check and the tests pass with all of them. One undo takes it back. A failed build changes nothing and ends in §5.
 - **Rules check what rules can.** The operations in `can` pass every check a change passes. `cannot` and `risks` must not be empty, and `place` is from the list. Whether `leaves` is complete no rule can tell: a model can miss a part and not know it. So this is measured, on a fixed set of requests with a known impossible part (§9, task 2), and the note's promise is no wider than that: he says what he knows he left out.
 
 The command line prints the same plan and asks the same two questions; `--yes` answers neither. Applying the part is a choice of its own there (`--part`), so a script never takes a half for a whole.
@@ -76,13 +78,15 @@ The command line prints the same plan and asks the same two questions; `--yes` a
 
 **A model never makes a number.** It names the places; the numbers come from builds that happened.
 
-- **On a person's own machine:** from this app's history. Each build already leaves its time and its cost in its commit (`Smithable-Duration` and `Smithable-AI`, `code.ts:247–255`). The estimate is the shortest and the longest of the builds of the same kind of place, with their number. The cost is what the person's own model provider would charge by its list price; a subscription may charge differently, and it says so.
+- **On a person's own machine:** from this app's history. Each build that succeeded has its time and what the coder reported as its cost in its commit (`Smithable-Duration` and `Smithable-AI`, `code.ts:247–255`). The estimate is the shortest and the longest of the builds of the same kind of place, with their number.
+- **The cost is only what a coder reported.** A coder that reports none (a command does not, and its commit says 0, `code.ts:143`) has an unknown cost, never zero: "I don't know what it costs." The plan says that the figure is the coder's own, and that a bill may differ.
 - **From a host:** a host may hand the engine its own figures in the same shape. Where they come from is the host's to say; the engine holds none.
 - **Fewer than three builds of the kind:** no number. "I have too few earlier builds to say how long." An invented range would look like knowledge.
 
 ```ts
 interface Estimate {
   minutes: [number, number];
+  /** Left out when any of the builds has no reported cost. */
   cost?: { from: number; to: number; currency: Currency };
   /** How many builds it is made from, and whose. */
   of: number;
@@ -90,11 +94,13 @@ interface Estimate {
 }
 ```
 
-It is always a range, always with its basis, under the word *Estimate*, and never a price or an offer. The time is that of the build, not of a person who reads and tries it afterwards; the plan says that too. When the build is done the real time and cost stand beside the estimate. Failed builds count in neither, so the plan also says how many of them there were: "6 earlier builds, 2 more failed."
+It is always a range, always with its basis, under the word *Estimate*, and never a price or an offer. The time is that of the build, not of a person who reads and tries it afterwards; the plan says that too. When the build is done the real time and cost stand beside the estimate. A failed build leaves no commit, so nothing counts them today. The build slice records each attempt's kind, outcome and time with the app's local data; from then the plan can say "6 earlier builds, 2 more failed". Until there is such a record it says that failed builds are not counted.
 
 ## 5. Reporting it
 
-Offered as one button on a plan, on a failure and on a failed build. It opens the feedback panel that exists, with a kind: *something is broken* or *something is missing*. Nothing is written or sent before the person presses Send, and the whole text is shown first, as now.
+Offered as one button on a plan, on a failure and on a failed build. It opens the feedback panel that exists, with a kind: *something is broken* or *something is missing*. Nothing is sent before the person presses Send, and the whole text is shown first, as now.
+
+**That holds without exception.** A hosted app's failed *operation* sends a record without content by itself today (`sendFailure`, `report.ts:81`). Smith giving up, a plan and a failed build never take that way: they are not recorded as such failures. And what is sent here is what the person saw and ticked, whatever is decided about usage data elsewhere; that design may ask for less here, never for more, and it brings no consent of its own to this panel.
 
 **With nothing ticked** it holds the kind, Smithable's version, how far he got (no model, a small one, the strongest allowed; gave up, failed, build failed), and the names of the operations and of the kinds of place involved. These are Smithable's own words, none of the app's.
 
@@ -105,9 +111,9 @@ Offered as one button on a plan, on a failure and on a failed build. It opens th
 | | |
 |---|---|
 | Studio on a person's own machine | a GitHub issue opens, filled in. The panel says that it is public before the button. Or a mail. |
-| A hosted service | the service's own address for reports, never a public place. What it does with them is said in its own terms. |
+| A hosted service | the service's own address for reports. What it does with them is said in its own terms. Today the code falls back to a public issue when no address is set (`sendFeedback`, `report.ts:249`); on a service (`SMITHABLE_HOSTED_LEVEL` is set) that must not happen: with no address, there is no button. |
 
-A person who chose never to be asked for reports gets no button here; feedback stays in the menu. The fields sent follow the design for usage data when that is decided; where the two differ, that one holds.
+A person who chose never to be asked for reports gets no button here; feedback stays in the menu. The names of the fields follow the design for usage data when that is decided.
 
 ## 6. Questions: T3290 and T3291
 
@@ -124,14 +130,13 @@ A person who chose never to be asked for reports gets no button here; feedback s
 
 ## 8. Undecided
 
-1. How many times may he climb on one request where three steps exist (local, small, strongest)? Recommended: through all of them; "cannot" is rare, and the person sees that he is looking closer.
-2. Is *Build the rest* shown when `work` needs an account with another service? Recommended: yes, with that said first among the risks, and the build stops where the key is missing.
+1. Is *Build the rest* shown when `work` needs an account with another service? Recommended: yes, with that said first among the risks, and the build stops where the key is missing.
 
 ## 9. The smallest slice, as proposed tasks
 
-In this order, each merged by itself:
+In this order, each merged by itself. T3291 comes between 1 and 2, since every choice on a plan uses its id.
 
-1. **The ladder (gaps A and B).** `stronger` on a provider and its setting, one more step on every way of giving up in §2, the claim in the prompt, the policy's sentence, "Looking closer…". *Done when* tests with stand-in models show each way of giving up reaching the stronger model once, behind one address and behind two; a policy that leaves it out never reaching it; and a provider without `stronger` asked once.
-2. **The plan (gaps C and D).** `leaves` in the answer's schema, `kind: "plan"`, its view in Studio and on the command line, nothing applied without its yes. No estimate, no Build button. *Done when* a request with one possible and one impossible part gives both in the right place, applying the part changes only that, and a fixed set of at least twenty such requests is in the benchmark with its result written here.
-3. **The report (gap F).** The button and the panel's kind, the boxes off. *Done when* a walk reads what is sent with nothing ticked and finds none of the app's or the person's words in it.
-4. **Building it, with an estimate (gap E).** After T3291, whose id it uses: *Build the rest*, the estimate from the app's own builds, the real figures beside it afterwards. *Done when* a stand-in coder builds a place from a plan, one undo takes it back, two earlier builds give no number and three give a range.
+1. **The ladder (gaps A and B).** `stronger` with its model and location, checked against the policy; one more step on "cannot", on a plan that changes nothing and on one that changes something else; the claim in the prompt; the policy's sentence; "Looking closer…". Answers that leave a part out come with task 2. *Done when* tests with stand-in models show each of these reaching the stronger model once, behind one address and behind two; a stronger model the policy leaves out, or one without a location under `eu-only`, never reached, by a repair round either; and a provider that names none asked no more than today.
+2. **The plan (gaps C and D).** `leaves` in the answer's schema and in the ladder, with what was named carried along; `kind: "plan"`, its view in Studio and on the command line; nothing applied without its yes, bound to the plan's id. No estimate, no Build button. *Done when* a request with one possible and one impossible part gives both in the right place, also when the stronger model is silent about the impossible one; applying the part changes only that; and a fixed set of at least twenty such requests is in the benchmark with its result written here.
+3. **The report (gap F).** The button and the panel's kind, the boxes off. *Done when* a walk reads what is sent with nothing ticked and finds none of the app's or the person's words in it, nothing is sent when Smith gives up and the panel is not used, and a service without an address shows no button.
+4. **Building it, with an estimate (gap E).** *Build the rest* as one commit, the record of attempts, the estimate from the app's own builds, the real figures beside it afterwards. *Done when* a stand-in coder builds two places from a plan and one undo takes both back; a second place that fails leaves nothing of the first; two earlier builds give no number and three give a range; and a coder that reports no cost gives none.
