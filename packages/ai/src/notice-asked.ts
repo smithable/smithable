@@ -1,0 +1,101 @@
+// A mail notice the person asked for that the app does not have (T4773), found by rule and with no
+// model: "we get an e-mail for each enquiry" once gave an app that mailed nobody, and nobody was told.
+//
+// A limit to know: this is a rule over words, in English and Swedish, and will miss wordings. It
+// falls on the side of saying nothing: an address, an "Email us" button or a mail a visitor sends is
+// no notice, and an app that has a mail that may be the one asked for gets no line.
+import { channelsOf, type OutgoingIR, type SpecIR } from "@smithable/core";
+
+const MAIL = "(?:e-?mails?|mails?)";
+/** What makes the word before it something other than a mail that is sent. */
+const NOT_A_THING = "(?!\\s+(?:address|button|link|field|form|code|list|template|signature))";
+const WHEN = "(?:when|whenever|each\\s+time|every\\s+time|as\\s+soon\\s+as|once|after|if)";
+const KIND = "(?:notification|notice|alert|reminder|confirmation)s?";
+
+/** A notice to the person who asks: "email me when …", "a form that emails us". */
+const TO_ME = [
+  `${MAIL}\\s+(?:me|us)\\s+(?:${WHEN}|each|every)`,
+  "(?:e-?mails|mails|notifies|alerts)\\s+(?:me|us)",
+  `please\\s+${MAIL}\\s+(?:me|us)`,
+  `(?:notify|alert)\\s+(?:me|us)`,
+  "(?:mejla|maila|meddela|avisera)\\s+(?:mig|oss)",
+];
+/** A notice to someone: whose it is comes from the words before it. */
+const TO_SOMEONE = [
+  `(?:get|gets|receive|receives)\\s+(?:an?\\s+|the\\s+)?(?:${KIND}|${MAIL}${NOT_A_THING})`,
+  "(?:be|get|gets|is|am|are)\\s+(?:notified|alerted|e-?mailed|mailed)",
+  `an?\\s+${MAIL}\\s+${WHEN}`,
+  `${MAIL}\\s+(?:the|an?|each|every|our)\\s+[\\p{L}-]+\\s+${WHEN}`,
+  `${MAIL}\\s+${KIND}`,
+  `${KIND}\\s+${MAIL}${NOT_A_THING}`,
+  `${KIND}\\s+(?:by|via|through)\\s+${MAIL}`,
+  "(?:får?|fås)\\s+(?:ett\\s+)?(?:mejl|mail|e-post(?:meddelande)?|avisering(?:ar)?)(?!\\s*adress)",
+  "(?:ett\\s+)?(?:mejl|mail)\\s+(?:när|varje\\s+gång|så\\s+fort)",
+];
+const words = (patterns: string[]) =>
+  new RegExp(`(?<![\\p{L}\\p{N}-])(?:${patterns.join("|")})(?![\\p{L}\\p{N}])`, "giu");
+const MINE = words(TO_ME);
+const SOMEONE = words(TO_SOMEONE);
+
+const NO =
+  /(?<!\p{L})(?:no|not|never|without|stop|remove|disable|off|don['’]t|doesn['’]t|inga|inte|utan|sluta)(?!\p{L})/iu;
+const OTHER_CHANNEL = /(?<!\p{L})(?:push|sms|text(?:\s+message)?s?|slack)(?!\p{L})/iu;
+const WE = /(?<!\p{L})(?:i|we|jag|vi)(?!\p{L})/giu;
+const THEY =
+  /(?<!\p{L})(?:they|he|she|customers?|clients?|visitors?|guests?|members?|users?|people|everyone|someone|somebody|anyone|buyers?|kunder(?:na)?|besökare|medlemmar(?:na)?)(?!\p{L})/iu;
+/** Someone else mails us: "visitors can email us when they …", "when a customer emails us". */
+const THEIRS = new RegExp(
+  `${THEY.source}(?:\\s+(?:can|may|could|will|should|to|kan|ska))*\\s+$`,
+  "iu",
+);
+/** The mail is what sets something off, not what is asked for: "when we get an email, make a …". */
+const TRIGGER = new RegExp(`(?<!\\p{L})(?:${WHEN}|när|om)(?:\\s+[\\p{L}'’-]+){0,2}\\s+$`, "iu");
+
+interface Asked {
+  /** Whether it is the person who asks that wants it, where the words say so. */
+  mine: boolean;
+  /** Whether a mail is named, or any notice will do. */
+  mail: boolean;
+}
+
+/** The notice a text asks for, or undefined when it asks for none. */
+export function noticeAsked(text: string): Asked | undefined {
+  const asked: Asked[] = [];
+  for (const sentence of text.split(/[.!?;\n]+(?:\s|$)/u))
+    for (const [pattern, mine] of [
+      [MINE, true],
+      [SOMEONE, false],
+    ] as const)
+      for (const found of sentence.matchAll(pattern)) {
+        const before = sentence.slice(0, found.index);
+        if (NO.test(before.split(",").at(-1) ?? "") || NO.test(found[0])) continue;
+        if (TRIGGER.test(before) || (mine && THEIRS.test(before))) continue;
+        const mail = /mail|mejl|e-post/iu.test(sentence);
+        if (!mail && OTHER_CHANNEL.test(sentence)) continue;
+        // "We see the enquiries and get an e-mail": ours, with nobody else named in between.
+        const we = [...before.matchAll(WE)].at(-1);
+        const ours = we !== undefined && !THEY.test(before.slice(we.index));
+        asked.push({ mine: mine || ours, mail });
+      }
+  return asked.find((a) => a.mine) ?? asked[0];
+}
+
+/** Whether an entry may be the notice asked for. */
+function fits(entry: OutgoingIR, asked: Asked): boolean {
+  if (asked.mail && !channelsOf(entry)?.includes("mail")) return false;
+  if (!asked.mine) return true;
+  // Not to whoever made the record, nor to an address on it: that is the customer's own.
+  const to = entry.recipient;
+  const made = "event" in entry.when && entry.when.event === "created";
+  return !(
+    (to?.kind === "owner" && made) ||
+    to?.kind === "list" ||
+    (to?.kind === "field" && to.via !== "user")
+  );
+}
+
+/** The notice the text asks for and the app does not have, or undefined. */
+export function noticeMissing(text: string, ir: SpecIR): Asked | undefined {
+  const asked = noticeAsked(text);
+  return asked && !ir.outgoing.some((entry) => fits(entry, asked)) ? asked : undefined;
+}
