@@ -605,7 +605,8 @@ if (process.argv.includes("--calibrate")) {
           [anonymous, "visitor file"],
           [other.context, "other file"],
         ])
-          await denied(await context.request.get(address, { maxRedirects: 0 }), label);
+          for (const headers of [{}, { Range: "bytes=0-3" }])
+            await denied(await context.request.get(address, { maxRedirects: 0, headers }), label);
         await withObserver(async (context) =>
           denied(await context.request.get(address, { maxRedirects: 0 }), "restricted file"),
         );
