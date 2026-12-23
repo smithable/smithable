@@ -204,8 +204,8 @@ interface CoderTask {
   /** Smithable's own part before the coder starts, in the draft alone. */
   prepare?: (draft: string) => Promise<void>;
   /**
-   * Smithable's own part once the code is written, in `at`: the app, and before it the copy, where
-   * the type check needs it (not where `prepare` has done the same already).
+   * Smithable's own part once the code is written, in `at`: in the copy first, then in the app, so
+   * that what the type check reads is made as the app's own files are.
    */
   after?: (at: string, writes: ProjectWrites, io: Io) => number | Promise<number>;
   /** Told what it took and the revision it left, once it is committed. */
@@ -433,13 +433,18 @@ async function draftCode(dir: string, io: Io, coder: Coder, task: CoderTask) {
       names.includes(file) && lstatSync(join(draft, file), { throwIfNoEntry: false })?.isFile();
     if (!idle && !refused.length)
       idle = files.findIndex((file) => file !== undefined && !isWritten(file)) + 1;
-    // Read before anything else runs in the copy: these bytes are what the app gets.
     const written = names.map((name) => {
       const path = join(draft, name);
       const stat = lstatSync(path, { throwIfNoEntry: false });
       return { name, data: stat ? treeBytes(path) : null, mode: stat && stat.mode & 0o777 };
     });
-    const failed = idle || refused.length ? undefined : await failing(draft, io, task);
+    const was = stamp(names);
+    let failed = idle || refused.length ? undefined : await failing(draft, io, task);
+    // The app gets the bytes that were checked, or none.
+    if (!failed && stamp(names) !== was) {
+      io.err("The code changed in the coder's copy while it was checked.\n");
+      failed = "The type check";
+    }
     return { usages, refused, idle, failed, files: written };
   } catch (error) {
     throw new Error(`The coder failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -452,7 +457,7 @@ async function draftCode(dir: string, io: Io, coder: Coder, task: CoderTask) {
 
 /** What fails in the copy with the code written there, of Smithable's own part and the type check. */
 async function failing(draft: string, io: Io, task: CoderTask): Promise<string | undefined> {
-  if (task.after && !task.prepare) {
+  if (task.after) {
     // Said only when it fails: it is done again, and told, in the app.
     let said = "";
     const err = (line: string) => {
