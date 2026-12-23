@@ -211,11 +211,37 @@ export function applyOperation(
   name: string,
   args: OperationArgs,
 ): OperationResult {
-  const fail = (message: string, diagnostics: Diagnostic[] = []) => ({
-    ok: false as const,
-    message,
-    diagnostics,
-  });
+  const asked = requestedOperation(files, name, args);
+  if ("ok" in asked) return asked;
+  const before = readSpec(files);
+  if ("ok" in before) return before;
+  const opened = openEditors(files);
+  const run = runOperation(asked.op, asked.args, files, opened, before);
+  if ("ok" in run) return run;
+  const after = checkSpec(asked.name, files, opened.editors, before, run);
+  if ("ok" in after) return after;
+  const checked = checkCompanions(asked.name, files, opened, after.ir);
+  if ("ok" in checked) return checked;
+  const misplaced = checkCutouts(asked.name, opened.editors, after.ir, checked.known);
+  if (misplaced) return misplaced;
+  const translations = checkTranslations(asked.name, opened, after.ir);
+  if ("ok" in translations) return translations;
+  return changeResult(asked, files, opened, before.ir, after.ir, run, checked, translations.texts);
+}
+
+type Refusal = Extract<OperationResult, { ok: false }>;
+
+const fail = (message: string, diagnostics: Diagnostic[] = []): Refusal => ({
+  ok: false,
+  message,
+  diagnostics,
+});
+
+const roleNames = (text: string) =>
+  validateAuth({ path: "smithable.auth.yml", text }).auth?.roles.map((r) => r.name);
+
+/** The operation the name and arguments ask for, its arguments checked. */
+function requestedOperation(files: ProjectFiles, name: string, args: OperationArgs) {
   // A model may send anything as the name: say so, so a retry can mend it.
   if (typeof name !== "string")
     return fail(`An operation's name must be text, like "addModel"; got ${JSON.stringify(name)}.`);
@@ -241,10 +267,12 @@ export function applyOperation(
   }
   const argError = checkArgs(op.schema, args);
   if (argError) return fail(`${name}: ${argError}`);
+  return { op, name, args };
+}
 
-  const auth = (text: string) => validateAuth({ path: "smithable.auth.yml", text });
-  const roles =
-    files.auth === undefined ? undefined : auth(files.auth).auth?.roles.map((r) => r.name);
+/** The spec as it is before the operation, which must be valid. */
+function readSpec(files: ProjectFiles) {
+  const roles = files.auth === undefined ? undefined : roleNames(files.auth);
   const options = {
     ...(roles ? { roles } : {}),
     ...(files.plugins ? { plugins: files.plugins } : {}),
@@ -255,7 +283,11 @@ export function applyOperation(
       "smithable.yml has errors; fix them before applying operations.",
       before.diagnostics,
     );
+  return { ir: before.ir, references: before.references, roles, options };
+}
 
+/** What the operation edits, and what it adds or takes away. */
+function openEditors(files: ProjectFiles) {
   // Each companion gets an editor: its file, or a new one if it may be created.
   const start = (key: (typeof COMPANIONS)[number]["key"], empty?: string) => files[key] ?? empty;
   const added: { theme: ThemeIR; text: string; path?: string }[] = [];
@@ -300,6 +332,20 @@ export function applyOperation(
       }),
     ),
   } as Editors;
+  return { editors, added, translated, removedLanguages };
+}
+
+type Before = Exclude<ReturnType<typeof readSpec>, Refusal>;
+type Opened = ReturnType<typeof openEditors>;
+
+/** Runs the operation, then lets the rest of the files follow what it did. */
+function runOperation(
+  op: AnyOperation,
+  args: OperationArgs,
+  files: ProjectFiles,
+  { editors, translated }: Opened,
+  before: Before,
+) {
   let effects: Effect[];
   const notes: string[] = [];
   const lost: MediaSlot[] = [];
@@ -349,12 +395,24 @@ export function applyOperation(
     if (error instanceof OperationError || error instanceof EditError) return fail(error.message);
     throw error;
   }
+  return { effects, notes, lost };
+}
 
+type Run = Exclude<ReturnType<typeof runOperation>, Refusal>;
+
+/** The spec as the operation leaves it, which must be valid; the kept rules are settled on it. */
+function checkSpec(
+  name: string,
+  files: ProjectFiles,
+  editors: Editors,
+  before: Before,
+  { effects, notes }: Run,
+) {
   // The roles the spec may name are the auth file's as it is now: an operation may have changed them.
-  const rolesAfter = editors.auth ? auth(editors.auth.text).auth?.roles.map((r) => r.name) : roles;
+  const rolesAfter = editors.auth ? roleNames(editors.auth.text) : before.roles;
   const after = validateSpec(
     { path: "smithable.yml", text: editors.spec.text },
-    { ...options, ...(rolesAfter ? { roles: rolesAfter } : {}) },
+    { ...before.options, ...(rolesAfter ? { roles: rolesAfter } : {}) },
   );
   if (!after.ir) return fail(`${name} would make smithable.yml invalid.`, after.diagnostics);
   // A kept rule whose role, model or date is not the one the owner said yes about asks again
@@ -367,6 +425,16 @@ export function applyOperation(
         { text: files.kept, ir: before.ir, names: namesAfter(effects) },
       ),
     );
+  return { ir: after.ir };
+}
+
+/** Checks the companion files to write; also gives the project's files with the added themes. */
+function checkCompanions(
+  name: string,
+  files: ProjectFiles,
+  { editors, added }: Opened,
+  ir: Before["ir"],
+) {
   // A companion file is written (and so checked) if the project has one or the operation
   // changed it. A theme added by the operation counts for the check, so the ux file may use it.
   const written: Partial<Record<(typeof COMPANIONS)[number]["key"], string>> = {};
@@ -387,7 +455,7 @@ export function applyOperation(
     // Each companion sees the others as the operation leaves them: the sample users' roles and
     // what visitors may read (a public hero's facts, an outgoing text's view) are the auth file's
     // now, though the auth file is checked after the ux and content files (T3007).
-    const problems = c.check(editor.text, after.ir, {
+    const problems = c.check(editor.text, ir, {
       ...known,
       ...(editors.content ? { content: editors.content.text } : {}),
       ...(editors.auth ? { auth: editors.auth.text } : {}),
@@ -396,54 +464,79 @@ export function applyOperation(
     if (hasErrors(problems)) return fail(`${name} would make ${c.file} invalid.`, problems);
     written[c.key] = editor.text;
   }
+  return { known, written };
+}
+
+/** Why a cut-out cannot stand where the operation leaves it, if it cannot. */
+function checkCutouts(
+  name: string,
+  editors: Editors,
+  ir: Before["ir"],
+  known: ProjectFiles,
+): Refusal | undefined {
   // A licensed cut-out stands only in a split hero's own picture, which two files and the theme's
   // defaults say together (the layout is the one the page gets, not only the key written): a hand
   // edit of either, or a theme, cannot turn it into a backdrop (picture-providers.md §4). Closed on
   // doubt: a look that cannot be read is no split.
   if (editors.content?.text.includes("cutout")) {
     const authNow = editors.auth
-      ? validateAuth({ path: "smithable.auth.yml", text: editors.auth.text }, after.ir).auth
+      ? validateAuth({ path: "smithable.auth.yml", text: editors.auth.text }, ir).auth
       : undefined;
     const picture = validateContent(
       { path: "smithable.content.yml", text: editors.content.text },
-      after.ir,
+      ir,
       undefined,
       authNow,
     ).content;
     const looks = validateUx(
       { path: "smithable.ux.yml", text: editors.ux.text },
-      after.ir,
+      ir,
       known.themes ?? [],
       authNow,
       sectionImages(picture),
     ).ux;
     if (!picture || !looks)
       return fail(`${name} would put a cut-out where it cannot be checked.`, []);
-    const placed = cutoutFindings(after.ir, picture, looks, "smithable.content.yml");
+    const placed = cutoutFindings(ir, picture, looks, "smithable.content.yml");
     if (placed.length) return fail(`${name} would put a cut-out where it cannot be.`, placed);
   }
+}
+
+/** Checks the language files and gives their texts. */
+function checkTranslations(name: string, { editors, translated }: Opened, ir: Before["ir"]) {
   // Each language file against the content file as it is now: the same keys, texts only.
   const contentNow = translated.size
-    ? validateContent(
-        { path: "smithable.content.yml", text: editors.content?.text ?? "" },
-        after.ir,
-      ).content
+    ? validateContent({ path: "smithable.content.yml", text: editors.content?.text ?? "" }, ir)
+        .content
     : undefined;
-  const translationsNow: Record<string, string> = {};
+  const texts: Record<string, string> = {};
   for (const [language, editor] of translated) {
     if (contentNow) {
-      const problems = validateContent(
-        { path: translationPath(language), text: editor.text },
-        after.ir,
-        { of: contentNow, language: language as Language },
-      ).diagnostics;
+      const problems = validateContent({ path: translationPath(language), text: editor.text }, ir, {
+        of: contentNow,
+        language: language as Language,
+      }).diagnostics;
       if (hasErrors(problems))
         return fail(`${name} would make ${translationPath(language)} invalid.`, problems);
     }
-    translationsNow[language] = editor.text;
+    texts[language] = editor.text;
   }
+  return { texts };
+}
+
+/** The result of an operation that passed every check. */
+function changeResult(
+  { op, args }: { op: AnyOperation; args: OperationArgs },
+  files: ProjectFiles,
+  { editors, added, translated, removedLanguages }: Opened,
+  before: Before["ir"],
+  after: Before["ir"],
+  { effects, notes, lost }: Run,
+  { known, written }: Exclude<ReturnType<typeof checkCompanions>, Refusal>,
+  translationsNow: Record<string, string>,
+): OperationResult {
   // The operation's own loss, apart from the stored files: the person is told of both.
-  const own = op.destructive(args, before.ir, after.ir);
+  const own = op.destructive(args, before, after);
   return {
     ok: true,
     files: {
@@ -466,7 +559,7 @@ export function applyOperation(
     added: added.map((a) => ({ path: a.path ?? `themes/${a.theme.name}.yml`, text: a.text })),
     removed: [...removedLanguages].map(translationPath),
     description: [
-      op.describe(args, before.ir),
+      op.describe(args, before),
       ...notes,
       ...lost.map((slot) => `loses the stored file of ${slotName(slot)}`),
     ].join("; "),

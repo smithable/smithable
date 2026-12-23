@@ -5,10 +5,13 @@
 // PICTURE_MAX_BYTES; the file name is made here from the content.
 import { createHash, randomUUID } from "node:crypto";
 import {
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   statSync,
   unlinkSync,
@@ -661,11 +664,63 @@ export function cacheControl(
     : "private, no-cache";
 }
 
+/** How many bytes a stored picture or document has; undefined when it is gone or is no such name. */
+function sizeOf(kind: "picture" | "file", file: string): number | undefined {
+  if (!(kind === "picture" ? PICTURE_FILE : STORED_FILE).test(file)) return undefined;
+  return statSync(storedPath(file), { throwIfNoEntry: false })?.size;
+}
+
+/** The bytes of a file from `from` up to `to` (not with it), or undefined when it is gone. */
+function readPart(path: string, from: number, to: number): Uint8Array<ArrayBuffer> | undefined {
+  let file: number;
+  try {
+    file = openSync(path, "r");
+  } catch {
+    return undefined;
+  }
+  try {
+    const part = new Uint8Array(to - from);
+    for (let at = 0; at < part.length; ) {
+      const read = readSync(file, part, at, part.length - at, from + at);
+      if (!read) return undefined;
+      at += read;
+    }
+    return part;
+  } finally {
+    closeSync(file);
+  }
+}
+
+/**
+ * The part of a file of `size` bytes a request asks for: from where up to where. The whole file
+ * (undefined) for no range, several, one that cannot be read, or one of another version
+ * (If-Range); "none" when the file has no such bytes.
+ */
+export function askedPart(
+  request: Request,
+  size: number,
+  tag: string,
+): { from: number; to: number } | "none" | undefined {
+  const asked = /^bytes=(\d*)-(\d*)$/i.exec(request.headers.get("range")?.trim() ?? "");
+  const known = request.headers.get("if-range");
+  if (request.method !== "GET" || !asked || (known !== null && known !== tag)) return undefined;
+  const [, first, last] = asked as unknown as [string, string, string];
+  if (!first && !last) return undefined;
+  // "-500" is the last 500 bytes.
+  if (!first)
+    return Number(last) && size ? { from: Math.max(0, size - Number(last)), to: size } : "none";
+  if (last && Number(last) < Number(first)) return undefined;
+  if (Number(first) >= size) return "none";
+  return { from: Number(first), to: last ? Math.min(size, Number(last) + 1) : size };
+}
+
 /**
  * A record's stored picture or document as the file routes send it, or "Not found": kept for a
  * day when anyone may read the model and the address carries the content's tag; otherwise asked
  * again each time (no-cache, with its ETag: a short 304 when it has not changed), so a replaced or
- * removed file, or one after a sign-out or access taken away, is no longer shown.
+ * removed file, or one after a sign-out or access taken away, is no longer shown. A part of it
+ * (Range) is sent alone, so a sound can be jumped in and a broken download taken up again: the
+ * route has looked the record up for this viewer first, for a part as for the whole.
  */
 export function uploadResponse(
   request: Request,
@@ -678,25 +733,22 @@ export function uploadResponse(
   // ?w= asks for a smaller copy: only one of PICTURE_WIDTHS, and only one the picture lists; the
   // picture itself where it has none (an older picture, a copy gone missing).
   const width = new URL(request.url).searchParams.get("w");
-  let copyBytes: Buffer | undefined;
   if (width !== null) {
     if (kind !== "picture" || !PICTURE_WIDTHS.some((n) => String(n) === width))
       return new Response("No such width", { status: 400 });
     const copy = found?.smaller?.find((s) => String(s.width) === width);
-    copyBytes =
-      found && typeof copy?.file === "string"
-        ? readPicture({ ...found, file: copy.file })
-        : undefined;
-    if (found && copy && copyBytes) found = { ...found, file: copy.file };
+    if (found && typeof copy?.file === "string" && sizeOf(kind, copy.file) !== undefined)
+      found = { ...found, file: copy.file };
   }
-  const bytes = copyBytes ?? (found && (kind === "picture" ? readPicture(found) : readFile(found)));
+  const size = found ? sizeOf(kind, found.file) : undefined;
   // A windowed record out of its window reads as no record: that answer is kept by nobody either, so
   // the file shows as soon as its window opens.
-  if (!found || !bytes)
-    return new Response("Not found", {
+  const missing = () =>
+    new Response("Not found", {
       status: 404,
       ...(windowed ? { headers: { "Cache-Control": "private, no-store" } } : {}),
     });
+  if (!found || size === undefined) return missing();
   const tag = kind === "picture" ? pictureTag(found) : fileTag(found);
   const headers = {
     ...(kind === "picture"
@@ -704,8 +756,23 @@ export function uploadResponse(
       : fileHeaders(found)),
     "Cache-Control": cacheControl(request, tag, everyone, ownDataDir() === dataDir, windowed),
     ETag: tag,
+    "Accept-Ranges": "bytes",
   };
   if (request.headers.get("if-none-match") === tag)
     return new Response(null, { status: 304, headers });
-  return new Response(new Uint8Array(bytes), { headers });
+  const part = askedPart(request, size, tag);
+  if (part === "none")
+    return new Response("No such part", {
+      status: 416,
+      headers: { "Content-Range": `bytes */${size}`, "Cache-Control": "private, no-store" },
+    });
+  const { from, to } = part ?? { from: 0, to: size };
+  const sent = {
+    ...headers,
+    "Content-Length": String(to - from),
+    ...(part ? { "Content-Range": `bytes ${from}-${to - 1}/${size}` } : {}),
+  };
+  if (request.method === "HEAD") return new Response(null, { headers: sent });
+  const bytes = readPart(storedPath(found.file), from, to);
+  return bytes ? new Response(bytes, { status: part ? 206 : 200, headers: sent }) : missing();
 }

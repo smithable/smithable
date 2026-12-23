@@ -1,13 +1,28 @@
 // `smithable update --security` on a real repository, with stand-ins for the scanners, pnpm and the
 // generator: an update is kept unless it made the app worse than the version before it.
-import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { readAdvisories } from "./advisories.js";
 import { CODE_RULES } from "./code-rules.js";
 import { ensureRepository, git } from "./git.js";
 import type { ProjectWrites } from "./project-writes.js";
-import { maliciousPackages, readSemgrep, report, updateSecurity, worsened } from "./security.js";
+import {
+  code,
+  maliciousPackages,
+  readSemgrep,
+  report,
+  updateSecurity,
+  worsened,
+} from "./security.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 
@@ -149,6 +164,37 @@ test("a scan that could not run refuses it, also where it had run before", async
   rmSync(join(dir, "data"), { recursive: true });
   vi.mocked(readAdvisories).mockResolvedValue({ advisories: [], unread: ["a"] });
   expect((await run()).said).toContain("Dependencies, at their source: this could not be checked.");
+});
+
+test("the app's own code that the scan did not read is named, and only files are named to it", () => {
+  mkdirSync(join(dir, "src/custom/lib"), { recursive: true });
+  for (const name of [
+    "read.ts",
+    "large.js",
+    "named.mts",
+    "a.test.mts",
+    "a.test.help.ts",
+    "notes.md",
+  ])
+    writeFileSync(join(dir, "src/custom/lib", name), "");
+  symlinkSync("named.mts", join(dir, "src/custom/lib/link.mts"));
+  const scanned = ["read.ts", "named.mts"].map((name) => join(dir, "src/custom/lib", name));
+  // An installed scanner names a file where it is: /src is another folder, not the image's project.
+  scanned.push("/src/src/custom/lib/large.js");
+  const said = JSON.stringify({ results: [], errors: [], paths: { scanned } });
+  tool("semgrep", `echo "$@" > "${bin}/semgrep.args"; echo '${said}'`);
+  const result = code(dir);
+  expect(result.ok).toBe(true);
+  expect(result.notes?.slice(1)).toEqual([
+    "Not read, so nothing is known of them: src/custom/lib/a.test.help.ts, src/custom/lib/large.js, src/custom/lib/link.mts",
+  ]);
+  expect(readFileSync(join(bin, "semgrep.args"), "utf8").trim().split(" ").slice(-2)).toEqual([
+    join(dir, "src"),
+    join(dir, "src/custom/lib/named.mts"),
+  ]);
+  // A scan that failed says so, and no more.
+  tool("semgrep", "exit 2");
+  expect(code(dir)).toMatchObject({ checked: false });
 });
 
 test("code is scanned with our own rules everywhere, and with fetched ones only outside the hosted service", async () => {
