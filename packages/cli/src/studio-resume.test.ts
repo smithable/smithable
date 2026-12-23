@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { stopStudioFixture } from "../../../scripts/studio-test-processes.mjs";
-import { DRAFTS, MAKING, RESUMES, readMark } from "./making-mark.js";
+import { DRAFTS, MAKING, RESUMES, readMark, writeMark } from "./making-mark.js";
 import { DESCRIBED } from "./replace.js";
 
 const root = new URL("../../../", import.meta.url).pathname;
@@ -135,12 +135,7 @@ test("cut off twice, the draft is not tried again and the words are not lost", a
   // A normal stop leaves the mark: nothing took the app's place.
   expect(readMark(dir)?.drafts).toBe(1);
 
-  // A Studio not started as replaceable leaves a local project's mark alone.
   let before = asked;
-  await start();
-  expect((await project()).making).toBeUndefined();
-  await stop();
-  expect(asked).toBe(before);
   await start(true);
   expect((await project()).making).toMatchObject({ description, stage: "drafting" });
   await until(() => asked > before);
@@ -156,6 +151,17 @@ test("cut off twice, the draft is not tried again and the words are not lost", a
   expect((await project()).described).toBe(description);
   await stop();
 }, 180_000);
+
+test("a Studio not started as replaceable drops a local mark and keeps its words", async () => {
+  writeMark(dir, { describe: description }, 0, 0, () => {});
+  const before = asked;
+  await start();
+  expect((await project()).making).toBeUndefined();
+  expect(readMark(dir)).toBeUndefined();
+  expect((await project()).described).toBe(description);
+  expect(asked).toBe(before);
+  await stop();
+}, 90_000);
 
 test("a mark that names a folder to copy is not one", () => {
   const planted = realpathSync(mkdtempSync(join(tmpdir(), "planted-mark-")));

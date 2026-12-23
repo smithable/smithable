@@ -791,11 +791,8 @@ export async function studio(
    */
   const endMaking = (failed?: string) => {
     try {
+      // The words first: a mark goes only once they are safe without it.
       if (failed) changeTree([{ path: describedFile, data: failed }]);
-    } catch (error) {
-      log(String(error));
-    }
-    try {
       removeMark(dir);
     } catch (error) {
       held = true;
@@ -1303,20 +1300,32 @@ export async function studio(
   server.listen(port, options.host ?? "127.0.0.1");
   // A making the last Studio did not finish (T4956): taken up before any request is answered.
   // Only where its mark can be trusted to replace the project: a hosted workspace's is Studio's own
-  // file; elsewhere only a Studio started as replaceable honours one, so a project that someone
-  // hands over cannot replace itself.
-  const trusted = Boolean(projectUser()) || options.replaceable === true;
-  const cutOff = trusted && !hasGenerationReceipt(dir) ? readMark(dir) : undefined;
-  if (cutOff && cutOff.drafts <= DRAFTS && cutOff.resumes <= RESUMES) {
+  // file; elsewhere only a Studio started as replaceable does, so a project that someone hands
+  // over cannot replace itself.
+  const cutOff = readMark(dir);
+  if (cutOff) {
+    const trusted = Boolean(projectUser()) || options.replaceable === true;
     const interrupted = cutOff.drafts >= DRAFTS || cutOff.resumes >= RESUMES;
-    startMaking(
-      { ...cutOff.to, wait: false, ...(interrupted ? { ask: false, interrupted } : {}) },
-      interrupted ? DRAFTS : cutOff.drafts,
-      cutOff.resumes + 1,
-    );
-  } else if (cutOff) {
-    // The starter's own build was cut off too: no more tries, and the words are kept.
-    endMaking(cutOff.to.describe);
+    if (
+      trusted &&
+      !hasGenerationReceipt(dir) &&
+      cutOff.drafts <= DRAFTS &&
+      cutOff.resumes <= RESUMES
+    ) {
+      try {
+        startMaking(
+          { ...cutOff.to, wait: false, ...(interrupted ? { ask: false, interrupted } : {}) },
+          interrupted ? DRAFTS : cutOff.drafts,
+          cutOff.resumes + 1,
+        );
+      } catch (error) {
+        held = true;
+        log(String(error));
+      }
+    } else {
+      // Not taken up, now or later, since the project opens to changes: the words are kept.
+      endMaking(cutOff.to.describe);
+    }
   }
   if (options.host && !studioToken())
     io.err(`Studio listens on ${options.host} without a token (--insecure).\n`);

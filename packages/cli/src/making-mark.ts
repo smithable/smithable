@@ -95,7 +95,10 @@ export function readMark(dir: string): Mark | undefined {
   }
 }
 
-/** Writes the mark; a making goes on without one where it cannot be written. */
+/**
+ * Writes the mark; a making goes on without one where it cannot be written. An older mark never
+ * stays behind a failed write, since its counts are not this making's: throws where it would.
+ */
 export function writeMark(
   dir: string,
   to: object,
@@ -118,6 +121,7 @@ export function writeMark(
     renameSync(`${file}.new`, file);
   } catch (error) {
     log(String(error));
+    removeMark(dir);
   }
 }
 
