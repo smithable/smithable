@@ -252,16 +252,11 @@ test("a form with no room for a message is not the form to write to the team", (
   expect(names(site("Enquiry", "email: email!, message: string!"), text)).toEqual([]);
   const person = "firstName: string!, lastName: string!, email: email!";
   expect(names(site("SignUp", person), text)).toEqual([FORM]);
-  // Also where how to reach them is kept as plain text.
-  for (const reach of [
-    "email",
-    "emailAddress",
-    "phone",
-    "phoneNumber",
-    "mobile",
-    "epost",
-    "telefon",
-  ])
+  // A phone number is left to be called: that is a way to write to the team.
+  for (const phone of ["phone: phone!", "phone: string!"])
+    expect(names(site("Callback", `name: string!, ${phone}`), text)).toEqual([]);
+  // Also where the email is kept as plain text.
+  for (const reach of ["email", "emailAddress", "epost"])
     expect(names(site("SignUp", `name: string!, ${reach}: string!`), text)).toEqual([FORM]);
   // An enquiry with a form and no message gets the room, beside a sign-up that has no form yet.
   const enquiry = site("Enquiry", "email: email!");
@@ -275,9 +270,11 @@ test("a form with no room for a message is not the form to write to the team", (
   expect(unkeptPromises(both, text)[0]?.fix).toMatch(
     /^Visitors already have a form for Enquiry, .*\(addField, type text\) and add no other form\. /,
   );
+  // The only page visitors open has its contact section in use: no second one is asked for there.
+  expect(unkeptPromises(both, text)[0]?.fix).not.toContain("addSection");
 });
 
-test("photos on a website are for its visitors, unless the sentence is about others", () => {
+test("photos that only a private record has a place for are named by it, not passed over", () => {
   const files = {
     ...bare,
     "smithable.yml": SPEC.replace(
@@ -286,17 +283,13 @@ test("photos on a website are for its visitors, unless the sentence is about oth
     ),
   };
   const text = "A website for a builder with photos of finished houses.";
-  expect(names(files, text)).toEqual([PHOTOS]);
-  expect(photosToAdd(files, text, new Set())).toEqual([]);
-  // Once visitors may see them, the place is there and only the pictures are missing.
-  const open = { ...files, "smithable.auth.yml": `${AUTH}  read: [Job]\n` };
-  expect(names(open, text)).toEqual([]);
-  expect(photosToAdd(open, text, new Set())).toEqual(["Jobs"]);
-  for (const other of [
-    "A website for a builder where staff log each job with photos.",
-    "A website for a builder. Each job has photos.",
-  ])
-    expect(names(files, other)).toEqual([]);
+  expect(names(files, text)).toEqual([]);
+  expect(photosToAdd(files, text, new Set())).toEqual(["Jobs"]);
+  expect(photosToAdd(files, text, new Set(["Job"]))).toEqual([]);
+  // Said once: where visitors are shown photos, their own place is what is missing.
+  const shown = "Visitors see photos of finished houses.";
+  expect(names(files, shown)).toEqual([PHOTOS]);
+  expect(photosToAdd(files, shown, new Set())).toEqual([]);
 });
 
 type Answer = { op: string; args: Record<string, unknown> }[] | string;
@@ -853,6 +846,5 @@ test("a long description is read quickly, whatever it holds", () => {
   const start = Date.now();
   for (const word of ["roof ", "a, ", "contact ", "no ", "customers with ", "a page ", "send "])
     names(bare, word.repeat(20_000));
-  names(bare, `${"site ".repeat(1500)}photos`);
   expect(Date.now() - start).toBeLessThan(3000);
 });

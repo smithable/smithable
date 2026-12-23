@@ -113,8 +113,8 @@ A first version is checked against its own words before it is shown (`packages/a
 | Promised | Kept when |
 | - | - |
 | Contact details | A page visitors open has a contact section with a phone number or an email; an address or opening hours when those are named |
-| A form (a contact form, an enquiry, a quote asked for) | Visitors may add the record, a page they open has its form, and the form has room for what they write: anything beside who they are and how to reach them (an event's sign-up has none). A sentence that mentions staff, members or signing in, or keeps visitors out, is never read as a promise of one |
-| Photos | Records have a picture field, or there is a gallery; where the sentence shows them to visitors, or says the website has them, one they can see |
+| A form (a contact form, an enquiry, a quote asked for) | Visitors may add the record, a page they open has its form, and the form has room for what they write: anything beside a name, an email and a box to tick (a newsletter's sign-up has none). A sentence that mentions staff, members or signing in, or keeps visitors out, is never read as a promise of one |
+| Photos | Records have a picture field, or there is a gallery; where the sentence shows them to visitors, one they can see |
 | A page ("a page for each project", "an about page", a FAQ, a blog, testimonials) | A page or section has that word in its name, title, kind or records; one they may open, when the sentence is about visitors |
 
 What the model can build goes back to it once, with the operations that add it, in a round of its own after the flaws for visitors (§2.10). An operation it answers with that is refused goes back with the reason, twice at most, since leaving it out unsaid would lose what was asked for.
@@ -128,7 +128,7 @@ What the model can build goes back to it once, with the operations that add it, 
 
 What would need more is named, and the person says.
 
-What is still missing is said by Smith with the draft's assumptions ("A first version without …"), by name, with one press to add what can be added. What only the owner knows is asked for, never made up: a phone number that the description does not give. Photos that have a place and no picture are said once the library's pictures are chosen, a gallery with none among them.
+What is still missing is said by Smith with the draft's assumptions ("A first version without …"), by name, with one press to add what can be added. What only the owner knows is asked for, never made up: a phone number that the description does not give. Photos that have a place and no picture are said once the library's pictures are chosen, a gallery with none among them, and a record that only those who sign in see, when no other has a place.
 
 The words are read in English and Swedish, the languages the app kit has words in. Other words are not seen, and nothing is guessed: a wrong "this is missing" is worse than a silence. In an app with nothing for visitors, contact details are its records' and are not checked. A site brought in with `--from` has checks of its own.
 

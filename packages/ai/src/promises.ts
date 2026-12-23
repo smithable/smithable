@@ -151,15 +151,6 @@ const PHOTOS =
 const SHOWN =
   /(?<!\p{L})(?:visitors?|gallery|show(?:s|ing)?|sees?|besökare|galleri|visar?|ser?)(?!\p{L})/iu;
 
-/** "A website for a builder with photos of finished houses": what a site has, its visitors see. */
-function photosOnSite(sentence: string): boolean {
-  const [, ...site] = sentence.split(
-    /(?<!\p{L})(?:(?:web)?site|homepage|webbplats|webbsida|hemsida)(?!\p{L})/iu,
-  );
-  const [, ...has] = site.join(" ").split(/(?<!\p{L})(?=(?:with|med) )/iu);
-  return PHOTOS.test(has.join(""));
-}
-
 /** Words before "page" that name no page of their own: the site itself, or any page. */
 const PLAIN = new Set(
   `a an the our my your their its and or with for of on in to one own each every all any this that
@@ -297,18 +288,19 @@ function contactMissing(app: App, all: string): Unkept | undefined {
 /** What a missing form is called. */
 export const A_FORM = "a form for visitors to write to you";
 
-/** What a form asks for beside who it is from: their name, how to reach them, a box to tick. */
+/**
+ * What a form asks for beside a name, an email and a box to tick, which a sign-up has too. Whoever
+ * leaves a phone number asks for a call.
+ */
 const says = ({ name, type, byApp, formula }: FieldIR) =>
   !byApp &&
   !formula &&
   type.kind !== "relation" &&
-  !(type.kind === "scalar" && ["email", "phone", "bool"].includes(type.name)) &&
+  !(type.kind === "scalar" && ["email", "bool"].includes(type.name)) &&
   !(
     type.kind === "scalar" &&
     type.name === "string" &&
-    /(?:name|namn|e-?mail|epost|phone|mobile|telefon|mobil)(?:address|adress|number|nummer)?$/i.test(
-      name,
-    )
+    /(?:name|namn|e-?mail|epost)(?:address|adress)?$/i.test(name)
   );
 
 /**
@@ -363,7 +355,9 @@ function formMissing(app: App, said: string): Unkept | undefined {
     .filter((m) => !placed.includes(m))
     .sort((a, b) => Number(takesWords(app, b)) - Number(takesWords(app, a)));
   const bare = may.filter((m) => !takesWords(app, m));
-  if (!may.length) return { what, fix: `${room}${NO_ACCESS}` };
+  // A page has one contact section: where each has a form already, there is no place for another.
+  const free = open.find((p) => !p.sections.some((s) => s.kind === "contact" && s.form));
+  if (!may.length || !free) return { what, ...(room ? { fix: `${room}${NO_ACCESS}` } : {}) };
   const links = app.ir.models
     .filter((m) => may.includes(m.name))
     .flatMap((m) =>
@@ -372,7 +366,7 @@ function formMissing(app: App, said: string): Unkept | undefined {
     .join(", ");
   return {
     what,
-    fix: `${room}Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${open[0]?.id}", "section": "contact", "form": "${may[0]}" }; removeSection first when the page has one without a form). ${bare.length ? `${bare.join(", ")} has nowhere to write a message: give it a text field first (addField), when it is the one. ` : ""}A form's model has no field that refers to another record${links ? `, and ${links}: take that field away first (removeField), when the message makes sense without it` : ""}. A new model would not do: visitors may not add to it. ${NO_ACCESS}`,
+    fix: `${room}Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${free.id}", "section": "contact", "form": "${may[0]}" }; removeSection first when the page has one without a form). ${bare.length ? `${bare.join(", ")} has nowhere to write a message: give it a text field first (addField), when it is the one. ` : ""}A form's model has no field that refers to another record${links ? `, and ${links}: take that field away first (removeField), when the message makes sense without it` : ""}. A new model would not do: visitors may not add to it. ${NO_ACCESS}`,
   };
 }
 
@@ -389,9 +383,7 @@ function photosMissing(app: App, text: string): Unkept | undefined {
   // Photos the text shows visitors need a place they can see; any other promise, any place.
   const shown = text
     .split(/[.!?\n]/)
-    .some(
-      (one) => !CLOSED.test(one) && ((PHOTOS.test(one) && SHOWN.test(one)) || photosOnSite(one)),
-    );
+    .some((one) => PHOTOS.test(one) && SHOWN.test(one) && !CLOSED.test(one));
   if (pictured(app, shown ? openPages(app) : []).length) return undefined;
   if (openPages(app).some((p) => p.sections.some((s) => s.kind === "gallery"))) return undefined;
   return {
@@ -481,9 +473,14 @@ export function photosToAdd(
   withPictures: ReadonlySet<string>,
 ): string[] {
   const app = read(files);
-  if (!app || !PHOTOS.test(wanted(promised(app, description)))) return [];
+  if (!app) return [];
+  const text = wanted(promised(app, description));
+  if (!PHOTOS.test(text)) return [];
   const open = openPages(app);
-  const records = pictured(app, open)
+  const shown = pictured(app, open);
+  // Where only those who sign in see any, that is their place, unless one for visitors is missing.
+  const places = shown.length || photosMissing(app, text) ? shown : pictured(app, []);
+  const records = places
     .filter((m) => !withPictures.has(m.name))
     .map((m) => app.content.models[m.name]?.pluralLabel ?? plural(humanize(m.name)));
   const empty = open.some((p) =>
