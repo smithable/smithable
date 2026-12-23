@@ -356,7 +356,13 @@ const says = ({ name, type, byApp, formula }: FieldIR) =>
   !formula &&
   type.kind !== "relation" &&
   !(type.kind === "scalar" && ["email", "phone", "bool"].includes(type.name)) &&
-  !(type.kind === "scalar" && type.name === "string" && /(?:name|namn)$/i.test(name));
+  !(
+    type.kind === "scalar" &&
+    type.name === "string" &&
+    /(?:name|namn|e-?mail|epost|phone|mobile|telefon|mobil)(?:address|adress|number|nummer)?$/i.test(
+      name,
+    )
+  );
 
 /**
  * Whether a record has room for what a visitor writes. A sign-up for an event or a newsletter has

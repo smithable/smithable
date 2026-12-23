@@ -295,6 +295,17 @@ test("a form with no room for a message is not the form to write to the team", (
   expect(names(site("Enquiry", "email: email!, message: string!"), text)).toEqual([]);
   const person = "firstName: string!, lastName: string!, email: email!";
   expect(names(site("SignUp", person), text)).toEqual([FORM]);
+  // Also where how to reach them is kept as plain text.
+  for (const reach of [
+    "email",
+    "emailAddress",
+    "phone",
+    "phoneNumber",
+    "mobile",
+    "epost",
+    "telefon",
+  ])
+    expect(names(site("SignUp", `name: string!, ${reach}: string!`), text)).toEqual([FORM]);
   // An enquiry with a form and no message gets the room, beside a sign-up that has no form yet.
   const enquiry = site("Enquiry", "email: email!");
   const both = {
