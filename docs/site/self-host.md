@@ -20,11 +20,12 @@ Security check (release):
       Accepted, since it is in Better Auth's organization plugin, which a generated app does not use: better-auth@1.7.7: GHSA-fmh4-wcc4-5jm3 (high) better-auth: Organization invitations can be accepted by an unverified account
   ✓ Secrets (Gitleaks (image v8.30.1))
   ✓ Code (Semgrep (image 1.178.0))
+      Smithable's own rules look for text put on a page as HTML, text run as code, … other faults, and these written another way, are not seen.
   ✓ Smoke tests (pnpm test:smoke)
   ✓ Container image (Trivy (image 0.74.0))
   ✓ Running app (OWASP ZAP (image 2.16.1))
 
-All checks passed.
+All checks passed. Each looks only for what it knows, so this is no proof that the app has no faults.
 Deploying acme-crm to Docker on this machine…
 Deployed: http://localhost:8410 (data in the Docker volume acme-crm-data).
 ```
@@ -185,7 +186,7 @@ Two commands bring an app forward, and each keeps its change only when the type 
 ```console
 $ smithable update --security
 …
-All checks passed.
+All checks passed. Each looks only for what it knows, so this is no proof that the app has no faults.
 Already up to date.
 
 $ smithable upgrade

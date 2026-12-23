@@ -197,6 +197,7 @@ function probeCompile(
     return {
       files,
       restore: probe.restore,
+      ownWords: probe.ownWords(probedArgs),
       withoutFixed: (text: string) =>
         text.replace(/[\p{L}\p{M}]+/gu, (word) => (proven.has(folded(word)) ? "~" : word)),
     };
@@ -223,8 +224,13 @@ function provenEngineText(
     source,
     name,
     (value, context) => {
+      // A stand-in is as long as its word, so a place in the one is the same place in the other.
       const restored = probe.restore(value);
-      return replace(restored, context) === restored ? value : `${value}~`;
+      const spare =
+        context === "code"
+          ? (start: number, end: number) => probe.ownWords(value.slice(start, end))
+          : undefined;
+      return replace(restored, context, spare) === restored ? value : `${value}~`;
     },
     probe.withoutFixed,
   );

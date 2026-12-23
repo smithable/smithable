@@ -212,9 +212,9 @@ body {
    they wait, unspent, while one of those is open. */
 body:has(
   [data-studio-header] [aria-expanded="true"],
-  [role="dialog"],
+  [role="dialog"]:not([hidden], [hidden] *),
   dialog[open],
-  [data-studio-overlay]
+  [data-studio-overlay]:not([hidden], [hidden] *)
 ) [data-smith-hint] {
   display: none;
 }

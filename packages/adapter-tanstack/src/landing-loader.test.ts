@@ -84,6 +84,49 @@ navigation:
   expect(said).not.toMatch(/\sline=/);
 });
 
+test("a card's line is a date after its label, or a start and an end, in the app's zone (T3591)", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Status, timezone: Europe/Mariehamn }
+models:
+  Work: { fields: { title: string!, day: date, lastDay: date, startsAt: datetime!, endsAt: datetime! } }
+pages:
+  home: { route: /, landing: { planned: { records: Work } } }
+  works: { crud: Work }
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: none\npublic: { read: [Work] }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const line = (value: string) =>
+    /\n +line: (.*),\n/.exec(
+      generateApp(ir, {
+        smithableVersion: "0.0.0",
+        auth,
+        ux: validateUx(
+          {
+            path: "smithable.ux.yml",
+            text: `smithableUx: 0.1\npages:\n  home: { sections: { planned: { line: ${value} } } }\n`,
+          },
+          ir,
+        ).ux,
+      }).find((f) => f.path === "src/routes/index.tsx")?.content ?? "",
+    )?.[1];
+  expect(line("startsAt")).toBe(
+    'row.startsAt == null ? undefined : [workUi.fields.find((f) => f.name === "startsAt")?.label, instantText(row.startsAt, app.timeZone)].filter(Boolean).join(" ")',
+  );
+  expect(line("day")).toContain("dayText(row.day)");
+  expect(line("[startsAt, endsAt]")).toBe(
+    "spanText(row.startsAt, row.endsAt, false, app.timeZone)",
+  );
+  expect(line("[day, lastDay]")).toBe("spanText(row.day, row.lastDay, true)");
+});
+
 test("a section whose records the viewer may not read is left out, not the whole page (T4653)", () => {
   const ir = validateSpec({
     path: "smithable.yml",

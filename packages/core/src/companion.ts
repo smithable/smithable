@@ -291,7 +291,15 @@ const ux: Companion = {
         for (const key of ["by", "line"]) {
           const at = ["pages", page.id, "sections", section.name, key];
           if (section.kind !== "records" || section.model !== m || !editor.has(at)) continue;
-          if (editor.get(at) !== from) continue;
+          const named = editor.get(at);
+          if (Array.isArray(named)) {
+            // A card's start and end: the one left is shown alone.
+            if (!named.includes(from)) continue;
+            const left = named.flatMap((name) => (name === from ? (to ?? []) : name));
+            editor.set(at, left.length === 1 ? left[0] : left);
+            continue;
+          }
+          if (named !== from) continue;
           if (to) editor.set(at, to);
           else editor.removeAndPrune(at, 0);
         }
