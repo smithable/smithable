@@ -61,7 +61,8 @@ on:
     # later in Mariehamn; the times are looked at again in March.
     - cron: "11 18 * * *"
   workflow_dispatch:
-  # Plain documents too: every commit of main is then in some run. Nothing runs while the wide lane is off.
+  # Plain documents too: every commit of main is then in some run. While the wide lane is off such a run skips
+  # every job (a trigger cannot ask a variable).
   push:
     branches: [main]
 concurrency:
@@ -622,6 +623,8 @@ jobs:
           SITE_RESULT: ${{ needs.site.result }}
           LANE: ${{ needs.scope.outputs.lane }}
           LANE_RESULT: ${{ needs.after-merge.result }}
+          FULL: ${{ needs.scope.outputs.full }}
+          FULL_RESULT: ${{ needs.full-result.result }}
         run: |
           echo "Results: $RESULTS"
           for r in $RESULTS; do
@@ -639,5 +642,10 @@ jobs:
           fi
           if [ "$FORK" = true ] && [ "$ENGINE" = true ]; then
             echo "This pull request comes from a fork and changes the engine. Its full check (the example apps, Studio) does not run here: a maintainer runs scripts/gate.sh on the branch and merges it as the administrator. Until then this status stays red." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          # A full check that was ordered and skipped is no pass: a fork's never runs here, so its label comes off.
+          if [ "$FULL" = true ] && [ "$FULL_RESULT" != success ]; then
+            echo "The full check was ordered and ended $FULL_RESULT."
             exit 1
           fi

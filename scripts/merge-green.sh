@@ -478,13 +478,16 @@ walks_ran() {
   done
   refuse "the run of its changed walk did not end within an hour and a half."
 }
-# A head checked in the wide lane (T4837: ci.yml's job after-merge ran, and the site did not) has had the short checks
-# alone: it merges only while the lane is on. Asked just before the merge, since the lane can close meanwhile.
+# A head checked in the wide lane (T4837: ci.yml's job after-merge ran in place of the site) has had the short checks
+# alone: it merges only while the lane is on. Judged run by run: the site of one run says nothing for the `check` of
+# another. A run whose `check` and `site` both passed, or one of a workflow without the lane, is a whole one. Asked
+# last before the merge, since the lane can close meanwhile.
 lane_open() {
-  local green
-  green=$(gh pr view "$pr" "${repo[@]}" --json statusCheckRollup --jq '.statusCheckRollup[] | "\(.name // .context)\t\(.status // "COMPLETED")\t\(.conclusion // .state // "")"' 2>/dev/null) || refuse "its checks could not be read."
-  grep -qxF "$(printf 'after-merge\tCOMPLETED\tSUCCESS')" <<< "$green" || return 0
-  ! grep -qxF "$(printf 'site\tCOMPLETED\tSUCCESS')" <<< "$green" || return 0
+  local ran
+  ran=$(gh pr view "$pr" "${repo[@]}" --json statusCheckRollup --jq '.statusCheckRollup[] | "\((.detailsUrl // "") | [match("/actions/runs/([0-9]+)").captures[0].string][0] // "-")\t\(.name // .context)\t\(.conclusion // .state // "")"' 2>/dev/null) && [ -n "$ran" ] || refuse "its checks could not be read."
+  awk -F '\t' '$2 == "check" && $3 == "SUCCESS" { passed[$1] = 1 } $2 == "site" && $3 == "SUCCESS" { site[$1] = 1 }
+    $2 == "after-merge" { knows[$1] = 1; lane = 1 }
+    END { if (!lane) exit 0; for (run in passed) if ((run in site) || !(run in knows)) exit 0; exit 1 }' <<< "$ran" && return 0
   [ "$(gh api "repos/$nwo/actions/variables/WIDE_LANE" --jq .value 2>/dev/null || true)" = true ] ||
     refuse "only the short checks ran on it, and the wide lane is closed (the repository variable WIDE_LANE is not true, or could not be read). Run its whole CI run again (gh run rerun <run id>), which now runs the rest too, and merge again."
 }
@@ -611,13 +614,13 @@ for attempt in 1 2 3 4 5 6 7 8; do
     walks_waited=
     walks_ran
     [ -z "$walks_waited" ] || continue
-    lane_open
     if [ -n "$dependent" ]; then
       take_lock
       # Held up by another merge: the two answers above can be old by now.
       if [ "$waited" -gt 0 ]; then drop_lock; continue; fi
       current_dependencies
     fi
+    lane_open
     gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
     merged && done_merged
     [ -z "$dependent" ] || drop_lock
