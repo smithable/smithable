@@ -2,13 +2,11 @@
 // code in the project (smithable/plugins/<key>/plugin.mjs, declared in smithable.context.yml).
 // The host loads the module; the engine only calls it, so this stays pure and browser-safe.
 import { type Document, isMap, isSeq, type ParsedNode, visit } from "yaml";
-import { COMPANIONS } from "./companion.js";
 import type { Entry, ParseContext } from "./context.js";
 import type { SpecIR } from "./ir.js";
 import { identifier, kebab } from "./naming.js";
 import { type AnyOperation, OperationError, refTo } from "./operation.js";
 import type { JsonSchema } from "./section.js";
-import { SECTIONS } from "./spec.js";
 import { didYouMean } from "./suggest.js";
 
 /**
@@ -64,45 +62,6 @@ export const PLUGIN_API: PluginApi = { OperationError, didYouMean, identifier, k
 /** What a plugin module exports: the plugin, or a factory given the API. */
 export type PluginModule = SpecPlugin | ((api: PluginApi) => SpecPlugin);
 
-/** Whether Smithable has a section or a companion file of this name: no plugin takes it. */
-export const builtInKey = (key: string): boolean =>
-  key === "smithable" ||
-  SECTIONS.some((s) => s.key === key) ||
-  COMPANIONS.some((c) => c.key === key);
-
-/**
- * The plugin a module exported, checked to be one; `where` names the module in the error, and
- * `folder` the folder under smithable/plugins/ it was loaded from, which its key must be.
- */
-export function resolvePlugin(
-  exported: unknown,
-  where = "The plugin module",
-  folder?: string,
-): SpecPlugin {
-  const plugin =
-    typeof exported === "function"
-      ? (exported as (api: PluginApi) => unknown)(PLUGIN_API)
-      : exported;
-  const p = plugin as Partial<SpecPlugin> | undefined;
-  if (!p || typeof p !== "object" || typeof p.key !== "string" || !p.schema)
-    throw new Error(
-      `${where} must export default { key, description, schema, expand?, patch?, generate?, operations?, summarize? }, or a function of the plugin API returning it.`,
-    );
-  for (const op of p.operations ?? [])
-    if (typeof op.name !== "string" || !op.schema || typeof op.apply !== "function")
-      throw new Error(`${where}: each operation needs a name, a schema and apply().`);
-  if (builtInKey(p.key))
-    throw new Error(`${where}: "${p.key}" is built into Smithable. Give the plugin another key.`);
-  if (folder !== undefined && p.key !== folder)
-    throw new Error(
-      `${where}: the plugin's key is "${p.key}" but its folder is "${folder}". The two must be the same.`,
-    );
-  refuseUnchecked(p.schema, `${where}: the schema`);
-  for (const op of p.operations ?? [])
-    refuseUnchecked(op.schema, `${where}: the schema of operation ${op.name}`);
-  return p as SpecPlugin;
-}
-
 /** The keywords checkJson checks. */
 const CHECKED = new Set([
   "type",
@@ -135,7 +94,7 @@ const ANNOTATIONS = new Set([
  * Throws on the first keyword checkJson would pass over, in the schema or one inside it: a
  * plugin's author would take it to be checked. `at` says where, for the message.
  */
-function refuseUnchecked(schema: unknown, at: string): void {
+export function refuseUnchecked(schema: unknown, at: string): void {
   if (!schema || typeof schema !== "object") return;
   for (const [keyword, value] of Object.entries(schema)) {
     if (!CHECKED.has(keyword) && !ANNOTATIONS.has(keyword) && !keyword.startsWith("x-"))
@@ -305,7 +264,7 @@ function applyPatch(
  * A small JSON Schema check (type, properties, required, additionalProperties, items, enum,
  * pattern, minimum, maximum, minItems, maxItems, uniqueItems, minProperties), enough for plugin
  * sections, with messages that name the path. Other keywords are not checked here: resolvePlugin
- * refuses a plugin whose schemas use one.
+ * (plugin-load.ts) refuses a plugin whose schemas use one.
  */
 const TYPE_WORDS: Record<string, string> = {
   array: "a list",

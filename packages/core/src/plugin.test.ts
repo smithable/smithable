@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { applyOperation, operationsFor } from "./apply.js";
-import { checkJson, type PluginApi, resolvePlugin, type SpecPlugin } from "./plugin.js";
+import { checkJson, type PluginApi, type SpecPlugin } from "./plugin.js";
+import { resolvePlugin } from "./plugin-load.js";
 import { validateSpec } from "./spec.js";
 
 /** A newsletter section: who it is from, and its lists; it stands for a Subscriber model. */

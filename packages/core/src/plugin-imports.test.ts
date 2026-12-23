@@ -38,3 +38,18 @@ test("the words in a string, a template, a comment or a name do not count", () =
   ])
     expect(pluginImports(code), code).toBe(false);
 });
+
+test("a long hostile text is read in one pass", () => {
+  const texts = ["/*a", "a*/", "/\\/", "/[", "export{", '"\\', "'", "`${", "//", " /**/"];
+  const start = Date.now();
+  for (const piece of texts) {
+    pluginImports(piece.repeat(100_000));
+    pluginImports(`/${piece.repeat(100_000)}`);
+  }
+  expect(Date.now() - start).toBeLessThan(3000);
+});
+
+test("a slash that closes no regular expression hides nothing after it", () => {
+  expect(pluginImports('const half = {} / 2; require("node:fs");')).toBe(true);
+  expect(pluginImports('a = {} / 2;\nconst quote = /"/; require("node:fs");')).toBe(true);
+});
