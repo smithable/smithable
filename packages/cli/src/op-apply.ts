@@ -809,10 +809,11 @@ export async function applyAndCheckpoint(
       const gone = listed(files.people).filter(
         (was) => !now.some((is) => is.id === was.id && is.name === was.name),
       );
-      endSessions(
-        dir,
-        gone.map((person) => person.id),
-      );
+      if (gone.length)
+        endSessions(
+          dir,
+          gone.map((person) => person.id),
+        );
     }
     if (prepared && auth) insertImport(dir, prepared, before, auth, owner?.id ?? null);
     if (themeWrites) {
