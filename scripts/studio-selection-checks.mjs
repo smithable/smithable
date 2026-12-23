@@ -576,10 +576,19 @@ export async function checkStudioSelection(browser, base, shot) {
     await sectionForm.waitFor();
     await chooseMedia.click();
     await library.getByText("hero.webp (here now)", { exact: true }).waitFor();
-    const { answer: chosen } = await answerTo(page, `${base}/api/op`, "setSectionPicture");
+    // It asks what the new picture shows, and does not send the old picture's words (T4795).
     await library.getByRole("button", { name: "Use picture: logo.webp", exact: true }).click();
+    const newWords = sectionForm.getByLabel("What the new picture shows", { exact: true });
+    await newWords.waitFor();
+    assert.equal(await newWords.inputValue(), "");
+    const useNew = sectionForm.getByRole("button", { name: "Use the new picture", exact: true });
+    assert(await useNew.isDisabled(), "a new picture went in without words of its own");
+    await newWords.fill("The studio's mark");
+    const { answer: chosen } = await answerTo(page, `${base}/api/op`, "setSectionPicture");
+    await useNew.click();
     const op = await chosen;
     assert.equal(op.request().postDataJSON()?.args?.src, "images/logo.webp");
+    assert.equal(op.request().postDataJSON()?.args?.alt, "The studio's mark");
     assert.equal((await op.json()).ok, true);
     await library.waitFor({ state: "detached" });
     await frame.locator('[data-hero] img[src*="logo"]').first().waitFor();

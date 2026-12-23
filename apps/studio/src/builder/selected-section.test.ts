@@ -1,9 +1,10 @@
 import { applyOperation, applyOperations, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
 import type { Spec } from "../engine";
+import { LookSession } from "../first-look";
 import type { Selection } from "../preview";
 import { heroLayoutOps } from "./hero-layout";
-import { beside, selectedSection } from "./SelectedSection";
+import { beside, pictureValue, selectedSection, withCaption } from "./SelectedSection";
 
 const screen = { width: 1440, height: 900, top: 64 };
 
@@ -281,4 +282,63 @@ test("§4 a cut-out is offered for a split hero without a film, and holds that l
   expect(held?.cutoutSurfaces).toHaveLength(2);
   // Another section's picture takes none.
   expect(selectedSection(picked("section:home.classes"), spec)?.cutoutSurfaces).toBeUndefined();
+});
+
+test("pictures tried one after another keep the caption each was given, and Cancel brings the first back (T4795)", async () => {
+  const image = "image: { src: images/a.webp, alt: A }";
+  for (const [kind, item, body] of [
+    ["mediaText", undefined, `{ caption: Old, ${image} }`],
+    ["gallery", 0, `{ items: [{ ${image}, caption: Old }] }`],
+  ] as const) {
+    const start = {
+      spec: `smithable: 0.1\napp: { name: Site }\npages:\n  home:\n    route: /\n    landing:\n      story: { ${kind}: }\n      footer:\n`,
+      content: `smithableContent: 0.1\npages: { home: { story: ${body} } }\n`,
+    };
+    const history: { content?: string }[] = [start];
+    const now = () => history.at(-1)?.content ?? "";
+    const revision = () => String(history.length);
+    const session = new LookSession(
+      {
+        values: { picture: pictureValue({ src: "images/a.webp", alt: "A" }, "Old") },
+        revision: "1",
+      },
+      async () => {
+        history.pop();
+        return { ok: true, output: "", revision: revision() };
+      },
+    );
+    // As the form does it: the change, and the caption shown in the form when it was made.
+    const choose = (given: { src: string; alt: string; caption?: string }, shown: string) => {
+      const args = withCaption(given, shown);
+      return session.set("picture", pictureValue(args, args.caption), async () => {
+        const made = applyOperation({ ...start, content: now() }, "setSectionPicture", {
+          page: "home",
+          section: "story",
+          ...args,
+          ...(item === undefined ? {} : { item }),
+        });
+        if (!made.ok) throw new Error(made.message);
+        history.push(made.files);
+        return { ok: true, output: "", change: revision(), revision: revision() };
+      });
+    };
+    await choose({ src: "images/b.webp", alt: "B", caption: "" }, "Old");
+    expect(now()).not.toContain("caption");
+    // The next has no caption to ask about: the first one's does not come back under it.
+    await choose({ src: "images/c.webp", alt: "C" }, "");
+    expect(now()).toContain("c.webp");
+    expect(now()).not.toContain("caption");
+    // New words for the same file, then only another caption.
+    await choose({ src: "images/c.webp", alt: "C again" }, "");
+    expect(now()).toContain("C again");
+    expect(now()).not.toContain("caption");
+    await choose({ src: "images/c.webp", alt: "C again", caption: "New" }, "");
+    expect(now()).toContain("caption: New");
+    expect(history).toHaveLength(2);
+    await session.finish(false);
+    expect(now()).toBe(start.content);
+  }
+  // A place without captions is never given one, nor is a removal.
+  expect(withCaption({ src: "images/b.webp" }, undefined)).toEqual({ src: "images/b.webp" });
+  expect(withCaption({}, "Old")).toEqual({});
 });
