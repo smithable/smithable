@@ -24008,8 +24008,8 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/model.ts": "d2a65a7f kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "ebfe7b21 kit",
-  "src/kit/outgoing.ts": "7018c495 kit",
+  "src/kit/outgoing.server.ts": "d113e463 kit",
+  "src/kit/outgoing.ts": "0f3b8b4c kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
@@ -40977,8 +40977,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/model.ts": "d2a65a7f kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "ebfe7b21 kit",
-  "src/kit/outgoing.ts": "7018c495 kit",
+  "src/kit/outgoing.server.ts": "d113e463 kit",
+  "src/kit/outgoing.ts": "0f3b8b4c kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
@@ -50308,8 +50308,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/model.ts": "d2a65a7f kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "ebfe7b21 kit",
-  "src/kit/outgoing.ts": "7018c495 kit",
+  "src/kit/outgoing.server.ts": "d113e463 kit",
+  "src/kit/outgoing.ts": "0f3b8b4c kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
@@ -78929,8 +78929,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/model.ts": "d2a65a7f kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "ebfe7b21 kit",
-  "src/kit/outgoing.ts": "7018c495 kit",
+  "src/kit/outgoing.server.ts": "d113e463 kit",
+  "src/kit/outgoing.ts": "0f3b8b4c kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
@@ -85916,6 +85916,8 @@ const ENTRIES: {
   mail?: false;
   /** A target whose address and secret are settings (OUTGOING_<TARGET>_URL, _SECRET). */
   target?: string;
+  /** The entry as it stands: what OUTGOING_<TARGET>_ONLY names (src/kit/outgoing.ts, notAllowed). */
+  mark?: string;
 }[] = [
   {
     name: "orderPlaced",
@@ -85941,6 +85943,7 @@ const ENTRIES: {
     model: "Order",
     when: "created",
     target: "kitchen",
+    mark: "b0d6dc763aa8c064bc1617b4adba77cd",
   },
 ];
 
@@ -85959,7 +85962,7 @@ export function outgoing(tx: Tx, viewer: Viewer | null, model: string, what: str
           model,
           record: record.id as number,
           target: entry.target,
-          body: JSON.stringify({ event: entry.name, model, happened: what, at: new Date().toISOString(), record: picked(sent, entry.show), ...(entry.previous && before ? { before: changedBefore(SENT[model]?.(before) ?? {}, sent, entry.show) } : {}) }),
+          body: JSON.stringify({ event: entry.name, model, happened: what, at: new Date().toISOString(), record: picked(sent, entry.show), ...(entry.previous && before ? { before: changedBefore(SENT[model]?.(before) ?? {}, sent, entry.show) } : {}), mark: entry.mark }),
         });
       continue;
     }
@@ -91805,7 +91808,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/order.schema.ts": "cf6bfc1f generated",
   "src/generated/order.server.ts": "e68e214c generated",
   "src/generated/order.ts": "1ffdc1e8 generated",
-  "src/generated/outgoing.server.ts": "f1653b4c generated",
+  "src/generated/outgoing.server.ts": "8bfc3f0b generated",
   "src/generated/pages.ts": "77feee0c generated",
   "src/generated/push.ts": "22b841d2 generated",
   "src/generated/roles.ts": "6b44c69a generated",
@@ -91887,8 +91890,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/model.ts": "d2a65a7f kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "ebfe7b21 kit",
-  "src/kit/outgoing.ts": "7018c495 kit",
+  "src/kit/outgoing.server.ts": "d113e463 kit",
+  "src/kit/outgoing.ts": "0f3b8b4c kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
@@ -106013,8 +106016,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/model.ts": "d2a65a7f kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "0dad797a kit",
-  "src/kit/outgoing.ts": "7018c495 kit",
+  "src/kit/outgoing.server.ts": "4f8a2cf6 kit",
+  "src/kit/outgoing.ts": "0f3b8b4c kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
@@ -144798,8 +144801,8 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/model.ts": "d2a65a7f kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "ebfe7b21 kit",
-  "src/kit/outgoing.ts": "7018c495 kit",
+  "src/kit/outgoing.server.ts": "d113e463 kit",
+  "src/kit/outgoing.ts": "0f3b8b4c kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
@@ -185980,8 +185983,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/model.ts": "d2a65a7f kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "ebfe7b21 kit",
-  "src/kit/outgoing.ts": "7018c495 kit",
+  "src/kit/outgoing.server.ts": "d113e463 kit",
+  "src/kit/outgoing.ts": "0f3b8b4c kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/payments-providers.server.ts": "a5e5be72 kit",

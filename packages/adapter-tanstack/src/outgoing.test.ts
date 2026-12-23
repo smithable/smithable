@@ -8,6 +8,7 @@ import {
 } from "@smithable/core";
 import { expect, test } from "vitest";
 import { generateApp } from "./generate.js";
+import { entryMark, marksExplained } from "./outgoing.js";
 
 // The kit's outgoing.ts, as the generated apps get it (a path the build does not follow).
 const path: string = "../templates/src/kit/outgoing.ts";
@@ -469,6 +470,135 @@ test("an entry to a target queues a call with the record as the API gives it", (
   expect(schema).toContain('export const outgoingCall = sqliteTable(\n  "outgoing_call"');
 });
 
+/** An app with a timer and an outgoing section of these lines, each entry to the target `feed`. */
+const marked = (lines: string, more = "") =>
+  validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Desk }
+models:
+  Case:
+    fields:
+      title: string!
+      phone: string
+      status: open | urgent | closed
+      dueAt: datetime
+${more}
+timers:
+  overdue: { on: Case, where: { status: open }, at: dueAt }
+  stale: { on: Case, where: { status: open }, at: dueAt }
+outgoing:
+${lines}
+pages:
+  cases: { crud: Case }
+`,
+  });
+const marks = (lines: string, more?: string): Record<string, string> => {
+  const { ir, diagnostics } = marked(lines, more);
+  if (!ir) throw new Error(JSON.stringify(diagnostics));
+  return Object.fromEntries(ir.outgoing.map((o) => [o.name, entryMark(ir, o as never)]));
+};
+
+test("an entry's mark is the same until the entry sends something else, or at another time", () => {
+  const entry = (rest: string) => `  told: { ${rest}, to: feed }`;
+  const said = "when: Case created, where: { status: urgent }, show: [title, status]";
+  const mark = marks(entry(said)).told as string;
+  // Written down: a release that changes it stops every target that is limited to it.
+  expect(mark).toBe("af5c926df9708c86b10e4ea03c37eeac");
+  // The order things are written in, a field that is not sent and another entry change nothing.
+  expect(
+    marks(entry("show: [status, title], where: { status: urgent }, when: Case created")).told,
+  ).toBe(mark);
+  expect(marks(entry(said), "      email: email").told).toBe(mark);
+  expect(marks(`${entry(said)}\n  other: { when: Case deleted, to: feed }`).told).toBe(mark);
+  const others = [
+    "when: Case changed, where: { status: urgent }, show: [title, status]",
+    "when: Case deleted, where: { status: urgent }, show: [title, status]",
+    "when: Case created, show: [title, status]",
+    "when: Case created, where: { status: [urgent, open] }, show: [title, status]",
+    "when: Case created, where: { status: urgent }, show: [title, status, phone]",
+    "when: Case created, where: { status: urgent }, show: none",
+    "when: Case created, where: { status: urgent }",
+    "when: overdue, show: [title, status]",
+    "when: stale, show: [title, status]",
+    "when: Case changed, where: { status: urgent }, show: [title, status], previous: true",
+    "when: Case changed, where: { status: urgent }, show: [title, status], fields: [title]",
+  ].map((rest) => marks(entry(rest)).told);
+  expect(new Set([mark, ...others]).size).toBe(others.length + 1);
+  // A timer's own rule is part of it: which records it comes for, and when.
+  const { ir: timed } = marked(entry("when: overdue, show: [title]"));
+  if (!timed) throw new Error("not valid");
+  const rule = { ...timed, timers: timed.timers.map((x) => ({ ...x, where: undefined })) };
+  expect(entryMark(rule, timed.outgoing[0] as never)).not.toBe(
+    entryMark(timed, timed.outgoing[0] as never),
+  );
+  // Its name and its target are part of it.
+  expect(marks(`  said: { ${said}, to: feed }`).said).not.toBe(mark);
+  expect(marks(`  told: { ${said}, to: other }`).told).not.toBe(mark);
+  // Without `show` everything is sent, so a new field makes another mark.
+  const all = "when: Case created";
+  expect(marks(entry(all), "      email: email").told).not.toBe(marks(entry(all)).told);
+});
+
+test("the mark goes with the call, after what the call had before, and --explain names it", () => {
+  const { ir: spec } = marked("  told: { when: Case created, show: [title], to: feed }");
+  if (!spec) throw new Error("not valid");
+  const mark = entryMark(spec, spec.outgoing[0] as never);
+  const files = generateApp(spec, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+  const module = files.find((f) => f.path === "src/generated/outgoing.server.ts")?.content ?? "";
+  expect(module).toContain(`mark: "${mark}"`);
+  expect(module).toMatch(
+    /JSON\.stringify\(\{ event: entry\.name, model, happened: what, at: .*, mark: entry\.mark \}\)/,
+  );
+  expect(marksExplained(spec)).toEqual([
+    `outgoing told: its mark is ${mark}, for OUTGOING_FEED_ONLY`,
+  ]);
+});
+
+test("what a target may be sent: the marks in ONLY, from SINCE on; a limit that says nothing lets nothing through", () => {
+  const { notAllowed } = kit as unknown as {
+    notAllowed(
+      call: { entry: string; model: string | null; body: string },
+      only?: string,
+      since?: string,
+    ): string | undefined;
+  };
+  const at = "2027-01-05T08:00:00.000Z";
+  const call = (body: object, model: string | null = "Case", entry = "told") => ({
+    entry,
+    model,
+    body: JSON.stringify(body),
+  });
+  const own = call({ at, mark: "aa" });
+  for (const [only, since] of [
+    [undefined, undefined],
+    ["aa", undefined],
+    ["bb, aa", undefined],
+    ["bb\naa\n", at],
+    [undefined, "2027-01-05T10:00:00+02:00"],
+  ])
+    expect(notAllowed(own, only, since)).toBeUndefined();
+  for (const only of ["", " ", "bb", "a", "aaa"])
+    expect(notAllowed(own, only)).toMatch(/not one of/);
+  // Without a mark, as one queued before there were any.
+  expect(notAllowed(call({ at }), "aa")).toMatch(/not one of/);
+  expect(notAllowed(call({ at }), "undefined")).toMatch(/not one of/);
+  expect(notAllowed(own, undefined, "2027-01-05T08:00:00.001Z")).toMatch(/before the time/);
+  expect(notAllowed(call({ mark: "aa" }), "aa", at)).toMatch(/before the time/);
+  for (const since of ["", "soon", "2027-01-05", "2027-01-05T08:00:00", "1"])
+    expect(notAllowed(own, "aa", since)).toMatch(/cannot be read/);
+  // Code's own call may write any mark and time into its body; a custom action's has no mark.
+  const code = call({ at, mark: "aa" }, null, "tell");
+  expect(notAllowed(code)).toBeUndefined();
+  expect(notAllowed(code, "aa")).toMatch(/outgoing section/);
+  expect(notAllowed(code, undefined, at)).toMatch(/outgoing section/);
+  const action = call({ at, input: {}, mark: "aa" }, null, "merged");
+  expect(notAllowed(action, "aa")).toMatch(/not one of/);
+  expect(notAllowed(action, undefined, at)).toBeUndefined();
+  expect(notAllowed({ ...own, body: "{" }, "aa")).toMatch(/cannot be read/);
+  expect(notAllowed({ ...own, body: "null" }, "aa")).toMatch(/not one of/);
+});
+
 test("a target's settings, and the addresses the guard refuses", () => {
   const { targetSettings, privateAddress } = kit as unknown as {
     targetSettings(t: string): { url: string; secret: string };
@@ -477,6 +607,8 @@ test("a target's settings, and the addresses the guard refuses", () => {
   expect(targetSettings("statusFeed")).toEqual({
     url: "OUTGOING_STATUSFEED_URL",
     secret: "OUTGOING_STATUSFEED_SECRET",
+    only: "OUTGOING_STATUSFEED_ONLY",
+    since: "OUTGOING_STATUSFEED_SINCE",
   });
   for (const ip of [
     "127.0.0.1",

@@ -17,6 +17,7 @@ import {
   type RecipientIR,
   type SpecIR,
   sensitiveKind,
+  sha256Hex,
   titleField,
   USER_MODEL,
   type UxIR,
@@ -39,6 +40,7 @@ import {
   relatedTitle,
   SCHEMA_IMPORT,
   shownTitle,
+  sorted,
   type Texts,
 } from "./shared.js";
 
@@ -80,6 +82,10 @@ export const sendable = (model: ModelIR): FieldIR[] =>
       !sensitiveKind(f) &&
       !(f.type.kind === "relation" && f.type.many),
   );
+
+/** The fields a call's record may carry: as the API gives it, without what is worked out or sensitive. */
+const sentFields = (model: ModelIR): FieldIR[] =>
+  apiFields(model).filter((f) => !f.formula && !sensitiveKind(f));
 
 /** An entry on a record's happening, not a custom one. */
 type RecordOutgoing = OutgoingIR & { when: Exclude<OutgoingIR["when"], { custom: string }> };
@@ -219,6 +225,51 @@ export function afterCustom(ir: SpecIR, action: string): OutgoingIR[] {
 /** Whether a change to the model's records may tell someone: its writes call `outgoing`. */
 export function toldAbout(ir: SpecIR, model: string): boolean {
   return outgoingOf(ir).some((o) => o.when.model === model);
+}
+
+/**
+ * An entry to a target as it stands, in 32 hex digits: its name and target, what fires it (a timer
+ * with its own rule), its condition, the fields its record really carries with their kinds, and
+ * whether what they were goes along. A target's `OUTGOING_<TARGET>_ONLY` names the marks it may be
+ * sent, so an entry that comes to send anything else, or at another time, is not sent until someone
+ * says yes to its new mark. A custom action's entry has none: its input and output are its code's.
+ */
+export function entryMark(ir: SpecIR, o: RecordOutgoing): string {
+  const { when } = o;
+  const sent = sentFields(modelNamed(ir, when.model));
+  const shown = o.show === "none" ? [] : (o.show ?? sent.map((f) => f.name));
+  const facts = {
+    version: 1,
+    name: o.name,
+    to: o.to,
+    when,
+    timer: "timer" in when ? ir.timers.find((x) => x.name === when.timer) : undefined,
+    where: o.where,
+    fields: o.fields && [...o.fields].sort(),
+    // Without `show` the record's own times go along too.
+    whole: !o.show,
+    sent: sent
+      .filter((f) => shown.includes(f.name))
+      .map((f) => [
+        f.name,
+        f.type.kind,
+        ...(f.type.kind === "relation" ? [f.type.model, Boolean(f.type.many)] : []),
+      ])
+      .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)),
+    previous: Boolean(o.previous),
+  };
+  return sha256Hex(JSON.stringify(sorted(facts))).slice(0, 32);
+}
+
+/** The entries to targets with their marks, for `validate --explain`. */
+export function marksExplained(ir: SpecIR): string[] {
+  return ir.outgoing
+    .filter(onRecords)
+    .filter((o) => !channelsOf(o))
+    .map(
+      (o) =>
+        `outgoing ${o.name}: its mark is ${entryMark(ir, o)}, for OUTGOING_${o.to.toUpperCase()}_ONLY`,
+    );
 }
 
 /** The import line for the data functions and actions of a model that mails. */
@@ -442,8 +493,7 @@ ${lines.join("\n")}
   const senders = modelsOf(calls).map(
     (model) => `  ${JSON.stringify(model.name)}: (row) => ({
     id: row.id,
-${apiFields(model)
-  .filter((f) => !f.formula && !sensitiveKind(f))
+${sentFields(model)
   .map((f) => `    ${f.name}: ${readCode(f)},`)
   .join("\n")}
     createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
@@ -521,7 +571,7 @@ ${each.join("\n")}
     name: ${JSON.stringify(o.name)},
     model: ${JSON.stringify(o.when.model)},
     when: ${JSON.stringify(when)},${fits ? `\n    fits: ${fits},` : ""}${o.fields?.length ? `\n    fields: ${JSON.stringify(o.fields.map((f) => keyOf(model, f)))},` : ""}${words?.subject ? `\n    subject: ${JSON.stringify(words.subject)},` : ""}${words?.text ? `\n    text: ${JSON.stringify(words.text)},` : ""}${o.show ? `\n    show: ${JSON.stringify(o.show)},` : ""}${o.previous ? "\n    previous: true," : ""}${o.replyTo ? `\n    replyTo: (r) => oneAddress(r.${keyOf(model, o.replyTo)}),` : ""}${paths.some((p) => p.startsWith("before.")) ? "\n    before: true," : ""}${worked.length ? `\n    worked: ${JSON.stringify(worked)},` : ""}${views.includes(o) ? `\n    view: ${o.viewDays ?? 60},` : ""}${pays.includes(o) ? `\n    pay: ${JSON.stringify(payOf(o))},` : ""}${hops.length ? `\n    more: (tx, r) => ({ ${hops.map(([path, code]) => `${JSON.stringify(path)}: ${code}`).join(", ")} }),` : ""}
-    ${told(o) ? toCode(recipients(model, o.recipient)) : `target: ${JSON.stringify(o.to)},`}${channelsOf(o)?.includes("push") ? "\n    push: true," : ""}${channelsOf(o)?.includes("sms") ? "\n    sms: true," : ""}${told(o) && !channelsOf(o)?.includes("mail") ? "\n    mail: false," : ""}
+    ${told(o) ? toCode(recipients(model, o.recipient)) : `target: ${JSON.stringify(o.to)},\n    mark: ${JSON.stringify(entryMark(ir, o))},`}${channelsOf(o)?.includes("push") ? "\n    push: true," : ""}${channelsOf(o)?.includes("sms") ? "\n    sms: true," : ""}${told(o) && !channelsOf(o)?.includes("mail") ? "\n    mail: false," : ""}
   },`;
   });
   // A custom action's entries: the mail shows its input and output by their labels.
@@ -730,7 +780,7 @@ const ENTRIES: {
       : ""
   }`
       : ""
-  }${calls.length ? "\n  /** A target whose address and secret are settings (OUTGOING_<TARGET>_URL, _SECRET). */\n  target?: string;" : ""}
+  }${calls.length ? "\n  /** A target whose address and secret are settings (OUTGOING_<TARGET>_URL, _SECRET). */\n  target?: string;\n  /** The entry as it stands: what OUTGOING_<TARGET>_ONLY names (src/kit/outgoing.ts, notAllowed). */\n  mark?: string;" : ""}
 }[] = [
 ${list.join("\n")}
 ];
@@ -792,7 +842,7 @@ export function outgoing(tx: Tx, ${mails.length ? "viewer" : "_viewer"}: Viewer 
           model,
           record: record.id as number,
           target: entry.target,
-          body: JSON.stringify({ event: entry.name, model, happened: what, at: new Date().toISOString(), record: picked(sent, entry.show), ...(entry.previous && before ? { before: changedBefore(SENT[model]?.(before) ?? {}, sent, entry.show) } : {}) }),
+          body: JSON.stringify({ event: entry.name, model, happened: what, at: new Date().toISOString(), record: picked(sent, entry.show), ...(entry.previous && before ? { before: changedBefore(SENT[model]?.(before) ?? {}, sent, entry.show) } : {}), mark: entry.mark }),
         });
       continue;
     }`

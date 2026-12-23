@@ -114,10 +114,11 @@ The app posts JSON to the address set for `statusFeed`:
 
 ```json
 { "event": "incidentResolved", "model": "Incident", "happened": "changed",
-  "at": "2026-10-13T08:00:00.000Z", "record": { "id": 12, "title": "…", "status": "resolved" } }
+  "at": "2026-10-13T08:00:00.000Z", "record": { "id": 12, "title": "…", "status": "resolved" },
+  "mark": "3f0c…" }
 ```
 
-The record is as the API shows it. Each call carries three headers:
+The record is as the API shows it. The mark stands for the entry as it is now ([below](#limit-what-a-target-may-be-sent)); a receiver may leave it. Each call carries three headers:
 
 - **`X-Event`**: the entry's name.
 - **`X-Signature-256`**: `sha256=` and the HMAC-SHA256 of the body with the target's secret, so the receiver can check the call came from the app.
@@ -136,6 +137,22 @@ const ok = expected.length === signature.length && timingSafeEqual(Buffer.from(e
 - On your own server, they are environment variables.
 - On smithable.ai, you set them on the project's Connections page.
 - Until they are set, the calls wait in the outbox, and `smithable deploy` warns about the target.
+
+### Limit what a target may be sent
+
+An entry can change after you have agreed what the other system gets: *created* becomes *changed*, a condition goes, a field is added. Two settings, both optional, hold a target to what you said yes to:
+
+| Setting | What it does |
+|---|---|
+| `OUTGOING_STATUSFEED_ONLY` | The marks of the entries that may be sent there, with spaces or commas between them. Nothing else is. |
+| `OUTGOING_STATUSFEED_SINCE` | A date and time with its zone, such as `2026-10-13T08:00:00Z`. Nothing that happened before it is sent. |
+
+`smithable validate --explain` lists each entry's mark. It is made of the entry's name and target, what fires it (for a timer, the timer's rule too), its condition, the fields it sends and whether it sends what they were before. Change any of these and the mark is another, so nothing more goes until you put the new one in the setting. An entry without `show` sends every field, so a new field on the model changes its mark.
+
+- The limits are asked at each try, so a call that has waited is held to the limits of that moment.
+- What they stop is not tried again. Activity says why, and **Send again** asks the limits once more.
+- With either setting, calls from the app's own code (`tell`) are not sent to that target. With `ONLY`, a custom action's are not either: what they carry is up to the code.
+- A setting that is there but empty, or that cannot be read, lets nothing through.
 
 **Which addresses the app will call.** Only http or https. Never the app itself, and in a published app never a private or local network. The check is made on the address the app actually connects to, so a name that later points somewhere else cannot get round it. On smithable.ai, the app reaches the internet only through the service's outgoing gateway, and only for the Connections you added.
 

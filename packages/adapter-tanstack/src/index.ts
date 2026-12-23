@@ -32,7 +32,7 @@ export {
   renameModelInSnapshot,
   renameModelSql,
 } from "./migrations.js";
-export { payLinksExplained } from "./outgoing.js";
+export { marksExplained, payLinksExplained } from "./outgoing.js";
 export type { PrivacyFactKey } from "./pages/legal.js";
 export { dataKey, pageTitle, tableNames, titleField } from "./shared.js";
 export {
