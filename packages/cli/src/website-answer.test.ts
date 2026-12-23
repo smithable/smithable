@@ -308,7 +308,7 @@ test("every argument a draft may give is either the app's structure, a value, or
   // put here, or in STRUCTURE or VALUES; until then it is text, the private side.
   const text = new Set(
     (
-      "about admins alt asset challenge description domains email expected facts given greeting header id " +
+      "about admins alt asset caption challenge description domains email expected facts given greeting header id " +
       "initials input intent items keep library map name now one output persona phone placeholder " +
       "providers record rendition resets roles rule several signedPrefix signedText src text texts " +
       "timestamp was"

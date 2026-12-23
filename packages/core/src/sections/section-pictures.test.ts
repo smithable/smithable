@@ -329,3 +329,35 @@ pages:
     expect(set(args).translations?.sv).toContain("Gården");
   }
 });
+
+test("a gallery picture's new caption leaves the other pictures' translations at their places (T4795)", () => {
+  const made = applyOperation(
+    {
+      spec: spec("      hero: {}\n      jobs: { gallery: }\n"),
+      content: `smithableContent: 0.1
+languages: [sv]
+pages:
+  home:
+    jobs:
+      items:
+        - { image: { src: images/a.webp, alt: A }, caption: First }
+        - { image: { src: images/b.webp, alt: B }, caption: Second }
+`,
+      translations: {
+        sv: "smithableContent: 0.1\npages:\n  home:\n    jobs:\n      items:\n        - { caption: Första }\n        - { caption: Andra }\n",
+      },
+    },
+    "setSectionPicture",
+    { page: "home", section: "jobs", item: 0, src: "images/c.webp", alt: "C", caption: "Third" },
+  );
+  if (!made.ok) throw new Error(made.message);
+  const items = new YamlEditor(made.files.translations?.sv ?? "").get([
+    "pages",
+    "home",
+    "jobs",
+    "items",
+  ]) as Record<string, string>[];
+  expect(items).toHaveLength(2);
+  expect(items[0]?.caption).toBeUndefined();
+  expect(items[1]?.caption).toBe("Andra");
+});

@@ -163,7 +163,7 @@ export function NewPictureWords({
           className="rounded border border-line px-2 py-1 text-sm hover:bg-subtle"
           onClick={cancel}
         >
-          Keep the old one
+          {had.alt === undefined ? "Leave it without" : "Keep the old one"}
         </button>
       </div>
     </form>
@@ -183,7 +183,7 @@ export function SectionPicture({
   page: string;
   section: string;
   image: ContentImage | undefined;
-  /** The caption the picture has, where its place takes one. */
+  /** The caption the picture has, empty for none; not given where its place takes none. */
   caption?: string | undefined;
   label?: string;
   change: (
@@ -213,7 +213,7 @@ export function SectionPicture({
   const place = (picked: Picked, file?: PictureFile) => {
     const words = alt.trim();
     const typed = words !== image?.alt;
-    if (image && (!typed || caption)) setNext({ picked, file, alt: typed ? words : "" });
+    if (!typed || caption) setNext({ picked, file, alt: typed ? words : "" });
     else change({ ...picked, alt: words }, file);
   };
   const altId = useId();
@@ -248,12 +248,12 @@ export function SectionPicture({
     image && !(cut && !credit)
       ? `/api/${image.asset && image.widths?.length ? pictureAt(image, Math.min(...image.widths)) : pictureFile(image)}`
       : undefined;
-  if (image && next)
+  if (next)
     return (
       <NewPictureWords
         label={label}
         alt={next.alt}
-        had={{ alt: image.alt, caption }}
+        had={{ alt: image?.alt, caption }}
         busy={busy}
         use={(words) => {
           setNext(undefined);
