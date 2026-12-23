@@ -189,8 +189,11 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
         return String(e.value);
       case "field":
         return fieldValue(owner, e.name, row);
-      case "unary":
-        return `-${compile(e.operand, owner, row)}`;
+      case "unary": {
+        const operand = compile(e.operand, owner, row);
+        // Without brackets two minus signs in a row would be "--", TypeScript's decrement.
+        return operand.startsWith("-") ? `-(${operand})` : `-${operand}`;
+      }
       case "binary": {
         const l = compile(e.left, owner, row);
         const r = compile(e.right, owner, row);
