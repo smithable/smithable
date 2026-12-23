@@ -1,8 +1,7 @@
 import type { AuthIR } from "./auth.js";
 import { YamlEditor, type YamlValue } from "./edit.js";
-import type { SpecIR } from "./ir.js";
+import { type SpecIR, titleFieldByRule } from "./ir.js";
 import { pageModel } from "./patterns.js";
-import { titleFieldByRule } from "./samples.js";
 import { threadBindings } from "./thread.js";
 import { writeUniqueScopes } from "./unique-scopes.js";
 import type { UxIR } from "./ux.js";
