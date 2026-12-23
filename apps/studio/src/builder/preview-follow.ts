@@ -121,9 +121,11 @@ export class PreviewNavigation {
       if (this.document) this.retired.add(this.document);
       this.document = message.documentId;
     }
+    // Signing in on the way is no page to follow: back on the page before it is no move, and one
+    // that still waits to be opened (an unsaved edit) goes on waiting.
+    if (/^\/sign-in(?:[?#]|$)/.test(message.path)) return;
     const samePath = this.path === message.path;
-    // Signing in on the way is no page of its own: back on the page before it is no move.
-    if (!/^\/sign-in(?:[?#]|$)/.test(message.path)) this.path = message.path;
+    this.path = message.path;
     if (message.followContext !== context) return;
     if (samePath) return;
     return message.path;
