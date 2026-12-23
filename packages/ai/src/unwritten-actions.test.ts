@@ -146,7 +146,21 @@ describe("an action whose code nobody has written", () => {
     const places = (work: unknown[]) => rest({ ...answer, work })?.places.map(({ at }) => at);
     const both = ["action:sendFax", "action:checkWebsites"];
     expect(places([faxed])).toEqual(both);
-    // A line that says nothing, or one for two actions, places neither.
+    // Where it goes says which one it is for, whatever its words mention.
+    const after = { ...faxed, does: "Fax owners after checkWebsites runs." };
+    expect(places([after])).toEqual(both);
+    expect(places([after, { ...after, at: "action:checkWebsites", steps: [check] }])).toEqual(both);
+    // Without a place the step it makes does.
+    const { at: _none, ...made } = after;
+    expect(withoutUnwritten(files("status"), { ...answer, work: [made] }).work).toEqual([
+      made,
+      expect.objectContaining({ at: "action:checkWebsites" }),
+    ]);
+    // Work for another place is not for the one left over.
+    const query = { does: "List them for checkWebsites.", place: "query", at: "query:sites" };
+    const beside = withoutUnwritten(files("status"), { ...answer, work: [faxed, query] });
+    expect(beside.work).toHaveLength(3);
+    // A line that says nothing places neither.
     expect(places([faxed, { does: " ", place: "action" }])).toEqual(both);
     const one = withoutUnwritten(files("status"), {
       ...answer,
