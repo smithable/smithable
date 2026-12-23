@@ -348,28 +348,38 @@ test("the app's server and Studio migrating in the same moment apply a migration
   }
 }, 60_000);
 
-test("a project with the double row goes on: the copy leaves the list, nothing else does (T5057)", async () => {
-  const dir = app([
-    ["a", 100],
-    ["b", 200],
-  ]);
-  const { io, lines } = said();
-  expect(applyMigrations(dir, io)).toBe(true);
-  const { DatabaseSync } = await import("node:sqlite");
-  const db = new DatabaseSync(join(dir, "data", "db", "app.db"));
-  db.exec("insert into a values (7)");
-  const again = "insert into __drizzle_migrations (hash, created_at) select hash,";
-  db.exec(`${again} created_at from __drizzle_migrations where created_at = 200`);
-  expect((await state(dir)).ledger).toEqual([100, 200, 200]);
-  expect(applyMigrations(dir, io)).toBe(true);
-  expect((await state(dir)).ledger).toEqual([100, 200]);
-  expect(db.prepare("select x from a").all()).toMatchObject([{ x: 7 }]);
-  expect(lines.join("")).toContain("listed twice");
-  // The same content at another time is no copy: refused as before, and left as it is.
-  db.exec(`${again} 300 from __drizzle_migrations where created_at = 200`);
-  db.close();
-  expect(applyMigrations(dir, io)).toBe(false);
-  expect((await state(dir)).ledger).toEqual([100, 200, 300]);
+test("a list with a migration twice is refused as it is, wherever the copy stands (T5057)", async () => {
+  // The same content and time do not say that a second run changed nothing.
+  for (const applied of [
+    ["a", "b", "b"],
+    ["a", "b", "a"],
+    ["a", "a", "x"],
+  ]) {
+    const dir = app([
+      ["a", 100],
+      ["b", 200],
+    ]);
+    mkdirSync(join(dir, "data/db"), { recursive: true });
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(join(dir, "data/db/app.db"));
+    db.exec(
+      "create table __drizzle_migrations (id SERIAL PRIMARY KEY, hash text not null, created_at numeric)",
+    );
+    const at: Record<string, number> = { a: 100, b: 200, x: 300 };
+    for (const tag of applied)
+      db.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)").run(
+        row(tag, at[tag] ?? 0).hash,
+        at[tag] ?? 0,
+      );
+    const rows = () =>
+      db.prepare("select rowid, hash, created_at from __drizzle_migrations order by rowid").all();
+    const before = rows();
+    const { io, lines } = said();
+    expect(applyMigrations(dir, io)).toBe(false);
+    expect(lines.join("")).toContain("Pause schema changes");
+    expect(rows()).toEqual(before);
+    db.close();
+  }
 });
 
 test("an interior gap with a later entry applied is refused; a ledger longer than the journal too", async () => {
