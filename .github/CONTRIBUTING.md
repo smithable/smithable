@@ -41,7 +41,19 @@ Smithable has three contracts. Each has its own version, and they are kept separ
 - **The engine** (operations, CLI flags and the MCP tools) follows the packages' semver. An operation, an argument or a CLI flag that goes away is still accepted for one minor release, with a message that names its replacement.
 - **A generated app's API** (`/api/v1`) moves to `v2` only when the generator changes the API's shape incompatibly.
 
-During 0.x, every breaking change gets a line under **Breaking** in [CHANGELOG.md](../CHANGELOG.md) that names which contract it hits. Nothing breaks a generated app that is not upgraded: an app is its owner's, and `smithable upgrade` is the only way forward. It is checked like any change, and it can be undone. Hosted apps are offered engine upgrades, never forced to take them ([ARCHITECTURE §14.3](../docs/ARCHITECTURE.md)); security updates to the app kit and the platform are the exception: Smithable applies them and tells the owner, as [SECURITY.md](SECURITY.md) says.
+During 0.x, every breaking change gets a changelog entry under **Breaking** ([Changelog](#changelog)) that names which contract it hits. Nothing breaks a generated app that is not upgraded: an app is its owner's, and `smithable upgrade` is the only way forward. It is checked like any change, and it can be undone. Hosted apps are offered engine upgrades, never forced to take them ([ARCHITECTURE §14.3](../docs/ARCHITECTURE.md)); security updates to the app kit and the platform are the exception: Smithable applies them and tells the owner, as [SECURITY.md](SECURITY.md) says.
+
+## Changelog
+
+A change that a user of Smithable would notice has an entry, in a small file of its own in [docs/changes/](../docs/changes/), never written into [CHANGELOG.md](../CHANGELOG.md), where two pull requests would clash. Name the file after the task or the branch (`T123.md`, `fix-the-menu.md`). It holds one or more lines starting with `- `:
+
+```markdown
+### Breaking
+
+- What an app's owner notices, and which contract it hits.
+```
+
+The heading says which part of the release's section the entry goes in: `### Breaking`, `### Fixes`, `### The spec`, `### The engine` or `### The app's API`. Entries with no heading go on top, and stand first in the file. Write links as they will stand in CHANGELOG.md, from the repository's root. `pnpm lint` checks the files' form. At a release, `pnpm changelog` moves them under **Unreleased** ([releasing](../docs/releasing.md)).
 
 ## Sign-off
 

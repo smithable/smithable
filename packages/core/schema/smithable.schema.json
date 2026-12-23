@@ -2079,9 +2079,26 @@
                     },
                     {
                       "const": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "page": {
+                          "type": "string",
+                          "description": "The page the section is on; this button's own page when not said."
+                        },
+                        "section": {
+                          "type": "string",
+                          "description": "The section of that page the button leads to."
+                        }
+                      },
+                      "required": [
+                        "section"
+                      ],
+                      "additionalProperties": false
                     }
                   ],
-                  "description": "The page the section's button opens, or false to hide a hero's first button."
+                  "description": "The page the section's button opens, or a section of a page it leads to ({ section: contact } is one of this page, { page: about, section: team } of another); false hides a hero's first button."
                 },
                 "pictures": {
                   "enum": [
@@ -2090,8 +2107,29 @@
                   "description": "A gallery's or media-and-text section's pictures present the owner's own work (finished jobs, a project): the publish review lists generated ones."
                 },
                 "secondButton": {
-                  "type": "string",
-                  "description": "A hero's second button, an outline one beside the first: the page it opens. None when not given."
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "page": {
+                          "type": "string",
+                          "description": "The page the section is on; this button's own page when not said."
+                        },
+                        "section": {
+                          "type": "string",
+                          "description": "The section of that page the button leads to."
+                        }
+                      },
+                      "required": [
+                        "section"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ],
+                  "description": "A hero's second button, an outline one beside the first: the page it opens, or a section of a page as for button. None when not given."
                 },
                 "shortcuts": {
                   "type": "array",
@@ -2351,9 +2389,26 @@
                     },
                     {
                       "const": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "page": {
+                          "type": "string",
+                          "description": "The page the section is on; this button's own page when not said."
+                        },
+                        "section": {
+                          "type": "string",
+                          "description": "The section of that page the button leads to."
+                        }
+                      },
+                      "required": [
+                        "section"
+                      ],
+                      "additionalProperties": false
                     }
                   ],
-                  "description": "The page the section's button opens, or false to hide a hero's first button."
+                  "description": "The page the section's button opens, or a section of a page it leads to ({ section: contact } is one of this page, { page: about, section: team } of another); false hides a hero's first button."
                 },
                 "pictures": {
                   "enum": [
@@ -2362,8 +2417,29 @@
                   "description": "A gallery's or media-and-text section's pictures present the owner's own work (finished jobs, a project): the publish review lists generated ones."
                 },
                 "secondButton": {
-                  "type": "string",
-                  "description": "A hero's second button, an outline one beside the first: the page it opens. None when not given."
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "page": {
+                          "type": "string",
+                          "description": "The page the section is on; this button's own page when not said."
+                        },
+                        "section": {
+                          "type": "string",
+                          "description": "The section of that page the button leads to."
+                        }
+                      },
+                      "required": [
+                        "section"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ],
+                  "description": "A hero's second button, an outline one beside the first: the page it opens, or a section of a page as for button. None when not given."
                 },
                 "shortcuts": {
                   "type": "array",

@@ -60,6 +60,11 @@ export function compareVersions(a: string, b: string): number | undefined {
  * or a list of single releases ("1.169.5, 1.169.8"). Undefined when it cannot be read.
  */
 export function inRange(version: string, range: string): boolean | undefined {
+  // "<7.33.4 || >=8.0.0 <8.6.8": inside any of them; one that cannot be read is never taken for a no.
+  if (range.includes("||")) {
+    const each = range.split("||").map((part) => inRange(version, part));
+    return each.includes(true) ? true : each.includes(undefined) ? undefined : false;
+  }
   const clauses = [...range.matchAll(/(>=|<=|>|<|=)?\s*(v?\d[\w.+-]*)/g)];
   const rest = clauses.reduce((text, c) => text.replace(c[0], ""), range);
   if (!clauses.length || /[^\s,]/.test(rest)) return undefined;

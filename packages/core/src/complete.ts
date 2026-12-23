@@ -334,6 +334,8 @@ function ownNames(place: Place, text: string, known: Known, keys: boolean): stri
     if (key === "actions") return [...actions.keys()];
   }
   if (section === "pages" && depth === 3 && key === "model") return kinds;
+  // A button that leads to a part of a page.
+  if (section === "pages" && depth === 5 && key === "page") return [...pages.keys()];
   // A landing page's section, a dashboard's tile.
   if (section === "pages" && depth === 4) {
     if (["records", "form", "count", "list"].includes(key ?? "")) return kinds;

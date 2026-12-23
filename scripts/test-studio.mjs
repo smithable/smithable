@@ -758,6 +758,55 @@ try {
     },
   );
   await step(
+    "Smith's plan has Report this: with nothing ticked it holds Smithable's words alone, and unused it sends nothing (honest-plan.md §5)",
+    async () => {
+      const sent = [];
+      const watch = heldRoute(async (route) => {
+        if (route.request().method() === "GET") return route.fallback();
+        // The host's own answer is read, and kept from opening an issue.
+        const answer = await (await route.fetch()).json();
+        sent.push(answer);
+        return route.fulfill({ json: { ok: false, message: "Held by the walk" } });
+      });
+      await page.route("**/api/smith-report**", watch);
+      try {
+        const box = page.getByLabel("Describe a change, or ask a question");
+        await box.fill("add a nestbox to customers and a route between the zebrafinches");
+        await box.press("Enter");
+        const proposal = page.getByRole("region", { name: "Proposal", exact: true });
+        await proposal.getByText("I can't do this part").waitFor();
+        const open = proposal.getByRole("button", { name: "Report this", exact: true });
+        const dialog = page.getByRole("dialog", { name: "Report this", exact: true });
+        await open.click();
+        await dialog.locator("[data-always]").waitFor();
+        for (const one of await dialog.getByRole("checkbox").all())
+          if (await one.isChecked()) throw new Error("a part was ticked before the person did");
+        if (!(await dialog.getByRole("radio", { name: "Something is missing" }).isChecked()))
+          throw new Error("a plan's report does not start as something missing");
+        await dialog.getByText("anyone can read").waitFor();
+        await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+        await dialog.waitFor({ state: "detached" });
+        if (sent.length) throw new Error("a report left without Send");
+        await open.click();
+        const always = await dialog.locator("[data-always]").innerText();
+        await dialog.getByRole("button", { name: "Open the issue", exact: true }).click();
+        await dialog.getByText("Held by the walk", { exact: true }).waitFor();
+        const url = new URL(sent[0]?.url ?? "about:blank");
+        const text = `${url.searchParams.get("title")}\n${url.searchParams.get("body")}`;
+        if (sent.length !== 1 || !text.includes(always))
+          throw new Error(`what was sent is not what was shown: ${text}`);
+        if (/zebrafinch|nestbox|customer/i.test(text))
+          throw new Error(`a report with nothing ticked holds the person's words: ${text}`);
+        await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+        await dialog.waitFor({ state: "detached" });
+        await proposal.getByRole("button", { name: "Leave it", exact: true }).click();
+        await proposal.waitFor({ state: "detached" });
+      } finally {
+        await watch.remove(page, "**/api/smith-report**");
+      }
+    },
+  );
+  await step(
     "the app in words is its own tab: sections folded with icons, the first open; a line opens its part in No code, or in Code when chosen; Behavior no longer shows it",
     async () => {
       if (await page.getByRole("region", { name: "The app in words" }).count())

@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import { describe, expect, test } from "vitest";
 import {
   type Advisory,
@@ -86,12 +87,23 @@ describe("versions and ranges", () => {
     expect(inRange("1.169.8", "1.169.5, 1.169.8")).toBe(true);
     expect(inRange("1.169.6", "1.169.5, 1.169.8")).toBe(false);
     expect(inRange("10.0.13", "<= 10.0.12")).toBe(false);
+    const either = "<7.33.4 || >=8.0.0 <8.6.8";
+    expect(["7.33.3", "8.6.7", "7.33.4", "12.30.1"].map((v) => inRange(v, either))).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
   });
 
   test("a range that cannot be read is not guessed at", () => {
     expect(inRange("1.0.0", "all versions")).toBeUndefined();
     expect(inRange("1.0.0", "")).toBeUndefined();
     expect(inRange("1.0.0", ">= 1.0.0, 2.0.0")).toBeUndefined();
+    // Inside one part is enough; outside those that can be read is not a no.
+    expect(inRange("1.0.0", "all versions || < 2.0.0")).toBe(true);
+    expect(inRange("3.0.0", "all versions || < 2.0.0")).toBeUndefined();
+    expect(inRange("3.0.0", "< 2.0.0 ||")).toBeUndefined();
   });
 });
 
@@ -617,6 +629,26 @@ describe("youngPins (T2110)", () => {
     expect(young).toHaveLength(4);
     expect(young.every((y) => y.endsWith("could not be read"))).toBe(true);
   });
+});
+
+test("the daily check reads pnpm's own advisories too: an app's lockfile names it", async () => {
+  const script = fileURLToPath(new URL("../../../scripts/stack-advisories.mjs", import.meta.url));
+  const { profilePins, stackReport } = await import(script);
+  const pins = profilePins();
+  expect(`pnpm@${pins.pnpm}`).toBe(STACK_PROFILE.packageManager);
+  expect(pins).toMatchObject({ ...STACK_PROFILE.dependencies, ...STACK_PROFILE.overrides });
+  const advisory: Advisory = {
+    id: "GHSA-jg5c-8mvg-5wph",
+    severity: "critical",
+    summary: "store escape",
+    repository: "pnpm/pnpm",
+    affects: [{ name: "pnpm", range: ">= 12.0.0, < 12.10.0", patched: "12.10.0" }],
+  };
+  const fetch = async () => Response.json({ versions: {}, time: {} });
+  const failed = async (pnpm: string) =>
+    (await stackReport({ pnpm }, {}, { advisories: [advisory], unread: [] }, { fetch })).failed;
+  expect(await failed("12.6.0")).toBe(1);
+  expect(await failed(pins.pnpm)).toBe(0);
 });
 
 test("the stack report waits for patch age and reports a published advisory immediately", async () => {

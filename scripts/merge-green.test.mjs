@@ -793,6 +793,104 @@ test("the merge is asked for the read head only (T2231)", () => {
   );
 });
 
+// T4845: with --head the named commit is merged or nothing; the branch is never updated for it.
+const SHA = "a".repeat(40);
+const OTHER = "b".repeat(40);
+function mergeNamed(env = {}, { args = ["--head", SHA], state = "BLOCKED", moved = "false" } = {}) {
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  // The head is the named one until `moved` holds; the rest answers for it as for "new".
+  const gh = fakeGh
+    .replace(
+      /^head\(\) .*$/m,
+      () => `head() { if ${moved}; then echo ${OTHER}; else echo ${SHA}; fi; }`,
+    )
+    .replace('[ -e "$d/updated" ] && echo BLOCKED || echo BEHIND', () => `echo ${state}`)
+    .replaceAll("commits/new", `commits/${SHA}`)
+    .replace("--match-head-commit new", `--match-head-commit ${SHA}`);
+  writeFileSync(join(dir, "gh"), gh);
+  for (const head of [SHA, OTHER]) withRead(dir, head);
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r", ...args], {
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...fakeEnv(dir), ...env },
+  });
+  const calls = existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8") : "";
+  const refused = run.stdout.split("\n").filter((line) => line.startsWith("Not merging #587: "));
+  return { run, calls, refused };
+}
+const touched = /--match-head-commit|update-branch|--auto /;
+
+test("--head: the named commit is merged once its checks pass (T4845)", () => {
+  const { run, calls } = mergeNamed();
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /^Merged #587\.$/m);
+  assert.match(calls, new RegExp(`--merge --match-head-commit ${SHA}`));
+  assert.doesNotMatch(calls, /update-branch|--auto /);
+});
+
+test("--head: another head at the start is refused, though it was read (T4845)", () => {
+  const { run, calls, refused } = mergeNamed({}, { moved: "true" });
+  assert.equal(run.status, 1);
+  assert.deepEqual(refused, [
+    `Not merging #587: its head is ${OTHER}, not the ${SHA} this merge was asked for.`,
+  ]);
+  assert.doesNotMatch(calls, touched);
+  assert.doesNotMatch(calls, /--watch/);
+});
+
+test("--head: plain documents too are asked about before their scan and merge (T4845)", () => {
+  const src = readFileSync("scripts/merge-green.sh", "utf8");
+  const plain = src.indexOf('[ -z "$want" ] || asked_head "$(head_sha)"\nif plain_docs; then');
+  assert.ok(plain > 0);
+  // And the head that is scanned and merged, looked up by plain_docs itself.
+  assert.ok(
+    src.startsWith(
+      '  asked_head "$head"\n',
+      src.indexOf("\n", src.indexOf("if plain_docs; then")) + 1,
+    ),
+  );
+});
+
+test("--head: a push while the checks are waited for merges nothing (T4845)", () => {
+  // Seen while they run, and seen first when the script comes back to merge.
+  for (const [moved, env] of [
+    ['[ -e "$d/waiting" ]', {}],
+    ['[ -e "$d/watched" ]', { ON_WATCH: 'touch "$FAKE_GH/watched"' }],
+  ]) {
+    const { run, calls, refused } = mergeNamed(env, { moved });
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.equal(refused.length, 1, run.stdout);
+    assert.match(refused[0], new RegExp(`the head moved from ${SHA} to ${OTHER} while waiting`));
+    assert.doesNotMatch(calls, touched);
+  }
+});
+
+test("--head: a branch behind main or in conflict is refused, never brought up to date (T4845)", () => {
+  for (const [state, why] of [
+    ["BEHIND", /it is behind main/],
+    ["DIRTY", /it has conflicts/],
+  ]) {
+    const { run, calls, refused } = mergeNamed({}, { state });
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.equal(refused.length, 1);
+    assert.match(refused[0], why);
+    assert.doesNotMatch(calls, touched);
+  }
+});
+
+test("--head: a half name is no name (T4845)", () => {
+  for (const args of [
+    ["--head"],
+    ["--head", SHA.slice(0, 9)],
+    ["--head", "main"],
+    ["--head", SHA, "--head", OTHER],
+  ]) {
+    const { run, calls } = mergeNamed({}, { args });
+    assert.deepEqual([run.status, calls], [2, ""], args.join(" "));
+    assert.match(run.stderr, /--head <full sha>/);
+  }
+});
+
 test("a push while the checks run is refused (T2231)", () => {
   const { run, dir } = mergeGreen({ PUSH_AFTER: "waiting", HOLD_WATCH: "1" });
   assert.equal(run.status, 1, run.stdout + run.stderr);

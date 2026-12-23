@@ -1862,6 +1862,12 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
           "kind": "faq",
           "name": "faq",
         },
+        {
+          "button": "home",
+          "buttonSection": "contact",
+          "kind": "callToAction",
+          "name": "callToAction",
+        },
       ],
     },
     {
@@ -6172,7 +6178,8 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
           {
             "kind": "hero",
             "name": "hero",
-            "secondButton": "jobs",
+            "secondButton": "home",
+            "secondButtonSection": "gallery",
           },
           {
             "filters": [
@@ -6213,7 +6220,8 @@ exports[`valid specs > ../../../examples/painter/smithable.yml 1`] = `
         {
           "kind": "hero",
           "name": "hero",
-          "secondButton": "jobs",
+          "secondButton": "home",
+          "secondButtonSection": "gallery",
         },
         {
           "filters": [
