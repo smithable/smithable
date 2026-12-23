@@ -20,6 +20,16 @@ actions:
     custom: true
     input: { order: 'Order!' }
     intent: Close an order.
+  tidyOrder:
+    custom: true
+    input: { order: 'Order!' }
+    touches: { reads: [Customer, User], writes: [Order.status] }
+    intent: Close an order, by what its contract lets it reach.
+  clearOrder:
+    custom: true
+    input: { order: 'Order!' }
+    touches: { writes: [Order] }
+    intent: Replace an order by an empty one.
 queries:
   openOrders:
     custom: true
@@ -45,4 +55,5 @@ pages:
   customers: { crud: Customer }
   orders: { crud: Order, actions: [closeOrder] }
   callers: { crud: Caller }
+  people: { users: manage }
 ledger: { on: Order }

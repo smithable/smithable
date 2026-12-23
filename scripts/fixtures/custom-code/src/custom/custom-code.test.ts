@@ -1,7 +1,10 @@
 // What an app's own code may use (docs/design/custom-code-surface.md): the use modules on a real
 // database, and code from before them, which goes on as it was.
+import { sql } from "drizzle-orm";
 import { expect, test } from "vitest";
+import { runClearOrder } from "#/generated/actions/clear-order.server";
 import { runCloseOrder } from "#/generated/actions/close-order.server";
+import { runTidyOrder } from "#/generated/actions/tidy-order.server";
 import { runDaily } from "#/generated/hooks";
 import { ledger } from "#/generated/plugins/ledger/hooks";
 import { type Caller, currentCaller } from "#/generated/use/caller.server";
@@ -13,6 +16,8 @@ import { asCaller } from "#/kit/caller.server";
 import { caller } from "#/kit/testing";
 import { traced } from "#/kit/trace.server";
 import { Route } from "#/routes/incoming/paymentReceived";
+import { tried as clearing } from "./actions/clear-order";
+import { tried as tidying } from "./actions/tidy-order";
 import { days, greeted } from "./hooks";
 import { openOrders } from "./queries/open-orders";
 
@@ -163,4 +168,104 @@ test("code from before: an incoming call with two arguments", async () => {
   });
   expect((await POST({ request: call })).status).toBe(200);
   expect(greeted).toContain("Bank Ab by paymentReceived");
+});
+
+/** Runs what a test tries as the code of an action that touches some of an order. */
+async function trying(run: NonNullable<typeof tidying.run>, by: Viewer = admin) {
+  const [order] = await orders.list(admin, { where: { number: "A3" } });
+  tidying.run = run;
+  try {
+    await runTidyOrder(by, { order: order?.id as number });
+  } finally {
+    tidying.run = undefined;
+  }
+}
+
+test("what a contract hands out works as the viewer the action was given", async () => {
+  const [a3] = await orders.list(admin, { where: { number: "A3" } });
+  const id = a3?.id as number;
+  await runTidyOrder({ ...sales }, { order: id });
+  expect((await orders.get(admin, id))?.status).toBe("closed");
+  let seen: unknown[] = [];
+  await trying(async (touched, viewer) => {
+    const people = await touched.user.list(viewer, "http://app.test");
+    const ask = { where: { name: "Nordic Timber" }, limit: 1 } as const;
+    seen = [people.users.length > 0, (await touched.customer.list(viewer, ask)).length];
+  });
+  expect(seen).toEqual([true, 1]);
+  // Of the person's own records only: B1 is the admin's.
+  const [b1] = await orders.list(admin, { where: { number: "B1" } });
+  await trying(
+    async (touched, viewer) => {
+      seen = [await touched.order.get(viewer, b1?.id as number)];
+    },
+    { ...sales },
+  );
+  expect(seen).toEqual([null]);
+  // The whole model: also one more and one less.
+  await runClearOrder(admin, { order: id });
+  expect(await numbers({ number: ["A3", "A3-2"] })).toEqual(["A3-2"]);
+  await orders.create(sales, { number: "A3", customerId: customer, dueOn: null });
+});
+
+test("a viewer made up, copied or changed is refused by all a contract hands out", async () => {
+  const [a2] = await orders.list(admin, { where: { number: "A2" } });
+  const id = a2?.id as number;
+  const refused = "not handed out by the app";
+  await trying(
+    async (touched, viewer) => {
+      const wrong: Viewer = { ...(viewer as Viewer), role: "admin" };
+      for (const call of [
+        () => touched.user.list(wrong, "http://app.test"),
+        () => touched.customer.get(wrong, customer),
+        () => touched.customer.list(wrong),
+        () => touched.order.get(wrong, id),
+        () => touched.order.list(wrong),
+        () => touched.order.update(wrong, id, { status: "open" }),
+        () => touched.order.list({ ...(viewer as Viewer) }),
+      ])
+        await expect(call()).rejects.toThrow(refused);
+    },
+    { ...sales },
+  );
+  clearing.run = async (touched, viewer) => {
+    const wrong = { ...(viewer as Viewer), role: "admin" };
+    const values = { number: "X", customerId: customer, dueOn: null };
+    await expect(touched.order.create(wrong, values)).rejects.toThrow(refused);
+    await expect(touched.order.remove(wrong, id)).rejects.toThrow(refused);
+    await expect(touched.order.update(wrong, id, { total: 0 })).rejects.toThrow(refused);
+  };
+  await runClearOrder({ ...sales }, { order: id });
+  clearing.run = undefined;
+  expect((await orders.get(admin, id))?.status).toBe("closed");
+  expect(await numbers({ number: "X" })).toEqual([]);
+});
+
+test("no condition of the database's own, no transaction and no other argument gets through", async () => {
+  const [a1] = await orders.list(admin, { where: { number: "A1" } });
+  const id = a1?.id as number;
+  let reached = 0;
+  const guard = () => void reached++;
+  await trying(async (touched, viewer) => {
+    // @ts-expect-error a condition is by field names
+    await expect(touched.order.list(viewer, { where: sql`1 = 1` })).rejects.toThrow("no field");
+    // @ts-expect-error and there is no third argument
+    await touched.order.list(viewer, {}, guard);
+    // @ts-expect-error only the fields the contract names
+    await touched.order.update(viewer, id, { total: 1_000 });
+    // @ts-expect-error nor a guard, which would be given the transaction
+    await touched.order.update(viewer, id, { status: "closed" }, "changed", [], guard);
+    // @ts-expect-error nothing else is there
+    expect(touched.order.create).toBeUndefined();
+  });
+  clearing.run = async (touched, viewer) => {
+    // @ts-expect-error the same for one more
+    const made = await touched.order.create(viewer, { number: "G", customerId: customer }, guard);
+    // @ts-expect-error and for one less
+    await touched.order.remove(viewer, made.id, true, 0, true);
+  };
+  await runClearOrder(admin, { order: id });
+  clearing.run = undefined;
+  expect(reached).toBe(0);
+  expect(await numbers({ number: "G" })).toEqual([]);
 });

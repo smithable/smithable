@@ -190,7 +190,9 @@ test("closesChanges: a custom action granted by name writes through its own gran
   );
   const server = custom("src/generated/actions/tidy.server.ts") ?? "";
   expect(server).toContain(
-    "appointmentData.update(viewer, id, values, undefined, undefined, undefined, undefined, true)",
+    "appointmentData.update(accepted(viewer as Caller | null), id, values, undefined, undefined, undefined, undefined, true)",
   );
-  expect(server).toContain("appointmentData.remove(viewer, id, together, seen, true)");
+  expect(server).toContain(
+    "appointmentData.remove(accepted(viewer as Caller | null), id, undefined, undefined, true)",
+  );
 });
