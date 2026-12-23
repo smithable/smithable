@@ -579,7 +579,7 @@ export function readSemgrep(
       .split("\n")[0]
       ?.replace(" /src/", " ");
     const path = e.path?.replace(/^\/src\//, "");
-    return `Partly read: ${path && !said?.includes(path) ? `${path}: ` : ""}${said}`;
+    return `Partly read: ${path ? `${path}: ` : ""}${said}`;
   });
   return {
     what: TOOLS.semgrep.what,

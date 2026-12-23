@@ -63,7 +63,7 @@ describe("Semgrep", () => {
       ran(0, '{"results":[],"errors":[{"level":"warn","message":"Syntax error in a.ts"}]}'),
     );
     expect(r).toMatchObject({ ok: true, notes: [LOOKED_FOR, "Partly read: Syntax error in a.ts"] });
-    // Always which file: from its image the scanner says it as /src/…, in the message or beside it.
+    // Always which file, first: from its image the scanner names it as /src/….
     const said = (message: string) =>
       readSemgrep(
         ran(
@@ -75,7 +75,7 @@ describe("Semgrep", () => {
         ),
       ).notes?.[1];
     expect(said("Syntax error at line /src/src/custom/a.ts:2:\n more")).toBe(
-      "Partly read: Syntax error at line src/custom/a.ts:2:",
+      "Partly read: src/custom/a.ts: Syntax error at line src/custom/a.ts:2:",
     );
     expect(said("Timeout")).toBe("Partly read: src/custom/a.ts: Timeout");
   });
