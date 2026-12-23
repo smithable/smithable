@@ -1,0 +1,246 @@
+// `smithable update --security` on a real repository, with stand-ins for the scanners, pnpm and the
+// generator: an update is kept unless it made the app worse than the version before it.
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { readAdvisories } from "./advisories.js";
+import { ensureRepository, git } from "./git.js";
+import type { ProjectWrites } from "./project-writes.js";
+import { readSemgrep, updateSecurity, worsened } from "./security.js";
+import { tempDir } from "./test-dir.js";
+import { captureIo } from "./test-io.js";
+
+let dir: string;
+let bin: string;
+/** What the update writes: the lockfile, moved to fixed versions, and what a test adds. */
+let update: Record<string, string>;
+
+vi.mock("./generate.js", () => ({
+  generate: async (root: string, _io: unknown, { writes }: { writes: ProjectWrites }) => {
+    writes.change(Object.entries(update).map(([name, data]) => ({ path: join(root, name), data })));
+    return 0;
+  },
+}));
+vi.mock("./advisories.js", async (original) => ({
+  ...(await original<typeof import("./advisories.js")>()),
+  readAdvisories: vi.fn(),
+}));
+
+const tool = (name: string, script: string) => {
+  writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`);
+  chmodSync(join(bin, name), 0o755);
+};
+const osv = (...found: [string, string, string][]) =>
+  JSON.stringify({
+    results: [
+      {
+        packages: found.map(([name, version, id]) => ({
+          package: { name, version },
+          vulnerabilities: [{ id }],
+        })),
+      },
+    ],
+  });
+/** Answers one report before the update and another once its lockfile is there. */
+const answers = (name: string, before: string, after: string, status = 0) => {
+  writeFileSync(join(bin, `${name}.before`), before);
+  writeFileSync(join(bin, `${name}.after`), after);
+  tool(
+    name,
+    `if grep -q updated pnpm-lock.yaml; then cat "${bin}/${name}.after"; exit ${status}; fi\ncat "${bin}/${name}.before"`,
+  );
+};
+const leaks = (found: object[]) => {
+  writeFileSync(join(bin, "leaks.json"), JSON.stringify(found));
+  tool("gitleaks", `while [ "$1" != --report-path ]; do shift; done\ncp "${bin}/leaks.json" "$2"`);
+};
+
+const clean = '{"results":[],"errors":[]}';
+const old = { File: ".env", StartLine: 2, RuleID: "generic-api-key", Commit: "abc" };
+
+beforeEach(() => {
+  dir = tempDir("security-update-");
+  bin = tempDir("security-bin-");
+  update = { "pnpm-lock.yaml": "updated\n" };
+  mkdirSync(join(dir, "src"));
+  writeFileSync(join(dir, ".gitignore"), "data/\n");
+  writeFileSync(join(dir, "package.json"), '{"dependencies":{"a":"1.0.0"}}');
+  writeFileSync(join(dir, "pnpm-lock.yaml"), "old\n");
+  writeFileSync(join(dir, "src/a.ts"), "eval(x);\n");
+  ensureRepository(dir);
+  vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+  vi.mocked(readAdvisories).mockResolvedValue({ advisories: [], unread: [] });
+  tool("pnpm", "exit 0");
+  answers("osv-scanner", osv(), osv());
+  answers("semgrep", clean, clean);
+  leaks([]);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+const run = async () => {
+  const head = git(dir, ["rev-parse", "HEAD"]).out;
+  const io = captureIo();
+  const code = await updateSecurity(dir, io);
+  const kept = git(dir, ["rev-parse", "HEAD"]).out !== head;
+  // Kept or not, nothing is left half done.
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+  expect(readFileSync(join(dir, "pnpm-lock.yaml"), "utf8")).toBe(kept ? "updated\n" : "old\n");
+  expect(code).toBe(kept ? 0 : 1);
+  return { kept, said: JSON.stringify(io) };
+};
+
+test("an old key in the history and an advisory with no fix do not stop the update, and are said", async () => {
+  leaks([old]);
+  // The package moved and still has the hole.
+  answers(
+    "osv-scanner",
+    osv(["@x/a", "1.0.0", "GHSA-1"], ["b", "1.0.0", "GHSA-2"]),
+    osv(["@x/a", "1.0.1", "GHSA-1"]),
+    1,
+  );
+  const { kept, said } = await run();
+  expect(kept).toBe(true);
+  expect(said).toContain("These were there before the update");
+  expect(said).toContain("Secrets: .env:2  generic-api-key");
+  expect(said).toContain("Dependencies: @x/a@1.0.1: GHSA-1");
+});
+
+test("failing tests or a failing type check refuse it, as what they are", async () => {
+  leaks([old]);
+  tool("pnpm", '[ "$1" != test ]');
+  const tests = await run();
+  expect(tests.kept).toBe(false);
+  expect(tests.said).toContain("Tests: this failed.");
+  // Not blamed on what was there before.
+  expect(tests.said).not.toContain("new with the update");
+  tool("pnpm", '[ "$1" != typecheck ]');
+  expect((await run()).said).toContain("Type check: this failed.");
+});
+
+test("a scan that could not run refuses it, also where it had run before", async () => {
+  leaks([old]);
+  tool("semgrep", "echo no rules >&2; exit 2");
+  const scan = await run();
+  expect(scan.kept).toBe(false);
+  expect(scan.said).toContain("Code: this could not be checked.");
+  answers("semgrep", clean, "", 2);
+  expect((await run()).kept).toBe(false);
+  answers("semgrep", clean, clean);
+  tool("gitleaks", "exit 1");
+  expect((await run()).said).toContain("Secrets: this could not be checked.");
+  leaks([old]);
+  // The lists read a moment ago are kept for an hour.
+  rmSync(join(dir, "data"), { recursive: true });
+  vi.mocked(readAdvisories).mockResolvedValue({ advisories: [], unread: ["a"] });
+  expect((await run()).said).toContain("Dependencies, at their source: this could not be checked.");
+});
+
+test("a scan that could not run before the update refuses it, whatever the one after finds", async () => {
+  for (const [found, status] of [
+    [osv(["a", "1.0.0", "GHSA-1"]), 1],
+    [osv(), 0],
+  ] as const) {
+    answers("osv-scanner", "not a report", found, status);
+    const { kept, said } = await run();
+    expect(kept).toBe(false);
+    expect(said).toContain("Dependencies: this could not be checked before the update");
+  }
+});
+
+test("a finding whose code or commit cannot be told is never taken for an old one", async () => {
+  const at = (rule: string) =>
+    JSON.stringify({
+      results: [{ path: join(dir, "src/gone.ts"), start: { line: 4 }, check_id: rule }],
+      errors: [],
+    });
+  // The same last word of two rules, and even the same rule at the same place.
+  for (const rule of ["two.example", "one.example"]) {
+    answers("semgrep", at("one.example"), at(rule));
+    const { kept, said } = await run();
+    expect(kept).toBe(false);
+    expect(said).toContain("Code: cannot be compared with before the update");
+  }
+  answers("semgrep", clean, clean);
+  leaks([{ ...old, Commit: undefined }]);
+  expect((await run()).said).toContain("Secrets: cannot be compared with before the update");
+});
+
+test("a new finding refuses it: another advisory, or the same one a second time", async () => {
+  const one = osv(["a", "1.0.0", "GHSA-1"]);
+  answers("osv-scanner", one, osv(["a", "1.0.0", "GHSA-1"], ["a", "1.0.0", "GHSA-9"]), 1);
+  const { kept, said } = await run();
+  expect(kept).toBe(false);
+  expect(said).toContain("Dependencies: new with the update, a@1.0.0: GHSA-9");
+  answers("osv-scanner", one, osv(["a", "1.0.0", "GHSA-1"], ["a", "2.0.0", "GHSA-1"]), 1);
+  expect((await run()).kept).toBe(false);
+});
+
+test("a code finding is the same where its line moved, and new where its code is", async () => {
+  const at = (line: number) =>
+    JSON.stringify({
+      results: [
+        { path: join(dir, "src/a.ts"), start: { line }, end: { line }, check_id: "x.eval" },
+      ],
+      errors: [],
+    });
+  answers("semgrep", at(1), at(3));
+  update["src/a.ts"] = "// new\n// lines\n  eval(x);\n";
+  expect((await run()).kept).toBe(true);
+
+  git(dir, ["reset", "-q", "--hard", "HEAD~1"]);
+  update["src/a.ts"] = "// new\n// lines\neval(input);\n";
+  const { kept, said } = await run();
+  expect(kept).toBe(false);
+  expect(said).toContain("Code: new with the update");
+});
+
+test("with nothing to update, what was there before is said and nothing is refused", async () => {
+  leaks([old]);
+  update = {};
+  const io = captureIo();
+  expect(await updateSecurity(dir, io)).toBe(0);
+  expect(JSON.stringify(io)).toContain("Already up to date.");
+});
+
+test("two rules with the same last word are two findings", async () => {
+  const at = (rule: string) =>
+    JSON.stringify({
+      results: [{ path: join(dir, "src/a.ts"), start: { line: 1 }, check_id: rule }],
+      errors: [],
+    });
+  answers("semgrep", at("one.example"), at("two.example"));
+  const { kept, said } = await run();
+  expect(kept).toBe(false);
+  expect(said).toContain("Code: new with the update");
+});
+
+test("a package known to be malicious is never carried along", () => {
+  const found = (finding: string, key: string) => [
+    { what: "Dependencies", by: "t", ok: false, findings: [finding], keys: [key] },
+  ];
+  const bad = found("a@1.0.0: MAL-2026-1", "a MAL-2026-1");
+  expect(worsened(bad, bad)).toMatchObject({
+    refused: ["Dependencies: a malicious package, a@1.0.0: MAL-2026-1"],
+    carried: [],
+  });
+  // Only an advisory's own id: the letters in a line of code are not one.
+  const code = found("src/a.ts:1  eval", "src/a.ts x.eval const id = MAL-1");
+  expect(worsened(code, code).refused).toEqual([]);
+});
+
+test("the image's paths and the installed tool's are both read for the code", () => {
+  const report = (path: string) =>
+    readSemgrep(
+      {
+        status: 0,
+        stdout: JSON.stringify({ results: [{ path, start: { line: 1 }, check_id: "x.eval" }] }),
+        stderr: "",
+        by: "t",
+      },
+      () => "  eval(x);",
+    ).keys;
+  expect(report("/src/src/a.ts")).toEqual(["/src/src/a.ts x.eval eval(x);"]);
+  expect(readSemgrep({ status: 0, stdout: clean, stderr: "", by: "t" }).keys).toEqual([]);
+});
