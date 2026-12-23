@@ -153,7 +153,9 @@ function ownErrors(files: { path: string; content: string }[]): string[] {
     });
     expect(error).toBeUndefined();
     // It did read the app: without its packages there is always something of theirs to report.
-    expect(stdout).toMatch(/^src\/generated\/.*error TS2307: Cannot find module 'drizzle-orm'/m);
+    expect(stdout).toMatch(
+      /^src\/(generated|db)\/.*error TS2307: Cannot find module 'drizzle-orm/m,
+    );
     expect(stdout).not.toContain("error TS2688");
     return stdout.split("\n").filter((line) => OWN.test(line));
   } finally {
@@ -307,3 +309,26 @@ test.each([
   const signedIn = "signIn: { providers: [email] }\ndefaultAccess: private";
   expect(ownErrors(generated(text, "", "", signedIn))).toEqual([]);
 });
+
+// An app that keeps no records (T4782): its activity has no record to look up, and with the landing page
+// not at "/" its frame asks about no page.
+test.each([
+  ["at /, with sign-in", "/", "signIn: { providers: [email] }\ndefaultAccess: private"],
+  ["elsewhere, with sign-in", "/welcome", "signIn: { providers: [email] }\ndefaultAccess: private"],
+  ["at /, without sign-in", "/", "signIn: none"],
+  ["elsewhere, without sign-in", "/welcome", "signIn: none"],
+])(
+  "a custom incoming call, no models and a landing page %s",
+  { timeout: 120_000 },
+  (_, route, signIn) => {
+    const text = `smithable: 0.1
+app: { name: Relay }
+incoming:
+  deployed: { custom: true }
+pages:
+  home: { route: ${route}, landing: { hero: {} } }
+`;
+    const files = generated(text, "", "", `${signIn}\npublic: { pages: [home] }`);
+    expect(ownErrors(files)).toEqual([]);
+  },
+);
