@@ -100,3 +100,12 @@ export function wrongWay(request: Request, blocked: string[]) {
 }
 const cleaner = { sanitize: (html: string) => html };
 export const NotCleaned = ({ note }: { note: string }) => <p dangerouslySetInnerHTML={{ __html: cleaner.sanitize(note) }} />; // raw-html
+export const z1 = (request: Request) => {
+  if (request.headers.get("origin") === "https://bad.example") return new Response(null, { status: 403 });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+};
+export const z2 = (request: Request) => {
+  if (request.headers.get("host") !== "example.com") return new Response(null, { status: 403 });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+};
+export const z3 = (name: string) => new Function(name, "return 1"); // text-as-code
