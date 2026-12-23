@@ -166,6 +166,9 @@ export function Preview({
   const [draftAddress, setDraftAddress] = useState<string>();
   const typed = draftAddress ?? previewPath;
   const frame = useRef<HTMLIFrameElement>(null);
+  // The page being left once another is asked for: where it says it is, late, is no longer news. It
+  // would put its own address back before the new frame takes the one asked for (T4999).
+  const leaving = useRef<Window | null>(null);
   // Ctrl+R with the pointer over the preview reloads the preview alone (Johan, 2026-10-10); with
   // the preview focused, its page's editor does the same.
   const over = useRef(false);
@@ -281,6 +284,7 @@ export function Preview({
     const onMessage = (e: MessageEvent) => {
       if (!isPreviewMessage(e) || e.data.type !== "navigated" || e.data.path === current.current)
         return;
+      if (e.source === leaving.current) return;
       const path = e.data.path;
       current.current = path;
       // Follow the frame's location without replacing an address the user is editing.
@@ -374,6 +378,7 @@ export function Preview({
         (!wanted.startsWith("/") && title.toLowerCase().includes(wanted))),
   );
   const open = (path: string) => {
+    leaving.current = frame.current?.contentWindow ?? null;
     current.current = path.startsWith("/") ? path : `/${path}`;
     // A Go report repeats this same path, so the navigation listener has nothing to update.
     try {
