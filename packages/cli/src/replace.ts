@@ -484,11 +484,11 @@ export async function replaceProject(
           ...options,
           // What was closed to visitors is said here too, as with a draft (T4951).
           onDraft: (files, assumptions) => progress("building", files, assumptions),
+          // What was answered keeps the starter as private as it would the draft (T4951).
+          answers: to.answers,
           ...(to.describe
             ? {
                 describe: to.describe,
-                // What was answered keeps the starter as private as it would the draft (T4951).
-                answers: to.answers,
                 yes: true,
                 starterOnly: why.replace(/^./, (c) => c.toUpperCase()),
               }

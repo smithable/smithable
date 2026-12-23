@@ -448,6 +448,7 @@ export async function create(
   // Also when that starter is named with it (the hosted form passes the one `clarify` picked,
   // which is this one). Another starter named, or answers to questions, are for the model.
   let prepared: Record<string, string> | undefined;
+  let edited: string | undefined;
   const read =
     !saved && options.describe && !options.from && !options.answers
       ? knownStart(options.describe)
@@ -455,8 +456,6 @@ export async function create(
   const known = read && (starter === undefined || starter === read.name) ? read : undefined;
   if (known) {
     starter = known.name;
-    const words = options.describe ?? "";
-    options = { ...options, describe: undefined };
     if (known.edit.kind === "same")
       io.out(`This is the ${known.name} starter's own description: no model is needed.\n`);
     else {
@@ -478,11 +477,9 @@ export async function create(
           )
           .join("")}${known.edit.notes.map((n) => `${n}\n`).join("")}`,
       );
-      // An edited description is a description: it opens nothing by its words (T4951).
-      const kept = keptPrivate(prepared, words);
-      prepared = kept.files;
-      if (kept.assumption) io.out(`${kept.assumption.question} ${kept.assumption.chosen}\n`);
+      edited = options.describe;
     }
+    options = { ...options, describe: undefined };
   }
   // The kind of app the no-model reader settled, as the questions step and Studio take it; else
   // the starter that shares the most words. A model, when there is one, still picks below.
@@ -567,6 +564,7 @@ export async function create(
   // skipping the choice (the word match knows only English).
   const asking = !options.unattended && !options.yes && !options.answers;
   let accessAnswer: AccessChoice | undefined;
+  let answered = Boolean(options.answers);
   if (
     description &&
     !saved &&
@@ -607,6 +605,7 @@ export async function create(
     if (asking && questions.length) {
       const answers = await askQuestions(io, questions);
       if (answers === undefined) return 1;
+      answered ||= answers.some((a) => a.answer.trim());
       const chosen = answers.find((a) => a.question === access?.question);
       if (chosen) accessAnswer = accessChoice(chosen.answer);
       description = describedWith(description, answers);
@@ -627,18 +626,6 @@ export async function create(
   if (website?.contentMode === "sample" && description)
     description = replaceSitePersonalText(description, website.personalMap, { context: "text" });
   let files = saved?.files ?? prepared ?? (STARTERS[name] as Record<string, string>);
-  // What does not pass the draft below is kept private here (T4951): a starter named with answers
-  // and no description, and a draft previewed by a version that still read the words for it.
-  const words = saved
-    ? saved.description
-    : options.answers && !description
-      ? answeredWith("", options.answers)
-      : undefined;
-  if (words !== undefined) {
-    const kept = keptPrivate(files, words);
-    files = kept.files;
-    if (kept.assumption) io.out(`${kept.assumption.question} ${kept.assumption.chosen}\n`);
-  }
   const fullWebsiteImport = website?.contentMode === "full" && !options.websiteOwnerDescription;
   const rejectInvalidWebsite = (draft: Record<string, string>): boolean => {
     if (!fullWebsiteImport) return false;
@@ -669,6 +656,8 @@ export async function create(
   // Whether a drafted app's missing example records are said: not when none were asked for.
   const writesSamples =
     !starterOnly && options.sampleData !== false && process.env.SMITHABLE_NO_SAMPLES !== "1";
+  type Draft = Extract<Awaited<ReturnType<typeof draftProject>>, { kind: "draft" }>;
+  let draft: Draft | undefined;
   if (description && !saved) {
     // Said as what the person got and what not (Fable M647): the starter unchanged, not an app made
     // from the description; in Studio too, as the first of the draft's assumptions.
@@ -685,7 +674,7 @@ export async function create(
     // Drafting as operations (an empty app, one checked operation at a time; the default, see
     // docs/benchmarks/draft-modes-*.md) or as whole files adapted from the starter.
     options.onStage?.("drafting");
-    const draft: Awaited<ReturnType<typeof draftProject>> = starterOnly
+    const outcome: Awaited<ReturnType<typeof draftProject>> = starterOnly
       ? {
           kind: "draft",
           files,
@@ -727,15 +716,16 @@ export async function create(
               : {}),
           });
     // A draft no model answered says why below, not "No model was used".
-    if (draft.usage.length || draft.kind !== "failed") io.out(`${usageLine(draft.usage)}\n`);
+    if (outcome.usage.length || outcome.kind !== "failed") io.out(`${usageLine(outcome.usage)}\n`);
     if (budgetFailed()) return 1;
-    if (draft.kind === "failed") {
+    if (outcome.kind === "failed") {
       const next = nextModelHint(providers);
       io.err(
-        `${draft.message}\n${next ? `${next}\n` : ""}Without a model, start from a starter: smithable new ${dir} --starter ${name}\n`,
+        `${outcome.message}\n${next ? `${next}\n` : ""}Without a model, start from a starter: smithable new ${dir} --starter ${name}\n`,
       );
       return 1;
     }
+    draft = outcome;
     if (
       website &&
       Object.keys(draft.files).some(
@@ -767,11 +757,22 @@ export async function create(
       if (language.files.content !== undefined)
         files = { ...files, "smithable.content.yml": language.files.content };
     }
-    // Kept private unless our own question was answered yes, whatever the draft kept (T767, T4951).
-    if (!website && description) {
-      const kept = keptPrivate(files, description);
-      files = kept.files;
-      if (kept.assumption) draft.assumptions = [...(draft.assumptions ?? []), kept.assumption];
+  }
+  // The one place that settles what visitors see (T767, T4951), passed once by every way in: a
+  // draft, a starter, an edit of its description, a saved preview, a site brought in. Given no words
+  // and no answer, a starter stays as it is; so does a public site brought in with no answer.
+  const given =
+    website && !answered
+      ? undefined
+      : (description ??
+        edited ??
+        (options.answers ? answeredWith("", options.answers) : undefined));
+  const kept = keptPrivate(files, given);
+  files = kept.files;
+  if (kept.assumption && draft) draft.assumptions = [...(draft.assumptions ?? []), kept.assumption];
+  else if (kept.assumption) io.out(`${kept.assumption.question} ${kept.assumption.chosen}\n`);
+  if (draft && description) {
+    if (!website) {
       // And each person's records their own, where the draft made everyone's shared (T857).
       const own = keptOwn(
         files,

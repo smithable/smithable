@@ -371,19 +371,20 @@ function perRole(
  * the result lets anyone read a kind of record and the person did not choose that (visitorsMayLook,
  * our own question's yes), it is closed by setPublic in the same build, the pages that list those
  * records too, and said as an assumption with where to open it. However public the description
- * sounds, and whatever the draft made of it: that is a guess, and this is not guessed.
+ * sounds, and whatever the draft made of it: that is a guess, and this is not guessed. `given` is
+ * the description with its answers; undefined is neither, a starter taken as it is.
  */
 export function keptPrivate(
   files: Record<string, string>,
-  description: string,
+  given: string | undefined,
 ): { files: Record<string, string>; assumption?: Assumption } {
-  if (visitorsMayLook(description)) return { files };
+  if (given === undefined || visitorsMayLook(given)) return { files };
   const spec = files["smithable.yml"];
   const authText = files["smithable.auth.yml"];
   if (!spec || !authText) return { files };
   const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
   const auth = ir && validateAuth({ path: "smithable.auth.yml", text: authText }, ir).auth;
-  if (!ir || !auth || auth.signIn === "none" || !auth.public.read.length) return { files };
+  if (!ir || !auth?.public.read.length) return { files };
   const read = auth.public.read;
   const kinds = read.join(", ");
   const { pages, steps, untouched } = closedParts(

@@ -1,0 +1,171 @@
+// Every way into a first build, against every kind of answer (T4951): visitors see records only by
+// our own question's yes, or in a starter taken as it is, with no description and no answer.
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describedWith, visitorsQuestion } from "@smithable/ai";
+import { validateAuth } from "@smithable/core";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { run } from "./cli.js";
+import { keptPrivate } from "./new-access.js";
+import { replaceProject } from "./replace.js";
+import { STARTERS } from "./starters.gen.js";
+import { tempDir } from "./test-dir.js";
+
+const model = vi.hoisted(() => ({ clarify: vi.fn(), draft: vi.fn(), providers: vi.fn() }));
+vi.mock("@smithable/ai", async (original) => ({
+  ...(await original<typeof import("@smithable/ai")>()),
+  clarifyProject: model.clarify,
+  draftProjectByOperations: model.draft,
+}));
+vi.mock("./ask.js", async (original) => ({
+  ...(await original<typeof import("./ask.js")>()),
+  providersFor: model.providers,
+}));
+vi.mock("./generate.js", () => ({ generate: async () => 0 }));
+vi.mock("./git.js", async (original) => ({
+  ...(await original<typeof import("./git.js")>()),
+  ensureRepository: vi.fn(),
+}));
+vi.mock("./io.js", async (original) => ({
+  ...(await original<typeof import("./io.js")>()),
+  exec: () => 0,
+}));
+
+const starter = STARTERS.booking as Record<string, string>;
+const ours = visitorsQuestion().question;
+const asked = (answer: string) => (text: string) =>
+  describedWith(text, [{ question: ours, answer }]);
+
+/** Each kind of answer: folded into the description as Studio does, or given as `--answers`. */
+const ANSWERS: Record<string, { fold?: (text: string) => string; flag?: string; yes?: true }> = {
+  none: {},
+  "our Yes": { fold: asked("Yes, they can look"), yes: true },
+  "our No": { fold: asked("No, nothing") },
+  "our question, limited": { fold: asked("Yes, for members") },
+  "our question, unclear": { fold: asked("Not sure") },
+  "another question's yes": {
+    fold: (text) =>
+      describedWith(text, [{ question: "Is it public?", answer: "Yes, they can look" }]),
+  },
+  "numbered yes": { flag: "Yes, they can look" },
+  "numbered no": { flag: "No, nothing" },
+};
+const DESCRIPTIONS = {
+  "no description": undefined,
+  "a description": "A public booking site where visitors see the sessions",
+};
+type Row = [starter: string, description: string, answer: string, open: boolean];
+const rows: Row[] = ["named", "not named"].flatMap((named) =>
+  Object.keys(DESCRIPTIONS).flatMap((description) =>
+    Object.entries(ANSWERS).map(([answer, { yes }]): Row => {
+      const asItIs = description === "no description" && answer === "none";
+      return [named, description, answer, asItIs || yes === true];
+    }),
+  ),
+);
+
+const reads = (files: Record<string, string>) =>
+  validateAuth({ path: "smithable.auth.yml", text: files["smithable.auth.yml"] ?? "" }).auth?.public
+    .read ?? [];
+const NOTICE = /Nobody: kept private until .* To open them: Who can, under No code/;
+const input = (description: string, answer: string) => {
+  const text = DESCRIPTIONS[description as keyof typeof DESCRIPTIONS];
+  const { fold, flag } = ANSWERS[answer] ?? {};
+  // A folded answer is part of the description, also where nothing else was said.
+  return { describe: fold ? fold(text ?? "") : text, answers: flag };
+};
+
+beforeEach(() => {
+  vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
+  vi.stubEnv("SMITHABLE_NO_SAMPLES", "1");
+  vi.stubEnv("XDG_CACHE_HOME", tempDir("visitors-cache-"));
+  model.clarify.mockResolvedValue({ starter: "booking", questions: [], usage: [] });
+  model.draft.mockImplementation(async () => ({ kind: "draft", usage: [], files: starter }));
+});
+afterEach(() => vi.unstubAllEnvs());
+
+test("the table has only the two open kinds of row", () => {
+  expect(rows).toHaveLength(32);
+  const open = rows.filter((row) => row[3]).map((row) => `${row[1]}, ${row[2]}`);
+  expect([...new Set(open)].sort()).toEqual([
+    "a description, our Yes",
+    "no description, none",
+    "no description, our Yes",
+  ]);
+});
+
+for (const [setUp, providers] of [
+  ["a model", [{ name: "fixture" }]],
+  ["no model", []],
+] as const) {
+  test.each(rows)(
+    `command line, ${setUp}: starter %s, %s, answer: %s: open %s`,
+    async (named, description, answer, open) => {
+      model.providers.mockReturnValue([...providers]);
+      // With nothing said at all the command line makes its own default, named here to have records.
+      const { describe, answers } = input(description, answer);
+      const name = named === "named" || !describe ? ["--starter", "booking"] : [];
+      const dir = join(tempDir("visitors-"), "app");
+      let told = "";
+      const io = { out: (t: string) => (told += t), err: (t: string) => (told += t) };
+      const args = [
+        ...["new", dir, "--yes", ...name],
+        ...(describe ? ["--describe", describe] : []),
+        ...(answers ? ["--answers", answers] : []),
+      ];
+      expect(await run(args, io), told).toBe(0);
+      const auth = readFileSync(join(dir, "smithable.auth.yml"), "utf8");
+      expect(reads({ "smithable.auth.yml": auth }).length > 0).toBe(open);
+      expect(NOTICE.test(told)).toBe(!open);
+    },
+  );
+
+  // Studio takes no build without a description, so those rows are not its own.
+  test.each(rows.filter((row) => input(row[1], row[2]).describe))(
+    `Studio, ${setUp}: starter %s, %s, answer: %s: open %s`,
+    async (named, description, answer, open) => {
+      model.providers.mockReturnValue([...providers]);
+      const dir = tempDir("visitors-studio-");
+      mkdirSync(join(dir, "node_modules"));
+      let chosen = "";
+      let told = "";
+      const io = { out: (t: string) => (told += t), err: (t: string) => (told += t) };
+      const to = {
+        ...input(description, answer),
+        ...(named === "named" ? { starter: "booking" } : {}),
+      };
+      const code = await replaceProject(dir, io, to, (_stage, _files, assumptions) => {
+        if (assumptions) chosen = assumptions.map((a) => a.chosen).join("\n");
+      });
+      expect(code, told).toBe(0);
+      const auth = readFileSync(join(dir, "smithable.auth.yml"), "utf8");
+      expect(reads({ "smithable.auth.yml": auth }).length > 0).toBe(open);
+      expect(NOTICE.test(chosen)).toBe(!open);
+    },
+  );
+}
+
+test.each(rows.filter((row) => row[0] === "named" && !ANSWERS[row[2]]?.flag))(
+  "the function: starter %s, %s, answer: %s: open %s",
+  (_named, description, answer, open) => {
+    const kept = keptPrivate(starter, input(description, answer).describe);
+    expect(reads(kept.files).length > 0).toBe(open);
+    expect(NOTICE.test(kept.assumption?.chosen ?? "")).toBe(!open);
+  },
+);
+
+test("a draft that came out with no sign-in is closed by the same rule", () => {
+  const files = {
+    "smithable.yml":
+      "smithable: 0.1\napp: { name: A, description: B }\nmodels:\n  Artifact: { fields: { name: string! } }\npages:\n  artifacts: { crud: Artifact }\n",
+    "smithable.auth.yml":
+      "smithableAuth: 0.1\nsignIn: none\npublic:\n  pages: [artifacts]\n  read: [Artifact]\n",
+  };
+  expect(reads(files)).toEqual(["Artifact"]);
+  const kept = keptPrivate(files, "A public archive");
+  expect(reads(kept.files)).toEqual([]);
+  expect(kept.assumption?.chosen).toMatch(NOTICE);
+  expect(reads(keptPrivate(files, asked("Yes, they can look")("An archive")).files)).toHaveLength(
+    1,
+  );
+});
