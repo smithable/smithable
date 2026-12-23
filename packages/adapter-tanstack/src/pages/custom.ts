@@ -204,8 +204,9 @@ export interface CustomSectionProps {
 export const customPageStub = (
   component: string,
 ) => `// Your page. Smithable created this file once and never changes it; the route around it (access,
-// menu, texts) is generated from smithable.yml. Read data with the functions in
-// src/generated/<model>.server.ts inside a createServerFn: they apply the access rules.
+// menu, texts) is generated from smithable.yml. Read data inside a createServerFn with the
+// functions in #/generated/use/<model>.server, passing them await currentCaller() from
+// #/generated/use/caller.server: they apply the access rules.
 import type { CustomPageProps } from "#/generated/custom";
 import { PageHeader } from "#/kit/AppShell";
 

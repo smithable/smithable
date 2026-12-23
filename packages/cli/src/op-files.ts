@@ -10,6 +10,7 @@ import {
 import type { loadPlugins } from "./plugins.js";
 import { treeText } from "./secrets.js";
 import { projectThemeFiles, projectThemes, projectTranslations } from "./validate.js";
+import { writtenCode } from "./written-code.js";
 
 export const SPEC = "smithable.yml";
 export const CONTENT = "smithable.content.yml";
@@ -58,5 +59,6 @@ export function projectFiles(dir: string, plugins: ReturnType<typeof loadPlugins
       }),
     ),
     translations: projectTranslations(dir),
+    written: writtenCode(dir),
   };
 }

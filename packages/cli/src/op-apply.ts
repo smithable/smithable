@@ -31,6 +31,7 @@ import {
   validateUx,
   verificationBefore,
 } from "@smithable/core";
+import { movedInList, ownTaken } from "./custom-code.js";
 import { endSessions, pruneSnapshots, restoreDatabase, snapshotDatabase } from "./database.js";
 import { generate, type MigrationPlan } from "./generate.js";
 import {
@@ -82,6 +83,7 @@ import {
   runDeeper,
   typecheckCheck,
 } from "./verify.js";
+import { moveCode } from "./written-code.js";
 
 const OPLOG = ".smithable/oplog.jsonl";
 
@@ -363,6 +365,18 @@ export async function applyAndCheckpoint(
     .ir as SpecIR;
   const v = verifyBefore();
   result.verification = v;
+  // The written code of an action or a query goes or moves with it.
+  const written = moveCode(dir, result.effects);
+  if (typeof written === "string") {
+    io.err(`${written}\n`);
+    return 1;
+  }
+  // The project's other files that take the code from where it was.
+  for (const file of new Set(ownTaken(dir, written.gone).map((t) => t.file))) {
+    const says = `${file} uses what changes and may need updating.`;
+    if (!v.consequences.some((c) => c.says === says))
+      v.consequences.push({ about: "custom-code", says, undo: "full" });
+  }
   const consequences = flags.confirmation ? v.consequences.map((entry) => ({ ...entry })) : [];
   countConsequences(dir, before, result.effects, v.consequences);
 
@@ -672,6 +686,7 @@ export async function applyAndCheckpoint(
       write(join(dir, translationPath(language)), text);
     for (const path of result.removed) changes.push({ path: join(dir, path), data: null });
     for (const file of result.added) write(join(dir, file.path), file.text);
+    changes.push(...written.changes, ...movedInList(dir, written.moved));
     for (const file of placed?.files ?? []) write(join(dir, file.path), file.bytes);
     for (const file of placed?.texts ?? [])
       changes.push({ path: join(dir, file.path), data: file.text || null });
@@ -870,6 +885,13 @@ export async function applyAndCheckpoint(
     const summary = `${result.description}${prepared ? `: ${prepared.rows.length} added` : ""}.`;
     if (flags.outcome) flags.outcome.summary = summary;
     io.out(`${summary} Undo with: ${flags.mcp ? "smithable_undo" : "smithable undo"}\n`);
+    if (written.gone.length) {
+      const to = [...written.moved].map(([from, path]) => `${from} is now ${path}`);
+      const taken = written.gone.filter((path) => !written.moved.has(path));
+      if (taken.length) to.push(`${taken.join(" and ")} went with it`);
+      const others = v.consequences.filter((c) => c.about === "custom-code").map((c) => c.says);
+      io.out(`${[`${to.join("; ")}.`, ...others].join("\n")}\n`);
+    }
     // A merge or a split is the app's own work; any other action without "on" is custom code.
     if (operation?.name === "addAction" && !args.on && !args.merge && !args.split)
       io.out(actionNote(String(args.action)));

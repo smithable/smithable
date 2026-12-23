@@ -1,5 +1,5 @@
 import type { FieldIR, ModelIR, SpecIR } from "@smithable/core";
-import { camel, kebab } from "@smithable/core";
+import { camel, isMoney, kebab } from "@smithable/core";
 
 // The formula tree comes from @smithable/core's parser; only its shape is needed here.
 type Expr = NonNullable<FieldIR["formula"]>;
@@ -30,8 +30,6 @@ function tsType(field: FieldIR): string {
       return "string";
   }
 }
-
-const isMoney = (field: FieldIR) => field.type.kind === "scalar" && field.type.name === "money";
 
 const isDecimal = (field: FieldIR) => field.type.kind === "scalar" && field.type.name === "decimal";
 

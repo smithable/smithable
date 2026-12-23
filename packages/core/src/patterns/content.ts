@@ -2,10 +2,9 @@
 
 import { isMap, type ParsedNode } from "yaml";
 import { type At, checkKeys, mapEntries, type ParseContext, readString } from "../context.js";
-import { type FieldIR, type PatternOf, type SpecIR, USER_MODEL } from "../ir.js";
+import { type FieldIR, type PatternOf, type SpecIR, titleField, USER_MODEL } from "../ir.js";
 import { capitalize } from "../naming.js";
 import type { PagePattern } from "../patterns.js";
-import { titleField } from "../samples.js";
 import { articlesOperations, legalOperations } from "../sections/page-operations.js";
 import { didYouMean } from "../suggest.js";
 import { DATES, fieldEffect } from "./shared.js";
