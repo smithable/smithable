@@ -163,23 +163,32 @@ export function openButtons(files: ProjectFiles, done: Step[]): ProjectFiles {
       const page = now()?.ir.pages.find((p) => p.id === id);
       return page ? partSections(page) : [];
     };
-    for (const section of parts()) {
-      if (shut(section.button)) mend(id, section, "button");
-      if (shut(section.secondButton)) mend(id, section, "secondButton");
-    }
+    // First buttons before second ones, which are left out beside a first one to the same form.
+    const moved = new Set<string>();
+    const first = (section: PageSection) => {
+      if (mend(id, section, "button")) moved.add(section.name);
+    };
+    for (const section of parts()) if (shut(section.button)) first(section);
     // A button that names no page opens where the page's others do, or the app's first page.
     const ir = now()?.ir;
-    const first = ir?.navigation
+    const home = ir?.navigation
       .flatMap((m) => m.pages)
       .find((p) => ir.pages.find((o) => o.id === p)?.pattern.kind !== "landing");
-    const unsaid = parts().find((s) => s.button && !s.buttonSection)?.button ?? first;
-    if (!shut(unsaid)) continue;
-    for (const section of parts())
-      if (
-        !section.button &&
-        (section.kind === "callToAction" || (section.kind === "hero" && !section.hideButton))
-      )
-        mend(id, section, "button");
+    if (shut(parts().find((s) => s.button && !s.buttonSection)?.button ?? home))
+      for (const section of parts())
+        if (
+          !section.button &&
+          (section.kind === "callToAction" || (section.kind === "hero" && !section.hideButton))
+        )
+          first(section);
+    for (const section of parts()) {
+      const same =
+        section.buttonSection !== undefined &&
+        section.secondButtonSection === section.buttonSection &&
+        section.secondButton === section.button;
+      if (shut(section.secondButton) || (same && moved.has(section.name)))
+        mend(id, section, "secondButton");
+    }
   }
   return next;
 }

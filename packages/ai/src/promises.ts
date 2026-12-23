@@ -345,53 +345,67 @@ const FOR_WHOM =
 /** What becomes of an enquiry once sent, which says nothing of who may send it. */
 const READS =
   /(?<!\p{L})(?:see|sees|read|reads|view|views|visible|open|opens|access|answer\p{L}*|repl(?:y|ies)|handle\p{L}*|manage[sd]?|follow\p{L}*|gets?|receive\p{L}*|shown|go|goes|comes?|läs\p{L}*|ser?|synlig\p{L}*|svara\p{L}*)(?!\p{L})|(?<!\p{L})(?:to|till) (?:the |our |vår\p{L}* )?(?:staff|team|crew|personal\p{L}*)(?!\p{L})/iu;
-/** Who may send it, in the sentence after "send an enquiry": "Only members can send one." */
+/**
+ * Who may send it, in the sentence after "send an enquiry": "Only members can send one to us." Whom it
+ * is sent to is part of the match, so in "We send it on to the team" nothing is left that closes it.
+ */
 const SEND_IT =
-  /(?<!\p{L})(?:us(?:e|es|ing)|fill|send|submit|använd\p{L}*|fyll\p{L}*|skick\p{L}*)(?: in| out| i| in)? (?:it|them|one|den|det|en)(?!\p{L})(?! (?:on|to|till|vidare)(?!\p{L}))/iu;
+  /(?<!\p{L})(?:us(?:e|es|ing)|fill|send|submit|använd\p{L}*|fyll\p{L}*|skick\p{L}*)(?: in| out| i| in)? (?:it|them|one|den|det|en)(?!\p{L})(?: on| vidare)?(?: (?:to|till) (?:(?:the|our|an?|all|vår\p{L}*) )?[\p{L}-]+)?/iu;
 
 /** A sentence's clauses, each looked at once, however many forms the sentence names. */
 function clausesOf(sentence: string) {
-  const clauses = sentence.split(CLAUSES);
-  const closed = clauses.map((c) => CLOSED.test(c));
-  const the = clauses.map((c) => THE_FORM.test(c));
-  const reads = clauses.map((c) => READS.test(c));
-  const tail = clauses.map((c) => TAIL.test(c));
-  // Where each clause's own begin: the last one with a subject, and one before it that leads to it.
-  const from: number[] = [];
-  const starts: number[] = [];
-  let at = 0;
-  for (const [i, clause] of clauses.entries()) {
-    starts.push(at);
-    at += clause.length;
-    const before = from[i - 1] ?? 0;
-    from.push(
-      i > 0 && SUBJECT.test(clause) ? i - Number(LEADS.test(clauses[i - 1] ?? "")) : before,
-    );
+  const all: { start: number; text: string; closed: boolean; the: boolean; from: number }[] = [];
+  /** How many clauses before each one close a form, and how many say "the form". */
+  const closed = [0];
+  const the = [0];
+  let start = 0;
+  for (const [i, text] of sentence.split(CLAUSES).entries()) {
+    const before = all[i - 1];
+    // Where what it says begins: the last clause with a subject, and one before that leads to it.
+    const from =
+      before && SUBJECT.test(text) ? i - Number(LEADS.test(before.text)) : (before?.from ?? 0);
+    const clause = { start, text, closed: CLOSED.test(text), the: THE_FORM.test(text), from };
+    all.push(clause);
+    closed.push((closed[i] ?? 0) + Number(clause.closed));
+    the.push((the[i] ?? 0) + Number(clause.the));
+    start += text.length;
   }
+  /** What the clauses after each one add to it; of an enquiry sent, not what says who reads it. */
+  const added = all.map(() => ({ closed: false, sentClosed: false, the: false }));
+  for (let i = all.length - 2; i >= 0; i -= 1) {
+    const next = all[i + 1];
+    const more = added[i + 1];
+    if (!next || !more || !TAIL.test(next.text)) continue;
+    added[i] = {
+      closed: next.closed || more.closed,
+      sentClosed: (next.closed && !READS.test(next.text)) || more.sentClosed,
+      the: next.the || more.the,
+    };
+  }
+  let at = 0;
   return {
+    /** The clause a place is in; places are asked for in order, or from the start again. */
     index: (place: number) => {
-      const next = starts.findIndex((start) => start > place);
-      return (next < 0 ? clauses.length : next) - 1;
+      if (place < (all[at]?.start ?? 0)) at = 0;
+      while ((all[at + 1]?.start ?? Number.POSITIVE_INFINITY) <= place) at += 1;
+      return at;
     },
     /** What clause `i` says with those it goes on from and those that add to it. */
     says: (i: number, sentTo?: number) => {
-      let to = i;
-      while (tail[to + 1]) to += 1;
-      // What is said of an enquiry after it is sent is of who reads it.
-      const whole = clauses[i] ?? "";
-      const end = (sentTo ?? 0) - (starts[i] ?? 0);
-      const own =
-        sentTo !== undefined && READS.test(whole.slice(end))
-          ? CLOSED.test(whole.slice(0, end))
-          : closed[i];
+      const own = all[i];
+      const more = added[i];
+      if (!own || !more) return { kept: false, the: false };
+      const end = (sentTo ?? 0) - own.start;
+      const itself =
+        sentTo !== undefined && READS.test(own.text.slice(end))
+          ? CLOSED.test(own.text.slice(0, end))
+          : own.closed;
       return {
         kept:
-          own ||
-          closed.slice(from[i], i).some(Boolean) ||
-          closed
-            .slice(i + 1, to + 1)
-            .some((c, j) => c && !(sentTo !== undefined && reads[i + 1 + j])),
-        the: the.slice(from[i], to + 1).some(Boolean),
+          itself ||
+          closed[i] !== closed[own.from] ||
+          (sentTo === undefined ? more.closed : more.sentClosed),
+        the: the[i + 1] !== the[own.from] || more.the,
       };
     },
   };
@@ -424,6 +438,8 @@ function formsNamed(text: string, signsUp: boolean): FormNamed[] {
     const clauses = clausesOf(sentence);
     // A word such as "team" speaks for the clause it stands in, not for the whole description.
     const closes = (of: RegExp) => CLOSED.test(next) && (FOR_WHOM.test(next) || of.test(next));
+    const sentBySome =
+      closes(THE_FORM) || (SEND_IT.test(next) && CLOSED.test(next.replace(SEND_IT, " ")));
     const named: FormNamed[] = [];
     const seen = new Set<number>();
     for (const m of sent) {
@@ -432,7 +448,7 @@ function formsNamed(text: string, signsUp: boolean): FormNamed[] {
       if (seen.has(at)) continue;
       seen.add(at);
       const { kept, the } = clauses.says(at, end);
-      named.push({ off, the, kept: kept || closes(SEND_IT) || closes(THE_FORM) });
+      named.push({ off, the, kept: kept || sentBySome });
     }
     if (called) {
       // A name found from an early word ("contact us through a form") is at its end.

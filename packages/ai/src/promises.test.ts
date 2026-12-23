@@ -87,6 +87,8 @@ test.each([
   "A public site for a club. Add a contact form. Only for signed-in members.",
   "A public site for a club. Add a contact form. Only members can see it.",
   "Visitors read our news. People send an enquiry. Only members can send one.",
+  "Visitors read our news. People send an enquiry. Only members can send one to us.",
+  "Visitors read our news. People send an enquiry. To send one, sign in first.",
   "A public site for a club, where editors have a contact form.",
   "A public site without photos and a contact form.",
   "Visitors can't read the FAQ.",

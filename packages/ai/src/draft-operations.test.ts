@@ -770,6 +770,14 @@ pages:
     ).hero;
   expect(two("{ page: about, section: contact }")).toEqual(["about", "contact", "front"]);
   expect(two("{ section: contact }")).toEqual(["front", "contact"]);
+  // Nor beside a first button moved to that form: one that named no page, or one the second was there before.
+  const hero = (from: RegExp, to: string) =>
+    parts(openButtons({ ...files(form), spec: spec(form).replace(from, to) }, [])).hero;
+  expect(hero(/^ +button: works\n/m, "")).toEqual(["front", "contact"]);
+  expect(hero(/secondButton: works/, "secondButton: { section: contact }")).toEqual([
+    "front",
+    "contact",
+  ]);
 
   // None: the buttons are left out, and a call to action, which is nothing without one.
   const bare = openButtons(files(""), []);
