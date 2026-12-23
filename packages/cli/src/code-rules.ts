@@ -40,6 +40,27 @@ const rule = (id: string, message: string, ...patterns: Pattern[]): Rule => ({
   paths: { exclude: ["*.test.ts", "*.test.tsx"] },
 });
 
+const secrets = [
+  "token",
+  "secret",
+  "password",
+  "passcode",
+  "otp",
+  "nonce",
+  "api_key",
+  "session_id",
+  "invite_code",
+];
+const camel = (name: string) => name.replace(/_(.)/g, (_, letter: string) => letter.toUpperCase());
+const capital = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
+/** A name whose last word is a secret's, written as inviteToken, invite_token or INVITE_TOKEN. */
+const SECRET_NAME = `^["']?(${[
+  `(.*_)?(${secrets.join("|")})`,
+  `(.*_)?(${secrets.map((name) => name.toUpperCase()).join("|")})`,
+  secrets.map(camel).join("|"),
+  `.*[a-z0-9](${secrets.map((name) => capital(camel(name))).join("|")})`,
+].join("|")})["']?$`;
+
 export const CODE_RULES: Rule[] = [
   rule(
     "raw-html",
@@ -132,7 +153,8 @@ export const CODE_RULES: Rule[] = [
     {
       "metavariable-regex": {
         metavariable: "$NAME",
-        regex: "(?i).*(token|secret|password|passcode|otp|nonce|session|apikey|invite).*",
+        // The name's last word says what it is: inviteToken, API_KEY; not hotspot or sessionDelay.
+        regex: SECRET_NAME,
       },
     },
   ),
@@ -148,8 +170,14 @@ export const CODE_RULES: Rule[] = [
     "open-to-every-site",
     "This names whichever website asks as one that may read the answer with the person's own sign-in, so every site may. Name the sites that may.",
     any(
-      '{ ..., $ORIGIN: <... $REQUEST.headers.get($NAME) ...>, ..., $SIGNED: "true", ... }',
-      '{ ..., $SIGNED: "true", ..., $ORIGIN: <... $REQUEST.headers.get($NAME) ...>, ... }',
+      // The header itself, or with something in its place where there is none; not one that only decides.
+      ...["", " ?? $ELSE", " || $ELSE", "!"].flatMap((rest) => {
+        const origin = `$ORIGIN: $REQUEST.headers.get($NAME)${rest}`;
+        return [
+          `{ ..., ${origin}, ..., $SIGNED: "true", ... }`,
+          `{ ..., $SIGNED: "true", ..., ${origin}, ... }`,
+        ];
+      }),
     ),
     {
       "metavariable-regex": {

@@ -207,10 +207,14 @@ test("a rule the scanner left out is no clean scan, and a fetched rule with our 
       findings: [expect.stringContaining("This runs text as code.")],
       keys: ["/src/src/a.ts smithable-text-as-code eval(x)"],
     });
-  expect(found("typescript.other.smithable-text-as-code")).toMatchObject({
-    findings: ["src/a.ts:1  smithable-text-as-code"],
-    keys: ["/src/src/a.ts typescript.other.smithable-text-as-code eval(x)"],
-  });
+  for (const id of [
+    "typescript.other.smithable-text-as-code",
+    "typescript.rules.smithable-text-as-code",
+  ])
+    expect(found(id)).toMatchObject({
+      findings: ["src/a.ts:1  smithable-text-as-code"],
+      keys: [`/src/src/a.ts ${id} eval(x)`],
+    });
 });
 
 test("a finding of our own rules stays the same one, wherever its rule file was", async () => {

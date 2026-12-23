@@ -41,3 +41,11 @@ export const q = () => {
   const query = "pragma user_version";
   return db.all(sql.raw(query));
 };
+export const r = (request: Request, allowedOrigins: string[]) =>
+  new Response("x", { headers: { "Access-Control-Allow-Origin": allowedOrigins.includes(request.headers.get("Origin") ?? "") ? "https://example.com" : "", "Access-Control-Allow-Credentials": "true" } });
+export function s() {
+  const hotspot = Math.random();
+  const sessionDelay = Math.random() * 1000;
+  const tokenColour = Math.random() > 0.5 ? "red" : "blue";
+  return { hotspot, sessionDelay, tokenColour, passwordHintIndex: Math.floor(Math.random() * 3) };
+}

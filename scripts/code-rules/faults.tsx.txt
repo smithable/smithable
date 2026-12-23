@@ -52,3 +52,11 @@ export function r(command: string) {
 export const s2 = (host: string) => fetch("https://" + host + "/orders"); // address-from-text
 export const t = (request: Request, headers: Headers) =>
   new Response("x", { headers: { "access-control-allow-origin": request.headers.get("Origin") ?? "", "access-control-allow-credentials": "true" } }); // open-to-every-site
+export const u = (request: Request) =>
+  new Response("x", { headers: { "Access-Control-Allow-Credentials": "true", "Access-Control-Allow-Origin": request.headers.get("origin")! } }); // open-to-every-site
+export function v() {
+  const API_KEY = `k${Math.random()}`; // guessable-secret
+  const otp = Math.floor(Math.random() * 1e6); // guessable-secret
+  const reset_token = String(Math.random()); // guessable-secret
+  return { API_KEY, otp, reset_token, sessionId: Math.random().toString(36) }; // guessable-secret
+}

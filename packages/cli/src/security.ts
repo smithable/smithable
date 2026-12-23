@@ -543,7 +543,7 @@ export function readSemgrep(
   // The scanner writes the folder a rule file was in before a rule's name: ours is a new one each time.
   const nameOf = (id: string) => id.split(".").at(-1) as string;
   const own = (id: string) =>
-    /(^|\.)(rules|smithable-rules-\w+)\.[^.]+$/.test(id)
+    /^(rules|(.*\.)?smithable-rules-\w+)\.[^.]+$/.test(id)
       ? CODE_RULES.find((rule) => rule.id === nameOf(id))
       : undefined;
   const findings = report.results.map(
