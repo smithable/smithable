@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import {
   advisoriesCacheDir,
@@ -267,41 +267,64 @@ export function readOsv(r: Ran): Result {
  * why that is not known. With settings of our own: the project's osv-scanner.toml accepts none.
  */
 export function maliciousPackages(dir: string): { found: string[] } | { unknown: string } {
-  const settings = "data/.smithable/osv-malicious.toml";
   mkdirSync(join(dir, "data/.smithable"), { recursive: true });
-  writeFileSync(join(dir, settings), "");
-  const r = runTool(TOOLS.osv, dir, (src) => [
-    "scan",
-    "source",
-    "--config",
-    `${src}/${settings}`,
-    "--lockfile",
-    `${src}/pnpm-lock.yaml`,
-    "--format",
-    "json",
-  ]);
-  rmSync(join(dir, settings), { force: true });
+  // In the project, where the scanner's image can read it.
+  const own = mkdtempSync(join(dir, "data/.smithable/osv-"));
+  let r: Ran | undefined;
+  try {
+    writeFileSync(join(own, "settings.toml"), "");
+    r = runTool(TOOLS.osv, dir, (src) => [
+      "scan",
+      "source",
+      "--config",
+      `${src}/data/.smithable/${basename(own)}/settings.toml`,
+      "--lockfile",
+      `${src}/pnpm-lock.yaml`,
+      "--format",
+      "json",
+    ]);
+  } finally {
+    rmSync(own, { recursive: true, force: true });
+  }
   const stopped = r ? finished(TOOLS.osv, r) : notRun(TOOLS.osv);
   if (stopped || !r) return { unknown: stopped?.findings[0] ?? "" };
-  const report = parse<{
-    results?: {
-      packages?: {
-        package: { name: string; version: string };
-        vulnerabilities?: { id: string; aliases?: string[] }[];
-      }[];
-    }[];
-  }>(r.stdout);
-  if (!report?.results) return { unknown: "OSV-Scanner gave no report." };
-  return {
-    found: report.results.flatMap((result) =>
-      (result.packages ?? []).flatMap((p) => {
-        const id = (p.vulnerabilities ?? [])
-          .flatMap((v) => [v.id, ...(v.aliases ?? [])])
-          .find((name) => name.startsWith("MAL-"));
-        return id ? [`${p.package.name}@${p.package.version}: ${id}`] : [];
-      }),
-    ),
-  };
+  return readMalicious(r);
+}
+
+/** An answer only when all of it can be read and it agrees with the exit status (1: advisories). */
+function readMalicious(r: Ran): { found: string[] } | { unknown: string } {
+  const list = (value: unknown) => (Array.isArray(value) ? (value as unknown[]) : undefined);
+  const field = (value: unknown, name: string) => (value as Record<string, unknown> | null)?.[name];
+  const results = list(field(parse<unknown>(r.stdout), "results"));
+  if (!results) return { unknown: "OSV-Scanner gave no report." };
+  const found: string[] = [];
+  let advisories = 0;
+  let readable = true;
+  for (const result of results) {
+    const packages = list(field(result, "packages"));
+    if (!packages?.length) readable = false;
+    for (const p of packages ?? []) {
+      const name = field(field(p, "package"), "name");
+      const version = field(field(p, "package"), "version");
+      const vulnerabilities = list(field(p, "vulnerabilities"));
+      if (typeof name !== "string" || typeof version !== "string" || !vulnerabilities?.length)
+        readable = false;
+      const ids = (vulnerabilities ?? []).flatMap((v) => {
+        const aliases = field(v, "aliases") ?? [];
+        const names = [field(v, "id"), ...(list(aliases) ?? [undefined])];
+        if (!names.every((id) => typeof id === "string" && id)) readable = false;
+        return names.filter((id) => typeof id === "string");
+      });
+      advisories += vulnerabilities?.length ?? 0;
+      const id = ids.find((each) => each.startsWith("MAL-"));
+      if (id) found.push(`${name}@${version}: ${id}`);
+    }
+  }
+  // A malicious package named in an answer that is odd elsewhere is still one.
+  if (found.length) return { found };
+  return readable && advisories > 0 === (r.status === 1)
+    ? { found }
+    : { unknown: "OSV-Scanner's report could not be read in full." };
 }
 
 /** What was read from the packages' advisory lists, kept an hour: GitHub answers sixty calls an hour without a token. */
