@@ -264,6 +264,14 @@ function fixtureAlternatives(field: FieldIR): string | undefined {
   return `Array.from({ length: existing.length + 1 }, (_, i) => ${first} + i * ${direction})`;
 }
 
+/** Whether two test records may differ in this field: a user is the same one both times. */
+function differs(field: FieldIR): boolean {
+  if (field.type.kind === "relation") return field.type.model !== USER_MODEL;
+  if (field.type.kind === "choice") return field.type.values.length > 1;
+  if (field.type.name === "bool") return true;
+  return field.min === undefined || field.min !== field.max;
+}
+
 /** A model whose test values carry a stored file (a required picture or document): sent through a data function, it comes with its sender's receipt. */
 const sendsFiles = (model: ModelIR) =>
   model.fields.some(
@@ -482,13 +490,23 @@ ${expectedRows}
         ? model.fields.find((f) => f.name === model.ownedBy)
         : undefined;
     const above = through?.type.kind === "relation" && modelNamed(ir, through.type.model);
-    // A unique key made only of a few values may not fit a second parent: no case then.
+    // The second parent reads as the first does, and has a place where the move would take one.
+    const parentWhere: Record<string, unknown> = Object.fromEntries(
+      Object.entries((above && modelAccess(above, auth).read.where) || {}).map(([k, v]) => [
+        k,
+        Array.isArray(v) ? v[0] : v,
+      ]),
+    );
+    const places = model.capacity?.per === through?.name ? model.capacity?.max : undefined;
+    if (typeof places === "string") parentWhere[places.split(".")[1] as string] = 1;
+    // No case where a unique key of the parent may not fit a second one.
     const twice =
       above &&
       !above.unique?.some(({ fields }) =>
-        fields.every((name) =>
-          fixtureAlternatives(above.fields.find((f) => f.name === name) as FieldIR),
-        ),
+        fields.every((name) => {
+          const f = above.fields.find((g) => g.name === name) as FieldIR;
+          return name in parentWhere || !differs(f);
+        }),
       );
     const mover =
       through &&
@@ -504,12 +522,6 @@ ${expectedRows}
     if (through && above && mover) {
       locks = true;
       const key = dataKey(through);
-      const parentWhere = Object.fromEntries(
-        Object.entries(modelAccess(above, auth).read.where ?? {}).map(([k, v]) => [
-          k,
-          Array.isArray(v) ? v[0] : v,
-        ]),
-      );
       const parentFits = Object.keys(parentWhere).length ? `, ${JSON.stringify(parentWhere)}` : "";
       const held = JSON.stringify({ ...where, ...ownSide(model, ir, auth, ux, mover) }).slice(
         1,
@@ -520,7 +532,9 @@ ${expectedRows}
     const first = insert${above.name}(viewer.id${parentFits});
     const second = insert${above.name}(viewer.id${parentFits});
     const row = insert${model.name}(viewer.id, { ${key}: first.id${held ? `, ${held}` : ""} });
-    await expect(${used}.update(viewer, row.id, { ${key}: second.id })).rejects.toThrow(BadInput);
+    const moved = ${used}.update(viewer, row.id, { ${key}: second.id });
+    await expect(moved).rejects.toThrow(BadInput);
+    await expect(moved).rejects.toThrow(new RegExp(w.cannotChangeNow(".+")));
     expect((await ${data}.get(viewer, row.id))?.${key}).toBe(first.id);
   });`);
     }
@@ -1491,7 +1505,7 @@ ${orm.length ? `import { ${orm.join(", ")} } from "drizzle-orm";\n` : ""}import 
 import { db } from "#/db";
 ${tables.length ? `import { ${tables.join(", ")} } from "#/db/schema";\n` : ""}import * as schema from "#/db/schema";
 import { AccessDenied${singletonMergeChecks ? ", Conflict" : ""}${own ? ", type Viewer" : ""} } from "#/kit/access";
-${locks && !other ? 'import { BadInput } from "#/kit/refusal";\n' : ""}${signedIn && !own ? 'import { caller as signedIn } from "#/kit/testing";\n' : ""}${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${other ? `\n${other.imports}` : ""}${
+${locks && !other ? 'import { BadInput } from "#/kit/refusal";\nimport { w } from "#/kit/words";\n' : ""}${signedIn && !own ? 'import { caller as signedIn } from "#/kit/testing";\n' : ""}${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${other ? `\n${other.imports}` : ""}${
   ir.models.some((m) => m.window)
     ? `
 import { traced } from "#/kit/trace.server";

@@ -146059,6 +146059,7 @@ import { auditLog } from "#/db/schema";
 import * as schema from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { BadInput } from "#/kit/refusal";
+import { w } from "#/kit/words";
 import { caller as signedIn } from "#/kit/testing";
 import { forgetInLog, pruneAudit } from "#/kit/audit.server";
 import { instantOf } from "#/kit/zoned";
@@ -147283,7 +147284,9 @@ describe("RepairUpdate", () => {
     const first = insertRepair(viewer.id);
     const second = insertRepair(viewer.id);
     const row = insertRepairUpdate(viewer.id, { repairId: first.id });
-    await expect(repairUpdates.update(viewer, row.id, { repairId: second.id })).rejects.toThrow(BadInput);
+    const moved = repairUpdates.update(viewer, row.id, { repairId: second.id });
+    await expect(moved).rejects.toThrow(BadInput);
+    await expect(moved).rejects.toThrow(new RegExp(w.cannotChangeNow(".+")));
     expect((await repairUpdateData.get(viewer, row.id))?.repairId).toBe(first.id);
   });
 });
@@ -185873,7 +185876,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "cfc78479 generated",
   "src/db/seed.ts": "bce57779 generated",
-  "src/generated/access.test.ts": "0a4deefb generated",
+  "src/generated/access.test.ts": "4dddfdf7 generated",
   "src/generated/actions/answered.server.ts": "dbbce8c1 generated",
   "src/generated/actions/answered.ts": "b5d24732 generated",
   "src/generated/actions/begin-repair.server.ts": "6094aa94 generated",

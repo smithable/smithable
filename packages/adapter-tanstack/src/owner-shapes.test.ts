@@ -345,9 +345,10 @@ pages:`,
     const tests = app.file("src/generated/access.test.ts");
     expect(tests).toContain('import { BadInput } from "#/kit/refusal";');
     expect(tests).toContain('test("a message is not moved to another support case"');
-    expect(tests).toContain(
-      "update(viewer, row.id, { supportCaseId: second.id })).rejects.toThrow(BadInput);",
-    );
+    expect(tests).toContain("update(viewer, row.id, { supportCaseId: second.id });");
+    expect(tests).toContain("await expect(moved).rejects.toThrow(BadInput);");
+    // The lock's own words, so no other refusal stands in for it.
+    expect(tests).toContain('rejects.toThrow(new RegExp(w.cannotChangeNow(".+")));');
     // A message with a condition on its lock may move on the test's record: nothing is asked.
     const loose = generate(
       spec.replace(
