@@ -1059,9 +1059,16 @@ export async function studio(
           { ok: false, output: "Your app is being made. This can be done once it is in place." },
           409,
         );
-      // Sent to Smith: the kept description has done its work.
+      // Sent to Smith and taken: the kept description has done its work. A refused send keeps it.
       if (req.method === "POST" && url.pathname === "/api/ask" && described())
-        changeTree([{ path: describedFile, data: null }]);
+        res.once("finish", () => {
+          if (res.statusCode !== 200) return;
+          try {
+            changeTree([{ path: describedFile, data: null }]);
+          } catch (error) {
+            log(String(error));
+          }
+        });
       if (await opRoute(ctx, exchange)) return;
       // Builder showed the one-time notice: it is not given again. Only that one, by its id, so a
       // newer notice that came meanwhile stays to be shown, even in the same words (T1599, T1602).

@@ -493,7 +493,8 @@ export async function create(
   const selection = focus
     ? `A public website for a local business.${focus.offering?.subject ? ` Main ${focus.offering.kind}: ${focus.offering.subject}.` : ""} ${purpose}`
     : options.describe;
-  let name = saved?.name ?? starter ?? (selection ? describedStarter(selection) : "crm");
+  let name = saved?.name ?? starter ?? (selection ? pickedStarter(selection) : "crm");
+  if (starter === undefined && selection) name = starterFor(selection, name).name;
   if (starter !== undefined && STARTERS[starter] === undefined) {
     io.err(
       `Unknown starter "${starter}". Available: ${Object.keys(OFFERED_STARTERS).join(", ")}.\n`,
@@ -1622,17 +1623,20 @@ export async function clarify(io: Io, description: string, json: boolean): Promi
   return 0;
 }
 
+/** The kind of app the description says it is, else the closest starter. */
+function pickedStarter(description: string): string {
+  const reading = readDescription(description);
+  return reading.read && reading.kind && OFFERED_STARTERS[reading.kind]
+    ? reading.kind
+    : closestStarter(description, OFFERED_STARTERS);
+}
+
 /**
- * The starter a description is made from when none is named: the kind it says, else the closest
- * one, and never one that makes public what it does not say is public (starterFor).
+ * The starter a description is made from when none is named, and never one that makes public
+ * what it does not say is public (starterFor).
  */
 export function describedStarter(description: string): string {
-  const reading = readDescription(description);
-  const picked =
-    reading.read && reading.kind && OFFERED_STARTERS[reading.kind]
-      ? reading.kind
-      : closestStarter(description, OFFERED_STARTERS);
-  return starterFor(description, picked).name;
+  return starterFor(description, pickedStarter(description)).name;
 }
 
 /**

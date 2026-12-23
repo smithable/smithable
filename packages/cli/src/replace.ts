@@ -493,6 +493,7 @@ export async function replaceProject(
         join(beside, "data", ".smithable", "notice.txt"),
         starterNotice(beside, unchanged),
       );
+      if (to.describe) writeFileSync(join(beside, DESCRIBED), to.describe.trim());
     }
     return await arrive(async (paths) => {
       progress("arriving");
