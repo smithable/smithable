@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { parse } from "node-html-parser";
+import { separatedText } from "./site-text-boundaries.js";
 import {
   enumValue,
   inlineHidden,
@@ -84,7 +85,11 @@ export function extractImageContexts(
       section = el.closest("article, section, header") ?? el.closest("figure") ?? parent ?? el;
     const alt = text(el.getAttribute("alt"), 500),
       title = text(el.getAttribute("title"), 500);
-    const caption = text(el.closest("figure")?.querySelector("figcaption")?.text, 1000);
+    const figcaption = el.closest("figure")?.querySelector("figcaption");
+    const caption = text(
+      figcaption ? separatedText(figcaption, (element) => element.text) : undefined,
+      1000,
+    );
     const near = (candidate: ReturnType<typeof parse>, distance: number) =>
       Math.abs(
         Number(locators.get(candidate)?.split("@")[1]) - Number(locators.get(el)?.split("@")[1]),
