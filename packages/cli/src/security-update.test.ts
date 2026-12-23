@@ -168,7 +168,14 @@ test("a scan that could not run refuses it, also where it had run before", async
 
 test("the app's own code that the scan did not read is named, and only files are named to it", () => {
   mkdirSync(join(dir, "src/custom/lib"), { recursive: true });
-  for (const name of ["read.ts", "large.js", "named.mts", "a.test.mts", "notes.md"])
+  for (const name of [
+    "read.ts",
+    "large.js",
+    "named.mts",
+    "a.test.mts",
+    "a.test.help.ts",
+    "notes.md",
+  ])
     writeFileSync(join(dir, "src/custom/lib", name), "");
   symlinkSync("named.mts", join(dir, "src/custom/lib/link.mts"));
   const scanned = ["read.ts", "named.mts"].map((name) => join(dir, "src/custom/lib", name));
@@ -177,7 +184,7 @@ test("the app's own code that the scan did not read is named, and only files are
   const result = code(dir);
   expect(result.ok).toBe(true);
   expect(result.notes?.slice(1)).toEqual([
-    "Not read, so nothing is known of them: src/custom/lib/large.js, src/custom/lib/link.mts",
+    "Not read, so nothing is known of them: src/custom/lib/a.test.help.ts, src/custom/lib/large.js, src/custom/lib/link.mts",
   ]);
   expect(readFileSync(join(bin, "semgrep.args"), "utf8").trim().split(" ").slice(-2)).toEqual([
     join(dir, "src"),

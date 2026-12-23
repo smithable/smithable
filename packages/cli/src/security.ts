@@ -540,7 +540,7 @@ export function readSemgrep(
       end?: { line: number };
       check_id: string;
     }[];
-    errors?: { level?: string; message?: string; type?: unknown }[];
+    errors?: { level?: string; message?: string; type?: unknown; path?: string }[];
     skipped_rules?: unknown[];
   }>(r.stdout);
   if (!report?.results)
@@ -574,12 +574,13 @@ export function readSemgrep(
       .join("\n");
     return code ? `${f.path} ${own(f.check_id)?.id ?? f.check_id} ${code}` : undefined;
   });
-  const warnings = errors.map(
-    (e) =>
-      `Partly read: ${String(e.message ?? "")
-        .split("\n")[0]
-        ?.replace(" /src/", " ")}`,
-  );
+  const warnings = errors.map((e) => {
+    const said = String(e.message ?? "")
+      .split("\n")[0]
+      ?.replace(" /src/", " ");
+    const path = e.path?.replace(/^\/src\//, "");
+    return `Partly read: ${path && !said?.includes(path) ? `${path}: ` : ""}${said}`;
+  });
   return {
     what: TOOLS.semgrep.what,
     by: r.by,

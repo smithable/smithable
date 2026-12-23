@@ -33,6 +33,9 @@ interface Rule {
   metadata: { looksFor: string };
 }
 
+/** What a code file's name ends in. */
+const CODE_KINDS = ["ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs"];
+
 /** What every one of our rules' names starts with, however the scanner writes the file before it. */
 export const OWN_RULE = "smithable-";
 
@@ -48,7 +51,7 @@ const rule = (id: string, looksFor: string, message: string, ...patterns: Patter
   severity: "ERROR",
   languages: ["typescript", "javascript"],
   patterns,
-  paths: { exclude: ["*.test.*"] },
+  paths: { exclude: CODE_KINDS.map((kind) => `*.test.${kind}`) },
   metadata: { looksFor },
 });
 
