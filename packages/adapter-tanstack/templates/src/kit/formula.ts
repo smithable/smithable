@@ -1,6 +1,8 @@
 // Smithable app kit: the spreadsheet functions used by the formulas in src/generated/*.formulas.ts.
 // Blank values behave like blank spreadsheet cells: 0 in arithmetic, "" in text.
+import { app } from "#/generated/app";
 import { now } from "./now";
+import { wallTime } from "./zoned";
 
 type Value = unknown;
 
@@ -22,9 +24,16 @@ function d(value: Value): string {
   return value == null ? "" : String(value).slice(0, 10);
 }
 
-/** Comparable form of a value: numbers, dates and text compare like in a spreadsheet. */
+/** A date and time in ISO with its zone, as NOW() gives it. */
+const INSTANT = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/;
+
+/**
+ * Comparable form of a value: numbers, dates and text compare like in a spreadsheet, and a date
+ * and time as its instant, whether it is a Date (as stored) or ISO text.
+ */
 function key(value: Value): number | string {
   if (value instanceof Date) return value.getTime();
+  if (typeof value === "string" && INSTANT.test(value)) return Date.parse(value);
   if (typeof value === "number" || typeof value === "boolean") return Number(value);
   return t(value);
 }
@@ -57,8 +66,9 @@ function ROUND(value: number, digits = 0): number {
   return (Math.sign(value) * Math.round(scaled)) / 10 ** digits;
 }
 
+/** The day in the app's time zone. */
 function TODAY(): string {
-  return now().toISOString().slice(0, 10);
+  return wallTime(now(), app.timeZone).slice(0, 10);
 }
 
 /** The current date and time, e.g. for "placed at" when a record is created. */
