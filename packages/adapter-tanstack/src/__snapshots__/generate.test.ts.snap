@@ -57252,6 +57252,8 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
 // Sample data for development. Run with \`pnpm db:seed\`; tables that already have rows are left alone.
 import { db } from "./index";
 import * as schema from "./schema";
+import { app } from "#/generated/app";
+import { instantOf } from "#/kit/zoned";
 
 if (db.select().from(schema.customers).limit(1).all().length === 0) {
   db.insert(schema.customers)
@@ -57271,14 +57273,14 @@ if (db.select().from(schema.customers).limit(1).all().length === 0) {
 if (db.select().from(schema.orders).limit(1).all().length === 0) {
   db.insert(schema.orders)
     .values([
-    { number: "ORD-1001", customerId: 1, status: "draft", total: 12000, shippingMethod: "standard", placedAt: new Date("2026-09-01T08:00:00.000Z") },
-    { number: "ORD-1002", customerId: 2, status: "placed", total: 48000, shippingMethod: "express", placedAt: new Date("2026-09-02T10:00:00.000Z") },
-    { number: "ORD-1003", customerId: 3, status: "shipped", total: 125000, shippingMethod: "standard", placedAt: new Date("2026-09-03T12:00:00.000Z") },
-    { number: "ORD-1004", customerId: 4, status: "canceled", total: 230000, shippingMethod: "express", placedAt: new Date("2026-09-04T08:00:00.000Z") },
-    { number: "ORD-1005", customerId: 5, status: "draft", total: 7500, shippingMethod: "standard", placedAt: new Date("2026-09-05T10:00:00.000Z") },
-    { number: "ORD-1006", customerId: 6, status: "placed", total: 96000, shippingMethod: "express", placedAt: new Date("2026-09-06T12:00:00.000Z") },
-    { number: "ORD-1007", customerId: 7, status: "shipped", total: 340000, shippingMethod: "standard", placedAt: new Date("2026-09-07T08:00:00.000Z") },
-    { number: "ORD-1008", customerId: 8, status: "canceled", total: 64000, shippingMethod: "express", placedAt: new Date("2026-09-08T10:00:00.000Z") },
+    { number: "ORD-1001", customerId: 1, status: "draft", total: 12000, shippingMethod: "standard", placedAt: instantOf("2026-09-01T08:00", app.timeZone) },
+    { number: "ORD-1002", customerId: 2, status: "placed", total: 48000, shippingMethod: "express", placedAt: instantOf("2026-09-02T10:00", app.timeZone) },
+    { number: "ORD-1003", customerId: 3, status: "shipped", total: 125000, shippingMethod: "standard", placedAt: instantOf("2026-09-03T12:00", app.timeZone) },
+    { number: "ORD-1004", customerId: 4, status: "canceled", total: 230000, shippingMethod: "express", placedAt: instantOf("2026-09-04T08:00", app.timeZone) },
+    { number: "ORD-1005", customerId: 5, status: "draft", total: 7500, shippingMethod: "standard", placedAt: instantOf("2026-09-05T10:00", app.timeZone) },
+    { number: "ORD-1006", customerId: 6, status: "placed", total: 96000, shippingMethod: "express", placedAt: instantOf("2026-09-06T12:00", app.timeZone) },
+    { number: "ORD-1007", customerId: 7, status: "shipped", total: 340000, shippingMethod: "standard", placedAt: instantOf("2026-09-07T08:00", app.timeZone) },
+    { number: "ORD-1008", customerId: 8, status: "canceled", total: 64000, shippingMethod: "express", placedAt: instantOf("2026-09-08T10:00", app.timeZone) },
     ])
     .run();
 }
@@ -67441,7 +67443,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "352f425c kit",
   "src/db/schema.ts": "53da9b50 generated",
-  "src/db/seed.ts": "962bef0c generated",
+  "src/db/seed.ts": "e89f9b47 generated",
   "src/generated/access.test.ts": "37db50a4 generated",
   "src/generated/actions/merge-customers.server.ts": "dedbb075 generated",
   "src/generated/actions/merge-customers.ts": "68575f8a generated",
@@ -79669,6 +79671,8 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
 import { db } from "./index";
 import * as schema from "./schema";
 import { samplePicture } from "#/kit/uploads";
+import { app } from "#/generated/app";
+import { instantOf } from "#/kit/zoned";
 
 if (db.select().from(schema.dishes).limit(1).all().length === 0) {
   db.insert(schema.dishes)
@@ -79688,14 +79692,14 @@ if (db.select().from(schema.dishes).limit(1).all().length === 0) {
 if (db.select().from(schema.orders).limit(1).all().length === 0) {
   db.insert(schema.orders)
     .values([
-    { number: 1, name: "Order 1", phone: "+358 40 120 1000", email: "order.1@example.com", wanted: new Date("2026-09-01T08:00:00.000Z"), note: "A short description of Order 1.", status: "new", reason: "A short description of Order 1." },
-    { number: 8, name: "Order 2", phone: "+358 40 127 1037", email: "order.2@example.com", wanted: new Date("2026-09-02T10:00:00.000Z"), note: "A short description of Order 2.", status: "accepted", reason: "A short description of Order 2." },
-    { number: 15, name: "Order 3", phone: "+358 40 134 1074", email: "order.3@example.com", wanted: new Date("2026-09-03T12:00:00.000Z"), note: "A short description of Order 3.", status: "ready", reason: "A short description of Order 3." },
-    { number: 2, name: "Order 4", phone: "+358 40 141 1111", email: "order.4@example.com", wanted: new Date("2026-09-04T08:00:00.000Z"), note: "A short description of Order 4.", status: "collected", reason: "A short description of Order 4." },
-    { number: 9, name: "Order 5", phone: "+358 40 148 1148", email: "order.5@example.com", wanted: new Date("2026-09-05T10:00:00.000Z"), note: "A short description of Order 5.", status: "declined", reason: "A short description of Order 5." },
-    { number: 16, name: "Order 6", phone: "+358 40 155 1185", email: "order.6@example.com", wanted: new Date("2026-09-06T12:00:00.000Z"), note: "A short description of Order 6.", status: "new", reason: "A short description of Order 6." },
-    { number: 3, name: "Order 7", phone: "+358 40 162 1222", email: "order.7@example.com", wanted: new Date("2026-09-07T08:00:00.000Z"), note: "A short description of Order 7.", status: "accepted", reason: "A short description of Order 7." },
-    { number: 10, name: "Order 8", phone: "+358 40 169 1259", email: "order.8@example.com", wanted: new Date("2026-09-08T10:00:00.000Z"), note: "A short description of Order 8.", status: "ready", reason: "A short description of Order 8." },
+    { number: 1, name: "Order 1", phone: "+358 40 120 1000", email: "order.1@example.com", wanted: instantOf("2026-09-01T08:00", app.timeZone), note: "A short description of Order 1.", status: "new", reason: "A short description of Order 1." },
+    { number: 8, name: "Order 2", phone: "+358 40 127 1037", email: "order.2@example.com", wanted: instantOf("2026-09-02T10:00", app.timeZone), note: "A short description of Order 2.", status: "accepted", reason: "A short description of Order 2." },
+    { number: 15, name: "Order 3", phone: "+358 40 134 1074", email: "order.3@example.com", wanted: instantOf("2026-09-03T12:00", app.timeZone), note: "A short description of Order 3.", status: "ready", reason: "A short description of Order 3." },
+    { number: 2, name: "Order 4", phone: "+358 40 141 1111", email: "order.4@example.com", wanted: instantOf("2026-09-04T08:00", app.timeZone), note: "A short description of Order 4.", status: "collected", reason: "A short description of Order 4." },
+    { number: 9, name: "Order 5", phone: "+358 40 148 1148", email: "order.5@example.com", wanted: instantOf("2026-09-05T10:00", app.timeZone), note: "A short description of Order 5.", status: "declined", reason: "A short description of Order 5." },
+    { number: 16, name: "Order 6", phone: "+358 40 155 1185", email: "order.6@example.com", wanted: instantOf("2026-09-06T12:00", app.timeZone), note: "A short description of Order 6.", status: "new", reason: "A short description of Order 6." },
+    { number: 3, name: "Order 7", phone: "+358 40 162 1222", email: "order.7@example.com", wanted: instantOf("2026-09-07T08:00", app.timeZone), note: "A short description of Order 7.", status: "accepted", reason: "A short description of Order 7." },
+    { number: 10, name: "Order 8", phone: "+358 40 169 1259", email: "order.8@example.com", wanted: instantOf("2026-09-08T10:00", app.timeZone), note: "A short description of Order 8.", status: "ready", reason: "A short description of Order 8." },
     ])
     .run();
 }
@@ -79718,14 +79722,14 @@ if (db.select().from(schema.orderLines).limit(1).all().length === 0) {
 if (db.select().from(schema.stops).limit(1).all().length === 0) {
   db.insert(schema.stops)
     .values([
-    { place: "place 1", address: "address 1", startsAt: new Date("2026-09-01T08:00:00.000Z"), endsAt: new Date("2026-09-01T08:00:00.000Z"), directionsUrl: "https://example.com/stop/1", photo: samplePicture("stop", 0, "A picture of place 1"), menuOverride: "A short description of place 1.", status: "draft" },
-    { place: "place 2", address: "address 2", startsAt: new Date("2026-09-02T10:00:00.000Z"), endsAt: new Date("2026-09-02T10:00:00.000Z"), directionsUrl: "https://example.com/stop/2", photo: samplePicture("stop", 1, "A picture of place 2"), menuOverride: "A short description of place 2.", status: "confirmed" },
-    { place: "place 3", address: "address 3", startsAt: new Date("2026-09-03T12:00:00.000Z"), endsAt: new Date("2026-09-03T12:00:00.000Z"), directionsUrl: "https://example.com/stop/3", photo: samplePicture("stop", 2, "A picture of place 3"), menuOverride: "A short description of place 3.", status: "cancelled" },
-    { place: "place 4", address: "address 4", startsAt: new Date("2026-09-04T08:00:00.000Z"), endsAt: new Date("2026-09-04T08:00:00.000Z"), directionsUrl: "https://example.com/stop/4", photo: samplePicture("stop", 0, "A picture of place 4"), menuOverride: "A short description of place 4.", status: "draft" },
-    { place: "place 5", address: "address 5", startsAt: new Date("2026-09-05T10:00:00.000Z"), endsAt: new Date("2026-09-05T10:00:00.000Z"), directionsUrl: "https://example.com/stop/5", photo: samplePicture("stop", 1, "A picture of place 5"), menuOverride: "A short description of place 5.", status: "confirmed" },
-    { place: "place 6", address: "address 6", startsAt: new Date("2026-09-06T12:00:00.000Z"), endsAt: new Date("2026-09-06T12:00:00.000Z"), directionsUrl: "https://example.com/stop/6", photo: samplePicture("stop", 2, "A picture of place 6"), menuOverride: "A short description of place 6.", status: "cancelled" },
-    { place: "place 7", address: "address 7", startsAt: new Date("2026-09-07T08:00:00.000Z"), endsAt: new Date("2026-09-07T08:00:00.000Z"), directionsUrl: "https://example.com/stop/7", photo: samplePicture("stop", 0, "A picture of place 7"), menuOverride: "A short description of place 7.", status: "draft" },
-    { place: "place 8", address: "address 8", startsAt: new Date("2026-09-08T10:00:00.000Z"), endsAt: new Date("2026-09-08T10:00:00.000Z"), directionsUrl: "https://example.com/stop/8", photo: samplePicture("stop", 1, "A picture of place 8"), menuOverride: "A short description of place 8.", status: "confirmed" },
+    { place: "place 1", address: "address 1", startsAt: instantOf("2026-09-01T08:00", app.timeZone), endsAt: instantOf("2026-09-01T08:00", app.timeZone), directionsUrl: "https://example.com/stop/1", photo: samplePicture("stop", 0, "A picture of place 1"), menuOverride: "A short description of place 1.", status: "draft" },
+    { place: "place 2", address: "address 2", startsAt: instantOf("2026-09-02T10:00", app.timeZone), endsAt: instantOf("2026-09-02T10:00", app.timeZone), directionsUrl: "https://example.com/stop/2", photo: samplePicture("stop", 1, "A picture of place 2"), menuOverride: "A short description of place 2.", status: "confirmed" },
+    { place: "place 3", address: "address 3", startsAt: instantOf("2026-09-03T12:00", app.timeZone), endsAt: instantOf("2026-09-03T12:00", app.timeZone), directionsUrl: "https://example.com/stop/3", photo: samplePicture("stop", 2, "A picture of place 3"), menuOverride: "A short description of place 3.", status: "cancelled" },
+    { place: "place 4", address: "address 4", startsAt: instantOf("2026-09-04T08:00", app.timeZone), endsAt: instantOf("2026-09-04T08:00", app.timeZone), directionsUrl: "https://example.com/stop/4", photo: samplePicture("stop", 0, "A picture of place 4"), menuOverride: "A short description of place 4.", status: "draft" },
+    { place: "place 5", address: "address 5", startsAt: instantOf("2026-09-05T10:00", app.timeZone), endsAt: instantOf("2026-09-05T10:00", app.timeZone), directionsUrl: "https://example.com/stop/5", photo: samplePicture("stop", 1, "A picture of place 5"), menuOverride: "A short description of place 5.", status: "confirmed" },
+    { place: "place 6", address: "address 6", startsAt: instantOf("2026-09-06T12:00", app.timeZone), endsAt: instantOf("2026-09-06T12:00", app.timeZone), directionsUrl: "https://example.com/stop/6", photo: samplePicture("stop", 2, "A picture of place 6"), menuOverride: "A short description of place 6.", status: "cancelled" },
+    { place: "place 7", address: "address 7", startsAt: instantOf("2026-09-07T08:00", app.timeZone), endsAt: instantOf("2026-09-07T08:00", app.timeZone), directionsUrl: "https://example.com/stop/7", photo: samplePicture("stop", 0, "A picture of place 7"), menuOverride: "A short description of place 7.", status: "draft" },
+    { place: "place 8", address: "address 8", startsAt: instantOf("2026-09-08T10:00", app.timeZone), endsAt: instantOf("2026-09-08T10:00", app.timeZone), directionsUrl: "https://example.com/stop/8", photo: samplePicture("stop", 1, "A picture of place 8"), menuOverride: "A short description of place 8.", status: "confirmed" },
     ])
     .run();
 }
@@ -91761,7 +91765,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "352f425c kit",
   "src/db/schema.ts": "0ae89fec generated",
-  "src/db/seed.ts": "5a610c35 generated",
+  "src/db/seed.ts": "734ab3ac generated",
   "src/generated/access.test.ts": "9ce1c522 generated",
   "src/generated/actions/accept.server.ts": "e8e070ab generated",
   "src/generated/actions/accept.ts": "38e5215d generated",
@@ -120841,6 +120845,8 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
 // Sample data for development. Run with \`pnpm db:seed\`; tables that already have rows are left alone.
 import { db } from "./index";
 import * as schema from "./schema";
+import { app } from "#/generated/app";
+import { instantOf } from "#/kit/zoned";
 
 if (db.select().from(schema.components).limit(1).all().length === 0) {
   db.insert(schema.components)
@@ -120860,14 +120866,14 @@ if (db.select().from(schema.components).limit(1).all().length === 0) {
 if (db.select().from(schema.incidents).limit(1).all().length === 0) {
   db.insert(schema.incidents)
     .values([
-    { title: "Incident 1", status: "investigating", componentId: 1, detectedAt: new Date("2026-09-01T08:00:00.000Z"), resolvedAt: new Date("2026-09-01T08:00:00.000Z"), summary: "A short description of **Incident 1**.\\n\\n- What it is\\n- Who it is for" },
-    { title: "Incident 2", status: "identified", componentId: 2, detectedAt: new Date("2026-09-02T10:00:00.000Z"), resolvedAt: new Date("2026-09-02T10:00:00.000Z"), summary: "A short description of **Incident 2**.\\n\\n- What it is\\n- Who it is for" },
-    { title: "Incident 3", status: "monitoring", componentId: 3, detectedAt: new Date("2026-09-03T12:00:00.000Z"), resolvedAt: new Date("2026-09-03T12:00:00.000Z"), summary: "A short description of **Incident 3**.\\n\\n- What it is\\n- Who it is for" },
-    { title: "Incident 4", status: "resolved", componentId: 4, detectedAt: new Date("2026-09-04T08:00:00.000Z"), resolvedAt: new Date("2026-09-04T08:00:00.000Z"), summary: "A short description of **Incident 4**.\\n\\n- What it is\\n- Who it is for" },
-    { title: "Incident 5", status: "investigating", componentId: 5, detectedAt: new Date("2026-09-05T10:00:00.000Z"), resolvedAt: new Date("2026-09-05T10:00:00.000Z"), summary: "A short description of **Incident 5**.\\n\\n- What it is\\n- Who it is for" },
-    { title: "Incident 6", status: "identified", componentId: 6, detectedAt: new Date("2026-09-06T12:00:00.000Z"), resolvedAt: new Date("2026-09-06T12:00:00.000Z"), summary: "A short description of **Incident 6**.\\n\\n- What it is\\n- Who it is for" },
-    { title: "Incident 7", status: "monitoring", componentId: 7, detectedAt: new Date("2026-09-07T08:00:00.000Z"), resolvedAt: new Date("2026-09-07T08:00:00.000Z"), summary: "A short description of **Incident 7**.\\n\\n- What it is\\n- Who it is for" },
-    { title: "Incident 8", status: "resolved", componentId: 8, detectedAt: new Date("2026-09-08T10:00:00.000Z"), resolvedAt: new Date("2026-09-08T10:00:00.000Z"), summary: "A short description of **Incident 8**.\\n\\n- What it is\\n- Who it is for" },
+    { title: "Incident 1", status: "investigating", componentId: 1, detectedAt: instantOf("2026-09-01T08:00", app.timeZone), resolvedAt: instantOf("2026-09-01T08:00", app.timeZone), summary: "A short description of **Incident 1**.\\n\\n- What it is\\n- Who it is for" },
+    { title: "Incident 2", status: "identified", componentId: 2, detectedAt: instantOf("2026-09-02T10:00", app.timeZone), resolvedAt: instantOf("2026-09-02T10:00", app.timeZone), summary: "A short description of **Incident 2**.\\n\\n- What it is\\n- Who it is for" },
+    { title: "Incident 3", status: "monitoring", componentId: 3, detectedAt: instantOf("2026-09-03T12:00", app.timeZone), resolvedAt: instantOf("2026-09-03T12:00", app.timeZone), summary: "A short description of **Incident 3**.\\n\\n- What it is\\n- Who it is for" },
+    { title: "Incident 4", status: "resolved", componentId: 4, detectedAt: instantOf("2026-09-04T08:00", app.timeZone), resolvedAt: instantOf("2026-09-04T08:00", app.timeZone), summary: "A short description of **Incident 4**.\\n\\n- What it is\\n- Who it is for" },
+    { title: "Incident 5", status: "investigating", componentId: 5, detectedAt: instantOf("2026-09-05T10:00", app.timeZone), resolvedAt: instantOf("2026-09-05T10:00", app.timeZone), summary: "A short description of **Incident 5**.\\n\\n- What it is\\n- Who it is for" },
+    { title: "Incident 6", status: "identified", componentId: 6, detectedAt: instantOf("2026-09-06T12:00", app.timeZone), resolvedAt: instantOf("2026-09-06T12:00", app.timeZone), summary: "A short description of **Incident 6**.\\n\\n- What it is\\n- Who it is for" },
+    { title: "Incident 7", status: "monitoring", componentId: 7, detectedAt: instantOf("2026-09-07T08:00", app.timeZone), resolvedAt: instantOf("2026-09-07T08:00", app.timeZone), summary: "A short description of **Incident 7**.\\n\\n- What it is\\n- Who it is for" },
+    { title: "Incident 8", status: "resolved", componentId: 8, detectedAt: instantOf("2026-09-08T10:00", app.timeZone), resolvedAt: instantOf("2026-09-08T10:00", app.timeZone), summary: "A short description of **Incident 8**.\\n\\n- What it is\\n- Who it is for" },
     ])
     .run();
 }
@@ -120875,14 +120881,14 @@ if (db.select().from(schema.incidents).limit(1).all().length === 0) {
 if (db.select().from(schema.incidentUpdates).limit(1).all().length === 0) {
   db.insert(schema.incidentUpdates)
     .values([
-    { incidentId: 1, at: new Date("2026-09-01T08:00:00.000Z"), status: "investigating", message: "A short description of 2026-09-01T08:00:00.000Z." },
-    { incidentId: 2, at: new Date("2026-09-02T10:00:00.000Z"), status: "identified", message: "A short description of 2026-09-02T10:00:00.000Z." },
-    { incidentId: 3, at: new Date("2026-09-03T12:00:00.000Z"), status: "monitoring", message: "A short description of 2026-09-03T12:00:00.000Z." },
-    { incidentId: 4, at: new Date("2026-09-04T08:00:00.000Z"), status: "resolved", message: "A short description of 2026-09-04T08:00:00.000Z." },
-    { incidentId: 5, at: new Date("2026-09-05T10:00:00.000Z"), status: "investigating", message: "A short description of 2026-09-05T10:00:00.000Z." },
-    { incidentId: 6, at: new Date("2026-09-06T12:00:00.000Z"), status: "identified", message: "A short description of 2026-09-06T12:00:00.000Z." },
-    { incidentId: 7, at: new Date("2026-09-07T08:00:00.000Z"), status: "monitoring", message: "A short description of 2026-09-07T08:00:00.000Z." },
-    { incidentId: 8, at: new Date("2026-09-08T10:00:00.000Z"), status: "resolved", message: "A short description of 2026-09-08T10:00:00.000Z." },
+    { incidentId: 1, at: instantOf("2026-09-01T08:00", app.timeZone), status: "investigating", message: "A short description of 2026-09-01T08:00:00.000Z." },
+    { incidentId: 2, at: instantOf("2026-09-02T10:00", app.timeZone), status: "identified", message: "A short description of 2026-09-02T10:00:00.000Z." },
+    { incidentId: 3, at: instantOf("2026-09-03T12:00", app.timeZone), status: "monitoring", message: "A short description of 2026-09-03T12:00:00.000Z." },
+    { incidentId: 4, at: instantOf("2026-09-04T08:00", app.timeZone), status: "resolved", message: "A short description of 2026-09-04T08:00:00.000Z." },
+    { incidentId: 5, at: instantOf("2026-09-05T10:00", app.timeZone), status: "investigating", message: "A short description of 2026-09-05T10:00:00.000Z." },
+    { incidentId: 6, at: instantOf("2026-09-06T12:00", app.timeZone), status: "identified", message: "A short description of 2026-09-06T12:00:00.000Z." },
+    { incidentId: 7, at: instantOf("2026-09-07T08:00", app.timeZone), status: "monitoring", message: "A short description of 2026-09-07T08:00:00.000Z." },
+    { incidentId: 8, at: instantOf("2026-09-08T10:00", app.timeZone), status: "resolved", message: "A short description of 2026-09-08T10:00:00.000Z." },
     ])
     .run();
 }
@@ -120890,14 +120896,14 @@ if (db.select().from(schema.incidentUpdates).limit(1).all().length === 0) {
 if (db.select().from(schema.maintenances).limit(1).all().length === 0) {
   db.insert(schema.maintenances)
     .values([
-    { title: "Maintenance 1", componentId: 1, startsAt: new Date("2026-09-01T08:00:00.000Z"), endsAt: new Date("2026-09-01T08:00:00.000Z"), description: "A short description of Maintenance 1." },
-    { title: "Maintenance 2", componentId: 2, startsAt: new Date("2026-09-02T10:00:00.000Z"), endsAt: new Date("2026-09-02T10:00:00.000Z"), description: "A short description of Maintenance 2." },
-    { title: "Maintenance 3", componentId: 3, startsAt: new Date("2026-09-03T12:00:00.000Z"), endsAt: new Date("2026-09-03T12:00:00.000Z"), description: "A short description of Maintenance 3." },
-    { title: "Maintenance 4", componentId: 4, startsAt: new Date("2026-09-04T08:00:00.000Z"), endsAt: new Date("2026-09-04T08:00:00.000Z"), description: "A short description of Maintenance 4." },
-    { title: "Maintenance 5", componentId: 5, startsAt: new Date("2026-09-05T10:00:00.000Z"), endsAt: new Date("2026-09-05T10:00:00.000Z"), description: "A short description of Maintenance 5." },
-    { title: "Maintenance 6", componentId: 6, startsAt: new Date("2026-09-06T12:00:00.000Z"), endsAt: new Date("2026-09-06T12:00:00.000Z"), description: "A short description of Maintenance 6." },
-    { title: "Maintenance 7", componentId: 7, startsAt: new Date("2026-09-07T08:00:00.000Z"), endsAt: new Date("2026-09-07T08:00:00.000Z"), description: "A short description of Maintenance 7." },
-    { title: "Maintenance 8", componentId: 8, startsAt: new Date("2026-09-08T10:00:00.000Z"), endsAt: new Date("2026-09-08T10:00:00.000Z"), description: "A short description of Maintenance 8." },
+    { title: "Maintenance 1", componentId: 1, startsAt: instantOf("2026-09-01T08:00", app.timeZone), endsAt: instantOf("2026-09-01T08:00", app.timeZone), description: "A short description of Maintenance 1." },
+    { title: "Maintenance 2", componentId: 2, startsAt: instantOf("2026-09-02T10:00", app.timeZone), endsAt: instantOf("2026-09-02T10:00", app.timeZone), description: "A short description of Maintenance 2." },
+    { title: "Maintenance 3", componentId: 3, startsAt: instantOf("2026-09-03T12:00", app.timeZone), endsAt: instantOf("2026-09-03T12:00", app.timeZone), description: "A short description of Maintenance 3." },
+    { title: "Maintenance 4", componentId: 4, startsAt: instantOf("2026-09-04T08:00", app.timeZone), endsAt: instantOf("2026-09-04T08:00", app.timeZone), description: "A short description of Maintenance 4." },
+    { title: "Maintenance 5", componentId: 5, startsAt: instantOf("2026-09-05T10:00", app.timeZone), endsAt: instantOf("2026-09-05T10:00", app.timeZone), description: "A short description of Maintenance 5." },
+    { title: "Maintenance 6", componentId: 6, startsAt: instantOf("2026-09-06T12:00", app.timeZone), endsAt: instantOf("2026-09-06T12:00", app.timeZone), description: "A short description of Maintenance 6." },
+    { title: "Maintenance 7", componentId: 7, startsAt: instantOf("2026-09-07T08:00", app.timeZone), endsAt: instantOf("2026-09-07T08:00", app.timeZone), description: "A short description of Maintenance 7." },
+    { title: "Maintenance 8", componentId: 8, startsAt: instantOf("2026-09-08T10:00", app.timeZone), endsAt: instantOf("2026-09-08T10:00", app.timeZone), description: "A short description of Maintenance 8." },
     ])
     .run();
 }
@@ -135840,7 +135846,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "352f425c kit",
   "src/db/schema.ts": "7e82b7d4 generated",
-  "src/db/seed.ts": "a04b6693 generated",
+  "src/db/seed.ts": "5ed3d956 generated",
   "src/generated/access.test.ts": "828b38ea generated",
   "src/generated/actions/identified.server.ts": "e67cf639 generated",
   "src/generated/actions/identified.ts": "08a14f22 generated",
