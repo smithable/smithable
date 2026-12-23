@@ -27,7 +27,7 @@ type Commit = {
   timer: ReturnType<typeof setTimeout>;
   follow: ReturnType<typeof setInterval>;
   silence: ReturnType<typeof setTimeout>;
-  /** The names of silent frames whose replacements are not on screen yet. */
+  /** The views (wide, phone) whose silent frame is replaced and whose new one is not on screen yet. */
   replaced: Set<string | undefined>;
   check: () => void;
 };
@@ -114,7 +114,7 @@ export function useLookFrames(
     connected.current.add(frame);
     armConnection(frame);
     // A replacement is waited for from its first moment, so that none of its answers is missed.
-    if (commit.current?.replaced.has(frame.dataset.frame)) commit.current.check();
+    if (commit.current?.replaced.has(frame.dataset.view)) commit.current.check();
   };
   const send = useRef<(frame: HTMLIFrameElement, binding: Binding, reset?: boolean) => void>(
     () => {},
@@ -401,7 +401,7 @@ export function useLookFrames(
       const replaceSilent = () => {
         for (const frame of frames.current)
           if (frame.isConnected && track.silent(frame)) {
-            replaced.add(frame.dataset.frame);
+            replaced.add(frame.dataset.view);
             current.current.replace(frame);
           }
       };
@@ -411,7 +411,7 @@ export function useLookFrames(
         const onScreen = [...frames.current].filter((f) => f.isConnected && f.dataset.frame);
         const { settled, fresh } = track.follow(onScreen);
         for (const frame of fresh)
-          if (replaced.delete(frame.dataset.frame)) track.replaces(frame);
+          if (replaced.delete(frame.dataset.view)) track.replaces(frame);
           else load(frame);
         if (settled) endCommit();
       };

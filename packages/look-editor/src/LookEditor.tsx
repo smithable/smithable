@@ -316,8 +316,8 @@ export function LookEditor({
   const frames = useRef(new Set<HTMLIFrameElement>());
   // "Show the motion" reloads the landing frames, which then scroll through once.
   const [replay, setReplay] = useState(0);
-  // How many times each frame was given a new element, by its name.
-  const [renewed, setRenewed] = useState<Record<string, number>>({});
+  // How many times the wide and the phone view were given a new element.
+  const [renewed, setRenewed] = useState({ wide: 0, phone: 0 });
   const touring = useRef(false);
   const toured = useRef(new Set<string>());
   const origin = start && new URL(start.preview).origin;
@@ -383,8 +383,10 @@ export function LookEditor({
         setPage(record.id ?? record.label);
       }
     },
-    ({ dataset: { frame: name = "" } }) =>
-      setRenewed((counts) => ({ ...counts, [name]: (counts[name] ?? 0) + 1 })),
+    ({ dataset }) => {
+      const view = dataset.view === "phone" ? "phone" : "wide";
+      setRenewed((counts) => ({ ...counts, [view]: counts[view] + 1 }));
+    },
   );
   useEffect(() => {
     if (start?.projectId || !css || !origin) return;
@@ -732,17 +734,18 @@ export function LookEditor({
   };
   const frame = (phone: boolean) => {
     if (!start || !onStage?.path) return;
-    const name = `${onStage.label}-${mode}${phone ? "-phone" : ""}`;
+    const view = phone ? "phone" : "wide";
     return (
       <div
         className="frame"
         style={{ width: (phone ? PHONE : width) * scale, height: room.height }}
       >
         <iframe
-          key={`${start.starter}-${round}-${onStage.path}-${onStage === start.frames[0] ? replay : 0}-${renewed[name] ?? 0}`}
+          key={`${start.starter}-${round}-${onStage.path}-${onStage === start.frames[0] ? replay : 0}-${renewed[view]}`}
           title={`${onStage.label}, ${mode}${phone ? ", phone" : ""}`}
           src={previewAddress(onStage.path)}
-          data-frame={name}
+          data-frame={`${onStage.label}-${mode}${phone ? "-phone" : ""}`}
+          data-view={view}
           data-mode={mode}
           data-tour={onStage === start.frames[0] && replay ? replay : undefined}
           onLoad={(event) => protocol.loaded(event.currentTarget)}
