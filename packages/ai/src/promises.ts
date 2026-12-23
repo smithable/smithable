@@ -344,7 +344,9 @@ const FOR_WHOM =
   /^\W*(?:(?:(?:only|just|endast|bara) )?(?:(?:for|för) )?(?:(?:the|our|all|signed[- ]in|logged[- ]in|registered|paying|våra|inloggade) )?\p{L}+|(?:[\p{L}-]+ ){0,2}[\p{L}-]+[- ]only|(?:sign|log)[- ]?in (?:required|needed))\W*$/iu;
 /** What becomes of an enquiry once sent, which says nothing of who may send it. */
 const READS =
-  /(?<!\p{L})(?:see|sees|read|reads|view|views|visible|open|opens|access|answer\p{L}*|repl(?:y|ies)|handle\p{L}*|manage[sd]?|follow\p{L}*|gets?|receive\p{L}*|shown|go|goes|comes?|läs\p{L}*|ser?|synlig\p{L}*|svara\p{L}*)(?!\p{L})|(?<!\p{L})(?:to|till) (?:[\p{L}-]+ ){0,3}(?:staff|team|crew|personal\p{L}*)(?!\p{L})/iu;
+  /(?<!\p{L})(?:see|sees|read|reads|view|views|visible|open|opens|access|answer\p{L}*|repl(?:y|ies)|handle\p{L}*|manage[sd]?|follow\p{L}*|gets?|receive\p{L}*|shown|go|goes|comes?|läs\p{L}*|ser?|synlig\p{L}*|svara\p{L}*)(?!\p{L})|(?<!\p{L})(?:to|till|with|for) (?:[\p{L}-]+ ){0,3}(?:staff|team|crew|admins?|editors?|managers?|colleagues?|personal\p{L}*)(?!\p{L})/iu;
+/** Where a condition begins: "once signed in". */
+const CONDITION = /(?<!\p{L})(?=(?:once|when|if|after|unless|när|om|efter)(?!\p{L}))/iu;
 /** Who may send it, in the sentence after "send an enquiry": "Only members can send one to us." */
 const SEND_IT =
   /(?<!\p{L})(?:us(?:e|es|ing)|fill|send|submit|använd\p{L}*|fyll\p{L}*|skick\p{L}*)(?: in| out| i| in)? (?:it|them|one|den|det|en)(?!\p{L})/iu;
@@ -378,7 +380,11 @@ function clausesOf(sentence: string) {
   for (let i = all.length - 2; i >= 0; i -= 1) {
     const next = all[i + 1];
     const more = added[i + 1];
-    if (!next || !more || !TAIL.test(next.text)) continue;
+    // A condition after a comma is of the clause before it, unless a clause of its own follows.
+    const adds = (text: string) =>
+      TAIL.test(text) ||
+      (/^\W*$/.test(text.split(CONDITION)[0] ?? "") && !SUBJECT.test(all[i + 2]?.text ?? ""));
+    if (!next || !more || !adds(next.text)) continue;
     added[i] = {
       closed: next.closed || more.closed,
       sentClosed: (next.closed && !READS.test(next.text)) || more.sentClosed,
@@ -399,10 +405,14 @@ function clausesOf(sentence: string) {
       const more = added[i];
       if (!own || !more) return { kept: false, the: false };
       const end = (sentTo ?? 0) - own.start;
+      // After "send an enquiry": who gets or reads it says nothing of who may send it, a condition does.
+      const [said = "", ...conditions] = own.text.slice(end).split(CONDITION);
       const itself =
-        sentTo !== undefined && READS.test(own.text.slice(end))
-          ? CLOSED.test(own.text.slice(0, end))
-          : own.closed;
+        sentTo === undefined
+          ? own.closed
+          : CLOSED.test(own.text.slice(0, end)) ||
+            (CLOSED.test(said) && !READS.test(said)) ||
+            conditions.some((c) => CLOSED.test(c));
       return {
         kept:
           itself ||
