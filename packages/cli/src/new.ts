@@ -503,7 +503,7 @@ export async function create(
   }
   let description = saved?.description ?? options.describe;
   const rawAvailable =
-    description && !saved
+    description && !saved && !options.starterOnly
       ? withProgress(previewProviders ?? providersFor(), io, { tell: options.onModelProgress })
       : [];
   const available = privacy

@@ -56,6 +56,34 @@ test.each(["preparing", "drafting", "building", "throw"] as const)(
   },
 );
 
+test("a making cut off too often ends in the booking starter, with no draft tried", async () => {
+  vi.mocked(create).mockReset();
+  vi.mocked(create).mockImplementation(async (dir, _io, _starter, options = {}) => {
+    if (!options.starterOnly) throw new Error("a draft was tried");
+    mkdirSync(join(dir, "src", "db"), { recursive: true });
+    writeFileSync(join(dir, "src", "db", "index.ts"), "");
+    writeFileSync(join(dir, "smithable.yml"), "The starter");
+    return 0;
+  });
+  const dir = tempDir("smithable-fallback-cut-");
+  mkdirSync(join(dir, "node_modules"));
+  const told: (string | undefined)[] = [];
+  const code = await replaceProject(
+    dir,
+    { out: () => {}, err: () => {} },
+    { describe: description, interrupted: true },
+    (_stage, _draft, _assumptions, instead) => {
+      if (instead) told.push(instead);
+    },
+  );
+  expect(code).toBe(0);
+  expect(told).toEqual([
+    "Your description could not be used this time: making the app was interrupted twice. The booking starter is made instead.",
+  ]);
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe("The starter");
+  expect(readFileSync(join(dir, DESCRIBED), "utf8")).toBe(description);
+});
+
 test("the starter for a booking description is the booking one", () => {
   expect(describedStarter(description)).toBe("booking");
 });
