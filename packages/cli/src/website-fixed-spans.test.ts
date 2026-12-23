@@ -8,6 +8,8 @@ import { extractImageContexts } from "./image-context.js";
 import { templateKitRevision } from "./maintenance.js";
 import { extractSiteFacts } from "./site-facts.js";
 import { projectSitePersonal } from "./site-personal.js";
+import { sitePersonalReplacer } from "./site-personal-replace.js";
+import type { SitePersonalKind } from "./site-personal-types.js";
 import { tempDir } from "./test-dir.js";
 import { loadSpec } from "./validate.js";
 import { VERSION } from "./version.js";
@@ -251,4 +253,72 @@ test("only plain words the engine wrote are its own, each of them", () => {
   expect(own(["Boxes", "Daily"], { model: "Box" }).is("boxes. Daily")).toBe(false);
   expect(own(["Runs", "Daily"], { model: "Run" }).is("runs. Daily")).toBe(false);
   expect(own(["Jo", "Daily"], { a: "job" }).is("jo. Daily")).toBe(false);
+});
+
+/** What stops in a text, by the matcher the build uses for whole names; `spare` as it is asked. */
+function matcher(...held: [SitePersonalKind, string][]) {
+  const replace = sitePersonalReplacer(
+    {
+      version: 1,
+      key: "k",
+      entries: held.map(([kind, original], i) => ({
+        id: `${kind}-${i}`,
+        kind,
+        ordinal: i,
+        original,
+        replacement: `[${i}]`,
+      })),
+      handles: [],
+    },
+    { context: "code" },
+  );
+  return (text: string, spare: (stretch: string) => boolean) => {
+    const asked: string[] = [];
+    const out = replace(text, (start, end) => {
+      asked.push(text.slice(start, end));
+      return spare(text.slice(start, end));
+    });
+    return { asked, out };
+  };
+}
+
+test("only a whole name can be spared: no address, number, street or business is ever asked about", () => {
+  const always = () => true;
+  for (const [kind, held] of [
+    ["email", "run@example.test"],
+    ["phone", "+358 18 12345"],
+    ["address", "Daily Street 4"],
+    ["identity", "Run-Daily"],
+  ] as const) {
+    const { asked, out } = matcher([kind, held])(`the others still ${held} here`, always);
+    expect(asked, kind).toEqual([]);
+    expect(out, kind).toBe("the others still [0] here");
+  }
+  const name = matcher(["name", "Run Daily"])("the others still run. Daily jobs", always);
+  expect(name).toEqual({ asked: ["run. Daily"], out: "the others still run. Daily jobs" });
+});
+
+test("a name is asked about by its place in the text itself, also after encoded text", () => {
+  const find = matcher(["name", "Run Daily"]);
+  const before = "caf\u00e9 &amp; &#x41;b %20 \u{1f600} e\u0301 ";
+  expect(find(`${before}run. Daily jobs`, () => true).asked).toEqual(["run. Daily"]);
+  // An encoded spelling is found, asked about as it stands, and is no plain word.
+  const probe = wordProbe(["Run", "Daily"], {});
+  const own = probe?.ownWords({}) ?? (() => true);
+  for (const spelled of ["run&nbsp;Daily", "&#82;un Daily", "run%20Daily"]) {
+    const { asked, out } = find(`still ${spelled} jobs`, own);
+    expect(asked, spelled).toEqual([spelled]);
+    expect(out, spelled).toBe("still [0] jobs");
+  }
+});
+
+test("a spared name hides no other: the one it overlaps, and the one after it, still stop", () => {
+  // As if "jobs" were inserted, and the other two the engine's.
+  const own = (stretch: string) => !/jobs/i.test(stretch);
+  const both = matcher(["name", "Run Daily"], ["name", "Daily Jobs"]);
+  expect(both("still run. Daily jobs in", own).out).toBe("still run. [1] in");
+  // The longer of two at one place is asked about, and stops for its inserted word.
+  const longer = matcher(["name", "Run Daily"], ["name", "Run Daily Jobs"]);
+  expect(longer("still run. Daily jobs in", own).out).toBe("still [1] in");
+  expect(both("run. Daily and run. Daily jobs", own).out).toBe("run. Daily and run. [1]");
 });
