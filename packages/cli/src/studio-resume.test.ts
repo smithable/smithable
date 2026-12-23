@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { stopStudioFixture } from "../../../scripts/studio-test-processes.mjs";
-import { DRAFTS, MAKING, readMark } from "./making-mark.js";
+import { DRAFTS, MAKING, RESUMES, readMark } from "./making-mark.js";
 import { DESCRIBED } from "./replace.js";
 
 const root = new URL("../../../", import.meta.url).pathname;
@@ -128,22 +128,27 @@ test("cut off twice, the draft is not tried again and the words are not lost", a
     body: JSON.stringify({ describe: description, wait: false }),
   });
   expect(taken.status).toBe(202);
-  expect(readMark(dir)).toEqual({ to: { describe: description }, drafts: 1 });
+  // The draft is counted before the model is asked.
   await until(() => asked > 0);
+  expect(readMark(dir)).toEqual({ to: { describe: description }, drafts: 1, resumes: 0 });
   await stop();
   // A normal stop leaves the mark: nothing took the app's place.
   expect(readMark(dir)?.drafts).toBe(1);
 
-  // Without --replaceable, as the service starts a workspace it has handed the description to.
+  // A Studio not started as replaceable leaves a local project's mark alone.
   let before = asked;
   await start();
+  expect((await project()).making).toBeUndefined();
+  await stop();
+  expect(asked).toBe(before);
+  await start(true);
   expect((await project()).making).toMatchObject({ description, stage: "drafting" });
   await until(() => asked > before);
   expect(readMark(dir)?.drafts).toBe(DRAFTS);
   await stop();
 
   before = asked;
-  await start();
+  await start(true);
   // The starter's build fails here too (this project has no packages), so the words are kept.
   await until(() => !existsSync(join(dir, MAKING)));
   expect(asked).toBe(before);
@@ -162,5 +167,8 @@ test("a mark that names a folder to copy is not one", () => {
     JSON.stringify({ to: { describe: "x", from: "/etc", website: {} }, drafts: 0 }),
   );
   expect(readMark(planted)?.to).toEqual({ describe: "x" });
+  // A count that is none is used up.
+  writeFileSync(join(planted, MAKING), JSON.stringify({ to: { describe: "x" }, drafts: -9 }));
+  expect(readMark(planted)).toMatchObject({ drafts: DRAFTS, resumes: RESUMES });
   rmSync(planted, { recursive: true, force: true });
 });

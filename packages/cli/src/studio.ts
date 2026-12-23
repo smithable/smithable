@@ -40,7 +40,7 @@ import { improvements } from "./improvements.js";
 import { answersOnIpv6, devServer, type Io, lapFrom, portTaken } from "./io.js";
 import { checkKeptAfterChanges } from "./kept-run.js";
 import { MARKS } from "./look-rules.js";
-import { DRAFTS, MAKING, readMark, writeMark } from "./making-mark.js";
+import { DRAFTS, RESUMES, readMark, removeMark, writeMark } from "./making-mark.js";
 import { mcpServer } from "./mcp.js";
 import { hostedMediaSource, mediaSyncer } from "./media-cache.js";
 import type { ModelProgress } from "./model-progress.js";
@@ -77,6 +77,7 @@ import { sampleRunner } from "./sample-run.js";
 import {
   childOptions,
   loadsNoProjectCode,
+  projectUser,
   readOwn,
   readTreeOrNone,
   readTreeText,
@@ -782,17 +783,22 @@ export async function studio(
   let asked: Asked | undefined;
   /** Studio is stopping: a making that ends now is left in its mark for the next start. */
   let stopping = false;
+  /** A mark that could not be removed: the project stays closed, so that nothing is replaced. */
+  let held = false;
   /**
-   * The making is over: its mark goes, and where it failed the words stay for Smith's box. In one
-   * step, before the project opens to changes again.
+   * The making is over: where it failed the words stay for Smith's box, and its mark goes before
+   * the project opens to changes again.
    */
   const endMaking = (failed?: string) => {
     try {
-      changeTree([
-        ...(failed ? [{ path: describedFile, data: failed }] : []),
-        { path: join(dir, MAKING), data: null },
-      ]);
+      if (failed) changeTree([{ path: describedFile, data: failed }]);
     } catch (error) {
+      log(String(error));
+    }
+    try {
+      removeMark(dir);
+    } catch (error) {
+      held = true;
       log(String(error));
     }
   };
@@ -851,6 +857,8 @@ export async function studio(
       ctx.lookProject = randomUUID();
       said = [];
     }
+    // Stopped in the middle: the project stays closed, and the next start takes the making up.
+    if (stopping && !result.ok) return result;
     // Refused (nothing was touched) or failed: it can be asked again.
     if (!result.ok) replaceable = true;
     writePreviewConfig();
@@ -868,8 +876,6 @@ export async function studio(
       fallback = notice;
       keepFallback(fallback);
     }
-    // Stopped in the middle: the next start takes the making up again.
-    if (stopping && !result.ok) return result;
     if (making) endMaking(result.ok ? undefined : making.description);
     await settledAndRenders();
     // The log starts with the person's app: nothing of the app that was here, and nothing
@@ -918,9 +924,9 @@ export async function studio(
     };
   };
   /** Takes a described app on and answers for it later, through `making`. */
-  const startMaking = (to: Asked, drafts = 0) => {
+  const startMaking = (to: Asked, drafts = 0, resumes = 0) => {
     // On disk before the answer says it is taken on: the service counts on it from there.
-    writeMark(dir, to, drafts);
+    writeMark(dir, to, drafts, resumes, log);
     asked = to;
     replaceable = false;
     making = {
@@ -935,7 +941,7 @@ export async function studio(
       // Tried again, it is not asked again; and the bar runs from where the draft begins.
       asked = { ...settled, ask: false };
       if (stopping) return;
-      writeMark(dir, asked, drafts + 1);
+      writeMark(dir, asked, drafts + 1, resumes, log);
       if (making) {
         const { questions: _, ...rest } = making;
         making = { ...rest, stage: "drafting", since: new Date().toISOString() };
@@ -944,9 +950,9 @@ export async function studio(
       return replaceWith(settled);
     };
     void make().catch((error) => {
-      replaceable = true;
       log(String(error));
       if (stopping) return;
+      replaceable = true;
       if (making) endMaking(making.description);
       if (making)
         making = {
@@ -1070,7 +1076,7 @@ export async function studio(
       // While a described app is being made, the project here is not the person's yet:
       // nothing else changes it (what they type waits on the page until it is in place).
       if (
-        ((making && making.stage !== "failed") || generationRunning(dir)) &&
+        (held || (making && making.stage !== "failed") || generationRunning(dir)) &&
         !["GET", "HEAD"].includes(req.method ?? "GET") &&
         ![
           "/api/project/replace",
@@ -1296,12 +1302,17 @@ export async function studio(
   });
   server.listen(port, options.host ?? "127.0.0.1");
   // A making the last Studio did not finish (T4956): taken up before any request is answered.
-  const cutOff = hasGenerationReceipt(dir) ? undefined : readMark(dir);
-  if (cutOff && cutOff.drafts <= DRAFTS) {
-    const interrupted = cutOff.drafts === DRAFTS;
+  // Only where its mark can be trusted to replace the project: a hosted workspace's is Studio's own
+  // file; elsewhere only a Studio started as replaceable honours one, so a project that someone
+  // hands over cannot replace itself.
+  const trusted = Boolean(projectUser()) || options.replaceable === true;
+  const cutOff = trusted && !hasGenerationReceipt(dir) ? readMark(dir) : undefined;
+  if (cutOff && cutOff.drafts <= DRAFTS && cutOff.resumes <= RESUMES) {
+    const interrupted = cutOff.drafts >= DRAFTS || cutOff.resumes >= RESUMES;
     startMaking(
       { ...cutOff.to, wait: false, ...(interrupted ? { ask: false, interrupted } : {}) },
-      cutOff.drafts,
+      interrupted ? DRAFTS : cutOff.drafts,
+      cutOff.resumes + 1,
     );
   } else if (cutOff) {
     // The starter's own build was cut off too: no more tries, and the words are kept.
