@@ -88,13 +88,14 @@ release() {
 # A run that is stopped leaves nothing armed: GitHub would otherwise merge at green with nobody
 # asking (cloud #625, 2026-11-25).
 watcher=""
+counted=$(mktemp)
 on_exit() {
   # A second signal, here, would cut the release short.
   trap '' INT TERM HUP
   if [ -n "$watcher" ]; then kill "$watcher" 2>/dev/null || true; fi
   busy_unmark
   release
-  rm -f -- "${counted:-}"
+  rm -f -- "$counted"
 }
 trap on_exit EXIT
 # Stopped by a signal, the script still releases the lock (bash runs the EXIT trap only on exit).
@@ -400,10 +401,12 @@ open_findings() {
 # when main takes in commits the head already holds. A read that saw another change than the merge would bring in now is left
 # out of $counted, by the script beside the readers' own, outside the repository; without it, or without its answer, refused.
 # A changed answer asks the sensitive list again, whose approver may be the one left out.
-counted=$(mktemp)
 standing_reads() {
-  local why was; was=$(cat "$counted")
+  local why was found; was=$(cat "$counted")
   why=$("${READ_BASE:-$HOME/repos/.session-scripts/read-base.mjs}" "$nwo" "$pr" "$read_head" 2>&1 >"$counted") || refuse "head $read_head: ${why:-which reads of it still count could not be asked}."
+  [ -s "$counted" ] || refuse "head $read_head: which reads of it still count was answered with nothing."
+  # Findings, on the whole record: one can have come since it was last looked at.
+  found=$(open_findings "$read_head") || refuse "head $read_head: $found"
   [ "$(cat "$counted")" != "$was" ] || return 0
   [ -z "$why" ] || echo "#$pr: $why"
   sensitive_read

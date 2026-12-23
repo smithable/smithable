@@ -147,6 +147,8 @@ const readBase = (dir) => {
     `#!/usr/bin/env bash
 echo "$*" >> "$FAKE_GH/standing"
 if [ -n "$STALE_AFTER" ] && [ -e "$FAKE_GH/$STALE_AFTER" ]; then echo "the read reader1@x saw another change" >&2; exit 1; fi
+[ -z "$EMPTY" ] || exit 0
+[ -z "$LATE" ] || [ ! -e "$FAKE_GH/waiting" ] || echo "$LATE" >> "$SMITHABLE_READS/\${1//\\//__}/$3"
 grep -v "\${LEFT_OUT:-^$}" "$SMITHABLE_READS/\${1//\\//__}/$3"
 `,
   );
@@ -225,6 +227,16 @@ test("a read that saw another change than the merge would bring in now does not 
       /head new: the read reader1@x saw another change/,
     ],
     ["no such script", { READ_BASE: "/nonexistent/read-base" }, /head old: .*nonexistent/],
+    [
+      "an empty answer",
+      { EMPTY: "1" },
+      /head old: which reads of it still count was answered with nothing/,
+    ],
+    [
+      "a finding while it is asked",
+      { LATE: "o/r #587 new late 2026-12-04T03:00:00Z verdict=high found late" },
+      /head new: .*found late/s,
+    ],
   ]) {
     const { run, dir } = mergeGreen(env);
     assert.equal(run.status, 1, name);
