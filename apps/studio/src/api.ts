@@ -315,6 +315,8 @@ export type Proposal = {
       cannot: { wants: string; why: string }[];
       work: { does: string; place: "query" | "action" | "page" | "hooks" }[];
       risks: string[];
+      /** What building the rest does to the app, where a coder can: what it adds, and the estimate. */
+      build?: { adds: string[]; note?: string; estimate: string };
       unsettled?: true;
       note?: string;
     }
@@ -843,8 +845,12 @@ export const api = {
   /** The part of a plan that can be done, as an ordinary proposal with its own Apply. */
   partOfPlan: (id: string, scope?: "reference-help") =>
     call<Proposal>("/api/ask/part", { id, scope }),
+  /** `rest`: what is left of the plan this was a part of, when it can be built now. */
   applyProposal: (id: string, scope?: "reference-help") =>
-    changing(call<Result>("/api/ask/apply", { id, scope })),
+    changing(call<Result & { rest?: Proposal }>("/api/ask/apply", { id, scope })),
+  /** Builds the custom work of a plan as one change; it answers when it is done, minutes later. */
+  buildPlan: (id: string, scope?: "reference-help") =>
+    changing(call<Result & { report?: "offer" }>("/api/ask/build", { id, scope })),
   /** Each change's verification kept for its revision, by id; one with none is left out. */
   verified: (ids: string[]) => call<Record<string, Verification>>("/api/verified", { ids }),
   /** Test it: the next depth on the newest revision (change-verified.md §5.2). */

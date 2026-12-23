@@ -100,7 +100,7 @@ The app's smithable.yml:
 \`\`\`yaml
 ${specText}\`\`\``;
   const code = await runCoderLocked(dir, io, coder, {
-    prompt,
+    parts: [() => ({ prompt })],
     area,
     request: `Teach Smithable "${key}"`,
     subject: `Teach Smithable the ${key} section`,

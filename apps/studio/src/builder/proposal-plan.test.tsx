@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import type { Proposal } from "../api";
-import { leftOut, ProposalView } from "./ProposalView";
+import { leftOut, PlanView, ProposalView } from "./ProposalView";
 
 type Plan = Extract<Proposal, { kind: "plan" }>;
 const plan: Plan = {
@@ -13,7 +13,7 @@ const plan: Plan = {
   work: [{ does: "asks a map service for the order", place: "action" }],
   risks: ["Addresses it does not find."],
 };
-const shown = (over: Partial<Plan> = {}) =>
+const shown = (over: Partial<Plan> = {}, more: { building?: boolean } = {}) =>
   renderToStaticMarkup(
     <ProposalView
       proposal={{ ...plan, ...over }}
@@ -21,6 +21,8 @@ const shown = (over: Partial<Plan> = {}) =>
       onApply={() => {}}
       onCancel={() => {}}
       onPart={() => {}}
+      onBuild={() => {}}
+      {...more}
     />,
   );
 
@@ -38,7 +40,7 @@ test("a plan says both parts, and offers the one that can be done, never as Appl
     expect(html).toContain(said);
   expect(html).not.toContain(">Apply<");
   expect(html).not.toContain("manage the rest");
-  // Building it is not offered: nothing here can start it yet.
+  // Building it is not offered: no coder is set up here.
   expect(html).not.toContain(">Build");
 });
 
@@ -68,4 +70,23 @@ test("a plan with nothing that can be done offers no part, and says what is not 
   expect(leftOut(plan)).toBe(
     "I can't do this part: the route between them. Nothing works out a route.",
   );
+});
+
+test("building the rest is offered with what it adds and the estimate, where the host can (T4695)", () => {
+  const build = {
+    adds: ["Add the custom action planRoute"],
+    note: "Only administrators open it.",
+    estimate: "I have too few earlier builds like it.",
+  };
+  const html = shown({ build });
+  for (const said of [...build.adds, build.note, build.estimate, ">Build the rest<"])
+    expect(html).toContain(said);
+  expect(html).not.toContain("Building it. That");
+  expect(shown({ build }, { building: true })).toContain("Building it. That");
+  // The creation wizard gives no way to start it, so it shows none of it.
+  const wizard = renderToStaticMarkup(
+    <PlanView plan={{ ...plan, build }} busy={false} onCancel={() => {}} />,
+  );
+  expect(wizard).not.toContain("Build the rest");
+  expect(wizard).not.toContain(build.estimate);
 });

@@ -72,6 +72,8 @@ export interface StudioContext {
         request: string;
         proposal: Proposal;
         base?: string;
+        /** The plan this change is a part of: what is left of it is offered once the part is in. */
+        plan?: Extract<Proposal, { kind: "plan" }>;
         /** A style rule's: the page and section the preview showed, asked about (T3060). */
         place?: { page?: string; section?: string };
         /** The rule as placed and shown, on the revision shown: the only one Apply writes. */

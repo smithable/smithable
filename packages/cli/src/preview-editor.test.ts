@@ -1419,6 +1419,129 @@ test("a server emptied while a request loads its modules answers the next one (T
   expect((await run(false))[2]).toMatch(/make\) is not a function/);
 });
 
+test("requests that load modules in a circle are answered when files change or the server is emptied (T4840)", async () => {
+  const { createRequire } = await import("node:module");
+  const studio = createRequire(new URL("../../../apps/studio/package.json", import.meta.url));
+  const { ESModulesEvaluator, ModuleRunner } = await import(studio.resolve("vite/module-runner"));
+  const { moduleRunnerTransform } = await import(studio.resolve("vite"));
+  // The same order of events for the same seed: the runner is asked and answered turn by turn.
+  const turns = async (n: number) => {
+    for (let i = 0; i < n; i++) await new Promise(setImmediate);
+  };
+  const run = async (seed: number, change: "file" | "emptied", guarded: boolean) => {
+    let state = seed;
+    const below = (n: number) => {
+      state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+      return (state >>> 16) % n;
+    };
+    const count = 5 + below(4);
+    const url = (i: number) => `/${i}`;
+    const code = new Map<string, string>();
+    for (let i = 0; i < count; i++) {
+      const imports = [...new Set([(i + 1) % count, below(count), below(count)])];
+      const text = imports.map((d) => `import "${url(d)}";`).join("");
+      const { code: ready } = await moduleRunnerTransform(text, null, url(i), text);
+      code.set(url(i), ready);
+    }
+    // As Vite's own server answers: what it has compiled again since the runner last asked is stale.
+    const compiled = new Set<string>();
+    const runner = new ModuleRunner(
+      {
+        hmr: { logger: false },
+        sourcemapInterceptor: false,
+        transport: {
+          connect: () => {},
+          async invoke({ data }: { data: { name: string; data: [string, string, object] } }) {
+            if (data.name === "getBuiltins") return { result: [] };
+            const [file, , known] = data.data;
+            await turns(below(4));
+            const same = compiled.has(file);
+            if (same && "cached" in known && known.cached) return { result: { cache: true } };
+            await turns(below(4));
+            compiled.add(file);
+            return {
+              result: { code: code.get(file), file, id: file, url: file, invalidate: !same },
+            };
+          },
+        },
+      },
+      new ESModulesEvaluator(),
+    );
+    if (guarded) listPerRound({ environments: { ssr: { hot: { send: () => {} }, runner } } });
+    const asked: Promise<unknown>[] = [];
+    const ask = () => asked.push(runner.import(url(below(count))));
+    for (let i = 0; i < 3; i++) {
+      ask();
+      await turns(below(4));
+    }
+    await turns(below(24));
+    if (change === "emptied") {
+      compiled.clear();
+      runner.evaluatedModules.clear();
+    } else for (const file of code.keys()) if (below(2)) compiled.delete(file);
+    ask();
+    ask();
+    const late = new Promise((r) => setTimeout(r, 1000, "hangs"));
+    return Promise.race([Promise.all(asked).then(() => "answered"), late]);
+  };
+  // Seeds that hung before the fix.
+  for (const seed of [12, 14, 20, 27])
+    expect([seed, await run(seed, "file", true)]).toEqual([seed, "answered"]);
+  for (const seed of [12, 35, 51, 52])
+    expect([seed, await run(seed, "emptied", true)]).toEqual([seed, "answered"]);
+  // Without it Vite still hangs: when this fails, Vite has its own fix.
+  expect(await run(12, "file", false)).toBe("hangs");
+});
+
+test("a module changed while it loads is new for the next request (T4840)", async () => {
+  const { createRequire } = await import("node:module");
+  const studio = createRequire(new URL("../../../apps/studio/package.json", import.meta.url));
+  const { ESModulesEvaluator, ModuleRunner } = await import(studio.resolve("vite/module-runner"));
+  const { moduleRunnerTransform } = await import(studio.resolve("vite"));
+  const files: Record<string, string> = {
+    "/page": 'import "/slow"; export const text = "old";',
+    "/slow": "export {};",
+  };
+  let compiled = false;
+  let go = () => {};
+  const slow = new Promise<void>((r) => {
+    go = r;
+  });
+  const runner = new ModuleRunner(
+    {
+      hmr: { logger: false },
+      sourcemapInterceptor: false,
+      transport: {
+        connect: () => {},
+        async invoke({ data }: { data: { name: string; data: [string] } }) {
+          if (data.name === "getBuiltins") return { result: [] };
+          const [url] = data.data;
+          if (url === "/slow") await slow;
+          const invalidate = url === "/page" && !compiled;
+          if (url === "/page") compiled = true;
+          const code = (await moduleRunnerTransform(files[url], null, url, files[url])).code;
+          return { result: { code, file: url, id: url, url, invalidate } };
+        },
+      },
+    },
+    new ESModulesEvaluator(),
+  );
+  listPerRound({ environments: { ssr: { hot: { send: () => {} }, runner } } });
+  const first = runner.import("/page");
+  await vi.waitFor(() =>
+    expect(runner.evaluatedModules.getModuleByUrl("/page")?.promise).toBeTruthy(),
+  );
+  files["/page"] = 'import "/slow"; export const text = "new";';
+  compiled = false;
+  const second = runner.import("/page");
+  await vi.waitFor(() => expect(compiled).toBe(true));
+  go();
+  await Promise.all([first, second]);
+  await new Promise(setImmediate);
+  await new Promise(setImmediate);
+  expect((await runner.import("/page")).text).toBe("new");
+});
+
 test("a compiled file written without the watcher's word is taken in again at settled (T2369)", async () => {
   const { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");

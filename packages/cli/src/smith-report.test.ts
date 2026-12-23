@@ -96,6 +96,7 @@ test("with nothing ticked a report holds Smithable's words alone, and what it ho
     [failed, "broken", "the strongest model allowed, and it failed"],
     [{ ...failed, unreached: true }, "broken", "a smaller model, and it failed"],
     [{ ...failed, usage: [] }, "broken", "no model, and it failed"],
+    [{ ...failed, building: ["action"] }, "broken", "and it failed to build custom code"],
   ];
   for (const [proposal, about, got] of cases) {
     const shown = await call(proposal, "GET", { id: "p1" });
