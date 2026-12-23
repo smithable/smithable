@@ -783,7 +783,7 @@ export const api = {
       via,
       shown,
     }),
-  /** The report of the last failure, exactly as it would be sent, and the person's choice. */
+  /** The last failure: the whole report, as the preview shows it, and the person's choice. */
   report: () => call<{ text?: string; choice: "never" | "ask" }>("/api/report"),
   sendReport: (request: { send: true; shown: string } | { send: false; choice: "never" | "ask" }) =>
     call<{ ok: boolean; sent?: true; url?: string; message?: string }>("/api/report", request),
