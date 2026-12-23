@@ -1357,7 +1357,8 @@ test("a server emptied while a request loads its modules answers the next one (T
     "/library": 'export * from "/core";',
     "/core": 'import { make } from "/make"; export { make };',
     "/make": 'export const make = () => async () => (await import("/start")).answer();',
-    "/start": 'import { make } from "/library"; export const answer = () => typeof make;',
+    "/start":
+      'import { make } from "/library"; import.meta.hot.accept(); export const answer = () => typeof make;',
   };
   const run = async (guarded: boolean) => {
     const asked: string[] = [];
@@ -1365,9 +1366,10 @@ test("a server emptied while a request loads its modules answers the next one (T
     const hold = new Set<string>();
     const runner = new ModuleRunner(
       {
-        hmr: false,
+        hmr: { logger: false },
         sourcemapInterceptor: false,
         transport: {
+          connect: () => {},
           async invoke({ data }: { data: { name: string; data: [string] } }) {
             if (data.name === "getBuiltins") return { result: [] };
             const [url] = data.data;
@@ -1397,8 +1399,11 @@ test("a server emptied while a request loads its modules answers the next one (T
     // The first has begun the library before a third comes, which needs it for the entry.
     await vi.waitFor(() => expect(asked).toContain("/library"));
     const third = settled(ask());
-    // Unguarded it fails at once; guarded it waits for the core, as it should.
-    if (!guarded) await third;
+    if (guarded) {
+      // The old load ends with what it had, and registers nothing for the new one's hot updates.
+      expect(await first).toBe("function");
+      expect(runner.hmrClient.hotModulesMap.has("/start")).toBe(false);
+    } else await Promise.race([third, new Promise((r) => setTimeout(r, 2000))]);
     held.get("/make")?.();
     const answers = await Promise.all([first, third]);
     await second;

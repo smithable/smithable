@@ -5,6 +5,16 @@ import type { Middleware, UpgradeServer } from "./preview-guard.js";
 export interface Runner {
   evaluatedModules: { clear(): void };
   import?(url: string): Promise<unknown>;
+  /** Where the modules it runs register for hot updates. */
+  hmrClient?: object;
+}
+
+/** An object as it is now: what is done to its maps later is not done to the original's. */
+function copied<T extends object>(original: T): T {
+  const copy = Object.assign(Object.create(Object.getPrototypeOf(original)), original);
+  for (const [key, value] of Object.entries(original))
+    if (value instanceof Map) copy[key] = new Map(value);
+  return copy;
 }
 
 /** The parts of Vite's dev server the plugin uses. */
@@ -86,8 +96,9 @@ export function reloadServer(server: Pick<DevServer, "environments">) {
  * requests, and then takes a module that is still loading for a circular import. Either a request
  * hung, or the app's entry ran before `createStartHandler` was there; Vite keeps a module's
  * failure, so every request failed until the next change (T2377). So the loads under way keep a
- * list of their own, as it was, and only later requests begin in the emptied one. Vite's own fixes
- * (its #22369 and #23009) leave this case out.
+ * list of their own, as it was, and only later requests begin in the emptied one. What the modules
+ * of an old load register for hot updates goes nowhere. Vite's own fixes (its #22369 and #23009)
+ * leave this case out.
  */
 export function listPerRound(server: Pick<DevServer, "environments">) {
   for (const [name, environment] of Object.entries(server.environments ?? {})) {
@@ -102,10 +113,8 @@ export function listPerRound(server: Pick<DevServer, "environments">) {
     let round = begin();
     runner.import = (url) => load.call(round, url);
     modules.clear = () => {
-      const kept = Object.create(Object.getPrototypeOf(modules));
-      for (const [key, value] of Object.entries(modules))
-        if (value instanceof Map) kept[key] = new Map(value);
-      round.evaluatedModules = kept;
+      round.evaluatedModules = copied(modules);
+      if (runner.hmrClient) round.hmrClient = copied(runner.hmrClient);
       round = begin();
       clear.call(modules);
     };
