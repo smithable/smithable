@@ -2,8 +2,8 @@ import { expect, test, vi } from "vitest";
 import {
   BADGES_HIDDEN,
   framedLocally,
-  freshPaths,
   guardUpgrades,
+  listPerRound,
   type Middleware,
   picturesSandboxed,
   previewConfig,
@@ -1360,6 +1360,7 @@ test("a server emptied while a request loads its modules answers the next one (T
     "/start": 'import { make } from "/library"; export const answer = () => typeof make;',
   };
   const run = async (guarded: boolean) => {
+    const asked: string[] = [];
     const held = new Map<string, () => void>();
     const hold = new Set<string>();
     const runner = new ModuleRunner(
@@ -1370,6 +1371,7 @@ test("a server emptied while a request loads its modules answers the next one (T
           async invoke({ data }: { data: { name: string; data: [string] } }) {
             if (data.name === "getBuiltins") return { result: [] };
             const [url] = data.data;
+            asked.push(url);
             if (hold.delete(url)) await new Promise<void>((go) => held.set(url, go));
             const code = (await moduleRunnerTransform(files[url], null, url, files[url])).code;
             return { result: { code, file: url, id: url, url, invalidate: false } };
@@ -1378,7 +1380,7 @@ test("a server emptied while a request loads its modules answers the next one (T
       },
       new ESModulesEvaluator(),
     );
-    if (guarded) freshPaths({ environments: { ssr: { hot: { send: () => {} }, runner } } });
+    if (guarded) listPerRound({ environments: { ssr: { hot: { send: () => {} }, runner } } });
     const ask = async () => (await runner.import("/entry")).handler();
     const settled = (answer: Promise<unknown>) => answer.catch((error: Error) => error.message);
     // A request is loading the start file when the server is emptied.
@@ -1390,17 +1392,21 @@ test("a server emptied while a request loads its modules answers the next one (T
     hold.add("/make");
     const second = settled(runner.import("/core"));
     await vi.waitFor(() => expect(held.has("/make")).toBe(true));
+    asked.length = 0;
     held.get("/start")?.();
+    // The first has begun the library before a third comes, which needs it for the entry.
+    await vi.waitFor(() => expect(asked).toContain("/library"));
     const third = settled(ask());
-    await new Promise((r) => setTimeout(r, 50));
+    // Unguarded it fails at once; guarded it waits for the core, as it should.
+    if (!guarded) await third;
     held.get("/make")?.();
-    await Promise.all([first, second, third]);
-    const entry = runner.evaluatedModules.getModuleByUrl("/entry");
-    return [await settled(ask()), entry.importers.size];
+    const answers = await Promise.all([first, third]);
+    await second;
+    return [...answers, await settled(ask())];
   };
-  expect(await run(true)).toEqual(["function", 0]);
-  // Without it Vite still breaks: when this fails, Vite has its own fix and `freshPaths` can go.
-  expect((await run(false))[0]).toMatch(/make\) is not a function/);
+  expect(await run(true)).toEqual(["function", "function", "function"]);
+  // Without it Vite still breaks: when this fails, Vite has its own fix and `listPerRound` can go.
+  expect((await run(false))[2]).toMatch(/make\) is not a function/);
 });
 
 test("a compiled file written without the watcher's word is taken in again at settled (T2369)", async () => {

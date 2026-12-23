@@ -1,15 +1,10 @@
 import { statSync } from "node:fs";
 import type { Middleware, UpgradeServer } from "./preview-guard.js";
 
-/** The parts of Vite's module runner the plugin uses; `cachedRequest` is private to Vite. */
+/** The parts of Vite's module runner the plugin uses. */
 export interface Runner {
   evaluatedModules: { clear(): void };
-  cachedRequest?(
-    url: string,
-    module: { importers: Set<string> },
-    path?: string[],
-    metadata?: unknown,
-  ): Promise<unknown>;
+  import?(url: string): Promise<unknown>;
 }
 
 /** The parts of Vite's dev server the plugin uses. */
@@ -86,32 +81,33 @@ export function reloadServer(server: Pick<DevServer, "environments">) {
 }
 
 /**
- * A server's module runner can be emptied (`reloadServer`, or Vite's own full reload) while a request
- * is loading modules. That load goes on with the path of imports it has come by, and Vite takes a
- * module on the path that is still loading for a circular import and hands it over half done. In the
- * new list it is another request's module: the app's entry then ran before `createStartHandler` was
- * there, and Vite keeps a module's failure, so every request failed until the next change (T2377).
- * So a load from before starts a path of its own in the new list. Vite's own fixes (its #22369 and
- * #23009) leave out a list that was emptied.
+ * A server's module runner can be emptied (`reloadServer`, or Vite's own full reload) while requests
+ * are loading modules. Vite lets those loads go on in the emptied list, among the modules of newer
+ * requests, and then takes a module that is still loading for a circular import. Either a request
+ * hung, or the app's entry ran before `createStartHandler` was there; Vite keeps a module's
+ * failure, so every request failed until the next change (T2377). So the loads under way keep a
+ * list of their own, as it was, and only later requests begin in the emptied one. Vite's own fixes
+ * (its #22369 and #23009) leave this case out.
  */
-export function freshPaths(server: Pick<DevServer, "environments">) {
+export function listPerRound(server: Pick<DevServer, "environments">) {
   for (const [name, environment] of Object.entries(server.environments ?? {})) {
     const runner = browser(name, environment) ? undefined : environment.runner;
-    const load = runner?.cachedRequest?.bind(runner);
+    const load = runner?.import;
     if (!runner || !load) continue;
     const modules = runner.evaluatedModules;
-    const clear = modules.clear.bind(modules);
-    let round = 0;
+    const clear = modules.clear;
+    // The runner as one round's loads see it, with the modules it is fetching for them.
+    const begin = (): Runner =>
+      Object.assign(Object.create(runner), { concurrentModuleNodePromises: new Map() });
+    let round = begin();
+    runner.import = (url) => load.call(round, url);
     modules.clear = () => {
-      round++;
-      clear();
-    };
-    runner.cachedRequest = (url, module, path = [], metadata) => {
-      const start = `request ${round}`;
-      const loading = load(url, module, path[0] === start ? path : [start], metadata);
-      // Noted as if a module had imported this one; Vite finds a server's entries by having none.
-      module.importers.delete(start);
-      return loading;
+      const kept = Object.create(Object.getPrototypeOf(modules));
+      for (const [key, value] of Object.entries(modules))
+        if (value instanceof Map) kept[key] = new Map(value);
+      round.evaluatedModules = kept;
+      round = begin();
+      clear.call(modules);
     };
   }
 }
