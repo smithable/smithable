@@ -14,10 +14,18 @@ let dir: string;
 let bin: string;
 /** What the update writes: the lockfile, moved to fixed versions, and what a test adds. */
 let update: Record<string, string>;
+let installed: boolean;
 
 vi.mock("./generate.js", () => ({
-  generate: async (root: string, _io: unknown, { writes }: { writes: ProjectWrites }) => {
+  // As the real one: the versions chosen, the question, and only then the install.
+  generate: async (
+    root: string,
+    _io: unknown,
+    { writes, mayInstall }: { writes: ProjectWrites; mayInstall: () => boolean },
+  ) => {
     writes.change(Object.entries(update).map(([name, data]) => ({ path: join(root, name), data })));
+    if (!mayInstall()) return 1;
+    installed = true;
     return 0;
   },
 }));
@@ -62,6 +70,7 @@ beforeEach(() => {
   dir = tempDir("security-update-");
   bin = tempDir("security-bin-");
   update = { "pnpm-lock.yaml": "updated\n" };
+  installed = false;
   mkdirSync(join(dir, "src"));
   writeFileSync(join(dir, ".gitignore"), "data/\n");
   writeFileSync(join(dir, "package.json"), '{"dependencies":{"a":"1.0.0"}}');
@@ -230,6 +239,37 @@ test("a package known to be malicious is never carried along", () => {
   expect(worsened(code, code).refused).toEqual([]);
 });
 
+test("a version known to be malicious is not installed, and every version stays as it was", async () => {
+  // Known by its own id, or by an alias of another advisory; the project's settings accept neither.
+  writeFileSync(join(dir, "osv-scanner.toml"), "[[PackageOverrides]]\nignore = true\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "settings"]);
+  const alias = JSON.parse(osv(["evil", "2.0.0", "GHSA-9"]));
+  alias.results[0].packages[0].vulnerabilities[0].aliases = ["MAL-2026-1"];
+  for (const report of [osv(["evil", "2.0.0", "MAL-2026-1"]), JSON.stringify(alias)]) {
+    answers("osv-scanner", osv(), report, 1);
+    const asks = readFileSync(join(bin, "osv-scanner"), "utf8");
+    tool("osv-scanner", `echo "$*" >> "${bin}/asked"\n${asks}`);
+    const { kept, said } = await run();
+    expect(kept).toBe(false);
+    expect(installed).toBe(false);
+    expect(said).toContain("evil@2.0.0: MAL-2026-1");
+    expect(said).toContain("Every version stays as it was");
+  }
+  expect(readFileSync(join(bin, "asked"), "utf8")).toMatch(
+    /--config \S+osv-malicious\.toml --lockfile/,
+  );
+});
+
+test("when the versions cannot be checked for malicious packages nothing is installed", async () => {
+  // What OSV-Scanner does without the network: an empty report, and another exit status.
+  answers("osv-scanner", osv(), '{"results":[]}', 127);
+  const { kept, said } = await run();
+  expect(kept).toBe(false);
+  expect(installed).toBe(false);
+  expect(said).toContain("could not be checked for malicious packages");
+});
+
 test("the image's paths and the installed tool's are both read for the code", () => {
   const report = (path: string) =>
     readSemgrep(
@@ -243,4 +283,23 @@ test("the image's paths and the installed tool's are both read for the code", ()
     ).keys;
   expect(report("/src/src/a.ts")).toEqual(["/src/src/a.ts x.eval eval(x);"]);
   expect(readSemgrep({ status: 0, stdout: clean, stderr: "", by: "t" }).keys).toEqual([]);
+});
+
+test("the install waits for the answer about the lockfile, and then takes that lockfile as it is", async () => {
+  const { runTools } = await vi.importActual<typeof import("./generate.js")>("./generate.js");
+  tool("pnpm", `echo "$*" >> "${bin}/ran"`);
+  const ran = () => readFileSync(join(bin, "ran"), "utf8").trim().split("\n");
+  const start = (answer: boolean) =>
+    runTools(dir, captureIo(), undefined, ["package.json"], false, undefined, () => {
+      expect(ran()).toEqual(["install --lockfile-only --silent"]);
+      return answer;
+    });
+  expect(await start(false)).toBe(1);
+  expect(ran()).toEqual(["install --lockfile-only --silent"]);
+  rmSync(join(bin, "ran"));
+  await start(true);
+  expect(ran().slice(0, 2)).toEqual([
+    "install --lockfile-only --silent",
+    "install --frozen-lockfile --silent",
+  ]);
 });
