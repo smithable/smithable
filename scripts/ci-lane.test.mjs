@@ -111,6 +111,8 @@ test("one path that stays out keeps the whole change out, and is named", () => {
     "pnpm-lock.yaml",
     "packages/core/schema/smithable.schema.json",
     "scripts/embed.mjs",
+    "scripts/fixtures/custom-code/package.json",
+    "scripts/fixtures/custom-code/tsconfig.json",
     ".githooks/pre-push",
     "packages/core/src/theme-schema.ts",
     "packages/core/src/sections/outgoing/when.ts",
@@ -230,4 +232,9 @@ test("check asks for the site and Studio's smoke test outside the lane, and not 
   // A full run that was ordered and failed; and a fork's engine change, as before.
   assert.equal(report("check", { ...ran, "full-result": "failure" }, studio), false);
   assert.equal(report("check", ran, { ...studio, engine: "true", fork: "true" }), false);
+  // Ordered and skipped, as for a labelled fork that changes no engine file: no pass either.
+  const ordered = { ...studio, full: "true" };
+  assert.equal(report("check", { "after-merge": "skipped" }, ordered), true);
+  assert.equal(report("check", ran, ordered), false);
+  assert.equal(report("check", ran, { ...ordered, fork: "true" }), false);
 });

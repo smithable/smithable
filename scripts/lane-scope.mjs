@@ -24,7 +24,6 @@ const OUT = {
     "**/biome.json*",
     "**/vite*.config.*",
     "**/Dockerfile*",
-    "scripts/**",
   ],
 };
 /** What a file of the product is about, by its name or folder; in doubt it stays out. */
@@ -39,7 +38,7 @@ const NAMED = [
   [/schema/i, "a key or value of the spec or a theme"],
 ];
 const PRODUCT = /^(packages|apps)\/|^examples\/.*smithable\.auth\.yml$/;
-/** Scripts that only check or picture the product: the browser walks and their parts, and tests. */
+/** Every script is out but those that only check or picture the product: the browser walks and their parts, and tests. */
 const CHECKS =
   /^scripts\/(fixtures\/.+|[^/]+\.test\.mjs|(test-(apps|studio|visual|theme)[^/]*|(studio|smith|fake|bench)-[^/]+|[^/]+-(checks|browser|shots))\.mjs)$/;
 
@@ -52,12 +51,11 @@ export function outOfLane(paths, sensitive) {
   const kinds = { "the sensitive list": sensitive, ...OUT };
   for (const [kind, globs] of Object.entries(kinds)) {
     const res = globs.map(globToRegExp);
-    const hit = paths.find(
-      (path) =>
-        res.some((re) => re.test(path)) && (kind === "the sensitive list" || !CHECKS.test(path)),
-    );
+    const hit = paths.find((path) => res.some((re) => re.test(path)));
     if (hit) return `${hit} (${kind})`;
   }
+  const script = paths.find((path) => path.startsWith("scripts/") && !CHECKS.test(path));
+  if (script) return `${script} (the build, the checks or the release)`;
   for (const [name, kind] of NAMED) {
     const hit = paths.find((path) => PRODUCT.test(path) && name.test(path));
     if (hit) return `${hit} (${kind})`;
