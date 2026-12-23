@@ -413,9 +413,7 @@ test("typed reference forms write complete operations and protect unfinished dra
     const destination = hero.locator('[data-key="button"]');
     const secondary = hero.locator('[data-key="secondButton"]');
     await reveal(secondary);
-    await secondary
-      .getByRole("combobox", { name: /^second button$/i })
-      .selectOption("orders");
+    await secondary.getByRole("combobox", { name: /^second button$/i }).selectOption("orders");
     const beforeNew = operations.length;
     const dialog = page.getByRole("dialog", { name: "Create and select", exact: true });
     await destination.getByRole("button", { name: "New page…", exact: true }).click();
