@@ -44,6 +44,19 @@ interface Confirm {
   after?: string;
 }
 
+const UNREAD =
+  "I could not read the history just now, so nothing is changed. Ask me again in a moment.";
+
+const undoneAlready = (e: TraceEntry) =>
+  `#${e.number ?? "?"} is undone already (by #${e.undoneBy ?? "?"}).`;
+
+/** What the undo command said, its changes by their numbers: a person never sees a commit's id. */
+const byNumbers = (output: string, entries: TraceEntry[]) =>
+  output.trim().replace(/\b[0-9a-f]{40}\b/g, (id) => {
+    const number = entries.find((e) => e.id === id)?.number;
+    return number ? `#${number}` : id;
+  });
+
 export function useHistoryFlow({
   trace,
   words,
@@ -62,9 +75,12 @@ export function useHistoryFlow({
   const [answer, setAnswer] = useState<{ request: string } & Answer>();
   const [confirm, setConfirm] = useState<Confirm>();
   const [busy, setBusy] = useState(false);
-  const entries = trace ?? [];
-  const byNumber = (n: number) => entries.filter((e) => e.number === n);
-  const newest = entries.reduce((n, e) => Math.max(n, e.number ?? 0), 0);
+  // Right after a change the trace shown can still be from before it, and the answer would be too.
+  const latest = () =>
+    api
+      .project()
+      .then((p) => p.trace)
+      .catch(() => undefined);
   const label = (group: TraceEntry[]) => line(group, words);
 
   const reply = (request: string, a: Answer, after?: string) => {
@@ -73,10 +89,15 @@ export function useHistoryFlow({
   };
 
   /** The confirmation for these changes, newest first, from the undo check of the first. */
-  const ask = async (request: string, ids: string[], after?: string) => {
+  const ask = async (request: string, entries: TraceEntry[], wanted: string[], after?: string) => {
+    const found = wanted.flatMap((id) => entries.find((e) => e.id === id) ?? []);
+    const ids = found.filter((e) => !e.undone).map((e) => e.id);
     const [first] = ids;
     const entry = entries.find((e) => e.id === first);
-    if (!first || !entry) return;
+    if (!first || !entry) {
+      const text = found.map(undoneAlready).join(" ") || "That change is no longer in the history.";
+      return reply(request, { text }, after);
+    }
     setBusy(true);
     const check = await api
       .undoCheck(first)
@@ -84,7 +105,7 @@ export function useHistoryFlow({
     setBusy(false);
     const group = grouped(entries).find((g) => g.some((e) => e.id === first)) ?? [entry];
     if (!check.ok) {
-      reply(request, { text: check.output.trim(), all: first }, after);
+      reply(request, { text: byNumbers(check.output, entries), all: first }, after);
       return;
     }
     const isNewest = entries.find((e) => !e.isUndo && !e.undone)?.id === first;
@@ -124,6 +145,12 @@ export function useHistoryFlow({
     setAnswer(undefined);
     // A question about the history is answered and a waiting confirmation stays (§8).
     if (read.kind !== "list" && read.kind !== "what") setConfirm(undefined);
+    setBusy(true);
+    const entries = await latest();
+    setBusy(false);
+    if (!entries) return reply(request, { text: UNREAD });
+    const byNumber = (n: number) => entries.filter((e) => e.number === n);
+    const newest = entries.reduce((n, e) => Math.max(n, e.number ?? 0), 0);
     const say = (a: Answer) => reply(request, a, after);
     if (read.kind === "list") {
       if (entries.length === 0) return say({ text: "Nothing changed yet." });
@@ -184,6 +211,7 @@ export function useHistoryFlow({
         if (!group) return say({ text: "There is nothing left to undo." });
         return ask(
           request,
+          entries,
           group.filter((e) => !e.undone).map((e) => e.id),
           after,
         );
@@ -203,6 +231,7 @@ export function useHistoryFlow({
           });
         return ask(
           request,
+          entries,
           left.map((e) => e.id),
           after,
         );
@@ -222,12 +251,12 @@ export function useHistoryFlow({
         }
         if (!e) notes.push(`There is no change #${n}; the newest is #${newest}.`);
         else if (e.isUndo) notes.push(`#${n} undid #${e.undoes ?? "?"}; say redo to take it back.`);
-        else if (e.undone) notes.push(`#${n} is undone already (by #${e.undoneBy ?? "?"}).`);
+        else if (e.undone) notes.push(undoneAlready(e));
         else ids.push(e.id);
       }
       if (ids.length === 0) return say({ text: notes.join(" ") });
       if (notes.length && !one) setAnswer({ request, text: notes.join(" ") });
-      return ask(request, ids, after);
+      return ask(request, entries, ids, after);
     }
     // Milestones: a name changes no file, so it is set without a confirmation, unless the name
     // is on another change already.
@@ -313,10 +342,18 @@ export function useHistoryFlow({
     const c = confirm;
     if (!c) return;
     setConfirm(undefined);
-    // The history moved since the confirmation was shown: it is void, checked and asked again.
-    if (c.head && entries[0]?.id !== c.head)
-      return c.move ? take(c.request) : ask(c.request, c.ids, c.after);
     setBusy(true);
+    const entries = await latest();
+    if (!entries) {
+      setBusy(false);
+      setConfirm(c);
+      return reply(c.request, { text: UNREAD });
+    }
+    // The history moved since the confirmation was shown: it is void, checked and asked again.
+    if (c.head && entries[0]?.id !== c.head) {
+      setBusy(false);
+      return c.move ? take(c.request) : ask(c.request, entries, c.ids, c.after);
+    }
     if (c.move) {
       const result = await api
         .milestone(c.move.id, c.move.name)
@@ -349,7 +386,7 @@ export function useHistoryFlow({
         return;
       }
       if (!result.ok) {
-        refused = result.output.trim();
+        refused = byNumbers(result.output, entries);
         break;
       }
       const e = entries.find((x) => x.id === id);
