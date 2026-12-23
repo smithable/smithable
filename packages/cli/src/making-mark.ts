@@ -122,30 +122,26 @@ export function readMark(dir: string): Mark | undefined {
 }
 
 /**
- * Writes the mark, or throws: a making is not gone on with where it could not be taken up again.
- * An older mark does not stay behind a failed write, since its counts are not this making's.
+ * Writes the mark, or throws: a making is not gone on with where it could not be taken up again,
+ * so no draft is begun that the mark has not counted. An older mark stays behind a failed write:
+ * it may be the only copy of the words.
  */
 export function writeMark(dir: string, to: object, drafts: number, resumes: number): void {
   const kept = marked(to);
   if (!kept) return;
   const file = markFile(dir);
   const data = `${JSON.stringify({ to: kept, drafts, resumes })}\n`;
-  try {
-    if (!projectUser()) {
-      changeTree([
-        { path: `${file}.new`, data },
-        { path: file, from: `${file}.new` },
-      ]);
-      return;
-    }
-    // Made anew and renamed into place, so a link at either name is never written through.
-    rmSync(`${file}.new`, { force: true });
-    writeFileSync(`${file}.new`, data, { flag: "wx", mode: 0o600 });
-    renameSync(`${file}.new`, file);
-  } catch (error) {
-    removeMark(dir);
-    throw error;
+  if (!projectUser()) {
+    changeTree([
+      { path: `${file}.new`, data },
+      { path: file, from: `${file}.new` },
+    ]);
+    return;
   }
+  // Made anew and renamed into place, so a link at either name is never written through.
+  rmSync(`${file}.new`, { force: true });
+  writeFileSync(`${file}.new`, data, { flag: "wx", mode: 0o600 });
+  renameSync(`${file}.new`, file);
 }
 
 /** Removes the mark; throws where Studio's mark would stay. */

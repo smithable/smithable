@@ -1342,7 +1342,7 @@ export async function studio(
           cutOff.resumes + 1,
         );
       } catch (error) {
-        // The mark may be gone with the failed write: the words are kept for the next start.
+        // The mark stays for the next start; the words are put in Smith's box too.
         held = true;
         log(String(error));
         try {

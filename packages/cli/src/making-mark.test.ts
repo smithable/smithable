@@ -35,13 +35,13 @@ test("a link put at the name is not a mark", () => {
   expect(readMark(dir)).toBeUndefined();
 });
 
-test("a mark that cannot be written is said, and no older one stays", () => {
+test("a mark that cannot be written is said, and the older one stays", () => {
   const dir = project();
   writeMark(dir, { describe: "A booking app" }, 0, 0);
   // Something in the way of the new file.
   mkdirSync(`${markFile(dir)}.new`);
   expect(() => writeMark(dir, { describe: "A booking app" }, 1, 0)).toThrow();
-  expect(readMark(dir)).toBeUndefined();
+  expect(readMark(dir)).toMatchObject({ drafts: 0 });
 });
 
 test("a mark that says nothing is removed", () => {
