@@ -212,13 +212,15 @@ jobs:
 
       # Which of main's commits this run covers (T4838): from the last one a full run has tested. No reason to
       # stop the run when it cannot be told, nor to hold it up: every check waits for this job, which has five
-      # minutes. The script takes one at most, and is stopped here if it does not end by itself.
+      # minutes. The script takes one at most, and is stopped here if it does not end by itself. Its answer goes to
+      # a file: the runner's `timeout` stops the script alone, and what that had started would hold a pipe open.
       - name: The commits this run covers
         id: covers
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.scope.outputs.full == 'true'
         env: { GH_TOKEN: "${{ github.token }}", BEFORE: "${{ github.event.before }}" }
         run: |
-          range=$(timeout -k 5 90 node scripts/covered-range.mjs) || range=
+          range= said=$(mktemp)
+          if timeout -k 5 90 node scripts/covered-range.mjs > "$said"; then range=$(cat "$said"); fi
           echo "range=$range" >> "$GITHUB_OUTPUT"
 
   # The range in this job's name, where `gh run view --json jobs` shows it from the run's start.

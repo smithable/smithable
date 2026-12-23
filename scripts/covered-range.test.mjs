@@ -185,20 +185,40 @@ test("ci.yml names the range in a job of every full run on main, and it holds no
   });
   assert.equal(run.status, 0);
   assert.equal(readFileSync(out, "utf8"), "range=\n");
+  // One that answers is taken as it is.
+  const well = join(dir, "well");
+  mkdirSync(well);
+  writeFileSync(join(well, "node"), `#!/bin/bash\necho ${d}..${e}\n`);
+  chmodSync(join(well, "node"), 0o755);
+  writeFileSync(out, "");
+  const env = { PATH: `${well}:${process.env.PATH}`, GITHUB_OUTPUT: out };
+  assert.equal(spawnSync("bash", ["-e", "-c", step.run], { cwd: dir, env }).status, 0);
+  assert.equal(readFileSync(out, "utf8"), `range=${d}..${e}\n`);
   // Nor does one that never ends: it is stopped well inside the job's own time, and the run goes on.
   const [, limit] = /timeout -k 5 (\d+) node scripts\/covered-range\.mjs/.exec(step.run) ?? [];
   assert.ok(Number(limit) + 5 <= (jobs.scope["timeout-minutes"] * 60) / 2, `limit ${limit}`);
-  const stuck = join(dir, "stuck");
-  mkdirSync(stuck);
-  // It ends for no signal but the last, and what it started holds the output open.
-  writeFileSync(join(stuck, "node"), "#!/bin/bash\ntrap '' TERM\nsleep 60 & wait; sleep 60\n");
-  chmodSync(join(stuck, "node"), 0o755);
-  writeFileSync(out, "");
-  const stopped = spawnSync("bash", ["-e", "-c", step.run.replace(`-k 5 ${limit}`, "-k 1 1")], {
-    cwd: dir,
-    env: { PATH: `${stuck}:${process.env.PATH}`, GITHUB_OUTPUT: out },
-    timeout: 30_000,
-  });
-  assert.equal(stopped.status, 0);
-  assert.equal(readFileSync(out, "utf8"), "range=\n");
+  // It ends for no signal but the last, and what it started goes on and holds the step's output. Tried with this
+  // machine's `timeout` and with one that stops the script alone, as the runner's does.
+  const own = '#!/bin/bash\nshift 3; "$@" & sleep 1; kill -9 $!; exit 137\n';
+  for (const [name, timeout] of Object.entries({ stuck: undefined, alone: own })) {
+    const path = join(dir, name);
+    mkdirSync(path);
+    writeFileSync(join(path, "node"), "#!/bin/bash\ntrap '' TERM\nsleep 20 & sleep 20; sleep 20\n");
+    chmodSync(join(path, "node"), 0o755);
+    if (timeout) {
+      writeFileSync(join(path, "timeout"), timeout);
+      chmodSync(join(path, "timeout"), 0o755);
+    }
+    writeFileSync(out, "");
+    const from = Date.now();
+    const stopped = spawnSync("bash", ["-e", "-c", step.run.replace(`-k 5 ${limit}`, "-k 1 1")], {
+      cwd: dir,
+      env: { PATH: `${path}:${process.env.PATH}`, GITHUB_OUTPUT: out },
+      stdio: "ignore",
+      timeout: 30_000,
+    });
+    assert.equal(stopped.status, 0, name);
+    assert.equal(readFileSync(out, "utf8"), "range=\n");
+    assert.ok(Date.now() - from < 15_000, `${name}: ${Date.now() - from} ms`);
+  }
 });
