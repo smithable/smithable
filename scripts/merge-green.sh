@@ -480,16 +480,16 @@ walks_ran() {
 }
 # A head checked in the wide lane (T4837: ci.yml's job after-merge ran in place of the site) has had the short checks
 # alone: it merges only while the lane is on. Judged run by run: the site of one run says nothing for the `check` of
-# another. A run whose `check` and `site` both passed, or one of a workflow without the lane, is a whole one. Asked
-# last before the merge, since the lane can close meanwhile.
+# another. A whole one is shown by what passed, never by what is not listed: its `check` and its `site`, or, checked
+# before the site was a job, its `check` and its `lint-build-units`. Asked last before the merge, since the lane can
+# close meanwhile.
 lane_open() {
   local ran
-  ran=$(gh pr view "$pr" "${repo[@]}" --json statusCheckRollup --jq '.statusCheckRollup[] | "\((.detailsUrl // "") | [match("/actions/runs/([0-9]+)").captures[0].string][0] // "-")\t\(.name // .context)\t\(.conclusion // .state // "")"' 2>/dev/null) && [ -n "$ran" ] || refuse "its checks could not be read."
-  awk -F '\t' '$2 == "check" && $3 == "SUCCESS" { passed[$1] = 1 } $2 == "site" && $3 == "SUCCESS" { site[$1] = 1 }
-    $2 == "after-merge" { knows[$1] = 1; lane = 1 }
-    END { if (!lane) exit 0; for (run in passed) if ((run in site) || !(run in knows)) exit 0; exit 1 }' <<< "$ran" && return 0
+  ran=$(gh pr view "$pr" "${repo[@]}" --json statusCheckRollup --jq '.statusCheckRollup[] | "\((.detailsUrl // "") | [match("/actions/runs/([0-9]+)").captures[0].string][0] // "-")\t\(.name // .context)\t\(.conclusion // .state // "")"' 2>/dev/null) || refuse "its checks could not be read."
+  awk -F '\t' '$3 == "SUCCESS" && $1 != "-" { if ($2 == "check") passed[$1] = 1; if ($2 == "site" || $2 == "lint-build-units") long[$1] = 1 }
+    END { for (run in passed) if (run in long) exit 0; exit 1 }' <<< "$ran" && return 0
   [ "$(gh api "repos/$nwo/actions/variables/WIDE_LANE" --jq .value 2>/dev/null || true)" = true ] ||
-    refuse "only the short checks ran on it, and the wide lane is closed (the repository variable WIDE_LANE is not true, or could not be read). Run its whole CI run again (gh run rerun <run id>), which now runs the rest too, and merge again."
+    refuse "no run of it shows more than the short checks, and the wide lane is closed (the repository variable WIDE_LANE is not true, or could not be read). Run its whole CI run again (gh run rerun <run id>), which now runs the rest too, and merge again."
 }
 for attempt in 1 2 3 4 5 6 7 8; do
   # Before anything is waited for or the branch is updated: it could merge meanwhile, also once this script is stopped.

@@ -26,7 +26,7 @@ Two kinds of run, by cost. GitHub's runners are billed by the minute. The self-h
 | the lane is on, and something keeps the change out | the same as with the lane off |
 | the lane is on, and nothing keeps the change out | `short-result` passed. The job `after-merge` says on the pull request what has not run |
 
-The wide lane (T4837) is on only while the repository variable `WIDE_LANE` is exactly `true`; there is no such variable until the maintainer sets it (`gh variable set WIDE_LANE --body true`; `false` turns it off). With it on, the browser walks, the example apps and the site run on main after the merge, and no merge waits for them.
+The wide lane (T4837) is on only while the repository variable `WIDE_LANE` is exactly `true`; there is no such variable until the maintainer sets it (`gh variable set WIDE_LANE --body true`; `false` turns it off; GitHub compares a trigger's condition without case, so `TRUE` would start the runs after a merge and still let nothing into the lane). With it on, the browser walks, the example apps and the site run on main after the merge, and no merge waits for them.
 
 - What stays out by its paths: `scripts/lane-scope.mjs`, main's own copy, with the sensitive list (`scripts/sensitive-paths.txt`), dependencies, the schemas of the spec and the themes, the build, check and release scripts, and product files named after sign-in, access, stored data, mail, payments, publishing, legal text or secrets. In doubt a path is out. The `scope` job's summary names the path. So do a fork's pull request and a list of changed files that cannot be read.
 - What no path shows (a change a revert would not take back, or one its reader is unsure of) is kept out with the label `full-ci`.

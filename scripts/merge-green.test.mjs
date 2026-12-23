@@ -99,7 +99,7 @@ case "$a" in
   *"--json baseRefName,labels"*".baseRefName, .labels[].name"*) printf '%s\\n' "\${BASE_REF:-main}"; printf '%s\\n' "$LABELS" | tr ',' '\\n' ;;
   "workflow run"*) touch "$d/dispatched" ;;
   # Which run each check is of: asked last before the merge.
-  *"--json statusCheckRollup"*detailsUrl*) [ -z "$ROLLUP_FAIL" ] || exit 1; printf '%b' "\${RUNS_CHECKS:-1\\tcheck\\tSUCCESS\\n}" ;;
+  *"--json statusCheckRollup"*detailsUrl*) [ -z "$ROLLUP_FAIL" ] || exit 1; printf '%b' "\${RUNS_CHECKS:-1\\tcheck\\tSUCCESS\\n1\\tsite\\tSUCCESS\\n}" ;;
   *"--json statusCheckRollup"*) touch "$d/waiting"; printf 'check\\tCOMPLETED\\tSUCCESS\\n' ;;
   "api repos/o/r/actions/variables/WIDE_LANE --jq .value") [ -n "$WIDE_LANE" ] && echo "$WIDE_LANE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
   *"--json state "*|*"--json state") landed && echo MERGED || echo OPEN ;;
@@ -322,16 +322,17 @@ test("a head of the wide lane merges only while the lane is on", () => {
   const closed = /the wide lane is closed/;
   for (const WIDE_LANE of ["", "false"])
     assert.match(merges({ RUNS_CHECKS: SHORT, WIDE_LANE }), closed);
-  // A whole run of the same head, and a workflow that knows no lane: the variable says nothing.
+  // A whole run of the same head, and one from before the site was a job: the variable says nothing.
   assert.equal(merges({ RUNS_CHECKS: SHORT + ran(2, WHOLE) }), "merged");
   assert.equal(merges({ RUNS_CHECKS: ran(1, WHOLE) }), "merged");
-  assert.equal(merges({ RUNS_CHECKS: ran(1, { check: "SUCCESS" }) }), "merged");
+  const OLD = { check: "SUCCESS", "lint-build-units": "SUCCESS" };
+  assert.equal(merges({ RUNS_CHECKS: ran(1, OLD) }), "merged");
   // The site of another run, whose own check failed or was cancelled, does not make the short one whole.
   for (const check of ["FAILURE", "CANCELLED"])
     assert.match(merges({ RUNS_CHECKS: SHORT + ran(2, { ...WHOLE, check }) }), closed);
-  // Nor does a run in which the lane's job ended in any other way, without a site that passed.
-  for (const end of ["SKIPPED", "CANCELLED", ""])
-    assert.match(merges({ RUNS_CHECKS: ran(1, { check: "SUCCESS", "after-merge": end }) }), closed);
+  // What GitHub does not list proves nothing: the lane's job, the site or the run missing.
+  for (const jobs of [ran(1, { check: "SUCCESS" }), ran("-", WHOLE), ran(1, { site: "SUCCESS" })])
+    assert.match(merges({ RUNS_CHECKS: jobs }), closed);
   assert.match(merges({ ROLLUP_FAIL: "1" }), /its checks could not be read/);
 });
 
