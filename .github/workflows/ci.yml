@@ -366,7 +366,7 @@ jobs:
       # Smithable's own code rules with the real scanner, over sample faults and ordinary code: when a pull
       # request touches them or the code that runs them, and in main's full run. Only our rules: no set is
       # fetched. The image by its digest, under the name the scan asks for; a version changed in one of the
-      # two places alone stops here.
+      # two places alone stops here, and so does an installed scanner, which the scan would take instead.
       - name: The code rules find their faults
         if: >-
           github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -381,9 +381,10 @@ jobs:
           DIGEST: sha256:32e459968daabe7ab86968184a29109b9564aa00392401156f9788452b42786b
         run: |
           grep -qF "image: \"$SCANNER\"" packages/cli/src/security.ts || { echo "::error::packages/cli/src/security.ts names another scanner than $SCANNER: change both, and the digest."; exit 1; }
+          if command -v semgrep; then echo "::error::This runner has a scanner of its own, which would run in place of the pinned one."; exit 1; fi
           docker pull -q "${SCANNER%:*}@$DIGEST"
           docker tag "${SCANNER%:*}@$DIGEST" "$SCANNER"
-          pnpm test:code-rules
+          node scripts/test-code-rules.mjs
         timeout-minutes: 8
 
   units:
