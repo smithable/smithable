@@ -778,8 +778,10 @@ export function Ask({
     setRequest(detailed);
     void propose(detailed);
   };
+  // While Smith reads the history the next request waits too, or its answer could come first.
+  const holding = busy || history.busy;
   const send = () => {
-    if (guiding || busy || !request.trim()) return;
+    if (guiding || holding || !request.trim()) return;
     clearTimeout(sendLater.current);
     speech.stopSpeaking();
     if (proposal?.kind === "question") {
@@ -1271,12 +1273,12 @@ export function Ask({
                 onKeyDown={(e) => {
                   if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
                   e.preventDefault();
-                  if (!busy) send();
+                  send();
                 }}
                 rows={2}
                 className="block min-w-0 flex-1 resize-none rounded-md border border-line-strong bg-panel px-2 py-1.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
               />
-              <Button type="submit" disabled={guiding || busy || !request.trim()}>
+              <Button type="submit" disabled={guiding || holding || !request.trim()}>
                 {making ? "Make it once the app is there" : busy && !proposal ? "Working…" : "Send"}
               </Button>
             </>
@@ -1311,7 +1313,7 @@ export function Ask({
                   history.take(text);
                 }}
                 // Words in the box are a request of their own: the prompts rest until it is sent.
-                disabled={busy || Boolean(request.trim())}
+                disabled={holding || Boolean(request.trim())}
                 resting={!busy && Boolean(request.trim())}
                 leftOpen={leftOpen}
                 onReask={setReasked}
