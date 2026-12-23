@@ -43,17 +43,21 @@
 # neither did alone (T4712): a pull request that changes the lockfile or the stack's pins is merged only when neither
 # file has changed on main since the commit the branch last had from it. Merge main in and let CI run again.
 # Usage: scripts/merge-green.sh <pr-number> [--repo owner/name] [--deferred-review DR<number>]
+# or with [--head <full sha>]: that commit is merged or nothing. Another head is refused at the start and before the
+# merge, plain documents too, and a branch in conflict or behind main is refused instead of brought up to date.
 set -euo pipefail
-usage() { echo "usage: merge-green.sh <pr-number> [--repo owner/name] [--deferred-review DR<number>]" >&2; exit 2; }
+usage() { echo "usage: merge-green.sh <pr-number> [--repo owner/name] [--head <full sha>] [--deferred-review DR<number>]" >&2; exit 2; }
 pr="${1:-}"
 [[ $pr =~ ^[1-9][0-9]*$ ]] || usage
 shift
 repo=()
 deferred=
+want=
 while (($#)); do
   case $1 in
     --repo) [[ ${#repo[@]} -eq 0 && ${2:-} =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]] || usage; repo=(--repo "$2") ;;
     --deferred-review) [[ -z $deferred && ${2:-} =~ ^DR[1-9][0-9]*$ ]] || usage; deferred=$2 ;;
+    --head) [[ -z $want && ${2:-} =~ ^[0-9a-f]{40}$ ]] || usage; want=$2 ;;
     *) usage ;;
   esac
   shift 2
@@ -193,6 +197,10 @@ refuse() {
   echo "Not merging #$pr: $1"
   exit 1
 }
+# With --head, anything but that commit is refused.
+asked_head() {
+  [ -z "$want" ] || [ "$1" = "$want" ] || refuse "its head is ${1:-(unknown)}, not the $want this merge was asked for."
+}
 # Plain documents alone (see the top): 0 when they are, with $base and $head for the scan; 1 when
 # the pull request waits for its check like any other. A removed document the site links to is
 # refused: the link has to change with it, in a pull request that then runs the site's check.
@@ -222,7 +230,9 @@ plain_docs() {
   done < <(git diff --no-renames --diff-filter=D --name-only "$base" "$head")
   return 0
 }
+[ -z "$want" ] || asked_head "$(head_sha)"
 if plain_docs; then
+  asked_head "$head"
   take_lock
   [ "$(gh pr view "$pr" --json mergeable -q .mergeable)" = CONFLICTING ] && refuse "it has conflicts: merge main into it."
   docker info >/dev/null 2>&1 || refuse "plain documents merge after a scan for secrets, which needs Docker running."
@@ -356,6 +366,7 @@ open_findings() {
 }
 need_read() {
   read_head=$(head_sha)
+  asked_head "$read_head"
   has_read "$read_head" || refuse "no second reviewer has read head ${read_head:-(unknown)} (no record in $reads). Get a read: run ~/repos/.session-scripts/review-pr.sh --pr $pr in the pull request's worktree, or have another session read it and record it with ~/repos/.session-scripts/read-record.sh (it takes the reader's verdict). A newer push, or an update of the branch, needs a new read."
   local found
   found=$(open_findings "$read_head") || refuse "head $read_head: $found"
@@ -489,6 +500,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
     sleep 5
   done
   if [ "$merge_state" = DIRTY ]; then
+    [ -z "$want" ] || refuse "it has conflicts: merge main into it."
     take_lock
     before=$(head_sha)
     merge_generated || refuse "it has conflicts: merge main into it."
@@ -498,6 +510,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
     continue
   fi
   if [ "$merge_state" = BEHIND ]; then
+    [ -z "$want" ] || refuse "it is behind main and has to be up to date: merge main into it."
     echo "#$pr is behind main: updating it."
     take_lock
     before=$(head_sha)
