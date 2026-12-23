@@ -97,14 +97,14 @@ const money = (amount: number, currency: Currency) =>
   `${currency === "EUR" ? "€" : "$"}${amount.toFixed(2)}`;
 const range = (from: string, to: string) => (from === to ? `about ${from}` : `${from} to ${to}`);
 const minutes = (n: number) => `${n} ${n === 1 ? "minute" : "minutes"}`;
+const span = ([from, to]: Estimate["minutes"]) =>
+  from === to ? `about ${minutes(from)}` : `${from} to ${minutes(to)}`;
 
 /** The estimate as a person reads it, always with what it is made from. */
 export function estimateText(estimate: Estimate | undefined): string {
   if (!estimate)
     return "I have too few earlier builds like it in this app to say how long it takes or what it costs.";
   const { minutes: times, cost, of, failed } = estimate;
-  const time =
-    times[0] === times[1] ? `about ${minutes(times[0])}` : `${times[0]} to ${minutes(times[1])}`;
   const others =
     failed === undefined
       ? "failed ones are not counted"
@@ -112,7 +112,7 @@ export function estimateText(estimate: Estimate | undefined): string {
         ? `${failed} more failed`
         : "none failed";
   return [
-    `Estimate: ${time}, from ${of} earlier builds like it in this app (${others}). That is the build, not the time to read and try it afterwards.`,
+    `Estimate: ${span(times)}, from ${of} earlier builds like it in this app (${others}). That is the build, not the time to read and try it afterwards.`,
     cost
       ? `Cost: ${range(money(cost.from, cost.currency), money(cost.to, cost.currency))}, as the coder reported it; a bill may differ.`
       : "I don't know what it costs.",
@@ -122,8 +122,6 @@ export function estimateText(estimate: Estimate | undefined): string {
 /** What it took, beside what was said before it. */
 export function builtText({ ms, cost }: Built, estimate: Estimate | undefined): string {
   const took = minutes(Math.max(1, Math.round(ms / 60_000)));
-  const said = estimate
-    ? ` (the estimate was ${estimate.minutes[0]} to ${estimate.minutes[1]})`
-    : "";
+  const said = estimate ? ` (the estimate was ${span(estimate.minutes)})` : "";
   return `It took ${took}${said}. ${cost ? `It cost ${money(cost.amount, cost.currency)}, as the coder reported it.` : "I don't know what it cost."}`;
 }
