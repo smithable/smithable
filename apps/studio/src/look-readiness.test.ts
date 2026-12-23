@@ -22,6 +22,7 @@ const stalled = () => new Promise<never>(() => {});
 function preview(
   readGeneration: GenerationRead = () => generationResponse(),
   rendered = generation,
+  css?: string,
 ) {
   let parentListener: (event: MessageEvent) => void;
   let childListener: (event: MessageEvent) => void;
@@ -44,12 +45,16 @@ function preview(
       parentListener = listener;
     },
   });
-  const frame = {
-    contentWindow: frameWindow,
-    isConnected: true,
-    src: `${frameOrigin}/private-page?__sm_look=1`,
-    dataset: { frame: "Private label" },
-  } as unknown as HTMLIFrameElement;
+  const element = (contentWindow: object, copy = "wide-0") =>
+    ({
+      contentWindow,
+      isConnected: true,
+      src: `${frameOrigin}/private-page?__sm_look=1`,
+      dataset: { frame: "Private label", copy },
+    }) as unknown as HTMLIFrameElement;
+  const frame = element(frameWindow);
+  const frames = new Set([frame]);
+  const replace = vi.fn(() => "wide-1");
   const hook = createLookFrames(
     {
       kind: "local",
@@ -60,12 +65,13 @@ function preview(
     },
     project,
     frameOrigin,
-    { current: new Set([frame]) },
-    undefined,
+    { current: frames },
+    css,
     "light",
     vi.fn(),
     vi.fn(),
     vi.fn(),
+    replace,
   );
   const result = hook.waitCommitted(generation).catch((error: Error) => error.message);
   const loaded = () => hook.loaded(frame);
@@ -121,7 +127,19 @@ function preview(
     };
     new Function(...Object.keys(browser), LOOK_FRAME_BODY)(...Object.values(browser));
   }
-  return { boot, loaded, postToChild, postToParent, receive, result };
+  return {
+    boot,
+    element,
+    frame,
+    frames,
+    hook,
+    loaded,
+    postToChild,
+    postToParent,
+    receive,
+    replace,
+    result,
+  };
 }
 
 beforeEach(() => {
@@ -267,4 +285,145 @@ test.each([
     frameOrigin,
   );
   expect(await f.result).toContain("The draft is kept");
+});
+
+/** Replaces the silent frame as React does; `answer` is what the new one's document says. */
+async function replaced(f: ReturnType<typeof preview>, meanwhile = () => {}) {
+  await vi.advanceTimersByTimeAsync(10000);
+  const child = { postMessage: vi.fn() };
+  meanwhile();
+  const next = f.element(child, "wide-1");
+  f.hook.detach(f.frame);
+  f.frames.delete(f.frame);
+  f.frames.add(next);
+  f.hook.connect(next);
+  f.hook.loaded(next);
+  const told = () => child.postMessage.mock.lastCall?.[0] ?? {};
+  const answer = async (data: object) => {
+    f.receive({ version: 1, source: "smithable-preview", project, ...data }, frameOrigin, child);
+    await vi.advanceTimersByTimeAsync(1);
+  };
+  const page = { document: "document-2", page: "/private-page", navigation: 1 };
+  return { next, told, answer, page };
+}
+
+test("a frame that never begins to load is replaced once, and its replacement confirms the save (T4840)", async () => {
+  const f = preview(undefined, undefined, ":root{}");
+  await vi.advanceTimersByTimeAsync(9999);
+  expect(f.replace).not.toHaveBeenCalled();
+  const { next, told, answer, page } = await replaced(f);
+  const address = next.src;
+  expect(f.replace).toHaveBeenCalledExactlyOnceWith(f.frame);
+  // All of it before the next look at the frames, a second later: no answer is missed.
+  const { challenge } = told();
+  await answer({ type: "look-ready", ...page, generation, status: "ready", challenge });
+  expect(told()).toMatchObject({ type: "look-bind", document: "document-2" });
+  const { type: _, ticket: __, ...binding } = told();
+  const at = { ...binding, ...page, generation };
+  await answer({ ...at, type: "look-bound" });
+  expect(told()).toMatchObject({ type: "look-style" });
+  await answer({ ...at, type: "look-applied", revision: told().revision });
+  expect(told()).toMatchObject({ type: "look-reset", reason: "apply" });
+  await answer({ ...at, type: "look-reset-done", revision: told().revision });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(await f.result).toBeUndefined();
+  expect(next.src).toBe(address);
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(f.replace).toHaveBeenCalledTimes(1);
+});
+
+test("a page opened just before the replacement comes does not take its place (T4840)", async () => {
+  const f = preview(undefined, undefined, ":root{}");
+  const other = f.element({ postMessage: vi.fn() });
+  const address = other.src;
+  const { next } = await replaced(f, () => {
+    f.frames.add(other);
+    f.hook.connect(other);
+    // Loaded as any new frame is, and the replacement is still awaited.
+    vi.advanceTimersByTime(1000);
+    expect(other.src).not.toBe(address);
+    f.hook.detach(other);
+    f.frames.delete(other);
+  });
+  const own = next.src;
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(next.src).toBe(own);
+  expect(own).toBe(address);
+});
+
+test("the other view keeps its frame and its answers while one is replaced (T4840)", async () => {
+  const f = preview(undefined, undefined, ":root{}");
+  const phone = f.element({ postMessage: vi.fn() }, "phone-0");
+  f.frames.add(phone);
+  f.hook.connect(phone);
+  await vi.advanceTimersByTimeAsync(5000);
+  const address = phone.src;
+  f.hook.loaded(phone);
+  // As React does it: every ref is let go, and the new wide frame comes before the old phone one.
+  await vi.advanceTimersByTimeAsync(5000);
+  const next = f.element({ postMessage: vi.fn() }, "wide-1");
+  for (const frame of [f.frame, phone]) {
+    f.frames.delete(frame);
+    f.hook.detach(frame);
+  }
+  for (const frame of [next, phone]) {
+    f.frames.add(frame);
+    f.hook.connect(frame);
+  }
+  const own = next.src;
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(phone.src).toBe(address);
+  expect(next.src).toBe(own);
+  await vi.advanceTimersByTimeAsync(20000);
+  expect(await f.result).toContain("waiting-for-ready, iframe-loaded");
+  expect(f.replace).toHaveBeenCalledExactlyOnceWith(f.frame);
+});
+
+test("a replacement that shows the look of an earlier save does not confirm this one (T4840)", async () => {
+  const f = preview(undefined, undefined, ":root{}");
+  const { next, told, answer, page } = await replaced(f);
+  const address = next.src;
+  const { challenge } = told();
+  const detail = { phase: "stale-css", hydrated: true, css: "boot:older0", endpoint: generation };
+  await answer({ type: "look-ready", ...page, generation, status: "error", challenge, detail });
+  // As any frame's: loaded once more, and then the wait says why it failed.
+  expect(next.src).not.toBe(address);
+  await vi.advanceTimersByTimeAsync(20000);
+  expect(await f.result).toContain("After 30.0 s: waiting-for-load.");
+  expect(f.replace).toHaveBeenCalledTimes(1);
+});
+
+test("a frame told to load again has its own ten seconds (T4840)", async () => {
+  const f = preview();
+  await vi.advanceTimersByTimeAsync(9500);
+  f.loaded();
+  const { challenge } = f.postToChild.mock.lastCall?.[0] ?? {};
+  const detail = { phase: "stale-css", hydrated: true, css: "boot:older0", endpoint: generation };
+  const page = { document: "document-1", page: "/private-page", navigation: 1 };
+  f.receive({
+    version: 1,
+    source: "smithable-preview",
+    project,
+    type: "look-ready",
+    ...page,
+    generation,
+    status: "error",
+    challenge,
+    detail,
+  });
+  await vi.advanceTimersByTimeAsync(9000);
+  expect(f.replace).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(f.replace).toHaveBeenCalledExactlyOnceWith(f.frame);
+  await vi.advanceTimersByTimeAsync(9000);
+  expect(f.replace).toHaveBeenCalledTimes(1);
+});
+
+test("a frame that has answered at all is not replaced (T4840)", async () => {
+  const f = preview();
+  await vi.advanceTimersByTimeAsync(5000);
+  f.loaded();
+  await vi.advanceTimersByTimeAsync(25000);
+  expect(f.replace).not.toHaveBeenCalled();
+  expect(await f.result).toContain("iframe-loaded");
 });

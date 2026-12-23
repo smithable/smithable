@@ -316,6 +316,8 @@ export function LookEditor({
   const frames = useRef(new Set<HTMLIFrameElement>());
   // "Show the motion" reloads the landing frames, which then scroll through once.
   const [replay, setReplay] = useState(0);
+  // How many times the wide and the phone view were given a new element.
+  const [renewed, setRenewed] = useState({ wide: 0, phone: 0 });
   const touring = useRef(false);
   const toured = useRef(new Set<string>());
   const origin = start && new URL(start.preview).origin;
@@ -380,6 +382,11 @@ export function LookEditor({
         );
         setPage(record.id ?? record.label);
       }
+    },
+    ({ dataset }) => {
+      const view = dataset.copy?.startsWith("phone") ? "phone" : "wide";
+      setRenewed((counts) => ({ ...counts, [view]: counts[view] + 1 }));
+      return `${view}-${renewed[view] + 1}`;
     },
   );
   useEffect(() => {
@@ -726,18 +733,20 @@ export function LookEditor({
     if (start?.projectId) url.searchParams.set("__sm_look", "1");
     return url.href;
   };
-  const frame = (phone: boolean) =>
-    start &&
-    onStage?.path && (
+  const frame = (phone: boolean) => {
+    if (!start || !onStage?.path) return;
+    const view = phone ? "phone" : "wide";
+    return (
       <div
         className="frame"
         style={{ width: (phone ? PHONE : width) * scale, height: room.height }}
       >
         <iframe
-          key={`${start.starter}-${round}-${onStage.path}-${onStage === start.frames[0] ? replay : 0}`}
+          key={`${start.starter}-${round}-${onStage.path}-${onStage === start.frames[0] ? replay : 0}-${renewed[view]}`}
           title={`${onStage.label}, ${mode}${phone ? ", phone" : ""}`}
           src={previewAddress(onStage.path)}
           data-frame={`${onStage.label}-${mode}${phone ? "-phone" : ""}`}
+          data-copy={`${view}-${renewed[view]}`}
           data-mode={mode}
           data-tour={onStage === start.frames[0] && replay ? replay : undefined}
           onLoad={(event) => protocol.loaded(event.currentTarget)}
@@ -759,6 +768,7 @@ export function LookEditor({
         />
       </div>
     );
+  };
   const STUDIO = host.kind === "studio";
   /** A page by its title (the frames have them), or the whole app. */
   const pageTitle = (id: string | null) =>
