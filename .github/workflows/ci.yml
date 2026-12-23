@@ -363,6 +363,28 @@ jobs:
           || contains(needs.scope.outputs.changed, '.github/workflows/ci.yml'))
         run: scripts/typecheck-app.sh
         timeout-minutes: 8
+      # Smithable's own code rules with the real scanner, over sample faults and ordinary code: when a pull
+      # request touches them or the code that runs them, and in main's full run. Only our rules: no set is
+      # fetched. The image by its digest, under the name the scan asks for; a version changed in one of the
+      # two places alone stops here.
+      - name: The code rules find their faults
+        if: >-
+          github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+          || (github.event_name == 'pull_request' && (needs.scope.outputs.changed == ''
+          || contains(needs.scope.outputs.changed, 'packages/cli/src/code-rules')
+          || contains(needs.scope.outputs.changed, 'packages/cli/src/security.ts')
+          || contains(needs.scope.outputs.changed, 'scripts/code-rules/')
+          || contains(needs.scope.outputs.changed, 'scripts/test-code-rules.mjs')
+          || contains(needs.scope.outputs.changed, '.github/workflows/ci.yml')))
+        env:
+          SCANNER: semgrep/semgrep:1.178.0
+          DIGEST: sha256:32e459968daabe7ab86968184a29109b9564aa00392401156f9788452b42786b
+        run: |
+          grep -qF "image: \"$SCANNER\"" packages/cli/src/security.ts || { echo "::error::packages/cli/src/security.ts names another scanner than $SCANNER: change both, and the digest."; exit 1; }
+          docker pull -q "${SCANNER%:*}@$DIGEST"
+          docker tag "${SCANNER%:*}@$DIGEST" "$SCANNER"
+          pnpm test:code-rules
+        timeout-minutes: 8
 
   units:
     needs: scope
