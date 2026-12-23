@@ -344,13 +344,16 @@ const FOR_WHOM =
   /^\W*(?:(?:(?:only|just|endast|bara) )?(?:(?:for|för) )?(?:(?:the|our|all|signed[- ]in|logged[- ]in|registered|paying|våra|inloggade) )?\p{L}+|(?:[\p{L}-]+ ){0,2}[\p{L}-]+[- ]only|(?:sign|log)[- ]?in (?:required|needed))\W*$/iu;
 /** What becomes of an enquiry once sent, which says nothing of who may send it. */
 const READS =
-  /(?<!\p{L})(?:see|sees|read|reads|view|views|visible|open|opens|access|answer\p{L}*|repl(?:y|ies)|handle\p{L}*|manage[sd]?|follow\p{L}*|gets?|receive\p{L}*|shown|go|goes|comes?|läs\p{L}*|ser?|synlig\p{L}*|svara\p{L}*)(?!\p{L})|(?<!\p{L})(?:to|till) (?:the |our |vår\p{L}* )?(?:staff|team|crew|personal\p{L}*)(?!\p{L})/iu;
-/**
- * Who may send it, in the sentence after "send an enquiry": "Only members can send one to us." Whom it
- * is sent to is part of the match, so in "We send it on to the team" nothing is left that closes it.
- */
+  /(?<!\p{L})(?:see|sees|read|reads|view|views|visible|open|opens|access|answer\p{L}*|repl(?:y|ies)|handle\p{L}*|manage[sd]?|follow\p{L}*|gets?|receive\p{L}*|shown|go|goes|comes?|läs\p{L}*|ser?|synlig\p{L}*|svara\p{L}*)(?!\p{L})|(?<!\p{L})(?:to|till) (?:[\p{L}-]+ ){0,3}(?:staff|team|crew|personal\p{L}*)(?!\p{L})/iu;
+/** Who may send it, in the sentence after "send an enquiry": "Only members can send one to us." */
 const SEND_IT =
-  /(?<!\p{L})(?:us(?:e|es|ing)|fill|send|submit|använd\p{L}*|fyll\p{L}*|skick\p{L}*)(?: in| out| i| in)? (?:it|them|one|den|det|en)(?!\p{L})(?: on| vidare)?(?: (?:to|till) (?:(?:the|our|an?|all|vår\p{L}*) )?[\p{L}-]+)?/iu;
+  /(?<!\p{L})(?:us(?:e|es|ing)|fill|send|submit|använd\p{L}*|fyll\p{L}*|skick\p{L}*)(?: in| out| i| in)? (?:it|them|one|den|det|en)(?!\p{L})/iu;
+/**
+ * Whom what is sent goes to, or who reads it, up to a word that begins a condition: "send it on to our
+ * support team", "is read by the staff". They are not who may send it, so it is taken out first.
+ */
+const TO_WHOM =
+  /(?<!\p{L})(?:(?:sen[dt]|sends|submit(?:ted)?|goes|comes|passed|mailed|skick\p{L}*|går)(?: (?:it|them|one|den|det|en))?(?: on| vidare)? (?:to|till)|(?:read|seen|answered|handled|managed|received|läses|besvaras|hanteras) (?:by|av))(?: (?!(?:once|when|if|after|only|by|with|as|unless|who|that|and|but|när|om|efter|endast|bara|som|och|men)(?!\p{L}))[\p{L}'’-]+)+/giu;
 
 /** A sentence's clauses, each looked at once, however many forms the sentence names. */
 function clausesOf(sentence: string) {
@@ -437,9 +440,8 @@ function formsNamed(text: string, signsUp: boolean): FormNamed[] {
     const off = NEGATED.test(both) || LATER.test(both);
     const clauses = clausesOf(sentence);
     // A word such as "team" speaks for the clause it stands in, not for the whole description.
-    const closes = (of: RegExp) => CLOSED.test(next) && (FOR_WHOM.test(next) || of.test(next));
-    const sentBySome =
-      closes(THE_FORM) || (SEND_IT.test(next) && CLOSED.test(next.replace(SEND_IT, " ")));
+    const some = CLOSED.test(next.replace(TO_WHOM, " "));
+    const closes = (of: RegExp) => some && (FOR_WHOM.test(next) || of.test(next));
     const named: FormNamed[] = [];
     const seen = new Set<number>();
     for (const m of sent) {
@@ -448,7 +450,7 @@ function formsNamed(text: string, signsUp: boolean): FormNamed[] {
       if (seen.has(at)) continue;
       seen.add(at);
       const { kept, the } = clauses.says(at, end);
-      named.push({ off, the, kept: kept || sentBySome });
+      named.push({ off, the, kept: kept || closes(SEND_IT) || closes(THE_FORM) });
     }
     if (called) {
       // A name found from an early word ("contact us through a form") is at its end.
