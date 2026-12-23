@@ -236,10 +236,69 @@ test.each([
     });
     expect(code, told).toBe(0);
     const auth = readFileSync(join(dir, "smithable.auth.yml"), "utf8");
-    expect(reads({ "smithable.auth.yml": auth })).toEqual(open ? ["Service", "Enquiry"] : []);
+    expect(reads({ "smithable.auth.yml": auth })).toEqual(open ? ["Service"] : []);
     // The site's own page stays public, and visitors can still write.
     expect(auth).toMatch(/pages: \[?.*home/);
     expect(auth).toMatch(/create: \[?.*Enquiry/);
-    expect(NOTICE.test(told)).toBe(!open);
+    // Said with a yes too: the enquiries it does not show.
+    expect(told).toMatch(NOTICE);
+    expect(told).toMatch(
+      open ? /Who may read the Enquiry records/ : /the Service, Enquiry records/,
+    );
   },
 );
+
+test("our Yes never shows what visitors send in, however it was drafted (T4951)", () => {
+  const files = {
+    "smithable.yml": `smithable: 0.1
+app: { name: A, description: B }
+models:
+  Dish: { fields: { name: string! } }
+  Order: { fields: { name: string!, lines: "OrderLine[]" } }
+  OrderLine: { fields: { order: Order!, dish: Dish!, amount: int! } }
+  Review: { fields: { text: text!, status: approved | waiting } }
+  Project: { fields: { name: string!, order: Order } }
+pages:
+  dishes: { crud: Dish }
+  orders: { crud: Order }
+  reviews: { crud: Review }
+  projects: { crud: Project }
+`,
+    "smithable.auth.yml": `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: private
+roles: { admin: all }
+admins: [owner@example.org]
+public:
+  pages: [dishes, orders, reviews, projects]
+  read: [Dish, Order, OrderLine, { Review: { where: { status: approved } } }, Project]
+  create: [Order, Review]
+`,
+  };
+  expect(reads(files)).toHaveLength(5);
+  const kept = keptPrivate(files, asked("Yes, they can look")("A public cafe"));
+  // An order's lines go with it; a project that may name one is the owner's own.
+  expect(reads(kept.files)).toEqual(["Dish", "Project"]);
+  expect(kept.files["smithable.auth.yml"]).toMatch(/create: \[Order, Review\]/);
+  expect(kept.assumption?.question).toContain("the Order, OrderLine, Review records");
+  // What stays readable keeps the records it is limited to.
+  const limited = {
+    ...files,
+    "smithable.auth.yml": files["smithable.auth.yml"].replace(
+      "create: [Order, Review]",
+      "create: [Order]",
+    ),
+  };
+  const still = keptPrivate(limited, asked("Yes, they can look")("A public cafe"));
+  expect(reads(still.files)).toEqual(["Dish", "Review", "Project"]);
+  expect(still.files["smithable.auth.yml"]).toMatch(/Review: \{ where: \{ status: approved \} \}/);
+});
+
+test("no starter shows visitors what visitors send in: a yes changes none of them", () => {
+  for (const [name, starter] of Object.entries(STARTERS)) {
+    const files = starter as Record<string, string>;
+    const kept = keptPrivate(files, asked("Yes, they can look")(""));
+    expect(kept.assumption, name).toBeUndefined();
+    expect(kept.files).toBe(files);
+  }
+});

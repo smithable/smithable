@@ -378,14 +378,18 @@ export function keptPrivate(
   files: Record<string, string>,
   given: string | undefined,
 ): { files: Record<string, string>; assumption?: Assumption } {
-  if (given === undefined || visitorsMayLook(given)) return { files };
+  if (given === undefined) return { files };
   const spec = files["smithable.yml"];
   const authText = files["smithable.auth.yml"];
   if (!spec || !authText) return { files };
   const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
   const auth = ir && validateAuth({ path: "smithable.auth.yml", text: authText }, ir).auth;
-  if (!ir || !auth?.public.read.length) return { files };
-  const read = auth.public.read;
+  if (!ir || !auth) return { files };
+  // The yes shows what the app is about, never what visitors themselves send in.
+  const sent = visitorsMayLook(given) ? sentIn(ir, auth.public.create) : undefined;
+  const read = auth.public.read.filter((m) => !sent || sent.has(m));
+  if (!read.length) return { files };
+  const left = auth.public.read.filter((m) => !read.includes(m));
   const kinds = read.join(", ");
   const { pages, steps, untouched } = closedParts(
     ir,
@@ -400,9 +404,14 @@ export function keptPrivate(
     ...(files["smithable.ux.yml"] ? { ux: files["smithable.ux.yml"] } : {}),
   };
   // Should a step be refused, the pages it was for close whole rather than stay public.
-  let result = applyOperations(project, [...steps, { op: "setPublic", args: { pages, read: [] } }]);
+  let result = applyOperations(project, [
+    ...steps,
+    { op: "setPublic", args: { pages, read: left } },
+  ]);
   if (!result.ok && steps.length)
-    result = applyOperations(project, [{ op: "setPublic", args: { pages: untouched, read: [] } }]);
+    result = applyOperations(project, [
+      { op: "setPublic", args: { pages: untouched, read: left } },
+    ]);
   // Then everything closed; and should even that be refused, said, never kept quietly.
   if (!result.ok)
     result = applyOperations(project, [{ op: "setPublic", args: { pages: [], read: [] } }]);
@@ -434,6 +443,22 @@ export function keptPrivate(
       options: [`Visitors may read the ${kinds} records`],
     },
   };
+}
+
+/**
+ * The kinds of record a visitor's own sending makes, by the spec's shape: those they may add, and
+ * the parts of those (an order's lines), which list with them or cannot be without one.
+ */
+function sentIn(ir: SpecIR, create: readonly string[]): Set<string> {
+  const sent = new Set(create);
+  for (const name of sent)
+    for (const model of ir.models)
+      for (const { type, required } of model.fields) {
+        if (type.kind !== "relation") continue;
+        if (type.many && model.name === name) sent.add(type.model);
+        if (!type.many && required && type.model === name) sent.add(model.name);
+      }
+  return sent;
 }
 
 /**
