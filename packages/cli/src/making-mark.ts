@@ -1,7 +1,16 @@
 // What a described app is being made from, kept on disk while Studio makes it, so that a Studio
 // stopped in the middle takes it up again (T4956). The mark exists only while the project is
 // closed to changes: a mark found at a start means nobody has worked in the app.
-import { lstatSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  lstatSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { projectUser, readOwn } from "./secrets.js";
 import { changeTree } from "./tree-files.js";
@@ -72,16 +81,28 @@ function marked(value: unknown): Marked | undefined {
 const count = (value: unknown, most: number) =>
   Number.isInteger(value) && (value as number) >= 0 ? (value as number) : most;
 
+/** The mark's text; undefined when there is none, an error when there is one that cannot be read. */
 function read(dir: string): string | undefined {
   const file = markFile(dir);
-  // Studio's own file only: one the project's user put at the name is not a mark.
-  if (projectUser() && lstatSync(file).uid !== process.getuid?.()) return undefined;
-  return readOwn(file);
+  // A local mark is a file of the project's. A hosted one is Studio's own, which readOwn (the
+  // project user's files) would refuse; one the project's user put at the name is not a mark.
+  if (!projectUser()) return readOwn(file);
+  const stat = lstatSync(file, { throwIfNoEntry: false });
+  if (!stat?.isFile() || stat.uid !== process.getuid?.()) return undefined;
+  const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
 }
 
+/** The mark, if there is one; throws where it cannot be told, so that the project stays closed. */
 export function readMark(dir: string): Mark | undefined {
+  const text = read(dir);
+  if (text === undefined) return undefined;
   try {
-    const value = JSON.parse(read(dir) ?? "") as {
+    const value = JSON.parse(text) as {
       to?: unknown;
       drafts?: unknown;
       resumes?: unknown;

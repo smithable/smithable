@@ -1302,7 +1302,14 @@ export async function studio(
   // Only where its mark can be trusted to replace the project: a hosted workspace's is Studio's own
   // file; elsewhere only a Studio started as replaceable does, so a project that someone hands
   // over cannot replace itself.
-  const cutOff = readMark(dir);
+  let cutOff: ReturnType<typeof readMark>;
+  try {
+    cutOff = readMark(dir);
+  } catch (error) {
+    // There may be one: nothing is changed until it can be read.
+    held = true;
+    log(String(error));
+  }
   if (cutOff) {
     const trusted = Boolean(projectUser()) || options.replaceable === true;
     const interrupted = cutOff.drafts >= DRAFTS || cutOff.resumes >= RESUMES;
