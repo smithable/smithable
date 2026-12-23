@@ -1,0 +1,32 @@
+import { execFile } from "node:child_process";
+export const A = ({ note }: { note: string }) => <p>{note}</p>;
+export const A2 = () => <style dangerouslySetInnerHTML={{ __html: "p { color: red }" }} />;
+export function b(el: HTMLElement, note: string) {
+  el.textContent = note;
+  el.innerHTML = "";
+}
+export const d = (name: string) => db.all(sql`select * from orders where name = ${name}`);
+export const d2 = () => db.all(sql.raw("pragma user_version"));
+export const e = (name: string) => execFile("convert", [name, "out.png"], () => {});
+export async function f(id: string) {
+  await fetch(`https://api.example.com/orders/${id}`);
+  await fetch(`/api/orders/${id}`);
+  await fetch("https://api.example.com/orders");
+}
+export const g = { rejectUnauthorized: true };
+export function h(list: string[]) {
+  const token = crypto.randomUUID();
+  const pick = list[Math.floor(Math.random() * list.length)];
+  return { token, pick, delay: Math.random() * 100 };
+}
+export const i = (w: Window, data: unknown) => w.postMessage(data, "https://example.com");
+export const j = () =>
+  new Response("x", { headers: { "Access-Control-Allow-Origin": "https://example.com", "Access-Control-Allow-Credentials": "true" } });
+export const k = () => new Response("x", { headers: { "Access-Control-Allow-Origin": "*" } });
+export const evaluate = (exec: RegExp, text: string) => exec.exec(`${text}!`);
+const API = "https://api.example.com";
+export const l = (id: string) => fetch(`${API}/orders/${id}`);
+export const m = (id: string) => {
+  const base = "https://api.example.com/v2";
+  return fetch(`${base}/orders/${id}`, { method: "POST" });
+};

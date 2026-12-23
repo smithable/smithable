@@ -1,14 +1,6 @@
 // `smithable update --security` on a real repository, with stand-ins for the scanners, pnpm and the
 // generator: an update is kept unless it made the app worse than the version before it.
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { readAdvisories } from "./advisories.js";
@@ -158,37 +150,41 @@ test("a scan that could not run refuses it, also where it had run before", async
   expect((await run()).said).toContain("Dependencies, at their source: this could not be checked.");
 });
 
-test("a hosted update runs no fetched rules, is kept without that scan, and says so", async () => {
-  tool("semgrep", `touch "${bin}/semgrep.ran"; echo '${clean}'`);
-  const log = () => git(dir, ["log", "-1", "--format=%B"]).out;
+test("code is scanned with our own rules everywhere, and with fetched ones only outside the hosted service", async () => {
+  tool("semgrep", `echo "$@" >> "${bin}/semgrep.args"; echo '${clean}'`);
+  const configs = async () => {
+    rmSync(join(bin, "semgrep.args"), { force: true });
+    expect((await run()).kept).toBe(true);
+    git(dir, ["reset", "-q", "--hard", "HEAD~1"]);
+    // Before the update and after it.
+    const calls = readFileSync(join(bin, "semgrep.args"), "utf8").trim().split("\n");
+    expect(calls).toHaveLength(2);
+    return calls.map((call) =>
+      [...call.matchAll(/--config (\S+)/g)].map(([, config]) => config?.replace(/^.*\//, "")),
+    );
+  };
+  const everywhere = ["rules.json", "typescript", "react"];
+  expect(await configs()).toEqual([everywhere, everywhere]);
   for (const [name, value] of [
-    // The weekly update's container has the image's setting and no level.
+    // The hosted image's setting, for a container that has no level.
     ["SMITHABLE_OWN_CODE_RULES", "1"],
     ["SMITHABLE_HOSTED_LEVEL", "normal"],
   ] as const) {
     vi.stubEnv(name, value);
-    const { kept, said } = await run();
-    expect(kept).toBe(true);
-    expect(said).toContain("– Code: not run, the hosted check uses Smithable's own rules");
-    expect(said).toContain("All checks that ran passed. Not run: Code.");
-    expect(said).not.toContain("All checks passed.");
-    expect(log()).toContain("Not run, Code: the hosted check uses");
-    expect(log()).toMatch(/\n\nSmithable-Update: security\nSmithable-Change: /);
-    expect(existsSync(join(bin, "semgrep.ran"))).toBe(false);
-    // Every other check still decides.
-    git(dir, ["reset", "-q", "--hard", "HEAD~1"]);
-    tool("pnpm", '[ "$1" != test ]');
-    const failing = await run();
-    expect(failing.kept).toBe(false);
-    expect(failing.said).toContain("Tests: this failed.");
-    expect(failing.said).not.toContain("could not check");
-    tool("pnpm", "exit 0");
+    expect(await configs()).toEqual([["rules.json"], ["rules.json"]]);
     vi.stubEnv(name, "");
   }
-  // Anywhere else it runs as before.
-  expect((await run()).kept).toBe(true);
-  expect(existsSync(join(bin, "semgrep.ran"))).toBe(true);
-  expect(log()).not.toContain("Not run");
+});
+
+test("a finding of our own rules stays the same one, wherever its rule file was", async () => {
+  // The scanner writes the rule file's folder, a new one each time, before the rule's name.
+  const found = (line: number) =>
+    `{"results":[{"path":"${join(dir, "src/a.ts")}","start":{"line":${line}},"check_id":"'"$folder"'.smithable-text-as-code"}],"errors":[]}`;
+  tool("semgrep", `folder=$(basename "$(dirname "$3")")\necho '${found(1)}'`);
+  const { kept, said } = await run();
+  expect(kept).toBe(true);
+  expect(said).toContain("These were there before the update");
+  expect(said).toContain("src/a.ts:1  smithable-text-as-code: This runs text as code.");
 });
 
 test("a scan that could not run before the update refuses it, whatever the one after finds", async () => {

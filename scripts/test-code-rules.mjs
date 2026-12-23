@@ -1,0 +1,43 @@
+// Runs Smithable's own code rules (packages/cli/src/code-rules.ts) with the real scanner, as the
+// hosted check does: every line of code-rules/faults.tsx.txt that names a rule is found by that rule
+// and nothing else is, there or in ordinary.tsx.txt, and a second scan calls each finding the same.
+// The samples are text files so that nothing here lints or builds them.
+// Needs Semgrep, or Docker for its pinned image. Run after `pnpm build`: `pnpm test:code-rules`.
+import assert from "node:assert/strict";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CODE_RULES, OWN_RULE } from "../packages/cli/dist/code-rules.js";
+import { code } from "../packages/cli/dist/security.js";
+
+const samples = new URL("code-rules/", import.meta.url).pathname;
+const dir = mkdtempSync(join(tmpdir(), "code-rules-"));
+process.env.SMITHABLE_OWN_CODE_RULES = "1";
+try {
+  mkdirSync(join(dir, "src/custom"), { recursive: true });
+  for (const name of ["faults", "ordinary"])
+    copyFileSync(join(samples, `${name}.tsx.txt`), join(dir, `src/custom/${name}.tsx`));
+  const wanted = readFileSync(join(samples, "faults.tsx.txt"), "utf8")
+    .split("\n")
+    .flatMap((line, i) => {
+      const rule = /\/\/ ([a-z-]+)$/.exec(line)?.[1];
+      return rule ? [`src/custom/faults.tsx:${i + 1}  ${OWN_RULE}${rule}`] : [];
+    });
+  const first = code(dir);
+  assert.notEqual(first.checked, false, first.findings.join("\n"));
+  const found = first.findings.map(
+    (line) => line.replace(/^.*?(src\/custom)/, "$1").split(": ")[0],
+  );
+  assert.deepEqual([...new Set(found)].sort(), wanted.sort());
+  for (const { id } of CODE_RULES)
+    assert.ok(
+      wanted.some((line) => line.endsWith(id)),
+      `${id} has a sample`,
+    );
+  assert.deepEqual(code(dir).keys, first.keys, "a second scan names each finding the same");
+  console.log(
+    `${CODE_RULES.length} rules: ${wanted.length} faults found, nothing in ordinary code.`,
+  );
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}

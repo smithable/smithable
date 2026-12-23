@@ -1,0 +1,39 @@
+import { exec, execSync, spawn } from "node:child_process";
+export const A = ({ note }: { note: string }) => <p dangerouslySetInnerHTML={{ __html: note }} />; // raw-html
+export const A2 = ({ note }: { note: string }) => <p className="x" dangerouslySetInnerHTML={{ __html: note }} id="y"></p>; // raw-html
+export function b(el: HTMLElement, note: string) {
+  el.innerHTML = note; // raw-html
+  el.innerHTML = `<b>${note}</b>`; // raw-html
+  el.insertAdjacentHTML("beforeend", note); // raw-html
+  document.write(note); // raw-html
+}
+export function c(text: string) {
+  eval(text); // text-as-code
+  return new Function("x", text); // text-as-code
+}
+export const d = (name: string) => db.all(sql.raw(`select * from orders where name = '${name}'`)); // sql-from-text
+export const d2 = (name: string) => db.all(sql.raw("select * from orders where name = " + name)); // sql-from-text
+export function e(name: string) {
+  exec(`convert ${name} out.png`, () => {}); // command-from-text
+  execSync("convert " + name); // command-from-text
+  spawn(name, [], { shell: true }); // command-from-text
+}
+export async function f(host: string, id: string) {
+  await fetch(`https://${host}/orders`); // address-from-text
+  await fetch(`${host}/orders/${id}`, { method: "POST" }); // address-from-text
+}
+export const g = { host: "x", rejectUnauthorized: false }; // open-certificate
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; // open-certificate
+export function h() {
+  const inviteToken = Math.random().toString(36).slice(2); // guessable-secret
+  return { password: `p${Math.random()}`, inviteToken }; // guessable-secret
+}
+export const i = (w: Window, data: unknown) => w.postMessage(data, "*"); // message-to-anyone
+export const j = (request: Request) =>
+  new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin") ?? "", "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+const HOME = "https://api.example.com";
+export const l = (host: string) => fetch(`${host}/${HOME}`); // address-from-text
+export function n(host: string) {
+  const x = "a fixed text";
+  return fetch(`https://${host}/${x}`); // address-from-text
+}
