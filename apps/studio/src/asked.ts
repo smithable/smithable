@@ -18,7 +18,12 @@ type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 /** The service's words for the id, or nothing: no service here, an unknown id, a stale one. */
 export async function readAsked(id: string, fetcher: Fetch = fetch): Promise<string | undefined> {
   try {
-    const response = await fetcher(ASKED_PATH + id, { headers: { accept: "application/json" } });
+    // Studio's own host only: a redirect elsewhere must not supply the words.
+    const response = await fetcher(ASKED_PATH + id, {
+      headers: { accept: "application/json" },
+      mode: "same-origin",
+      redirect: "error",
+    });
     if (!response.ok) return;
     if (!(response.headers.get("content-type") ?? "").includes("application/json")) return;
     const text = ((await response.json()) as { text?: unknown } | null)?.text;

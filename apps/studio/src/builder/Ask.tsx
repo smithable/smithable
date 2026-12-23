@@ -748,7 +748,7 @@ export function Ask({
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the box first takes it
   useEffect(() => {
     if (asked === undefined || !boxTakes) return;
-    const free = !requestNow.current.trim();
+    const free = requestNow.current === "";
     if (free) {
       clearTimeout(sendLater.current);
       requestNow.current = asked;

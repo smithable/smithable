@@ -11,8 +11,9 @@ test("the address names a request by id only: words in it are not taken", () => 
 
 const answering = (body: string, status = 200, type = "application/json") => {
   const asked: string[] = [];
-  const fetcher = async (url: string) => {
+  const fetcher = async (url: string, init?: RequestInit) => {
     asked.push(url);
+    expect(init).toMatchObject({ mode: "same-origin", redirect: "error" });
     return new Response(body, { status, headers: { "content-type": type } });
   };
   return { asked, fetcher };
