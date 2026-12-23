@@ -341,6 +341,26 @@ pages:`,
     );
   });
 
+  test("the app's tests try to move a message to another case, and expect the lock's refusal", () => {
+    const tests = app.file("src/generated/access.test.ts");
+    expect(tests).toContain('import { BadInput } from "#/kit/refusal";');
+    expect(tests).toContain('test("a message is not moved to another support case"');
+    expect(tests).toContain(
+      "update(viewer, row.id, { supportCaseId: second.id })).rejects.toThrow(BadInput);",
+    );
+    // A message with a condition on its lock may move on the test's record: nothing is asked.
+    const loose = generate(
+      spec.replace(
+        "supportCase: SupportCase!",
+        "supportCase: { type: SupportCase!, locked: { sender: agent } }",
+      ),
+      authText,
+    );
+    expect(loose.errors).toEqual([]);
+    expect(loose.file("src/generated/access.test.ts")).not.toContain("is not moved to another");
+    expect(loose.file("src/generated/access.test.ts")).not.toContain("#/kit/refusal");
+  });
+
   test("the visitors' cap is tested in the app, counted as audit() writes the lines", () => {
     const test = app.file("src/generated/access.test.ts");
     expect(test).toContain("visitors' support cases stop at the cap, counted in the audit log");

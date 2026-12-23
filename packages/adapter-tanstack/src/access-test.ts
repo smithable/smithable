@@ -401,6 +401,7 @@ function ${make}(owner: string | null, values: Record<string, unknown> = {}${gro
     return `${by}${at}${address}`;
   };
   let updates = false;
+  let locks = false;
   // The models whose visitors' records are counted in the audit log (an address owns them).
   const flooded: string[] = [];
   const describes = ir.models.map((model) => {
@@ -473,6 +474,56 @@ ${expectedRows}
     });
   });`;
     });
+    // The reference a record belongs through is locked (support-portal-path.md §2): a change to
+    // another parent is refused as a value the app cannot take, to one who may change the record
+    // and read the other parent, so that no access rule refuses it first.
+    const through =
+      model.ownerKind === "through"
+        ? model.fields.find((f) => f.name === model.ownedBy)
+        : undefined;
+    const above = through?.type.kind === "relation" && modelNamed(ir, through.type.model);
+    // A unique key made only of a few values may not fit a second parent: no case then.
+    const twice =
+      above &&
+      !above.unique?.some(({ fields }) =>
+        fields.every((name) =>
+          fixtureAlternatives(above.fields.find((f) => f.name === name) as FieldIR),
+        ),
+      );
+    const mover =
+      through &&
+      above &&
+      twice &&
+      lockOf(model, through) === true &&
+      roles.find(
+        (role) =>
+          role !== null &&
+          expected(access, role).changeOwn &&
+          expected(modelAccess(above, auth), role).readOwn,
+      );
+    if (through && above && mover) {
+      locks = true;
+      const key = dataKey(through);
+      const parentWhere = Object.fromEntries(
+        Object.entries(modelAccess(above, auth).read.where ?? {}).map(([k, v]) => [
+          k,
+          Array.isArray(v) ? v[0] : v,
+        ]),
+      );
+      const parentFits = Object.keys(parentWhere).length ? `, ${JSON.stringify(parentWhere)}` : "";
+      const held = JSON.stringify({ ...where, ...ownSide(model, ir, auth, ux, mover) }).slice(
+        1,
+        -1,
+      );
+      tests.push(`  test("a ${humanize(model.name).toLowerCase()} is not moved to another ${humanize(above.name).toLowerCase()}", async () => {
+    const viewer = signedIn(${JSON.stringify(mover)});
+    const first = insert${above.name}(viewer.id${parentFits});
+    const second = insert${above.name}(viewer.id${parentFits});
+    const row = insert${model.name}(viewer.id, { ${key}: first.id${held ? `, ${held}` : ""} });
+    await expect(${used}.update(viewer, row.id, { ${key}: second.id })).rejects.toThrow(BadInput);
+    expect((await ${data}.get(viewer, row.id))?.${key}).toBe(first.id);
+  });`);
+    }
     // A list is for the records themselves: related records it adds up stay out of it, since
     // some may not be the viewer's to read.
     const lists = aggregatedLists(model);
@@ -1440,7 +1491,7 @@ ${orm.length ? `import { ${orm.join(", ")} } from "drizzle-orm";\n` : ""}import 
 import { db } from "#/db";
 ${tables.length ? `import { ${tables.join(", ")} } from "#/db/schema";\n` : ""}import * as schema from "#/db/schema";
 import { AccessDenied${singletonMergeChecks ? ", Conflict" : ""}${own ? ", type Viewer" : ""} } from "#/kit/access";
-${signedIn && !own ? 'import { caller as signedIn } from "#/kit/testing";\n' : ""}${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${other ? `\n${other.imports}` : ""}${
+${locks && !other ? 'import { BadInput } from "#/kit/refusal";\n' : ""}${signedIn && !own ? 'import { caller as signedIn } from "#/kit/testing";\n' : ""}${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${other ? `\n${other.imports}` : ""}${
   ir.models.some((m) => m.window)
     ? `
 import { traced } from "#/kit/trace.server";
