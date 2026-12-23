@@ -119,3 +119,8 @@ export const z5 = (request: Request) => {
   if ("https://example.com" !== request.headers.get("origin") && request.method === "POST") return new Response(null, { status: 403 });
   return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
 };
+const assigned = { __html: "" };
+export const Assigned = ({ note }: { note: string }) => {
+  Object.assign(assigned, { __html: note }); // raw-html
+  return <p dangerouslySetInnerHTML={assigned} />;
+};
