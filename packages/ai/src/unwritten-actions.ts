@@ -81,17 +81,7 @@ export function withoutUnwritten<
     return { leaf, names: parts.filter(({ name }) => words.includes(name)) };
   });
   const unsaid = parts.filter((part) => !own.some(({ names }) => names.includes(part)));
-  // Where the code goes and the step that adds it are for building the rest. Not with a step left
-  // out beside the action: it would be built alone, and nothing would run it.
-  const work = list(answer.work).map((item) => {
-    const { at, steps: _steps, ...bare } = (item ?? {}) as { at?: unknown; steps?: unknown };
-    return parts.some((part) => part.with && part.at === String(at).trim()) ? bare : item;
-  });
-  // Work that all says where it goes would be offered to build: not while an action lacks its timer.
-  const placed = work.every((item) => (item as { at?: unknown } | null)?.at);
-  const more = parts.filter(
-    (part) => !work.length || unsaid.includes(part) || (part.with && placed),
-  );
+  const work = list(answer.work);
   const gone = new Set([...actions, ...dropped.map(({ step }) => step)].map(({ op }) => op));
   return {
     ...answer,
@@ -107,20 +97,28 @@ export function withoutUnwritten<
       ...own.map(({ leaf, names }) => {
         const lost = names.map((part) => part.with).join("");
         return lost
-          ? { ...(leaf as object), why: `${(leaf as { why?: unknown }).why ?? ""}${lost}` }
+          ? {
+              ...(leaf as object),
+              why: `${(leaf as { why?: unknown }).why ?? ""}${lost}`,
+              short: true,
+            }
           : leaf;
       }),
       ...unsaid.map((part) => ({
         wants: part.wants,
         why: `It needs code that nobody has written yet: Smithable has no step of its own for it.${part.with}`,
+        // Built alone, the action would have nothing that runs it.
+        ...(part.with ? { short: true } : {}),
       })),
     ],
     work: [
       ...work,
-      ...more.map((part) => ({
-        does: part.wants,
+      // Where its code goes and the step that adds it are for building the rest.
+      ...(work.length ? unsaid : parts).map(({ wants, at, step }) => ({
+        does: wants,
         place: "action",
-        ...(part.with ? {} : { at: part.at, steps: [part.step] }),
+        at,
+        steps: [step],
       })),
     ],
   };

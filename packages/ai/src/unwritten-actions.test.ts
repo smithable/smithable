@@ -1,7 +1,7 @@
 import { type SpecIR, validateSpec } from "@smithable/core";
 import { buildContext, buildIndex } from "@smithable/index";
 import { describe, expect, test } from "vitest";
-import type { Work } from "./honest-plan.js";
+import { NOTHING_NAMED, namedAfter, type PlanAnswer, planOf } from "./honest-plan.js";
 import { buildOf, proposeChange } from "./propose.js";
 import type { Provider } from "./provider.js";
 import { withoutUnwritten } from "./unwritten-actions.js";
@@ -27,6 +27,15 @@ const check = step("addAction", {
   writes: ["Component.status"],
 });
 const minute = step("addTimer", { name: "checkWebsites", cron: "* * * * *", run: "checkWebsites" });
+/** What the answers, one after the other, leave to be built with their code. */
+const rest = (...answers: PlanAnswer[]) => {
+  const named = answers
+    .map((answer) => withoutUnwritten(files("status"), answer))
+    .reduce((before, answer) => namedAfter(before, answer, []), NOTHING_NAMED);
+  return buildOf(files("status"), planOf(named, {}).work, "check that the websites answer");
+};
+const fax = step("addAction", { action: "sendFax", intent: "Fax each owner." });
+const faxed = { does: "Fax.", place: "action", at: "action:sendFax", steps: [fax] };
 const wants = "Check that each component's website answers, and set its status by the result";
 
 describe("an action whose code nobody has written", () => {
@@ -43,9 +52,9 @@ describe("an action whose code nobody has written", () => {
         why: expect.stringMatching(
           /^It needs code that nobody has written yet.*Left out with it: .*checkWebsites/,
         ),
+        short: true,
       },
     ]);
-    expect((answer as { work?: unknown }).work).toEqual([{ does: wants, place: "action" }]);
     // The note spoke of steps that are no longer there.
     expect(answer.note).toBeUndefined();
   });
@@ -61,59 +70,56 @@ describe("an action whose code nobody has written", () => {
   });
 
   test("can be built with its code when it is left out alone, and not without its timer", () => {
-    const build = (...steps: Step[]) => {
-      const { work } = withoutUnwritten(files("status"), operations(...steps)) as { work?: Work[] };
-      return buildOf(files("status"), work ?? [], "check that the websites answer");
-    };
-    const alone = build(owner, check);
+    const alone = rest(operations(owner, check));
     expect(alone?.places).toEqual([{ at: "action:checkWebsites", does: wants }]);
     expect(alone?.operations.map(({ op }) => op)).toEqual(["addAction"]);
     // The action would be built, and nothing would run it.
-    expect(build(owner, check, minute)).toBeUndefined();
+    expect(rest(operations(owner, check, minute))).toBeUndefined();
   });
 
   test("whose place the answer names itself is not built without its timer either", () => {
-    const answer = withoutUnwritten(files("status"), {
+    const answer = {
       ...operations(owner, check, minute),
       leaves: [{ wants: "whether they answer", why: "checkWebsites needs code." }],
-      work: [
-        { does: "Ask each address.", place: "action", at: " action:checkWebsites", steps: [check] },
-      ],
-    });
-    expect(answer.work).toEqual([{ does: "Ask each address.", place: "action" }]);
-    expect(answer.leaves).toEqual([
+      work: [{ does: "Ask.", place: "action", at: "action:checkWebsites", steps: [check] }],
+    };
+    expect(withoutUnwritten(files("status"), answer).leaves).toEqual([
       {
         wants: "whether they answer",
         why: expect.stringMatching(/^checkWebsites needs code\. Left out with it: .*checkWebsites/),
+        short: true,
       },
     ]);
+    expect(rest(answer)).toBeUndefined();
   });
 
   test("beside another takes only its own timer with it", () => {
-    const fax = step("addAction", { action: "sendFax", intent: "Fax each owner." });
-    const { leaves, work } = withoutUnwritten(files("status"), operations(check, fax, minute)) as {
+    const { leaves } = withoutUnwritten(files("status"), operations(check, fax, minute)) as {
       leaves: { wants: string; why: string }[];
-      work?: Work[];
     };
     expect(leaves.map(({ wants, why }) => [wants, why.includes("Left out with it")])).toEqual([
       [wants, true],
       ["Fax each owner", false],
     ]);
-    expect(work?.map(({ at }) => at)).toEqual([undefined, "action:sendFax"]);
   });
 
-  test("without its timer keeps another action's work from being built as the rest", () => {
-    const fax = step("addAction", { action: "sendFax", intent: "Fax each owner." });
-    const { work } = withoutUnwritten(files("status"), {
+  test("without its timer keeps the others from being built as the rest", () => {
+    const left = { wants: "a fax", why: "sendFax needs code." };
+    const both = {
       ...operations(check, fax, minute),
-      leaves: [
-        { wants: "whether they answer", why: "checkWebsites needs code." },
-        { wants: "a fax", why: "sendFax needs code." },
-      ],
-      work: [{ does: "Fax.", place: "action", at: "action:sendFax", steps: [fax] }],
-    }) as { work?: Work[] };
-    expect(work?.map(({ at }) => at)).toEqual(["action:sendFax", undefined]);
-    expect(buildOf(files("status"), work ?? [], "check and fax")).toBeUndefined();
+      leaves: [{ wants: "whether they answer", why: "checkWebsites needs code." }, left],
+    };
+    expect(rest({ ...both, work: [faxed] })).toBeUndefined();
+    expect(rest({ ...both, work: [faxed, { does: " ", place: "action" }] })).toBeUndefined();
+    // Nor by a later answer that places only the other, in its own words or in the same.
+    const later = { ...operations(owner), leaves: [left], work: [faxed] };
+    expect(rest(later)?.places).toEqual([{ at: "action:sendFax", does: "Fax." }]);
+    expect(rest(operations(owner, check, minute), later)).toBeUndefined();
+    const again = { ...later, leaves: [left, { wants, why: "It needs code." }] };
+    expect(rest(operations(owner, check, minute), again)).toBeUndefined();
+    expect(
+      rest(operations(owner, check, minute), { ...later, leaves: [left, { part: 1 }] }),
+    ).toBeUndefined();
   });
 
   test("settles nothing, though a step of the same kind stays", () => {
