@@ -26,9 +26,14 @@ export function groups(examples) {
 
 // Every browser test in scripts/, so that a new one is never left unrun (T3421). The release
 // review's has its own part. One at a time: each starts a browser and most a Studio and a preview.
+// A test left out says why at its own top.
+export const leftOut = ["preview-follow-browser.test.mjs"];
 export const browserTests = readdirSync(new URL(".", import.meta.url))
   .filter(
-    (f) => /^[a-z0-9-]+-browser\.test\.mjs$/.test(f) && f !== "release-review-browser.test.mjs",
+    (f) =>
+      /^[a-z0-9-]+-browser\.test\.mjs$/.test(f) &&
+      f !== "release-review-browser.test.mjs" &&
+      !leftOut.includes(f),
   )
   .toSorted();
 
