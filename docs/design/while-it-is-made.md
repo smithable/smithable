@@ -110,6 +110,13 @@ turning free edits of it back into changes exists only for the starters' own des
   up, the model not answering in time), and the person's words are put back in Smith's box,
   unsent, until something is sent. A website's build never turns into a starter by itself. A
   replace that fails says so in plain words and offers "Try again".
+- A Studio stopped in the middle takes the making up again at its next start (T4956). What the
+  app is made from is in `data/.smithable/making.json`, written before the description is taken
+  on and removed before the project opens to changes again, so a mark found at a start means
+  nobody has worked in the app. The answers given are kept, and questions not yet answered are
+  asked again. A draft cut off twice is not tried a third time: the closest starter is made,
+  with no model asked. The mark is read as the project's file: only the words and the app's
+  settings, never a folder to copy. Requests typed while waiting are not kept.
 
 **Studio's page (A).** The making screen: description, stage, bar, questions with their
 suggested answers, the waiting requests, then "What it does"; the hand-over to Builder when

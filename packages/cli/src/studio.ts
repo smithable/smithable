@@ -40,6 +40,7 @@ import { improvements } from "./improvements.js";
 import { answersOnIpv6, devServer, type Io, lapFrom, portTaken } from "./io.js";
 import { checkKeptAfterChanges } from "./kept-run.js";
 import { MARKS } from "./look-rules.js";
+import { DRAFTS, MAKING, readMark, writeMark } from "./making-mark.js";
 import { mcpServer } from "./mcp.js";
 import { hostedMediaSource, mediaSyncer } from "./media-cache.js";
 import type { ModelProgress } from "./model-progress.js";
@@ -779,6 +780,22 @@ export async function studio(
   /** What the person typed while their app was being made, to be made once it is in place. */
   let waiting: string[] = [];
   let asked: Asked | undefined;
+  /** Studio is stopping: a making that ends now is left in its mark for the next start. */
+  let stopping = false;
+  /**
+   * The making is over: its mark goes, and where it failed the words stay for Smith's box. In one
+   * step, before the project opens to changes again.
+   */
+  const endMaking = (failed?: string) => {
+    try {
+      changeTree([
+        ...(failed ? [{ path: describedFile, data: failed }] : []),
+        { path: join(dir, MAKING), data: null },
+      ]);
+    } catch (error) {
+      log(String(error));
+    }
+  };
   /** A local model's progress, while its call runs: the making's stage stays as it is (T2913). */
   const showModel = (model?: ModelProgress) => {
     if (!making || making.stage === "failed") return;
@@ -825,6 +842,7 @@ export async function studio(
         },
         undefined,
         showModel,
+        () => stopping,
       ),
     ).finally(() => {
       replacing = false;
@@ -850,6 +868,9 @@ export async function studio(
       fallback = notice;
       keepFallback(fallback);
     }
+    // Stopped in the middle: the next start takes the making up again.
+    if (stopping && !result.ok) return result;
+    if (making) endMaking(result.ok ? undefined : making.description);
     await settledAndRenders();
     // The log starts with the person's app: nothing of the app that was here, and nothing
     // of what the dev server said while the files under it were being exchanged.
@@ -897,7 +918,9 @@ export async function studio(
     };
   };
   /** Takes a described app on and answers for it later, through `making`. */
-  const startMaking = (to: Asked) => {
+  const startMaking = (to: Asked, drafts = 0) => {
+    // On disk before the answer says it is taken on: the service counts on it from there.
+    writeMark(dir, to, drafts);
     asked = to;
     replaceable = false;
     making = {
@@ -911,6 +934,8 @@ export async function studio(
       const settled = await settle(to);
       // Tried again, it is not asked again; and the bar runs from where the draft begins.
       asked = { ...settled, ask: false };
+      if (stopping) return;
+      writeMark(dir, asked, drafts + 1);
       if (making) {
         const { questions: _, ...rest } = making;
         making = { ...rest, stage: "drafting", since: new Date().toISOString() };
@@ -921,6 +946,8 @@ export async function studio(
     void make().catch((error) => {
       replaceable = true;
       log(String(error));
+      if (stopping) return;
+      if (making) endMaking(making.description);
       if (making)
         making = {
           ...making,
@@ -1238,7 +1265,7 @@ export async function studio(
       if (req.method === "POST" && url.pathname === "/api/making/retry") {
         if (making?.stage !== "failed" || !asked)
           return json({ ok: false, output: "Nothing is waiting to be tried again." }, 409);
-        startMaking(asked);
+        startMaking({ ...asked, interrupted: false });
         return json({ ok: true, accepted: true }, 202);
       }
       if (await changesRoutes(ctx, exchange)) return;
@@ -1268,11 +1295,27 @@ export async function studio(
     }
   });
   server.listen(port, options.host ?? "127.0.0.1");
+  // A making the last Studio did not finish (T4956): taken up before any request is answered.
+  const cutOff = hasGenerationReceipt(dir) ? undefined : readMark(dir);
+  if (cutOff && cutOff.drafts <= DRAFTS) {
+    const interrupted = cutOff.drafts === DRAFTS;
+    startMaking(
+      { ...cutOff.to, wait: false, ...(interrupted ? { ask: false, interrupted } : {}) },
+      cutOff.drafts,
+    );
+  } else if (cutOff) {
+    // The starter's own build was cut off too: no more tries, and the words are kept.
+    endMaking(cutOff.to.describe);
+  }
   if (options.host && !studioToken())
     io.err(`Studio listens on ${options.host} without a token (--insecure).\n`);
   io.out(`Smithable Studio: http://localhost:${port} (the app's preview runs on ${preview})\n`);
   await new Promise<void>((resolve) => {
-    for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => resolve());
+    for (const signal of ["SIGINT", "SIGTERM"] as const)
+      process.once(signal, () => {
+        stopping = true;
+        resolve();
+      });
   });
   previewServer.close();
   ctx.inkWash.clear();
