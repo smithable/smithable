@@ -80,6 +80,10 @@ test("a making cut off too often ends in the booking starter, with no draft trie
   expect(told).toEqual([
     "Your description could not be used this time: making the app was interrupted twice. The booking starter is made instead.",
   ]);
+  // A draft that threw would be caught and end in the starter too: none was asked for at all.
+  expect(vi.mocked(create).mock.calls.map(([, , , options]) => options?.starterOnly)).toEqual([
+    "Making the app was interrupted twice",
+  ]);
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe("The starter");
   expect(readFileSync(join(dir, DESCRIBED), "utf8")).toBe(description);
 });
