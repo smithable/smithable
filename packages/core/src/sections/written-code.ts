@@ -20,8 +20,10 @@ export function writtenOf(
 }
 
 /** Where a file of such code is once its action or query is called `to`. */
-export const renamedPath = (path: string, to: string): string =>
-  path.replace(/[^/]+?(?=(?:\.test)?\.ts$)/, kebab(to));
+export function renamedPath(path: string, to: string): string {
+  const end = [".test.ts", ".ts"].find((e) => path.endsWith(e));
+  return end ? `${path.slice(0, path.lastIndexOf("/") + 1)}${kebab(to)}${end}` : path;
+}
 
 /** Refuses a new name that does not fit, is taken, or would put the code over another file. */
 export function checkNewName(
