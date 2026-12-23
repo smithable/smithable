@@ -6,7 +6,7 @@ One section per release of the `smithable` packages. Each section has a **Breaki
 - **the engine**: operations, CLI flags and the MCP tools, versioned by the packages' semver;
 - **the app's API**: `/api/v1` in each generated app.
 
-The entries are filled in from the merged pull requests at each release. A fix that changes what built apps do names its fix file (`fixes/<id>.yml`, [fixes/README.md](fixes/README.md)).
+A new entry is a file of its own until a release gathers it here ([CONTRIBUTING.md](.github/CONTRIBUTING.md#changelog)). A fix that changes what built apps do names its fix file (`fixes/<id>.yml`, [fixes/README.md](fixes/README.md)).
 
 ## Unreleased
 
