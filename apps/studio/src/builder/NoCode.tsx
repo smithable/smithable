@@ -159,10 +159,13 @@ export function NoCode({
   const frame = useRef<number>(undefined);
   const flush = useRef(() => {});
   const initialFollow = useRef(!target && !place.selection && !place.page);
-  // Reloading Studio loads the preview's page anew: its report is no move away from the place.
-  const [navigation] = useState(
-    () => new PreviewNavigation(initialFollow.current ? undefined : place.path),
-  );
+  // The preview's page as it was when this place was taken, or a part asked for now: loaded anew
+  // (Studio reloaded) or told of Select, the preview reports that page again, which is no move.
+  const [navigation] = useState(() => {
+    const here = keptPage();
+    const kept = target || (!initialFollow.current && place.path === here);
+    return new PreviewNavigation(kept ? here : undefined);
+  });
   const onPlace = (next: Place["nocode"]) => savePlace({ ...next, path: keptPage() });
   const schedule = useCallback(() => {
     if (frame.current !== undefined) return;

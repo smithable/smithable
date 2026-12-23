@@ -109,8 +109,15 @@ it("a restored place stays through the reloaded page's first report, until the p
   const follow = new PreviewNavigation("/customers/new");
   expect(follow.receive(message("/customers/new", 0), 0)).toBeUndefined();
   expect(follow.receive(message("/orders", 1), 0)).toBe("/orders");
-  // The preview moved while its page could not be followed yet: the reload catches up.
-  expect(new PreviewNavigation("/customers").receive(message("/orders", 0), 0)).toBe("/orders");
+});
+
+it("signing in on the way back to a page is no move from it (T4948)", () => {
+  const follow = new PreviewNavigation("/customers/new");
+  const signIn = "/sign-in?redirect=%2Fcustomers%2Fnew";
+  expect(follow.receive(message(signIn, 0), 0)).toBe(signIn);
+  expect(follow.receive(message("/customers/new", 1), 0)).toBeUndefined();
+  expect(follow.receive(message(signIn, 2), 0)).toBe(signIn);
+  expect(follow.receive(message("/orders", 3), 0)).toBe("/orders");
 });
 
 it("retires superseded documents even before their current editor context arrives", () => {
