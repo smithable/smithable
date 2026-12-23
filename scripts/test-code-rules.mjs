@@ -8,10 +8,11 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { CODE_RULES, LOOKED_FOR, OWN_RULE } from "../packages/cli/dist/code-rules.js";
 import { code } from "../packages/cli/dist/security.js";
 
-const samples = new URL("code-rules/", import.meta.url).pathname;
+const samples = fileURLToPath(new URL("code-rules/", import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "code-rules-"));
 process.env.SMITHABLE_OWN_CODE_RULES = "1";
 try {
