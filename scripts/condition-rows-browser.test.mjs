@@ -1,3 +1,5 @@
+// Not in main's daily check (full-groups.mjs, T3761): on GitHub's runners it timed out opening a
+// folded section while the form was drawn again. It passes on the development machine.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";

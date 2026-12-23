@@ -1,3 +1,6 @@
+// Not in main's daily check (full-groups.mjs, T3761): on GitHub's runners it failed in two of the
+// runs it was given, each at another step: opening a section after an Undo, and a list's date that
+// read empty after an Undo. The cause is not known.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
