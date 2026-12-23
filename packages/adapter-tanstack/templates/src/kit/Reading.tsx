@@ -1,4 +1,4 @@
-// Smithable app kit: a record's parts read one at a time (docs/design/reading-view.md): a picture, a
+// Smithable app kit: a record's parts read one at a time (docs/design/reading-view.md). A picture, a
 // text or both fill the window, with nothing of the app around them. The Read button of the record's
 // title row, and the view it opens. When what happens is decided in turning.ts.
 import { useLocation } from "@tanstack/react-router";
@@ -96,6 +96,7 @@ export function Reading({
   text,
   picture,
   pictures,
+  files,
   atOnce = false,
   ...view
 }: {
@@ -110,6 +111,8 @@ export function Reading({
   picture?: string;
   /** Instead of a text and a picture: the field of the one row whose pictures are the parts. */
   pictures?: string;
+  /** Where the parts' pictures are, up to the record's number; said when they have any. */
+  files?: string;
   /** The page opens in the view: for whoever may not change the record. */
   atOnce?: boolean;
   /** The view offers Play. */
@@ -119,7 +122,6 @@ export function Reading({
   awake?: boolean;
 }) {
   const parts = useMemo((): Part[] => {
-    const files = `/files/${ui.model?.replace(/[A-Z]/g, (c, i) => `${i ? "-" : ""}${c.toLowerCase()}`)}`;
     if (pictures)
       return rows.flatMap((row) =>
         ((row[pictures] as unknown[] | null) ?? []).map((p, i) => ({
@@ -132,7 +134,7 @@ export function Reading({
       text: text ? String(row[text] ?? "") : "",
       picture: picture ? pictureOf(`${files}/${row.id}/${picture}`, row[picture]) : undefined,
     }));
-  }, [ui, rows, order, descending, text, picture, pictures]);
+  }, [files, rows, order, descending, text, picture, pictures]);
   // Which part the address asks for, from 0; none while the view is closed. Known in the browser
   // alone: without scripts the page is the record's, with no button that does nothing.
   const [asked, setAsked] = useState<{ at: number }>();

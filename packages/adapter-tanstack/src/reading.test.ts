@@ -41,6 +41,7 @@ test("the record's page hands the rows it has read to the view, each key as said
               order="place"
               text="text"
               picture="photo"
+              files="/files/step"
               atOnce={!canWrite}
               timed
               seconds={45}
@@ -50,6 +51,7 @@ test("the record's page hands the rows it has read to the view, each key as said
   expect(file(files, "src/routes/albums/$id.tsx")).toContain(`ui={recipeUi}
               rows={[row]}
               pictures="photos"
+              files="/files/recipe"
             />`);
   expect(file(files, "src/kit/Reading.tsx")).toBeDefined();
   expect(file(files, "src/kit/turning.ts")).toBeDefined();
@@ -60,6 +62,46 @@ test("the record's page hands the rows it has read to the view, each key as said
   );
   // That rule is the parts' own: a visitor's list has only the steps that are ready.
   expect(file(files, "src/generated/step.server.ts")).toMatch(/readable[\s\S]*?ready/);
+});
+
+test("the pictures' address is the one the app serves them at, whatever the model is called", () => {
+  const text = `smithable: 0.1
+app: { name: Help }
+models:
+  FAQ:
+    fields: { title: string!, shots: pictures, entries: "FAQEntry[]" }
+  FAQEntry:
+    fields: { of: FAQ!, text: text, photo: picture }
+pages:
+  faqs: { crud: FAQ }
+  shots: { route: /shots, crud: FAQ }
+  entries: { crud: FAQEntry }
+`;
+  const help = validateSpec({ path: "smithable.yml", text }).ir as SpecIR;
+  const { ux, diagnostics } = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: `smithableUx: 0.1
+pages:
+  faqs: { record: { read: entries } }
+  shots: { record: { read: shots } }
+`,
+    },
+    help,
+  );
+  if (!ux) throw new Error(JSON.stringify(diagnostics));
+  const signIn = "smithableAuth: 0.1\nsignIn: { selfSignUp: true }\ndefaultAccess: private\n";
+  const auth = validateAuth({ path: "smithable.auth.yml", text: signIn }, help).auth as AuthIR;
+  const files = generateApp(help, { smithableVersion: "0.0.0", ux, auth });
+  // The names the file routes know the models by.
+  const served = file(files, "src/generated/uploads.ts") ?? "";
+  for (const [path, slug] of [
+    ["src/routes/faqs/$id.tsx", "faq-entry"],
+    ["src/routes/shots/$id.tsx", "faq"],
+  ] as const) {
+    expect(file(files, path)).toContain(`files="/files/${slug}"`);
+    expect(served).toMatch(new RegExp(`^\\s*"?${slug}"?: `, "m"));
+  }
 });
 
 test("an app without a view, and one whose view was taken away, is generated as before", () => {
@@ -76,7 +118,7 @@ test("an app without a view, and one whose view was taken away, is generated as 
   if (!set.ok) throw new Error(set.message);
   const files = app(set.files.ux as string);
   expect(file(files, page)).toContain(
-    'order="place"\n              descending\n              text="text"\n              picture="photo"\n              awake={false}',
+    'order="place"\n              descending\n              text="text"\n              picture="photo"\n              files="/files/step"\n              awake={false}',
   );
   // Only the page and the view's own code differ.
   const others = (list: typeof files) =>

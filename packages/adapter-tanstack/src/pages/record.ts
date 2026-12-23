@@ -391,7 +391,7 @@ export function detailRoute(
               key={row.id}
               title={String(${heading})}
               ui={${read.model ? names(modelNamed(ir, read.model), t).ui : n.ui}}
-              ${read.model ? `rows={row.${read.parts}}` : `rows={[row]}\n              pictures="${read.parts}"`}${read.order ? `\n              order="${read.order.field}"${read.order.descending ? "\n              descending" : ""}` : ""}${read.text ? `\n              text="${read.text}"` : ""}${read.picture ? `\n              picture="${read.picture}"` : ""}${read.opens === "page" ? "\n              atOnce={!canWrite}" : ""}${read.turn === "timed" ? `\n              timed\n              seconds={${read.seconds}}` : ""}${read.fade ? "\n              fade" : ""}${read.awake ? "" : "\n              awake={false}"}
+              ${read.model ? `rows={row.${read.parts}}` : `rows={[row]}\n              pictures="${read.parts}"`}${read.order ? `\n              order="${read.order.field}"${read.order.descending ? "\n              descending" : ""}` : ""}${read.text ? `\n              text="${read.text}"` : ""}${read.picture ? `\n              picture="${read.picture}"` : ""}${read.picture || !read.model ? `\n              files="/files/${kebab(read.model ?? model.name)}"` : ""}${read.opens === "page" ? "\n              atOnce={!canWrite}" : ""}${read.turn === "timed" ? `\n              timed\n              seconds={${read.seconds}}` : ""}${read.fade ? "\n              fade" : ""}${read.awake ? "" : "\n              awake={false}"}
             />`
     : undefined;
   const contact =
