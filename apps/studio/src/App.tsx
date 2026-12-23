@@ -22,6 +22,7 @@ import {
   waking,
 } from "./api";
 import { Code, Guide, LookEditorDialog } from "./app-lazy";
+import { askedId, readAsked } from "./asked";
 import { keepNewerBeta } from "./beta-read";
 import { Ask, asksIn, type SpeechInput, usePresentation, type WalkLine } from "./builder/Ask";
 import { type AskDraft, askDraftKey, keepAskDraft, readAskDraft } from "./builder/ask-draft";
@@ -257,6 +258,18 @@ export function App() {
         ),
       (e: Error) => setFixLine(e.message),
     );
+  }, []);
+  // A request offered by the hosting service, ?ask=<id> (asked.ts): read once, then gone from the
+  // address. It waits here for Smith's box; with words of the person's own there, it is only shown.
+  const [asked, setAsked] = useState<string>();
+  const [askedLine, setAskedLine] = useState<string>();
+  useEffect(() => {
+    const id = askedId(window.location.search);
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("ask")) return;
+    url.searchParams.delete("ask");
+    window.history.replaceState(null, "", url);
+    if (id) void readAsked(id).then(setAsked);
   }, []);
   // Leave feedback (A 242): open with what was said to Smith, if anything; this session's changes.
   const [feedback, setFeedback] = useState<string>();
@@ -716,6 +729,10 @@ export function App() {
     window.addEventListener(ASK_SMITH, handed);
     return () => window.removeEventListener(ASK_SMITH, handed);
   }, []);
+  // Offered words (below) bring him into view too, once; what that takes is known further down.
+  const askedShown = useRef(false);
+  const showAsked = useRef(() => {});
+  useEffect(() => showAsked.current());
   // Requests typed while the app was made are taken by Smith: he comes into view for them.
   const waitingNow = (project?.waiting?.length ?? 0) > 0 && !project?.making;
   // biome-ignore lint/correctness/useExhaustiveDependencies: when requests start waiting
@@ -1859,6 +1876,11 @@ export function App() {
         speech={audio}
         speechInput={speechInput}
         speechPaused={speechPaused}
+        asked={asked}
+        onAsked={(put) => {
+          if (!put) setAskedLine(asked);
+          setAsked(undefined);
+        }}
         introduced={welcome.lookFirst}
         sharedDraft={sharedDraft}
         draftKey={draftKey}
@@ -1963,6 +1985,13 @@ export function App() {
     }
   };
   const guideInSmith = smithSays && (!floating || (panelOpen && side !== "fold"));
+  // Smith comes into view once for offered words, when the app is there to be worked on.
+  showAsked.current = () => {
+    if (asked === undefined || askedShown.current) return;
+    if (making || welcome.pending || overlaid) return;
+    askedShown.current = true;
+    if (!smithVisible) toggleSmith();
+  };
   // One change shown three ways after "Ask me" (smith-first.md §12.5): a notes field on the first
   // kind of record without one, by Smith, then by hand and in the text, kept or undone.
   const bare = spec.ir?.models.find((m) => !m.fields.some((f) => f.name === "notes"));
@@ -2299,6 +2328,14 @@ export function App() {
               className="border-b border-line bg-accent-soft px-4 py-1.5 text-xs whitespace-pre-wrap"
             >
               {fixLine}
+            </p>
+          )}
+          {askedLine && (
+            <p role="status" className="border-b border-line bg-accent-soft px-4 py-1.5 text-xs">
+              Your own words are in Smith's box, so this was not put there: “{askedLine}”{" "}
+              <button type="button" className="underline" onClick={() => setAskedLine(undefined)}>
+                Close
+              </button>
             </p>
           )}
           {wakingNow && (

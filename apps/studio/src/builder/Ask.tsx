@@ -146,7 +146,13 @@ export function Ask({
   draftFrom,
   helpRequest,
   onApplyingChange,
+  asked,
+  onAsked,
 }: {
+  /** Words offered from outside for the box (asked.ts): put there to read and send, never sent. */
+  asked?: string;
+  /** The offer was answered: put in the box, or not because the person's own words are there. */
+  onAsked?: (put: boolean) => void;
   /** Initial words for Smith inside the reference creation dialog. Uses its own draft. */
   helpRequest?: string;
   /** Reports a confirmed change in flight to the dialog owning the help view. */
@@ -737,6 +743,19 @@ export function Ask({
                         ? "pointing"
                         : "waiting";
   const box = useRef<HTMLTextAreaElement>(null);
+  // Offered words wait until the box is shown, takes typing and no waiting request is due.
+  const boxTakes = !making && !guiding && !asking && stage !== "overlay" && waiting.length === 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the box first takes it
+  useEffect(() => {
+    if (asked === undefined || !boxTakes) return;
+    const free = requestNow.current === "";
+    if (free) {
+      clearTimeout(sendLater.current);
+      requestNow.current = asked;
+      setRequest(asked);
+    }
+    onAsked?.(free);
+  }, [asked, boxTakes]);
   // Words heard move the caret to the end of the box; where it was is put back (T4350).
   useLayoutEffect(() => {
     const at = box.current;
