@@ -351,6 +351,34 @@ test("a page opened just before the replacement comes does not take its place (T
   expect(own).toBe(address);
 });
 
+test("the other view keeps its frame and its answers while one is replaced (T4840)", async () => {
+  const f = preview(undefined, undefined, ":root{}");
+  const phone = f.element({ postMessage: vi.fn() }, "phone-0");
+  f.frames.add(phone);
+  f.hook.connect(phone);
+  await vi.advanceTimersByTimeAsync(5000);
+  const address = phone.src;
+  f.hook.loaded(phone);
+  // As React does it: every ref is let go, and the new wide frame comes before the old phone one.
+  await vi.advanceTimersByTimeAsync(5000);
+  const next = f.element({ postMessage: vi.fn() }, "wide-1");
+  for (const frame of [f.frame, phone]) {
+    f.frames.delete(frame);
+    f.hook.detach(frame);
+  }
+  for (const frame of [next, phone]) {
+    f.frames.add(frame);
+    f.hook.connect(frame);
+  }
+  const own = next.src;
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(phone.src).toBe(address);
+  expect(next.src).toBe(own);
+  await vi.advanceTimersByTimeAsync(20000);
+  expect(await f.result).toContain("waiting-for-ready, iframe-loaded");
+  expect(f.replace).toHaveBeenCalledExactlyOnceWith(f.frame);
+});
+
 test("a replacement that shows the look of an earlier save does not confirm this one (T4840)", async () => {
   const f = preview(undefined, undefined, ":root{}");
   const { next, told, answer, page } = await replaced(f);

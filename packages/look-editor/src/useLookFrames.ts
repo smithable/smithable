@@ -112,8 +112,9 @@ export function useLookFrames(
     if (connected.current.has(frame)) return;
     connected.current.add(frame);
     armConnection(frame);
-    // A replacement is waited for from its first moment, so that none of its answers is missed.
-    if (commit.current?.replaced.has(frame.dataset.copy)) commit.current.check();
+    // A replacement is waited for before it can answer. React attaches the frames one by one, so
+    // they are looked at once all are: the other view's would seem gone, and be loaded again.
+    if (commit.current?.replaced.has(frame.dataset.copy)) queueMicrotask(commit.current.check);
   };
   const send = useRef<(frame: HTMLIFrameElement, binding: Binding, reset?: boolean) => void>(
     () => {},
