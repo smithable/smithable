@@ -1,6 +1,6 @@
 # A made-up card game's collection, as the starter shows it (docs/spec/v0.1.md, Sample data).
 - name: Lantern Pike
-  picture: { file: lantern-pike.webp, alt: "A green pike among dark reeds, with a glowing lantern lure before its mouth", generated: true, kind: ai-drawn }
+  picture: { file: lantern-pike.webp, alt: "A green pike among dark reeds, with a glowing lantern lure above its mouth", generated: true, kind: ai-drawn }
   summary: No. 03 of 60, water, rare foil. The lure glows when you tilt the card. From the last unopened pack in a kiosk on Gotland, and still without a scratch.
   kind: favorite
   addedOn: 2026-09-24
@@ -78,6 +78,6 @@
   addedOn: 2026-06-14
 - name: Barometer Frog
   picture: { file: barometer-frog.webp, alt: "A green frog sitting on a brass barometer", generated: true, kind: ai-drawn }
-  summary: No. 19 of 60, air, uncommon. Shows the next weather card a turn early. Its dial reads Storm, Regn, Ostadigt and Vackert.
+  summary: No. 19 of 60, air, uncommon. Shows the next weather card a turn early. Its dial runs from storm to fair weather.
   kind: general
   addedOn: 2026-05-30

@@ -69,9 +69,9 @@ const starters = Object.keys(specs).map((path) => ({
   content: (parse(contents[path.replace("smithable.yml", "smithable.content.yml")] ?? "") ??
     {}) as Obj,
 }));
-const isPictures = (field: unknown) => {
+const pictureType = (field: unknown) => {
   const type = typeof field === "string" ? field : (field as Obj)?.type;
-  return typeof type === "string" && /^pictures?!?$/.test(type.trim());
+  return typeof type === "string" ? /^(pictures?)!?$/.exec(type.trim())?.[1] : undefined;
 };
 const sampleRows = (starter: string, model: string) =>
   (parse(samples[`../../../examples/${starter}/samples/${model}.yml`] ?? "[]") ?? []) as Obj[];
@@ -178,15 +178,19 @@ describe("starter pictures", () => {
       for (const def of Object.values<Obj>(s.spec.pages ?? {})) {
         for (const section of Object.values<Obj>(def.landing ?? {})) {
           const model = section?.records as string | undefined;
-          const field = Object.entries<unknown>(s.spec.models?.[model ?? ""]?.fields ?? {}).find(
-            ([, f]) => isPictures(f),
-          )?.[0];
+          const [field, declared] =
+            Object.entries<unknown>(s.spec.models?.[model ?? ""]?.fields ?? {}).find(([, f]) =>
+              pictureType(f),
+            ) ?? [];
           if (!model || !field) continue;
           const rows = sampleRows(s.name, model);
           if (rows.length === 0) bare.push(`${s.name}: ${model} has no sample records`);
-          for (const row of rows)
-            if (![row[field]].flat().some((photo: Obj) => photo?.file))
+          for (const row of rows) {
+            // `pictures` takes a list, `picture` one.
+            const photos = pictureType(declared) === "pictures" ? row[field] : [row[field]];
+            if (!Array.isArray(photos) || !photos.some((photo: Obj) => photo?.file))
               bare.push(`${s.name}: ${model} "${row.title ?? row.name}"`);
+          }
         }
       }
     }
