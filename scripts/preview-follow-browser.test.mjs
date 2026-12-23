@@ -130,6 +130,12 @@ test("No code follows real preview navigation without losing edits or opening hi
         await section.locator(":scope > summary").click();
       return section;
     };
+    // The app starts again after the action added above and signs its viewer in: its first page.
+    await page.waitForFunction(
+      () => window.followReports.some((message) => !message.path.startsWith("/sign-in")),
+      null,
+      { timeout: 120000 },
+    );
     await go("/customers");
     await followed("customers");
     assert.ok(
