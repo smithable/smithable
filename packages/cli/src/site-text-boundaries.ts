@@ -36,6 +36,9 @@ export function separatedText(
   root: HTMLElement,
   read = (element: HTMLElement) => element.structuredText,
 ): string {
+  // A page that writes one of the two itself is left unmarked: nothing of its own is taken out.
+  const whole = read(root);
+  if (whole.includes(MARK) || whole.includes(PLACE)) return whole;
   const marked: [TextNode, string][] = [];
   let last: HTMLElement | undefined;
   const walk = (node: HTMLElement, part: HTMLElement | undefined) => {

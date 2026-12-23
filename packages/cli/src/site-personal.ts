@@ -533,7 +533,7 @@ export function projectSitePersonal(
       contactLabels.set(key, replacements.get(key) ?? UNLABELED_CONTACT_ACTION);
     }
   }
-  const replace = (value: string) =>
+  const replaced = (value: string) =>
     contactLabels.get(canonical(value)) ??
     replaceSitePersonalText(
       value.replace(
@@ -546,6 +546,8 @@ export function projectSitePersonal(
       map,
       { preserveSamples: false },
     );
+  // What a model is given has no marks in it: they are for reading names only.
+  const replace = (value: string) => unmarked(replaced(value));
   const projectFact = (fact: SiteFact, businessSlot = false): SiteFact => {
     const value = businessSlot && fact.kind === "name" ? fact.value : replace(fact.value);
     return {

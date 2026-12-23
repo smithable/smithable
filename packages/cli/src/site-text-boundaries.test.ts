@@ -126,3 +126,18 @@ test("an address written across two links is held, and replaced across a mark", 
     '<figure><img src="/a.jpg" alt=""><figcaption><div>anna@</div><div>example.test</div></figcaption></figure>';
   expect(personal(caption).entries.map((e) => e.original)).toContain("anna@example.test");
 });
+
+test("a page that writes a mark itself is read as before, and a model is given none", () => {
+  const own = parse("<p>Storgatan 12&#x10FFFC;kg</p><a>One</a> <a>Show more</a>");
+  expect(separatedText(own)).toBe(own.structuredText);
+  const html = page('<a href="/a">Close</a> <a href="/b">Show more</a>');
+  const text = visibleSourceText(html);
+  expect(text).toContain(MARK);
+  const { model } = projectSitePersonal({
+    facts: extractSiteFacts(html, address),
+    images: [],
+    sourceCorpus: { version: 1, pages: [{ id: "p1", text, sha256: digest(text) }] },
+    pages: [{ id: "p1", url: address, html }],
+  });
+  expect(JSON.stringify(model)).not.toContain(MARK);
+});
