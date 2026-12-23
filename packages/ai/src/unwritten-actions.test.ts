@@ -120,6 +120,13 @@ describe("an action whose code nobody has written", () => {
     // One answer that names the part itself, in the action's own words.
     const once = { ...both, leaves: [{ wants, why: "It needs code." }, left], work: [faxed] };
     expect(rest(once)).toBeUndefined();
+    // Nor when it calls the part done and leaves it in other words.
+    const reworded = {
+      ...later,
+      leaves: [left, { wants: "a look at the sites each minute", why: "It needs code." }],
+      settled: [{ part: 1, by: ["addField"] }],
+    };
+    expect(rest(operations(owner, check, minute), reworded)).toBeUndefined();
     // Said to be done and named again all the same.
     const twice = { ...again, settled: [{ part: 1, by: ["addField"] }] };
     expect(rest(operations(owner, check, minute), twice)).toBeUndefined();

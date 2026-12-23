@@ -11,9 +11,6 @@ export interface Gap {
   why: string;
 }
 
-/** A gap while the answers come in: `short` when a step it needs was left out with it. */
-type NamedGap = Gap & { short?: true };
-
 /** The places an app has for custom code today. */
 export const PLACES = ["query", "action", "page", "hooks"] as const;
 
@@ -40,9 +37,11 @@ export interface PlanAnswer {
 
 /** What is known of the request's gaps after the answers so far. */
 export interface Named {
-  gaps: NamedGap[];
+  gaps: Gap[];
   work: Work[];
   risks: string[];
+  /** A step that a part needs was left out with it: no custom work is offered to build. */
+  short?: true;
 }
 
 export const NOTHING_NAMED: Named = { gaps: [], work: [], risks: [] };
@@ -101,20 +100,13 @@ const sameWording = (said: string, earlier: string) => {
  */
 export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly string[]): Named {
   const left = list(answer.leaves).flatMap((item) => {
-    const { wants, why, part, short } = fields(item);
+    const { wants, why, part } = fields(item);
     const said = text(wants) || text(item);
     const numbered = typeof part === "number" ? before.gaps[part - 1] : undefined;
     // Other words under an earlier part's number are one part more, and the earlier one stands.
     const old = numbered && (!said || sameWording(said, numbered.wants)) ? numbered : undefined;
     if (!said && !old) return [];
-    return [
-      {
-        part: old && part,
-        wants: said || (old?.wants ?? ""),
-        why: text(why) || old?.why,
-        short: short || old?.short,
-      },
-    ];
+    return [{ part: old && part, wants: said || (old?.wants ?? ""), why: text(why) || old?.why }];
   });
   const settled = list(answer.settled).flatMap((item) => {
     const { part, by } = fields(item);
@@ -124,16 +116,14 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
   const silent = before.gaps.filter(
     (_, i) => !settled.includes(i + 1) && !left.some(({ part }) => part === i + 1),
   );
-  const gaps: NamedGap[] = [];
-  const same = (a: string, b: string) => wordsOf(a).join(" ") === wordsOf(b).join(" ");
-  const marked = [...left, ...before.gaps].filter((gap) => gap.short);
-  for (const { wants, why } of [...left, ...silent]) {
-    if (gaps.some((gap) => same(gap.wants, wants))) continue;
-    // Named again in the same words it is the same part, whatever the answer says of its number.
-    const lacks = marked.some((gap) => same(gap.wants, wants));
-    gaps.push({ wants, why: why || NO_REASON, ...(lacks ? { short: true } : {}) });
-  }
+  const gaps: Gap[] = [];
+  for (const { wants, why } of [...left, ...silent])
+    if (!gaps.some((gap) => wordsOf(gap.wants).join(" ") === wordsOf(wants).join(" ")))
+      gaps.push({ wants, why: why || NO_REASON });
   if (!gaps.length) return NOTHING_NAMED;
+  // It stands while any part is left: which of them a later answer means is not sure from its words.
+  const short = before.short || list(answer.leaves).some((item) => fields(item).short);
+  const lacks = short ? { short: true as const } : {};
   const work = list(answer.work).flatMap((item) => {
     const { does, place, at, steps } = fields(item);
     const known = PLACES.find((p) => p === place);
@@ -151,12 +141,12 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
     ];
   });
   const risks = list(answer.risks).map(text).filter(Boolean);
-  if (work.length) return { gaps, work, risks };
+  if (work.length) return { gaps, work, risks, ...lacks };
   // A model that names none has not looked for any: what the one before it found stands, unless a
   // part is done now, since that may be the part the work was for.
   return before.gaps.some((_, i) => settled.includes(i + 1))
-    ? { gaps, work: [], risks: [] }
-    : { gaps, work: before.work, risks: before.risks };
+    ? { gaps, work: [], risks: [], ...lacks }
+    : { gaps, work: before.work, risks: before.risks, ...lacks };
 }
 
 /** What is left, in lines beside an answer that is no plan: nothing of it is dropped in silence. */
@@ -196,15 +186,14 @@ export interface HonestPlan {
 
 /** The plan for named gaps, in its words' order: what can be done, what cannot, what would. */
 export function planOf(
-  { gaps, work, risks }: Named,
+  { gaps, work, risks, short }: Named,
   more: Pick<HonestPlan, "can" | "unsettled" | "note">,
 ): HonestPlan {
-  // Its custom work is told and not offered while a part would be built without what it needs.
-  const short = gaps.some((gap) => gap.short);
   return {
     kind: "plan",
     ...(more.can ? { can: more.can } : {}),
-    cannot: gaps.map(({ wants, why }) => ({ wants, why })),
+    cannot: gaps,
+    // Without its places it is told and not offered to build.
     work: short ? work.map(({ does, place }) => ({ does, place })) : work,
     risks: work.length && !risks.length ? [UNKNOWN_RISK] : work.length ? risks : [],
     ...(more.unsettled ? { unsettled: true } : {}),
