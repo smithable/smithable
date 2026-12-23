@@ -103,16 +103,19 @@ case "$a" in
   *"--json baseRefName,labels"*".baseRefName, .labels[].name"*) printf '%s\\n' "\${BASE_REF:-main}"; printf '%s\\n' "$LABELS" | tr ',' '\\n' ;;
   "workflow run"*) touch "$d/dispatched" ;;
   # Which run each check is of: asked last before the merge.
-  *"--json statusCheckRollup"*detailsUrl*) [ -z "$ROLLUP_FAIL" ] || exit 1; [ -z "$LATER" ] || echo "$LATER" >> "$d/reads/o__r/new"; printf '%b' "\${RUNS_CHECKS:-1\\tcheck\\tSUCCESS\\n1\\tsite\\tSUCCESS\\n}" ;;
+  *"--json statusCheckRollup"*detailsUrl*) [ -z "$ROLLUP_FAIL" ] || exit 1; [ -z "$LATER" ] || echo "$LATER" >> "$d/reads/o__r/new"; [ -z "$REPLACED" ] || echo "$REPLACED" > "$d/reads/o__r/new"; printf '%b' "\${RUNS_CHECKS:-1\\tcheck\\tSUCCESS\\n1\\tsite\\tSUCCESS\\n}" ;;
   *"--json statusCheckRollup"*) touch "$d/waiting"; printf 'check\\tCOMPLETED\\tSUCCESS\\n' ;;
   "api repos/o/r/actions/variables/WIDE_LANE --jq .value") [ -n "$WIDE_LANE" ] && echo "$WIDE_LANE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
   *"--json state "*|*"--json state") landed && [ -z "$UNSAID" ] && echo MERGED || echo OPEN ;;
   *"--json headRefName,baseRefName"*) echo "false c/x main" ;;
-  *"--json baseRefName -q"*) echo main ;;
+  *"--json baseRefName -q"*) [ -z "$BASE_FAILS" ] || exit 1; echo main ;;
   *"--json headRefName -q"*) echo "\${HEAD_REF:-c/x}" ;;
   # The sensitive list (T2529): none on main unless the test gives one.
+  "api repos/o/r/contents?ref=main --silent") [ -z "$HIDDEN" ] || exit 1 ;;
   "api -H "*"/contents/scripts/sensitive-paths.txt"*)
-    [ -n "$SENSITIVE" ] && printf '%s\\n' "$SENSITIVE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
+    [ -z "$LIST_FAILS" ] || { echo "$LIST_FAILS" >&2; exit 1; }
+    [ ! -e "$d/waiting" ] || SENSITIVE=\${SENSITIVE_LATER:-$SENSITIVE}
+    [ -n "$SENSITIVE" ] && printf '%s\\n' "$SENSITIVE" || { printf '{"status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
   "api --paginate repos/o/r/pulls/587/files -q .[] | .filename, "*)
     [ -z "$FILES_FAIL" ] || exit 1
     printf '%s\\n' "\${CHANGED:-docs/a.md}" $PREV ;;
@@ -226,6 +229,16 @@ test("a read that saw another change than the merge would bring in now does not 
       { STALE_AFTER: "waiting" },
       /head new: the read reader1@x saw another change/,
     ],
+    [
+      "its path put on the sensitive list meanwhile",
+      { SENSITIVE_LATER: "docs/**" },
+      /head new: .*sensitive/,
+    ],
+    [
+      "its record replaced meanwhile",
+      { SENSITIVE: "x/**", REPLACED: "o/r #587 new other 2026-12-05T00:00:00Z verdict=none" },
+      /head new: its record of reads changed/,
+    ],
     ["no such script", { READ_BASE: "/nonexistent/read-base" }, /head old: .*nonexistent/],
     [
       "an empty answer",
@@ -247,6 +260,38 @@ test("a read that saw another change than the merge would bring in now does not 
     assert.equal(run.status, 1, name);
     assert.match(run.stdout, said, name);
     assert.ok(!existsSync(join(dir, "merging")), name);
+  }
+});
+
+test("a sensitive-list check that says ok and then fails is no pass", () => {
+  const f = mergeGreen({ NOT_RUN: "1" });
+  writeFileSync(
+    join(f.dir, "node"),
+    `#!/bin/sh\ncase "$1" in */sensitive-read.mjs) echo ok; exit 1 ;; esac\nexec "${process.execPath}" "$@"\n`,
+  );
+  chmodSync(join(f.dir, "node"), 0o755);
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...fakeEnv(f.dir), SENSITIVE: "docs/**" },
+  });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /head old: ok/);
+});
+
+test("a sensitive list is missing only when GitHub says so, for a branch that is known", () => {
+  for (const [env, said] of [
+    [
+      { LIST_FAILS: "gh: Server Error, request 7404:Not Found (HTTP 502)" },
+      /the sensitive list could not be read: gh: Server Error/,
+    ],
+    [{ BASE_FAILS: "1" }, /the branch it goes into could not be read/],
+    [{ HIDDEN: "1" }, /the sensitive list could not be read: gh: Not Found/],
+  ]) {
+    const { run, dir } = mergeGreen(env);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stdout, said);
+    assert.ok(!existsSync(join(dir, "merging")));
   }
 });
 

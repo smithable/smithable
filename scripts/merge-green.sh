@@ -400,19 +400,27 @@ open_findings() {
 # Which reads still count (T4975): what a merge brings in is the head against its merge base with main, and that one moves
 # when main takes in commits the head already holds. A read that saw another change than the merge would bring in now is left
 # out of $counted, by the script beside the readers' own, outside the repository; without it, or without its answer, refused.
-# A changed answer asks the sensitive list again, whose approver may be the one left out.
+# The sensitive list is asked again each time: its approver can be the one left out, or main can have changed the list.
 standing_reads() {
-  local why was; was=$(cat "$counted")
+  local why
   why=$(timeout -k 5 300 "${READ_BASE:-$HOME/repos/.session-scripts/read-base.mjs}" "$nwo" "$pr" "$read_head" 2>&1 >"$counted") || refuse "head $read_head: ${why:-which reads of it still count could not be asked}."
   [ -s "$counted" ] || refuse "head $read_head: which reads of it still count was answered with nothing."
-  [ "$(cat "$counted")" != "$was" ] || return 0
   [ -z "$why" ] || echo "#$pr: $why"
   sensitive_read
 }
-# On the whole record, also of a read that no longer counts. Asked last before the merge: a finding can come meanwhile.
+# On the whole record, also of a read that no longer counts.
 no_findings() {
   local found
   found=$(open_findings "$read_head") || refuse "head $read_head: $found"
+}
+# Right before the merge: no finding, every read that was counted still there (grep's 1: no line of them is missing), and
+# all of it said of one and the same record.
+last_look() {
+  local now rc=0
+  now=$(cat "$reads/$read_head" 2>/dev/null) || now=""
+  no_findings
+  grep -qvxFf <(printf '%s\n' "$now") "$counted" || rc=$?
+  [ "$rc" = 1 ] && [ "$now" = "$(cat "$reads/$read_head" 2>/dev/null)" ] || refuse "head $read_head: its record of reads changed while it was judged. Merge again."
 }
 need_read() {
   read_head=$(head_sha)
@@ -421,7 +429,6 @@ need_read() {
   no_findings
   # Made here and not at the start: an auto-merge somebody armed is off by now.
   [ -n "$counted" ] || counted=$(mktemp)
-  : > "$counted"
   standing_reads
 }
 # Whether commit $1 (parents $2, comma-separated) only merges main in: its second parent is on main and git, merging
@@ -439,10 +446,13 @@ plain_merge() {
 # one: see scripts/sensitive-read.mjs. No list on the base branch: nothing is listed. A list that cannot be read, or
 # the pull request's files or commits that cannot, refuse: in doubt it is sensitive.
 sensitive_read() {
-  local d list why branch total seen sha parents msg
+  local d into list why branch total seen sha parents msg rc=0
+  into=$(gh pr view "$pr" "${repo[@]}" --json baseRefName -q .baseRefName 2>/dev/null) && [ -n "$into" ] || refuse "the branch it goes into could not be read."
   d=$(mktemp -d)
-  list=$(gh api -H "Accept: application/vnd.github.raw" "repos/$nwo/contents/scripts/sensitive-paths.txt?ref=$(gh pr view "$pr" "${repo[@]}" --json baseRefName -q .baseRefName)" 2>&1) ||
-    { case "$list" in *"Not Found"*|*404*) rm -rf "$d"; return 0 ;; esac; rm -rf "$d"; refuse "the sensitive list could not be read: $list"; }
+  # Only GitHub's own answer that there is no such file means no list, and only where the branch's files can be read: it
+  # says the same of a file it may not show.
+  list=$(gh api -H "Accept: application/vnd.github.raw" "repos/$nwo/contents/scripts/sensitive-paths.txt?ref=$into" 2>"$d/said") ||
+    { why=$(cat "$d/said"); rm -rf "$d"; [ "$why" = "gh: Not Found (HTTP 404)" ] && gh api "repos/$nwo/contents?ref=$into" --silent 2>/dev/null && return 0; refuse "the sensitive list could not be read: $why"; }
   printf '%s\n' "$list" > "$d/list"
   gh api --paginate "repos/$nwo/pulls/$pr/files" -q '.[] | "+" + .filename, "-" + (.previous_filename // empty)' > "$d/files" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's files could not be listed."; }
   gh api --paginate "repos/$nwo/pulls/$pr/commits" -q '.[] | "\(.sha) \(.parents | map(.sha) | join(",")) \(.commit.message | @json)"' > "$d/commits" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's commits could not be listed."; }
@@ -457,9 +467,9 @@ sensitive_read() {
     plain_merge "$sha" "$parents" || printf '%s\n' "$msg"
   done < "$d/commits" > "$d/msgs"
   branch=$(gh pr view "$pr" "${repo[@]}" --json headRefName -q .headRefName 2>/dev/null) || { rm -rf "$d"; refuse "the pull request's branch could not be read."; }
-  why=$(node "$(dirname "$0")/sensitive-read.mjs" "$d/list" "$counted" "$d/msgs" "${reads%/*}/reader-families" "$branch" < "$d/paths" 2>&1) || true
-  # Only the check's own `ok` is a pass: no output, or any other, refuses.
-  if [ "$why" != "ok" ]; then rm -rf "$d"; refuse "head $read_head: ${why:-the sensitive-list check printed nothing}"; fi
+  why=$(node "$(dirname "$0")/sensitive-read.mjs" "$d/list" "$counted" "$d/msgs" "${reads%/*}/reader-families" "$branch" < "$d/paths" 2>&1) || rc=$?
+  # Only the check's own `ok` is a pass: no output, any other, or a check that failed after it refuses.
+  if [ "$rc" != 0 ] || [ "$why" != "ok" ]; then rm -rf "$d"; refuse "head $read_head: ${why:-the sensitive-list check printed nothing}"; fi
   rm -rf "$d"
 }
 # The two files that say which packages are installed (T4712, see the top). Which main commit a green run was merged with
@@ -677,7 +687,8 @@ for attempt in 1 2 3 4 5 6 7 8; do
   fi
   # Green: merged now, unless another merge put it behind meanwhile. Without --admin, gh refuses
   # while GitHub blocks it, which it can for some seconds after the last check: tried for two minutes.
-  for _ in $(seq 24); do
+  # Each try asks everything again, some twenty questions: a quarter of a minute apart (the shared API limit, T1972).
+  for _ in $(seq 8); do
     merged && done_merged
     full_run
     # Asked again: a run of the walk can have been started, or have failed, while the rest was waited for.
@@ -694,11 +705,11 @@ for attempt in 1 2 3 4 5 6 7 8; do
     # Main can have moved while the checks were waited for.
     standing_reads
     lane_open
-    no_findings
+    last_look
     gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
     merged && done_merged
     [ -z "$dependent" ] || drop_lock
-    sleep 5
+    sleep 15
   done
   landed_unsaid
   # A pull request opened with two labels starts several runs on one head, and the newest cancels the
