@@ -213,10 +213,17 @@ test("merge-green waits for the new head's checks after updating the branch (clo
 // T4975: main can take in commits the head already holds, and the merge then brings in another change than was read.
 test("a read that saw another change than the merge would bring in now does not count", () => {
   const all = mergeGreen();
-  assert.match(readFileSync(join(all.dir, "standing"), "utf8"), /^o\/r 587 old\n(o\/r 587 new\n){2,}$/);
+  assert.match(
+    readFileSync(join(all.dir, "standing"), "utf8"),
+    /^o\/r 587 old\n(o\/r 587 new\n){2,}$/,
+  );
   for (const [name, env, said] of [
     ["from the start", { STALE_AFTER: "calls" }, /head old: the read reader1@x saw another change/],
-    ["since the checks", { STALE_AFTER: "waiting" }, /head new: the read reader1@x saw another change/],
+    [
+      "since the checks",
+      { STALE_AFTER: "waiting" },
+      /head new: the read reader1@x saw another change/,
+    ],
     ["no such script", { READ_BASE: "/nonexistent/read-base" }, /head old: .*nonexistent/],
   ]) {
     const { run, dir } = mergeGreen(env);
@@ -248,7 +255,11 @@ test("a read left out approves no sensitive path and gives no word on the revert
   const left = sensitive({ LEFT_OUT: " fable " });
   assert.equal(left.status, 1);
   assert.match(left.stdout, /docs\/a\.md is on the sensitive list/);
-  const short = { RUNS_CHECKS: "1\\tcheck\\tSUCCESS\\n", WIDE_LANE: "true", REVERT_LINE: WHOLE_LINE };
+  const short = {
+    RUNS_CHECKS: "1\\tcheck\\tSUCCESS\\n",
+    WIDE_LANE: "true",
+    REVERT_LINE: WHOLE_LINE,
+  };
   assert.equal(mergeGreen({ ...short }).run.status, 0);
   const word = mergeGreen({ ...short, LEFT_OUT: "revert=whole" }).run;
   assert.equal(word.status, 1);
