@@ -91,8 +91,12 @@ function replaceYamlComments(source: string, map: SitePersonalMap): string {
 /** replaceSitePersonalText for many texts against one map, its patterns built once per context
  * (built for each text, they made checking a generated app take seconds). */
 export function personalReplacer(map: SitePersonalMap) {
-  const built = new Map<string, (value: string) => string>();
-  return (value: string, context: "text" | "name" | "key" | "code") => {
+  const built = new Map<string, ReturnType<typeof sitePersonalReplacer>>();
+  return (
+    value: string,
+    context: "text" | "name" | "key" | "code",
+    spare?: (start: number, end: number) => boolean,
+  ) => {
     let replace = built.get(context);
     if (!replace) {
       // A draft's "lessons" is the service, also where a label's word is held (T3678). What goes to
@@ -100,7 +104,7 @@ export function personalReplacer(map: SitePersonalMap) {
       replace = sitePersonalReplacer(map, { context, serviceWords: true });
       built.set(context, replace);
     }
-    return replace(value);
+    return replace(value, spare);
   };
 }
 

@@ -169,11 +169,12 @@ type SitePersonalOptions = {
   serviceWords?: boolean;
 };
 /** replaceSitePersonalText with the map's patterns built once, for many texts checked against
- * one map that does not change meanwhile (every literal of a generated app's files). */
+ * one map that does not change meanwhile (every literal of a generated app's files). `spare` is
+ * asked of each whole name found, by its place in the value: true leaves that one as it stands. */
 export function sitePersonalReplacer(
   map: SitePersonalMap,
   options: SitePersonalOptions = {},
-): (value: string) => string {
+): (value: string, spare?: (start: number, end: number) => boolean) => string {
   const encodings = map.entries
     .map((entry) => Buffer.from(entry.original).toString("base64"))
     .filter((encoded) => encoded.length >= 8);
@@ -284,7 +285,7 @@ export function sitePersonalReplacer(
     urlPatterns.push(
       `https?:\\/\\/(?:www\\.)?(?:${[...hosts].map(escapePattern).join("|")})(?::[0-9]{1,5})?(?![\\p{L}\\p{N}-]|\\.[\\p{L}\\p{N}])(?:[/?#][^\\s<>"'\\x60)\\]\\}]*)?`,
     );
-  return (value) => {
+  return (value, spare) => {
     wellFormed(value);
     for (const match of value.matchAll(/data:/giu)) {
       const header = value.slice((match.index ?? 0) + 5, (match.index ?? 0) + 261),
@@ -376,6 +377,7 @@ export function sitePersonalReplacer(
           protection++;
         const protectedRange = protections[protection];
         if (protectedRange && start < protectedRange.end && end > protectedRange.start) continue;
+        if (row?.kind === "name" && !row.single && !row.derived && spare?.(start, end)) continue;
         if (changes.length >= 10000) throw new Error("Too many source text replacements.");
         changes.push({
           start,
