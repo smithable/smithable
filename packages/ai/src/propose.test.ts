@@ -818,7 +818,11 @@ describe("a change whose text is only a stand-in (T4771)", () => {
 
   test.each([
     ["the word in a longer text", request, titled("The placeholder shown before a number")],
-    ["asked for", `${request}, with placeholder text`, titled("Lorem ipsum dolor sit amet.")],
+    [
+      "asked for",
+      "Give the customers page a subtitle with placeholder text",
+      titled("Lorem ipsum dolor sit amet."),
+    ],
     [
       "quoted in the request",
       'Set the customers subtitle to "Your text here"',
