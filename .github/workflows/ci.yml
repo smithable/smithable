@@ -26,7 +26,8 @@
 # main's state. Run workflow (workflow_dispatch) runs the full check on any branch; merging a pull
 # request labelled `release-fix` with scripts/merge-green.sh starts it on main at once, and the
 # scheduled run then skips that head while its run is green or going. A newer push
-# to a pull request cancels its older run; adding any other label runs nothing and cancels nothing.
+# to a pull request, or a label added to it, cancels its older run and starts the checks its labels ask for: every run of
+# a pull request ends in a `check` that has looked.
 name: CI
 on:
   pull_request:
@@ -66,15 +67,12 @@ on:
   push:
     branches: [main]
 concurrency:
-  group: ci-${{ github.event_name == 'push' && 'after-merge' || github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && github.event.label.name != 'all-apps' && github.event.label.name != 'no-fix-file' && format('-{0}', github.run_id) || '' }}
+  group: ci-${{ github.event_name == 'push' && 'after-merge' || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   scope:
-    # A label runs again only when it changes the outcome: full-ci, all-apps, and no-fix-file
-    # (fixes/README.md). A push to main runs only while the wide lane is on.
-    if: >-
-      (github.event_name != 'push' || vars.WIDE_LANE == 'true')
-      && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'all-apps' || github.event.label.name == 'no-fix-file')
+    # A push to main runs only while the wide lane is on. A pull request always does, whatever started its run.
+    if: github.event_name != 'push' || vars.WIDE_LANE == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: { contents: read, actions: read }
@@ -619,7 +617,7 @@ jobs:
   # and reporting that as a failed `check` stood in the way of the newer run's result.
   check:
     needs: [scope, short-result, site, after-merge, studio-smoke, full-result]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'all-apps' || github.event.label.name == 'no-fix-file') }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
