@@ -1,3 +1,5 @@
+// Not in main's daily check (full-groups.mjs, T3761): on GitHub's runners it timed out opening a
+// folded section while the form was drawn again. It passes on the development machine.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -6,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
+import { reveal } from "./open-details.mjs";
 import { op, seenPage, startStudio, stop, studioEnv } from "./studio-fixture.mjs";
 import { openPreviewAddress } from "./studio-form-checks.mjs";
 
@@ -178,15 +181,6 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       if (!(await section.evaluate((el) => el.open)))
         await section.locator(":scope > summary").click();
       return section;
-    };
-    const reveal = async (locator) => {
-      const parents = locator.locator("xpath=ancestor::details");
-      for (let index = 0; index < (await parents.count()); index++) {
-        const detail = parents.nth(index);
-        if (!(await detail.evaluate((element) => element.open)))
-          await detail.locator(":scope > summary").click();
-      }
-      await locator.waitFor({ state: "visible" });
     };
     const entry = async (areaName, name) => {
       const section = await area(areaName);
