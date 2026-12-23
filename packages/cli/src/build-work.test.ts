@@ -197,6 +197,18 @@ test("code that fails the type check never reaches the app (T4896)", async () =>
   expect(io.stderr).toContain("The code changed in the coder's copy while it was checked.");
   expect(head(dir)).toBe(before);
   expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+  // A check that failed is what is told, also when the code cannot be read again after it.
+  const unreadable = (_command: string, _args: string[], at: string) => {
+    rmSync(join(at, ROUTE));
+    mkdirSync(join(at, ROUTE));
+    return 2;
+  };
+  vi.mocked(exec).mockImplementationOnce(unreadable);
+  const failed = "The type check failed with the new code. Nothing was changed.";
+  const told = io.stderr.split(failed).length;
+  expect(await build()).toBe(1);
+  expect(io.stderr.split(failed).length).toBe(told + 1);
+  expect(head(dir)).toBe(before);
   // One that passes there is checked once more in the app, which has the copy's files to the byte,
   // the generated ones too, and is put back when the app has come to differ.
   const trees: string[] = [];
