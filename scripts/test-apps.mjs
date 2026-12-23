@@ -3576,9 +3576,12 @@ async function callFlow(dir, base, receiver) {
       Object.keys(sent.record).join() !== "id,title,status" ||
       typeof sent.before?.status !== "string" ||
       sent.before.status === "resolved" ||
-      "title" in sent.before
+      "title" in sent.before ||
+      // The entry's mark stands last, after all a call had before (outgoing.md, the limits).
+      Object.keys(sent).at(-1) !== "mark" ||
+      !/^[0-9a-f]{32}$/.test(sent.mark)
     )
-      throw new Error(`the call: ${call.body.slice(0, 300)}`);
+      throw new Error(`the call: ${call.body.slice(0, 400)}`);
     for (
       let i = 0;
       i < 50 * P && !query(dir, "select id from audit_log where action = 'called'").length;

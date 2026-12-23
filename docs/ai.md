@@ -123,7 +123,7 @@ await tell("crmFeed", { customer: id, merged: true }); // a target the spec's ou
 await tellMail("admin", "Customers merged", `#${keep} kept, #${duplicate} merged into it.`); // a role, or an address
 ```
 
-The target must be one the spec's `outgoing` section calls (`to: crmFeed`), so where the app may call stays the administrator's; its address and secret are the settings `OUTGOING_CRMFEED_URL` and `OUTGOING_CRMFEED_SECRET`. A visitor's request (no one signed in) mails a role, never an address. For a call that needs its answer at once, use `fetch`. A custom action can also be told about without code: `outgoing: { customersMerged: { when: mergeCustomers, to: crmFeed } }` calls the target after the action returns, with its input and output.
+The target must be one the spec's `outgoing` section calls (`to: crmFeed`), so where the app may call stays the administrator's; its address and secret are the settings `OUTGOING_CRMFEED_URL` and `OUTGOING_CRMFEED_SECRET`. A target whose settings limit what it may be sent (`OUTGOING_CRMFEED_ONLY`, `_SINCE`; [Call another system](site/outgoing.md#limit-what-a-target-may-be-sent)) takes no call from code. A visitor's request (no one signed in) mails a role, never an address. For a call that needs its answer at once, use `fetch`. A custom action can also be told about without code: `outgoing: { customersMerged: { when: mergeCustomers, to: crmFeed } }` calls the target after the action returns, with its input and output.
 
 ## A language's first draft
 

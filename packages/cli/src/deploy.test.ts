@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { mailWarning, targetWarnings } from "./deploy.js";
+import { mailWarning, targetLimits, targetWarnings } from "./deploy.js";
 import { tempDir } from "./test-dir.js";
 
 test("deploying an app with email sign-in and no mail settings warns that no code reaches anyone", () => {
@@ -46,4 +46,9 @@ pages:
       OUTGOING_STATUSFEED_SECRET: "s",
     }),
   ).toEqual([]);
+  // Its limits reach the app, one that is empty too: it lets nothing through.
+  expect(targetLimits(dir, {})).toEqual([]);
+  expect(targetLimits(dir, { OUTGOING_STATUSFEED_ONLY: "", OUTGOING_OTHER_SINCE: "x" })).toEqual([
+    "OUTGOING_STATUSFEED_ONLY",
+  ]);
 });

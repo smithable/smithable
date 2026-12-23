@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { payLinksExplained } from "@smithable/adapter-tanstack";
+import { marksExplained, payLinksExplained } from "@smithable/adapter-tanstack";
 import {
   ASK_FILE,
   type AskIR,
@@ -406,6 +406,7 @@ export function validate(
     );
     for (const line of businessExplained(shown.ir, content)) io.out(`${line}\n`);
     for (const line of payLinksExplained(shown.ir, content)) io.out(`${line}\n`);
+    for (const line of marksExplained(shown.ir)) io.out(`${line}\n`);
     for (const line of sampleOwnersExplained(shown.ir, samples)) io.out(`${line}\n`);
     io.out(
       `${badgeExplained(isDirectory(target) ? target : dirname(target), shown.ux?.aiBadge)}\n`,
