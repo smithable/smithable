@@ -3,6 +3,15 @@
 // see. Written for these apps, as data for Semgrep's engine, which reads JSON as it reads YAML.
 // Each names a way the code can do harm; test files are left out, since they only run on a
 // developer's machine.
+//
+// What they do not see, on purpose, since a wrong finding fails an owner's check and gets the whole
+// scan switched off:
+// - a value that passes from one file or function to another on its way, so also fetch(url) with a
+//   whole address, and a host imported from another file, wherever that file has it from;
+// - an origin put in a variable before it is given back;
+// - an origin looked up with `includes` in a text, where a part of an address is enough: the scanner
+//   does not know a text from a list;
+// - an origin given back, with credentials, in the very answer that turns it away.
 
 type Pattern =
   | { pattern: string }
@@ -20,6 +29,8 @@ interface Rule {
   languages: ["typescript"];
   patterns: Pattern[];
   paths?: { exclude: string[] };
+  /** The scanner lets this be; the report says it, so that no finding is not read as no fault. */
+  metadata: { looksFor: string };
 }
 
 /** What every one of our rules' names starts with, however the scanner writes the file before it. */
@@ -31,13 +42,14 @@ const any = (...patterns: string[]): Pattern => ({
 const not = (...patterns: string[]): Pattern[] =>
   patterns.map((pattern) => ({ "pattern-not": pattern }));
 
-const rule = (id: string, message: string, ...patterns: Pattern[]): Rule => ({
+const rule = (id: string, looksFor: string, message: string, ...patterns: Pattern[]): Rule => ({
   id: `${OWN_RULE}${id}`,
   message,
   severity: "ERROR",
   languages: ["typescript"],
   patterns,
   paths: { exclude: ["*.test.ts", "*.test.tsx"] },
+  metadata: { looksFor },
 });
 
 const secrets = [
@@ -70,6 +82,7 @@ const SECRET_NAME = `^["']?(${[
 export const CODE_RULES: Rule[] = [
   rule(
     "raw-html",
+    "text put on a page as HTML",
     "This puts text on the page as HTML. If a person can write any of it, they can run code in everyone else's browser. Draw it as text, or with the kit's Markdown.",
     any(
       "<$TAG dangerouslySetInnerHTML={$HTML} />",
@@ -97,18 +110,21 @@ export const CODE_RULES: Rule[] = [
   ),
   rule(
     "text-as-code",
+    "text run as code",
     "This runs text as code. Whoever can change the text decides what the app does. Write the steps as code, or choose between functions by name.",
     any("eval($CODE)", "new Function(..., $CODE)", "Function(..., $CODE)"),
     ...not('eval("...")', 'new Function("...")', 'Function("...")'),
   ),
   rule(
     "sql-from-text",
+    "values written into database questions",
     "This puts text that is made while the app runs into a database question, so a value in it can change what is asked. Give the value to sql`…` as ${value}, which sends it apart.",
     any("sql.raw($QUERY)"),
     ...not('sql.raw("...")', 'sql.raw("..." + "...")'),
   ),
   rule(
     "command-from-text",
+    "values written into command lines",
     "This runs a command line made while the app runs, so a value in it can add commands of its own. Use execFile with the values in a list.",
     {
       "pattern-either": [
@@ -132,6 +148,7 @@ export const CODE_RULES: Rule[] = [
   ),
   rule(
     "address-from-text",
+    "calls to a host taken from a value",
     "This calls an address whose host comes from a value, so whoever sets the value can send the app's own calls, and what is in them, elsewhere. Keep the host fixed and put only the rest in.",
     any(
       "fetch(`http://${$HOST}...`, ...)",
@@ -150,6 +167,7 @@ export const CODE_RULES: Rule[] = [
   ),
   rule(
     "open-certificate",
+    "certificates accepted unchecked",
     "This accepts any certificate, so anyone between the app and the other side can read and change what is sent. Leave the check on.",
     any(
       "{ ..., rejectUnauthorized: false, ... }",
@@ -158,6 +176,7 @@ export const CODE_RULES: Rule[] = [
   ),
   rule(
     "guessable-secret",
+    "secrets that can be guessed",
     "Math.random can be guessed, so a code, token or password made with it can be too. Use crypto.randomUUID() or crypto.getRandomValues().",
     any(
       "const $NAME = <... Math.random() ...>",
@@ -174,6 +193,7 @@ export const CODE_RULES: Rule[] = [
   ),
   rule(
     "message-to-anyone",
+    "messages to any window",
     "This sends a message to whatever page happens to be in the other window. Name the address it is meant for.",
     any(
       '$WINDOW.postMessage($DATA, "*", ...)',
@@ -182,6 +202,7 @@ export const CODE_RULES: Rule[] = [
   ),
   rule(
     "open-to-every-site",
+    "answers open to every website",
     "This names whichever website asks as one that may read the answer with the person's own sign-in, so every site may. Name the sites that may.",
     any(
       // The header itself, or with something in its place where there is none; not one that only decides.
@@ -226,3 +247,6 @@ export const CODE_RULES: Rule[] = [
       .map((pattern) => ({ "pattern-not-inside": pattern })),
   ),
 ];
+
+/** Said with every result of the code scan, clean or not: what a scan of patterns can and cannot tell. */
+export const LOOKED_FOR = `Smithable's own rules look for ${CODE_RULES.map((rule) => rule.metadata.looksFor).join(", ")}. They know these by how the code is written, one place at a time: other faults, and these written another way, are not seen.`;

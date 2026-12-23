@@ -11,7 +11,7 @@ import {
   readAdvisories,
 } from "./advisories.js";
 import { appName } from "./build.js";
-import { CODE_RULES } from "./code-rules.js";
+import { CODE_RULES, LOOKED_FOR } from "./code-rules.js";
 import { customNew } from "./custom-code.js";
 import { generate } from "./generate.js";
 import { ensureRepository, uncommittedRefusal } from "./git.js";
@@ -104,7 +104,7 @@ export interface Result {
    * undefined where that could not be told, which is never the same as anything.
    */
   keys?: (string | undefined)[];
-  /** Said at every run though nothing fails for it: an advisory accepted, with why. */
+  /** Said at every run though nothing fails for it: an advisory accepted, with why; what a scan looked for. */
   notes?: string[];
 }
 
@@ -566,7 +566,7 @@ export function readSemgrep(
     ok: findings.length === 0,
     findings,
     keys,
-    ...(warnings.length ? { notes: warnings } : {}),
+    notes: [LOOKED_FOR, ...warnings],
   };
 }
 
@@ -819,7 +819,7 @@ export function report(io: Io, level: Level, results: Result[]): number {
   io.out(
     failed
       ? `\n${failed} check${failed === 1 ? "" : "s"} failed${unchecked ? `, ${unchecked} of them because ${unchecked === 1 ? "it" : "they"} could not check: a check that did not run is never a pass` : ""}. Findings are never suppressed: fix them, or record an exception in the tool's own ignore file, visible in the project.\n`
-      : "\nAll checks passed.\n",
+      : "\nAll checks passed. Each looks only for what it knows, so this is no proof that the app has no faults.\n",
   );
   return failed ? 1 : 0;
 }

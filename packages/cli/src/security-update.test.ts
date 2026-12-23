@@ -4,9 +4,10 @@ import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync 
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { readAdvisories } from "./advisories.js";
+import { CODE_RULES } from "./code-rules.js";
 import { ensureRepository, git } from "./git.js";
 import type { ProjectWrites } from "./project-writes.js";
-import { maliciousPackages, readSemgrep, updateSecurity, worsened } from "./security.js";
+import { maliciousPackages, readSemgrep, report, updateSecurity, worsened } from "./security.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 
@@ -215,6 +216,21 @@ test("a rule the scanner left out is no clean scan, and a fetched rule with our 
       findings: ["src/a.ts:1  smithable-text-as-code"],
       keys: [`/src/src/a.ts ${id} eval(x)`],
     });
+});
+
+test("a scan with no finding says what it looked for, and never that the app has no faults", () => {
+  const clean = readSemgrep({
+    status: 0,
+    stdout: '{"errors":[],"results":[]}',
+    stderr: "",
+    by: "t",
+  });
+  const io = captureIo();
+  expect(report(io, "normal", [clean])).toBe(0);
+  const said = io.stdout;
+  for (const rule of CODE_RULES) expect(said).toContain(rule.metadata.looksFor);
+  expect(said).toContain("other faults, and these written another way, are not seen");
+  expect(said).toContain("no proof that the app has no faults");
 });
 
 test("a finding of our own rules stays the same one, wherever its rule file was", async () => {
