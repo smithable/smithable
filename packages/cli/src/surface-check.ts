@@ -41,17 +41,17 @@ export interface Import {
   name?: string;
 }
 
-interface Node {
+export interface Node {
   type: string;
   loc?: { start: { line: number } };
   [key: string]: unknown;
 }
-const isNode = (value: unknown): value is Node =>
+export const isNode = (value: unknown): value is Node =>
   typeof value === "object" && value !== null && typeof (value as Node).type === "string";
 const lineOf = (node: Node) => node.loc?.start.line ?? 1;
 
 /** Every node of a tree, each with the one it is in. */
-function* nodes(root: Node, parent?: Node): Generator<[Node, Node | undefined]> {
+export function* nodes(root: Node, parent?: Node): Generator<[Node, Node | undefined]> {
   yield [root, parent];
   for (const [key, value] of Object.entries(root)) {
     if (key === "loc" || key.endsWith("Comments")) continue;
@@ -60,7 +60,7 @@ function* nodes(root: Node, parent?: Node): Generator<[Node, Node | undefined]> 
   }
 }
 
-const program = (text: string, tsx: boolean): Node =>
+export const program = (text: string, tsx: boolean): Node =>
   parse(text, {
     sourceType: "module",
     plugins: tsx ? ["typescript", "jsx"] : ["typescript"],
