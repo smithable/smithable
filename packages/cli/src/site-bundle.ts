@@ -8,7 +8,7 @@ import {
   type SiteModelProjection,
   type SitePersonalMap,
 } from "./site-personal.js";
-import { MARK, opensLabel, separatedText } from "./site-text-boundaries.js";
+import { separatedText } from "./site-text-boundaries.js";
 import { inlineHidden, integer, list, record, string, webAddress } from "./site-validation.js";
 
 export interface SiteReadPage {
@@ -157,11 +157,8 @@ export function visibleSourceText(html: string): string {
       'meta[name="description"], meta[property="og:site_name"], meta[property="og:title"], meta[property="og:description"]',
     )
     .map((el) => el.getAttribute("content") ?? "");
-  const text = [...attributes, ...meta]
-    .reduce(
-      (all, next) => `${all}${opensLabel(next) ? ` ${MARK} ` : "\n"}${next}`,
-      separatedText(root),
-    )
+  const text = [separatedText(root), ...attributes, ...meta]
+    .join("\n")
     .replace(/\s+/gu, " ")
     .trim();
   if (Buffer.byteLength(text, "utf8") > MAX_BYTES)

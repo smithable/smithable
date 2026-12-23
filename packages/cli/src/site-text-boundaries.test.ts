@@ -40,6 +40,8 @@ const controls = [
 // Names held before the marks, which must stay held.
 const held = [
   "<p>Our owner Anna Berglund.</p>",
+  // Labels and descriptions are read as before.
+  '<p>Our owner Anna</p><img src="/a.jpg" alt="Berglund has run it">',
   "<p>Our owner <b>Anna</b> <i>Berglund</i>.</p>",
   '<p>Our owner <a href="/anna">Anna</a> Berglund.</p>',
   '<h3><a href="/anna">Anna</a> Berglund</h3><p class="team">owner</p>',
@@ -57,13 +59,12 @@ const held = [
   '<div class="team"><h3>Anna</h3><p>Berglund has run it since 2010.</p></div>',
 ];
 
-test("separate buttons, links, headings, labels and captions make no name", () => {
+test("separate buttons, links, headings and captions make no name", () => {
   for (const body of [
     ...controls,
     '<div class="team"><h3><a href="/a">Close</a> <a href="/b">Show more</a></h3></div>',
     '<div class="team"><a href="/q"><h3>Anna</h3><h4>The quickest way</h4></a></div>',
     '<div class="team"><a href="/a">Close</a>&nbsp;<a href="/b">Show more</a></div>',
-    '<p>Our team</p><button aria-label="Close">x</button><button aria-label="Show more">y</button>',
     '<figure><img src="/a.jpg" alt=""><figcaption><a href="/a">Close</a> <a href="/b">Show more</a></figcaption></figure>',
     '<nav><a href="/1">Driver Instructor</a> <a href="/2">Motorway Lessons</a> <a href="/3">Prices</a> <a href="/4">Booking Line</a></nav>',
   ])
