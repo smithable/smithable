@@ -631,9 +631,11 @@ async function takePlan(
     if (status !== 0 || now === base) return status;
     took = true;
   }
-  // Asked of the app as it is now: the part may be what the rest builds on.
+  // Asked of the app as it is now: the part may be what the rest builds on, and may be a build itself.
   const rest = took ? buildOffer(dir, plan.work, request) : offer;
-  if (rest && took && !offer) io.out(`${buildLines(rest).join("\n")}\n`);
+  const told = offer && buildLines(offer).join("\n");
+  const lines = rest && buildLines(rest).join("\n");
+  if (lines && lines !== told) io.out(`${lines}\n`);
   if (rest && (flags.build || (asks && (await confirm(io, "Build the rest?", false)) === true))) {
     const built = await buildRest(dir, io, request, plan.work, now);
     if (!took) proposalOutcome(dir, id, built === 0 ? "applied" : "failed");
