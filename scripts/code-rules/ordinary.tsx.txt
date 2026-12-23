@@ -30,3 +30,14 @@ export const m = (id: string) => {
   const base = "https://api.example.com/v2";
   return fetch(`${base}/orders/${id}`, { method: "POST" });
 };
+export const n = (pathname: string) => fetch(`${pathname}/items`);
+export const o = (request: Request) => {
+  const origin = request.headers.get("origin") ?? "";
+  const allowed = ["https://example.com"].includes(origin) ? origin : "https://example.com";
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": allowed, "Access-Control-Allow-Credentials": "true" } });
+};
+export const p = ({ note }: { note: string }) => <p dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(note) }} />;
+export const q = () => {
+  const query = "pragma user_version";
+  return db.all(sql.raw(query));
+};

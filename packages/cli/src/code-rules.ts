@@ -45,20 +45,23 @@ export const CODE_RULES: Rule[] = [
     "raw-html",
     "This puts text on the page as HTML. If a person can write any of it, they can run code in everyone else's browser. Draw it as text, or with the kit's Markdown.",
     any(
-      "<$TAG dangerouslySetInnerHTML={{ __html: $HTML }} />",
-      "<$TAG dangerouslySetInnerHTML={{ __html: $HTML }}>...</$TAG>",
+      "<$TAG dangerouslySetInnerHTML={$HTML} />",
+      "<$TAG dangerouslySetInnerHTML={$HTML}>...</$TAG>",
       "$EL.innerHTML = $HTML",
       "$EL.outerHTML = $HTML",
       "$EL.insertAdjacentHTML($WHERE, $HTML)",
       "document.write($HTML)",
     ),
-    ...not(
-      '<$TAG dangerouslySetInnerHTML={{ __html: "..." }} />',
-      '<$TAG dangerouslySetInnerHTML={{ __html: "..." }}>...</$TAG>',
-      '$EL.innerHTML = "..."',
-      '$EL.outerHTML = "..."',
-      '$EL.insertAdjacentHTML($WHERE, "...")',
-      'document.write("...")',
+    // A text that stands in the code, or one that a cleaner has been through.
+    ...['"..."', "$CLEANER.sanitize(...)"].flatMap((safe) =>
+      not(
+        `<$TAG dangerouslySetInnerHTML={{ __html: ${safe} }} />`,
+        `<$TAG dangerouslySetInnerHTML={{ __html: ${safe} }}>...</$TAG>`,
+        `$EL.innerHTML = ${safe}`,
+        `$EL.outerHTML = ${safe}`,
+        `$EL.insertAdjacentHTML($WHERE, ${safe})`,
+        `document.write(${safe})`,
+      ),
     ),
   ),
   rule(
@@ -68,25 +71,27 @@ export const CODE_RULES: Rule[] = [
   ),
   rule(
     "sql-from-text",
-    "This puts a value into a database question as part of its text, so the value can change what is asked. Give it to sql`…` as ${value}, which sends it apart.",
-    any("sql.raw(`...${$VALUE}...`)", "sql.raw($A + $B)"),
-    ...not('sql.raw("..." + "...")'),
+    "This puts text that is made while the app runs into a database question, so a value in it can change what is asked. Give the value to sql`…` as ${value}, which sends it apart.",
+    any("sql.raw($QUERY)"),
+    ...not('sql.raw("...")', 'sql.raw("..." + "...")'),
   ),
   rule(
     "command-from-text",
-    "This builds a command line from a value, so the value can add commands of its own. Use execFile with the values in a list.",
+    "This runs a command line made while the app runs, so a value in it can add commands of its own. Use execFile with the values in a list.",
     any(
-      "exec(`...${$VALUE}...`, ...)",
-      "execSync(`...${$VALUE}...`, ...)",
-      "exec($A + $B, ...)",
-      "execSync($A + $B, ...)",
-      "spawn($COMMAND, $ARGS, { ..., shell: true, ... })",
-      "spawnSync($COMMAND, $ARGS, { ..., shell: true, ... })",
+      "exec($COMMAND, ...)",
+      "execSync($COMMAND, ...)",
+      "spawn($COMMAND, ..., { ..., shell: true, ... })",
+      "spawnSync($COMMAND, ..., { ..., shell: true, ... })",
     ),
     ...not(
+      'exec("...", ...)',
       'exec("..." + "...", ...)',
+      'execSync("...", ...)',
       'execSync("..." + "...", ...)',
+      'spawn("...", { ..., shell: true, ... })',
       'spawn("...", [], { ..., shell: true, ... })',
+      'spawnSync("...", { ..., shell: true, ... })',
       'spawnSync("...", [], { ..., shell: true, ... })',
     ),
   ),
@@ -94,11 +99,14 @@ export const CODE_RULES: Rule[] = [
     "address-from-text",
     "This calls an address whose host comes from a value, so whoever sets the value can send the app's own calls, and what is in them, elsewhere. Keep the host fixed and put only the rest in.",
     any(
-      "fetch(`${$HOST}...`, ...)",
       "fetch(`http://${$HOST}...`, ...)",
       "fetch(`https://${$HOST}...`, ...)",
+      'fetch("http://" + $HOST + ..., ...)',
+      'fetch("https://" + $HOST + ..., ...)',
+      'fetch("http://" + $HOST, ...)',
+      'fetch("https://" + $HOST, ...)',
     ),
-    // A host that is written in the code, by a name, is a fixed one.
+    // A host that this file names is a fixed one. Where an imported one comes from cannot be seen here, so it is let be.
     ...['const $HOST = "...";\n...', 'import { ..., $HOST, ... } from "...";\n...'].map(
       (pattern) => ({
         "pattern-not-inside": pattern,
@@ -138,11 +146,23 @@ export const CODE_RULES: Rule[] = [
   ),
   rule(
     "open-to-every-site",
-    "This lets any website read the answer with the person's own sign-in. Name the sites that may.",
+    "This names whichever website asks as one that may read the answer with the person's own sign-in, so every site may. Name the sites that may.",
     any(
-      '{ ..., "Access-Control-Allow-Origin": $ORIGIN, ..., "Access-Control-Allow-Credentials": "true", ... }',
-      '{ ..., "Access-Control-Allow-Credentials": "true", ..., "Access-Control-Allow-Origin": $ORIGIN, ... }',
+      '{ ..., $ORIGIN: <... $REQUEST.headers.get($NAME) ...>, ..., $SIGNED: "true", ... }',
+      '{ ..., $SIGNED: "true", ..., $ORIGIN: <... $REQUEST.headers.get($NAME) ...>, ... }',
     ),
-    ...not('{ ..., "Access-Control-Allow-Origin": "=~/^https?:/", ... }'),
+    {
+      "metavariable-regex": {
+        metavariable: "$ORIGIN",
+        regex: "(?i)[\"']?access-control-allow-origin[\"']?$",
+      },
+    },
+    {
+      "metavariable-regex": {
+        metavariable: "$SIGNED",
+        regex: "(?i)[\"']?access-control-allow-credentials[\"']?$",
+      },
+    },
+    { "metavariable-regex": { metavariable: "$NAME", regex: "(?i)[\"']?origin[\"']?$" } },
   ),
 ];

@@ -526,6 +526,7 @@ export function readSemgrep(
       check_id: string;
     }[];
     errors?: { level?: string; message?: string; type?: unknown }[];
+    skipped_rules?: unknown[];
   }>(r.stdout);
   if (!report?.results)
     return notChecked(TOOLS.semgrep, r, "Semgrep gave no report, so this was not checked.");
@@ -537,9 +538,14 @@ export function readSemgrep(
       r,
       `Semgrep could not scan everything (${String(serious[0]?.message ?? serious[0]?.type ?? "an error").split("\n")[0]}), so this was not checked.`,
     );
+  if (report.skipped_rules?.length)
+    return notChecked(TOOLS.semgrep, r, "Semgrep left out some rules, so this was not checked.");
   // The scanner writes the folder a rule file was in before a rule's name: ours is a new one each time.
   const nameOf = (id: string) => id.split(".").at(-1) as string;
-  const own = (id: string) => CODE_RULES.find((rule) => rule.id === nameOf(id));
+  const own = (id: string) =>
+    /(^|\.)(rules|smithable-rules-\w+)\.[^.]+$/.test(id)
+      ? CODE_RULES.find((rule) => rule.id === nameOf(id))
+      : undefined;
   const findings = report.results.map(
     (f) =>
       `${f.path.replace(/^\/src\//, "")}:${f.start.line}  ${nameOf(f.check_id)}${own(f.check_id) ? `: ${own(f.check_id)?.message}` : ""}`,

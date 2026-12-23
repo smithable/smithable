@@ -20,7 +20,7 @@ export function e(name: string) {
 }
 export async function f(host: string, id: string) {
   await fetch(`https://${host}/orders`); // address-from-text
-  await fetch(`${host}/orders/${id}`, { method: "POST" }); // address-from-text
+  await fetch(`http://${host}/orders/${id}`, { method: "POST" }); // address-from-text
 }
 export const g = { host: "x", rejectUnauthorized: false }; // open-certificate
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; // open-certificate
@@ -32,8 +32,23 @@ export const i = (w: Window, data: unknown) => w.postMessage(data, "*"); // mess
 export const j = (request: Request) =>
   new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin") ?? "", "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
 const HOME = "https://api.example.com";
-export const l = (host: string) => fetch(`${host}/${HOME}`); // address-from-text
+export const l = (host: string) => fetch(`https://${host}/${HOME}`); // address-from-text
 export function n(host: string) {
   const x = "a fixed text";
   return fetch(`https://${host}/${x}`); // address-from-text
 }
+export const p = ({ note }: { note: string }) => {
+  const markup = { __html: note };
+  return <p dangerouslySetInnerHTML={markup} />; // raw-html
+};
+export const q = (name: string) => {
+  const query = `select * from orders where name = '${name}'`;
+  return db.all(sql.raw(query)); // sql-from-text
+};
+export function r(command: string) {
+  exec(command); // command-from-text
+  spawn(command, { shell: true }); // command-from-text
+}
+export const s2 = (host: string) => fetch("https://" + host + "/orders"); // address-from-text
+export const t = (request: Request, headers: Headers) =>
+  new Response("x", { headers: { "access-control-allow-origin": request.headers.get("Origin") ?? "", "access-control-allow-credentials": "true" } }); // open-to-every-site

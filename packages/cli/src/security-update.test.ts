@@ -180,6 +180,39 @@ test("code is scanned with our own rules everywhere, and with fetched ones only 
   }
 });
 
+test("a rule the scanner left out is no clean scan, and a fetched rule with our rule's name is not ours", () => {
+  const answer = (report: object) =>
+    readSemgrep(
+      {
+        status: 0,
+        stdout: JSON.stringify({ errors: [], results: [], ...report }),
+        stderr: "",
+        by: "t",
+      },
+      () => "eval(x)",
+    );
+  expect(answer({ skipped_rules: [] }).ok).toBe(true);
+  expect(answer({ skipped_rules: [{ rule_id: "a" }] })).toMatchObject({
+    ok: false,
+    checked: false,
+  });
+  const found = (check_id: string) =>
+    answer({ results: [{ path: "/src/src/a.ts", start: { line: 1 }, check_id }] });
+  // In its image, and as an installed tool with the folder's whole path before the name.
+  for (const id of [
+    "rules.smithable-text-as-code",
+    "tmp.smithable-rules-aB3xYz.smithable-text-as-code",
+  ])
+    expect(found(id)).toMatchObject({
+      findings: [expect.stringContaining("This runs text as code.")],
+      keys: ["/src/src/a.ts smithable-text-as-code eval(x)"],
+    });
+  expect(found("typescript.other.smithable-text-as-code")).toMatchObject({
+    findings: ["src/a.ts:1  smithable-text-as-code"],
+    keys: ["/src/src/a.ts typescript.other.smithable-text-as-code eval(x)"],
+  });
+});
+
 test("a finding of our own rules stays the same one, wherever its rule file was", async () => {
   // The scanner writes the rule file's folder, a new one each time, before the rule's name.
   const found = (line: number) =>

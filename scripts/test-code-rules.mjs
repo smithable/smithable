@@ -28,12 +28,13 @@ try {
   const found = first.findings.map(
     (line) => line.replace(/^.*?(src\/custom)/, "$1").split(": ")[0],
   );
-  assert.deepEqual([...new Set(found)].sort(), wanted.sort());
+  assert.deepEqual(found.sort(), wanted.sort());
   for (const { id } of CODE_RULES)
     assert.ok(
       wanted.some((line) => line.endsWith(id)),
       `${id} has a sample`,
     );
+  assert.ok(first.keys?.every(Boolean), "each finding can be known again");
   assert.deepEqual(code(dir).keys, first.keys, "a second scan names each finding the same");
   console.log(
     `${CODE_RULES.length} rules: ${wanted.length} faults found, nothing in ordinary code.`,
