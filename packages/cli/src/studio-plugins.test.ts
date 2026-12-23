@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PLUGIN_IMPORTS } from "@smithable/core";
 import { afterEach, expect, test } from "vitest";
 import { forgetProjectUserForTests } from "./secrets.js";
 import { cleanSvg, projectPlugin, tabPlugins } from "./studio.js";
@@ -26,6 +27,20 @@ test("where Studio loads no project code, the tab is offered no plugin and the r
     forgetProjectUserForTests();
     expect(tabPlugins(dir)).toEqual([]);
     expect(projectPlugin(dir, "newsletter")).toBeUndefined();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the tab is handed no plugin file that imports, only the reason", () => {
+  const dir = mkdtempSync(join(tmpdir(), "studio-plugins-"));
+  try {
+    writeFileSync(join(dir, "smithable.context.yml"), "plugins: [reader]\n");
+    mkdirSync(join(dir, "smithable/plugins/reader"), { recursive: true });
+    writeFileSync(join(dir, "smithable/plugins/reader/plugin.mjs"), 'import "node:fs";\n');
+    expect(projectPlugin(dir, "reader")?.toString()).toBe(
+      `throw new Error(${JSON.stringify(PLUGIN_IMPORTS)});\n`,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

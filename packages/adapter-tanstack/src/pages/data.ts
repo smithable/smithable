@@ -281,7 +281,7 @@ import { ActivityLog } from "#/kit/ActivityLog";
 import { PageHeader } from "#/kit/AppShell";
 import { forgetInLog } from "#/kit/audit.server";
 import { count, optional, type Search, text } from "#/kit/params";
-${mails ? 'import { sendAgain } from "#/kit/outgoing.server";\n' : ""}${imports.map((m) => `import { ${importNames(m).undoRows} } from "${importNames(m).server}";\n`).join("")}${imports.length ? 'import { getRequestHeaders } from "@tanstack/react-start/server";\nimport { writeAllowed } from "#/kit/limit";\n' : ""}import { w } from "#/kit/words";
+${mails ? `import { sendAgain${targets.length ? ", waitingCalls" : ""} } from "#/kit/outgoing.server";\n` : ""}${imports.map((m) => `import { ${importNames(m).undoRows} } from "${importNames(m).server}";\n`).join("")}${imports.length ? 'import { getRequestHeaders } from "@tanstack/react-start/server";\nimport { writeAllowed } from "#/kit/limit";\n' : ""}import { w } from "#/kit/words";
 import { currentViewer } from "#/lib/viewer.server";
 
 /** The activity's filters, from the address. */
@@ -326,7 +326,7 @@ const getActivity = createServerFn()
     const actions = db.selectDistinct({ action: auditLog.action }).from(auditLog).all().map((a) => a.action).sort();
     // The models by label, for the filter (the labels live on the server with the lines).
     const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
-    return { lines, people, actions, models };
+    return { lines, people, actions, models${targets.length ? ", waiting: data.target ? waitingCalls(data.target) : 0" : ""} };
   });
 
 const forget = createServerFn({ method: "POST" })
@@ -366,7 +366,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  validateSearch: filters,
 });
 
 function ActivityPage() {
-  const { lines, people, actions, models } = Route.useLoaderData();
+  const { lines, people, actions, models${targets.length ? ", waiting" : ""} } = Route.useLoaderData();
   const search = Route.useSearch();
   const navigate = useNavigate();
   const router = useRouter();
@@ -378,7 +378,7 @@ function ActivityPage() {
         filters={search}
         people={people}
         models={models}
-        actions={actions}${targets.length ? `\n        targets={${JSON.stringify(targets)}}` : ""}
+        actions={actions}${targets.length ? `\n        targets={${JSON.stringify(targets)}}\n        waiting={waiting}` : ""}
         app={app}
         onFilter={(next) => navigate({ to: ${JSON.stringify(route)}, search: next, replace: true, resetScroll: false })}
         onForget={async (target) => {
