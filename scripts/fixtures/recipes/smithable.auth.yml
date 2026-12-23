@@ -7,4 +7,4 @@ public:
   pages: [recipes, albums]
   read:
     - Recipe: { where: { status: published } }
-    - Step
+    - Step: { where: { ready: true } }

@@ -19,6 +19,7 @@ models:
       place: int
       text: markdown
       photo: picture
+      ready: { type: bool, default: true }
 
 pages:
   recipes: { crud: Recipe }

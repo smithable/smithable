@@ -1,4 +1,5 @@
 import {
+  type AuthIR,
   applyOperation,
   type SpecIR,
   validateAuth,
@@ -19,14 +20,12 @@ const fixture = (name: string) =>
   Object.entries(fixtures).find(([path]) => path.endsWith(`/${name}`))?.[1] as string;
 const spec = fixture("smithable.yml");
 const ir = validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR;
-const auth = validateAuth(
-  { path: "smithable.auth.yml", text: fixture("smithable.auth.yml") },
-  ir,
-).auth;
+const auth = validateAuth({ path: "smithable.auth.yml", text: fixture("smithable.auth.yml") }, ir)
+  .auth as AuthIR;
 const app = (text: string) => {
   const { ux, diagnostics } = validateUx({ path: "smithable.ux.yml", text }, ir, [], auth);
   if (!ux) throw new Error(JSON.stringify(diagnostics));
-  return generateApp(ir, { smithableVersion: "0.0.0", ux, ...(auth ? { auth } : {}) });
+  return generateApp(ir, { smithableVersion: "0.0.0", ux, auth });
 };
 const file = (files: ReturnType<typeof app>, path: string) =>
   files.find((f) => f.path === path)?.content;
@@ -59,6 +58,8 @@ test("the record's page hands the rows it has read to the view, each key as said
   expect(file(files, "src/generated/recipe.server.ts")).toContain(
     "steps: { where: stepData.readable(viewer)",
   );
+  // That rule is the parts' own: a visitor's list has only the steps that are ready.
+  expect(file(files, "src/generated/step.server.ts")).toMatch(/readable[\s\S]*?ready/);
 });
 
 test("an app without a view, and one whose view was taken away, is generated as before", () => {
