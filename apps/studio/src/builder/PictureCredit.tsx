@@ -10,9 +10,10 @@ const link = (words: string, url: string | undefined) =>
     words
   );
 
-export function PictureCredit({ of }: { of: Credits }) {
+export function PictureCredit({ of, label }: { of: Credits; label?: string }) {
   return (
     <p className="text-xs text-quiet" data-picture-credit>
+      {label && `${label}: `}
       {of.credits.map((line, at) => (
         <span key={line.text}>
           {at > 0 && " · "}
