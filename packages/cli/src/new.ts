@@ -15,6 +15,7 @@ import {
 import { dirname, isAbsolute, join } from "node:path";
 import {
   type Assumption,
+  besidesVisitors,
   clarifyProject,
   closestStarter,
   type DraftedSamples,
@@ -449,9 +450,11 @@ export async function create(
   // which is this one). Another starter named, or answers to questions, are for the model.
   let prepared: Record<string, string> | undefined;
   let edited: string | undefined;
+  // Our own question's answer settles only what visitors see, below: it is still that starter.
+  const besides = options.describe && besidesVisitors(options.describe);
   const read =
     !saved && options.describe && !options.from && !options.answers
-      ? knownStart(options.describe)
+      ? knownStart(besides || options.describe)
       : undefined;
   const known = read && (starter === undefined || starter === read.name) ? read : undefined;
   if (known) {
@@ -479,6 +482,7 @@ export async function create(
       );
       edited = options.describe;
     }
+    if (besides) edited = options.describe;
     options = { ...options, describe: undefined };
   }
   // The kind of app the no-model reader settled, as the questions step and Studio take it; else
@@ -564,6 +568,8 @@ export async function create(
   // skipping the choice (the word match knows only English).
   const asking = !options.unattended && !options.yes && !options.answers;
   let accessAnswer: AccessChoice | undefined;
+  // The starter as picked, before the description's reading weighed it: what an answer goes by.
+  let picked = saved || starter ? name : selection ? pickedStarter(selection) : name;
   // The answers without the description: a site's own text is never read for one (T4951).
   let answeredAlone = options.answers ? answeredWith("", options.answers) : undefined;
   if (
@@ -581,7 +587,7 @@ export async function create(
     if (budgetFailed()) return 1;
     // A model that failed is said, so a slow local model is not mistaken for no questions.
     if (asked.failure) io.err(`No questions were asked: ${asked.failure}\n`);
-    if (asked.starter && starter === undefined) name = asked.starter;
+    if (asked.starter && starter === undefined) name = picked = asked.starter;
     // Who it is for weighed against a public starter, whoever picked it (T767).
     if (starter === undefined)
       name = starterFor(focus ? (selection ?? description) : description, name).name;
@@ -601,7 +607,7 @@ export async function create(
     // guessed, and without a model. Only the choice made here opens them, never the words.
     const access = accessQuestion(description);
     // Only at a terminal: a list to answer with "a; b" has no questions, so could not answer it.
-    if (asking && process.stdin.isTTY) questions = withVisitors(questions, description, name);
+    if (asking && process.stdin.isTTY) questions = withVisitors(questions, picked);
     if (asking && access) questions.push(access);
     if (asking && questions.length) {
       const answers = await askQuestions(io, questions);
@@ -623,7 +629,7 @@ export async function create(
   if (description && !saved && !website && starter === undefined && (asking || options.answers))
     name =
       providers.length && !options.starterOnly
-        ? starterFor(description, name).name
+        ? starterFor(description, picked).name
         : describedStarter(description);
   if (website?.contentMode === "sample" && description)
     description = replaceSitePersonalText(description, website.personalMap, { context: "text" });
@@ -1628,8 +1634,7 @@ export async function clarify(io: Io, description: string, json: boolean): Promi
     ? asked.questions
     : withVisitors(
         withLanguage(asked.questions, description),
-        description,
-        starterFor(description, asked.starter ?? pickedStarter(description)).name,
+        asked.starter ?? pickedStarter(description),
       );
   const result = {
     ...(asked.starter ? { starter: asked.starter } : {}),
@@ -1656,17 +1661,15 @@ export async function clarify(io: Io, description: string, json: boolean): Promi
 
 /**
  * The questions with our own on what visitors see, the only one that lets them see records
- * (T4951): asked where the starter shows some and the description does not say they stay private.
+ * (T4951): asked wherever the starter picked shows some, whatever the description says of it, as a
+ * reading can be wrong and the answer wins over it (T4980).
  */
 function withVisitors<Q extends { question: string; options: string[] }>(
   questions: Q[],
-  description: string,
-  starter: string,
+  picked: string,
 ) {
   const ours = visitorsQuestion();
-  return readDescription(description).visitors === "nothing" ||
-    !publicRecords(starter).length ||
-    questions.some((q) => q.question === ours.question)
+  return !publicRecords(picked).length || questions.some((q) => q.question === ours.question)
     ? questions
     : [...questions, ours];
 }
@@ -1733,6 +1736,8 @@ export async function openQuestions(
   tell?: (progress?: ModelProgress) => void,
 ): Promise<{
   starter?: string;
+  /** The starter before the description's reading weighed it: what the answers go by (T4980). */
+  picked?: string;
   /** Said with the starter when anyone can read its records without signing in (T767). */
   note?: string;
   questions: { about?: string; question: string; options: string[] }[];
@@ -1743,15 +1748,23 @@ export async function openQuestions(
   if (known) {
     // Its own description is the starter as it is; an edited one opens nothing by its words.
     const note = publicNote(known.name, known.edit.kind === "same" ? undefined : description);
-    return { starter: known.name, ...(note ? { note } : {}), questions: [], asked: false };
+    const questions = known.edit.kind === "same" ? [] : withVisitors([], known.name);
+    return {
+      starter: known.name,
+      picked: known.name,
+      ...(note ? { note } : {}),
+      questions,
+      asked: false,
+    };
   }
   const reading = readDescription(description);
   if (reading.read && reading.kind && OFFERED_STARTERS[reading.kind]) {
     const chosen = starterFor(description, reading.kind);
     return {
       starter: chosen.name,
+      picked: reading.kind,
       ...(chosen.note ? { note: chosen.note } : {}),
-      questions: withVisitors(reading.questions, description, chosen.name),
+      questions: withVisitors(reading.questions, reading.kind),
       asked: false,
     };
   }
@@ -1764,10 +1777,10 @@ export async function openQuestions(
   const chosen = answer.starter ? starterFor(description, answer.starter) : undefined;
   return {
     ...(chosen ? { starter: chosen.name, ...(chosen.note ? { note: chosen.note } : {}) } : {}),
+    ...(answer.starter ? { picked: answer.starter } : {}),
     questions: withVisitors(
       withLanguage(answer.questions, description),
-      description,
-      chosen?.name ?? describedStarter(description),
+      answer.starter ?? pickedStarter(description),
     ),
     asked: true,
   };

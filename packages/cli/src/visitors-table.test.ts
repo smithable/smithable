@@ -2,11 +2,11 @@
 // our own question's yes, or in a starter taken as it is, with no description and no answer.
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describedWith, visitorsQuestion } from "@smithable/ai";
+import { describedWith, STARTER_TEXTS, visitorsQuestion } from "@smithable/ai";
 import { validateAuth, validateSpec, visitorWarnings } from "@smithable/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { run } from "./cli.js";
-import { create } from "./new.js";
+import { create, openQuestions } from "./new.js";
 import { keptPrivate } from "./new-access.js";
 import { replaceProject } from "./replace.js";
 import { STARTERS } from "./starters.gen.js";
@@ -170,6 +170,73 @@ for (const [setUp, providers] of [
     },
   );
 }
+
+// Read as private, though it is not (T4980): our Yes wins, and what it opens is said before the
+// build. Every other answer, and none, keeps it closed.
+const INWARD = "A booking app for our staff only";
+const OPENED = /Anyone may read the .*Session.* records, as you answered/;
+const inward = ["none", "our Yes", "our No", "our question, limited", "paired, our Yes"];
+test.each(inward.flatMap((answer) => [[], [{ name: "fixture" }]].map((p) => [answer, p] as const)))(
+  "a description that reads as private, answer: %s, model: %j",
+  async (answer, providers) => {
+    model.providers.mockReturnValue(providers);
+    const { fold, flag, yes } = ANSWERS[answer] ?? {};
+    const describe = fold ? fold(INWARD) : INWARD;
+    const dir = join(tempDir("visitors-inward-"), "app");
+    let told = "";
+    const io = { out: (t: string) => (told += t), err: (t: string) => (told += t) };
+    const args = ["new", dir, "--yes", "--describe", describe];
+    expect(await run([...args, ...(flag ? ["--answers", flag] : [])], io), told).toBe(0);
+    // Where the no-model starter picked shows no records, there is nothing to open.
+    const auth = readFileSync(join(dir, "smithable.auth.yml"), "utf8");
+    expect(reads({ "smithable.auth.yml": auth }).length > 0).toBe(yes === true);
+    expect(OPENED.test(told)).toBe(yes === true);
+
+    const studio = tempDir("visitors-inward-studio-");
+    mkdirSync(join(studio, "node_modules"));
+    const said: string[] = [];
+    const to = { describe, answers: flag };
+    await replaceProject(studio, io, to, (stage, _files, assumptions) => {
+      if (assumptions) said.push(`${stage}: ${assumptions.map((a) => a.chosen).join(" ")}`);
+    });
+    const made = readFileSync(join(studio, "smithable.auth.yml"), "utf8");
+    expect(reads({ "smithable.auth.yml": made }).length > 0).toBe(yes === true);
+    expect(OPENED.test(said.join("\n"))).toBe(yes === true);
+  },
+);
+
+test("our Yes to a description that reads as private still shows nothing visitors send in", () => {
+  const { files, assumption } = keptPrivate(
+    site,
+    asked("Yes, they can look")("Our site. It is private."),
+  );
+  expect(reads(files)).toEqual(["Service"]);
+  expect(assumption?.question).toContain("the Enquiry records");
+  expect(assumption?.chosen).toMatch(NOTICE);
+  expect(assumption?.chosen).toContain("Anyone may read the Service records, as you answered");
+});
+
+test("an edited starter description with our question answered is still that starter, no model", async () => {
+  model.providers.mockReturnValue([{ name: "fixture" }]);
+  model.draft.mockClear();
+  const own = STARTER_TEXTS.booking?.text ?? "";
+  const text = own.replace("a blog and a contact form", "a contact form");
+  expect(text).not.toBe(own);
+  expect((await openQuestions(text)).questions.map((q) => q.question)).toEqual([ours]);
+  for (const [answer, open] of [
+    ["Yes, they can look", true],
+    ["No, nothing", false],
+  ] as const) {
+    const dir = join(tempDir("visitors-edited-"), "app");
+    let told = "";
+    const io = { out: (t: string) => (told += t), err: (t: string) => (told += t) };
+    expect(await run(["new", dir, "--yes", "--describe", asked(answer)(text)], io)).toBe(0);
+    const auth = readFileSync(join(dir, "smithable.auth.yml"), "utf8");
+    expect(reads({ "smithable.auth.yml": auth }).length > 0).toBe(open);
+    expect(told).toMatch(/The booking starter with what your description changes/);
+  }
+  expect(model.draft).not.toHaveBeenCalled();
+});
 
 test.each(rows.filter((row) => row[0] === "named" && !ANSWERS[row[2]]?.flag))(
   "the function: starter %s, %s, answer: %s: open %s",
@@ -344,7 +411,7 @@ test("no starter shows visitors what visitors send in: a yes changes none of the
   for (const [name, starter] of Object.entries(STARTERS)) {
     const files = starter as Record<string, string>;
     const kept = keptPrivate(files, asked("Yes, they can look")(""));
-    expect(kept.assumption, name).toBeUndefined();
+    expect(kept.assumption?.chosen ?? "", name).not.toMatch(NOTICE);
     expect(kept.files).toBe(files);
   }
 });
@@ -358,5 +425,8 @@ test("clarify asks our question where the starter shows records, for the hosted 
     return (JSON.parse(told).questions as { question: string }[]).map((q) => q.question);
   };
   expect(await ask("A public booking site where visitors see the sessions")).toContain(ours);
-  expect(await ask("A private booking app for our own staff only")).not.toContain(ours);
+  expect(await ask("A private booking app for our own staff only")).toContain(ours);
+  expect(await ask("A list of customers and deals for our sales team, private")).not.toContain(
+    ours,
+  );
 });
