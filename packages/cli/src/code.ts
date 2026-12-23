@@ -437,12 +437,13 @@ async function draftCode(dir: string, io: Io, coder: Coder, task: CoderTask) {
       names.includes(file) && lstatSync(join(draft, file), { throwIfNoEntry: false })?.isFile();
     if (!idle && !refused.length)
       idle = files.findIndex((file) => file !== undefined && !isWritten(file)) + 1;
+    // Before they are read: a file that changes in between is then seen as changed after the check.
+    const was = stamp(names);
     const written = names.map((name) => {
       const path = join(draft, name);
       const stat = lstatSync(path, { throwIfNoEntry: false });
       return { name, data: stat ? treeBytes(path) : null, mode: stat && stat.mode & 0o777 };
     });
-    const was = stamp(names);
     let failed =
       idle || refused.length || task.appOnly ? undefined : await failing(draft, io, task);
     // The app gets the bytes that were checked, or none.
