@@ -514,7 +514,9 @@ test("a sign-in press that came to nothing is made again, three times in all (T5
     expect(lost.clicked).toHaveLength(1);
     wait(lost, 200);
     expect(lost.clicked).toHaveLength(2);
-    for (let i = 0; i < 5; i++) wait(lost, 3100);
+    wait(lost, 11_900);
+    expect(lost.clicked).toHaveLength(2);
+    for (let i = 0; i < 5; i++) wait(lost, 12_100);
     expect(lost.clicked).toHaveLength(3);
     // A sign-in under way is waited for, and one that worked has left the page.
     const slow = page("/sign-in", {}, false, [], "?__sm_owner=1");
