@@ -155,6 +155,8 @@ test("a push to main, the daily run and a run by hand check everything", () => {
   for (const GITHUB_EVENT_NAME of ["push", "workflow_dispatch"]) {
     const said = scope(ORDINARY, { GITHUB_EVENT_NAME, BASE: "" });
     assert.deepEqual([said.full, said.basics, said.lane], ["true", "true", "false"]);
+    // Studio's smoke test is in no part of the full check: after a merge it always runs.
+    assert.equal(said.studio, String(GITHUB_EVENT_NAME === "push"));
   }
   assert.deepEqual(on.push, { branches: ["main"] });
   assert.match(
@@ -177,7 +179,14 @@ test("the short checks are jobs of their own that always run, the long ones wait
   assert.deepEqual(jobs["short-result"].needs, SHORT);
   for (const name of ["site", "studio-smoke"])
     assert.match(jobs[name].if, / && needs\.scope\.outputs\.lane != 'true'$/, name);
-  for (const name of ["short-result", "site", "full-plan", "full-apps", "full-studio"])
+  for (const name of [
+    "short-result",
+    "site",
+    "studio-smoke",
+    "full-plan",
+    "full-apps",
+    "full-studio",
+  ])
     assert.ok(jobs["full-result"].needs.includes(name), name);
   const commands = (name) => jobs[name].steps.map((s) => s.run ?? "").join("\n");
   assert.match(commands("lint"), /^pnpm lint$/m);
@@ -194,6 +203,7 @@ function report(name, results = {}, outputs = {}) {
       .replace(/\$\{\{ join\(needs\.\*\.result, ' '\) \}\}/, Object.values(all).join(" "))
       .replace(/\$\{\{ needs\.([\w-]+)\.result \}\}/, (_, n) => all[n] ?? assert.fail(n))
       .replace(/\$\{\{ needs\.scope\.outputs\.(\w+) \}\}/, (_, n) => outputs[n] ?? "")
+      .replace(/\$\{\{ github\.event_name \}\}/, outputs.event ?? "pull_request")
       .replace(/\$\{\{ github\.event\.pull_request\.head.* \}\}/, outputs.fork ?? "false");
   const [step] = jobs[name].steps;
   const env = Object.fromEntries(Object.entries(step.env).map(([k, v]) => [k, value(v)]));
@@ -207,6 +217,26 @@ test("short-result is green only when every short check ended in success", () =>
   for (const name of SHORT)
     for (const result of NOT_GREEN)
       assert.equal(report("short-result", { [name]: result }), false, `${name} ${result}`);
+});
+
+test("full-result after a merge asks for every long check, Studio's smoke test and the site too", () => {
+  const push = { event: "push" };
+  assert.equal(report("full-result", {}, push), true);
+  for (const name of [
+    "short-result",
+    "site",
+    "studio-smoke",
+    "full-plan",
+    "full-apps",
+    "full-studio",
+  ])
+    for (const result of ["failure", "cancelled"])
+      assert.equal(report("full-result", { [name]: result }, push), false, `${name} ${result}`);
+  for (const name of ["site", "studio-smoke", "full-plan"])
+    assert.equal(report("full-result", { [name]: "skipped" }, push), false, name);
+  // A labelled pull request without a Studio change, and the daily run, have no smoke test to wait for.
+  for (const event of ["pull_request", "schedule"])
+    assert.equal(report("full-result", { "studio-smoke": "skipped" }, { event }), true, event);
 });
 
 test("check asks for the site and Studio's smoke test outside the lane, and not in it", () => {

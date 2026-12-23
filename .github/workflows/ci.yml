@@ -154,6 +154,9 @@ jobs:
           changed=
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
             full=true; why="$GITHUB_EVENT_NAME"
+            # Studio's smoke test is in no part of the full check. After a merge it always runs: the push can cover
+            # merges whose own run was replaced, so its changed files do not say whether one of them skipped it.
+            if [ "$GITHUB_EVENT_NAME" = push ]; then studio=true; fi
           elif ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             full=true; studio=true; speech=true; why="no base to compare with"
           else
@@ -549,7 +552,7 @@ jobs:
   # every part it planned passed (a part it did not plan is skipped). Skipped (not run) when scope
   # found nothing to run, and for a fork's pull request.
   full-result:
-    needs: [scope, short-result, site, full-plan, full-apps, full-studio]
+    needs: [scope, short-result, site, studio-smoke, full-plan, full-apps, full-studio]
     if: ${{ !cancelled() && needs.scope.outputs.full == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -558,13 +561,22 @@ jobs:
       - name: Every part passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          EVENT: ${{ github.event_name }}
+          PLAN_RESULT: ${{ needs.full-plan.result }}
+          SMOKE_RESULT: ${{ needs.studio-smoke.result }}
+          SITE_RESULT: ${{ needs.site.result }}
         run: |
           echo "Results: $RESULTS"
           for r in $RESULTS; do
             case "$r" in success|skipped) ;; *) echo "A part ended $r."; exit 1 ;; esac
           done
           # A skipped part is only fine when the whole check was skipped: then full-plan was skipped too.
-          [ "${{ needs.full-plan.result }}" = success ] || { echo "The plan did not run."; exit 1; }
+          [ "$PLAN_RESULT" = success ] || { echo "The plan did not run."; exit 1; }
+          # After a merge this is the only place the smoke test and the site are asked for.
+          if [ "$EVENT" = push ]; then
+            [ "$SMOKE_RESULT" = success ] || { echo "Studio smoke was required and ended $SMOKE_RESULT."; exit 1; }
+            [ "$SITE_RESULT" = success ] || { echo "The site was required and ended $SITE_RESULT."; exit 1; }
+          fi
 
   # Twice a day a main that passed everything goes to the beta (Johan, 2026-10-11): the cloud's
   # Release images run builds this commit, and skips it when neither repository has moved since
