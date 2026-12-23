@@ -36,7 +36,7 @@ export function fullRun(pull, events, runs, head, jobsOf) {
     if (!added.length) return { verdict: "refuse", why: `when ${name} was added cannot be seen` };
     since = Math.max(since, ...added.map((e) => at(e.created_at)));
   }
-  // A run for another label ends with every job skipped: it says nothing either way.
+  // A run whose every job was skipped says nothing either way.
   const asked = runs.filter(
     (r) =>
       r.path === WORKFLOW &&

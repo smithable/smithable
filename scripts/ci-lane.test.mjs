@@ -159,16 +159,24 @@ test("a push to main, the daily run and a run by hand check everything", () => {
     assert.equal(said.studio, String(GITHUB_EVENT_NAME === "push"));
   }
   assert.deepEqual(on.push, { branches: ["main"] });
-  assert.match(
-    jobs.scope.if,
-    /^\(github\.event_name != 'push' \|\| vars\.WIDE_LANE == 'true'\)\n?\s*&& \(/,
-  );
+  assert.equal(jobs.scope.if, "github.event_name != 'push' || vars.WIDE_LANE == 'true'");
   // One run after a merge at a time, none cut off, apart from the daily run's group.
   assert.match(concurrency.group, /^ci-\$\{\{ github\.event_name == 'push' && 'after-merge' \|\| /);
   assert.match(
     concurrency["cancel-in-progress"],
     /^\$\{\{ github\.event_name == 'pull_request' \}\}$/,
   );
+});
+
+test("every run of a pull request reports check, also one a label started", () => {
+  assert.match(
+    jobs.check.if,
+    /^\$\{\{ !cancelled\(\) && github\.event_name == 'pull_request' \}\}$/,
+  );
+  assert.ok(on.pull_request.types.includes("labeled"));
+  // Which label it was decides nothing: the labels the pull request has do, in the scope step.
+  assert.doesNotMatch(text(".github/workflows/ci.yml"), /github\.event\.(label\b|action)/);
+  assert.match(concurrency.group, /github\.event\.pull_request\.number \|\| github\.ref \}\}$/);
 });
 
 test("the short checks are jobs of their own that always run, the long ones wait for the lane's word", () => {

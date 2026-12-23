@@ -6,7 +6,8 @@
 # diagnosis or site content.
 #
 # Started by scripts/ci-one.sh, which prints the run's id for scripts' gh-wait.sh:
-#   - a pull request label `one:<example>` or `studio:<part>` (same repository only); the label is
+#   - a pull request label `one:<example>` or `studio:<part>` (same repository only), which also starts
+#     the pull request's CI again (ci.yml), so the script does not use it; the label is
 #     taken off when the run starts, so adding it again runs again;
 #   - or Run workflow (workflow_dispatch) on a branch, with `select` = `<example>` or `studio:<part>`.
 # The selection is bounded: scripts/full-groups.mjs --one accepts only a folder of examples/ or a
