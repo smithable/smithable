@@ -5,7 +5,7 @@ import { extractImageContexts } from "./image-context.js";
 import { visibleSourceText } from "./site-bundle.js";
 import { extractSiteFacts } from "./site-facts.js";
 import { projectSitePersonal, replaceSitePersonalText } from "./site-personal.js";
-import { separatedText, unmarked } from "./site-text-boundaries.js";
+import { MARK, separatedText, unmarked } from "./site-text-boundaries.js";
 import { digest } from "./website-input.js";
 
 const address = "https://business.example/";
@@ -95,7 +95,9 @@ test("only a label is marked, and the page is left as it was", () => {
     "<a>One <b>two</b></a> plain <button>Three</button><button>Four</button><h2>Five more</h2>six",
   );
   const before = root.toString();
-  expect(separatedText(root).replace(/\s+/g, " ")).toBe("One two plain ThreeFour ¦ Five more six");
+  expect(separatedText(root).replace(/\s+/g, " ")).toBe(
+    `One two plain ThreeFour ${MARK} Five more six`,
+  );
   expect(root.toString()).toBe(before);
 });
 
@@ -105,9 +107,11 @@ test("without its marks the page reads exactly as before", () => {
     ...controls,
     "<h2>Five</h2> <a>Six</a>&nbsp;<a>Seven more</a>\n  <button> Eight more </button>",
     '<a href="/a">info@studio.</a><a href="/b">Design enquiries</a>',
+    "<p>anna@example.test¦ next</p>",
   ]) {
     const root = parse(body);
     expect(unmarked(separatedText(root)), body).toBe(root.structuredText);
+    expect(unmarked(separatedText(root, (element) => element.text)), body).toBe(root.text);
   }
 });
 
@@ -117,5 +121,8 @@ test("an address written across two links is held, and replaced across a mark", 
   const spaced = personal('<a href="/a">Storgatan</a> <a href="/b">12 info@example.test</a>');
   const held = spaced.entries.map((e) => e.original);
   expect(held).toContain("Storgatan 12");
-  expect(replaceSitePersonalText("Storgatan ¦ 12", spaced)).not.toContain("Storgatan");
+  expect(replaceSitePersonalText(`Storgatan ${MARK} 12`, spaced)).not.toContain("Storgatan");
+  const caption =
+    '<figure><img src="/a.jpg" alt=""><figcaption><div>anna@</div><div>example.test</div></figcaption></figure>';
+  expect(personal(caption).entries.map((e) => e.original)).toContain("anna@example.test");
 });

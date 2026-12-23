@@ -86,7 +86,10 @@ export function extractImageContexts(
     const alt = text(el.getAttribute("alt"), 500),
       title = text(el.getAttribute("title"), 500);
     const figcaption = el.closest("figure")?.querySelector("figcaption");
-    const caption = text(figcaption ? separatedText(figcaption) : undefined, 1000);
+    const caption = text(
+      figcaption ? separatedText(figcaption, (element) => element.text) : undefined,
+      1000,
+    );
     const near = (candidate: ReturnType<typeof parse>, distance: number) =>
       Math.abs(
         Number(locators.get(candidate)?.split("@")[1]) - Number(locators.get(el)?.split("@")[1]),

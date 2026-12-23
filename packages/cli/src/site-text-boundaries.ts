@@ -8,14 +8,17 @@
 
 import type { HTMLElement, TextNode } from "node-html-parser";
 
-/** A visible character that is no letter, space or format mark, so that it survives cleaning. */
-export const MARK = "¦";
+/**
+ * A private-use character no page writes, so that none of a page's own is ever taken out. It is no
+ * letter, space or format mark, so that it survives cleaning.
+ */
+export const MARK = "\u{10FFFD}";
 
 /** The text without its marks: the page as it reads, for every reader but the one of names. */
 export const unmarked = (text: string) => text.replaceAll(`${MARK} `, "");
 
 // Holds a mark's place until it is seen whether the page has a space there.
-const PLACE = "\uE000";
+const PLACE = "\u{10FFFC}";
 
 const PART = /^(?:a|button|h[1-6])$/i;
 
@@ -29,7 +32,10 @@ const holds = (outer: HTMLElement, inner: HTMLElement) => {
 };
 
 /** The page's text with the marks in; the tree is left as it was. */
-export function separatedText(root: HTMLElement): string {
+export function separatedText(
+  root: HTMLElement,
+  read = (element: HTMLElement) => element.structuredText,
+): string {
   const marked: [TextNode, string][] = [];
   let last: HTMLElement | undefined;
   const walk = (node: HTMLElement, part: HTMLElement | undefined) => {
@@ -49,8 +55,8 @@ export function separatedText(root: HTMLElement): string {
     }
   };
   walk(root, undefined);
-  const out = root.structuredText;
+  const out = read(root);
   for (const [text, raw] of marked) text.rawText = raw;
   // Only where there is a space already: no address or number without one is ever split.
-  return out.replace(/(?<=\s)\uE000/gu, `${MARK} `).replaceAll(PLACE, "");
+  return out.replace(/(?<=\s)\u{10FFFC}/gu, `${MARK} `).replaceAll(PLACE, "");
 }

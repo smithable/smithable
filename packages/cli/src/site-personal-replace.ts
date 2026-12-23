@@ -89,7 +89,7 @@ export function searchable(value: string, queryPlus = false): SearchText {
     }
     transform(/\p{Cf}/gu, () => "");
     // A mark between a page's labels (site-text-boundaries) hides nothing that is held.
-    transform(/¦ /gu, () => "");
+    transform(/\u{10FFFD} /gu, () => "");
     transform(new RegExp(HTML_REFERENCE), (text) => new TextNode(text).text);
     transform(new RegExp(PERCENT_SCALAR), decodePercent);
     transform(
