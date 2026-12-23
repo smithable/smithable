@@ -1,6 +1,6 @@
 // A landing page's looks in the ux file (../ux.ts): its header's, and each of its sections' by
 // the section's kind, with the list page a stage hero shows.
-import { isScalar, type ParsedNode } from "yaml";
+import { isScalar, isSeq, type ParsedNode } from "yaml";
 import type { AuthIR } from "../auth.js";
 import { checkKeys, mapEntries, type ParseContext, readNameList, readString } from "../context.js";
 import { UxDefaultContext } from "../default-context.js";
@@ -225,6 +225,12 @@ export function readSectionLooks(
         if (models.length) (look as Record<string, unknown>)[option.key] = models;
         continue;
       }
+      if (values === "fields" && isSeq(option.value)) {
+        // Two of the model's fields; which ones go together is checked with the model below.
+        const names = readNameList(ctx, option.value, `"${option.key}" of ${at}`);
+        (look as Record<string, unknown>)[option.key] = names.map(({ name }) => name);
+        continue;
+      }
       const value = isScalar(option.value) ? option.value.value : undefined;
       // No wash at all would leave the hero's text on a bare photograph.
       if (section.kind === "hero" && option.key === "overlay" && value === "none") {
@@ -236,14 +242,14 @@ export function readSectionLooks(
         continue;
       }
       if (
-        values === "text"
+        values === "text" || values === "fields"
           ? typeof value !== "string" || !value.trim()
           : !values?.includes(value as string | number | boolean)
       ) {
         ctx.error(
           option.value,
           "invalid-value",
-          values === "text"
+          values === "text" || values === "fields"
             ? `"${option.key}" of ${at} is a text.`
             : `"${option.key}" of ${at} is one of ${values?.join(", ")}.`,
         );
@@ -388,12 +394,14 @@ export function readSectionLooks(
         );
         delete look.by;
       }
-      // A card's second line names a field of the model that reads as words or a number.
+      // A card's second line names a field of the model that reads as words, or a start and an end.
       if (look.line !== undefined && model && !cardLine(model, look.line)) {
         ctx.error(
           options.find((option) => option.key === "line")?.value ?? entry.value,
           "invalid-value",
-          `"line" needs a field of ${model.name} shown as words or a number: ${look.line} is not one.`,
+          Array.isArray(look.line)
+            ? `"line" as a list is a start and an end: two dates, or two date-times, of ${model.name}, not ${look.line.join(", ") || "none"}.`
+            : `"line" needs a field of ${model.name} shown as words, a number or a date: ${look.line} is not one.`,
         );
         delete look.line;
       }

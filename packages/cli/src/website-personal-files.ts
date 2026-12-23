@@ -62,7 +62,7 @@ export const REFERENCE_LISTS: Record<string, RegExp> = {
   "smithable.auth.yml":
     /^(?:roles\.[^.]+\.(?:pages|read|create|write|delete|actions|review)|public\.(?:pages|read|create)|api\.(?:models|except|actions)|assistant\.for|signIn\.providers)\./,
   "smithable.ux.yml":
-    /^pages\.[^.]+\.(?:table\.(?:columns|totals)|filters\.shown|record\.(?:detail|summary\.(?:status|amount|dates))|form\.(?:fieldOrder|sections\.#\.fields)|calendar\.filters|sections\.[^.]+\.facts)\./,
+    /^pages\.[^.]+\.(?:table\.(?:columns|totals)|filters\.shown|record\.(?:detail|summary\.(?:status|amount|dates))|form\.(?:fieldOrder|sections\.#\.fields)|calendar\.filters|sections\.[^.]+\.(?:facts|line))\./,
 };
 
 /** A field's shorthand in smithable.yml: its type is code, words after "=" are text (T3660). */

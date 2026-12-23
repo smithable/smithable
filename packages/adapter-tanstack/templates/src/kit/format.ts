@@ -2,7 +2,7 @@
 
 import { FORMATS, MINUS, numberText } from "./formats";
 import type { AppUi, FieldUi, RecordFieldUi } from "./model";
-import { dateText, shownZone, whenAt, whenOf } from "./time-text";
+import { clockText, dateText, shownZone, whenAt, whenOf } from "./time-text";
 import { language, w } from "./words";
 import { instantOf, wallTime } from "./zoned";
 
@@ -203,6 +203,29 @@ export function instantText(
   shown: Parameters<typeof dateText>[1] = { year: true, time: true },
 ): string {
   return dateText(whenAt(instant, appZone), shown);
+}
+
+/**
+ * A start and an end: "12 Oct 2026, 22:00–23:00", both dates when it ends on another day ("12 Oct
+ * 2026 – 14 Oct 2026" for dates alone), "From …" or "Until …" with only one, nothing with neither.
+ */
+export function spanText(
+  from: Date | string | null | undefined,
+  to: Date | string | null | undefined,
+  dateOnly: boolean,
+  timeZone?: string,
+): string | undefined {
+  const when = (value: Date | string) =>
+    dateOnly ? whenOf(String(value)) : whenAt(value, timeZone);
+  const shown = { year: true, time: !dateOnly };
+  const start = from ? dateText(when(from), shown) : "";
+  const end = to ? dateText(when(to), shown) : "";
+  if (!from || !to) return start ? w.fromDate(start) : end ? w.untilDate(end) : undefined;
+  if (start === end) return start;
+  const [a, b] = [when(from), when(to)];
+  return !dateOnly && a.year === b.year && a.month === b.month && a.day === b.day
+    ? `${start}–${clockText(b.hour, b.minute)}`
+    : `${start} – ${end}`;
 }
 
 /**
