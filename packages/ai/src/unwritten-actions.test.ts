@@ -135,6 +135,32 @@ describe("an action whose code nobody has written", () => {
     ).toBeUndefined();
   });
 
+  test("left by its name is built as the rest too, though only another has its work named", () => {
+    const answer = {
+      ...operations(owner, check, fax),
+      leaves: [
+        { wants: "whether they answer", why: "checkWebsites needs code." },
+        { wants: "a fax", why: "sendFax needs code." },
+      ],
+    };
+    const places = (work: unknown[]) => rest({ ...answer, work })?.places.map(({ at }) => at);
+    const both = ["action:sendFax", "action:checkWebsites"];
+    expect(places([faxed])).toEqual(both);
+    // A line that says nothing, or one for two actions, places neither.
+    expect(places([faxed, { does: " ", place: "action" }])).toEqual(both);
+    const one = withoutUnwritten(files("status"), {
+      ...answer,
+      work: [{ does: "Ask each address.", place: "action" }],
+    });
+    expect(one.work).toHaveLength(3);
+    // Work that names no action is taken for the one left over.
+    const ask = { does: "Ask each address.", place: "action" };
+    expect(withoutUnwritten(files("status"), { ...answer, work: [faxed, ask] }).work).toEqual([
+      faxed,
+      ask,
+    ]);
+  });
+
   test("settles nothing, though a step of the same kind stays", () => {
     const restore = step("addAction", {
       action: "restore",
