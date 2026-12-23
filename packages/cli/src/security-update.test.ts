@@ -164,7 +164,11 @@ test("code is scanned with our own rules everywhere, and with fetched ones only 
     );
   };
   const everywhere = ["rules.json", "typescript", "react"];
-  expect(await configs()).toEqual([everywhere, everywhere]);
+  // Also where the setting is there and says no.
+  for (const value of ["", "0", "false"]) {
+    vi.stubEnv("SMITHABLE_OWN_CODE_RULES", value);
+    expect(await configs()).toEqual([everywhere, everywhere]);
+  }
   for (const [name, value] of [
     // The hosted image's setting, for a container that has no level.
     ["SMITHABLE_OWN_CODE_RULES", "1"],

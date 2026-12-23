@@ -462,7 +462,7 @@ export function readGitleaks(r: Ran, text: string | undefined): Result {
  * is told its level; its image sets the other for whatever runs without one, as the weekly update.
  */
 const ownRulesOnly = (env: NodeJS.ProcessEnv = process.env): boolean =>
-  Boolean(hostedLevel(env) || env.SMITHABLE_OWN_CODE_RULES?.trim());
+  Boolean(hostedLevel(env)) || env.SMITHABLE_OWN_CODE_RULES === "1";
 
 /**
  * Risky code patterns in the app's source, generated and custom alike: our own rules everywhere, and
