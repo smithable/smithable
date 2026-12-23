@@ -22,6 +22,10 @@
 # (T1838): both failed first in CI.
 # While a gate is in a browser step, lint and build run at low priority and Biome on two threads: a
 # lint beside it timed the gate out (T1855).
+# At most two lint runs at a time on the machine, over all worktrees (T5033: eight at once took 20 minutes
+# each): a run holds one of two places while it lints (--lint: until it ends), the others wait in turn and
+# say who holds them. A place is a file lock, so a stopped run frees it. VERIFY_LINT_PLACES sets the number
+# (0: no queue); CI has none.
 # vitest is called directly: through "pnpm test --" it reads every option after the -- as nothing.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
@@ -42,7 +46,6 @@ if [ -L node_modules ] || [ ! -x node_modules/.bin/biome ]; then
 fi
 # pnpm does not refresh the installation before a run: verify installs nothing (a copied installation would be broken by it).
 export PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false
-before=$(scripts/mark-verified.sh --tree) || exit 1
 # The gates' own check (scripts/gate.sh --idle) also counts a unit run; this script asks about gates alone.
 export GATE_IDLE_GATES_ONLY=1
 # A committed generated file that no longer matches its sources gets no marker: the push guard then
@@ -135,10 +138,48 @@ lint() {
   rm -f "$list"
   [ "$status" -eq 0 ] && gently sh -c "$rest"
 }
-if [ "${1:-}" = --lint ]; then lint && current && changed_checks && exec scripts/mark-verified.sh --lint "$before"; exit 1; fi
+# The places are files beside the gate's lock. Descriptor 7 holds the place and 8 the turn; the work is
+# run with 7 closed (7>&-), so that a child left behind by a stopped run does not keep the place.
+take_place() {
+  local n=${VERIFY_LINT_PLACES:-2} poll=${VERIFY_LINT_POLL:-5} dir=${GATE_HOME:-/var/lib/smithable-gate} i said=
+  [ -z "${CI:-}${VERIFY_PLACE_HELD:-}" ] && [[ $n =~ ^[1-9][0-9]*$ ]] && command -v flock >/dev/null || return 0
+  [ -n "${GATE_HOME:-}" ] || [ -w "$dir" ] || dir=$HOME/repos
+  # A folder that cannot be written is no queue, never a refusal.
+  { exec 8>>"$dir/.lint-turn"; } 2>/dev/null || return 0
+  waiting() {
+    [ -z "$said" ] || return 0
+    said=1
+    echo "verify: waiting for one of the $n lint places, held by: $(cat "$dir"/.lint-place.* 2>/dev/null | paste -sd ';' -)"
+  }
+  flock -n 8 || { waiting; flock 8; }
+  while :; do
+    for ((i = 1; i <= n; i++)); do
+      { exec 7>>"$dir/.lint-place.$i"; } 2>/dev/null || { exec 8>&-; return 0; }
+      if flock -n 7; then
+        printf '%s in %s (pid %s, since %s)\n' "${SESSION:-?}" "$PWD" "$$" "$(date +%H:%M)" > "$dir/.lint-place.$i"
+        exec 8>&-
+        export VERIFY_PLACE_HELD=1
+        return 0
+      fi
+      exec 7>&-
+    done
+    waiting
+    sleep "$poll" 8>&-
+  done
+}
+if [ "${1:-}" = --lint ]; then
+  take_place
+  # The tree is read after the wait: an edit made while waiting is part of what is linted.
+  before=$(scripts/mark-verified.sh --tree) || exit 1
+  { lint && current && changed_checks && scripts/mark-verified.sh --lint "$before"; } 7>&- && exit 0
+  exit 1
+fi
 # T2821: the unit run starts on a machine not busier than its cores (VERIFY_LOAD_WAIT seconds at most, 600; 0 turns it off; CI does not wait).
 . "$(dirname "${BASH_SOURCE[0]}")/load-wait.sh"
 wait_for_load verify "${VERIFY_LOAD_WAIT:-600}" VERIFY_LOAD_WAIT
+# Before the unit run's note: a run that waits for a lint place is no unit run yet.
+take_place
+before=$(scripts/mark-verified.sh --tree) || exit 1
 # The unit run says so for as long as it goes, so that a heavy job's turn and gate.sh --idle see it (T2417).
 home=${GATE_HOME:-/var/lib/smithable-gate}
 [ -n "${GATE_HOME:-}" ] || [ -w "$home" ] || home=$HOME/repos
@@ -208,7 +249,13 @@ units() {
   fi
   return 1
 }
-if ! { lint && { ! current || scripts/mark-verified.sh --lint "$before" || :; } && gently pnpm build && units; }; then
+# The place is given back once lint is done: the build and the units do not hold it.
+linted() {
+  { lint && { ! current || scripts/mark-verified.sh --lint "$before" || :; }; } 7>&- || return 1
+  exec 7>&-
+  unset VERIFY_PLACE_HELD
+}
+if ! { linted && gently pnpm build && units; }; then
   echo "verify: a step failed: no marker written." >&2
   exit 1
 fi
