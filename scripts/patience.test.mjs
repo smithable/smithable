@@ -30,11 +30,17 @@ test("a server that never answers, or only refuses, ends the wait when its time 
   assert.equal(await answers(silent.url, { seconds: 1 }), false);
   const failing = await serving(t, 0, 500);
   assert.equal(await answers(failing.url, { seconds: 1 }), false);
-  assert.ok(failing.asked.times > 1, "asked again after a refusal");
 });
 
-test("a server that has ended is not waited for", async () => {
-  const started = Date.now();
-  assert.equal(await answers("http://127.0.0.1:9/health", { gone: () => true }), false);
-  assert.ok(Date.now() - started < 1000);
+test("a server that refuses is asked again", async (t) => {
+  const { url, asked } = await serving(t, 0, 500);
+  // Ended by the second question, not by a time a loaded machine may use up on the first (T5201).
+  assert.equal(await answers(url, { gone: () => asked.times > 1 }), false);
+  assert.equal(asked.times, 2);
+});
+
+test("a server that has ended is not waited for", async (t) => {
+  const { url, asked } = await serving(t, 0);
+  assert.equal(await answers(url, { gone: () => true }), false);
+  assert.equal(asked.times, 0);
 });
