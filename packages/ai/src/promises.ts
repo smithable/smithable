@@ -288,20 +288,19 @@ function contactMissing(app: App, all: string): Unkept | undefined {
 /** What a missing form is called. */
 export const A_FORM = "a form for visitors to write to you";
 
+/** A person's own name or email kept as plain text. A field of any other name counts as something to say. */
+const WHO =
+  /^(?:contact|your)?_?(?:(?:first|last|full|given|family|sur|nick)?_?name|(?:för|efter)?namn|(?:e-?mail|epost)(?:_?(?:address|adress))?)$/i;
 /**
- * What a form asks for beside a name, an email and a box to tick, which a sign-up has too. Whoever
- * leaves a phone number asks for a call.
+ * What a form asks for beside a person's name, an email and a box to tick, which a sign-up has too.
+ * Whoever leaves a phone number asks for a call.
  */
 const says = ({ name, type, byApp, formula }: FieldIR) =>
   !byApp &&
   !formula &&
   type.kind !== "relation" &&
   !(type.kind === "scalar" && ["email", "bool"].includes(type.name)) &&
-  !(
-    type.kind === "scalar" &&
-    type.name === "string" &&
-    /(?:name|namn|e-?mail|epost)(?:address|adress)?$/i.test(name)
-  );
+  !(type.kind === "scalar" && type.name === "string" && WHO.test(name));
 
 /**
  * Whether a record has room for what a visitor writes. A sign-up for an event or a newsletter has
@@ -349,7 +348,7 @@ function formMissing(app: App, said: string): Unkept | undefined {
   // A record with a form of its own and no room to write is not offered a second form, only the room.
   const placed = added.filter((m) => takesForm(m, open));
   const room = placed.length
-    ? `Visitors already have a form for ${placed.join(", ")}, with nowhere to write a message. When that is what visitors write to the team, give it a field for the message (addField, type text) and add no other form. `
+    ? `Visitors already have a form for ${placed.join(", ")}, with nowhere to write a message. When one of these is what visitors write to the team, give that one a field for the message (addField, type text) and add no other form. `
     : "";
   const may = added
     .filter((m) => !placed.includes(m))
@@ -366,7 +365,7 @@ function formMissing(app: App, said: string): Unkept | undefined {
     .join(", ");
   return {
     what,
-    fix: `${room}Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${free.id}", "section": "contact", "form": "${may[0]}" }; removeSection first when the page has one without a form). ${bare.length ? `${bare.join(", ")} has nowhere to write a message: give it a text field first (addField), when it is the one. ` : ""}A form's model has no field that refers to another record${links ? `, and ${links}: take that field away first (removeField), when the message makes sense without it` : ""}. A new model would not do: visitors may not add to it. ${NO_ACCESS}`,
+    fix: `${room}Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${free.id}", "section": "contact", "form": "${may[0]}" }; removeSection first when the page has one without a form). ${bare.length ? `When the one is ${bare.join(" or ")}, it has nowhere to write a message yet: give it a text field first (addField). ` : ""}A form's model has no field that refers to another record${links ? `, and ${links}: take that field away first (removeField), when the message makes sense without it` : ""}. A new model would not do: visitors may not add to it. ${NO_ACCESS}`,
   };
 }
 

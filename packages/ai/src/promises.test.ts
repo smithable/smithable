@@ -255,6 +255,11 @@ test("a form with no room for a message is not the form to write to the team", (
   // A phone number is left to be called: that is a way to write to the team.
   for (const phone of ["phone: phone!", "phone: string!"])
     expect(names(site("Callback", `name: string!, ${phone}`), text)).toEqual([]);
+  // Only a person's own name says nothing: which project, or which firm, is something to say.
+  for (const about of ["projectName", "companyName", "eventName", "subject", "ort"])
+    expect(names(site("Enquiry", `email: email!, ${about}: string!`), text)).toEqual([]);
+  for (const own of ["name", "fullName", "contactName", "surname", "namn", "efternamn"])
+    expect(names(site("SignUp", `email: email!, ${own}: string!`), text)).toEqual([FORM]);
   // Also where the email is kept as plain text.
   for (const reach of ["email", "emailAddress", "epost"])
     expect(names(site("SignUp", `name: string!, ${reach}: string!`), text)).toEqual([FORM]);
@@ -757,7 +762,7 @@ test("no remedy opens anything: a form only for what the draft lets visitors add
   const short = holds("email: email!, message: string!");
   expect(form("Visitors send us an enquiry.", short)?.fix).toBe(sent);
   expect(form("Visitors send us an enquiry.", holds("email: email!"))?.fix).toContain(
-    "Enquiry has nowhere to write a message: give it a text field first (addField)",
+    "When the one is Enquiry, it has nowhere to write a message yet: give it a text field first (addField)",
   );
   expect(sent).not.toContain("addField");
   const all = [ROOFER, "Visitors read our blog.", "A site with a FAQ, photos and an about page."];
