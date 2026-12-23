@@ -813,10 +813,17 @@ export function seedModule(
           addressOwned(model) && field.name === model.ownedBy && typeof filled === "string"
             ? filled.trim().toLowerCase()
             : filled;
-        // A default may name its zone itself (2026-09-01T08:00Z): then it is that moment.
-        const zoned =
-          field !== start && !(own === undefined && /(Z|[+-]\d{2}:\d{2})$/.test(String(given)));
-        const value = sampleLiteral(field, given, zoned ? ir.app.timezone : undefined);
+        // A default may name its zone itself (2026-09-01T08:00Z): then it is that moment. One that
+        // does not is the clock's time, as a sample's is: never the zone of the machine that seeds.
+        const byDefault = own === undefined && typeof given === "string";
+        const named = byDefault && /(Z|[+-]\d{2}:\d{2})$/.test(given);
+        const clock =
+          byDefault && !named && field.type.kind === "scalar" && field.type.name === "datetime";
+        const value = sampleLiteral(
+          field,
+          clock ? `${given}Z` : given,
+          field === start || named ? undefined : ir.app.timezone,
+        );
         if (value.startsWith("instantOf(")) helpers.add("instantOf");
         // A sample picture from public/images/samples/, when the app ships any.
         if (storesPictures(field) && options.samples?.[model.name])

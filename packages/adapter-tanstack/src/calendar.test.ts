@@ -91,6 +91,14 @@ test("a default that names its zone is that moment in a sample file's row, and a
     'due: instantOf("2026-09-01T08:00", app.timeZone)',
   );
   expect(seed("2026-09-01T08:00", "")).not.toContain("#/kit/zoned");
+  // Without either zone it is UTC, never the machine's own.
+  expect(seed("2026-09-01T08:00", "")).toContain('due: new Date("2026-09-01T08:00Z")');
+  // A calendar's start by its default is moved from the same clock time.
+  const booked = spec.replace("startsAt: datetime!", "startsAt: 'datetime! = 2026-09-01T08:00'");
+  const rows = { ClassType: [{ name: "Yoga", durationMinutes: 60 }], Session: [{ classType: 1 }] };
+  expect(generate(booked, rows)("src/db/seed.ts")).toContain(
+    'startsAt: instantOf(aroundToday(new Date("2026-09-01T08:00Z"), 0), app.timeZone)',
+  );
 });
 
 test("a calendar of records that need a person gets no samples, and no helper to move them", () => {
