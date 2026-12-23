@@ -142,3 +142,21 @@ test("a refusal names the change by its number", async () => {
   expect(said(before)).toContain("No change #92 to undo:");
   expect(said(before)).not.toContain(id(92));
 });
+
+test("asked again for the rest, the change undone elsewhere meanwhile is said beside the question", async () => {
+  flow(before).take("undo #91 to #92");
+  await settled();
+  daemon.trace = after;
+  flow(before).interrupt("yes");
+  await settled();
+  expect(said(before)).toMatch(/#92 is undone already \(by #93\)\..*Undo .*#91/);
+  expect(daemon.undo).not.toHaveBeenCalled();
+});
+
+test("a refusal that names a change made after the history was read calls it another change", async () => {
+  daemon.refusal = `Undo ${id(94)} first.`;
+  flow(before).take("undo #92");
+  await settled();
+  expect(said(before)).toContain("Undo another change first.");
+  expect(said(before)).not.toContain(id(94));
+});

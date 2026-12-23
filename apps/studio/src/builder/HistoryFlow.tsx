@@ -54,7 +54,8 @@ const undoneAlready = (e: TraceEntry) =>
 const byNumbers = (output: string, entries: TraceEntry[]) =>
   output.trim().replace(/\b[0-9a-f]{40}\b/g, (id) => {
     const number = entries.find((e) => e.id === id)?.number;
-    return number ? `#${number}` : id;
+    // One made after the history was read has no number there.
+    return number ? `#${number}` : "another change";
   });
 
 export function useHistoryFlow({
@@ -98,6 +99,9 @@ export function useHistoryFlow({
       const text = found.map(undoneAlready).join(" ") || "That change is no longer in the history.";
       return reply(request, { text }, after);
     }
+    // One undone since it was asked for is left out of the question, and said beside it.
+    const gone = found.filter((e) => e.undone);
+    if (gone.length) setAnswer({ request, text: gone.map(undoneAlready).join(" ") });
     setBusy(true);
     const check = await api
       .undoCheck(first)
