@@ -6585,6 +6585,15 @@ exports[`valid specs > ../../../examples/records/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "name": "picture",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "picture",
+          },
+          "unique": false,
+        },
+        {
           "default": "general",
           "name": "kind",
           "required": true,

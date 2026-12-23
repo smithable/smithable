@@ -1409,14 +1409,8 @@
       "kind": "change",
       "language": "en",
       "outcome": {
-        "operations": [
-          "addField"
-        ],
-        "args": {
-          "model": "Item",
-          "field": "picture",
-          "type": "picture"
-        }
+        "operations": [],
+        "say": "items already have a picture field: nothing to add, and Smith says so"
       },
       "needs": [
         "model:Item"
