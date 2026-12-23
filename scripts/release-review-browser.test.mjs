@@ -381,8 +381,9 @@ test("Review and Publish use current evidence and preserve the release destinati
     dialog = page.getByRole("dialog", { name: "Review", exact: true });
     // Hosted: the open items are shown and none holds publishing; Review itself leads on.
     const lookThrough = "Look through the open items, then continue below them.";
-    const onward = dialog.getByRole("button", { name: /^Continue to publishing/ });
+    const onward = dialog.getByRole("button", { name: /^Next: confirm/ });
     const past = /^Continue to publishing, \d+ items? open$/;
+    const next = /^Next: confirm, \d+ items? open$/;
     await dialog.getByText(lookThrough, { exact: true }).waitFor();
     assert.equal(
       await dialog.getByRole("link", { name: "Publish on your own server", exact: true }).count(),
@@ -398,7 +399,7 @@ test("Review and Publish use current evidence and preserve the release destinati
       await onward.scrollIntoViewIfNeeded();
       if (screenshots)
         await page.screenshot({ path: join(screenshots, `05-review-open-${width}.png`) });
-      assert.match(await onward.innerText(), past);
+      assert.match(await onward.innerText(), next);
       await onward.click();
       await asked.getByText(/^\d+ open items? in Review$/).waitFor();
       await asked
