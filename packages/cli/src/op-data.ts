@@ -172,6 +172,14 @@ export function dataImpact(dir: string, effects: Effect[], args: Record<string, 
   }
   const removed = effects.find((e) => e.kind === "remove-field");
   const changed = effects.find((e) => e.kind === "change-field");
+  const code = effects.flatMap((e) =>
+    e.kind === "remove-action" || e.kind === "remove-query" ? (e.code ?? []) : [],
+  );
+  if (code.length) {
+    const says = `this deletes the code written for it, ${code.join(" and ")}; undo brings it back.`;
+    const rest = effects.filter((e) => !("code" in e));
+    return removed || changed ? `${dataImpact(dir, rest, args)} Also ${says}` : says;
+  }
   const model = removed?.model ?? changed?.model ?? args.model;
   const field = removed?.field ?? changed?.field ?? args.field;
   // An operation that loses something other than a field's values (a section's kind, a language,

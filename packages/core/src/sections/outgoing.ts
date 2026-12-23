@@ -408,6 +408,8 @@ export const outgoingSection: SpecSection<"outgoing"> = {
         return {
           refusal: `"${o.name}" under outgoing waits for the action "${effect.action}"; remove it first.`,
         };
+      if (effect.kind === "rename-action" && waits === effect.from)
+        spec.set([...at, "when"], effect.to);
       // A custom action's entry names no field of a record.
       if ("custom" in o.when) continue;
       if (o.list) {
