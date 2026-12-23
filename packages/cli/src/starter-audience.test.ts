@@ -399,14 +399,18 @@ test("answered that visitors see nothing, no starter leaves a record open (T4951
 });
 
 test("a starter by its own description stays as it is; an edited one opens nothing (T4951)", async () => {
+  for (const key of ["SMITHABLE_MODEL", "SMITHABLE_MODEL_URL", "SMITHABLE_FRONTIER"])
+    vi.stubEnv(key, "");
+  vi.stubEnv("SMITHABLE_LOCAL_MODEL", "");
   vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
   try {
     const own = STARTER_TEXTS.booking?.text ?? "";
-    const auth = async (describe: string) => {
+    const auth = async (describe: string, answers?: string) => {
       const dir = join(tempDir("own-words-"), "app");
       const told: string[] = [];
       await create(dir, { out: (t) => told.push(t), err: () => {} }, undefined, {
         describe,
+        answers,
         yes: true,
         installed: true,
         sampleData: false,
@@ -414,6 +418,14 @@ test("a starter by its own description stays as it is; an edited one opens nothi
       return { auth: readFileSync(join(dir, "smithable.auth.yml"), "utf8"), told: told.join("") };
     };
     expect((await auth(own)).auth).toMatch(/^ {2}read:/m);
+    // Any answer but our own question's yes closes it, folded in or as --answers.
+    const visitors = "Should people see anything without signing in?";
+    for (const answer of ["No, nothing", "Not sure", "Yes, for members"]) {
+      const folded = describedWith(own, [{ question: visitors, answer }]);
+      expect((await auth(folded)).auth, answer).not.toMatch(/^ {2}read:/m);
+      expect((await auth(own, answer)).auth, answer).not.toMatch(/^ {2}read:/m);
+    }
+    expect((await auth(chosen(own))).auth).toMatch(/^ {2}read:/m);
     const edited = await auth(own.replace("a blog and a contact form", "a contact form"));
     expect(edited.told).toMatch(/with what your description changes/);
     expect(edited.auth).not.toMatch(/^ {2}read:/m);

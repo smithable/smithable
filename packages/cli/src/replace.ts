@@ -23,6 +23,7 @@ import { generate } from "./generate.js";
 import type { GenerationBound } from "./generation-budget.js";
 import { ensureRepository } from "./git.js";
 import type { Io } from "./io.js";
+import { MAKING } from "./making-mark.js";
 import { SPEC_FILES } from "./managed.js";
 import type { ModelProgress } from "./model-progress.js";
 import {
@@ -55,6 +56,8 @@ export interface Replacement {
   admin?: string;
   /** The zone of the person who asked (their browser's): the app's, as with `new --timezone`. */
   timezone?: string;
+  /** Drafting was cut off too often (T4956): the closest starter, with no model asked. */
+  interrupted?: boolean;
 }
 
 /** Studio's notice for a starter that came unchanged, with what visitors may save from it (T3559). */
@@ -135,7 +138,9 @@ function installed(dir: string): string {
 /** Studio's own settings for the preview, which belong to the workspace, not to the app. */
 const PREVIEW_CONFIG = join("data", ".smithable", "preview.vite.config.mjs");
 const stays = (path: string) =>
-  path === PREVIEW_CONFIG || ["node_modules", ".git"].includes(path.split(sep)[0] ?? "");
+  path === PREVIEW_CONFIG ||
+  path === MAKING ||
+  ["node_modules", ".git"].includes(path.split(sep)[0] ?? "");
 
 /** Every file under `root`, as paths from it; what `stays` is left out. Refuses symlinks. */
 function filesOf(root: string, under = ""): string[] {
@@ -272,6 +277,8 @@ export async function replaceProject(
   },
   /** Where a local model's call is, while one runs; nothing once it ends. Never a stage (T2913). */
   watchModel?: (model?: ModelProgress) => void,
+  /** The process is stopping: a draft that fails now was stopped, and nothing takes its place. */
+  stopping?: () => boolean,
 ): Promise<number> {
   if (to.timezone && !knownZone(to.timezone)) {
     io.err(`Unknown time zone "${to.timezone}". Use a name like Europe/Mariehamn.\n`);
@@ -436,13 +443,13 @@ export async function replaceProject(
     // website's build, which never turns into a starter by itself (Johan, 2026-12-23).
     let made: number;
     try {
-      made = await drafted();
+      made = to.interrupted ? 1 : await drafted();
     } catch (error) {
       if (control) throw error;
       said += `${error instanceof Error ? error.message : String(error)}\n`;
       made = 1;
     }
-    if (made !== 0 && control) {
+    if (made !== 0 && (control || stopping?.())) {
       io.err(said);
       return made;
     }
@@ -467,7 +474,7 @@ export async function replaceProject(
         io.err(stoppedLine(stopped));
       };
       const starter = to.starter ?? describedStarter(answeredWith(to.describe ?? "", to.answers));
-      const why = draftFailure(said);
+      const why = to.interrupted ? "making the app was interrupted twice" : draftFailure(said);
       const instead = `Your description could not be used this time: ${why}. The ${starter} starter is made instead.`;
       try {
         fresh();

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
+import { reveal } from "./open-details.mjs";
 import { op, seenPage, startStudio, stop, studioEnv } from "./studio-fixture.mjs";
 import { openPreviewAddress } from "./studio-form-checks.mjs";
 
@@ -186,15 +187,6 @@ test("typed reference forms write complete operations and protect unfinished dra
       if (!(await section.evaluate((el) => el.open)))
         await section.locator(":scope > summary").click();
       return section;
-    };
-    const reveal = async (locator) => {
-      const parents = locator.locator("xpath=ancestor::details");
-      for (let index = 0; index < (await parents.count()); index++) {
-        const detail = parents.nth(index);
-        if (!(await detail.evaluate((element) => element.open)))
-          await detail.locator(":scope > summary").click();
-      }
-      await locator.waitFor({ state: "visible" });
     };
     const entry = async (areaName, name) => {
       const section = await area(areaName);
@@ -413,16 +405,14 @@ test("typed reference forms write complete operations and protect unfinished dra
     const destination = hero.locator('[data-key="button"]');
     const secondary = hero.locator('[data-key="secondButton"]');
     await reveal(secondary);
-    await secondary
-      .getByRole("combobox", { name: "Second button", exact: true })
-      .selectOption("orders");
+    await secondary.getByRole("combobox", { name: /^second button$/i }).selectOption("orders");
     const beforeNew = operations.length;
     const dialog = page.getByRole("dialog", { name: "Create and select", exact: true });
     await destination.getByRole("button", { name: "New page…", exact: true }).click();
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await dialog.waitFor({ state: "detached" });
     assert.equal(
-      await secondary.getByRole("combobox", { name: "Second button", exact: true }).inputValue(),
+      await secondary.getByRole("combobox", { name: /^second button$/i }).inputValue(),
       "orders",
     );
     assert.equal(
@@ -448,7 +438,7 @@ test("typed reference forms write complete operations and protect unfinished dra
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     assert.equal(
-      await secondary.getByRole("combobox", { name: "Second button", exact: true }).inputValue(),
+      await secondary.getByRole("combobox", { name: /^second button$/i }).inputValue(),
       "orders",
       "creator discarded another local reference",
     );

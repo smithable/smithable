@@ -1,3 +1,6 @@
+// Not in main's daily check (full-groups.mjs, T3761): in one of six runs on GitHub's runners the
+// served page lost its section and the test waited 30 s for it, with no error said. The cause is not
+// known.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -146,7 +149,8 @@ pages:
     const page = await open("grouped");
     const narrow = await measure(page);
     t.diagnostic(`Phone: ${JSON.stringify(narrow)}`);
-    assert.equal(narrow.lines, 3);
+    // The grouped header keeps the name on one line, shrunk or cut short (T4057).
+    assert.equal(narrow.lines, 1);
     assert.ok(narrow.height > 80);
     await page.getByRole("link", { name: "Jump to workshop" }).click();
     await settled(page);

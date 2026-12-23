@@ -458,7 +458,7 @@ jobs:
   # twelve minutes instead of one to three hours behind the machine's gate queue, and it no longer
   # loads the machine. Main's scheduled and hand-started runs take everything: every example app,
   # Studio's walk, the release review, the look walk, the visual matrix, the selection steps and the undo
-  # burst. A pull request (full-ci or all-apps, or every engine change when FULL_CI is on) takes
+  # burst; the daily and hand-started runs also the browser tests of scripts/ and the first-look walk. A pull request (full-ci or all-apps, or every engine change when FULL_CI is on) takes
   # what scripts/gate.sh --plan says, the sample a local gate draws, plus the selection steps under
   # full-ci. Only a pull request from this repository: a fork's stays red in `check`. A failed part
   # is rerun by hand from the run's page and noted; no step is retried on its own.
@@ -507,7 +507,9 @@ jobs:
             echo "Plan: $line" | tee -a "$GITHUB_STEP_SUMMARY"
             node scripts/full-groups.mjs --plan "$line" "${extra[@]}" | tee -a "$GITHUB_OUTPUT"
           else
-            node scripts/full-groups.mjs --selection --burst | tee -a "$GITHUB_OUTPUT"
+            extra=(--selection --burst)
+            [ "$GITHUB_EVENT_NAME" = push ] || extra+=(--browser)
+            node scripts/full-groups.mjs "${extra[@]}" | tee -a "$GITHUB_OUTPUT"
           fi
 
   full-apps:
