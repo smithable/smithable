@@ -1,5 +1,3 @@
-// Not in main's daily check (full-groups.mjs, T3761): on GitHub's runners it timed out opening a
-// folded section while the form was drawn again. It passes on the development machine.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -8,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
-import { reveal } from "./open-details.mjs";
+import { reveal, shows } from "./open-details.mjs";
 import { op, seenPage, startStudio, stop, studioEnv } from "./studio-fixture.mjs";
 import { openPreviewAddress } from "./studio-form-checks.mjs";
 
@@ -326,11 +324,9 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       ["models", "Order", "fields", "conditionNote", "required", "status"],
       ["draft"],
     );
-    required = await key(noteAgain, "required");
-    assert.equal(
-      await required.getByRole("combobox", { name: "required mode", exact: true }).inputValue(),
-      "condition",
-    );
+    required = noteAgain.locator('[data-key="required"]').first();
+    const requiredMode = required.getByRole("combobox", { name: "required mode", exact: true });
+    await shows(required, () => requiredMode.inputValue(), "condition");
     console.log(
       "PASS required mode refusal retains the draft, Cancel restores it and Undo restores a saved condition",
     );

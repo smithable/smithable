@@ -8,10 +8,6 @@ import { chromium } from "playwright";
 import { op, seenPage, startStudio, stop, studioEnv } from "./studio-fixture.mjs";
 import { openPreviewAddress, openStudioGuide } from "./studio-form-checks.mjs";
 
-// Not in main's daily check (full-groups.mjs, T3761): on GitHub's runners it failed in all three runs
-// it was given, after the language change, where the preview reloads (the app's frame ends its wait
-// with ERR_ABORTED; with that wait repeated, Studio did not follow the next navigation). It passes on
-// the development machine.
 // A real app and preview runtime: navigation reports are observed, never substituted.
 test("No code follows real preview navigation without losing edits or opening hidden windows", {
   timeout: 300000,
