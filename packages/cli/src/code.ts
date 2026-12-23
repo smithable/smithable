@@ -437,17 +437,23 @@ async function draftCode(dir: string, io: Io, coder: Coder, task: CoderTask) {
       names.includes(file) && lstatSync(join(draft, file), { throwIfNoEntry: false })?.isFile();
     if (!idle && !refused.length)
       idle = files.findIndex((file) => file !== undefined && !isWritten(file)) + 1;
-    // Before they are read: a file that changes in between is then seen as changed after the check.
-    const was = stamp(names);
-    const written = names.map((name) => {
-      const path = join(draft, name);
-      const stat = lstatSync(path, { throwIfNoEntry: false });
-      return { name, data: stat ? treeBytes(path) : null, mode: stat && stat.mode & 0o777 };
-    });
+    const contents = () =>
+      names.map((name) => {
+        const path = join(draft, name);
+        const stat = lstatSync(path, { throwIfNoEntry: false });
+        return { name, data: stat ? treeBytes(path) : null, mode: stat && stat.mode & 0o777 };
+      });
+    const written = contents();
     let failed =
       idle || refused.length || task.appOnly ? undefined : await failing(draft, io, task);
-    // The app gets the bytes that were checked, or none.
-    if (!failed && stamp(names) !== was) {
+    // What the app would get is compared with what lies in the copy when the check is done. A file
+    // changed and put back during the check is not seen here: the check in the app reads its own.
+    const held = contents();
+    const same = written.every(({ data }, i) => {
+      const now = held[i]?.data;
+      return data && now ? data.equals(now) : data === now;
+    });
+    if (!failed && !same) {
       io.err("The code changed in the coder's copy while it was checked.\n");
       failed = "The type check";
     }
