@@ -83,6 +83,10 @@ case "$a" in
     [ -n "$STATUS_ONLY" ] && [ "$(cat "$d/asked")" != 1 ] && echo 1 || echo 0 ;;
   "api repos/o/r/commits/new --jq .commit"*) echo "\${MADE-noreply@github.com true}" ;;
   "api repos/o/r/commits/new --jq"*) echo "$PARENTS" ;;
+  # Whether main holds the pull request's own head: from the start with $ON_MAIN, else once it is merged.
+  "api repos/o/r/compare/main...old --jq .status"|"api repos/o/r/compare/main...new --jq .status")
+    [ -z "$COMPARE_FAILS" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    { [ -n "$ON_MAIN" ] || after merging; } && echo behind || echo diverged ;;
   "api repos/o/r/compare/main..."*) echo "\${COMPARE:-behind}" ;;
   "api repos/o/r/commits/old/"*) echo 1 ;;
   *"--watch"*)
@@ -102,7 +106,7 @@ case "$a" in
   *"--json statusCheckRollup"*detailsUrl*) [ -z "$ROLLUP_FAIL" ] || exit 1; printf '%b' "\${RUNS_CHECKS:-1\\tcheck\\tSUCCESS\\n1\\tsite\\tSUCCESS\\n}" ;;
   *"--json statusCheckRollup"*) touch "$d/waiting"; printf 'check\\tCOMPLETED\\tSUCCESS\\n' ;;
   "api repos/o/r/actions/variables/WIDE_LANE --jq .value") [ -n "$WIDE_LANE" ] && echo "$WIDE_LANE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
-  *"--json state "*|*"--json state") landed && echo MERGED || echo OPEN ;;
+  *"--json state "*|*"--json state") landed && [ -z "$UNSAID" ] && echo MERGED || echo OPEN ;;
   *"--json headRefName,baseRefName"*) echo "false c/x main" ;;
   *"--json baseRefName -q"*) echo main ;;
   *"--json headRefName -q"*) echo "\${HEAD_REF:-c/x}" ;;
@@ -1147,6 +1151,92 @@ test("a read without a verdict counts only when older than verdict-since (T2372)
       env: fakeEnv(dir),
     });
     assert.equal(run.status, status, run.stdout + run.stderr);
+  }
+});
+
+test("a head main already holds is merged, whatever GitHub calls it: no round more, no push (T4864)", () => {
+  const go = (env) => {
+    const { dir } = mergeGreen({ NOT_RUN: "1" });
+    writeFileSync(join(dir, "record"), `#!/usr/bin/env bash\necho "$*" >> "${dir}/recorded"\n`);
+    chmodSync(join(dir, "record"), 0o755);
+    const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+      encoding: "utf8",
+      timeout: HANG,
+      env: { ...fakeEnv(dir), RECORD_MERGE: join(dir, "record"), UNSAID: "1", ...env },
+    });
+    const recorded = join(dir, "recorded");
+    return {
+      status: run.status,
+      said: run.stdout + run.stderr,
+      calls: readFileSync(join(dir, "calls"), "utf8"),
+      recorded: existsSync(recorded) ? readFileSync(recorded, "utf8") : "",
+      lock: existsSync(join(dir, "lock")),
+    };
+  };
+  // Merged by this run, and GitHub answers "open" from then on.
+  const after = go({});
+  assert.equal(after.status, 0, after.said);
+  assert.match(after.said, /Merged #587: main holds its head new, though GitHub does not/);
+  assert.doesNotMatch(after.said, /going round again/);
+  assert.equal(after.recorded, "o/r 587\n");
+  // On main before the branch would be updated: the branch is left as it is.
+  const before = go({ ON_MAIN: "1" });
+  assert.equal(before.status, 0, before.said);
+  assert.match(before.said, /main holds its head old/);
+  assert.doesNotMatch(before.calls, /update-branch|--match-head-commit/);
+  assert.equal(before.recorded, "o/r 587\n");
+  assert.ok(!before.lock);
+  // While the base branch cannot be asked, the branch is not changed.
+  const unasked = go({ COMPARE_FAILS: "1" });
+  assert.equal(unasked.status, 1, unasked.said);
+  assert.match(unasked.said, /so the branch is not changed/);
+  assert.doesNotMatch(unasked.calls, /update-branch|--match-head-commit/);
+});
+
+// landed_unsaid alone: a line each for what it said and did, and "goes on" when it leaves the rest to the round.
+function landedUnsaid({ compare, head = "echo read", merged = "false", how = "" }) {
+  const fn = readFileSync("scripts/merge-green.sh", "utf8").match(
+    /^landed_unsaid\(\) \{[\s\S]*?^\}$/m,
+  )[0];
+  const sh = `set -euo pipefail
+pr=1 nwo=o/r repo=() read_head=read
+sleep() { :; }
+gh() { case "$*" in *baseRefName*) echo main ;; *compare/main...read*) ${compare} ;; *) exit 9 ;; esac; }
+head_sha() { ${head}; }
+merged() { ${merged}; }
+done_merged() { echo "done_merged"; exit 0; }
+after_merge() { echo "after_merge"; }
+refuse() { echo "refused: $1"; exit 1; }
+${fn}
+landed_unsaid ${how}
+echo "goes on"`;
+  const run = spawnSync("bash", ["-c", sh], { encoding: "utf8", timeout: HANG });
+  return `${run.status} ${run.stdout.trim().replaceAll("\n", " | ")}${run.stderr}`;
+}
+test("only the read head, on the base branch and still the pull request's, counts as merged (T4864)", () => {
+  for (const compare of ["echo behind", "echo identical"]) {
+    assert.match(
+      landedUnsaid({ compare }),
+      /^0 Merged #1: main holds its head read.* \| after_merge$/,
+    );
+    assert.equal(landedUnsaid({ compare, merged: "true" }), "0 done_merged");
+    // A push since, a lookup that fails and one that answers nothing: no success, and nothing done.
+    for (const [head, now] of [
+      ["echo pushed", "pushed"],
+      ["return 1", "\\(unknown\\)"],
+      [":", "\\(unknown\\)"],
+    ])
+      assert.match(
+        landedUnsaid({ compare, head }),
+        new RegExp(`^1 refused: [^|]*is now ${now}[^|]*$`),
+      );
+  }
+  for (const compare of ["echo ahead", "echo diverged"])
+    for (const how of ["", "or-refuse"]) assert.equal(landedUnsaid({ compare, how }), "0 goes on");
+  // No answer, or one it does not know: the branch is not changed.
+  for (const compare of ["return 1", ":", "echo other"]) {
+    assert.equal(landedUnsaid({ compare }), "0 goes on");
+    assert.match(landedUnsaid({ compare, how: "or-refuse" }), /^1 refused: [^|]*not changed[^|]*$/);
   }
 });
 
