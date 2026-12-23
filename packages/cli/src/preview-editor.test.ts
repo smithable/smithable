@@ -1389,6 +1389,10 @@ test("a server emptied while a request loads its modules answers the next one (T
     hold.add("/start");
     const first = settled(ask());
     await vi.waitFor(() => expect(held.has("/start")).toBe(true));
+    // What is registered for hot updates stays when the list is emptied.
+    const callback = { deps: ["/start"], fn: () => {} };
+    const registered = { id: "/start", callbacks: [callback] };
+    runner.hmrClient.hotModulesMap.set("/start", registered);
     runner.evaluatedModules.clear();
     // Another one has the library's core loading, not done, when the first goes on.
     hold.add("/make");
@@ -1400,9 +1404,10 @@ test("a server emptied while a request loads its modules answers the next one (T
     await vi.waitFor(() => expect(asked).toContain("/library"));
     const third = settled(ask());
     if (guarded) {
-      // The old load ends with what it had, and registers nothing for the new one's hot updates.
+      // The old load ends with what it had, and leaves the hot updates to the newer module.
       expect(await first).toBe("function");
-      expect(runner.hmrClient.hotModulesMap.has("/start")).toBe(false);
+      expect(registered.callbacks[0]).toBe(callback);
+      expect(runner.hmrClient.hotModulesMap.get("/start")).toBe(registered);
     } else await Promise.race([third, new Promise((r) => setTimeout(r, 2000))]);
     held.get("/make")?.();
     const answers = await Promise.all([first, third]);

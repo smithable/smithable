@@ -9,12 +9,12 @@ export interface Runner {
   hmrClient?: object;
 }
 
-/** An object as it is now: what is done to its maps later is not done to the original's. */
-function copied<T extends object>(original: T): T {
-  const copy = Object.assign(Object.create(Object.getPrototypeOf(original)), original);
+/** The same object with maps of its own: what the original's hold now, or nothing. */
+function ownMaps<T extends object>(original: T, filled: boolean): T {
+  const own = Object.assign(Object.create(Object.getPrototypeOf(original)), original);
   for (const [key, value] of Object.entries(original))
-    if (value instanceof Map) copy[key] = new Map(value);
-  return copy;
+    if (value instanceof Map) own[key] = new Map(filled ? value : []);
+  return own;
 }
 
 /** The parts of Vite's dev server the plugin uses. */
@@ -113,8 +113,8 @@ export function listPerRound(server: Pick<DevServer, "environments">) {
     let round = begin();
     runner.import = (url) => load.call(round, url);
     modules.clear = () => {
-      round.evaluatedModules = copied(modules);
-      if (runner.hmrClient) round.hmrClient = copied(runner.hmrClient);
+      round.evaluatedModules = ownMaps(modules, true);
+      if (runner.hmrClient) round.hmrClient = ownMaps(runner.hmrClient, false);
       round = begin();
       clear.call(modules);
     };
