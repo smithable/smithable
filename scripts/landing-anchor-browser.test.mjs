@@ -146,7 +146,8 @@ pages:
     const page = await open("grouped");
     const narrow = await measure(page);
     t.diagnostic(`Phone: ${JSON.stringify(narrow)}`);
-    assert.equal(narrow.lines, 3);
+    // The grouped header keeps the name on one line, shrunk or cut short (T4057).
+    assert.equal(narrow.lines, 1);
     assert.ok(narrow.height > 80);
     await page.getByRole("link", { name: "Jump to workshop" }).click();
     await settled(page);

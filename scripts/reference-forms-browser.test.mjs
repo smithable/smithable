@@ -414,7 +414,7 @@ test("typed reference forms write complete operations and protect unfinished dra
     const secondary = hero.locator('[data-key="secondButton"]');
     await reveal(secondary);
     await secondary
-      .getByRole("combobox", { name: "Second button", exact: true })
+      .getByRole("combobox", { name: /^second button$/i })
       .selectOption("orders");
     const beforeNew = operations.length;
     const dialog = page.getByRole("dialog", { name: "Create and select", exact: true });
@@ -422,7 +422,7 @@ test("typed reference forms write complete operations and protect unfinished dra
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await dialog.waitFor({ state: "detached" });
     assert.equal(
-      await secondary.getByRole("combobox", { name: "Second button", exact: true }).inputValue(),
+      await secondary.getByRole("combobox", { name: /^second button$/i }).inputValue(),
       "orders",
     );
     assert.equal(
@@ -448,7 +448,7 @@ test("typed reference forms write complete operations and protect unfinished dra
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     assert.equal(
-      await secondary.getByRole("combobox", { name: "Second button", exact: true }).inputValue(),
+      await secondary.getByRole("combobox", { name: /^second button$/i }).inputValue(),
       "orders",
       "creator discarded another local reference",
     );
