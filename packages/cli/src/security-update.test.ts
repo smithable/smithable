@@ -182,13 +182,38 @@ test("a hosted update runs no fetched rules, is kept without that scan, and says
     expect(failing.kept).toBe(false);
     expect(failing.said).toContain("Tests: this failed.");
     expect(failing.said).not.toContain("could not check");
+    expect(failing.said).toMatch(/1 check failed\..*Not run: Code\./);
     tool("pnpm", "exit 0");
     vi.stubEnv(name, "");
   }
-  // Anywhere else it runs as before.
-  expect((await run()).kept).toBe(true);
-  expect(existsSync(join(bin, "semgrep.ran"))).toBe(true);
-  expect(log()).not.toContain("Not run");
+  // Anywhere else it runs as before, also where the setting is there and says no.
+  for (const value of ["", "0", "false"]) {
+    vi.stubEnv("SMITHABLE_OWN_CODE_RULES", value);
+    rmSync(join(bin, "semgrep.ran"), { force: true });
+    expect((await run()).kept).toBe(true);
+    expect(existsSync(join(bin, "semgrep.ran"))).toBe(true);
+    expect(log()).not.toContain("Not run");
+    git(dir, ["reset", "-q", "--hard", "HEAD~1"]);
+  }
+});
+
+test("a scan left out on one side of an update only is not let by", () => {
+  const code = { what: "Code", by: "t", findings: [] };
+  const left = { ...code, ok: true, checked: false as const, leftOut: "own rules" };
+  const failed = { ...code, ok: false, checked: false as const };
+  const passed = { ...code, ok: true, keys: [] };
+  expect(worsened([left], [left])).toEqual({
+    refused: [],
+    carried: [],
+    leftOut: ["Code: own rules."],
+  });
+  for (const [before, after] of [
+    [failed, left],
+    [passed, left],
+    [left, passed],
+    [left, failed],
+  ] as const)
+    expect(worsened([before], [after]).refused).toHaveLength(1);
 });
 
 test("a scan that could not run before the update refuses it, whatever the one after finds", async () => {

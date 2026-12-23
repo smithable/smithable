@@ -462,7 +462,7 @@ export function readGitleaks(r: Ran, text: string | undefined): Result {
  * is told its level; its image sets the other for whatever runs without one, as the weekly update.
  */
 const ownRulesOnly = (env: NodeJS.ProcessEnv = process.env): boolean =>
-  Boolean(hostedLevel(env) || env.SMITHABLE_OWN_CODE_RULES?.trim());
+  Boolean(hostedLevel(env)) || env.SMITHABLE_OWN_CODE_RULES === "1";
 
 /** Risky code patterns in the app's source, generated and custom alike. */
 function code(dir: string): Result {
@@ -699,8 +699,8 @@ export function worsened(
   const refused: string[] = [];
   const carried: string[] = [];
   for (const now of after) {
-    if (now.leftOut) continue;
     const was = before.find(({ what }) => what === now.what);
+    if (now.leftOut && was?.leftOut) continue;
     if (now.checked === false) refused.push(`${now.what}: this could not be checked.`);
     else if (was?.checked === false)
       refused.push(`${now.what}: this could not be checked before the update, to compare with.`);
@@ -805,11 +805,12 @@ export function report(io: Io, level: Level, results: Result[]): number {
   const failed = results.filter((r) => !r.ok).length;
   const unchecked = results.filter((r) => r.checked === false && !r.leftOut).length;
   const leftOut = results.filter((r) => r.leftOut).map((r) => r.what);
+  const omitted = leftOut.length ? ` Not run: ${leftOut.join(", ")}.` : "";
   io.out(
     failed
-      ? `\n${failed} check${failed === 1 ? "" : "s"} failed${unchecked ? `, ${unchecked} of them because ${unchecked === 1 ? "it" : "they"} could not check: a check that did not run is never a pass` : ""}. Findings are never suppressed: fix them, or record an exception in the tool's own ignore file, visible in the project.\n`
-      : leftOut.length
-        ? `\nAll checks that ran passed. Not run: ${leftOut.join(", ")}.\n`
+      ? `\n${failed} check${failed === 1 ? "" : "s"} failed${unchecked ? `, ${unchecked} of them because ${unchecked === 1 ? "it" : "they"} could not check: a check that did not run is never a pass` : ""}. Findings are never suppressed: fix them, or record an exception in the tool's own ignore file, visible in the project.${omitted}\n`
+      : omitted
+        ? `\nAll checks that ran passed.${omitted}\n`
         : "\nAll checks passed.\n",
   );
   return failed ? 1 : 0;
