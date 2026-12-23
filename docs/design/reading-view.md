@@ -36,7 +36,7 @@ In `smithable.ux.yml` only: the view changes how a record is shown, never what t
 # smithable.yml: nothing new
 models:
   Recipe:
-    fields: { title: string!, steps: Step[] }
+    fields: { title: string!, steps: "Step[]" }
   Step:
     fields: { recipe: Recipe!, place: int!, text: text, photo: picture }
 
@@ -53,8 +53,8 @@ pages:
 | - | - | - |
 | `parts` | a list field of the page's model, or its `pictures` field (each picture a part) | required |
 | `order` | a stored number, date or date-time field of the parts, `-` before it for the largest or latest first | the order they were added in |
-| `text` | a `string`, `text` or `markdown` field of the parts, or `none` | the parts' one `text` or `markdown` field |
-| `picture` | a `picture` field of the parts, or `none` | the parts' one `picture` field |
+| `text` | a `string`, `text` or `markdown` field of the parts, or `false` for no text | the parts' one `text` or `markdown` field |
+| `picture` | a `picture` field of the parts, or `false` for no picture | the parts' one `picture` field |
 | `turn` | `hand`, or `timed`: the view also offers Play, and the parts then turn by themselves | `hand` |
 | `seconds` | 5 to 120: how long a part stays, until the reader chooses another pace; only with `turn: timed` | 20 |
 | `opens` | `button`: a Read button in the title row; `page`: the page opens in the view (below) | `button` |
@@ -67,6 +67,9 @@ pages:
 - **`order` unsaid is not guessed**, also when the parts have one number field: the number may be minutes
   or grams. `smithable validate --explain` says "in the order they were added; `order` names a field".
   Parts that share a value, or have none, come in the order they were added, those with none last.
+- **Off is `false`, never a word.** A field may be called `none`, so `text: none` names that field. In
+  YAML `false` without quotes is a truth value and never a field's name; in an operation it is a flag of
+  its own.
 - **`--explain` gives every key** its value and whether it was written or is the default.
 - With `parts` on a `pictures` field, `order`, `text` and `picture` are refused: the pictures have an
   order of their own and no text.
@@ -75,10 +78,11 @@ pages:
 - **Short form:** `read: steps` is `read: { parts: steps }`.
 - **`opens: page`** is for everyone who may not change the record. Closing the view shows the record
   page. Whoever may change the record gets the page first, with the button.
-- **Operation.** `setRecordRead <page> <parts> [--order f] [--text f] [--picture f] [--turn hand|timed]
-  [--seconds n] [--opens button|page] [--fade true|false] [--awake true|false]`; `none` in place of the
-  parts removes it. An option left out stays as it is, and an empty one goes back to the default. Renames
-  and removals of a field are followed, as for `record.lists`.
+- **Operation.** `setRecordRead <page> <parts>` with any of `--order f`, `--text f` or `--no-text`,
+  `--picture f` or `--no-picture`, `--turn hand|timed`, `--seconds n`, `--opens button|page`, `--fade
+  true|false`, `--awake true|false`. `setRecordRead <page> --off` removes the view. An option left out
+  stays as it is, and an empty one goes back to the default. Renames and removals of a field are
+  followed, as for `record.lists`.
 - The view's words (Read, Next, Previous, Play, Pause, Full screen, Fade, Close, "3 of 12") are the
   kit's, in the app's language.
 
@@ -104,7 +108,7 @@ pages:
   in the view, at the first record, for everyone who may not add to the list. Closing it shows the list.
 - A page may have both keys. The list's view turns from record to record and never goes into a record's
   parts.
-- `setListRead <page> on|none` takes the options of `setRecordRead` that apply.
+- `setListRead <page>` takes the options of `setRecordRead` that apply, and `--off`.
 
 ### 3.3 The five questions (ARCHITECTURE §2.4)
 
@@ -131,13 +135,17 @@ text is ordinary text, so it can be enlarged, translated and read aloud; a long 
 part and starts at the top. Pictures are shown whole and carry the AI mark where they do on the record
 page. The colours are the theme's.
 
-**The address** holds the part, `?part=3`, so a reload stays and a link can point at a part. One that is
+**The address** holds the part, `?_part=3`, so a reload stays and a link can point at a part. One that is
 no whole number, or is outside the parts, opens the first. Turning replaces the address, so Back leaves
 the view instead of leafing through it.
 
-In a list the address is the list's own, with its filters, search and order, and the record: `&read=41`.
+In a list the address is the list's own, with its filters, search and order, and the record: `&_read=41`.
 A record that is not in that list, or that the viewer may not read, gives the list page, and says nothing
 of why.
+
+Both keys begin with an underscore because a list's filters stand in the address under their fields' own
+names, and no field's name can begin with one: a yes/no field called `read` keeps `?read=true`. The
+view's key is taken out before the filters are read, and changing a filter closes the view.
 
 **Turning by hand.** Arrow keys, a swipe sideways, and Previous and Next, always in sight and at least 44
 pixels. In a language written from right to left, all four are mirrored. There is no way past the first
@@ -258,19 +266,21 @@ Tests with step 1:
 - An app without the key is generated as before, and so is one whose key was set and removed.
 - Each refusal of §3, and each default as `--explain` says it. A rename of the list and of the `order`
   field.
+- A text field called `none`, named and turned off, in the file and by the operation.
 - The parts in order: equal values, a part with no value, and the largest first.
 - A part the viewer may not read is neither shown nor counted, for a visitor and for a member.
 - `opens: page` opens the view for a visitor and the page for the one who may change the record.
-- `?part=` as `0`, `-1`, `1e2`, `true` and one past the last.
+- `?_part=` as `0`, `-1`, `1e2`, `true` and one past the last.
 - By fake clock: the pace, a turn by hand in the middle of a part, a hidden tab, the last part; the wake
   lock held, refused, given late, and let go after ten minutes; the dark, and the touch that only lights.
 - In a browser once: keys, a swipe, Escape in and out of full screen, the focus back on Read, less
   motion, and each line of "What is easy to get wrong".
 
-Tests with step 2: the next and the previous across a page's end, with a filter, a search, equal values
-and an empty value; a record the viewer may not read in the middle, for a visitor and a member; `read=`
-naming one that is outside the filter, unreadable and missing, all three with the same answer; a record
-added and one removed while reading.
+Tests with step 2: a link in a list filtered by a yes/no field called `read`, opened, turned, closed and
+opened again, with the filter as it was;  the next and the previous across a page's end, with a filter, a
+search, equal values and an empty value; a record the viewer may not read in the middle, for a visitor
+and a member; `_read=` naming one that is outside the filter, unreadable and missing, all three with the
+same answer; a record added and one removed while reading.
 
 Only a real phone can show whether the screen stays on for ten minutes, and what is left of the browser's
 bars.
