@@ -79,7 +79,7 @@ function range(runs, { before = d, readable = true } = {}) {
     },
   });
   assert.equal(run.status, 0, run.stderr);
-  return { said: run.stdout.trim(), summary: readFileSync(summary, "utf8") };
+  return { said: run.stdout.trim(), errors: run.stderr, summary: readFileSync(summary, "utf8") };
 }
 
 test("a run covers from the last commit a run has tested, green or red", () => {
@@ -109,6 +109,15 @@ test("it reaches back past a run that was replaced, cancelled, still goes or tes
     `${c} c`,
     `${b} b`,
   ]);
+});
+
+test("a push that started nothing is not even asked about", () => {
+  const { said, errors } = range([
+    [d, "broken", { conclusion: "skipped" }],
+    [c, "success"],
+  ]);
+  assert.equal(said, `${c}..${e}`);
+  assert.equal(errors, "");
 });
 
 test("neither a run of its own commit nor one of another history counts", () => {

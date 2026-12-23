@@ -37,12 +37,13 @@ const earlier = git("rev-list", "--first-parent", "-n", "500", "HEAD").split("\n
 
 function lastCovered() {
   const { workflow_runs: runs } = api("workflows/ci.yml/runs?branch=main&per_page=100");
-  // A fork's branch may be called main too.
+  // A fork's branch may be called main too. A push that started nothing leaves a run of skipped jobs alone, one for each
+  // merge: not asked about, or a day of them would be looked up one by one.
   const full = runs.filter(
     (run) =>
       ["push", "schedule", "workflow_dispatch"].includes(run.event) &&
       run.status === "completed" &&
-      run.conclusion !== "cancelled",
+      !["cancelled", "skipped"].includes(run.conclusion),
   );
   return earlier.find((sha) => full.some((run) => run.head_sha === sha && ended(run)));
 }
