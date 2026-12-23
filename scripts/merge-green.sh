@@ -195,6 +195,20 @@ done_merged() {
   { [ -n "$now" ] && [ "$now" = "$read_head" ]; } || { after_merge; refuse "it is merged, but with head ${now:-(unknown)}; the read covered $read_head. Check what was merged."; }
   echo "Merged #$pr."; after_merge; exit 0
 }
+# GitHub can go on calling a pull request open after its merge is on the base branch: a new round then took the merged
+# head for one in conflict, merged main into it and pushed that (T4864). So the base branch itself is asked whether it
+# holds the read head, before the branch is changed and before another round. No answer is no: it goes on as before.
+landed_unsaid() {
+  local base status
+  base=$(gh pr view "$pr" "${repo[@]}" --json baseRefName -q .baseRefName 2>/dev/null) || return 0
+  status=$(gh api "repos/$nwo/compare/$base...$read_head" --jq .status 2>/dev/null) || return 0
+  case "$status" in identical|behind) ;; *) return 0 ;; esac
+  merged && done_merged
+  # A push since the read is not merged: refused there.
+  still_read_head
+  echo "Merged #$pr: $base holds its head $read_head, though GitHub does not call it merged. Look at it, and close it by hand if it stays open."
+  after_merge; exit 0
+}
 refuse() {
   gh pr merge "$pr" "${repo[@]}" --disable-auto >/dev/null 2>&1 || true
   echo "Not merging #$pr: $1"
@@ -524,6 +538,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
   if [ "$merge_state" = DIRTY ]; then
     [ -z "$want" ] || refuse "it has conflicts: merge main into it."
     take_lock
+    landed_unsaid
     before=$(head_sha)
     merge_generated || refuse "it has conflicts: merge main into it."
     own_merge=$(git rev-parse HEAD)
@@ -535,6 +550,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
     [ -z "$want" ] || refuse "it is behind main and has to be up to date: merge main into it."
     echo "#$pr is behind main: updating it."
     take_lock
+    landed_unsaid
     before=$(head_sha)
     gh pr update-branch "$pr" "${repo[@]}"
     # Until GitHub has the new head, the checks it shows are the old head's, green and finished.
@@ -646,6 +662,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
     [ -z "$dependent" ] || drop_lock
     sleep 5
   done
+  landed_unsaid
   # A pull request opened with two labels starts several runs on one head, and the newest cancels the
   # others: one of those can leave GitHub blocking a head whose own run is green, also when it was
   # cancelled before it made a job, so it is in no list of checks, only among the head's runs (T3657).
