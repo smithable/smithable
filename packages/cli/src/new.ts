@@ -600,7 +600,7 @@ export async function create(
     // Who sees whose records, asked here when the description names a team (T2505): never
     // guessed, and without a model. Only the choice made here opens them, never the words.
     const access = accessQuestion(description);
-    // Only at a terminal: --answers come without their questions, so they could not answer it.
+    // Only at a terminal: a list to answer with "a; b" has no questions, so could not answer it.
     if (asking && process.stdin.isTTY) questions = withVisitors(questions, description, name);
     if (asking && access) questions.push(access);
     if (asking && questions.length) {
@@ -613,9 +613,10 @@ export async function create(
     }
   }
   if (description && options.answers && !saved) {
-    const given = answersGiven(options.answers);
     // Among --answers, one of the access question's choices, exactly (T2505, T3269).
-    accessAnswer ??= given.map(accessChoice).find((c) => c !== undefined);
+    accessAnswer ??= answersGiven(options.answers)
+      .map((given) => accessChoice(given.answer))
+      .find((c) => c !== undefined);
     description = answeredWith(description, options.answers);
   }
   // What was answered counts in the choice of starter too: a public one is weighed again.
@@ -1622,7 +1623,14 @@ export async function clarify(io: Io, description: string, json: boolean): Promi
         providers: providersFor(),
         askIn: askIn(description),
       }).catch(() => ({ questions: [], usage: [] }) as Awaited<ReturnType<typeof clarifyProject>>);
-  const questions = withLanguage(asked.questions, description);
+  // Our own question too, as Studio and the terminal ask it: only its yes shows visitors records.
+  const questions = known
+    ? asked.questions
+    : withVisitors(
+        withLanguage(asked.questions, description),
+        description,
+        starterFor(description, asked.starter ?? pickedStarter(description)).name,
+      );
   const result = {
     ...(asked.starter ? { starter: asked.starter } : {}),
     questions,
@@ -1663,14 +1671,37 @@ function withVisitors<Q extends { question: string; options: string[] }>(
     : [...questions, ours];
 }
 
-const answersGiven = (answers: string) => answers.split(";").map((a) => a.trim());
-
-/** A description with `--answers` folded in: in order, their questions not known here. */
-export function answeredWith(description: string, answers = ""): string {
-  return describedWith(
-    description,
-    answersGiven(answers).map((answer, i) => ({ question: `(${i + 1})`, answer })),
+/**
+ * What `--answers` holds: each question with its answer, as a JSON list of `{ question, answer }`
+ * (T4967), or the answers alone, "a; b; c", numbered since their questions are not known here.
+ */
+function answersGiven(answers: string): { question: string; answer: string }[] {
+  const pairs = answers.trimStart().startsWith("[") ? answerPairs(answers) : undefined;
+  return (
+    pairs ??
+    answers.split(";").map((answer, i) => ({ question: `(${i + 1})`, answer: answer.trim() }))
   );
+}
+
+/** The JSON form; undefined for anything else, so that words that only look like it stay words. */
+function answerPairs(text: string): { question: string; answer: string }[] | undefined {
+  try {
+    const list: unknown = JSON.parse(text);
+    if (!Array.isArray(list)) return undefined;
+    const pairs = list.flatMap((entry) =>
+      typeof entry?.question === "string" && typeof entry?.answer === "string"
+        ? [{ question: entry.question, answer: entry.answer.trim() }]
+        : [],
+    );
+    return pairs.length === list.length ? pairs : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A description with `--answers` folded in, each answer with its question where that is given. */
+export function answeredWith(description: string, answers = ""): string {
+  return describedWith(description, answersGiven(answers));
 }
 
 /** The kind of app the description says it is, else the closest starter. */
