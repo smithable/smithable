@@ -265,11 +265,12 @@ export function SectionPicture({
   return (
     <fieldset className="space-y-2" data-section-picture>
       <legend className="text-xs text-muted">{label}</legend>
-      <div className="flex items-center gap-2">
+      <div className={`flex items-center gap-2 ${image ? "flex-wrap" : ""}`}>
         {thumbnail ? (
           <Thumbnail src={thumbnail} whole={image?.library?.cutout === true} />
         ) : (
-          <span className="text-sm text-quiet">
+          // A credit's line stands above the buttons, which keep their one line.
+          <span className={`text-sm text-quiet ${image ? "w-full" : ""}`}>
             {!image
               ? "No picture: the section shows its text alone."
               : credit === null
@@ -346,9 +347,10 @@ export function SectionPicture({
           choose={chosen}
           subject={image?.library?.subject}
           cutout={
-            surfaces && {
+            surfaces &&
+            image && {
               surfaces,
-              replaces: image && { src: thumbnail, credit: credit ?? undefined },
+              replaces: { src: thumbnail, credit: credit ?? undefined },
               choose: (picked) => {
                 setRefused(undefined);
                 setChoosing(false);
@@ -368,6 +370,13 @@ export function SectionPicture({
         </p>
       )}
       {credit && <PictureCredit of={credit} />}
+      {cut && (
+        <p className="text-xs text-quiet">
+          A cut-out goes only with the layout Picture beside text, and without a film. Replace it
+          with an ordinary picture to have the other layouts and the film back, or remove it for the
+          layouts alone.
+        </p>
+      )}
       <p className="text-xs text-quiet">
         Your own file replaces it: webp, jpg, png or avif, at most 2 MB.
       </p>
