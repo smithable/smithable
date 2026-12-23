@@ -208,6 +208,8 @@ interface CoderTask {
    * that what the type check reads is made as the app's own files are.
    */
   after?: (at: string, writes: ProjectWrites, io: Io) => number | Promise<number>;
+  /** Nothing of it is checked in the copy: Smithable's own part runs the code the coder wrote. */
+  appOnly?: true;
   /** Told what it took and the revision it left, once it is committed. */
   onBuilt?: (built: Built, revision: string) => void;
 }
@@ -441,7 +443,8 @@ async function draftCode(dir: string, io: Io, coder: Coder, task: CoderTask) {
       return { name, data: stat ? treeBytes(path) : null, mode: stat && stat.mode & 0o777 };
     });
     const was = stamp(names);
-    let failed = idle || refused.length ? undefined : await failing(draft, io, task);
+    let failed =
+      idle || refused.length || task.appOnly ? undefined : await failing(draft, io, task);
     // The app gets the bytes that were checked, or none.
     if (!failed && stamp(names) !== was) {
       io.err("The code changed in the coder's copy while it was checked.\n");

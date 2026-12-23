@@ -105,13 +105,15 @@ ${specText}\`\`\``;
     request: `Teach Smithable "${key}"`,
     subject: `Teach Smithable the ${key} section`,
     // Smithable's own part: declare the plugin, then check and regenerate the app with it.
-    after: async (at, writes, io) => {
-      if (!existsSync(pluginPath(at, key))) {
-        io.err(`The coder did not write ${pluginPath(at, key)}.\n`);
+    // In the app alone, as the type check: regenerating runs the plugin, which is so run once.
+    appOnly: true,
+    after: async (_at, writes) => {
+      if (!existsSync(pluginPath(dir, key))) {
+        io.err(`The coder did not write ${pluginPath(dir, key)}.\n`);
         return 1;
       }
-      declare(at, key, writes);
-      return generate(at, io, {
+      declare(dir, key, writes);
+      return generate(dir, io, {
         tools: true,
         force: false,
         writes,
