@@ -484,10 +484,16 @@ export async function replaceProject(
       if (to.describe) writeFileSync(join(beside, DESCRIBED), to.describe.trim());
     }
     // No model: the starter unchanged, said in Studio as its notice too (T778, Fable M647).
-    const unchanged = /No model is set up, so this is the [a-z-]+ starter unchanged[^\n]*/.exec(
-      told,
-    )?.[0];
+    const [unchanged, unchangedStarter] =
+      /No model is set up, so this is the ([a-z-]+) starter unchanged[^\n]*/.exec(told) ?? [];
     if (made === 0 && unchanged) {
+      if (to.describe)
+        progress(
+          "building",
+          undefined,
+          undefined,
+          `Your description could not be used this time: no AI model is set up. The ${unchangedStarter} starter is made instead.`,
+        );
       mkdirSync(join(beside, "data", ".smithable"), { recursive: true });
       writeFileSync(
         join(beside, "data", ".smithable", "notice.txt"),

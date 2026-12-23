@@ -78,3 +78,29 @@ test("the reason is named only from the fixed sentences", () => {
     "the AI model did not produce a working app from it",
   );
 });
+
+test("with no model set up the page says so, and the words are kept", async () => {
+  vi.mocked(create).mockReset();
+  vi.mocked(create).mockImplementation(async (dir, io) => {
+    mkdirSync(join(dir, "src", "db"), { recursive: true });
+    writeFileSync(join(dir, "src", "db", "index.ts"), "");
+    io.out("No model is set up, so this is the booking starter unchanged, not your app.\n");
+    return 0;
+  });
+  const dir = tempDir("smithable-fallback-none-");
+  mkdirSync(join(dir, "node_modules"));
+  const told: (string | undefined)[] = [];
+  const code = await replaceProject(
+    dir,
+    { out: () => {}, err: () => {} },
+    { describe: description },
+    (_stage, _draft, _assumptions, instead) => {
+      if (instead) told.push(instead);
+    },
+  );
+  expect(code).toBe(0);
+  expect(told).toEqual([
+    "Your description could not be used this time: no AI model is set up. The booking starter is made instead.",
+  ]);
+  expect(readFileSync(join(dir, DESCRIBED), "utf8")).toBe(description);
+});
