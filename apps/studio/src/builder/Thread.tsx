@@ -46,11 +46,11 @@ export function Thread({
   if (!lines.length) return null;
   return (
     <ol aria-label="Thread" className="space-y-3">
-      {lines.map((line) => (
+      {lines.map((line, i) => (
         // A change's own id: two lines alike in the same second must not share a key, or the
         // verified line is drawn under the wrong one.
         <li key={`${"id" in line ? line.id : ""}|${line.at}|${line.reply}`} className="space-y-1">
-          {line.request && <p className={MINE}>{line.request}</p>}
+          {line.request && !saidAbove(line, lines[i - 1]) && <p className={MINE}>{line.request}</p>}
           <p className={SMITHS}>{line.reply}</p>
           {"id" in line && line.id === newest && showNewest && (
             <div className="mr-auto px-3">
@@ -75,6 +75,18 @@ export function Thread({
 }
 
 /**
+ * A request that made several changes is said once, above the first of its lines. Only the first
+ * change carries what the model used, so words asked of a model again are said again.
+ */
+function saidAbove(line: ThreadLine, above: ThreadLine | undefined) {
+  return "tokens" in line && line.tokens === 0 && !!above && "id" in above
+    ? above.request === line.request
+    : false;
+}
+
+type ThreadLine = ReturnType<typeof threadLines>[number];
+
+/**
  * The thread's lines, oldest first: the change log's latest with what left no change. Only what
  * was asked of Smith is answered here; a change made with Studio's own controls (a panel, the
  * template editor, Look) and its undo stay in the history alone (T2367).
@@ -85,6 +97,8 @@ export function threadLines(trace: TraceEntry[], said: Said[], words?: Words) {
     ...trace
       .filter((t) => (t.isUndo ? t.undoes !== undefined && asked.has(t.undoes) : !!t.request))
       .slice(0, 30)
+      // The log is newest first: changes of the same second must still read oldest first.
+      .reverse()
       .map((t) => {
         const plain = t.operation && words?.(t.operation.op, t.operation.args);
         const what = plain ?? t.description;
@@ -92,6 +106,7 @@ export function threadLines(trace: TraceEntry[], said: Said[], words?: Words) {
           id: t.id,
           at: t.at,
           request: t.request,
+          tokens: t.tokens,
           reply: t.isUndo
             ? what.startsWith("Undid: ")
               ? what

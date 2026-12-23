@@ -59,6 +59,11 @@ export interface GenerateFlags {
   overwrite?: string[];
   /** How to create the migration; operations know about renames and apply it right away. */
   migration?: MigrationPlan;
+  /**
+   * Asked once the versions are chosen (pnpm-lock.yaml) and before anything is downloaded: false
+   * installs nothing. What is installed then is that lockfile, as it is.
+   */
+  mayInstall?: () => boolean;
   /** Move the app to this Smithable's stack profile (`smithable upgrade`, which checks it). */
   upgrade?: boolean;
   /**
@@ -281,6 +286,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     flags.onlyChanged ? [...changed, ...removed, ...removedStubs.keys()] : undefined,
     flags.installed,
     flags.writes,
+    flags.mayInstall,
   );
 }
 
@@ -366,6 +372,7 @@ export async function runTools(
   changed?: string[],
   installed = false,
   writes?: ProjectWrites,
+  mayInstall?: () => boolean,
 ): Promise<number> {
   const needs = (test: (path: string) => boolean) => !changed || changed.some(test);
   const reason = installed
@@ -398,7 +405,13 @@ export async function runTools(
     install && writes ? writes.watch(() => [join(dir, "pnpm-lock.yaml")]) : undefined;
   let ok: boolean;
   try {
-    ok = !install || installing(dir, () => run(["install", "--silent"]));
+    if (!install) ok = true;
+    else if (mayInstall)
+      ok =
+        run(["install", "--lockfile-only", "--silent"]) &&
+        mayInstall() &&
+        installing(dir, () => run(["install", "--frozen-lockfile", "--silent"]));
+    else ok = installing(dir, () => run(["install", "--silent"]));
   } finally {
     finishInstall?.();
   }

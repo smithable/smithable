@@ -70,7 +70,7 @@ pages:
   home:
     route: /
     landing:
-      hero: { secondButton: jobs }      # the first button leads to the form below
+      hero: { secondButton: { section: gallery } }   # the first button leads to the form below
       latest: { records: Job, filters: [surface, setting], limit: 6 }
       features:                         # what is painted and how, as text
       gallery: { pictures: work }

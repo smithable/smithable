@@ -72,6 +72,18 @@ const ANSWERS = [
       ],
     },
   ],
+  [
+    /zebrafinch/i,
+    {
+      kind: "operations",
+      operations: [
+        { op: "addField", args: { model: "Customer", field: "nestbox", type: "string" } },
+      ],
+      leaves: [{ wants: "a route between the zebrafinches", why: "Nothing works out a route." }],
+      work: [{ does: "asks a map for the zebrafinch route", place: "action" }],
+      risks: ["A zebrafinch may have moved."],
+    },
+  ],
   [/email .* ships/i, { kind: "none", reason: "Sending email needs custom code." }],
   [
     /card text darker/i,

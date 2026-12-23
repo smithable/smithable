@@ -6,6 +6,7 @@ import {
   type AuthIR,
   type ContentIR,
   emptyContent,
+  type FieldIR,
   humanize,
   type ModelIR,
   type PageIR,
@@ -287,6 +288,27 @@ function contactMissing(app: App, all: string): Unkept | undefined {
 /** What a missing form is called. */
 export const A_FORM = "a form for visitors to write to you";
 
+/** A person's own name or email kept as plain text. A field of any other name counts as something to say. */
+const WHO =
+  /^(?:contact|your)?_?(?:(?:first|last|full|given|family|sur|nick)?_?name|(?:för|efter)?namn|(?:e-?mail|epost)(?:_?(?:address|adress))?)$/i;
+/**
+ * What a form asks for beside a person's name, an email and a box to tick, which a sign-up has too.
+ * Whoever leaves a phone number asks for a call.
+ */
+const says = ({ name, type, byApp, formula }: FieldIR) =>
+  !byApp &&
+  !formula &&
+  type.kind !== "relation" &&
+  !(type.kind === "scalar" && ["email", "bool"].includes(type.name)) &&
+  !(type.kind === "scalar" && type.name === "string" && WHO.test(name));
+
+/**
+ * Whether a record has room for what a visitor writes. A sign-up for an event or a newsletter has
+ * none, whatever it is called.
+ */
+const takesWords = ({ ir }: App, model: string) =>
+  ir.models.some((m) => m.name === model && m.fields.some(says));
+
 /** Whether visitors can add this model's records somewhere they may open. */
 const takesForm = (model: string, open: PageIR[]) =>
   open.some(
@@ -317,12 +339,24 @@ function formMissing(app: App, said: string): Unkept | undefined {
     forms.length > 0 && !forms.some((f) => CLOSED.test(f) || NEGATED.test(f) || LATER.test(f));
   if (!promises) return undefined;
   const open = openPages(app);
-  if (app.auth?.public.create.some((m) => takesForm(m, open))) return undefined;
+  const added = app.auth?.public.create ?? [];
+  if (added.some((m) => takesForm(m, open) && takesWords(app, m))) return undefined;
   if (open.some((p) => p.contact?.to)) return undefined;
   const what = A_FORM;
   // Only for records the draft itself already lets visitors add. Opening one is the person's to say.
-  const may = app.auth?.public.create ?? [];
-  if (!may.length || !open.length) return { what };
+  if (!added.length || !open.length) return { what };
+  // A record with a form of its own and no room to write is not offered a second form, only the room.
+  const placed = added.filter((m) => takesForm(m, open));
+  const room = placed.length
+    ? `Visitors already have a form for ${placed.join(", ")}, with nowhere to write a message. When one of these is what visitors write to the team, give that one a field for the message (addField, type text) and add no other form. `
+    : "";
+  const may = added
+    .filter((m) => !placed.includes(m))
+    .sort((a, b) => Number(takesWords(app, b)) - Number(takesWords(app, a)));
+  const bare = may.filter((m) => !takesWords(app, m));
+  // A page has one contact section: where each has a form already, there is no place for another.
+  const free = open.find((p) => !p.sections.some((s) => s.kind === "contact" && s.form));
+  if (!may.length || !free) return { what, ...(room ? { fix: `${room}${NO_ACCESS}` } : {}) };
   const links = app.ir.models
     .filter((m) => may.includes(m.name))
     .flatMap((m) =>
@@ -331,7 +365,7 @@ function formMissing(app: App, said: string): Unkept | undefined {
     .join(", ");
   return {
     what,
-    fix: `Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${open[0]?.id}", "section": "contact", "form": "${may[0]}" }; removeSection first when the page has one without a form). A form's model has no field that refers to another record${links ? `, and ${links}: take that field away first (removeField), when the message makes sense without it` : ""}. A new model would not do: visitors may not add to it. ${NO_ACCESS}`,
+    fix: `${room}Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${free.id}", "section": "contact", "form": "${may[0]}" }; removeSection first when the page has one without a form). ${bare.length ? `When the one is ${bare.join(" or ")}, it has nowhere to write a message yet: give it a text field first (addField). ` : ""}A form's model has no field that refers to another record${links ? `, and ${links}: take that field away first (removeField), when the message makes sense without it` : ""}. A new model would not do: visitors may not add to it. ${NO_ACCESS}`,
   };
 }
 
@@ -438,9 +472,14 @@ export function photosToAdd(
   withPictures: ReadonlySet<string>,
 ): string[] {
   const app = read(files);
-  if (!app || !PHOTOS.test(wanted(promised(app, description)))) return [];
+  if (!app) return [];
+  const text = wanted(promised(app, description));
+  if (!PHOTOS.test(text)) return [];
   const open = openPages(app);
-  const records = pictured(app, open)
+  const shown = pictured(app, open);
+  // Where only those who sign in see any, that is their place, unless one for visitors is missing.
+  const places = shown.length || photosMissing(app, text) ? shown : pictured(app, []);
+  const records = places
     .filter((m) => !withPictures.has(m.name))
     .map((m) => app.content.models[m.name]?.pluralLabel ?? plural(humanize(m.name)));
   const empty = open.some((p) =>

@@ -73,14 +73,21 @@ export async function stackReport(
   };
 }
 
-async function main() {
-  const pins = {
+/** Every pin of the profile, pnpm itself too: an app's lockfile names it, so the scanners read it. */
+export function profilePins() {
+  const [manager, version] = STACK_PROFILE.packageManager.split("@");
+  return {
+    [manager]: version.split("+")[0],
     ...STACK_PROFILE.dependencies,
     ...STACK_PROFILE.markdown,
     ...STACK_PROFILE.fonts,
     ...STACK_PROFILE.devDependencies,
     ...STACK_PROFILE.overrides,
   };
+}
+
+async function main() {
+  const pins = profilePins();
   const read = await readAdvisories(pins, {
     token: process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN,
   });

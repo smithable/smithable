@@ -5,6 +5,7 @@ import { logTokens } from "./context.js";
 import type { Outcome } from "./op.js";
 import { projectRevision } from "./project-revision.js";
 import { runtimeContinues } from "./runtime-preflight.js";
+import { smithReportOffered } from "./smith-report.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
 import { styleQuestion } from "./studio-routes-style.js";
 
@@ -141,6 +142,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     return json({
       ...rest,
       id,
+      ...(smithReportOffered(proposal) ? { report: "offer" } : {}),
       ...(before?.verification && proposal.kind === "change"
         ? { verification: before.verification }
         : {}),

@@ -62,6 +62,7 @@ pages:
         generated: true
         kind: ai-drawn
     team: { title: Who teaches }
+    callToAction: { title: Still wondering?, text: Write to us and we answer within a day., button: Write to us }
     faq:
       title: Questions before you come
       items:

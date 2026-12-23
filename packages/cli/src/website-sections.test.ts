@@ -104,6 +104,28 @@ test("the most repeated leading action wins, with ties in home order and unrelat
   expect(button()).toBe("website3");
 });
 
+test("a button that already led to a part of its page keeps leading there", () => {
+  const files = {
+    ...draft,
+    "smithable.yml": draft["smithable.yml"].replace(
+      "button: info, secondButton: info }, footer: {} }",
+      "button: { section: faq } }, faq: , footer: {} }",
+    ),
+  };
+  const ir = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] }).ir;
+  if (!ir) throw new Error("Missing draft");
+  const placed = placeWebsitePages(
+    files,
+    ir,
+    websitePages([page("/", "<h1>Home</h1>")], true),
+    true,
+  );
+  const hero = validateSpec({ path: "smithable.yml", text: placed["smithable.yml"] ?? "" })
+    .ir?.pages.find((p) => p.id === "home")
+    ?.sections.find((s) => s.kind === "hero");
+  expect(hero).toMatchObject({ button: "home", buttonSection: "faq" });
+});
+
 test("sample cards and illustrated prose retain their kind without names or copy", () => {
   const html =
     "<main><header><h1>Oak</h1></header><h2>Work</h2><article><h3>Table</h3><p>Wide</p></article><article><h3>Chair</h3></article><h2>Workshop</h2><p>Story</p><img><img><img></main>";

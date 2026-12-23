@@ -18,6 +18,7 @@ import {
   pageAccess,
   pageIcon,
   pageModel,
+  partSections,
   pascal,
   pictureAt,
   pictureFile,
@@ -111,6 +112,30 @@ function cityOf(address: string): string | undefined {
   return undefined;
 }
 
+/** The ids the kit gives these kinds of section when nothing else is said. */
+const KIT_IDS: Partial<Record<LandingSection["kind"], string>> = {
+  features: "features",
+  pricing: "pricing",
+  testimonials: "testimonials",
+  faq: "faq",
+  contact: "contact",
+  gallery: "gallery",
+};
+
+/**
+ * The id a section of these is rendered with, which a button that leads to it names: the kit's own
+ * for the first of its kind (so /#contact goes on working), unless another section is named that;
+ * else the section's name.
+ */
+function sectionAnchor(sections: LandingSection[], section: LandingSection): string {
+  const kit = KIT_IDS[section.kind];
+  return kit &&
+    sections.find((s) => s.kind === section.kind)?.name === section.name &&
+    !sections.some((s) => s.name === kit && s.name !== section.name)
+    ? kit
+    : section.name;
+}
+
 export function landingRoute(
   page: PageIR,
   sections: LandingSection[],
@@ -148,7 +173,10 @@ export function landingRoute(
     .flatMap((m) => m.pages)
     .map((id) => ir.pages.find((p) => p.id === id))
     .find((p) => p && p.pattern.kind !== "landing");
-  const start = sections.map((s) => routeOf(s.button)).find(Boolean) ?? appPage?.route;
+  // A button that leads to a part of a page does not say where the app starts.
+  const start =
+    sections.map((s) => (s.buttonSection ? undefined : routeOf(s.button))).find(Boolean) ??
+    appPage?.route;
   /** A link as a prop; the label is a literal, or an expression such as `w.openApp(app.name)`. */
   const link = (to: string | undefined, label: string, expression = false, hash?: string) =>
     to
@@ -164,14 +192,50 @@ export function landingRoute(
     startPage !== undefined &&
     !auth.public.pages.includes(startPage.id) &&
     sections.some((s) => s.kind === "contact" && s.form);
-  /** A hero's or call to action's button: its page, else the start, else (see above) the page's own form. */
-  const heroLink = (button: string | undefined, label: string | undefined) => {
-    const own = routeOf(button);
-    if (own || !visitorForm) return link(own ?? start, label ?? "Get started");
-    if (label) return link(page.route, label, false, "contact");
-    imports.add("#/kit/words", "w");
-    return link(page.route, "w.contactUs", true, "contact");
+  /** Where a button that names a section of a page leads: the page, the part's id and its title. */
+  const partOf = (id: string | undefined, name: string | undefined) => {
+    const target = ir.pages.find((p) => p.id === id);
+    if (!target || !name) return undefined;
+    const parts = partSections(target);
+    const found = parts.find((s) => s.name === name);
+    return found
+      ? {
+          page: target,
+          hash: sectionAnchor(parts, found),
+          title: t.section(target.id, name).title,
+        }
+      : undefined;
   };
+  /** A hero's or call to action's button: its page or part, else the start, else (see above) the page's own form. */
+  const heroLink = (section: LandingSection, label: string | undefined) => {
+    const part = partOf(section.button, section.buttonSection);
+    if (part) return link(part.page.route, label ?? "Get started", false, part.hash);
+    const own = routeOf(section.button);
+    if (own || !visitorForm) return link(own ?? start, label ?? "Get started");
+    const parts = partSections(page);
+    const form = parts.find((s) => s.kind === "contact" && s.form);
+    const hash = form ? sectionAnchor(parts, form) : "contact";
+    if (label) return link(page.route, label, false, hash);
+    imports.add("#/kit/words", "w");
+    return link(page.route, "w.contactUs", true, hash);
+  };
+  /** A button that names its page, or a part of one; unsaid, it takes that part's title, else the page's. */
+  const namedLink = (id: string, name: string | undefined, label: string | undefined): string => {
+    const part = partOf(id, name);
+    const text = label ?? part?.title;
+    if (text !== undefined) return link(routeOf(id), text, false, part?.hash);
+    imports.add("#/generated/pages", "pageUi");
+    return link(routeOf(id), t.pageTitleOf(id), true, part?.hash);
+  };
+  // The parts a button leads to: one the kit gives no id of its own is given one then.
+  const ledTo = new Set(
+    ir.pages.flatMap((p) =>
+      partSections(p).flatMap((s) => [
+        ...(s.buttonSection ? [`${s.button}/${s.buttonSection}`] : []),
+        ...(s.secondButtonSection ? [`${s.secondButton}/${s.secondButtonSection}`] : []),
+      ]),
+    ),
+  );
   // A kind's own part (its list) is the kind's page, which loads its own records.
   const records = sections.filter((s) => s.model && !s.own);
   // Each model's list read once; the page gets each section's rows already filtered and cut to
@@ -358,8 +422,19 @@ ${values.join("\n")}
         : undefined;
     const line = own.eyebrow ?? (read || undefined);
     const eyebrow = line ? `\n          eyebrow=${attr(line)}` : "";
+    // The id a button names this part by, where the component does not take the section's name.
+    const anchor = sectionAnchor(partSections(page), section);
+    const kitId = KIT_IDS[section.kind];
+    const id = (
+      kitId
+        ? anchor !== kitId
+        : (section.kind === "hero" || section.kind === "callToAction") &&
+          ledTo.has(`${page.id}/${section.name}`)
+    )
+      ? `\n          id=${attr(anchor)}`
+      : "";
     const open = (component: string) =>
-      `<${component}\n          texts=${attr(`pages.${page.id}.${section.name}`)}${look}${eyebrow}${background}`;
+      `<${component}\n          texts=${attr(`pages.${page.id}.${section.name}`)}${id}${look}${eyebrow}${background}`;
     switch (section.kind) {
       case "hero":
         imports.add("#/kit/Landing", "Hero");
@@ -370,15 +445,10 @@ ${values.join("\n")}
               ? `
           subtitle=${attr((own.subtitle ?? ir.app.description) as string)}`
               : ""
-          }${section.hideButton ? "" : `\n          link=${heroLink(section.button, own.button)}`}${
+          }${section.hideButton ? "" : `\n          link=${heroLink(section, own.button)}`}${
             section.secondButton
               ? `
-          secondLink=${
-            own.secondButton
-              ? link(routeOf(section.secondButton), own.secondButton)
-              : (imports.add("#/generated/pages", "pageUi"),
-                link(routeOf(section.secondButton), t.pageTitleOf(section.secondButton), true))
-          }`
+          secondLink=${namedLink(section.secondButton, section.secondButtonSection, own.secondButton)}`
               : ""
           }${
             own.image
@@ -707,7 +777,7 @@ ${values.join("\n")}
         imports.add("#/kit/Landing", "MediaText");
         return [
           `${open("MediaText")}
-          id=${attr(section.name)}${own.title ? `\n          title=${attr(own.title)}` : ""}${own.text ? `\n          text=${attr(own.text)}` : ""}${own.caption ? `\n          caption=${attr(own.caption)}` : ""}${own.image ? `\n          image={${literal(picture(own.image))}}` : ""}${extra.length ? `\n          items={${literal(extra)}}` : ""}${section.button ? `\n          link=${link(routeOf(section.button), own.button ?? t.pageTitleOf(section.button))}` : ""}
+          id=${attr(section.name)}${own.title ? `\n          title=${attr(own.title)}` : ""}${own.text ? `\n          text=${attr(own.text)}` : ""}${own.caption ? `\n          caption=${attr(own.caption)}` : ""}${own.image ? `\n          image={${literal(picture(own.image))}}` : ""}${extra.length ? `\n          items={${literal(extra)}}` : ""}${section.button ? `\n          link=${namedLink(section.button, section.buttonSection, own.button)}` : ""}
         />`,
         ];
       }
@@ -726,11 +796,15 @@ ${values.join("\n")}
         const c = section.component;
         if (!c) return [];
         imports.add(`#/custom/sections/${c}`, c);
-        return [
-          `<${c}
+        const element = `<${c}
           name=${attr(section.name)}
           texts=${attr(`pages.${page.id}.${section.name}`)}${own.title ? `\n          title=${attr(own.title)}` : ""}${own.text ? `\n          text=${attr(own.text)}` : ""}
-        />`,
+        />`;
+        // The project's own component takes no id: the part a button leads to is around it.
+        return [
+          ledTo.has(`${page.id}/${section.name}`)
+            ? `<div id=${attr(section.name)}>\n        ${element}\n        </div>`
+            : element,
         ];
       }
       // The footer is the layout's, wherever the section is listed.
@@ -775,7 +849,7 @@ ${values.join("\n")}
           text=${attr(own.text)}`
               : ""
           }
-          link=${heroLink(section.button, own.button)}
+          link=${heroLink(section, own.button)}
         />`,
         ];
       default: {
@@ -825,6 +899,9 @@ ${values.join("\n")}
       });
   const presentedParts = (section: LandingSection): string[] => {
     const parts = sectionParts(section);
+    // Nothing to show yet: its place is kept, so a button that leads to it still goes there.
+    if (!parts.length && ledTo.has(`${page.id}/${section.name}`))
+      return [`<div id=${attr(sectionAnchor(partSections(page), section))} />`];
     const look = ux.pages[page.id]?.looks?.[section.name];
     if (!parts.length || (!look?.rhythm && !look?.measure)) return parts;
     imports.add("#/kit/Landing", "SectionPresentation");
