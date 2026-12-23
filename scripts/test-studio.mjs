@@ -4065,10 +4065,23 @@ try {
   await step(
     "Sign out on a public page (the landing page) ends Previewing as, though the preview stays on the page (T1705, T1714)",
     async () => {
-      // Maja's change reloads the preview some seconds later: not under the click, whose request it would cancel (T4781).
-      await watchChanges();
-      await op("addSampleUser", { name: "Maja", role: "sales" });
-      await changesReached();
+      // Maja's change loads the preview again, twice, up to a second after Studio has it: under the click on
+      // Sign out that cancels its request, and she stays signed in (T4781). So until no page has loaded for 3 s.
+      let last = Date.now();
+      const moved = (frame) => {
+        if (frame !== page.mainFrame()) last = Date.now();
+      };
+      page.on("framenavigated", moved);
+      try {
+        await watchChanges();
+        await op("addSampleUser", { name: "Maja", role: "sales" });
+        await changesReached();
+        last = Date.now();
+        const until = last + 60000 * P;
+        while (Date.now() - last < 3000 * P && Date.now() < until) await page.waitForTimeout(100);
+      } finally {
+        page.off("framenavigated", moved);
+      }
       await (await toolbarAction(page, "Sample users")).click();
       const panel = page.getByRole("dialog", { name: "Sample users" });
       const follow = panel.getByRole("button", { name: "Follow", exact: true });
