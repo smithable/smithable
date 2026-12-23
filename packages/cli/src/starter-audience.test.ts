@@ -141,10 +141,10 @@ test("a first build is as private as its description, in both draft modes", asyn
       const kept = keptPrivate(drafted, description);
       expect(readable(kept.files), description).toEqual([]);
       expect(kept.assumption?.chosen).toMatch(/kept private/);
-      // Our own question's yes keeps what the draft made, unsaid.
+      // Our own question's yes keeps what the draft made, and says what that opens at most.
       const open = keptPrivate(drafted, chosen(description));
       expect(readable(open.files)).toEqual(readable(drafted));
-      expect(open.assumption).toBeUndefined();
+      expect(open.assumption?.chosen ?? "").toMatch(/^$|^Anyone may read .*, as you answered/);
     }
   }
 });
@@ -156,8 +156,14 @@ test("a description that sounds public asks what visitors see", async () => {
   expect(asked.questions.map((q) => q.question)).toContain(
     "Should people see anything without signing in?",
   );
-  // One that says it is private is not asked.
-  const inward = await openQuestions("My own collection of vinyl records, private");
+  // One that reads as private too, as a reading can be wrong (T4980): the answer settles it.
+  for (const text of [
+    "My own collection of vinyl records, private",
+    "A marketplace anyone can browse. Staff must not see buyers' phone numbers",
+  ])
+    expect((await openQuestions(text)).questions.map((q) => q.about)).toContain("visitors");
+  // Not where the starter shows no records, whatever it says.
+  const inward = await openQuestions("A list of customers and deals for our sales team, private");
   expect(inward.questions.map((q) => q.about)).not.toContain("visitors");
 });
 
