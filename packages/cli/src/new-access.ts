@@ -382,7 +382,7 @@ export function keptPrivate(
   description: string,
   starter?: Record<string, string>,
 ): { files: Record<string, string>; assumption?: Assumption } {
-  const visitors = readDescription(description).visitors;
+  const { visitors, answered } = readDescription(description);
   if (visitors === "read") return { files };
   const spec = files["smithable.yml"];
   const authText = files["smithable.auth.yml"];
@@ -448,8 +448,9 @@ export function keptPrivate(
     assumption: {
       part: "visitors",
       question: `Who may read the ${kinds} records without signing in?`,
-      chosen:
-        visitors === "nothing"
+      chosen: answered
+        ? "Nobody: kept private, since your answers do not choose to show them. To open them: Who can, under No code."
+        : visitors === "nothing"
           ? "Nobody: kept private, since your description names no visitors."
           : "Nobody: kept private, since your description does not say anyone may.",
       options: [`Visitors may read the ${kinds} records`],

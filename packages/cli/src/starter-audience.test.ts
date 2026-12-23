@@ -120,10 +120,8 @@ test("a first build is as private as its description, in both draft modes", asyn
       /kept private, since your description names no visitors/,
     );
   }
-  // The reader cannot tell for this one (unattended, its default answers folded in).
-  const team = describedWith("A place for my team to track the equipment we lend out", [
-    { question: "Who signs in?", answer: "Only the team" },
-  ]);
+  // The reader cannot tell for this one, and nothing was answered.
+  const team = "A status page for our servers";
   const [whole, ops] = await drafts(team);
   // (b) Unsettled, and the public read is the starter's own (inherited): closed.
   const inherited = keptPrivate(whole as Record<string, string>, team, records);
@@ -242,19 +240,36 @@ test("without a model, new --describe builds the starter as private as the descr
     }
     // What was answered counts too, in order and without its question (T4951).
     const place = "A place where neighbours post things to sell";
-    // With no model, and as the starter made instead of a draft that failed.
+    // With no model, and as the starter made instead of a draft that failed; as --answers sends
+    // them, without the question, and as Studio does, with it.
+    const folded = (question: string, answer: string) =>
+      describedWith(place, [{ question, answer }]);
+    const visitors = "Should people see anything without signing in?";
     for (const instead of [undefined, "The AI model did not answer in time"]) {
       for (const answer of [
         "No, nothing",
-        "Only members",
         "Not sure",
-        "Yes, but only members",
         "Yes, for members",
         "Only people I invite can see it",
         "Yes, but only signed-in people can see ads",
+      ]) {
+        const made = await build(place, answer, instead);
+        expect(made.read, answer).toEqual([]);
+        expect(made.assumed.join(" ")).toMatch(
+          /kept private.*To open them: Who can, under No code/,
+        );
+        expect((await build(folded(visitors, answer), undefined, instead)).read).toEqual([]);
+      }
+      for (const question of [
+        "Should public access be disabled?",
+        "Should the app track public holidays?",
+        "Should visitors be required to authenticate to see the ads?",
+        "Can the ads be viewed without signing in?",
       ])
-        expect((await build(place, answer, instead)).read, answer).toEqual([]);
-      expect((await build(place, "Yes, they can look", instead)).read).toEqual(["Item"]);
+        expect((await build(folded(question, "Yes"), undefined, instead)).read).toEqual([]);
+      const yes = "Yes, they can look";
+      expect((await build(place, yes, instead)).read).toEqual([]);
+      expect((await build(folded(visitors, yes), undefined, instead)).read).toEqual(["Item"]);
     }
     // A name in the description's shape is the app's, said as an assumption (T826).
     const northside = await build(

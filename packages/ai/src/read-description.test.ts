@@ -225,52 +225,54 @@ test("'not only see … but' is no denial (T2452)", () => {
 });
 
 const VISITORS = "Should people see anything without signing in?";
+const PLACE = "A place where neighbours post things to sell";
+const PUBLIC = "A public site where people look at things to buy";
 const answered = (description: string, question: string, answer: string) =>
   readDescription(describedWith(description, [{ question, answer }]));
 
-test("a question's own words are not the person's: a no closes, a plain yes opens (T4951)", () => {
-  const status = "A status page for our servers";
-  for (const question of [VISITORS, "(1)"]) {
-    expect(answered(status, question, "No, nothing").visitors, question).toBe("nothing");
-    expect(answered(status, question, "Yes, they can look").visitors, question).toBe("read");
-  }
-  // The answer wins over the description's words.
-  expect(answered("A site where people look at our recipes", VISITORS, "No").visitors).toBe(
-    "nothing",
-  );
-  // Not a plain yes, or no yes at all: not open.
-  for (const answer of ["Yes, but only members", "Only the menu", "Yes, once signed in"])
-    expect(answered(status, VISITORS, answer).visitors, answer).not.toBe("read");
-  // Said private in the description itself: a yes does not open that part.
+test("once something is answered, only our own question's yes opens what visitors see (T4951)", () => {
+  for (const text of [PLACE, PUBLIC, "A status page for our servers"])
+    for (const answer of ["Yes, they can look", "Yes, and they can send a form"])
+      expect(answered(text, VISITORS, answer).visitors, text).toBe("read");
+  // A no, a limit, an unclear answer, free text, a yes in other words, another question's yes.
+  const answers = [
+    "No, nothing",
+    "No",
+    "Not sure",
+    "Yes",
+    "Yes, for members",
+    "Yes, but only signed-in people can see ads",
+    "Only people I invite can see it",
+    "Anyone can see it",
+  ];
+  const questions = [
+    VISITORS,
+    // Without its question (--answers), and as a model may write them.
+    "(1)",
+    "Can anyone browse the ads without an account?",
+    "Can the ads be viewed without signing in?",
+    "Should public access be disabled?",
+    "Should the app track public holidays?",
+    "Should visitors be required to authenticate to see the ads?",
+    "Is it public?",
+    "Who is it for? Can anyone browse the ads?",
+    `${VISITORS} Or only members`,
+  ];
+  for (const text of [PLACE, PUBLIC])
+    for (const question of questions) {
+      for (const answer of answers)
+        expect(answered(text, question, answer).visitors, `${question} ${answer}`).toBe("nothing");
+      if (question !== VISITORS)
+        expect(answered(text, question, "Yes, they can look").visitors, question).toBe("nothing");
+    }
+  // Said private in the description itself: our own yes does not open that part.
   for (const text of [
     "A public calendar of our concerts, and rehearsal notes that stay private",
     "An internal log of our repairs",
   ])
-    expect(answered(text, VISITORS, "Yes, they can look").visitors, text).not.toBe("read");
-});
-
-test("a model's question is read with its answer, in any shape (T4951)", () => {
-  const shop = "A place to post things for sale";
-  const browse = "Can anyone browse the ads without an account?";
-  expect(answered(shop, browse, "No").visitors).toBe("nothing");
-  expect(answered(shop, browse, "Yes").visitors).toBe("read");
-  // More than one question mark, a line break, none at all: the words stay the question's.
-  for (const question of [
-    "Who is it for? Can anyone browse the ads?",
-    "The ads:\ncan anyone browse them?",
-    "Tell us whether anyone can browse the ads",
-  ])
-    expect(answered(shop, question, "No").visitors, question).toBe("nothing");
-  // A yes to signing in is no yes to looking.
-  expect(answered(shop, "Must people sign in to see the ads?", "Yes").visitors).not.toBe("read");
-  // A question answered with something else is only its answer.
-  expect(answered(shop, "Who can see it?", "My neighbours").visitors).not.toBe("read");
-  // One no among the answers closes.
-  const both = describedWith(shop, [
-    { question: browse, answer: "Yes" },
-    { question: VISITORS, answer: "No, nothing" },
-  ]);
-  expect(readDescription(both).visitors).toBe("nothing");
+    expect(answered(text, VISITORS, "Yes, they can look").visitors, text).toBe("nothing");
+  // Nothing answered: the description is read as it is.
+  expect(answered(PUBLIC, VISITORS, " ").visitors).toBe("read");
 });
 
 test("who signs in is settled by its answer, and its words are the person's own (T4951)", () => {
@@ -283,65 +285,23 @@ test("who signs in is settled by its answer, and its words are the person's own 
   );
 });
 
-test("an answer's free text opens nothing; all but a plain yes closes (T4951)", () => {
-  const place = "A place where neighbours post things to sell";
-  const open = "A public site where people look at things to buy";
-  const model = "Can anyone browse the ads without an account?";
-  for (const answer of [
-    "Only people I invite can see it",
-    "Yes, but only signed-in people can see ads",
-    "Yes, for members",
-    "People who sign up can look",
-    "Members can browse them",
-    "Not sure",
-    "It is private",
-    "Maybe later",
-    "Yes, with prices",
-    "Anyone can see it",
-  ])
-    for (const question of [VISITORS, model])
-      for (const text of [place, open])
-        expect(answered(text, question, answer).visitors, `${question} ${answer}`).toBe("nothing");
-  // Without its question, an answer still never opens, and a limit on who looks closes.
-  for (const answer of [
-    "Only people I invite can see it",
-    "Yes, but only signed-in people can see",
-  ])
-    for (const text of [place, open])
-      expect(answered(text, "(1)", answer).visitors, answer).toBe("nothing");
-  for (const answer of [
-    "Yes",
-    "Yes, for members",
-    "People can look at the ads",
-    "Anyone can see it",
-  ])
-    expect(answered(place, "(1)", answer).visitors, answer).not.toBe("read");
-  // Who signs in is not who may look: a public site stays as it is described.
-  for (const question of ["Who will sign in to it?", "Who signs in?", "(1)"])
-    expect(answered(open, question, "Only the team").visitors, question).toBe("read");
-  // A yes that is about members, a team or signing in is no yes for anyone.
-  for (const question of [
-    "Should members see each other's phone numbers?",
-    "Can anyone in the team see all of it?",
-    "Can anyone who signs up browse the ads?",
-    "Must visitors sign in to look?",
-  ])
-    expect(answered(place, question, "Yes").visitors, question).not.toBe("read");
-  // The control: plain yes.
-  expect(answered(place, VISITORS, "Yes").visitors).toBe("read");
-  expect(answered(place, model, "Yes").visitors).toBe("read");
-  expect(answered(place, "Is it public?", "Yes.").visitors).toBe("read");
-});
-
-test("a look said to be for some only is not open, in the description itself too (T4951)", () => {
+test("a look said to be for some only closes, in the description itself too (T4951)", () => {
   for (const text of [
     "A recipe site where only members can see the recipes",
     "A place to post things to sell. Only people I invite can see it",
+    "A public list of tools that can be viewed by members",
+    "A site with our recipes, visible to our team",
+    "A members-only site with our recipes",
+    "A public site with our recipes that people I invite can see",
+    "A site with our recipes, visible to anyone with an account",
+    "A site with our recipes that can be browsed by people who sign up",
+    "A site where people sign in to see the ads",
   ])
-    expect(readDescription(text).visitors, text).not.toBe("read");
+    expect(readDescription(text).visitors, text).toBe("nothing");
   for (const text of [
     "A gallery where not only members but anyone can see the pictures",
     "A menu site where visitors can only look at the dishes",
+    "A site with our recipes, open to anyone who wants to look",
   ])
     expect(readDescription(text).visitors, text).toBe("read");
 });
