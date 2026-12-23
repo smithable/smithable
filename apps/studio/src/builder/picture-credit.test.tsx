@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { storageSize } from "./CutoutRow";
 import { PictureCredit } from "./PictureCredit";
-import { SectionPicture } from "./SectionPicture";
+import { NewPictureWords, SectionPicture } from "./SectionPicture";
 
 test("§4 each record's line, the author and the source are shown, their words as text", () => {
   const html = renderToStaticMarkup(
@@ -46,4 +46,26 @@ test("§4 a cut-out has no thumbnail until its credit is read; a photograph has 
   expect(form(true)).not.toContain("<img");
   expect(form(true)).toContain("Reading the picture");
   expect(form(false)).toContain("<img");
+});
+
+test("a picture in another's place asks for its own words, the old ones offered (T4795)", () => {
+  const ask = (caption?: string) =>
+    renderToStaticMarkup(
+      <NewPictureWords
+        label="Picture 1"
+        alt=""
+        had={{ alt: "A roof", caption }}
+        busy={false}
+        use={() => {}}
+        cancel={() => {}}
+      />,
+    );
+  const words = ask("The Berg house");
+  expect(words).toContain("What the new picture shows");
+  expect(words).toContain("Same as before: “A roof”");
+  expect(words).toContain("Same as before: “The Berg house”");
+  // Neither field starts with the old words, and nothing is sent until the picture has its own.
+  expect(words.match(/value=""/g)).toHaveLength(2);
+  expect(words).toMatch(/<button type="submit" disabled=""/);
+  expect(ask()).not.toContain("caption");
 });

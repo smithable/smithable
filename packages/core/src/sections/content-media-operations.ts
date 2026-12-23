@@ -16,7 +16,7 @@ import { put } from "./content-edit.js";
 /**
  * A landing section's own picture (a hero's, a media-and-text section's): another file under
  * public/images/, or none. A new file is not known to be made by an AI nor to have smaller copies,
- * so the mark, kind and widths go; the alt stays unless given. No src removes the picture, in
+ * so the mark, kind and widths go; the alt stays unless given, and so does a caption. No src removes the picture, in
  * every language file too; the section is then shown without one. With item, a gallery's picture
  * by its place: no src removes that item, its caption with it (the release review's Remove,
  * picture-kinds.md §6). With asset, a file the hosted service keeps (media-storage.md §2): a
@@ -31,11 +31,16 @@ export const setSectionPicture: Operation<{
   rendition?: { width: number; widths?: number[] };
   library?: { provider: string; style: string; subject: string; cutout?: true };
   alt?: string;
+  caption?: string;
   item?: number;
   was?: string;
 }> = {
   name: "setSectionPicture",
-  sets: ["smithable.content.yml:pages.*.*.image", "smithable.content.yml:pages.*.*.items"],
+  sets: [
+    "smithable.content.yml:pages.*.*.image",
+    "smithable.content.yml:pages.*.*.items",
+    "smithable.content.yml:pages.*.*.caption",
+  ],
   summary:
     "Set a landing section's picture, or a gallery, features or media-and-text item picture by its place, to a file under public/images/ with what it shows. No src removes it. Media-and-text items can be added in order, up to three.",
   schema: {
@@ -98,6 +103,11 @@ export const setSectionPicture: Operation<{
         type: "string",
         description: "What the picture shows; without it, the one it has.",
       },
+      caption: {
+        type: "string",
+        description:
+          "The caption under it, for a gallery's picture or a media-and-text section's own; empty for none. Without it, the one there stays.",
+      },
       item: {
         type: "integer",
         minimum: 0,
@@ -127,7 +137,7 @@ export const setSectionPicture: Operation<{
   destructive: () => false,
   apply(
     { content, translations, ux },
-    { page, section, src: file, asset, generated, rendition, library, alt, item, was },
+    { page, section, src: file, asset, generated, rendition, library, alt, caption, item, was },
     ir,
   ) {
     if (file !== undefined && asset !== undefined)
@@ -154,6 +164,8 @@ export const setSectionPicture: Operation<{
       throw new OperationError(
         `The picture there is no longer ${was}: another change came between. Look again.`,
       );
+    if (caption !== undefined && src === undefined)
+      throw new OperationError("Give the caption with its picture.");
     const languages = (content.get(["languages"]) as string[] | undefined) ?? [];
     const items = ["pages", page, section, "items"];
     let append = false;
@@ -183,6 +195,15 @@ export const setSectionPicture: Operation<{
       throw new OperationError(`A ${found.kind} section has no picture of its own.`);
     const path =
       item === undefined ? ["pages", page, section, "image"] : [...items, String(item), "image"];
+    // A gallery's caption is its item's, a media-and-text section's its own picture's.
+    const captionAt =
+      found.kind === "gallery" && item !== undefined
+        ? [...items, String(item), "caption"]
+        : found.kind === "mediaText" && item === undefined
+          ? ["pages", page, section, "caption"]
+          : undefined;
+    if (caption !== undefined && !captionAt)
+      throw new OperationError(`This picture of the ${section} section has no caption.`);
     if (src === undefined) {
       if (!content.has(path)) throw new OperationError(`The ${section} section has no picture.`);
       emptyPlace(content, path);
@@ -273,6 +294,13 @@ export const setSectionPicture: Operation<{
         const other = translations.get(language);
         if (other?.has(path)) other.removeAndPrune(path, 0);
       }
+    const under = caption?.trim();
+    if (captionAt && under !== undefined && under !== (content.get(captionAt) ?? "")) {
+      // As with the alt: another language's caption was written for the one that goes.
+      for (const editor of [content, ...languages.map((language) => translations.get(language))])
+        if (editor?.has(captionAt)) editor.removeAndPrune(captionAt, 0);
+      if (under) put(content, captionAt, under);
+    }
     return [];
   },
 };

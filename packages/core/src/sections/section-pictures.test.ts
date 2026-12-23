@@ -77,6 +77,17 @@ pages:
   expect(own.files.content).toContain("caption: First");
   expect(own.files.content).not.toContain("ai-realistic");
   expect(own.files.content).toMatch(/b\.webp.*generated: true/);
+  // Its caption with it (T4795): another, or none; the other picture's is left alone.
+  const words = picture({ item: 0, src: "images/oven.webp", alt: "An oven", caption: " Oven " });
+  if (!words.ok) throw new Error(words.message);
+  expect(words.files.content).toMatch(/oven\.webp\s+alt: An oven/);
+  expect(words.files.content).toContain("caption: Oven\n");
+  expect(words.files.content).not.toContain("First");
+  const none = picture({ item: 0, src: "images/oven.webp", alt: "An oven", caption: "" });
+  if (!none.ok) throw new Error(none.message);
+  expect(none.files.content).not.toContain("First");
+  expect(none.files.content).toContain("caption: Second");
+  expect(picture({ item: 0, caption: "Alone" }).ok).toBe(false);
   // Remove takes the item, caption and all; the other stays.
   const gone = picture({ item: 0 });
   if (!gone.ok) throw new Error(gone.message);
@@ -282,4 +293,39 @@ test("keepPicture keeps only what the review asks about, and a stale row changes
   expect(applyOperation(files, "setSectionPicture", { ...was, was: "images/jobs/a.webp" }).ok).toBe(
     true,
   );
+});
+
+test("a media-and-text picture's caption goes with it, in the other languages too (T4795)", () => {
+  const files = {
+    spec: spec("      hero: {}\n      story: { mediaText: }\n"),
+    content: `smithableContent: 0.1
+languages: [sv]
+pages:
+  home:
+    story: { title: Ours, caption: The old yard, image: { src: images/yard.webp, alt: A yard } }
+`,
+    translations: {
+      sv: "smithableContent: 0.1\npages:\n  home:\n    story: { title: Vår, caption: Gården }\n",
+    },
+  };
+  const set = (args: Record<string, unknown>) => {
+    const made = applyOperation(files, "setSectionPicture", {
+      page: "home",
+      section: "story",
+      src: "images/shop.webp",
+      alt: "A shop",
+      ...args,
+    });
+    if (!made.ok) throw new Error(made.message);
+    return made.files;
+  };
+  const shop = set({ caption: "The shop" });
+  expect(shop.content).toContain("caption: The shop");
+  expect(shop.translations?.sv).toContain("title: Vår");
+  expect(shop.translations?.sv).not.toContain("Gården");
+  // Not said, or the same: nothing of it changes.
+  for (const args of [{}, { caption: "The old yard" }]) {
+    expect(set(args).content).toContain("caption: The old yard");
+    expect(set(args).translations?.sv).toContain("Gården");
+  }
 });

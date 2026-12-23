@@ -195,12 +195,14 @@ export function selectedSection(
           ? `${item.title} picture`
           : `Feature ${index + 1} picture`,
     image: typeof item.image === "object" && !Array.isArray(item.image) ? item.image : undefined,
+    caption: gallery && typeof item.caption === "string" ? item.caption : undefined,
   }));
   if (collage && entries.length < 3)
     itemPictures.push({
       index: entries.length,
       label: `Extra picture ${entries.length + 1}`,
       image: undefined,
+      caption: undefined,
     });
   return {
     page,
@@ -210,7 +212,12 @@ export function selectedSection(
     choices,
     // A section with a picture of its own, and the one it has (none: the section shows its text).
     itemPictures,
-    picture: sectionTakesPicture(section.kind) ? { image: content?.image } : undefined,
+    picture: sectionTakesPicture(section.kind)
+      ? {
+          image: content?.image,
+          caption: section.kind === "mediaText" ? content?.caption : undefined,
+        }
+      : undefined,
     // Where a cut-out may be chosen: a split hero's own picture, with no film over it.
     cutoutSurfaces:
       section.kind === "hero" && cutoutLayout(look.layout) && !content?.image?.film
@@ -464,7 +471,10 @@ export function SelectedSection({
   // an uploaded file leaves with the change that brought it. The click on the picture shown is the
   // confirmation a stored file's place asks for (media-storage.md §2): the photo library keeps it.
   const choosePicture = (
-    { cutout, ...args }: { src?: string; asset?: string; alt?: string; cutout?: true },
+    {
+      cutout,
+      ...args
+    }: { src?: string; asset?: string; alt?: string; caption?: string; cutout?: true },
     file?: { path: string; data: string },
     item?: number,
   ) =>
@@ -698,6 +708,7 @@ export function SelectedSection({
               page={section.page}
               section={section.section}
               image={section.picture.image}
+              caption={section.picture.caption}
               label={
                 ["text", "callToAction", "features"].includes(section.kind)
                   ? "Background picture"
@@ -721,13 +732,14 @@ export function SelectedSection({
               busy={busy}
             />
           )}
-        {section.itemPictures.map(({ index, label, image }) => (
+        {section.itemPictures.map(({ index, label, image, caption }) => (
           <SectionPicture
             key={`${index}:${pictureValue(image)}`}
             page={section.page}
             section={`${section.section}-${index + 1}`}
             label={label}
             image={image}
+            caption={caption}
             change={(args, file) => void choosePicture(args, file, index)}
             busy={busy}
           />
