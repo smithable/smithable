@@ -480,13 +480,13 @@ test("a sound field: stored as a document is, with its own input and player, and
     '"voice": { kind: "file", sound: true, data: stopData',
   );
   expect(at("src/generated/stop.server.ts")).toContain("deleteFile(row.voice,");
-  expect(at("src/generated/stop.server.ts")).toContain("generated: z.literal(true).optional()");
+  expect(at("src/generated/stop.schema.ts")).toContain("generated: z.literal(true).optional()");
   expect(at("src/kit/SoundInput.tsx")).toContain("<audio");
   // An app without one gets no player, and its document's field says nothing of sounds.
   const plain = app("paper: file");
   expect(plain("src/kit/SoundInput.tsx")).toBeUndefined();
   expect(plain("src/generated/uploads.ts")).not.toContain("sound: true");
-  expect(plain("src/generated/stop.server.ts")).not.toContain("generated: z.literal(true)");
+  expect(plain("src/generated/stop.schema.ts")).not.toContain("generated: z.literal(true)");
 });
 
 test("a required picture's sample rows are inserted only with their picture", () => {

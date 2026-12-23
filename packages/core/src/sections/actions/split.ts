@@ -2,10 +2,10 @@
 import { type Entry, type ParseContext, readNameList, readString } from "../../context.js";
 import {
   type FieldIR,
+  isSound,
   type ModelIR,
   type SemanticText,
   type StandardActionIR,
-  isSound,
   storesFiles,
   storesPictures,
 } from "../../ir.js";

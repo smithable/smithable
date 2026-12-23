@@ -247,7 +247,8 @@ const changeField: Operation<{ model: string; field: string; type: string; renam
         ? "unique by itself"
         : t.kind === "relation" && t.many
           ? "a list of records"
-          : t.kind === "scalar" && ["picture", "pictures", "file", "files", "sound"].includes(t.name)
+          : t.kind === "scalar" &&
+              ["picture", "pictures", "file", "files", "sound"].includes(t.name)
             ? `a ${t.name}`
             : undefined;
       if (why)

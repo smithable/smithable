@@ -280,7 +280,13 @@ const page = (starts: string, flag = 2) =>
 test.each([
   ["mp3 without a tag", FRAME, "a.mp3", "mp3", "audio/mpeg"],
   ["mp3 after a tag", tagged(0) + FRAME, "A.MP3", "mp3", "audio/mpeg"],
-  ["mp3 after a tag with a foot, and another", tagged(16) + tagged(0) + FRAME, "a.mp3", "mp3", "audio/mpeg"],
+  [
+    "mp3 after a tag with a foot, and another",
+    tagged(16) + tagged(0) + FRAME,
+    "a.mp3",
+    "mp3",
+    "audio/mpeg",
+  ],
   ["m4a by its main brand", box("M4A isom"), "a.m4a", "m4a", "audio/mp4"],
   ["m4a by another of its brands", box("mp42isomM4A "), "a.m4a", "m4a", "audio/mp4"],
   ["ogg with vorbis", page("\x01vorbis"), "a.ogg", "ogg", "audio/ogg"],

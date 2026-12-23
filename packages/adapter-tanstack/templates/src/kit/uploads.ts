@@ -622,7 +622,8 @@ export function saveFile(
   const path = join(uploadsDir(), file);
   store(path, bytes, held);
   // The name as the person knew it, without a path, at most 200 characters.
-  const shown = (name.split(/[\\/]/).at(-1) ?? "").slice(-200) || `${sound ? "sound" : "document"}.${kind.ext}`;
+  const shown =
+    (name.split(/[\\/]/).at(-1) ?? "").slice(-200) || `${sound ? "sound" : "document"}.${kind.ext}`;
   return { file, name: shown, type: kind.type, size: bytes.length };
 }
 
