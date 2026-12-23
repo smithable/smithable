@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import {
+  animate,
   type Frame,
   type Mood,
   moves,
@@ -85,5 +86,15 @@ test("nothing moves while the tab is hidden, and nothing is left running once st
   changed();
   expect(shown).toEqual(["work", "workdown", "work"]);
   stop();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("asked for less motion, each pose is one still frame and no timer runs", () => {
+  vi.useFakeTimers();
+  const page = { hidden: false, addEventListener: () => {}, removeEventListener: () => {} };
+  const shown: Frame[] = [];
+  for (const pose of ["work", "speak", "sorry"] as const)
+    animate(pose, "calm", true, (f) => shown.push(f), page as unknown as Seen);
+  expect(shown).toEqual(["work", "calm", "sorry"]);
   expect(vi.getTimerCount()).toBe(0);
 });

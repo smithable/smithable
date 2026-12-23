@@ -103,6 +103,19 @@ export function* moves(
 /** The part of the document that says whether the tab is seen. */
 export type Seen = Pick<Document, "hidden" | "addEventListener" | "removeEventListener">;
 
+/** Shows a pose: the one still frame when less motion is asked for, else the moves from `was`. */
+export function animate(
+  pose: Pose,
+  was: Pose | undefined,
+  lessMotion: boolean,
+  show: (frame: Frame) => void,
+  page: Seen,
+): () => void {
+  if (!lessMotion) return play(moves(pose, was), show, page);
+  show(still(pose));
+  return () => {};
+}
+
 /** Shows the moves on a timer while the tab is seen; the returned function stops it. */
 export function play(
   steps: Iterator<[Frame, number]>,

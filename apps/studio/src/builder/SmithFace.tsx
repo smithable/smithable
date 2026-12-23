@@ -2,7 +2,7 @@
 // moving a little (smith-face.ts).
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import badge from "../brand/smith/smith-badge.webp";
-import { FRAMES, type Frame, type Mood, moves, type Pose, play, poseOf, still } from "./smith-face";
+import { animate, FRAMES, type Frame, type Mood, type Pose, poseOf, still } from "./smith-face";
 
 export type { Mood };
 
@@ -24,8 +24,7 @@ export function SmithFace({ mood, explaining = false }: { mood: Mood; explaining
   useLayoutEffect(() => {
     const from = was.current;
     was.current = pose;
-    if (calm) return setFrame(still(pose));
-    return play(moves(pose, from), setFrame, document);
+    return animate(pose, from, calm, setFrame, document);
   }, [pose, calm]);
   return (
     <span
