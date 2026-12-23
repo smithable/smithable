@@ -1,11 +1,16 @@
 import {
   applyOperation,
+  type Language,
   type OperationArgs,
+  type PageIR,
+  type PageSection,
   type ProjectFiles,
   pageAccess,
   pageModels,
+  partSections,
   sensitiveKind,
   validateAuth,
+  validateContent,
   validateSpec,
 } from "@smithable/core";
 
@@ -90,6 +95,86 @@ export function dropClosedShortcuts(files: ProjectFiles, done: Step[]): ProjectF
     if (!result.ok) continue;
     next = result.files;
     done.push(step);
+  }
+  return next;
+}
+
+/** What a button moved to a form says: the kit's own words for it (contactUs). */
+const TO_FORM: Record<Language, string> = { en: "Contact us", sv: "Kontakta oss" };
+
+/**
+ * No button of a public page leads a visitor to a page they cannot open: it goes to a form they can
+ * send (this page's own first), and with none it is left out, a call to action with it. The way in
+ * for the team is Sign in, in the top bar. Where anyone may make an account the button stays: the
+ * page opens for them. Run on the finished files, as closing records closes pages (T4951). Decided
+ * by who may open the page, never by a name.
+ */
+export function openButtons(files: ProjectFiles, done: Step[]): ProjectFiles {
+  let next = files;
+  const now = () => {
+    const ir = validateSpec({ path: "smithable.yml", text: next.spec }).ir;
+    const auth = ir && validateAuth({ path: "smithable.auth.yml", text: next.auth ?? "" }, ir).auth;
+    return ir && auth ? { ir, auth } : undefined;
+  };
+  const apply = (op: string, args: OperationArgs): boolean => {
+    const result = applyOperation(next, op, args);
+    if (!result.ok) return false;
+    next = result.files;
+    done.push({ op, args });
+    return true;
+  };
+  const start = now();
+  if (!start || start.auth.signIn === "none" || start.auth.signIn.selfSignUp) return files;
+  const { pages: open, create } = start.auth.public;
+  const { content } = validateContent(
+    { path: "smithable.content.yml", text: files.content ?? "" },
+    start.ir,
+  );
+  const says = TO_FORM[content?.language ?? "en"];
+  const shut = (id: string | undefined) => id !== undefined && !open.includes(id);
+  const formOn = (page: PageIR) =>
+    partSections(page).find((s) => s.kind === "contact" && s.form && create.includes(s.form))?.name;
+  /** Leads a button to the form there is, or takes it away; its words were the closed page's. */
+  const mend = (page: string, section: PageSection, key: "button" | "secondButton") => {
+    const pages = now()?.ir.pages.filter((p) => open.includes(p.id)) ?? [];
+    const own = pages.find((p) => p.id === page);
+    const to = [...(own ? [own] : []), ...pages].find(formOn);
+    // One button to the form is enough: a hero's second one is left out beside it.
+    const beside = key === "secondButton" && own?.sections.find((s) => s.name === section.name);
+    const twice = beside && to && beside.buttonSection === formOn(to) && !beside.hideButton;
+    const led =
+      to && !twice ? { [key]: to.id, [`${key}Section`]: formOn(to) as string } : { [key]: "none" };
+    if (section.kind === "callToAction" && !to)
+      return apply("removeSection", { page, section: section.name });
+    const at = section.kind === "hero" ? {} : { section: section.name };
+    if (!apply("setHeroButtons", { page, ...at, ...led })) return false;
+    // Refused where there was no text to take away, which is as it should be.
+    const text = to && !twice ? says : "";
+    apply("setTexts", { texts: { [`pages.${page}.${section.name}.${key}`]: text } });
+    return true;
+  };
+  for (const { id } of start.ir.pages.filter((p) => open.includes(p.id))) {
+    const parts = () => {
+      const page = now()?.ir.pages.find((p) => p.id === id);
+      return page ? partSections(page) : [];
+    };
+    for (const section of parts()) {
+      if (shut(section.button)) mend(id, section, "button");
+      if (shut(section.secondButton)) mend(id, section, "secondButton");
+    }
+    // A button that names no page opens where the page's others do, or the app's first page.
+    const ir = now()?.ir;
+    const first = ir?.navigation
+      .flatMap((m) => m.pages)
+      .find((p) => ir.pages.find((o) => o.id === p)?.pattern.kind !== "landing");
+    const unsaid = parts().find((s) => s.button && !s.buttonSection)?.button ?? first;
+    if (!shut(unsaid)) continue;
+    for (const section of parts())
+      if (
+        !section.button &&
+        (section.kind === "callToAction" || (section.kind === "hero" && !section.hideButton))
+      )
+        mend(id, section, "button");
   }
   return next;
 }

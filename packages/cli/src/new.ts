@@ -68,6 +68,7 @@ import {
   publicNote,
   publicRecords,
   starterFor,
+  withOpenButtons,
 } from "./new-access.js";
 import { build, KEPT_THEME, STOPPED_AFTER_PASS, STOPPED_UNCHANGED } from "./new-build.js";
 import {
@@ -767,6 +768,7 @@ export async function create(
   const given = website ? (answeredAlone ?? "") : (description ?? edited ?? answeredAlone);
   const kept = keptPrivate(files, given);
   files = kept.files;
+  if (given !== undefined && !website) files = withOpenButtons(files);
   if (kept.assumption && draft) draft.assumptions = [...(draft.assumptions ?? []), kept.assumption];
   else if (kept.assumption) io.out(`${kept.assumption.question} ${kept.assumption.chosen}\n`);
   if (draft && description) {

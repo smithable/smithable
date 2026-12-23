@@ -320,26 +320,87 @@ const takesForm = (model: string, open: PageIR[]) =>
       p.sections.some((s) => s.form === model),
   );
 
-function formMissing(app: App, said: string): Unkept | undefined {
+/** Where another clause of a sentence begins: after a comma, a dash, or at an "and" with a subject of its own. */
+const CLAUSES =
+  /(?<=[,;:])|(?<=\s[-\u2013\u2014]\s)|(?<=\s)(?=(?:and|but|while|whereas|plus|och|men|medan|samt) (?:an? |the |our |their |they |we |it |there |visitors? |people |customers? |staff |team |crew |members? |employees? |admins? |en |ett |vår|vi |de |det |personalen |medlemmar))/iu;
+/** A clause that says who does it: no part of a list going on ("…, and send an enquiry"). */
+const SUBJECT =
+  /^\W*(?:(?:and|but|while|whereas|where|so|plus|och|men|medan|där|så) )?(?:visitors?|people|any(?:one|body)|every(?:one|body)|customers?|guests?|clients?|it|there|we|you|besökare|kunder|alla|det|vi|man)(?!\p{L})/iu;
+/** A clause that says when or for whom the next one holds: "Once signed in, visitors can …". */
+const LEADS =
+  /^\W*(?:if|when|once|after|as|for|in|on|with|to|om|när|efter|för|i|på|med)(?!\p{L})/iu;
+/** A clause that goes on about the one before it: "a contact form, for members", "…, members only". */
+const TAIL =
+  /^\W*(?:(?:but|and|men|och) )?(?:for|to|only|just|which|that|who|where|visible|open|available|used|för|till|endast|bara|som|där|\p{L}+ only)(?!\p{L})/iu;
+/** Who may use the form named just before, in a sentence of its own: "Only members may use it." */
+const OF_IT =
+  /(?<!\p{L})(?:us(?:e|es|ing)|fill|send|submit|open|access|reach|see)(?: in| out)? (?:it|them|(?:the|this|that) (?:[\p{L}-]+ )?form)(?!\p{L})|(?<!\p{L})(?:it|they|(?:the|this|that) (?:[\p{L}-]+ )?forms?) (?:is|are|needs?|requires?|should|must|can|may|will)(?!\p{L})|(?<!\p{L})(?:den|det|formuläret) (?:är|ska|kräver|får|kan)(?!\p{L})|(?<!\p{L})(?:använd\p{L}*|fyll\p{L}*|skick\p{L}*)(?: i| in)? (?:den|det|formuläret)(?!\p{L})/iu;
+/** The one form there is, not one of several. */
+const THE_FORM =
+  /(?<!\p{L})(?:the|this|that) (?:[\p{L}-]+ ){0,2}form(?!\p{L})|formuläret(?!\p{L})/iu;
+
+/** The clause at `at`, with those before it that it goes on from and those after that add to it. */
+function clauseAt(sentence: string, at: number): string {
+  const clauses = sentence.split(CLAUSES);
+  let from = 0;
+  for (let end = clauses[0]?.length ?? 0; end <= at && from < clauses.length - 1; )
+    end += clauses[++from]?.length ?? 0;
+  let to = from;
+  while (from > 0 && !SUBJECT.test(clauses[from] ?? "")) from -= 1;
+  if (from > 0 && LEADS.test(clauses[from - 1] ?? "")) from -= 1;
+  while (TAIL.test(clauses[to + 1] ?? "")) to += 1;
+  return clauses.slice(from, to + 1).join("");
+}
+
+/** A form a text names: not wanted (or not yet), kept to those who sign in, or for visitors. */
+interface FormNamed {
+  off: boolean;
+  kept: boolean;
+  /** It is "the form", so what is said of it holds wherever the text means a form. */
+  the: boolean;
+}
+
+function formsNamed(text: string, signsUp: boolean): FormNamed[] {
+  const sentences = text.split(/[.!?\n]+/);
+  return sentences.flatMap((sentence, i) => {
+    const sent =
+      signsUp && !/visitor|besökare/i.test(sentence)
+        ? []
+        : [...sentence.matchAll(FORM_SENT)].filter(
+            (m) =>
+              !BY_PHONE.test(sentence.slice(0, m.index)) &&
+              !THEN_BY_PHONE.test(sentence.slice(m.index + m[0].length)),
+          );
+    const called = FORM_NAMED.exec(sentence);
+    const next = sentences[i + 1] ?? "";
+    const both = `${sentence}. ${next}`;
+    return [...sent, ...(called ? [called] : [])].map((m) => {
+      // A name found from an early word ("contact us through a form") is at its end.
+      const clause = clauseAt(sentence, m.index + m[0].length - 1);
+      return {
+        off: NEGATED.test(both) || LATER.test(both),
+        // A word such as "team" speaks for the clause it stands in, not for the whole description.
+        kept: CLOSED.test(clause) || (CLOSED.test(next) && OF_IT.test(next)),
+        the: THE_FORM.test(clause),
+      };
+    });
+  });
+}
+
+/**
+ * Whether a form for visitors is promised: by the person, or where they name none by the app's own
+ * words, which the model wrote. Those never say that a form the person asked for is kept to some.
+ */
+function formPromised(own: FormNamed[], apps: FormNamed[]): boolean {
+  if (own.some((f) => f.off || (f.kept && f.the))) return false;
+  return own.length ? own.some((f) => !f.kept) : apps.some((f) => !f.off && !f.kept);
+}
+
+function formMissing(app: App, own: string, apps: string): Unkept | undefined {
   // Where people make their own account, what they send may be theirs once signed in, unless the
   // sentence says visitors do.
-  const signsUp = app.auth?.signIn !== "none" && app.auth?.signIn.selfSignUp;
-  const sentences = said.split(/[.!?\n]+/);
-  const forms = sentences.flatMap((sentence, i) => {
-    const sent =
-      (!signsUp || /visitor|besökare/i.test(sentence)) &&
-      [...sentence.matchAll(FORM_SENT)].some(
-        (m) =>
-          !BY_PHONE.test(sentence.slice(0, m.index)) &&
-          !THEN_BY_PHONE.test(sentence.slice(m.index + m[0].length)),
-      );
-    return sent || FORM_NAMED.test(sentence) ? [`${sentence}. ${sentences[i + 1] ?? ""}`] : [];
-  });
-  // One mention of a form that is kept to some, or not wanted, in its sentence or the next, is a
-  // silence for all of them.
-  const promises =
-    forms.length > 0 && !forms.some((f) => CLOSED.test(f) || NEGATED.test(f) || LATER.test(f));
-  if (!promises) return undefined;
+  const signsUp = Boolean(app.auth && app.auth.signIn !== "none" && app.auth.signIn.selfSignUp);
+  if (!formPromised(formsNamed(own, signsUp), formsNamed(apps, signsUp))) return undefined;
   const open = openPages(app);
   const added = app.auth?.public.create ?? [];
   if (added.some((m) => takesForm(m, open) && takesWords(app, m))) return undefined;
@@ -432,12 +493,12 @@ function read(files: Record<string, string | undefined>): App | undefined {
   };
 }
 
-/** What the description and the app's own words promise, as one text; the app's own last. */
-function promised({ ir, content }: App, description: string): string {
+/** What the app's own words promise: its description and its privacy page. */
+function appsWords({ ir, content }: App): string {
   const privacy = ir.pages
     .filter((p) => p.pattern.kind === "legal")
     .map((p) => content.pages[p.id]?.privacy?.custom ?? "");
-  return [asked(description), ir.app.description ?? "", ...privacy].join("\n");
+  return [ir.app.description ?? "", ...privacy].join("\n");
 }
 
 /**
@@ -450,14 +511,15 @@ export function unkeptPromises(
 ): Unkept[] {
   const app = read(files);
   if (!app) return [];
-  const said = promised(app, description);
+  const own = asked(description);
+  const apps = appsWords(app);
+  const said = `${own}\n${apps}`;
   const text = wanted(said);
   // Contact details and a form are for visitors: in an app for a team alone the words are about
   // its records.
-  const visited =
-    openPages(app).length > 0 || readDescription(asked(description)).visitors === "read";
+  const visited = openPages(app).length > 0 || readDescription(own).visitors === "read";
   const found = [
-    ...(visited ? [contactMissing(app, text), formMissing(app, said)] : []),
+    ...(visited ? [contactMissing(app, text), formMissing(app, own, apps)] : []),
     photosMissing(app, text),
     ...pagesMissing(app, said),
   ].filter((u): u is Unkept => u !== undefined);
@@ -475,7 +537,7 @@ export function photosToAdd(
 ): string[] {
   const app = read(files);
   if (!app) return [];
-  const text = wanted(promised(app, description));
+  const text = wanted(`${asked(description)}\n${appsWords(app)}`);
   if (!PHOTOS.test(text)) return [];
   const open = openPages(app);
   const shown = pictured(app, open);

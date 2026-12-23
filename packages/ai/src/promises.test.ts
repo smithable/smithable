@@ -132,6 +132,43 @@ test("the app's own description is a promise too, whatever was asked", () => {
   expect(names({ ...bare, "smithable.yml": says }, members)).toEqual([]);
 });
 
+test.each([
+  // The hosted owner walk's own words (T5036).
+  "A website for a roofing firm. Visitors see our services, and send an enquiry asking for a quote. We see the enquiries and get an e-mail for each.",
+  "A roofer's site with a quote enquiry form, plus an enquiry book for the team.",
+  "Visitors send us an enquiry, and the team follows it up.",
+  "Our crew keeps the projects current. Visitors send us an enquiry.",
+  "A site for our firm. Visitors send an enquiry. The team signs in to read what came.",
+  "Staff fill in a feedback form. There is also a contact form.",
+  "Personalen loggar in. Besökare skickar en förfrågan, och personalen svarar.",
+])("a word for the team silences only its own clause: %s", (text) => {
+  expect(names(bare, text)).toEqual([FORM]);
+});
+
+test.each([
+  "A public site for a club. A contact form, for members.",
+  "A public site for a club. Add a contact form, members only.",
+  "A public site for a club. Add a contact form, which only staff may open.",
+  "Once signed in, visitors can send an enquiry.",
+  "Members can log in, read the news, and send an enquiry.",
+  "Members get a calendar, a price list and a contact form.",
+  "Visitors read our news. Add a contact form. Photos of boats too. The contact form is for members.",
+])("said of the form itself in a clause beside it, it still does: %s", (text) => {
+  expect(names(bare, text)).not.toContain(FORM);
+});
+
+test("the app's own description, which a model wrote, silences nothing the person asked for", () => {
+  const says = (description: string) => ({
+    ...bare,
+    "smithable.yml": SPEC.replace("  name: Bare", `  name: Bare\n  description: ${description}`),
+  });
+  const asks = "Visitors send us an enquiry.";
+  expect(names(says("A site with a contact form for the team."), asks)).toEqual([FORM]);
+  expect(names(says("A site. The contact form is for members only."), asks)).toEqual([FORM]);
+  // Nor does it promise visitors a form of the team's.
+  expect(names(says("A site with a contact form for the team."), "A site for boats.")).toEqual([]);
+});
+
 /** The starters as they are, each against the description that makes it. */
 const examples = import.meta.glob("../../../examples/*/smithable*.yml", {
   query: "?raw",

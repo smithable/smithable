@@ -18,7 +18,7 @@ import { rejectUnsafeText } from "./text-safety.js";
 
 export type { Condition } from "./ir.js";
 
-import { capitalize, plural } from "./naming.js";
+import { article, capitalize, plural } from "./naming.js";
 import { pageModel, patternInfo } from "./patterns.js";
 import { FIELD_NAME_PATTERN, nameRule } from "./sections/names.js";
 import { didYouMean } from "./suggest.js";
@@ -731,7 +731,7 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
       ctx.error(
         at,
         "invalid-api",
-        `"${name}" changes a ${action.on}, which "api" does not offer: add ${action.on} to "models".`,
+        `"${name}" changes ${article(action.on)}, which "api" does not offer: add ${action.on} to "models".`,
       );
   }
   // A key with a role that may read the model reads its personal data too.
@@ -1104,7 +1104,7 @@ function checkAgainstSpec(
         ctx.warning(
           at,
           "contact-form-closed",
-          `The ${what} on the ${name} page adds a ${form}, but visitors may not add one, so nobody without an account can send it.`,
+          `The ${what} on the ${name} page adds ${article(form)}, but visitors may not add one, so nobody without an account can send it.`,
           `Add ${form} to "create" under "public".`,
         );
     }
@@ -1112,22 +1112,14 @@ function checkAgainstSpec(
   // A model visitors may add needs a way for them to add it: a public page's form (a contact
   // section's, an order page's) or its own public page, or the API (T2587). Without one, its
   // record pages offer visitors no Add button, and nothing else does either.
-  const publicPages = ir.pages.filter((p) => auth.public.pages.includes(p.id));
-  // Offered by the API, the model is reached without a key too: a program with none is a visitor,
-  // which adds what public.create allows (api in docs/spec/v0.1.md).
-  const offered = (name: string) =>
-    auth.api !== undefined &&
-    (auth.api.models === "all" ? !auth.api.except.includes(name) : auth.api.models.includes(name));
+  const unreached = unreachedCreates(ir, auth);
   if (auth.signIn !== "none")
     for (const { name, at } of publicNodes.create ?? []) {
-      const reached = publicPages.some(
-        (p) => patternInfo(p).forms().includes(name) || pageModel(p) === name,
-      );
-      if (!reached && !offered(name))
+      if (unreached.includes(name))
         ctx.warning(
           at,
           "public-create-unreached",
-          `Visitors may add a ${name}, but no public page has a form for it, so they have nowhere to add one.`,
+          `Visitors may add ${article(name)}, but no public page has a form for it, so they have nowhere to add one.`,
           `Add a contact section with "form: ${name}" or an order page into ${name} to a public page, or take ${name} out of "create".`,
         );
     }
@@ -1364,4 +1356,20 @@ function checkAgainstSpec(
       `List them under "public: pages", or enable sign-in.`,
     );
   }
+}
+
+/** The models visitors may add with no public page, and no API, to add them by. */
+export function unreachedCreates(ir: SpecIR, auth: AuthIR): string[] {
+  if (auth.signIn === "none") return [];
+  const publicPages = ir.pages.filter((p) => auth.public.pages.includes(p.id));
+  // Offered by the API, the model is reached without a key too: a program with none is a visitor,
+  // which adds what public.create allows (api in docs/spec/v0.1.md).
+  const offered = (name: string) =>
+    auth.api !== undefined &&
+    (auth.api.models === "all" ? !auth.api.except.includes(name) : auth.api.models.includes(name));
+  return auth.public.create.filter(
+    (name) =>
+      !offered(name) &&
+      !publicPages.some((p) => patternInfo(p).forms().includes(name) || pageModel(p) === name),
+  );
 }

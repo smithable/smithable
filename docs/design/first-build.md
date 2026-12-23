@@ -113,7 +113,7 @@ A first version is checked against its own words before it is shown (`packages/a
 | Promised | Kept when |
 | - | - |
 | Contact details | A page visitors open has a contact section with a phone number or an email; an address or opening hours when those are named |
-| A form (a contact form, an enquiry, a quote asked for) | Visitors may add the record, a page they open has its form, and the form has room for what they write: anything beside a person's own name, an email and a box to tick (a newsletter's sign-up has none). A sentence that mentions staff, members or signing in, or keeps visitors out, is never read as a promise of one |
+| A form (a contact form, an enquiry, a quote asked for) | Visitors may add the record, a page they open has its form, and the form has room for what they write: anything beside a person's own name, an email and a box to tick (a newsletter's sign-up has none). A clause that keeps it to staff, members or those who sign in is never read as a promise of one, and speaks for no other clause: "send an enquiry, and the team follows it up" is a promise. Only the person's own words keep a form they asked for to some, never the app's description, which a model wrote |
 | Photos | Records have a picture field, or there is a gallery; where the sentence shows them to visitors, one they can see |
 | A page ("a page for each project", "an about page", a FAQ, a blog, testimonials) | A page or section has that word in its name, title, kind or records; one they may open, when the sentence is about visitors |
 
@@ -127,6 +127,10 @@ What the model can build goes back to it once, with the operations that add it, 
 - When the access file comes out changed, or a new flaw does, whose own round might open something, the round's additions are left out and the model is told why.
 
 What would need more is named, and the person says.
+
+A record that visitors may add and no page they open has a form for is said the same way, by the record's name, whatever the description says: the check finds it by the spec's shape.
+
+**A button leads where a visitor may go.** Once the records are closed (T4951), a button of a public page to a page visitors cannot open leads to the form they can send, or is left out when there is none, with the call to action that is nothing without it. Who may open the page decides, never its name. Where anyone may make an account the button stays, since the page opens for them.
 
 What is still missing is said by Smith with the draft's assumptions ("A first version without …"), by name, with one press to add what can be added. What only the owner knows is asked for, never made up: a phone number that the description does not give. Photos that have a place and no picture are said once the library's pictures are chosen, a gallery with none among them, and a record that only those who sign in see, when no other has a place.
 
