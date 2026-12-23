@@ -392,6 +392,20 @@ describe("removeQuery and renameQuery", () => {
     expect(renamed.files.spec).toContain("latest: { query: newest, limit: 5 }");
     expect(renamed.files.spec).toContain("queries:\n  newest:");
   });
+
+  test("a mail that lists it holds its removal and follows its rename", () => {
+    const mail =
+      'timers:\n  morning: { every: day, at: "06:30" }\noutgoing:\n  latest:\n    when: morning\n    to: mail\n    recipient: admin\n    list: { query: lately, columns: [number] }\n';
+    const files = { spec: `${added.files.spec.trimEnd()}\n${mail}`, auth };
+    expect(applyOperation(files, "removeQuery", { query: "lately" })).toMatchObject({
+      ok: false,
+      message: '"latest" under outgoing lists the query "lately"; change or remove it first.',
+    });
+    const renamed = applyOperation(files, "renameQuery", { from: "lately", to: "newest" });
+    if (!renamed.ok) throw new Error(renamed.message);
+    expect(renamed.files.spec).toContain("list: { query: newest, columns: [number] }");
+    expect(renamed.files.spec).not.toContain("lately");
+  });
 });
 
 test("trash: true on a model is read, setTrash turns it on and off, and off asks first", () => {
