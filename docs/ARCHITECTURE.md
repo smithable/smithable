@@ -12,10 +12,7 @@ This document records architectural decisions. When a decision changes, update i
  smithable.context.yml    HOW to implement it (stack, conventions, implementation guidance)
  smithable.kept.yml       WHAT THE OWNER EXPECTS (rules to keep checked)
         │
-        ▼  parse + validate
- Semantic model
-        │
-        ▼  normalize (defaults, references resolved)
+        ▼  parse + validate (straight from YAML; defaults applied, references resolved)
  Smithable IR             technology-independent
         │
         ▼  adapter (v1: TanStack)
@@ -255,7 +252,7 @@ queue compositions in CRM/invoicing cover workflow needs; no new page kind or ta
 
 ## 3. Companion files
 
-`smithable.yml` stays focused on functionality. Five companion files hold concerns that would otherwise clutter it. All of them are validated by JSON Schema, modified through operations, and edited with comment-preserving writes. Only `smithable.context.yml` may mention technology.
+`smithable.yml` stays focused on functionality. Six companion files hold concerns that would otherwise clutter it (`COMPANIONS` in core), beside the language files (`smithable.content.<language>.yml`) and themes (`themes/<name>.yml`). Five are the `smithable.*.yml` files below, validated by JSON Schema; the sixth is the sample users, `samples/people.yml` (§6.2). All six are modified through operations and edited with comment-preserving writes. Only `smithable.context.yml` may mention technology.
 
 ### 3.1 `smithable.auth.yml`: users, roles and exposure
 
@@ -424,7 +421,7 @@ The **only** way to change application semantics programmatically.
 
 - Each operation (`addModel`, `addField`, `changeField`, `renameField`, `renameModel`, `renamePage`, `removeField`, `addRelation`, `addPage`, `grant`, `addAction`, `renameAction`, `removeQuery`, `addExample`, …) has a JSON Schema for its arguments. A list of operations is applied as one change (`applyOperations` in core; the daemon's `/api/op` with `name: "batch"` and `args.operations`, for the wizard's edited proposal, studio-v3.md §4): each checked in turn, the first refusal failing the whole, one checkpoint. The same schema is used for CLI parsing, Studio forms and constrained AI output.
 - Code written for an action or a query follows an operation on it (2026-12-23). The compiler never touches it (§6.4), so the person's own act does: `removeAction` and `removeQuery` ask for confirmation while there is written code and then take it away, and `renameAction` and `renameQuery` move it, in the one change that undo takes back. Core knows only which files are written (`ProjectFiles.written`, from the host) and says in its effects which go or move; the host (`packages/cli/src/written-code.ts`) does it, renaming by the file's syntax tree.
-- An operation is a pure function `manifest → manifest` plus validation. Side effects (regeneration, migration) follow from the changed manifest, not from the operation itself.
+- An operation's `apply(editors, args, ir)` changes the file editors it is given and returns effects and notes; `applyOperation` wraps it in a pure function, from the project's files to the edited texts or a refusal, with validation. Side effects (regeneration, migration) follow from the changed manifest, not from the operation itself.
 - Applied operations are appended to an **operation log** (`.smithable/oplog.jsonl`, committed). Operations also report **effects**, such as a rename, so the migration step can rename a column instead of dropping and re-adding it.
 - **Edits preserve formatting.** Operations never re-serialize a file: a source editor splices text at the positions the YAML parser reports, so comments, alignment, flow style and blank lines outside the edited entry stay byte-for-byte identical. After every edit the result is re-parsed, and the operation is refused if the spec or content file would become invalid.
 - **A rename follows the name everywhere it is used:** the field's texts, tones, table columns and form order, a page's search, the model's formulas and their examples, aggregates over it from other models (`SUM(lines.amount)`), dashboard tiles and onboarding steps. A removal leaves onboarding steps and lists without the field, and is refused, naming the tile, while a dashboard tile counts on it.
@@ -446,12 +443,12 @@ Plugins ──────────────┘
 
 ## 5. Compiler, IR, adapters and plugins
 
-- **Parser/validator** → **semantic model** → **IR**. The IR has defaults applied, references resolved, derived facts computed (for example, a foreign key implied by `belongsTo`) and identifiers normalized. It carries no technology concepts.
+- **Parser/validator** → **IR**. Each section's `parse` builds its IR straight from the YAML; there is no separate semantic model stage. The IR has defaults applied, references resolved, derived facts computed (for example, a foreign key implied by `belongsTo`) and identifiers normalized. It carries no technology concepts.
 - **Adapter**: IR → a set of files, migrations, index entries, and build/run commands.
 - v1 has exactly one adapter: **TanStack Start + React + TypeScript + Tailwind + shadcn/ui + Drizzle + SQLite + Zod + Vite**.
 - The adapter boundary is kept clean inside the codebase, but the **adapter API is not published** until a second adapter exists. Designing a public API from one example produces the wrong API.
 - Generation is **deterministic and idempotent**: the same manifest and the same Smithable version produce byte-identical output. This is tested.
-- **Templates are real, checked code.** The app kit and generator templates are real TypeScript that is linted and type-checked, and the sample apps in `examples/` are generated, type-checked and tested on every `pnpm check`.
+- **Templates are real, checked code.** The app kit's files are real TypeScript as stored (`packages/adapter-tanstack/templates/`) and linted there. They are type-checked in generated apps, and so are the variants the generator makes of them and the long string templates in its own source: the sample apps in `examples/` are generated, type-checked and tested on every `pnpm check`, so what no example uses is not checked this way.
 
 **Every value once (2026-10-17, [design/words-once.md](design/words-once.md)).** A value the generated app uses in more than one file (a page's title, the app's name, a role's or a choice's label) is exported once from a generated module (`src/generated/app.ts`, `pages.ts`, the model modules) and imported where it is used; a literal is written only where a value is used in one file, and a scaffold file, written once, never copies a value that can change. A text change then touches one file, and Studio's preview updates it in place.
 
@@ -607,7 +604,7 @@ Re-adopting a project after detaching is not supported initially (see §15). The
 
 The index maps each semantic concept to its code: `concept ↔ files/symbols ↔ routes ↔ DB tables ↔ UI elements ↔ tests`, plus the concept's free text.
 
-- Most of it is **emitted by the compiler as a by-product**, since the compiler knows exactly what it generated: the adapter's `implementationIndex` lists each concept's files, symbols, routes, tables and tests. Custom files are covered by light static analysis: exported symbols, imports of generated symbols ("uses"), `// implements rule` markers and test names. The same analysis gives each rule its status (§2.3).
+- Its generated part is a **list written by hand** beside the generator, not a by-product of generation: the adapter's `implementationIndex` names the files, symbols, routes, tables and tests of the app, each model and field, each custom action and each page. Custom files are covered by light static analysis: exported symbols, imports of generated symbols ("uses"), `// implements rule` markers and test names. The same analysis gives each rule its status (§2.3).
 - It lives in the engine package `@smithable/index` (browser-compatible; the host passes in the files).
 - It is disposable and **computed on demand**: building it for the example apps takes milliseconds, so it is never stale. It will be stored (JSON, later SQLite) when size or query needs justify it.
 - Query API (used by AI tools, Studio and the CLI): `inspect(concept)`, `findImplementation(concept)`, `findTests(concept)`, `conceptsAt(file)`; `conceptForElement(id)` comes with visual selection (§10.3). `smithable inspect <concept> [--json]` prints a concept.
@@ -881,8 +878,10 @@ smithable/
     adapter-tanstack/  generator, app kit templates, migrations, index emission
     index/             index build + query API, context builder, plain-language summary
     ai/                providers, routing, policy, prompts
+    look-editor/       shared theme draft editor with public, local and Studio host adapters
     cli/               the host: CLI, Studio server (the daemon), MCP server, Git and
                        processes, the preview editor plugin (dev only)
+    create-smithable/  `npm create smithable`: runs `smithable new`
   apps/
     studio/            Builder + Studio web app: React + Vite + Tailwind + shadcn/ui
   examples/            one spec per starter (crm, …)
