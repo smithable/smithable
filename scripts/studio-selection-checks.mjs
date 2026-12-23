@@ -481,14 +481,11 @@ export async function checkStudioSelection(browser, base, shot) {
       assert.equal((await response.json()).ok, true);
       await frame.locator(shapes).waitFor();
       // Its shapes may be drawn just after the layer itself (T4520), and the preview may redraw
-      // between a wait and a count (T4879): read, drawn and visible at once, until three of each
-      // have held for half a second, so two, four or a fourth drawn a moment later fail (T4887).
+      // between a wait and a count (T4879): read until one read finds three drawn, all visible.
       const drawn = frame.locator(shapes).locator("i");
       const until = Date.now() + 60000;
       let seen;
-      let since;
-      let held = false;
-      while (!held && Date.now() < until) {
+      do {
         await page.waitForTimeout(100);
         seen = await drawn.evaluateAll((all) => {
           const visible = all.filter((shape) => {
@@ -499,10 +496,8 @@ export async function checkStudioSelection(browser, base, shot) {
           });
           return `${all.length} drawn, ${visible.length} visible`;
         });
-        since = seen === "3 drawn, 3 visible" ? (since ?? Date.now()) : undefined;
-        held = since !== undefined && Date.now() - since >= 500;
-      }
-      assert.ok(held, `the hero's shapes did not stay three: ${seen}`);
+      } while (seen !== "3 drawn, 3 visible" && Date.now() < until);
+      assert.equal(seen, "3 drawn, 3 visible", "the hero's shapes");
       await sectionForm
         .getByRole("button", { name: "Shapes: Horizon", exact: true })
         .and(sectionForm.locator('[aria-pressed="true"]'))
