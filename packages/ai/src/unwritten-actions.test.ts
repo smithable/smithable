@@ -31,7 +31,7 @@ const minute = step("addTimer", { name: "checkWebsites", cron: "* * * * *", run:
 const rest = (...answers: PlanAnswer[]) => {
   const named = answers
     .map((answer) => withoutUnwritten(files("status"), answer))
-    .reduce((before, answer) => namedAfter(before, answer, []), NOTHING_NAMED);
+    .reduce((before, answer) => namedAfter(before, answer, ["addField"]), NOTHING_NAMED);
   return buildOf(files("status"), planOf(named, {}).work, "check that the websites answer");
 };
 const fax = step("addAction", { action: "sendFax", intent: "Fax each owner." });
@@ -117,6 +117,12 @@ describe("an action whose code nobody has written", () => {
     expect(rest(operations(owner, check, minute), later)).toBeUndefined();
     const again = { ...later, leaves: [left, { wants, why: "It needs code." }] };
     expect(rest(operations(owner, check, minute), again)).toBeUndefined();
+    // One answer that names the part itself, in the action's own words.
+    const once = { ...both, leaves: [{ wants, why: "It needs code." }, left], work: [faxed] };
+    expect(rest(once)).toBeUndefined();
+    // Said to be done and named again all the same.
+    const twice = { ...again, settled: [{ part: 1, by: ["addField"] }] };
+    expect(rest(operations(owner, check, minute), twice)).toBeUndefined();
     expect(
       rest(operations(owner, check, minute), { ...later, leaves: [left, { part: 1 }] }),
     ).toBeUndefined();

@@ -125,10 +125,13 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
     (_, i) => !settled.includes(i + 1) && !left.some(({ part }) => part === i + 1),
   );
   const gaps: NamedGap[] = [];
-  for (const { wants, why, short } of [...left, ...silent]) {
-    const same = gaps.find((gap) => wordsOf(gap.wants).join(" ") === wordsOf(wants).join(" "));
-    if (!same) gaps.push({ wants, why: why || NO_REASON, ...(short ? { short: true } : {}) });
-    else if (short) same.short = true;
+  const same = (a: string, b: string) => wordsOf(a).join(" ") === wordsOf(b).join(" ");
+  const marked = [...left, ...before.gaps].filter((gap) => gap.short);
+  for (const { wants, why } of [...left, ...silent]) {
+    if (gaps.some((gap) => same(gap.wants, wants))) continue;
+    // Named again in the same words it is the same part, whatever the answer says of its number.
+    const lacks = marked.some((gap) => same(gap.wants, wants));
+    gaps.push({ wants, why: why || NO_REASON, ...(lacks ? { short: true } : {}) });
   }
   if (!gaps.length) return NOTHING_NAMED;
   const work = list(answer.work).flatMap((item) => {
