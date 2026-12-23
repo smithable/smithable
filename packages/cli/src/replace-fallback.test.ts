@@ -110,10 +110,18 @@ test("with no model set up the page says so, and the words are kept", async () =
   );
 });
 
-test("the starter made instead gets what was answered (T4951)", async () => {
+test("the starter made instead gets what was answered, and says what it closed (T4951)", async () => {
+  const closed = {
+    part: "visitors" as const,
+    question: "Who may read the Item records without signing in?",
+    chosen: "Nobody: kept private, since your description names no visitors.",
+    options: [],
+  };
+  const said: unknown[] = [];
   vi.mocked(create).mockReset();
   vi.mocked(create).mockImplementation(async (dir, _io, _starter, options = {}) => {
     if (!options.starterOnly) return 1;
+    options.onDraft?.({}, [closed]);
     mkdirSync(join(dir, "src", "db"), { recursive: true });
     writeFileSync(join(dir, "src", "db", "index.ts"), "");
     return 0;
@@ -121,6 +129,10 @@ test("the starter made instead gets what was answered (T4951)", async () => {
   const dir = tempDir("smithable-fallback-answers-");
   mkdirSync(join(dir, "node_modules"));
   const to = { describe: description, answers: "No, nothing" };
-  expect(await replaceProject(dir, { out: () => {}, err: () => {} }, to)).toBe(0);
+  const watch = (_stage: unknown, _draft: unknown, assumptions?: unknown[]) => {
+    said.push(...(assumptions ?? []));
+  };
+  expect(await replaceProject(dir, { out: () => {}, err: () => {} }, to, watch)).toBe(0);
+  expect(said).toEqual([closed]);
   expect(vi.mocked(create).mock.lastCall?.[3]).toMatchObject(to);
 });
