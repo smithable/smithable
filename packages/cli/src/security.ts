@@ -94,8 +94,10 @@ export interface Result {
   ok: boolean;
   /** One line per finding, or why the check could not run. */
   findings: string[];
-  /** False when the check could not run to its end: no findings then means nothing, and it fails. */
+  /** False when the check did not run to its end: no findings then means nothing, and it fails unless it was left out. */
   checked?: false;
+  /** Why this check is left out here on purpose: it neither passes nor fails, and is always named. */
+  leftOut?: string;
   /**
    * A scan's: what each finding is, in their order, whatever its line says of a version or a line
    * number that an update moves. A security update compares them with those from before it;
@@ -455,8 +457,24 @@ export function readGitleaks(r: Ran, text: string | undefined): Result {
   };
 }
 
+/**
+ * Whether code is scanned with Smithable's own rules only: on the hosted service. A workspace there
+ * is told its level; its image sets the other for whatever runs without one, as the weekly update.
+ */
+const ownRulesOnly = (env: NodeJS.ProcessEnv = process.env): boolean =>
+  Boolean(hostedLevel(env) || env.SMITHABLE_OWN_CODE_RULES?.trim());
+
 /** Risky code patterns in the app's source, generated and custom alike. */
 function code(dir: string): Result {
+  if (ownRulesOnly())
+    return {
+      what: TOOLS.semgrep.what,
+      by: "Smithable",
+      ok: true,
+      checked: false,
+      leftOut: "the hosted check uses Smithable's own rules, and there are none yet",
+      findings: [],
+    };
   const r = runTool(TOOLS.semgrep, dir, (src) => [
     "scan",
     "--config",
@@ -671,15 +689,17 @@ async function scans(dir: string, say: (what: string) => void = () => {}): Promi
  * findings that were there before it. A failed command, a check that could not run before or after
  * it (also when the other found nothing) and a finding that is new or more frequent refuse; so
  * does one that cannot be told from a new one, and a package known to be malicious, whoever
- * brought it.
+ * brought it. A check left out on purpose says nothing either way, and is named as that.
  */
 export function worsened(
   before: Result[],
   after: Result[],
-): { refused: string[]; carried: string[] } {
+): { refused: string[]; carried: string[]; leftOut: string[] } {
+  const leftOut = after.flatMap((r) => (r.leftOut ? [`${r.what}: ${r.leftOut}.`] : []));
   const refused: string[] = [];
   const carried: string[] = [];
   for (const now of after) {
+    if (now.leftOut) continue;
     const was = before.find(({ what }) => what === now.what);
     if (now.checked === false) refused.push(`${now.what}: this could not be checked.`);
     else if (was?.checked === false)
@@ -702,7 +722,7 @@ export function worsened(
       }
     }
   }
-  return { refused, carried };
+  return { refused, carried, leftOut };
 }
 
 /**
@@ -771,6 +791,10 @@ export async function checks(
 export function report(io: Io, level: Level, results: Result[]): number {
   io.out(`Security check (${level}):\n`);
   for (const r of results) {
+    if (r.leftOut) {
+      io.out(`  – ${r.what}: not run, ${r.leftOut}\n`);
+      continue;
+    }
     io.out(
       `  ${r.ok ? "✓" : "✗"} ${r.what} (${r.by})${r.ok ? "" : r.checked === false ? ": could not check" : `: ${r.findings.length} finding${r.findings.length === 1 ? "" : "s"}`}\n`,
     );
@@ -779,11 +803,14 @@ export function report(io: Io, level: Level, results: Result[]): number {
     for (const note of r.notes ?? []) io.out(`      ${note}\n`);
   }
   const failed = results.filter((r) => !r.ok).length;
-  const unchecked = results.filter((r) => r.checked === false).length;
+  const unchecked = results.filter((r) => r.checked === false && !r.leftOut).length;
+  const leftOut = results.filter((r) => r.leftOut).map((r) => r.what);
   io.out(
     failed
       ? `\n${failed} check${failed === 1 ? "" : "s"} failed${unchecked ? `, ${unchecked} of them because ${unchecked === 1 ? "it" : "they"} could not check: a check that did not run is never a pass` : ""}. Findings are never suppressed: fix them, or record an exception in the tool's own ignore file, visible in the project.\n`
-      : "\nAll checks passed.\n",
+      : leftOut.length
+        ? `\nAll checks that ran passed. Not run: ${leftOut.join(", ")}.\n`
+        : "\nAll checks passed.\n",
   );
   return failed ? 1 : 0;
 }
@@ -862,7 +889,7 @@ export async function security(dir: string, io: Io, level: Level): Promise<numbe
  * to be malicious (one that is, or no answer, leaves every version as it was), and keeps them only when the type check and
  * the tests pass and the normal scans ran and found nothing the version before did not have: an
  * old key in the history, or an advisory with no fix, is no reason to stay without the fixes
- * there are. One commit, undoable.
+ * there are. One commit, undoable, which names a scan that is left out here.
  */
 export function updateSecurity(dir: string, io: Io): Promise<number> {
   return projectCommand(dir, io, (root) => updateSecurityLocked(root, io));
@@ -892,7 +919,7 @@ async function updateSecurityLocked(dir: string, io: Io): Promise<number> {
       return 1;
     const after = await checks(dir, "normal");
     report(io, "normal", after);
-    const { refused, carried } = worsened(before, after);
+    const { refused, carried, leftOut } = worsened(before, after);
     if (refused.length) {
       io.err(
         `The update was not kept:\n${refused.map((why) => `  ${why}\n`).join("")}Fix these, or update the dependency by hand.\n`,
@@ -908,7 +935,7 @@ async function updateSecurityLocked(dir: string, io: Io): Promise<number> {
       return 0;
     }
     const commit = writes.commit(
-      "smithable: Apply security updates\n\nSmithable-Update: security\n",
+      `smithable: Apply security updates\n\n${leftOut.map((what) => `Not run, ${what}\n\n`).join("")}Smithable-Update: security\n`,
     );
     if (!commit.ok) {
       io.err(`Could not checkpoint the update: ${commit.out}\n`);
