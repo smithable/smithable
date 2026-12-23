@@ -63,6 +63,7 @@ import { warmTools } from "./project-worker.js";
 import { redoTarget } from "./redo.js";
 import {
   type AskingStage,
+  DESCRIBED,
   type MakingStage,
   type Replacement,
   reopenDatabase,
@@ -611,6 +612,8 @@ export async function studio(
         files?: { spec?: string; auth?: string; content?: string; ux?: string; context?: string };
         /** While a local model reads or drafts: which, how long so far, how much it wrote (T2913). */
         model?: ModelProgress;
+        /** A starter is being made instead of the description's app: said on the page. */
+        instead?: string;
         error?: string;
       }
     | undefined;
@@ -634,6 +637,15 @@ export async function studio(
   // A message for the first to open Studio, left by whoever made the project (a hosted
   // workspace says why a description could not be used), shown once.
   const noticeFile = join(dir, NOTICE);
+  /** The description a starter came instead of, until the person next sends Smith something. */
+  const describedFile = join(dir, DESCRIBED);
+  const described = () => {
+    try {
+      return readOwn(describedFile)?.trim() || undefined;
+    } catch {
+      return undefined;
+    }
+  };
   let notice = readTreeOrNone(noticeFile, 64 * 1024)
     ?.toString("utf8")
     .trim();
@@ -748,6 +760,7 @@ export async function studio(
       // Where Smith may hear and speak, from the same policy (smith-speech.md §3).
       speech: speechProviders(),
       ...(notice ? { notice, noticeId } : {}),
+      ...(described() ? { described: described() } : {}),
       ...(fallback ? { fallback } : {}),
       ...(making ? { making } : {}),
       ...(waiting.length ? { waiting } : {}),
@@ -785,8 +798,13 @@ export async function studio(
         dir,
         io,
         to,
-        (stage, draft, assumptions) => {
+        (stage, draft, assumptions, instead) => {
           if (!making) return;
+          // The failed draft's name and choices are not the starter's.
+          if (instead) {
+            const { files: _, assumptions: __, ...rest } = making;
+            making = { ...rest, instead };
+          }
           making = {
             ...making,
             stage,
@@ -840,7 +858,12 @@ export async function studio(
     if (making)
       making = result.ok
         ? undefined
-        : { ...making, stage: "failed", error: result.output.trim().split("\n").at(-1) };
+        : {
+            ...making,
+            stage: "failed",
+            // A plain sentence: the engine's own lines are for the log.
+            error: "The app could not be made just now. Your description is kept: try again.",
+          };
     send("making", making ?? null);
     send("changed", {});
     return result;
@@ -853,7 +876,9 @@ export async function studio(
   const settle = async (to: Asked): Promise<Asked> => {
     const description = (to.describe ?? "").trim();
     if (!to.ask || to.answers?.trim()) return to;
-    const open = await openQuestions(description, showModel);
+    // No questions is better than no app: the draft goes on without them.
+    const open = await openQuestions(description, showModel).catch(() => undefined);
+    if (!open) return to;
     const starter = to.starter ?? open.starter;
     if (open.questions.length === 0) return { ...to, ...(starter ? { starter } : {}) };
     if (making) making = { ...making, stage: "asking", questions: open.questions };
@@ -895,7 +920,13 @@ export async function studio(
     };
     void make().catch((error) => {
       replaceable = true;
-      if (making) making = { ...making, stage: "failed", error: String(error) };
+      log(String(error));
+      if (making)
+        making = {
+          ...making,
+          stage: "failed",
+          error: "The app could not be made just now. Your description is kept: try again.",
+        };
       send("making", making ?? null);
     });
   };
@@ -1028,6 +1059,9 @@ export async function studio(
           { ok: false, output: "Your app is being made. This can be done once it is in place." },
           409,
         );
+      // Sent to Smith: the kept description has done its work.
+      if (req.method === "POST" && url.pathname === "/api/ask" && described())
+        changeTree([{ path: describedFile, data: null }]);
       if (await opRoute(ctx, exchange)) return;
       // Builder showed the one-time notice: it is not given again. Only that one, by its id, so a
       // newer notice that came meanwhile stays to be shown, even in the same words (T1599, T1602).

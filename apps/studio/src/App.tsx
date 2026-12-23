@@ -271,6 +271,11 @@ export function App() {
     window.history.replaceState(null, "", url);
     if (id) void readAsked(id).then(setAsked);
   }, []);
+  // The description a starter came instead of goes back into the box, unsent, to try again.
+  const described = project?.described;
+  useEffect(() => {
+    if (described) setAsked(described);
+  }, [described]);
   // Leave feedback (A 242): open with what was said to Smith, if anything; this session's changes.
   const [feedback, setFeedback] = useState<string>();
   const [sessionStart] = useState(() => new Date().toISOString());

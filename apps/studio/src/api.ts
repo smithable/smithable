@@ -70,6 +70,8 @@ export interface Making {
   assumptions?: Assumption[];
   /** While a local model reads or drafts: which, how long so far, how much it wrote. */
   model?: { model: string; seconds: number; characters: number };
+  /** A starter is being made instead of the description's app, and why. */
+  instead?: string;
   /** What went wrong, when it failed. */
   error?: string;
 }
@@ -203,6 +205,8 @@ export interface Project {
   home?: string;
   /** A message for the first to open Studio, e.g. why a description could not be used. */
   notice?: string;
+  /** The description a starter came instead of, until something is sent to Smith. */
+  described?: string;
   /** This notice's own id, which Builder acknowledges (T1602). */
   noticeId?: string;
   /** The hosted beta's facts (smith-first.md §8): a sandbox's end, the invite page, the tester guide. */

@@ -174,6 +174,11 @@ export function Making({
           </div>
         </div>
       )}
+      {making.instead && !failed && (
+        <p role="status" className="rounded-md border border-line bg-accent-soft p-3 text-sm">
+          {making.instead}
+        </p>
+      )}
       {asking && <Questions questions={making.questions ?? []} />}
       {line && !asking && (
         <section aria-label="What it does" className="space-y-1">
