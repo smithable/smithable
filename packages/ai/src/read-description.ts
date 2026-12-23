@@ -340,31 +340,59 @@ export function readDescription(given: string): Reading {
   return { ...readWords(said, settled), visitors: settled.visitors, answered };
 }
 
-// "Can be viewed by members", "for members only", "after signing in": some may look, not anyone.
-const WHOM = "(?:(?:the|our|my|its|their|all|other|signed-in|logged-in) ){0,2}([a-z-]+)";
-const TO_SOME = [
-  `\\b(?:seen|viewed|browsed|read|visible|shown|available|accessible|open) (?:only )?(?:by|to|for) ${WHOM}`,
-  `\\bonly (?:by|to|for) ${WHOM}`,
-  "\\b([a-z]+)[- ]only\\b(?! (?:see|view|browse|read|look)\\b)",
-].map((form) => new RegExp(form, "gi"));
+// Who may look, said in the passive: "can be viewed by registered members". It closes unless it is
+// plainly anyone, so that an audience no list knows closes too; "viewed by week" names none.
+const SEEN_BY =
+  /\b(?:seen|viewed|viewable|browsed|read|readable|looked at|visible|shown|accessed|shared|restricted) (?:only )?(?:by|to|for|with) /gi;
+const OPEN_TO = /\b(?:available|accessible|open|limited|reserved) (?:only )?(?:to|for) /gi;
+const SEEN_ONCE = /\b(?:visible|viewable|shown|accessible) (?:only )?(?:after|once|when|if)\b/i;
+/** Whether the next few words name people. */
+const names = (whom: string) =>
+  has(whom.split(/\s+/, 4).join(" "), PEOPLE, TEAM, ME) && !PLAINLY_ANYONE.test(whom);
+const PLAIN_END =
+  "(?=$|[.,;:!?)\\n]| (?:and|or|online|to (?:see|view|browse|read|look)|who (?:wants?|visits?)|on the (?:internet|web)|without|at any time)\\b)";
+const PLAINLY_ANYONE = new RegExp(
+  `^(?:all )?(?:the )?(?:anyone|anybody|everyone|everybody|people|visitors?|(?:general )?public|whole world|world|all)${PLAIN_END}`,
+  "i",
+);
+const NOT_WHO = new RegExp(
+  `^(?:the )?(?:category|date|day|week|month|year|name|type|price|place|area|topic)${PLAIN_END}`,
+  "i",
+);
+const after = (text: string, form: RegExp) =>
+  [...text.matchAll(form)].map((found) => text.slice(found.index + found[0].length));
+const passiveLimit = (text: string) =>
+  SEEN_ONCE.test(text) ||
+  after(text, SEEN_BY).some((whom) => !PLAINLY_ANYONE.test(whom) && !NOT_WHO.test(whom)) ||
+  // "Open for lunch", "available to rent": it closes where it names people, or a "the" or "our".
+  after(text, OPEN_TO).some(
+    (whom) =>
+      names(whom) || (/^(?:the|our|my|its|their) /i.test(whom) && !PLAINLY_ANYONE.test(whom)),
+  );
+/** "Only for registered members", "members only": people named within the next few words. */
+const onlyFor = (text: string) =>
+  after(text, /\bonly (?:by|to|for) /gi).some(names) ||
+  [...text.matchAll(/\b([a-z]+)[- ]only\b(?! (?:see|view|browse|read|look)\b)/gi)].some(
+    ([, whom = ""]) => has(whom, PEOPLE, TEAM, ME),
+  );
+/** "Registered members can view it": people let in, not anyone. */
+const LET_IN =
+  /\b(?:registered|approved|invited|verified|paying|selected|authori[sz]ed|trusted|signed[- ]in|logged[- ]in) [a-z-]+ (?:can |may |will )?(?:see|view|browse|read|look)\b/i;
 const SIGNED_IN_TO_LOOK =
   /\b(?:sign|log)(?:s|ed|ging|ing)?[- ](?:in|up) to (?:see|view|browse|read|look)\b|\b(?:after|once|when|by) (?:they |you )?(?:are |have )?(?:sign|log)(?:s|ed|ged|ging|ing)?[- ](?:in|up)\b/i;
 // "People I invite can see it", "visible to anyone with an account".
 const CHOSEN =
-  "(?:people|anyone|anybody|everyone|everybody|those|visitors) (?:(?:i|we) (?:invite|choose|pick|let in)|who (?:signs?|logs?)[- ](?:in|up)|(?:with|who (?:has|have)) an? (?:account|login|password|invitation))";
+  "(?:people|anyone|anybody|everyone|everybody|those|visitors) (?:(?:i|we) (?:invite|choose|pick|let in)|who (?:signs?|logs?)[- ](?:in|up)|(?:with|who (?:has|have)) an? (?:account|login|password|invitation)|(?:in|from|at|of) (?:our|my) [a-z-]+)";
 const CHOSEN_LOOK = new RegExp(
   `\\b(?:by|to|for) ${CHOSEN}|\\b${CHOSEN} (?:can |may |will )?(?:see|view|browse|read|look)\\b`,
   "i",
 );
-const ANYONE = set("anyone anybody everyone everybody people visitor guest folk public");
 const toSome = (text: string) =>
   SIGNED_IN_TO_LOOK.test(text) ||
   CHOSEN_LOOK.test(text) ||
-  TO_SOME.some((form) =>
-    [...text.matchAll(form)].some(
-      ([, whom = ""]) => has(whom, PEOPLE, TEAM, ME) && !has(whom, ANYONE),
-    ),
-  );
+  LET_IN.test(text) ||
+  passiveLimit(text) ||
+  onlyFor(text);
 
 /** Whether the words before a look keep it to some people: "only people I invite can". */
 function onlySome(before: string[]): boolean {

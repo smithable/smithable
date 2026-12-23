@@ -114,9 +114,10 @@ export function describedWith(
   const line = (text: string) => text.trim().replace(/\s+/g, " ");
   const asked = (question: string) => {
     const words = line(question);
-    return /^\(\d+\)$/.test(words)
-      ? words
-      : `${words.replace(/[?:.\s]+$/, "").replaceAll("?", ";")}?`;
+    if (/^\(\d+\)$/.test(words)) return words;
+    let end = words.length;
+    while (end > 0 && "?:. ".includes(words.charAt(end - 1))) end--;
+    return `${words.slice(0, end).replaceAll("?", ";")}?`;
   };
   return `${description}\n\nAnswers:\n${given.map((a) => `- ${asked(a.question)} ${line(a.answer)}`).join("\n")}`;
 }
