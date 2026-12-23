@@ -438,10 +438,14 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
   const people = db.select({ id: user.id, name: user.name }).from(user).orderBy(user.name).all();
   const named = new Map(people.map((p) => [p.id, p.name]));
   // A record by its title now; a deleted one keeps the title its delete line has, or its id.
-  const ids = (model: string) => [
+${
+  models.length
+    ? `  const ids = (model: string) => [
     ...new Set(rows.filter((r) => r.model === model && r.recordId != null).map((r) => r.recordId as number)),
   ];
-  const titles = new Map<string, Map<number, string>>([
+`
+    : ""
+}  const titles = new Map<string, Map<number, string>>([
 ${models
   .map(({ model, n, title }) =>
     // A name made of parts (record-names.md): read with what it needs, named by its function.
