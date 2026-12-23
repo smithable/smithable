@@ -34,6 +34,20 @@ import { CALCULATOR_SCHEMA, readCalculator } from "./calculator.js";
 import { readComponent } from "./custom.js";
 import { CHART_SCHEMA, followTile, readTile } from "./dashboard.js";
 
+/** A button's target that is a section: of its own page when no page is said. */
+const SECTION_TARGET = {
+  type: "object",
+  properties: {
+    page: {
+      type: "string",
+      description: "The page the section is on; this button's own page when not said.",
+    },
+    section: { type: "string", description: "The section of that page the button leads to." },
+  },
+  required: ["section"],
+  additionalProperties: false,
+} as const;
+
 /**
  * What each landing section kind may be given: a button (the page it opens), a form (the model
  * visitors add a record of). `records: <Model>` makes a section of any name a records section.
@@ -111,8 +125,9 @@ const SECTIONS_SCHEMA = (of: string): JsonSchema => ({
           "A records section shows only records with these choice values (or lists of them) or yes/no values, e.g. { status: [investigating, identified] }.",
       },
       button: {
-        oneOf: [{ type: "string" }, { const: false }],
-        description: "The page the section's button opens, or false to hide a hero's first button.",
+        oneOf: [{ type: "string" }, { const: false }, SECTION_TARGET],
+        description:
+          "The page the section's button opens, or a section of a page it leads to ({ section: contact } is one of this page, { page: about, section: team } of another); false hides a hero's first button.",
       },
       pictures: {
         enum: ["work"],
@@ -120,9 +135,9 @@ const SECTIONS_SCHEMA = (of: string): JsonSchema => ({
           "A gallery's or media-and-text section's pictures present the owner's own work (finished jobs, a project): the publish review lists generated ones.",
       },
       secondButton: {
-        type: "string",
+        oneOf: [{ type: "string" }, SECTION_TARGET],
         description:
-          "A hero's second button, an outline one beside the first: the page it opens. None when not given.",
+          "A hero's second button, an outline one beside the first: the page it opens, or a section of a page as for button. None when not given.",
       },
       shortcuts: {
         type: "array",
@@ -218,6 +233,25 @@ export function followSections(
         }
       : undefined;
   }
+  // A button that led to the section taken away opens its page, or does what it does unsaid.
+  if (effect.kind === "remove-section") {
+    const led: string[] = [];
+    for (const section of sections) {
+      if (page.id === effect.page && section.name === effect.section) continue;
+      for (const key of ["button", "secondButton"] as const) {
+        if (section[key] !== effect.page || section[`${key}Section`] !== effect.section) continue;
+        const at = ["pages", page.id, under, section.name, key];
+        if (effect.page === page.id) spec.removeAndPrune(at, 4);
+        else spec.set(at, effect.page);
+        led.push(section.name);
+      }
+    }
+    return led.length
+      ? {
+          note: `the ${page.id} page's ${led.join(" and ")} no longer ${led.length > 1 ? "lead" : "leads"} to that section`,
+        }
+      : undefined;
+  }
   if (
     effect.kind !== "rename-field" &&
     effect.kind !== "remove-field" &&
@@ -269,6 +303,76 @@ export function followSections(
   return undefined;
 }
 
+type ButtonKey = "button" | "secondButton";
+
+/** Where each button names a section, for the check once every page is read. */
+const targetNodes = new WeakMap<PageSection, Partial<Record<ButtonKey, ParsedNode>>>();
+
+function readTarget(
+  ctx: ParseContext,
+  option: ParsedNode | null,
+  section: PageSection,
+  key: ButtonKey,
+  where: string,
+): void {
+  if (!option || !isMap(option)) {
+    const page = readString(ctx, option, where);
+    if (page !== undefined) {
+      ctx.reference("page", page, option);
+      section[key] = page;
+    }
+    return;
+  }
+  for (const entry of mapEntries(ctx, option, where) ?? []) {
+    if (entry.key !== "page" && entry.key !== "section") {
+      ctx.error(entry.keyNode, "invalid-key", `${where} takes "page" and "section".`);
+      continue;
+    }
+    const name = readString(ctx, entry.value, `"${entry.key}" of ${where}`);
+    if (name === undefined) continue;
+    if (entry.key === "page") {
+      ctx.reference("page", name, entry.value);
+      section[key] = name;
+    } else {
+      section[`${key}Section`] = name;
+      targetNodes.set(section, { ...targetNodes.get(section), [key]: entry.value });
+    }
+  }
+  if (!section[`${key}Section`])
+    ctx.error(option, "invalid-value", `${where} names a section: { section: contact }.`);
+}
+
+/** Every section of a page: those it lists, and a landing page's. */
+const allSections = (page: PageIR) =>
+  new Set([...page.sections, ...("sections" in page.pattern ? page.pattern.sections : [])]);
+
+/**
+ * A button's section must be one of its page's, with words or records of its own to show: not the
+ * footer, which the page's frame draws, nor the page's own part. One with no page said is of the
+ * button's own page.
+ */
+export function checkButtonSections(ctx: ParseContext, pages: PageIR[]): void {
+  for (const page of pages)
+    for (const section of allSections(page))
+      for (const key of ["button", "secondButton"] as const) {
+        const name = section[`${key}Section`];
+        if (!name) continue;
+        section[key] ??= page.id;
+        const target = pages.find((p) => p.id === section[key]);
+        if (!target) continue;
+        const names = [...allSections(target)]
+          .filter((s) => s.kind !== "footer" && !s.own)
+          .map((s) => s.name);
+        if (!names.includes(name))
+          ctx.error(
+            targetNodes.get(section)?.[key] ?? null,
+            "unknown-section",
+            `Page "${target.id}" has no section "${name}" a button can lead to.`,
+            didYouMean(name, names),
+          );
+      }
+}
+
 /** Where each section names its form's model, for the check once every page is read. */
 const formNodes = new WeakMap<PageSection, ParsedNode>();
 
@@ -279,10 +383,7 @@ const formNodes = new WeakMap<PageSection, ParsedNode>();
  */
 export function checkForms(ctx: ParseContext, pages: PageIR[], models: ModelIR[]): void {
   for (const page of pages)
-    for (const section of new Set([
-      ...page.sections,
-      ...("sections" in page.pattern ? page.pattern.sections : []),
-    ])) {
+    for (const section of allSections(page)) {
       const at = formNodes.get(section);
       const links = models
         .find((m) => m.name === section.form)
@@ -537,23 +638,13 @@ export function readSections(
           ctx.error(option, "invalid-value", `"pictures" is "work" or not said, not "${value}".`);
         else if (value === "work") section.pictures = "work";
       } else if (key === "secondButton") {
-        const page = readString(ctx, option, `"secondButton" in ${sectionWhere}`);
-        if (page !== undefined) {
-          ctx.reference("page", page, option);
-          section.secondButton = page;
-        }
+        readTarget(ctx, option, section, "secondButton", `"secondButton" in ${sectionWhere}`);
         if (!allows.secondButton)
           ctx.error(optionKey, "invalid-key", "Only a hero section has a second button.");
       } else if (key === "button") {
         if (isScalarNode(option) && option.value === false && kindOf === "hero")
           section.hideButton = true;
-        else {
-          const page = readString(ctx, option, `"button" in ${sectionWhere}`);
-          if (page !== undefined) {
-            ctx.reference("page", page, option);
-            section.button = page;
-          }
-        }
+        else readTarget(ctx, option, section, "button", `"button" in ${sectionWhere}`);
         if (!allows.button) {
           const kinds = named.filter((k) => LANDING_SECTIONS[k].button);
           ctx.error(

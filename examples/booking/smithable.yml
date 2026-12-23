@@ -165,6 +165,7 @@ pages:
         button: schedule
       team: { records: Instructor }
       faq:
+      callToAction: { button: { page: home, section: contact } }
   privacy:
     route: /privacy
     legal: privacy                      # written from the app: who runs it, what it stores, cookies, mail

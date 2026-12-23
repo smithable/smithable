@@ -344,7 +344,14 @@ export function placeWebsitePages(
       (p) => p !== home && (!auth || auth.signIn === "none" || auth.public.pages.includes(p)),
     );
   if (home) {
-    add("setHeroButtons", { page: home, ...(button ? { button } : {}), secondButton: "none" });
+    // A button that already led to a part of its page keeps leading there.
+    const part = !target && current?.buttonSection;
+    add("setHeroButtons", {
+      page: home,
+      ...(button ? { button } : {}),
+      ...(part ? { buttonSection: part } : {}),
+      secondButton: "none",
+    });
     if (target) content.put(["pages", home, hero, "button"], action?.label || "Contact us");
     content.put(["pages", home, hero, "secondButton"], undefined);
   }

@@ -10,6 +10,7 @@ The entries are filled in from the merged pull requests at each release. A fix t
 
 ## Unreleased
 
+- A button may lead to a section of a page, of its own or another: `button: { section: contact }` or `{ page: about, section: team }`, set in Studio or by `setHeroButtons`. The keyboard goes there with the view, and the button to a page's own contact form now reaches it (fix `part-link-goes-there`). A picture-and-text button with no words shows the page's name (fix `media-button-label`).
 - A record page that can be edited shows the fields the app fills, and a saved e-mail address or phone number is also a link (fix `record-page-app-fields`). A plan that gives visitors a form whose stage nothing sets also gets an action that sets it.
 - A gallery picture's Replace and Remove buttons have their own row, so a phone's Save bar does not lie over Replace (fix `gallery-replace-own-row`).
 - In Studio, hours and addresses keep their lines: their boxes, and their translations', take several.

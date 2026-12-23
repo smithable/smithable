@@ -157,6 +157,20 @@ Add a structured construct only if all of the following are true:
 
 Otherwise leave it as free text plus custom code. Review recurring `rules` periodically; the ones that keep appearing are candidates for promotion into the DSL.
 
+#### A button to a part of a page
+
+A landing section's `button` (and a hero's `secondButton`) takes a page's name or
+`{ page, section }`. The adapter gives the section an id and the link its hash; the generated
+router moves the keyboard there.
+
+| Growth question | Concrete reason |
+|---|---|
+| Common? | A landing page's button to its own contact form or price list is on most public sites. |
+| Deterministic? | A page and a section the spec already names, checked at validation. |
+| Less AI or ambiguity? | Without it the request becomes custom code, or a button that only opens the page. |
+| Technology-neutral? | It names a page and a section, no address or anchor. |
+| Better than text and custom code? | The compiler follows renames and removals, and never leaves a dead target. |
+
 #### The firm's details, once
 
 `business` in the content file (name, address, phone, email, hours; docs/spec/v0.1.md) is read by
