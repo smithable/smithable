@@ -32,7 +32,11 @@ const kindsOf = (places: readonly string[]) =>
 
 export function logBuild(dir: string, places: string[], built: boolean, ms: number): void {
   const entry = { at: new Date().toISOString(), kinds: kindsOf(places), built, ms };
-  changeTree([{ path: join(dir, BUILD_LOG), data: `${JSON.stringify(entry)}\n`, append: true }]);
+  try {
+    changeTree([{ path: join(dir, BUILD_LOG), data: `${JSON.stringify(entry)}\n`, append: true }]);
+  } catch {
+    // A build is made, or not, whatever becomes of its line here.
+  }
 }
 
 /** This app's builds that were committed, an undone one too: it took its time all the same. */

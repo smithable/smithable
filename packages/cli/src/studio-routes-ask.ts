@@ -288,8 +288,12 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     }
     const packages = ctx.installed();
     const outcome: Outcome = {};
+    let after: string | undefined;
     const result = await capture((io) =>
       applyProposal(dir, io, confirmed.request, proposal, confirmed.base, {
+        onApplied: (revision) => {
+          after = revision;
+        },
         outcome,
         runtimeChecking: ctx.runtimeChecking,
         runtimeProgress: ctx.runtimeProgress,
@@ -301,10 +305,11 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     proposalOutcome(dir, confirmed.id, result.ok ? "applied" : "failed");
     if (outcome.runtime) ctx.restored(packages);
     else if (result.ok) changed({ description: result.output });
-    // The part is in: what is left of its plan can be built now, on the app with the part in it.
+    // The part is in: what is left of its plan can be built now, on the app the part left. One that
+    // something else has changed since then ends the plan.
     let rest: Record<string, unknown> | undefined;
     const build =
-      result.ok && confirmed.plan && !pending[slot]
+      result.ok && confirmed.plan && !pending[slot] && after === projectRevision(dir)
         ? buildOffer(dir, confirmed.plan.work, confirmed.request)
         : undefined;
     if (build && confirmed.plan) {
@@ -314,7 +319,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         id: next,
         request: confirmed.request,
         proposal: left,
-        base: projectRevision(dir),
+        base: after,
       };
       rest = {
         ...planned(left, build),

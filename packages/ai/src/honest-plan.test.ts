@@ -415,6 +415,7 @@ describe("building the rest (honest-plan.md §3)", () => {
       op: "addTile",
       args: { page: "overview", tile: "all", measure: "count", of: "Customer" },
     };
+    const merge = { op: "addAction", args: { action: "tidy", merge: "Customer" } };
     for (const wrong of [
       { ...plan, at: undefined },
       { ...plan, at: "hooks" },
@@ -423,6 +424,9 @@ describe("building the rest (honest-plan.md §3)", () => {
       // A standard action has no code of its own.
       { ...plan, steps: [{ op: "addAction", args: { action: "planRoute", merge: "Customer" } }] },
       query,
+      // A step of no place in the plan, whatever piece it stands beside.
+      { does: "Each morning.", place: "hooks" as const, at: "hooks", steps: [merge] },
+      { ...plan, steps: [...plan.steps, { op: "addAction", args: { action: "other" } }] },
     ])
       expect(buildOf(files, [plan, wrong], ask), JSON.stringify(wrong)).toBeUndefined();
     expect(buildOf(files, [{ ...plan, steps: [] }], ask)).toBeUndefined();

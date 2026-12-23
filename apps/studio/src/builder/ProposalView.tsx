@@ -351,8 +351,8 @@ export function PlanView({
       {plan.can && plan.note && <p>{plan.note}</p>}
       {building && (
         <p role="status">
-          Building it. That can take many minutes; the app stays as it is until all of it is made
-          and tested.
+          Building it. That can take many minutes. If any of it fails, the app is put back as it
+          was.
         </p>
       )}
       <div className="flex flex-wrap gap-2">

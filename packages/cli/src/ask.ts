@@ -433,7 +433,13 @@ export async function applyProposal(
   proposal: Extract<Proposal, { kind: "change" }>,
   /** The revision the proposal was made against. */
   base = projectRevision(dir),
-  status?: Pick<OpFlags, "outcome" | "runtimeChecking" | "runtimeProgress">,
+  {
+    onApplied,
+    ...status
+  }: Pick<OpFlags, "outcome" | "runtimeChecking" | "runtimeProgress"> & {
+    /** Told the revision it left, read before anything else could change the app. */
+    onApplied?: (revision: string) => void;
+  } = {},
 ): Promise<number> {
   const tokens = proposal.usage.reduce((sum, u) => sum + u.inputTokens + u.outputTokens, 0);
   const cost = proposal.usage.reduce((sum, u) => sum + u.cost, 0);
@@ -465,6 +471,7 @@ export async function applyProposal(
       return code;
     }
   }
+  if (revision !== base) onApplied?.(revision);
   return 0;
 }
 
@@ -542,6 +549,7 @@ async function applyShown(
   proposal: Extract<Proposal, { kind: "change" }>,
   base: string,
   yes: boolean,
+  onApplied?: (revision: string) => void,
 ): Promise<number> {
   io.out("Proposed change:\n");
   for (const [i, o] of proposal.operations.entries())
@@ -554,7 +562,7 @@ async function applyShown(
     proposalOutcome(dir, id, "declined");
     return confirmed;
   }
-  const applied = await applyProposal(dir, io, request, proposal, base);
+  const applied = await applyProposal(dir, io, request, proposal, base, { onApplied });
   proposalOutcome(dir, id, applied === 0 ? "applied" : "failed");
   if (applied !== 0) return applied;
   // A new query needs its code: a coder writes it when one is set up (ARCHITECTURE §9.2).
@@ -576,6 +584,7 @@ async function applyShown(
       coder,
     );
     if (code !== 0) return code;
+    onApplied?.(projectRevision(dir));
   }
   return 0;
 }
@@ -609,8 +618,9 @@ async function takePlan(
   let now = base;
   if (part && (flags.part || (asks && (await confirm(io, "Do the part I can?", false)) === true))) {
     const shown = { ...part, usage: plan.usage };
-    const status = await applyShown(dir, io, request, id, shown, base, flags.yes);
-    now = projectRevision(dir);
+    const status = await applyShown(dir, io, request, id, shown, base, flags.yes, (after) => {
+      now = after;
+    });
     // Not taken after all, or it failed: what is left of the plan is not gone on with.
     if (status !== 0 || now === base) return status;
     took = true;

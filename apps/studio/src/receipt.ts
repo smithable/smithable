@@ -49,7 +49,7 @@ export function receipt(group: TraceEntry[]): string {
   for (const e of group) {
     if (e.engine === "generator" || e.isUndo) continue;
     const by = e.model ?? e.engine;
-    const said = e.tokens > 0 || (e.cost ?? 0) > 0 || e.engine === "local model";
+    const said = (e.cost ?? 0) > 0 || e.engine !== "frontier model";
     models.set(by, said || models.get(by) === true);
     const currency = e.currency ?? "EUR";
     costs.set(currency, (costs.get(currency) ?? 0) + (e.cost ?? 0));

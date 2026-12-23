@@ -160,6 +160,58 @@ test("a second place that fails leaves nothing of the first", async () => {
   }
 });
 
+test("a later place that puts an earlier one's file back, or writes elsewhere, is no build", async () => {
+  const dir = await app();
+  const before = head(dir);
+  const { it } = coder();
+  const runs: [string, (draft: string) => void][] = [
+    ["for action:planRoute", (draft) => git(draft, ["checkout", "-q", "HEAD", "--", ROUTE])],
+    [
+      "for page:planner",
+      (draft) => {
+        git(draft, ["checkout", "-q", "HEAD", "--", PLANNER]);
+        put(draft, "src/custom/other.ts", "export const other = 1;\n");
+      },
+    ],
+  ];
+  for (const [says, then] of runs) {
+    const back: Coder = {
+      ...it,
+      async run(draft, prompt, area) {
+        const usage = await it.run(draft, prompt, area);
+        if (prompt.includes("Part: page:planner")) then(draft);
+        return usage;
+      },
+    };
+    const io = captureIo();
+    expect(await buildRest(dir, io, ASK, WORK, projectRevision(dir), { coder: back })).toBe(1);
+    expect(io.stderr).toContain(`The coder changed nothing ${says}`);
+    expect(head(dir)).toBe(before);
+    expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+  }
+});
+
+test("a cost only one of the runs reports is unknown, and a log that cannot be written ends nothing", async () => {
+  const dir = await app();
+  const { it } = coder();
+  // The log's place is taken by a folder.
+  mkdirSync(join(dir, "data/.smithable/builds.jsonl"), { recursive: true });
+  const partly: Coder = {
+    ...it,
+    async run(draft, prompt, area) {
+      const usage = await it.run(draft, prompt, area);
+      return prompt.includes("Part: page:planner") ? { ...usage, cost: 0 } : usage;
+    },
+  };
+  const io = captureIo();
+  expect(
+    await buildRest(dir, io, ASK, WORK, projectRevision(dir), { coder: partly }),
+    io.stderr,
+  ).toBe(0);
+  expect(io.stdout).toContain("I don't know what it cost.");
+  expect(git(dir, ["log", "-1", "--format=%b"]).out).toContain('"cost":0,');
+});
+
 test("a plan of another app than the one there now is not built", async () => {
   const dir = await app();
   const base = projectRevision(dir);

@@ -182,6 +182,8 @@ function customFile(concept: string, ir: SpecIR): string | undefined {
  */
 interface CoderPart {
   prompt: string;
+  /** The place's own file: a draft that ends without a change to it did not write the place. */
+  file?: string;
   /**
    * What a draft has that it may not, a line each: it goes back to the coder once, and a second
    * time nothing is applied (custom-code-surface.md §4). Given the draft's folder and the files
@@ -308,12 +310,14 @@ export async function runCoderLocked(
       }),
       first,
     );
+    const known = draft.usages.every((u) => u.cost > 0 && u.currency === usage.currency);
     const trailer = `Smithable-AI: ${JSON.stringify({
       request: task.request,
       tier: usage.tier,
       model: usage.model,
       tokens: usage.inputTokens + usage.outputTokens,
-      cost: Number(usage.cost.toFixed(6)),
+      // One run of several without a cost leaves the sum unknown, which is written as 0.
+      cost: known ? Number(usage.cost.toFixed(6)) : 0,
       currency: usage.currency,
     })}`;
     const ms = Date.now() - started;
@@ -324,8 +328,6 @@ export async function runCoderLocked(
       return 1;
     }
     io.out(`Wrote ${names.join(", ")}; the type check and tests pass. Undo with: smithable undo\n`);
-    // One run of several without a cost leaves the sum unknown.
-    const known = draft.usages.every((u) => u.cost > 0 && u.currency === usage.currency);
     task.onBuilt?.({
       ms,
       ...(known ? { cost: { amount: usage.cost, currency: usage.currency } } : {}),
@@ -392,8 +394,10 @@ async function draftCode(dir: string, coder: Coder, task: CoderTask) {
     let refused: string[] = [];
     /** The part the coder changed nothing for, from 1; the ones after it are not asked. */
     let idle = 0;
+    const files: (string | undefined)[] = [];
     for (const [i, read] of task.parts.entries()) {
       const part = read(draft);
+      files.push(part.file);
       const was = stamp(names);
       names = await attempt(part.prompt);
       refused = part.refuses?.(draft, names) ?? [];
@@ -409,6 +413,9 @@ async function draftCode(dir: string, coder: Coder, task: CoderTask) {
         break;
       }
     }
+    // A later part may have put an earlier one's file back: all of them are written, or none is.
+    if (!idle && !refused.length)
+      idle = files.findIndex((file) => file !== undefined && !names.includes(file)) + 1;
     return {
       usages,
       refused,
@@ -536,7 +543,8 @@ async function writeCodeLocked(
   const part = codePart(dir, io, concept, instructions);
   if (!part) return 1;
   return runCoderLocked(dir, io, coder, {
-    parts: [() => part],
+    // One place that is there already: what it needs may be in a file it uses.
+    parts: [() => ({ ...part, file: undefined })],
     area: "src/custom",
     request: instructions,
     subject: `Write the code of ${concept}`,
@@ -609,6 +617,7 @@ ${surfaceText(typeof packages === "string" ? [] : Object.keys(packages))}
 ${context.text}`;
   return {
     prompt,
+    file,
     // Every file he changes ends on the surface, whole: what was there before is no excuse.
     // Nor may another file take what is new because of his (a glob that meets his test).
     refuses: (draft, files) =>

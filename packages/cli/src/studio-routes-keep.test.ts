@@ -231,8 +231,10 @@ test("once the part is in, what is left of its plan is offered on the app as it 
   const work = [{ does: "It.", place: "hooks" as const, at: "hooks" }];
   const plan = { kind: "plan" as const, can: keep, cannot, work, risks: ["Late."], usage: [] };
   vi.mocked(proposeFor).mockImplementation(async () => plan);
-  vi.mocked(applyProposal).mockImplementation(async () => {
-    revision.now = "r8";
+  let since = "r8";
+  vi.mocked(applyProposal).mockImplementation(async (_dir, _io, _request, _change, _base, more) => {
+    more?.onApplied?.("r8");
+    revision.now = since;
     return 0;
   });
   const take = async () => {
@@ -248,6 +250,10 @@ test("once the part is in, what is left of its plan is offered on the app as it 
   expect(rest.can).toBeUndefined();
   expect(rest.id).not.toBe(id);
   expect(ctx.pending.standard).toMatchObject({ id: rest.id, base: "r8" });
+  // Something else changed the app before the rest was offered: the plan ends there.
+  since = "r9";
+  expect((await take()).applied).not.toHaveProperty("rest");
+  since = "r8";
   // Where nobody can build it the part is the end of it, as it was.
   vi.mocked(buildOffer).mockReturnValue(undefined);
   expect((await take()).applied).not.toHaveProperty("rest");

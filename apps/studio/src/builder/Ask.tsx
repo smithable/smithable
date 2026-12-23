@@ -659,7 +659,7 @@ export function Ask({
     }
   };
 
-  // "Build the rest": a coder writes it, all of it or nothing, while the app stays as it is.
+  // "Build the rest": a coder writes it, all of it or nothing.
   const [building, setBuilding] = useState(false);
   const buildRest = async () => {
     if (proposal?.kind !== "plan") return;

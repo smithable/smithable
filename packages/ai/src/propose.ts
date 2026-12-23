@@ -1020,6 +1020,14 @@ export interface BuildSteps {
   note?: string;
 }
 
+/** The place a step adds or shows; undefined for a step that is no place's. */
+function placeOf({ op, args }: { op: string; args: OperationArgs }): string | undefined {
+  if (op === "addQuery") return `query:${args.query}`;
+  if (op === "addAction") return `action:${args.action}`;
+  if (op === "addCustomPage") return `page:${args.page}`;
+  return op === "addTile" && args.measure === "query" ? `query:${args.of}` : undefined;
+}
+
 /**
  * How a plan's custom work is built in the app as it is (docs/design/honest-plan.md §3): the
  * steps that add its places, checked as a change is. Undefined when any of it has no place that
@@ -1040,15 +1048,8 @@ export function buildOf(
       work.flatMap((w) => w.steps ?? []).map((step) => [JSON.stringify(step), step]),
     ).values(),
   ];
-  if (
-    !places.size ||
-    steps.some(
-      ({ op, args }) =>
-        !(PLACE_STEPS as readonly string[]).includes(op) ||
-        (op === "addTile" && args.measure !== "query"),
-    )
-  )
-    return undefined;
+  // Every step is of a place the plan names: nothing else comes in with it.
+  if (!places.size || !steps.every((step) => places.has(placeOf(step) ?? ""))) return undefined;
   const { checked, ask, beyond } = steps.length
     ? settled(files, dryRun(files, steps), request)
     : { checked: { ok: true as const, operations: [], files, effects: [] } };
