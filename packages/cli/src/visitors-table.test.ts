@@ -6,12 +6,18 @@ import { describedWith, visitorsQuestion } from "@smithable/ai";
 import { validateAuth } from "@smithable/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { run } from "./cli.js";
+import { create } from "./new.js";
 import { keptPrivate } from "./new-access.js";
 import { replaceProject } from "./replace.js";
 import { STARTERS } from "./starters.gen.js";
 import { tempDir } from "./test-dir.js";
 
-const model = vi.hoisted(() => ({ clarify: vi.fn(), draft: vi.fn(), providers: vi.fn() }));
+const model = vi.hoisted(() => ({
+  clarify: vi.fn(),
+  draft: vi.fn(),
+  providers: vi.fn(),
+  ask: vi.fn(),
+}));
 vi.mock("@smithable/ai", async (original) => ({
   ...(await original<typeof import("@smithable/ai")>()),
   clarifyProject: model.clarify,
@@ -20,6 +26,11 @@ vi.mock("@smithable/ai", async (original) => ({
 vi.mock("./ask.js", async (original) => ({
   ...(await original<typeof import("./ask.js")>()),
   providersFor: model.providers,
+  confirm: async () => true,
+}));
+vi.mock("./new-questions.js", async (original) => ({
+  ...(await original<typeof import("./new-questions.js")>()),
+  askQuestions: model.ask,
 }));
 vi.mock("./generate.js", () => ({ generate: async () => 0 }));
 vi.mock("./git.js", async (original) => ({
@@ -169,3 +180,66 @@ test("a draft that came out with no sign-in is closed by the same rule", () => {
     1,
   );
 });
+
+// A site brought in: its pages stay public, its records never by themselves. The drafted app takes
+// enquiries, and lets anyone read them as well as what the site showed.
+const site = {
+  "smithable.yml":
+    "smithable: 0.1\napp: { name: Harbour, description: Haircuts }\nmodels:\n  Service: { fields: { name: string! } }\n  Enquiry: { fields: { name: string!, message: text! } }\npages:\n  services: { crud: Service }\n  home: { route: /, sections: { story: { text: } } }\n",
+  "smithable.auth.yml":
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: all }\nadmins: [owner@example.org]\npublic:\n  pages: [home, services]\n  read: [Service, Enquiry]\n  create: [Enquiry]\n",
+};
+test.each([
+  ["none", {}, false],
+  ["--answers yes", { answers: "Yes, they can look" }, false],
+  ["our No", { said: "No, nothing" }, false],
+  ["our question, unclear", { said: "Not sure" }, false],
+  ["our Yes", { said: "Yes, they can look" }, true],
+  [
+    "none, with our Yes in the site's own text",
+    { text: asked("Yes, they can look")("Cuts") },
+    false,
+  ],
+] as [string, { answers?: string; said?: string; text?: string }, boolean][])(
+  "a site brought in, answer: %s",
+  async (_answer, { answers, said, text }, open) => {
+    const url = "https://business.example/";
+    const { extractSiteFacts } = await import("./site-facts.js");
+    const { parseWebsiteInput } = await import("./website-input.js");
+    const html = `<meta property="og:site_name" content="Harbour"><h1>Harbour</h1><a href="mailto:hello@example.test">Email</a><p>${text ?? "Haircuts by the harbour."}</p>`;
+    model.providers.mockReturnValue([{ name: "fixture" }]);
+    model.draft.mockImplementation(async () => ({ kind: "draft", usage: [], files: site }));
+    model.clarify.mockResolvedValue({
+      starter: "barbers",
+      questions: said ? [visitorsQuestion()] : [],
+      usage: [],
+    });
+    model.ask.mockResolvedValue([{ question: ours, answer: said ?? "" }]);
+    const dir = join(tempDir("visitors-site-"), "app");
+    let told = "";
+    const io = { out: (t: string) => (told += t), err: (t: string) => (told += t) };
+    const code = await create(dir, io, "barbers", {
+      websiteInput: parseWebsiteInput({
+        version: 1,
+        facts: extractSiteFacts(html, url),
+        images: [],
+        sourceCorpus: { version: 1, pages: [] },
+        originals: [],
+        authorization: { id: "auth", site: url, images: false },
+      }),
+      ...(answers ? { answers } : {}),
+      ...(said ? {} : { yes: true, unattended: true }),
+      admin: "owner@example.test",
+      pictureData: false,
+      installed: true,
+      stopAt: "content",
+    });
+    expect(code, told).toBe(0);
+    const auth = readFileSync(join(dir, "smithable.auth.yml"), "utf8");
+    expect(reads({ "smithable.auth.yml": auth })).toEqual(open ? ["Service", "Enquiry"] : []);
+    // The site's own page stays public, and visitors can still write.
+    expect(auth).toMatch(/pages: \[?.*home/);
+    expect(auth).toMatch(/create: \[?.*Enquiry/);
+    expect(NOTICE.test(told)).toBe(!open);
+  },
+);

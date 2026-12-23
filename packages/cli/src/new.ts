@@ -564,7 +564,8 @@ export async function create(
   // skipping the choice (the word match knows only English).
   const asking = !options.unattended && !options.yes && !options.answers;
   let accessAnswer: AccessChoice | undefined;
-  let answered = Boolean(options.answers);
+  // The answers without the description: a site's own text is never read for one (T4951).
+  let answeredAlone = options.answers ? answeredWith("", options.answers) : undefined;
   if (
     description &&
     !saved &&
@@ -605,7 +606,7 @@ export async function create(
     if (asking && questions.length) {
       const answers = await askQuestions(io, questions);
       if (answers === undefined) return 1;
-      answered ||= answers.some((a) => a.answer.trim());
+      answeredAlone = describedWith("", answers);
       const chosen = answers.find((a) => a.question === access?.question);
       if (chosen) accessAnswer = accessChoice(chosen.answer);
       description = describedWith(description, answers);
@@ -760,13 +761,9 @@ export async function create(
   }
   // The one place that settles what visitors see (T767, T4951), passed once by every way in: a
   // draft, a starter, an edit of its description, a saved preview, a site brought in. Given no words
-  // and no answer, a starter stays as it is; so does a public site brought in with no answer.
-  const given =
-    website && !answered
-      ? undefined
-      : (description ??
-        edited ??
-        (options.answers ? answeredWith("", options.answers) : undefined));
+  // and no answer, a starter stays as it is. A site's pages stay public; its records are private
+  // until the owner says otherwise, as some may be what its visitors sent in.
+  const given = website ? (answeredAlone ?? "") : (description ?? edited ?? answeredAlone);
   const kept = keptPrivate(files, given);
   files = kept.files;
   if (kept.assumption && draft) draft.assumptions = [...(draft.assumptions ?? []), kept.assumption];
