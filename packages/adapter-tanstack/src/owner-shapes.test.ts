@@ -1,6 +1,7 @@
 import { emptyContent, type SpecIR, validateAuth, validateSpec, validateUx } from "@smithable/core";
 import { describe, expect, test } from "vitest";
 import { generateApp } from "./generate.js";
+import { keptRunFiles } from "./kept-test.js";
 
 // An owner that is an address, and an owner one reference away (docs/design/support-portal-path.md
 // §2); a role whose written actions grant is the whole of what it runs (§3); the reply box's side by
@@ -82,6 +83,8 @@ function generate(specText: string, auth: string, ux?: string) {
     ...(uxIr ? { ux: uxIr } : {}),
   });
   return {
+    ir,
+    auth: authIr,
     errors: checked.diagnostics.filter((d) => d.severity === "error"),
     file: (path: string) => files.find((f) => f.path === path)?.content ?? "",
   };
@@ -339,6 +342,45 @@ pages:`,
     expect(retargets.file("src/generated/actions/escalate.server.ts")).toContain(
       "supportCaseData.ownedAfter(viewer, one.values, before)",
     );
+  });
+
+  test("the app's tests try to move a message to another case, and expect the lock's refusal", () => {
+    const tests = app.file("src/generated/access.test.ts");
+    expect(tests).toContain('import { BadInput } from "#/kit/refusal";');
+    expect(tests).toContain('test("a message is not moved to another support case"');
+    expect(tests).toContain("update(viewer, row.id, { supportCaseId: second.id });");
+    expect(tests).toContain("await expect(moved).rejects.toThrow(BadInput);");
+    // The lock's own words, so no other refusal stands in for it.
+    expect(tests).toContain('rejects.toThrow(new RegExp(w.cannotChangeNow(".+")));');
+    // A message with a condition on its lock may move on the test's record: nothing is asked.
+    const loose = generate(
+      spec.replace(
+        "supportCase: SupportCase!",
+        "supportCase: { type: SupportCase!, locked: { sender: agent } }",
+      ),
+      authText,
+    );
+    expect(loose.errors).toEqual([]);
+    expect(loose.file("src/generated/access.test.ts")).not.toContain("is not moved to another");
+    expect(loose.file("src/generated/access.test.ts")).not.toContain("#/kit/refusal");
+  });
+
+  test("a kept rule's run holds its own cases only, so it names nothing of the lock's", () => {
+    // The run is of one rule's examples, on the app that has the locked reference.
+    const run = keptRunFiles(app.ir, app.auth, [
+      {
+        name: "cancelling",
+        says: "A customer cancels a message an hour before.",
+        about: "Message.capacity.cancelUntil",
+        as: "customer",
+        examples: [{ at: "1 hour before supportCase.createdAt", answer: "allowed" }],
+      },
+    ]);
+    const tests = run.find((f) => f.path === "src/generated/kept.test.ts")?.content ?? "";
+    expect(tests).toContain('test("example 0"');
+    expect(tests).not.toContain("is not moved to another");
+    expect(tests).not.toContain("BadInput");
+    expect(tests).not.toContain("cannotChangeNow");
   });
 
   test("the visitors' cap is tested in the app, counted as audit() writes the lines", () => {

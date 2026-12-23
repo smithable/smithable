@@ -279,6 +279,14 @@ function fixtureAlternatives(field: FieldIR): string | undefined {
   return `Array.from({ length: existing.length + 1 }, (_, i) => ${first} + i * ${direction})`;
 }
 
+/** Whether two test records may differ in this field: a user is the same one both times. */
+function differs(field: FieldIR): boolean {
+  if (field.type.kind === "relation") return field.type.model !== USER_MODEL;
+  if (field.type.kind === "choice") return field.type.values.length > 1;
+  if (field.type.name === "bool") return true;
+  return field.min === undefined || field.min !== field.max;
+}
+
 /** A model whose test values carry a stored file (a required picture or document): sent through a data function, it comes with its sender's receipt. */
 const sendsFiles = (model: ModelIR) =>
   model.fields.some(
@@ -416,6 +424,7 @@ function ${make}(owner: string | null, values: Record<string, unknown> = {}${gro
     return `${by}${at}${address}`;
   };
   let updates = false;
+  let locks = false;
   // The models whose visitors' records are counted in the audit log (an address owns them).
   const flooded: string[] = [];
   const describes = ir.models.map((model) => {
@@ -488,6 +497,62 @@ ${expectedRows}
     });
   });`;
     });
+    // The reference a record belongs through is locked (support-portal-path.md §2): a change to
+    // another parent is refused as a value the app cannot take, to one who may change the record
+    // and read the other parent, so that no access rule refuses it first.
+    const through =
+      model.ownerKind === "through"
+        ? model.fields.find((f) => f.name === model.ownedBy)
+        : undefined;
+    const above = through?.type.kind === "relation" && modelNamed(ir, through.type.model);
+    // The second parent reads as the first does, and has a place where the move would take one.
+    const parentWhere: Record<string, unknown> = Object.fromEntries(
+      Object.entries((above && modelAccess(above, auth).read.where) || {}).map(([k, v]) => [
+        k,
+        Array.isArray(v) ? v[0] : v,
+      ]),
+    );
+    const places = model.capacity?.per === through?.name ? model.capacity?.max : undefined;
+    if (typeof places === "string") parentWhere[places.split(".")[1] as string] = 1;
+    // No case where a unique key of the parent may not fit a second one.
+    const twice =
+      above &&
+      !above.unique?.some(({ fields }) =>
+        fields.every((name) => {
+          const f = above.fields.find((g) => g.name === name) as FieldIR;
+          return name in parentWhere || !differs(f);
+        }),
+      );
+    const mover =
+      through &&
+      above &&
+      twice &&
+      lockOf(model, through) === true &&
+      roles.find(
+        (role) =>
+          role !== null &&
+          expected(access, role).changeOwn &&
+          expected(modelAccess(above, auth), role).readOwn,
+      );
+    if (through && above && mover) {
+      locks = true;
+      const key = dataKey(through);
+      const parentFits = Object.keys(parentWhere).length ? `, ${JSON.stringify(parentWhere)}` : "";
+      const held = JSON.stringify({ ...where, ...ownSide(model, ir, auth, ux, mover) }).slice(
+        1,
+        -1,
+      );
+      tests.push(`  test("a ${humanize(model.name).toLowerCase()} is not moved to another ${humanize(above.name).toLowerCase()}", async () => {
+    const viewer = signedIn(${JSON.stringify(mover)});
+    const first = insert${above.name}(viewer.id${parentFits});
+    const second = insert${above.name}(viewer.id${parentFits});
+    const row = insert${model.name}(viewer.id, { ${key}: first.id${held ? `, ${held}` : ""} });
+    const moved = ${used}.update(viewer, row.id, { ${key}: second.id });
+    await expect(moved).rejects.toThrow(BadInput);
+    await expect(moved).rejects.toThrow(new RegExp(w.cannotChangeNow(".+")));
+    expect((await ${data}.get(viewer, row.id))?.${key}).toBe(first.id);
+  });`);
+    }
     // A list is for the records themselves: related records it adds up stay out of it, since
     // some may not be the viewer's to read.
     const lists = aggregatedLists(model);
@@ -1455,7 +1520,7 @@ ${orm.length ? `import { ${orm.join(", ")} } from "drizzle-orm";\n` : ""}import 
 import { db } from "#/db";
 ${tables.length ? `import { ${tables.join(", ")} } from "#/db/schema";\n` : ""}import * as schema from "#/db/schema";
 import { AccessDenied${singletonMergeChecks ? ", Conflict" : ""}${own ? ", type Viewer" : ""} } from "#/kit/access";
-${signedIn && !own ? 'import { caller as signedIn } from "#/kit/testing";\n' : ""}${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${other ? `\n${other.imports}` : ""}${
+${locks && !other ? 'import { BadInput } from "#/kit/refusal";\nimport { w } from "#/kit/words";\n' : ""}${signedIn && !own ? 'import { caller as signedIn } from "#/kit/testing";\n' : ""}${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${other ? `\n${other.imports}` : ""}${
   ir.models.some((m) => m.window)
     ? `
 import { traced } from "#/kit/trace.server";

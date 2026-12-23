@@ -146058,6 +146058,8 @@ import { db } from "#/db";
 import { auditLog } from "#/db/schema";
 import * as schema from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
+import { BadInput } from "#/kit/refusal";
+import { w } from "#/kit/words";
 import { caller as signedIn } from "#/kit/testing";
 import { forgetInLog, pruneAudit } from "#/kit/audit.server";
 import { instantOf } from "#/kit/zoned";
@@ -146066,6 +146068,7 @@ import { employeeData } from "./employee.server";
 import { sessionData } from "./session.server";
 import { guideData } from "./guide.server";
 import { repairData } from "./repair.server";
+import { repairUpdateData } from "./repair-update.server";
 import { appointmentData } from "./appointment.server";
 import { repairKitData } from "./repair-kit.server";
 import { kitOrderData } from "./kit-order.server";
@@ -147274,6 +147277,17 @@ describe("RepairUpdate", () => {
       deleteOthers: false,
       deleteOwn: false,
     });
+  });
+
+  test("a repair update is not moved to another repair", async () => {
+    const viewer = signedIn("admin");
+    const first = insertRepair(viewer.id);
+    const second = insertRepair(viewer.id);
+    const row = insertRepairUpdate(viewer.id, { repairId: first.id });
+    const moved = repairUpdates.update(viewer, row.id, { repairId: second.id });
+    await expect(moved).rejects.toThrow(BadInput);
+    await expect(moved).rejects.toThrow(new RegExp(w.cannotChangeNow(".+")));
+    expect((await repairUpdateData.get(viewer, row.id))?.repairId).toBe(first.id);
   });
 });
 
@@ -185862,7 +185876,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/db/index.ts": "ce15dcf9 kit",
   "src/db/schema.ts": "cfc78479 generated",
   "src/db/seed.ts": "bce57779 generated",
-  "src/generated/access.test.ts": "c1e37c6b generated",
+  "src/generated/access.test.ts": "4dddfdf7 generated",
   "src/generated/actions/answered.server.ts": "dbbce8c1 generated",
   "src/generated/actions/answered.ts": "b5d24732 generated",
   "src/generated/actions/begin-repair.server.ts": "6094aa94 generated",
