@@ -104,6 +104,9 @@ const minutes = (n: number) => `${n} ${n === 1 ? "minute" : "minutes"}`;
 const span = ([from, to]: Estimate["minutes"]) =>
   from === to ? `about ${minutes(from)}` : `${from} to ${minutes(to)}`;
 
+const costs = ({ from, to, currency }: NonNullable<Estimate["cost"]>) =>
+  range(money(from, currency), money(to, currency));
+
 /** The estimate as a person reads it, always with what it is made from. */
 export function estimateText(estimate: Estimate | undefined): string {
   if (!estimate)
@@ -118,7 +121,7 @@ export function estimateText(estimate: Estimate | undefined): string {
   return [
     `Estimate: ${span(times)}, from ${of} earlier builds like it in this app (${others}). That is the build, not the time to read and try it afterwards.`,
     cost
-      ? `Cost: ${range(money(cost.from, cost.currency), money(cost.to, cost.currency))}, as the coder reported it; a bill may differ.`
+      ? `Cost: ${costs(cost)}, as the coder reported it; a bill may differ.`
       : "I don't know what it costs.",
   ].join(" ");
 }
@@ -127,5 +130,6 @@ export function estimateText(estimate: Estimate | undefined): string {
 export function builtText({ ms, cost }: Built, estimate: Estimate | undefined): string {
   const took = minutes(Math.max(1, Math.round(ms / 60_000)));
   const said = estimate ? ` (the estimate was ${span(estimate.minutes)})` : "";
-  return `It took ${took}${said}. ${cost ? `It cost ${money(cost.amount, cost.currency)}, as the coder reported it.` : "I don't know what it cost."}`;
+  const thought = estimate?.cost ? ` (the estimate was ${costs(estimate.cost)})` : "";
+  return `It took ${took}${said}. ${cost ? `It cost ${money(cost.amount, cost.currency)}, as the coder reported it${thought}.` : `I don't know what it cost${thought}.`}`;
 }

@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Work } from "@smithable/ai";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { estimateFor, estimateText } from "./build-estimate.js";
+import { builtText, estimateFor, estimateText } from "./build-estimate.js";
 import { buildOffer, buildRest } from "./build-work.js";
-import type { Coder } from "./code.js";
+import { type Coder, writeCode } from "./code.js";
 import { generate } from "./generate.js";
 import { git } from "./git.js";
 import { exec } from "./io.js";
@@ -166,6 +166,7 @@ test("a later place that puts an earlier one's file back, or writes elsewhere, i
   const { it } = coder();
   const runs: [string, (draft: string) => void][] = [
     ["for action:planRoute", (draft) => git(draft, ["checkout", "-q", "HEAD", "--", ROUTE])],
+    ["for action:planRoute", (draft) => rmSync(join(draft, ROUTE))],
     [
       "for page:planner",
       (draft) => {
@@ -210,6 +211,27 @@ test("a cost only one of the runs reports is unknown, and a log that cannot be w
   ).toBe(0);
   expect(io.stdout).toContain("I don't know what it cost.");
   expect(git(dir, ["log", "-1", "--format=%b"]).out).toContain('"cost":0,');
+});
+
+test("code written on the way to the rest says what it left, and is not written on another app", async () => {
+  const dir = await app();
+  const { it, prompts } = coder();
+  const add = [{ op: "addAction", args: { action: "planRoute", intent: "Orders the stops." } }];
+  const one = [{ does: "It.", place: "action" as const, at: "action:planRoute", steps: add }];
+  const first = captureIo();
+  expect(
+    await buildRest(dir, first, ASK, one, projectRevision(dir), { coder: it }),
+    first.stderr,
+  ).toBe(0);
+  const left = vi.fn();
+  const on = { revision: projectRevision(dir), left };
+  const more = captureIo();
+  expect(await writeCode(dir, more, "action:planRoute", "More", it, on), more.stderr).toBe(0);
+  expect(left.mock.calls).toEqual([[projectRevision(dir)]]);
+  const io = captureIo();
+  expect(await writeCode(dir, io, "action:planRoute", "More", it, on)).toBe(1);
+  expect(io.stderr).toContain("The app changed meanwhile");
+  expect(prompts).toHaveLength(2);
 });
 
 test("a plan of another app than the one there now is not built", async () => {
@@ -262,6 +284,10 @@ test("an estimate is this app's own builds of the same kinds: none from two, a r
   });
   expect(estimateText(three)).toBe(
     "Estimate: 10 to 25 minutes, from 3 earlier builds like it in this app (failed ones are not counted). That is the build, not the time to read and try it afterwards. Cost: $0.40 to $1.20, as the coder reported it; a bill may differ.",
+  );
+  // What it took is said beside what was said before it, the cost too.
+  expect(builtText({ ms: 30 * 60_000, cost: { amount: 2, currency: "USD" } }, three)).toBe(
+    "It took 30 minutes (the estimate was 10 to 25 minutes). It cost $2.00, as the coder reported it (the estimate was $0.40 to $1.20).",
   );
   // One that reported no cost leaves it unknown, never zero; one that failed is said.
   build(11, 0, ["action:d"]);

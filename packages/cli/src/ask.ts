@@ -562,7 +562,12 @@ async function applyShown(
     proposalOutcome(dir, id, "declined");
     return confirmed;
   }
-  const applied = await applyProposal(dir, io, request, proposal, base, { onApplied });
+  let left: string | undefined;
+  const leaves = (revision: string) => {
+    left = revision;
+    onApplied?.(revision);
+  };
+  const applied = await applyProposal(dir, io, request, proposal, base, { onApplied: leaves });
   proposalOutcome(dir, id, applied === 0 ? "applied" : "failed");
   if (applied !== 0) return applied;
   // A new query needs its code: a coder writes it when one is set up (ARCHITECTURE §9.2).
@@ -582,9 +587,10 @@ async function applyShown(
       concept,
       `${request}${args.intent ? ` (${String(args.intent)})` : ""}`,
       coder,
+      // Only what goes on from here has to know that nothing came in between.
+      onApplied && left ? { revision: left, left: leaves } : undefined,
     );
     if (code !== 0) return code;
-    onApplied?.(projectRevision(dir));
   }
   return 0;
 }

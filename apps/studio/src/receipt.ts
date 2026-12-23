@@ -46,16 +46,19 @@ export function receipt(group: TraceEntry[]): string {
   const costs = new Map<string, number>();
   // Each model, and whether any of its changes says what it spent: a request's is on its first.
   const models = new Map<string, boolean>();
+  // Code is a run of its own, never one of a request's later changes: its own cost, or none.
+  let unreported = false;
   for (const e of group) {
     if (e.engine === "generator" || e.isUndo) continue;
     const by = e.model ?? e.engine;
     const said = (e.cost ?? 0) > 0 || e.engine !== "frontier model";
+    if (!said && !e.operation) unreported = true;
     models.set(by, said || models.get(by) === true);
     const currency = e.currency ?? "EUR";
     costs.set(currency, (costs.get(currency) ?? 0) + (e.cost ?? 0));
   }
   const model = models.size ? [...models.keys()].join(" and ") : undefined;
-  return `${group.every((e) => e.isUndo) ? "Undone" : "Done"} by ${by({ model, costs, unreported: [...models.values()].includes(false) })}`;
+  return `${group.every((e) => e.isUndo) ? "Undone" : "Done"} by ${by({ model, costs, unreported: unreported || [...models.values()].includes(false) })}`;
 }
 
 /**

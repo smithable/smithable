@@ -16,9 +16,10 @@ import {
   outsideLines,
 } from "./custom-code.js";
 import { declaredPackages } from "./generate.js";
-import { ensureRepository, git, uncommittedRefusal } from "./git.js";
+import { ensureRepository, git, gitRead, uncommittedRefusal } from "./git.js";
 import { exec, type Io } from "./io.js";
 import { projectCommand } from "./project-command.js";
+import { projectRevision } from "./project-revision.js";
 import { type ProjectWrites, withProjectWrites } from "./project-writes.js";
 import { projectIndex } from "./rules.js";
 import {
@@ -203,8 +204,8 @@ interface CoderTask {
   /** Smithable's own part before the coder starts, in the draft alone. */
   prepare?: (draft: string) => Promise<void>;
   after?: (writes: ProjectWrites) => number | Promise<number>;
-  /** Told what it took, once it is committed. */
-  onBuilt?: (built: Built) => void;
+  /** Told what it took and the revision it left, once it is committed. */
+  onBuilt?: (built: Built, revision: string) => void;
 }
 
 /** What a build took: a coder that reports no cost has none here, never zero. */
@@ -268,7 +269,8 @@ export async function runCoderLocked(
       return 1;
     }
     const names = draft.files.map(({ name }) => name);
-    const touched = git(dir, ["status", "--porcelain", "--", ...names.map(literalPath)]);
+    // Git's warnings apart: it has one for a folder that is not there yet, as for a first action.
+    const touched = gitRead(dir, ["status", "--porcelain", "--", ...names.map(literalPath)]);
     if (!touched.ok || touched.out) {
       io.err("The files the coder prepared changed in the project. Its draft was not applied.\n");
       return 1;
@@ -328,10 +330,10 @@ export async function runCoderLocked(
       return 1;
     }
     io.out(`Wrote ${names.join(", ")}; the type check and tests pass. Undo with: smithable undo\n`);
-    task.onBuilt?.({
-      ms,
-      ...(known ? { cost: { amount: usage.cost, currency: usage.currency } } : {}),
-    });
+    task.onBuilt?.(
+      { ms, ...(known ? { cost: { amount: usage.cost, currency: usage.currency } } : {}) },
+      projectRevision(dir),
+    );
     return 0;
   });
   if (task.places) logBuild(dir, task.places, code === 0, Date.now() - started);
@@ -413,9 +415,12 @@ async function draftCode(dir: string, coder: Coder, task: CoderTask) {
         break;
       }
     }
-    // A later part may have put an earlier one's file back: all of them are written, or none is.
+    // A later part may have put an earlier one's file back, or deleted it: all of them are written,
+    // or none is.
+    const written = (file: string) =>
+      names.includes(file) && lstatSync(join(draft, file), { throwIfNoEntry: false })?.isFile();
     if (!idle && !refused.length)
-      idle = files.findIndex((file) => file !== undefined && !names.includes(file)) + 1;
+      idle = files.findIndex((file) => file !== undefined && !written(file)) + 1;
     return {
       usages,
       refused,
@@ -529,8 +534,16 @@ export function writeCode(
   concept: string,
   instructions: string,
   coder: Coder | undefined = coderFromEnv(),
+  /** The revision it is to be written on, and told the one it left: nothing came in between. */
+  on?: { revision: string; left: (revision: string) => void },
 ): Promise<number> {
-  return projectCommand(dir, io, (root) => writeCodeLocked(root, io, concept, instructions, coder));
+  return projectCommand(dir, io, async (root) => {
+    if (on && projectRevision(root) !== on.revision) {
+      io.err(`The app changed meanwhile, so the code of ${concept} was not written.\n`);
+      return 1;
+    }
+    return writeCodeLocked(root, io, concept, instructions, coder, on?.left);
+  });
 }
 
 async function writeCodeLocked(
@@ -539,6 +552,7 @@ async function writeCodeLocked(
   concept: string,
   instructions: string,
   coder: Coder | undefined,
+  left?: (revision: string) => void,
 ): Promise<number> {
   const part = codePart(dir, io, concept, instructions);
   if (!part) return 1;
@@ -549,6 +563,7 @@ async function writeCodeLocked(
     request: instructions,
     subject: `Write the code of ${concept}`,
     places: [concept],
+    onBuilt: (_took, revision) => left?.(revision),
   });
 }
 
