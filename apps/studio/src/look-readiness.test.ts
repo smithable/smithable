@@ -365,6 +365,32 @@ test("a replacement that shows the look of an earlier save does not confirm this
   expect(f.replace).toHaveBeenCalledTimes(1);
 });
 
+test("a frame told to load again has its own ten seconds (T4840)", async () => {
+  const f = preview();
+  await vi.advanceTimersByTimeAsync(9500);
+  f.loaded();
+  const { challenge } = f.postToChild.mock.lastCall?.[0] ?? {};
+  const detail = { phase: "stale-css", hydrated: true, css: "boot:older0", endpoint: generation };
+  const page = { document: "document-1", page: "/private-page", navigation: 1 };
+  f.receive({
+    version: 1,
+    source: "smithable-preview",
+    project,
+    type: "look-ready",
+    ...page,
+    generation,
+    status: "error",
+    challenge,
+    detail,
+  });
+  await vi.advanceTimersByTimeAsync(9000);
+  expect(f.replace).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(f.replace).toHaveBeenCalledExactlyOnceWith(f.frame);
+  await vi.advanceTimersByTimeAsync(9000);
+  expect(f.replace).toHaveBeenCalledTimes(1);
+});
+
 test("a frame that has answered at all is not replaced (T4840)", async () => {
   const f = preview();
   await vi.advanceTimersByTimeAsync(5000);

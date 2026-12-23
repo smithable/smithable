@@ -17,11 +17,13 @@ type Phase =
   | "confirming"
   | "waiting-for-generation";
 type CommitStep = {
+  /** When the frame was last loaded for this save. */
+  since: number;
   milestones: Set<Milestone>;
   phase?: Phase;
   /** Loaded once more after it rendered CSS of an earlier generation. */
   retried?: boolean;
-  /** Put in the place of a frame that never began to load. */
+  /** In the place of a frame that never began to load, or such a frame, soon gone: neither is replaced again. */
   replacement?: boolean;
 };
 
@@ -43,7 +45,7 @@ export class LookCommit<F> {
   /** True when the frame is new to this commit and has to be loaded at the saved generation. */
   track(frame: F): boolean {
     if (this.steps.has(frame) || this.confirmed.has(frame)) return false;
-    this.steps.set(frame, { milestones: new Set() });
+    this.steps.set(frame, { since: Date.now(), milestones: new Set() });
     return true;
   }
   milestone(frame: F, event: Milestone) {
@@ -66,14 +68,16 @@ export class LookCommit<F> {
     const step = this.steps.get(frame);
     if (!step || step.retried || step.phase !== "stale-css") return false;
     step.retried = true;
+    step.since = Date.now();
     step.phase = undefined;
     step.milestones.clear();
     return true;
   }
-  /** Nothing has been heard of this frame since it was loaded, and it is not a replacement itself. */
-  silent(frame: F): boolean {
+  /** Nothing has been heard of this frame for `ms` since it was loaded, and it was not replaced before. */
+  silent(frame: F, ms: number): boolean {
     const step = this.steps.get(frame);
-    return !!step && !step.phase && !step.milestones.size && !step.replacement;
+    if (!step || step.replacement || step.phase || step.milestones.size) return false;
+    return Date.now() - step.since >= ms;
   }
   replaces(frame: F) {
     const step = this.steps.get(frame);

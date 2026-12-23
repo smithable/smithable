@@ -26,7 +26,6 @@ type Commit = {
   reject(error: Error): void;
   timer: ReturnType<typeof setTimeout>;
   follow: ReturnType<typeof setInterval>;
-  silence: ReturnType<typeof setTimeout>;
   /** The `data-copy` of each replacement that is not on screen yet. */
   replaced: Set<string | undefined>;
   check: () => void;
@@ -36,7 +35,7 @@ const reloadFrame = (frame: HTMLIFrameElement) => {
   url.searchParams.set("__sm_reload", crypto.randomUUID());
   frame.src = url.href;
 };
-/** How long a frame may stay silent after a save before a new one takes its place. */
+/** How long a frame may stay silent after it was loaded for a save before a new one takes its place. */
 const SILENT_MS = 10_000;
 /** One binding per owned document. A WindowProxy alone cannot identify a reloaded document. */
 export function useLookFrames(
@@ -74,7 +73,6 @@ export function useLookFrames(
     if (!pending) return;
     clearTimeout(pending.timer);
     clearInterval(pending.follow);
-    clearTimeout(pending.silence);
     commit.current = undefined;
     if (error) pending.reject(error);
     else {
@@ -401,7 +399,8 @@ export function useLookFrames(
       const replaced = new Set<string | undefined>();
       const replaceSilent = () => {
         for (const frame of frames.current)
-          if (frame.isConnected && track.silent(frame)) {
+          if (frame.isConnected && track.silent(frame, SILENT_MS)) {
+            track.replaces(frame);
             replaced.add(current.current.replace(frame));
           }
       };
@@ -414,6 +413,7 @@ export function useLookFrames(
           if (replaced.delete(frame.dataset.copy)) track.replaces(frame);
           else load(frame);
         if (settled) endCommit();
+        else replaceSilent();
       };
       commit.current = {
         track,
@@ -424,7 +424,6 @@ export function useLookFrames(
           if (commit.current?.track === track) endCommit(new Error(track.failure(Date.now())));
         }, 30000),
         follow: setInterval(check, 1000),
-        silence: setTimeout(replaceSilent, SILENT_MS),
         replaced,
       };
       setStatus("Waiting for the saved generation…");
