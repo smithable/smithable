@@ -2,7 +2,7 @@
 // Blank values behave like blank spreadsheet cells: 0 in arithmetic, "" in text.
 import { app } from "#/generated/app";
 import { now } from "./now";
-import { wallTime } from "./zoned";
+import { instantOf, wallTime } from "./zoned";
 
 type Value = unknown;
 
@@ -27,20 +27,38 @@ function d(value: Value): string {
 /** A date and time in ISO with its zone, as NOW() gives it. */
 const INSTANT = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/;
 
-/**
- * Comparable form of a value: numbers, dates and text compare like in a spreadsheet, and a date
- * and time as its instant, whether it is a Date (as stored) or ISO text.
- */
+/** Comparable form of a value: numbers, dates and text compare like in a spreadsheet. */
 function key(value: Value): number | string {
-  if (value instanceof Date) return value.getTime();
-  if (typeof value === "string" && INSTANT.test(value)) return Date.parse(value);
   if (typeof value === "number" || typeof value === "boolean") return Number(value);
   return t(value);
 }
 
+/** A date and time's instant, whether it is a Date (as stored) or ISO text; else undefined. */
+function instant(value: Value): number | undefined {
+  if (value instanceof Date) return value.getTime();
+  return typeof value === "string" && INSTANT.test(value) ? Date.parse(value) : undefined;
+}
+
+/**
+ * A value set against a date and time: a plain date is the start of its day in the app's time
+ * zone, and a blank one comes first.
+ */
+function moment(value: Value): number | string {
+  if (typeof value === "string" && /^\d{4}-\d\d-\d\d$/.test(value)) {
+    return instantOf(`${value}T00:00`, app.timeZone).getTime();
+  }
+  return instant(value) ?? key(value);
+}
+
 function compare(op: "=" | "<>" | "<" | ">" | "<=" | ">=", a: Value, b: Value): boolean {
-  const x = key(a);
-  const y = key(b);
+  const timed = instant(a) !== undefined || instant(b) !== undefined;
+  let x = timed ? moment(a) : key(a);
+  let y = timed ? moment(b) : key(b);
+  // Other text beside a date and time, which only a text field can hold, compares as text.
+  if (timed && ((typeof x === "string" && x !== "") || (typeof y === "string" && y !== ""))) {
+    x = t(a);
+    y = t(b);
+  }
   switch (op) {
     case "=":
       return x === y;

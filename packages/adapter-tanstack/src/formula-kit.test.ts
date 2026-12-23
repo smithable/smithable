@@ -40,6 +40,7 @@ describe("compare", () => {
     ["number, number", 3, 2, MORE],
     ["bool, bool", true, true, EQUAL],
     ["text, text", "a", "b", LESS],
+    ["text, a date and time as text", "a", at, MORE],
     ["blank, blank", null, "", EQUAL],
   ])("%s", (_, a, b, expected) => {
     expect(holds(a, b)).toBe(expected);
@@ -48,6 +49,46 @@ describe("compare", () => {
   test("a date-time before NOW() is overdue", () => {
     expect(F.compare("<", new Date(Date.now() - 60_000), F.NOW())).toBe(true);
     expect(F.compare("<", new Date(Date.now() + 60_000), F.NOW())).toBe(false);
+  });
+});
+
+// A date-time field computed from a date holds the date's text, and compares with a date and time.
+describe("a plain date against a date and time", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  describe.each([
+    // Half past midnight on the 23rd in Helsinki, where the UTC day is still the 22nd.
+    ["Europe/Helsinki", "2026-12-22T22:30:00Z", "2026-12-22T22:00:00Z"],
+    // Nine in the evening of the 23rd in New York, where the UTC day is already the 24th.
+    ["America/New_York", "2026-12-24T02:00:00Z", "2026-12-23T05:00:00Z"],
+  ])("in %s", (zone, instant, midnight) => {
+    beforeEach(() => {
+      app.timeZone = zone;
+    });
+
+    test.each([
+      ["the day before", "2026-12-22", LESS, MORE],
+      ["the same day, which counts from its start", "2026-12-23", LESS, MORE],
+      ["the day after", "2026-12-24", MORE, LESS],
+    ])("%s", (_, date, dateFirst, instantFirst) => {
+      for (const at of [instant, new Date(instant)]) {
+        expect(holds(date, at)).toBe(dateFirst);
+        expect(holds(at, date)).toBe(instantFirst);
+      }
+    });
+
+    test("the day's start is its midnight in the zone", () => {
+      expect(holds("2026-12-23", new Date(midnight))).toBe(EQUAL);
+      expect(holds(midnight, "2026-12-23")).toBe(EQUAL);
+    });
+
+    test("a date before NOW() is overdue", () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(instant));
+      const overdue = (dueDate: string) => F.compare("<", dueDate, F.NOW());
+      expect(overdue("2026-12-22")).toBe(true);
+      expect(overdue("2026-12-24")).toBe(false);
+    });
   });
 });
 
