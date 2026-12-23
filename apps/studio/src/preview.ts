@@ -67,7 +67,13 @@ export type Selection = Extract<PreviewMessage, { type: "select" }>;
  */
 export interface Place {
   /** No code: its sub view, and the part last picked in the preview. */
-  nocode: { sub?: string; selection?: Selection; page?: string };
+  nocode: {
+    sub?: string;
+    selection?: Selection;
+    page?: string;
+    /** The preview's page when the place was taken: only leaving it is a move to follow. */
+    path?: string;
+  };
   /** Code: the file open in the editor. */
   code: { file?: EditableFile };
   /** A phone's one window (studio-v3.md §8). */

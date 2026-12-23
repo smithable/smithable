@@ -94,8 +94,10 @@ export function pageForPreviewPath(ir: SpecIR, path: string, languages: string[]
 export class PreviewNavigation {
   private document = "";
   private seen = new Map<string, number>();
-  private path = "";
   private retired = new Set<string>();
+
+  /** `path`: the page a restored place was taken on, whose first report is no move from it. */
+  constructor(private path = "") {}
 
   receive(value: unknown, context: number): string | undefined {
     if (!value || typeof value !== "object") return;
@@ -119,6 +121,9 @@ export class PreviewNavigation {
       if (this.document) this.retired.add(this.document);
       this.document = message.documentId;
     }
+    // Signing in on the way is no page to follow: back on the page before it is no move, and one
+    // that still waits to be opened (an unsaved edit) goes on waiting.
+    if (/^\/sign-in(?:[?#]|$)/.test(message.path)) return;
     const samePath = this.path === message.path;
     this.path = message.path;
     if (message.followContext !== context) return;

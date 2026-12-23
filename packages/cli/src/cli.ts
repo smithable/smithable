@@ -32,6 +32,7 @@ import { type Io, keepStdoutForProtocol, processIo } from "./io.js";
 import { checkKept } from "./kept-run.js";
 import { mediaInUseCommand } from "./media-cache.js";
 import { op } from "./op.js";
+import { own } from "./own.js";
 import { backupContinuous, restoreAt } from "./pitr.js";
 import { loadPlugins } from "./plugins.js";
 import { preview } from "./preview.js";
@@ -308,10 +309,16 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     return ask(values.dir ?? ".", io, args.join(" ") || undefined, {
       yes: values.yes === true,
       part: values.part === true,
+      build: values.build === true,
     });
   if (command === "translate") return translate(values.dir ?? ".", io, args[0]);
   if (command === "timers") return timers(values.dir ?? ".", io, args, values.at);
   if (command === "inspect") return inspect(values.dir ?? ".", io, args[0], values.json === true);
+  if (command === "own")
+    return own(values.dir ?? ".", io, args[0], {
+      back: values.back === true,
+      yes: values.yes === true,
+    });
   if (command === "customize") return customize(values.dir ?? ".", io, args[0]);
   if (command === "style")
     return styleRules(values.dir ?? ".", io, args, {
@@ -405,6 +412,11 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       );
     case "record-kinds":
       return (await import("./record-kinds.js")).recordKinds(dir, io);
+    case "custom-code":
+      return (await import("./security.js")).customCodeCommand(dir, io, {
+        noPlugins: values.plugins === false,
+        refusesOwn: values.own === false,
+      });
     case "review-assets":
       return values.approve
         ? approveAssetReviewCommand(dir, values.approve, io)
@@ -694,6 +706,9 @@ const CONFIG = {
     use: { type: "boolean" },
     "with-pictures": { type: "boolean" },
     pictures: { type: "boolean" },
+    plugins: { type: "boolean" },
+    own: { type: "boolean" },
+    back: { type: "boolean" },
     "from-draft": { type: "boolean" },
     restyle: { type: "string" },
     style: { type: "string" },
@@ -722,6 +737,7 @@ const CONFIG = {
     url: { type: "string" },
     yes: { type: "boolean" },
     part: { type: "boolean" },
+    build: { type: "boolean" },
     setup: { type: "boolean" },
     change: { type: "string" },
     plan: { type: "string" },

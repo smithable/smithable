@@ -18,6 +18,7 @@ import { menuRulesProp, placementOf } from "../menu-rules.js";
 import { liveModels, pushEntries, smsEntries } from "../outgoing.js";
 import {
   adminPage,
+  dropUnused,
   HEADER,
   join,
   literal,
@@ -290,13 +291,14 @@ export function rootRoute(
   const pageRoutes = [...ir.pages]
     .sort((a, b) => b.route.length - a.route.length || (a.route < b.route ? -1 : 1))
     .map((p) => [p.route, p.id]);
-  return `${HEADER}import { createRootRoute, HeadContent, Scripts, ScriptOnce${signIn ? ", useRouter" : ""}, useRouterState } from "@tanstack/react-router";
+  const text = `${HEADER}import { createRootRoute, HeadContent, Scripts, ScriptOnce${signIn ? ", useRouter" : ""} } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 ${icons.length ? `import { ${icons.join(", ")} } from "lucide-react";\n` : ""}import { app } from "#/generated/app";
 ${ir.pages.length ? 'import { pageAccess } from "#/generated/pages";\n' : ""}import { currentViewer } from "#/lib/viewer.server";
 ${hasAppearance(modes) ? 'import { APPEARANCE_SCRIPT } from "#/kit/appearance";\n' : ""}import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";${asking ? `\nimport { Ask, forgetAsked } from "#/kit/Ask";\nimport { turnsOf } from "#/kit/ask";\nimport { field } from "#/kit/params";\nimport { ask, asks${confirming ? ", confirm" : ""} } from "#/generated/ask.server";\nimport { aiFacts } from "#/kit/assistant.server";` : ""}${confirming ? '\nimport { getRequestHeaders } from "@tanstack/react-start/server";' : ""}${visitorPages.length || sitePages.length ? '\nimport { LandingLayout } from "#/kit/Landing";\nimport { site } from "#/generated/site";' : ""}\nimport { ${workspace.length ? "allows, " : ""}isRefusal } from "#/kit/access";
-import { Consent } from "#/kit/Consent";${live ? '\nimport { Live, NoticeSound } from "#/kit/Live";' : ""}${pushing ? '\nimport { forgetThisBrowser, PushChoices } from "#/kit/PushChoices";\nimport { forgetPushBrowser, pushNotifications, setPushNotification } from "#/generated/push";' : ""}${windowed.length ? '\nimport { LookAtChoice, LookBar, SeesAllChoice } from "#/kit/ShowWindow";\nimport { mySeesAll, saveMySeesAll } from "#/generated/sees-all";' : ""}${texting ? '\nimport { SmsChoices } from "#/kit/SmsChoices";\nimport { confirmSmsCode, removeSmsPhone, sendSmsCode, setSmsNotification, smsNotifications } from "#/generated/sms";' : ""}
+import { Consent } from "#/kit/Consent";
+import { useDrawnPath } from "#/kit/drawn-path";${live ? '\nimport { Live, NoticeSound } from "#/kit/Live";' : ""}${pushing ? '\nimport { forgetThisBrowser, PushChoices } from "#/kit/PushChoices";\nimport { forgetPushBrowser, pushNotifications, setPushNotification } from "#/generated/push";' : ""}${windowed.length ? '\nimport { LookAtChoice, LookBar, SeesAllChoice } from "#/kit/ShowWindow";\nimport { mySeesAll, saveMySeesAll } from "#/generated/sees-all";' : ""}${texting ? '\nimport { SmsChoices } from "#/kit/SmsChoices";\nimport { confirmSmsCode, removeSmsPhone, sendSmsCode, setSmsNotification, smsNotifications } from "#/generated/sms";' : ""}
 ${signIn ? 'import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";\nimport { saveMyTime } from "#/generated/my-time";\n' : 'import { clockFrom } from "#/kit/time-text";\n'}${analytics ? 'import { type Analytics, startAnalytics } from "#/kit/consent";\n' : ""}import { pageHeaders } from "#/kit/security";${reviews.length ? '\nimport { waitingCount } from "#/generated/review.server";' : ""}
 import { w } from "#/kit/words";${t.translated ? '\nimport { language } from "#/kit/words";\nimport { Alternates, LanguageSwitch } from "#/kit/Languages";' : ""}
 ${signIn ? 'import { authClient } from "#/lib/auth-client";\n' : ""}import appCss from "#/styles.css?url";
@@ -411,9 +413,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
   const { viewer, asOf, demo${asking ? ", asks, ai" : ""}${reviews.length ? ", counts" : ""} } = Route.useRouteContext();
   // The page drawn, not the address asked for: while the next page loads the one before is still
   // drawn, and its frame goes with it (T2586).
-  const pathname = useRouterState({
-    select: (state) => (state.resolvedLocation ?? state.location).pathname,
-  });
+  const pathname = useDrawnPath();
   // Set once React has taken over the page in the browser, for tests that must not type or
   // click before the page's handlers are attached (body[data-hydrated]).
   const [hydrated, setHydrated] = useState(false);
@@ -507,6 +507,8 @@ ${asking ? `        {asks && <Ask who={viewer?.id ?? "visitor"} ai={ai}${privacy
   );
 }
 `;
+  // An app whose menu has no page, with none at "/", asks about no page.
+  return dropUnused(text, ["pageAccess"]);
 }
 
 /**

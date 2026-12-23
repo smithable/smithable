@@ -15,7 +15,7 @@ import { post, proxied, proxyRefusal } from "./call.server";
 import { dayText } from "./format";
 import { log } from "./log.server";
 import { type Mail, mailConfigured, refusedBy, sendMail } from "./mail";
-import { pauseAfter, privateAddress, targetSettings, withoutTokens } from "./outgoing";
+import { notAllowed, pauseAfter, privateAddress, targetSettings, withoutTokens } from "./outgoing";
 import { outsideTrace } from "./trace.server";
 import { w } from "./words";
 
@@ -686,6 +686,29 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
             .where(eq(outgoingCall.id, call.id))
             .run(),
         );
+      continue;
+    }
+    // Not by the target's limits: given up at once, never tried again by itself.
+    const limit = notAllowed(call, process.env[settings.only], process.env[settings.since]);
+    if (limit) {
+      await recordDelivery(() =>
+        db.transaction((tx) => {
+          tx.update(outgoingCall)
+            .set({ failedAt: new Date(), error: `Not sent: ${limit}.` })
+            .where(eq(outgoingCall.id, call.id))
+            .run();
+          audit(tx, null, {
+            action: "call not made",
+            ...about,
+            details: {
+              outgoing: call.entry,
+              target: call.target,
+              call: call.id,
+              error: `Not sent: ${limit}.`,
+            },
+          });
+        }),
+      );
       continue;
     }
     let status: number | undefined;

@@ -70,6 +70,8 @@ export interface Making {
   assumptions?: Assumption[];
   /** While a local model reads or drafts: which, how long so far, how much it wrote. */
   model?: { model: string; seconds: number; characters: number };
+  /** A starter is being made instead of the description's app, and why. */
+  instead?: string;
   /** What went wrong, when it failed. */
   error?: string;
 }
@@ -99,6 +101,8 @@ export interface ReleaseReview {
   warnings?: string[];
   /** What the app's own code uses that it may not, a line each: it stops a release. */
   ownCode?: string[];
+  /** The files the owner has taken as their own (`smithable own`): named, and never an open item. */
+  ownFiles?: string[];
   maintenance: {
     generatedEngine?: string;
     generatedProfile?: string;
@@ -203,6 +207,8 @@ export interface Project {
   home?: string;
   /** A message for the first to open Studio, e.g. why a description could not be used. */
   notice?: string;
+  /** The description a starter came instead of, until something is sent to Smith. */
+  described?: string;
   /** This notice's own id, which Builder acknowledges (T1602). */
   noticeId?: string;
   /** The hosted beta's facts (smith-first.md §8): a sandbox's end, the invite page, the tester guide. */
@@ -279,7 +285,12 @@ export type StyleProposal = {
 
 /** A model's proposal for a request; nothing is applied until it is confirmed. */
 /** `id` names the proposal for applying it: only the one shown can be applied. */
-export type Proposal = { usage: string; id: string } & (
+export type Proposal = {
+  usage: string;
+  id: string;
+  /** A plan or a failure whose report may be offered (docs/design/honest-plan.md §5). */
+  report?: "offer";
+} & (
   | {
       kind: "change";
       operations: {
@@ -310,6 +321,8 @@ export type Proposal = { usage: string; id: string } & (
       cannot: { wants: string; why: string }[];
       work: { does: string; place: "query" | "action" | "page" | "hooks" }[];
       risks: string[];
+      /** What building the rest does to the app, where a coder can: what it adds, and the estimate. */
+      build?: { adds: string[]; note?: string; estimate: string };
       unsettled?: true;
       note?: string;
     }
@@ -729,7 +742,41 @@ export const api = {
     call<{ ok: boolean; output: string }>("/api/milestone", { change, name }),
   /** Feedback (A 242): what the things a person may add would send, in full. */
   feedback: () =>
-    call<{ hosted: boolean; specFiles: Record<string, string>; failure?: string }>("/api/feedback"),
+    call<{
+      hosted: boolean;
+      /** The service takes no reports. */
+      closed?: true;
+      specFiles: Record<string, string>;
+      failure?: string;
+    }>("/api/feedback"),
+  /** What a report of Smith's plan or failure would send, each part in full; nothing is sent. */
+  smithReport: (id: string, scope?: "reference-help") =>
+    call<
+      | {
+          ok: true;
+          hosted: boolean;
+          closed?: true;
+          always: string;
+          asked: string;
+          plan?: string;
+          error?: string;
+          specFiles: Record<string, string>;
+        }
+      | { ok: false; message: string }
+    >(`/api/smith-report?${new URLSearchParams({ id, ...(scope ? { scope } : {}) })}`),
+  sendSmithReport: (report: {
+    id: string;
+    scope?: "reference-help";
+    about: "broken" | "missing";
+    comment: string;
+    asked?: boolean;
+    plan?: boolean;
+    error?: boolean;
+    specFiles?: boolean;
+    via: "issue" | "mail";
+    shown: { specFiles: Record<string, string> };
+  }) =>
+    call<{ ok: boolean; sent?: true; url?: string; message?: string }>("/api/smith-report", report),
   sendFeedback: (
     comment: string,
     add: { changes?: string[]; specFiles?: boolean; failure?: boolean },
@@ -742,8 +789,11 @@ export const api = {
       via,
       shown,
     }),
-  /** The report of the last failure, exactly as it would be sent, and the person's choice. */
-  report: () => call<{ text?: string; choice: "never" | "ask" }>("/api/report"),
+  /**
+   * The whole report of the last failure, the person's choice, and whether it opens as an issue on
+   * GitHub (a checkout; its link holds as much of the report as fits) in place of going to a service.
+   */
+  report: () => call<{ text?: string; choice: "never" | "ask"; github?: boolean }>("/api/report"),
   sendReport: (request: { send: true; shown: string } | { send: false; choice: "never" | "ask" }) =>
     call<{ ok: boolean; sent?: true; url?: string; message?: string }>("/api/report", request),
   /** Builder showed Studio's one-time notice: it is not given again (T1599). */
@@ -804,8 +854,12 @@ export const api = {
   /** The part of a plan that can be done, as an ordinary proposal with its own Apply. */
   partOfPlan: (id: string, scope?: "reference-help") =>
     call<Proposal>("/api/ask/part", { id, scope }),
+  /** `rest`: what is left of the plan this was a part of, when it can be built now. */
   applyProposal: (id: string, scope?: "reference-help") =>
-    changing(call<Result>("/api/ask/apply", { id, scope })),
+    changing(call<Result & { rest?: Proposal }>("/api/ask/apply", { id, scope })),
+  /** Builds the custom work of a plan as one change; it answers when it is done, minutes later. */
+  buildPlan: (id: string, scope?: "reference-help") =>
+    changing(call<Result & { report?: "offer" }>("/api/ask/build", { id, scope })),
   /** Each change's verification kept for its revision, by id; one with none is left out. */
   verified: (ids: string[]) => call<Record<string, Verification>>("/api/verified", { ids }),
   /** Test it: the next depth on the newest revision (change-verified.md §5.2). */

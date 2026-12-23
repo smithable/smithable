@@ -758,6 +758,55 @@ try {
     },
   );
   await step(
+    "Smith's plan has Report this: with nothing ticked it holds Smithable's words alone, and unused it sends nothing (honest-plan.md §5)",
+    async () => {
+      const sent = [];
+      const watch = heldRoute(async (route) => {
+        if (route.request().method() === "GET") return route.fallback();
+        // The host's own answer is read, and kept from opening an issue.
+        const answer = await (await route.fetch()).json();
+        sent.push(answer);
+        return route.fulfill({ json: { ok: false, message: "Held by the walk" } });
+      });
+      await page.route("**/api/smith-report**", watch);
+      try {
+        const box = page.getByLabel("Describe a change, or ask a question");
+        await box.fill("add a nestbox to customers and a route between the zebrafinches");
+        await box.press("Enter");
+        const proposal = page.getByRole("region", { name: "Proposal", exact: true });
+        await proposal.getByText("I can't do this part").waitFor();
+        const open = proposal.getByRole("button", { name: "Report this", exact: true });
+        const dialog = page.getByRole("dialog", { name: "Report this", exact: true });
+        await open.click();
+        await dialog.locator("[data-always]").waitFor();
+        for (const one of await dialog.getByRole("checkbox").all())
+          if (await one.isChecked()) throw new Error("a part was ticked before the person did");
+        if (!(await dialog.getByRole("radio", { name: "Something is missing" }).isChecked()))
+          throw new Error("a plan's report does not start as something missing");
+        await dialog.getByText("anyone can read").waitFor();
+        await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+        await dialog.waitFor({ state: "detached" });
+        if (sent.length) throw new Error("a report left without Send");
+        await open.click();
+        const always = await dialog.locator("[data-always]").innerText();
+        await dialog.getByRole("button", { name: "Open the issue", exact: true }).click();
+        await dialog.getByText("Held by the walk", { exact: true }).waitFor();
+        const url = new URL(sent[0]?.url ?? "about:blank");
+        const text = `${url.searchParams.get("title")}\n${url.searchParams.get("body")}`;
+        if (sent.length !== 1 || !text.includes(always))
+          throw new Error(`what was sent is not what was shown: ${text}`);
+        if (/zebrafinch|nestbox|customer/i.test(text))
+          throw new Error(`a report with nothing ticked holds the person's words: ${text}`);
+        await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+        await dialog.waitFor({ state: "detached" });
+        await proposal.getByRole("button", { name: "Leave it", exact: true }).click();
+        await proposal.waitFor({ state: "detached" });
+      } finally {
+        await watch.remove(page, "**/api/smith-report**");
+      }
+    },
+  );
+  await step(
     "the app in words is its own tab: sections folded with icons, the first open; a line opens its part in No code, or in Code when chosen; Behavior no longer shows it",
     async () => {
       if (await page.getByRole("region", { name: "The app in words" }).count())
@@ -2828,9 +2877,29 @@ try {
         }
       }
       await page.getByRole("button", { name: "Select", exact: true }).click();
-      // A reload keeps the place (the browser tab's session).
+      // A reload keeps the place (the browser tab's session), also once Studio has heard which page
+      // the preview is on: the preview says so again each time it is told of Select.
       await page.reload();
       await email.first().waitFor({ timeout: 30000 * P });
+      await preview
+        .locator('[data-sm-concept="field:Customer.email"]')
+        .waitFor({ timeout: 60000 * P });
+      await page.evaluate(() => {
+        window.smithableHeard = new Promise((heard) => {
+          window.addEventListener("message", (e) => {
+            if (e.data?.source === "smithable-preview" && e.data.type === "navigated")
+              requestAnimationFrame(() => requestAnimationFrame(heard));
+          });
+        });
+      });
+      await page.getByRole("button", { name: "Select", exact: true }).click();
+      const place = await page.evaluate(async () => {
+        await window.smithableHeard;
+        return JSON.parse(sessionStorage.getItem("smithable:place") ?? "{}").nocode;
+      });
+      await page.getByRole("button", { name: "Select", exact: true }).click();
+      if (place?.selection?.concept !== "field:Customer.email")
+        throw new Error(`the reload lost the picked field: ${JSON.stringify(place)}`);
       await firstWindow("code");
       await page.getByLabel("File", { exact: true }).selectOption("smithable.ux.yml");
       // Beside the file, its part of the spec reference, following the file chosen.
@@ -4016,7 +4085,26 @@ try {
   await step(
     "Sign out on a public page (the landing page) ends Previewing as, though the preview stays on the page (T1705, T1714)",
     async () => {
-      await op("addSampleUser", { name: "Maja", role: "sales" });
+      // Maja's change loads the preview again, twice, up to a second after Studio has it: under the click on
+      // Sign out that cancels its request, and she stays signed in (T4781). So until no page has loaded for 3 s.
+      let last = Date.now();
+      const moved = (frame) => {
+        if (frame !== page.mainFrame()) last = Date.now();
+      };
+      page.on("framenavigated", moved);
+      try {
+        await watchChanges();
+        await op("addSampleUser", { name: "Maja", role: "sales" });
+        await changesReached();
+        last = Date.now();
+        const until = last + 60000 * P;
+        while (Date.now() - last < 3000 * P) {
+          if (Date.now() > until) throw new Error("the preview kept loading for a minute");
+          await page.waitForTimeout(100);
+        }
+      } finally {
+        page.off("framenavigated", moved);
+      }
       await (await toolbarAction(page, "Sample users")).click();
       const panel = page.getByRole("dialog", { name: "Sample users" });
       const follow = panel.getByRole("button", { name: "Follow", exact: true });
@@ -4038,8 +4126,34 @@ try {
       await preview.locator("html[data-sm-selecting]").waitFor({ state: "detached" });
       // The heading is drawn by the server: before hydration the button has no handler yet.
       await preview.locator("body[data-hydrated=true]").waitFor({ timeout: 60000 * P });
-      await preview.locator('[data-part="sign-out"]').first().click();
-      await status.waitFor({ state: "detached", timeout: 10000 * P });
+      // Told when the step fails: what the app answered, and each page the preview loaded meanwhile (T4781).
+      const clicked = Date.now();
+      const heard = [];
+      const hear = (what) => heard.push(`${Date.now() - clicked} ms: ${what}`);
+      const signOut = (request) => new URL(request.url()).pathname === "/api/auth/sign-out";
+      const answered = (answer) =>
+        signOut(answer.request()) && hear(`sign-out answered ${answer.status()}`);
+      const lost = (request) =>
+        signOut(request) && hear(`sign-out failed: ${request.failure()?.errorText}`);
+      const loaded = (frame) =>
+        frame !== page.mainFrame() &&
+        hear(`the preview loaded ${new URL(frame.url(), base).pathname}`);
+      page.on("response", answered);
+      page.on("requestfailed", lost);
+      page.on("framenavigated", loaded);
+      try {
+        await preview.locator('[data-part="sign-out"]').first().click();
+        await status.waitFor({ state: "detached", timeout: 10000 * P });
+      } catch (error) {
+        console.error(
+          `Sign out, after the click: ${heard.join("; ") || "no answer and no page load"}`,
+        );
+        throw error;
+      } finally {
+        page.off("response", answered);
+        page.off("requestfailed", lost);
+        page.off("framenavigated", loaded);
+      }
       // Signed out, the preview stays on the landing page: no /sign-in cleared it.
       await preview.getByRole("heading", { name: "Acme CRM", level: 1 }).waitFor();
       await op("removeSampleUser", { name: "Maja" });

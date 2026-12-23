@@ -122,12 +122,13 @@ export interface Speech {
 }
 
 // Making and reference help can have a text composer without opening another speech controller.
+// It says nothing about why: the project's policy may well allow speech.
 const noop = () => undefined;
 export const speechOff: Speech = {
   canSpeak: false,
   canHear: false,
   canStartCall: false,
-  why: "Speech is off for this project: its AI policy does not let a voice leave this computer.",
+  why: undefined,
   sound: false,
   setSound: noop,
   blocked: false,

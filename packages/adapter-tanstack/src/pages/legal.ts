@@ -23,6 +23,7 @@ import {
   literal,
   modelNamed,
   names,
+  sorted,
   type Texts,
 } from "../shared.js";
 import { TEMPLATES } from "../templates.gen.js";
@@ -264,18 +265,6 @@ function legalSentences(language: string): string {
 /** Whether the app sends mail beyond signing in: then the page names the mail service. */
 const mailsMore = (facts: ReturnType<typeof privacyFacts>) =>
   Boolean(facts.mailContact || facts.mailDone || facts.mailAbout.length);
-
-/** A value as JSON with its keys sorted, so the same facts always write the same text. */
-const sorted = (value: unknown): unknown =>
-  Array.isArray(value)
-    ? value.map(sorted)
-    : value && typeof value === "object"
-      ? Object.fromEntries(
-          Object.keys(value as object)
-            .sort()
-            .map((k) => [k, sorted((value as Record<string, unknown>)[k])]),
-        )
-      : value;
 
 /**
  * The fingerprint of what the owner reviews (§6.4): SHA-256 over the facts as JSON with sorted

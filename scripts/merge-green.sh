@@ -42,18 +42,25 @@
 # CI does not run again when main moves, so two changes of the dependencies can together put a package in a server that
 # neither did alone (T4712): a pull request that changes the lockfile or the stack's pins is merged only when neither
 # file has changed on main since the commit the branch last had from it. Merge main in and let CI run again.
+# A pull request in the wide lane (docs/ci.md) has only the short checks before the merge: `check` stands for those, and the
+# merge is refused when the lane has closed since, or when no reader of that head has recorded that a revert takes the
+# whole change back.
 # Usage: scripts/merge-green.sh <pr-number> [--repo owner/name] [--deferred-review DR<number>]
+# or with [--head <full sha>]: that commit is merged or nothing. Another head is refused at the start and before the
+# merge, plain documents too, and a branch in conflict or behind main is refused instead of brought up to date.
 set -euo pipefail
-usage() { echo "usage: merge-green.sh <pr-number> [--repo owner/name] [--deferred-review DR<number>]" >&2; exit 2; }
+usage() { echo "usage: merge-green.sh <pr-number> [--repo owner/name] [--head <full sha>] [--deferred-review DR<number>]" >&2; exit 2; }
 pr="${1:-}"
 [[ $pr =~ ^[1-9][0-9]*$ ]] || usage
 shift
 repo=()
 deferred=
+want=
 while (($#)); do
   case $1 in
     --repo) [[ ${#repo[@]} -eq 0 && ${2:-} =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]] || usage; repo=(--repo "$2") ;;
     --deferred-review) [[ -z $deferred && ${2:-} =~ ^DR[1-9][0-9]*$ ]] || usage; deferred=$2 ;;
+    --head) [[ -z $want && ${2:-} =~ ^[0-9a-f]{40}$ ]] || usage; want=$2 ;;
     *) usage ;;
   esac
   shift 2
@@ -188,10 +195,42 @@ done_merged() {
   { [ -n "$now" ] && [ "$now" = "$read_head" ]; } || { after_merge; refuse "it is merged, but with head ${now:-(unknown)}; the read covered $read_head. Check what was merged."; }
   echo "Merged #$pr."; after_merge; exit 0
 }
+# GitHub can go on calling a pull request open after its merge is on the base branch: a new round then took the merged
+# head for one in conflict, merged main into it and pushed that (T4864). So the base branch itself is asked whether it
+# holds the read head, before another round and before the branch is changed; with "or-refuse", as before a change, no
+# answer refuses: a branch is changed only when it is known not to be merged.
+landed_unsaid() {
+  local base status now
+  for _ in 1 2 3; do
+    status=""
+    base=$(gh pr view "$pr" "${repo[@]}" --json baseRefName -q .baseRefName 2>/dev/null) && [ -n "$base" ] &&
+      status=$(gh api "repos/$nwo/compare/$base...$read_head" --jq .status 2>/dev/null) || status=""
+    case "$status" in
+      ahead|diverged) return 0 ;;
+      identical|behind) break ;;
+    esac
+    status=""
+    sleep 5
+  done
+  if [ -z "$status" ]; then
+    [ "${1:-}" != or-refuse ] || refuse "GitHub does not say whether its base branch holds head $read_head already, so the branch is not changed. Merge again."
+    return 0
+  fi
+  merged && done_merged
+  # Only the head that was read is merged: a push since, or a head that cannot be read, is no success.
+  now=$(head_sha 2>/dev/null) || now=""
+  [ -n "$now" ] && [ "$now" = "$read_head" ] || refuse "$base holds head $read_head, which was read, but the pull request's head is now ${now:-(unknown)}: look at what is merged."
+  echo "Merged #$pr: $base holds its head $read_head, though GitHub does not call it merged. Look at it, and close it by hand if it stays open."
+  after_merge; exit 0
+}
 refuse() {
   gh pr merge "$pr" "${repo[@]}" --disable-auto >/dev/null 2>&1 || true
   echo "Not merging #$pr: $1"
   exit 1
+}
+# With --head, anything but that commit is refused.
+asked_head() {
+  [ -z "$want" ] || [ "$1" = "$want" ] || refuse "its head is ${1:-(unknown)}, not the $want this merge was asked for."
 }
 # Plain documents alone (see the top): 0 when they are, with $base and $head for the scan; 1 when
 # the pull request waits for its check like any other. A removed document the site links to is
@@ -222,7 +261,9 @@ plain_docs() {
   done < <(git diff --no-renames --diff-filter=D --name-only "$base" "$head")
   return 0
 }
+[ -z "$want" ] || asked_head "$(head_sha)"
 if plain_docs; then
+  asked_head "$head"
   take_lock
   [ "$(gh pr view "$pr" --json mergeable -q .mergeable)" = CONFLICTING ] && refuse "it has conflicts: merge main into it."
   docker info >/dev/null 2>&1 || refuse "plain documents merge after a scan for secrets, which needs Docker running."
@@ -356,6 +397,7 @@ open_findings() {
 }
 need_read() {
   read_head=$(head_sha)
+  asked_head "$read_head"
   has_read "$read_head" || refuse "no second reviewer has read head ${read_head:-(unknown)} (no record in $reads). Get a read: run ~/repos/.session-scripts/review-pr.sh --pr $pr in the pull request's worktree, or have another session read it and record it with ~/repos/.session-scripts/read-record.sh (it takes the reader's verdict). A newer push, or an update of the branch, needs a new read."
   local found
   found=$(open_findings "$read_head") || refuse "head $read_head: $found"
@@ -476,6 +518,25 @@ walks_ran() {
   done
   refuse "the run of its changed walk did not end within an hour and a half."
 }
+# A head checked in the wide lane (T4837: ci.yml's job after-merge ran in place of the site) has had the short checks
+# alone: it merges only while the lane is on. Judged run by run: the site of one run says nothing for the `check` of
+# another. A whole one is shown by what passed, never by what is not listed: its `check` and its `site`, or, checked
+# before the site was a job, its `check` and its `lint-build-units`. Asked last before the merge, since the lane can
+# close meanwhile.
+lane_open() {
+  local ran
+  ran=$(gh pr view "$pr" "${repo[@]}" --json statusCheckRollup --jq '.statusCheckRollup[] | "\((.detailsUrl // "") | [match("/actions/runs/([0-9]+)").captures[0].string][0] // "-")\t\(.name // .context)\t\(.conclusion // .state // "")"' 2>/dev/null) || refuse "its checks could not be read."
+  awk -F '\t' '$3 == "SUCCESS" && $1 != "-" { if ($2 == "check") passed[$1] = 1; if ($2 == "site" || $2 == "lint-build-units") long[$1] = 1 }
+    END { for (run in passed) if (run in long) exit 0; exit 1 }' <<< "$ran" && return 0
+  [ "$(gh api "repos/$nwo/actions/variables/WIDE_LANE" --jq .value 2>/dev/null || true)" = true ] ||
+    refuse "no run of it shows more than the short checks, and the wide lane is closed (the repository variable WIDE_LANE is not true, or could not be read). Run its whole CI run again (gh run rerun <run id>), which now runs the rest too, and merge again."
+  # Every line's fields: repository, #number, head, reader, time, what it says. A line carried from an older head names that one.
+  awk -F '[ ]' -v repo="$nwo" -v head="$read_head" '$1 != repo || $3 != head || $4 == "weighed" || $4 == "merge-green" { next }
+    $6 == "revert=whole" && NF == 6 { whole[$4] = 1 }
+    $6 ~ /^verdict=(approve|none|low)$/ { passed[$4] = 1 }
+    END { for (reader in whole) if (reader in passed) exit 0; exit 1 }' "$reads/$read_head" ||
+    refuse "only the short checks have run on it, and no reader who passed head $read_head has recorded that a revert takes the whole change back, generated apps included. Ask the reader for it (~/repos/.session-scripts/read-record.sh --revert-whole, the reader's word alone), or run its whole CI run with the label full-ci."
+}
 for attempt in 1 2 3 4 5 6 7 8; do
   # Before anything is waited for or the branch is updated: it could merge meanwhile, also once this script is stopped.
   disarm
@@ -489,7 +550,9 @@ for attempt in 1 2 3 4 5 6 7 8; do
     sleep 5
   done
   if [ "$merge_state" = DIRTY ]; then
+    [ -z "$want" ] || refuse "it has conflicts: merge main into it."
     take_lock
+    landed_unsaid or-refuse
     before=$(head_sha)
     merge_generated || refuse "it has conflicts: merge main into it."
     own_merge=$(git rev-parse HEAD)
@@ -498,8 +561,10 @@ for attempt in 1 2 3 4 5 6 7 8; do
     continue
   fi
   if [ "$merge_state" = BEHIND ]; then
+    [ -z "$want" ] || refuse "it is behind main and has to be up to date: merge main into it."
     echo "#$pr is behind main: updating it."
     take_lock
+    landed_unsaid or-refuse
     before=$(head_sha)
     gh pr update-branch "$pr" "${repo[@]}"
     # Until GitHub has the new head, the checks it shows are the old head's, green and finished.
@@ -605,11 +670,13 @@ for attempt in 1 2 3 4 5 6 7 8; do
       if [ "$waited" -gt 0 ]; then drop_lock; continue; fi
       current_dependencies
     fi
+    lane_open
     gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
     merged && done_merged
     [ -z "$dependent" ] || drop_lock
     sleep 5
   done
+  landed_unsaid
   # A pull request opened with two labels starts several runs on one head, and the newest cancels the
   # others: one of those can leave GitHub blocking a head whose own run is green, also when it was
   # cancelled before it made a job, so it is in no list of checks, only among the head's runs (T3657).

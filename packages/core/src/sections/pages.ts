@@ -18,7 +18,7 @@ import {
   USER_MODEL,
 } from "../ir.js";
 import { capitalize, kebab } from "../naming.js";
-import { checkForms } from "../patterns/sections.js";
+import { checkButtonSections, checkForms } from "../patterns/sections.js";
 import { PAGE_PATTERNS, PATTERN_KINDS, patternInfo, readSections } from "../patterns.js";
 import type { SpecSection } from "../section.js";
 import { didYouMean } from "../suggest.js";
@@ -223,6 +223,7 @@ export const pagesSection: SpecSection<"pages"> = {
       pages.push(page);
     }
     checkForms(ctx, pages, parsed.models ?? []);
+    checkButtonSections(ctx, pages);
     checkDocuments(ctx, pages, pendingFrom, parsed, (page) => keyNodes.get(page) ?? node);
     // Files that wait for review with no page to approve them would wait for ever.
     const listed = new Set(

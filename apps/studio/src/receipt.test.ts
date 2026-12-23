@@ -30,6 +30,7 @@ test("a request's changes name the model and sum the cost", () => {
     currency: "USD",
   });
   const rest = entry({
+    operation: { op: "addField", args: {} },
     engine: "frontier model",
     model: "claude-opus-5-5",
     cost: 0,
@@ -42,6 +43,20 @@ test("a request's changes name the model and sum the cost", () => {
   expect(
     receipt([entry({ engine: "local model", model: "llama", cost: 0, currency: "EUR" })]),
   ).toBe("Done by llama, cost 0");
+});
+
+test("a coder that reports no cost has none, never zero (T4695)", () => {
+  const coder = entry({ engine: "frontier model", model: "my-coder", cost: 0, currency: "USD" });
+  expect(receipt([coder])).toBe("Done by my-coder, cost not reported");
+  const asked = entry({ engine: "frontier model", model: "opus", cost: 0.5, currency: "USD" });
+  expect(receipt([coder, asked])).toBe(
+    "Done by my-coder and opus, cost $0.50 and more not reported",
+  );
+  // One model for both: what the proposal cost does not stand for the build.
+  const opus = { ...coder, model: "opus" };
+  expect(receipt([opus, asked])).toBe("Done by opus, cost $0.50 and more not reported");
+  const later = { ...opus, operation: { op: "addField", args: {} } } as TraceEntry;
+  expect(receipt([later, asked])).toBe("Done by opus, cost $0.50");
 });
 
 test("the receipt of a request reads the engine's usage line", () => {

@@ -403,3 +403,20 @@ test("the starter itself keeps its records and pictures: plain, and without a mo
   }
   expect(recordsOf(previewed)).toEqual(recordsOf(direct));
 });
+
+test("a draft kept by a version that left it open is closed when it is applied (T4951)", async () => {
+  const dir = join(tempDir(), "project");
+  const args = ["new", dir, "--describe", description, "--starter", "records"];
+  expect(await run(args, captureIo())).toBe(1);
+  const storage = join(process.env.XDG_CACHE_HOME ?? "", "smithable", "new-previews");
+  const path = join(storage, readdirSync(storage)[0] ?? "");
+  const kept = JSON.parse(readFileSync(path, "utf8"));
+  kept.files["smithable.auth.yml"] =
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: all }\nadmins: [owner@example.org]\npublic:\n  pages: [artifacts]\n  read: [Artifact]\n";
+  writeFileSync(path, JSON.stringify(kept));
+  const confirmed = captureIo();
+  expect(await run([...args, "--yes"], confirmed), confirmed.stderr).toBe(0);
+  expect(confirmed.stdout).toContain("Using the saved draft");
+  expect(confirmed.stdout).toContain("kept private until you choose to show them");
+  expect(readFileSync(join(dir, "smithable.auth.yml"), "utf8")).not.toContain("read: [Artifact]");
+});

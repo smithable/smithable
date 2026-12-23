@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
@@ -110,7 +111,7 @@ test("a request half of which can be done says both; only --part does the half (
   );
   const run = vi.spyOn(operations, "runOperation").mockResolvedValue(0);
   const request = "Add a mobile number to customers and show the route between them";
-  const tried = async (flags: { yes: boolean; part?: boolean }) => {
+  const tried = async (flags: { yes: boolean; part?: boolean; build?: boolean }) => {
     const io = captureIo();
     return { code: await ask(dir, io, request, flags), out: io.stdout, err: io.stderr };
   };
@@ -131,6 +132,46 @@ test("a request half of which can be done says both; only --part does the half (
     expect(part.code, part.err).toBe(0);
     expect(part.out).toContain(`Not in it: ${wants}.`);
     expect(run.mock.calls.map((call) => call[2])).toEqual(["addField"]);
+    // Building the rest is said where it cannot be, and offered where a coder is set up (T4695).
+    const none = await tried({ yes: true, build: true });
+    expect(none).toMatchObject({ code: 1, err: expect.stringContaining("No coder is set up") });
+    expect(none.out).not.toContain("--build");
+    vi.stubEnv("SMITHABLE_CODER_COMMAND", "exit 1");
+    vi.stubEnv("SMITHABLE_CODER_LOCATION", "local");
+    const steps = [{ op: "addAction", args: { action: "planRoute" } }];
+    answer = { ...partly, work: [{ ...partly.work[0], at: "action:planRoute", steps }] };
+    const offered = await tried({ yes: true });
+    expect(offered.code).toBe(1);
+    expect(offered.out).toContain("Building it also does this to the app:\n  - Add the custom");
+    expect(offered.out).toContain("I have too few earlier builds like it");
+    expect(offered.out).toContain("--build to build the rest");
+    // The part may be a build itself, which changes the estimate: said again, and only then (T4897).
+    const few = "I have too few earlier builds like it";
+    const taken = (builds: number) => {
+      run.mockImplementationOnce(async (_dir, _io, _op, _args, given) => {
+        for (let i = 0; i < builds; i++)
+          execFileSync("git", [
+            ...["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.test"],
+            ...["commit", "-q", "--allow-empty", "-m", "smithable: Write the code of action:other"],
+            ...["-m", 'Smithable-Code: {"places":["action:other"]}\nSmithable-Duration: 120000 ms'],
+          ]);
+        given.onSuccessRevision?.("after the part");
+        return 0;
+      });
+      return tried({ yes: true, part: true });
+    };
+    execFileSync("git", ["init", "-q", dir]);
+    const same = await taken(0);
+    expect(same.code, same.err).toBe(0);
+    expect(same.out.split(few)).toHaveLength(2);
+    const changed = await taken(3);
+    expect(changed.code, changed.err).toBe(0);
+    const [before = "", after = ""] = changed.out.split("Not in it:");
+    expect(before).toContain(few);
+    expect(after).toContain("Building it also does this to the app:\n  - Add the custom");
+    expect(after).toContain("2 min");
+    expect(after).not.toContain(few);
+    vi.stubEnv("SMITHABLE_CODER_COMMAND", "");
     // With no part that can be done, asking for it does nothing: an answer, as any "I can't" is.
     answer = cannot;
     for (const flags of [{ yes: true, part: true }, { yes: true }, { yes: false }])
@@ -143,7 +184,7 @@ test("a request half of which can be done says both; only --part does the half (
     const unsettled = await tried({ yes: true, part: true });
     expect(unsettled.out).toContain("I didn't manage the rest of it.");
     expect(unsettled.code).toBe(1);
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledTimes(3);
   } finally {
     run.mockRestore();
     vi.unstubAllGlobals();

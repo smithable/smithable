@@ -1,7 +1,8 @@
 // A landing section's own picture in its selection form (a hero's, a media-and-text section's):
 // what it shows, Replace with the owner's file, Remove. Each is one setSectionPicture, tried on in
 // the form like a layout (Cancel undoes it); an uploaded file goes in with the change and leaves
-// with its undo.
+// with its undo. Another picture in the place of one asks for its own words first: the old ones say
+// nothing of it, and are offered for a picture of the same thing (T4795).
 import { type ContentImage, pictureAt, pictureFile } from "@smithable/core";
 import { useEffect, useId, useRef, useState } from "react";
 import { PhotoLibrary } from "./PhotoLibrary";
@@ -76,10 +77,104 @@ function useKeptCredit(asset: string | undefined): Credits | null | undefined {
   return read && read.asset === asset ? read.credit : undefined;
 }
 
+type Picked = { asset: string } | { src: string };
+type PictureFile = { path: string; data: string };
+
+/** The words of a picture that takes another's place: asked for, the old ones a click away. */
+export function NewPictureWords({
+  label,
+  alt: given,
+  had,
+  busy,
+  use,
+  cancel,
+}: {
+  label: string;
+  /** What was typed for it before it was chosen. */
+  alt: string;
+  had: { alt?: string | undefined; caption?: string | undefined };
+  busy: boolean;
+  use: (words: { alt: string; caption?: string }) => void;
+  cancel: () => void;
+}) {
+  const [alt, setAlt] = useState(given);
+  const [caption, setCaption] = useState("");
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => first.current?.focus(), []);
+  const id = useId();
+  const field = "w-full rounded border border-line bg-panel px-2 py-1 text-sm";
+  const same = (words: string | undefined, now: string, set: (words: string) => void) =>
+    words &&
+    now !== words && (
+      <button
+        type="button"
+        className="block text-left text-xs text-accent hover:underline"
+        onClick={() => set(words)}
+      >
+        Same as before: “{words}”
+      </button>
+    );
+  return (
+    <form
+      className="space-y-2"
+      data-section-picture
+      aria-label={`${label}: the new picture's words`}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!busy && alt.trim())
+          use({ alt: alt.trim(), ...(had.caption ? { caption: caption.trim() } : {}) });
+      }}
+    >
+      <label htmlFor={`${id}-alt`} className="block text-xs text-muted">
+        What the new picture shows
+      </label>
+      <input
+        id={`${id}-alt`}
+        ref={first}
+        value={alt}
+        className={field}
+        onChange={(event) => setAlt(event.target.value)}
+      />
+      {same(had.alt, alt, setAlt)}
+      {had.caption && (
+        <>
+          <label htmlFor={`${id}-caption`} className="block text-xs text-muted">
+            Its caption (empty for none)
+          </label>
+          <input
+            id={`${id}-caption`}
+            value={caption}
+            className={field}
+            onChange={(event) => setCaption(event.target.value)}
+          />
+          {same(had.caption, caption, setCaption)}
+        </>
+      )}
+      <div className="flex gap-2">
+        <button
+          type="submit"
+          disabled={busy || !alt.trim()}
+          className="rounded border border-line px-2 py-1 text-sm hover:bg-subtle disabled:opacity-60"
+        >
+          Use the new picture
+        </button>
+        <button
+          type="button"
+          className="rounded border border-line px-2 py-1 text-sm hover:bg-subtle"
+          onClick={cancel}
+        >
+          {had.alt === undefined ? "Leave it without" : "Keep the old one"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 export function SectionPicture({
   page,
   section,
   image,
+  caption,
   label = "Picture",
   change,
   busy,
@@ -88,10 +183,12 @@ export function SectionPicture({
   page: string;
   section: string;
   image: ContentImage | undefined;
+  /** The caption the picture has, empty for none; not given where its place takes none. */
+  caption?: string | undefined;
   label?: string;
   change: (
-    args: { src?: string; asset?: string; alt?: string; cutout?: true },
-    file?: { path: string; data: string },
+    args: { src?: string; asset?: string; alt?: string; caption?: string; cutout?: true },
+    file?: PictureFile,
   ) => void;
   busy: boolean;
   /** Given where a licensed cut-out may go (a split hero without a film): the theme's colours. */
@@ -102,14 +199,22 @@ export function SectionPicture({
   // A file being read: nothing else is sent meanwhile.
   const [reading, setReading] = useState(false);
   const held = busy || reading;
+  // Another picture chosen for this place, held until its words are given.
+  const [next, setNext] = useState<{ picked: Picked; file?: PictureFile; alt: string }>();
   const [choosing, setChoosing] = useState(false);
   const chooser = useRef<HTMLButtonElement>(null);
   // A file chosen in the panel goes in with the words given here, as an upload does.
-  const chosen = (picked: { asset: string } | { src: string }) => {
+  const chosen = (picked: Picked) => {
     setRefused(undefined);
     if (!alt.trim()) return setRefused("Say first what the picture shows.");
     setChoosing(false);
-    change({ ...picked, alt: alt.trim() });
+    place(picked);
+  };
+  const place = (picked: Picked, file?: PictureFile) => {
+    const words = alt.trim();
+    const typed = words !== image?.alt;
+    if (!typed || caption) setNext({ picked, file, alt: typed ? words : "" });
+    else change({ ...picked, alt: words }, file);
   };
   const altId = useId();
   const replace = async (chosen: File | undefined) => {
@@ -132,7 +237,7 @@ export function SectionPicture({
       setReading(false);
       const data = String(reader.result).split(",")[1] ?? "";
       const src = pictureName(page, section, PICTURE_TYPES[file.type] as string, Date.now());
-      change({ src, alt: alt.trim() }, { path: `public/${src}`, data });
+      place({ src }, { path: `public/${src}`, data });
     };
     reader.readAsDataURL(file);
   };
@@ -143,14 +248,29 @@ export function SectionPicture({
     image && !(cut && !credit)
       ? `/api/${image.asset && image.widths?.length ? pictureAt(image, Math.min(...image.widths)) : pictureFile(image)}`
       : undefined;
+  if (next)
+    return (
+      <NewPictureWords
+        label={label}
+        alt={next.alt}
+        had={{ alt: image?.alt, caption }}
+        busy={busy}
+        use={(words) => {
+          setNext(undefined);
+          change({ ...next.picked, ...words }, next.file);
+        }}
+        cancel={() => setNext(undefined)}
+      />
+    );
   return (
     <fieldset className="space-y-2" data-section-picture>
       <legend className="text-xs text-muted">{label}</legend>
-      <div className="flex items-center gap-2">
+      <div className={`flex items-center gap-2 ${image ? "flex-wrap" : ""}`}>
         {thumbnail ? (
           <Thumbnail src={thumbnail} whole={image?.library?.cutout === true} />
         ) : (
-          <span className="text-sm text-quiet">
+          // A credit's line stands above the buttons, which keep their one line.
+          <span className={`text-sm text-quiet ${image ? "w-full" : ""}`}>
             {!image
               ? "No picture: the section shows its text alone."
               : credit === null
@@ -227,9 +347,10 @@ export function SectionPicture({
           choose={chosen}
           subject={image?.library?.subject}
           cutout={
-            surfaces && {
+            surfaces &&
+            image && {
               surfaces,
-              replaces: image && { src: thumbnail, credit: credit ?? undefined },
+              replaces: { src: thumbnail, credit: credit ?? undefined },
               choose: (picked) => {
                 setRefused(undefined);
                 setChoosing(false);
@@ -249,6 +370,13 @@ export function SectionPicture({
         </p>
       )}
       {credit && <PictureCredit of={credit} />}
+      {cut && (
+        <p className="text-xs text-quiet">
+          A cut-out goes only with the layout Picture beside text, and without a film. Replace it
+          with an ordinary picture to have the other layouts and the film back, or remove it for the
+          layouts alone.
+        </p>
+      )}
       <p className="text-xs text-quiet">
         Your own file replaces it: webp, jpg, png or avif, at most 2 MB.
       </p>

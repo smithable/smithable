@@ -195,12 +195,14 @@ export function selectedSection(
           ? `${item.title} picture`
           : `Feature ${index + 1} picture`,
     image: typeof item.image === "object" && !Array.isArray(item.image) ? item.image : undefined,
+    caption: gallery ? String(item.caption ?? "") : undefined,
   }));
   if (collage && entries.length < 3)
     itemPictures.push({
       index: entries.length,
       label: `Extra picture ${entries.length + 1}`,
       image: undefined,
+      caption: undefined,
     });
   return {
     page,
@@ -210,7 +212,12 @@ export function selectedSection(
     choices,
     // A section with a picture of its own, and the one it has (none: the section shows its text).
     itemPictures,
-    picture: sectionTakesPicture(section.kind) ? { image: content?.image } : undefined,
+    picture: sectionTakesPicture(section.kind)
+      ? {
+          image: content?.image,
+          caption: section.kind === "mediaText" ? String(content?.caption ?? "") : undefined,
+        }
+      : undefined,
     // Where a cut-out may be chosen: a split hero's own picture, with no film over it.
     cutoutSurfaces:
       section.kind === "hero" && cutoutLayout(look.layout) && !content?.image?.film
@@ -299,14 +306,14 @@ export function SelectedSection({
         {
           values: {
             ...Object.fromEntries(section.choices.map((c) => [c.key, c.current])),
-            picture: pictureValue(section.picture?.image),
+            picture: pictureValue(section.picture?.image, section.picture?.caption),
             // The film opens with its value too: a film tried on and then removed is undone, not
             // sent again as a removal of a film the section never had.
             film: filmValue(section.picture?.image?.film),
             ...Object.fromEntries(
-              section.itemPictures.map(({ index, image }) => [
+              section.itemPictures.map(({ index, image, caption }) => [
                 `picture:${index}`,
-                pictureValue(image),
+                pictureValue(image, caption),
               ]),
             ),
           },
@@ -464,13 +471,21 @@ export function SelectedSection({
   // an uploaded file leaves with the change that brought it. The click on the picture shown is the
   // confirmation a stored file's place asks for (media-storage.md §2): the photo library keeps it.
   const choosePicture = (
-    { cutout, ...args }: { src?: string; asset?: string; alt?: string; cutout?: true },
+    {
+      cutout,
+      ...given
+    }: { src?: string; asset?: string; alt?: string; caption?: string; cutout?: true },
     file?: { path: string; data: string },
     item?: number,
-  ) =>
-    attempt(
+  ) => {
+    const place =
+      item === undefined
+        ? section.picture
+        : section.itemPictures.find((picture) => picture.index === item);
+    const args = withCaption(given, place?.caption);
+    return attempt(
       item === undefined ? "picture" : `picture:${item}`,
-      pictureValue(args.src || args.asset ? args : undefined),
+      pictureValue(args.src || args.asset ? args : undefined, args.caption),
       (revision) =>
         api.lookChange(
           "setSectionPicture",
@@ -489,6 +504,7 @@ export function SelectedSection({
           true,
         ),
     );
+  };
   // Several item pictures at once: one change (a batch), so one Cancel or undo takes all back.
   // The library stays open, with its picks and words, until the change is made (T1861).
   const chooseSeveral = async (picked: { src?: string; asset?: string; alt: string }[]) => {
@@ -694,10 +710,11 @@ export function SelectedSection({
         {section.picture && (
           <div ref={pictureAt}>
             <SectionPicture
-              key={pictureValue(section.picture.image)}
+              key={pictureValue(section.picture.image, section.picture.caption)}
               page={section.page}
               section={section.section}
               image={section.picture.image}
+              caption={section.picture.caption}
               label={
                 ["text", "callToAction", "features"].includes(section.kind)
                   ? "Background picture"
@@ -721,13 +738,14 @@ export function SelectedSection({
               busy={busy}
             />
           )}
-        {section.itemPictures.map(({ index, label, image }) => (
+        {section.itemPictures.map(({ index, label, image, caption }) => (
           <SectionPicture
-            key={`${index}:${pictureValue(image)}`}
+            key={`${index}:${pictureValue(image, caption)}`}
             page={section.page}
             section={`${section.section}-${index + 1}`}
             label={label}
             image={image}
+            caption={caption}
             change={(args, file) => void choosePicture(args, file, index)}
             busy={busy}
           />
@@ -784,9 +802,23 @@ export function SelectedSection({
   );
 }
 
-/** A section picture as one value of the form's session: its file and what it shows. */
-const pictureValue = (image: { src?: string; asset?: string; alt?: string } | undefined) =>
-  image ? `${image.asset ?? image.src}\n${image.alt ?? ""}` : "";
+/** A section picture as one value of the form's session: its file, what it shows and its caption. */
+export const pictureValue = (
+  image: { src?: string; asset?: string; alt?: string } | undefined,
+  caption = "",
+) => (image ? `${image.asset ?? image.src}\n${image.alt ?? ""}\n${caption}` : "");
+
+/**
+ * A picture's change with the caption it is to have, where its place takes one: the session undoes
+ * the form's last try first, which brings back the caption from before it (T4795).
+ */
+export const withCaption = <T extends { src?: string; asset?: string; caption?: string }>(
+  args: T,
+  shown: string | undefined,
+): T =>
+  shown === undefined || !(args.src || args.asset)
+    ? args
+    : { ...args, caption: args.caption ?? shown };
 
 /** A hero film as one value of the form's session: its file or stored video, or none. */
 const filmValue = (film: { src?: string; asset?: string } | undefined) =>

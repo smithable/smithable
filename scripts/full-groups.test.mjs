@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { groups, matrices, one } from "./full-groups.mjs";
+import { browserTests, groups, leftOut, matrices, one } from "./full-groups.mjs";
 
 test("every example is in exactly one group, the slowest alone", () => {
   const examples = readdirSync(new URL("../examples/", import.meta.url), { withFileTypes: true })
@@ -32,6 +32,23 @@ test("main's full check: every app and every Studio part asked for", () => {
     m.studio.include.map((p) => p.part),
     ["walk", "release-review", "look", "visual", "selection", "burst"],
   );
+});
+
+test("every browser test in scripts/ is run by a part or says why not (T3421)", () => {
+  const files = readdirSync(new URL(".", import.meta.url)).filter((f) =>
+    f.endsWith("-browser.test.mjs"),
+  );
+  const { studio } = matrices("apps=none studio=yes visual=no why=x", [], { browser: true });
+  const run = studio.include.find((p) => p.part === "browser-tests").run;
+  assert.ok(browserTests.length > 0);
+  for (const f of leftOut)
+    assert.match(readFileSync(new URL(f, import.meta.url), "utf8"), /Not in main.s daily check/);
+  for (const f of files.filter(
+    (f) => f !== "release-review-browser.test.mjs" && !leftOut.includes(f),
+  ))
+    assert.ok(browserTests.includes(f) && run.includes(`scripts/${f}`), f);
+  assert.ok(studio.include.some((p) => p.part === "release-review"));
+  assert.ok(studio.include.some((p) => p.part === "first-look"));
 });
 
 test("a pull request's plan: only the named apps that exist, Studio only when planned", () => {

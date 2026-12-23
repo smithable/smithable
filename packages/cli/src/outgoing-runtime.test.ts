@@ -23,6 +23,10 @@ const refusedBy = new Function(
   )}; return refusedBy;`,
 )() as (error: unknown) => string;
 
+// The rule that limits what a target may be sent, as the generated apps get it.
+const kitPath: string = "../../adapter-tanstack/templates/src/kit/outgoing.ts";
+const { notAllowed } = (await import(kitPath)) as { notAllowed: unknown };
+
 function fixture() {
   vi.useFakeTimers();
   type Row = {
@@ -36,6 +40,7 @@ function fixture() {
     body?: string;
     target?: string;
     entry?: string;
+    model?: string | null;
     text?: string;
   };
   const audited: object[] = [];
@@ -114,6 +119,7 @@ function fixture() {
       "proxied",
       "proxyRefusal",
       "targetSettings",
+      "notAllowed",
       "pauseAfter",
       "withoutTokens",
       "createHmac",
@@ -136,7 +142,13 @@ function fixture() {
       post,
       () => true,
       () => undefined,
-      () => ({ url: "TEST_WEBHOOK_URL", secret: "TEST_WEBHOOK_SECRET" }),
+      () => ({
+        url: "TEST_WEBHOOK_URL",
+        secret: "TEST_WEBHOOK_SECRET",
+        only: "TEST_WEBHOOK_ONLY",
+        since: "TEST_WEBHOOK_SINCE",
+      }),
+      notAllowed,
       () => 60000,
       (text: string) => text,
       () => ({ update: () => ({ digest: () => "signature" }) }),
@@ -223,6 +235,52 @@ test("a failed webhook releases its guard for later calls and keeps retry timing
   f.rows.call.push(f.row(2));
   expect(await kit.sendDue()).toBe(1);
   expect(f.post).toHaveBeenCalledTimes(2);
+});
+
+test("a target is sent only the entries its limits name, by the limits of each try", async () => {
+  const f = fixture();
+  const call = (id: number, mark: string, at = "2027-01-05T08:00:00.000Z") => ({
+    ...f.row(id),
+    entry: "told",
+    model: "Case",
+    body: JSON.stringify({ event: "told", at, record: { id }, mark }),
+  });
+  f.post.mockResolvedValue(200);
+  const kit = f.load();
+  vi.stubEnv("TEST_WEBHOOK_ONLY", "aa");
+  f.rows.call.push(call(1, "aa"), call(2, "bb"), { ...f.row(3), entry: "tell", model: null });
+  expect(await kit.sendDue()).toBe(1);
+  // What went is what was queued, to the byte.
+  expect(f.post.mock.calls.map((c) => c[2])).toEqual([call(1, "aa").body]);
+  expect(f.rows.call.map((c) => [Boolean(c.sentAt), Boolean(c.failedAt)])).toEqual([
+    [true, false],
+    [false, true],
+    [false, true],
+  ]);
+  expect(f.audited.slice(1)).toMatchObject(
+    [
+      { action: "call not made", details: { outgoing: "told", call: 2 } },
+      { action: "call not made", details: { outgoing: "tell", call: 3 } },
+    ].map((line) => ({
+      ...line,
+      details: { ...line.details, error: expect.stringMatching(/^Not sent: /) },
+    })),
+  );
+  // One that failed under a wider limit is held to the one of its next try.
+  f.post.mockRejectedValueOnce(new Error("offline"));
+  f.rows.call.push(call(4, "aa"));
+  expect(await kit.sendDue()).toBe(0);
+  vi.stubEnv("TEST_WEBHOOK_ONLY", "cc");
+  vi.advanceTimersByTime(61_000);
+  expect(await kit.sendDue()).toBe(0);
+  expect(f.rows.call[3]?.failedAt).toBeDefined();
+  expect(f.post).toHaveBeenCalledTimes(2);
+  // "Send again" makes the row new, not what happened: SINCE goes by the call's own time.
+  vi.stubEnv("TEST_WEBHOOK_ONLY", undefined);
+  vi.stubEnv("TEST_WEBHOOK_SINCE", "2027-01-05T09:00:00Z");
+  f.rows.call.push(call(5, "aa"), call(6, "aa", "2027-01-05T09:00:00.000Z"));
+  expect(await kit.sendDue()).toBe(1);
+  expect(f.rows.call.slice(4).map((c) => Boolean(c.sentAt))).toEqual([false, true]);
 });
 
 for (const kind of ["mail", "call"] as const) {

@@ -114,7 +114,7 @@ export async function sendFailure(failure: Failure): Promise<boolean> {
 // The part before @ is at most 64 characters, as in an address: unbounded, the pattern rescanned
 // the rest of a long run from every place in it (a 1 MiB word took minutes, T1123).
 const EMAIL = /[\w.+-]{1,64}@[\w-]+(\.[\w-]+)+/g;
-const redact = (text: string) => text.replace(EMAIL, "(an email address)");
+export const redact = (text: string) => text.replace(EMAIL, "(an email address)");
 
 /** Arguments as a report shows them: a whole file's text is only its size, addresses left out. */
 function redactArgs(args: Record<string, unknown>): Record<string, unknown> {
@@ -150,7 +150,7 @@ export function buildReport(dir: string, log: string[] = []): Report | undefined
   };
 }
 
-/** The report exactly as it would be sent. */
+/** The whole report, as it is shown before it is sent; a GitHub link holds as much of it as fits. */
 export function reportText(report: Report): string {
   return JSON.stringify(report, null, 2);
 }
@@ -159,9 +159,8 @@ export function reportText(report: Report): string {
  * Sends a report: to the service when hosted, else a GitHub issue link to open (the spec files
  * do not fit in a link; the issue asks for them).
  */
-export async function sendReport(
-  report: Report,
-): Promise<{ sent: true; message?: string } | { url: string }> {
+export async function sendReport(report: Report): Promise<Sent> {
+  if (!reportsTaken()) throw new Error(NOT_TAKEN);
   const target = process.env.SMITHABLE_REPORT_URL;
   if (target) {
     const response = await fetch(target, {
@@ -242,20 +241,49 @@ export function specFilesOf(dir: string): Record<string, string> {
 /** Where feedback goes without the service: a mailbox the docs name. */
 export const FEEDBACK_MAIL = "hello@smithable.ai";
 
+export type Sent = { sent: true; message?: string } | { url: string };
+
 /**
- * Sends feedback: to the service when hosted (the report endpoint, kind "feedback"); else a
- * public GitHub issue to open with what was ticked, or a mail to write, when asked for by mail.
+ * Whether a report has somewhere to go. A hosted service that set no address takes none: what a
+ * customer writes there never becomes a public issue (honest-plan.md §5).
  */
-export async function sendFeedback(
-  feedback: Feedback,
-  via: "issue" | "mail" = "issue",
-): Promise<{ sent: true; message?: string } | { url: string }> {
+export const reportsTaken = (env: NodeJS.ProcessEnv = process.env): boolean =>
+  Boolean(env.SMITHABLE_REPORT_URL || !env.SMITHABLE_HOSTED_LEVEL?.trim());
+
+const NOT_TAKEN = "This service takes no reports from here, so nothing was sent.";
+
+/** The spec files as an issue or a mail quotes them. */
+export const specLines = (specFiles?: Record<string, string>): string[] =>
+  specFiles
+    ? [
+        "",
+        ...Object.entries(specFiles).flatMap(([name, text]) => [
+          `${name}:`,
+          "```yaml",
+          text,
+          "```",
+        ]),
+      ]
+    : [];
+
+/**
+ * Sends what a person chose to send: to the service when hosted (the report endpoint); else a
+ * public GitHub issue to open, or a mail to write, when asked for by mail.
+ */
+export async function deliver(
+  payload: object,
+  title: string,
+  body: (specFiles?: Record<string, string>, note?: string) => string,
+  specFiles: Record<string, string> | undefined,
+  via: "issue" | "mail",
+): Promise<Sent> {
+  if (!reportsTaken()) throw new Error(NOT_TAKEN);
   const target = process.env.SMITHABLE_REPORT_URL;
   if (target) {
     const response = await fetch(target, {
       method: "POST",
       headers: { "content-type": "application/json", "x-smithable-report": "1" },
-      body: JSON.stringify(feedback),
+      body: JSON.stringify(payload),
     });
     const message = await response
       .json()
@@ -268,37 +296,6 @@ export async function sendFeedback(
       throw new Error(message ?? `The feedback was not accepted (${response.status}).`);
     return { sent: true, message };
   }
-  const body = (specFiles = feedback.specFiles, note?: string) =>
-    [
-      feedback.comment,
-      "",
-      `Smithable ${feedback.smithable}, Node ${feedback.node}, ${feedback.platform}`,
-      ...(feedback.changes?.length
-        ? ["", "What I did:", ...feedback.changes.map((c) => `- ${c}`)]
-        : []),
-      ...(feedback.failure
-        ? [
-            "",
-            `The last failure: ${feedback.failure.operation}`,
-            "```",
-            feedback.failure.error,
-            "```",
-          ]
-        : []),
-      ...(note ? ["", note] : []),
-      ...(specFiles
-        ? [
-            "",
-            ...Object.entries(specFiles).flatMap(([name, text]) => [
-              `${name}:`,
-              "```yaml",
-              text,
-              "```",
-            ]),
-          ]
-        : []),
-    ].join("\n");
-  const title = `Feedback: ${feedback.comment.split("\n")[0]?.slice(0, 80) ?? ""}`;
   // A link has a length limit (GitHub's about 8 KB, mail programs' less): the spec files go first,
   // with a line saying so, and then the end is cut.
   const link = (text: string) =>
@@ -306,15 +303,44 @@ export async function sendFeedback(
       ? `mailto:${FEEDBACK_MAIL}?${new URLSearchParams({ subject: title, body: text }).toString().replace(/\+/g, "%20")}`
       : `${ISSUES}?${new URLSearchParams({ title, body: text })}`;
   const limit = via === "mail" ? 1900 : 7500;
-  const note = feedback.specFiles
+  const note = specFiles
     ? "(The spec files did not fit in this link: attach them, or ask for them.)"
     : undefined;
-  let url = link(body());
+  let url = link(body(specFiles));
   const short = body(undefined, note);
   for (let cut = 1; url.length > limit && cut > 0.05; cut -= 0.1)
     url = link(cut === 1 ? short : `${short.slice(0, Math.floor(short.length * cut))}\n(cut)`);
   return { url };
 }
+
+/** Sends feedback where reports go. */
+export const sendFeedback = (feedback: Feedback, via: "issue" | "mail" = "issue"): Promise<Sent> =>
+  deliver(
+    feedback,
+    `Feedback: ${feedback.comment.split("\n")[0]?.slice(0, 80) ?? ""}`,
+    (specFiles, note) =>
+      [
+        feedback.comment,
+        "",
+        `Smithable ${feedback.smithable}, Node ${feedback.node}, ${feedback.platform}`,
+        ...(feedback.changes?.length
+          ? ["", "What I did:", ...feedback.changes.map((c) => `- ${c}`)]
+          : []),
+        ...(feedback.failure
+          ? [
+              "",
+              `The last failure: ${feedback.failure.operation}`,
+              "```",
+              feedback.failure.error,
+              "```",
+            ]
+          : []),
+        ...(note ? ["", note] : []),
+        ...specLines(specFiles),
+      ].join("\n"),
+    feedback.specFiles,
+    via,
+  );
 
 /**
  * The last failure as feedback sends it: the spec files go once, and only with their own box, and
@@ -371,7 +397,7 @@ export function setReportChoice(choice: "never" | "ask"): void {
 
 /** After a failure: a line on how to see and send its report. */
 export function afterFailure(dir: string, io: Io, log: string[] = []): void {
-  if (reportChoice() === "never" || !buildReport(dir, log)) return;
+  if (reportChoice() === "never" || !reportsTaken() || !buildReport(dir, log)) return;
   io.err("To report this, run `smithable report`: it shows exactly what it would send first.\n");
 }
 

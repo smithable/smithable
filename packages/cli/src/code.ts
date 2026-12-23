@@ -1,22 +1,29 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { surfaceText } from "@smithable/adapter-tanstack";
 import { allowedBy, type Location, parsePolicy, type Usage } from "@smithable/ai";
+import type { SpecIR } from "@smithable/core";
 import { buildContext } from "@smithable/index";
 import { usageLine } from "./ask.js";
+import { logBuild } from "./build-estimate.js";
 import {
   CUSTOM_CODE,
   customCodeText,
   customOutside,
   outsideBefore,
   outsideLines,
+  ownFiles,
+  ownTaken,
+  withoutGone,
 } from "./custom-code.js";
 import { declaredPackages } from "./generate.js";
-import { ensureRepository, git, uncommittedRefusal } from "./git.js";
+import { ensureRepository, git, gitRead, uncommittedRefusal } from "./git.js";
 import { exec, type Io } from "./io.js";
 import { projectCommand } from "./project-command.js";
-import { type ProjectWrites, withProjectWrites } from "./project-writes.js";
+import { projectRevision } from "./project-revision.js";
+import { ProjectWrites, withProjectWrites } from "./project-writes.js";
 import { projectIndex } from "./rules.js";
 import {
   childOptions,
@@ -157,12 +164,16 @@ function commandCoder(command: string): Coder {
 }
 
 /** The custom file of a concept, e.g. query:churnRisk → src/custom/queries/churn-risk.ts. */
-function customFile(concept: string): string | undefined {
+function customFile(concept: string, ir: SpecIR): string | undefined {
   const [kind, name = ""] = concept.split(":");
   const file = name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
   if (kind === "query") return `src/custom/queries/${file}.ts`;
   if (kind === "action") return `src/custom/actions/${file}.ts`;
-  if (kind === "page") return `src/custom/pages/${name}.tsx`;
+  if (kind === "page") {
+    // A page of the app's own has its component's name; a customized one keeps the page's.
+    const pattern = ir.pages.find((p) => p.id === name)?.pattern;
+    return `src/custom/pages/${pattern?.kind === "custom" ? pattern.component : name}.tsx`;
+  }
   if (concept === "hooks") return "src/custom/hooks.ts";
   return undefined;
 }
@@ -173,18 +184,43 @@ function customFile(concept: string): string | undefined {
  * regenerating), the type check and the tests; any failure undoes everything. The result is
  * one commit that `smithable undo` reverts.
  */
-interface CoderTask {
+interface CoderPart {
   prompt: string;
-  area: string;
-  request: string;
-  subject: string;
+  /** The place's own file: a draft that ends without a change to it did not write the place. */
+  file?: string;
   /**
    * What a draft has that it may not, a line each: it goes back to the coder once, and a second
    * time nothing is applied (custom-code-surface.md §4). Given the draft's folder and the files
    * it changed.
    */
   refuses?: (draft: string, files: string[]) => string[];
-  after?: (writes: ProjectWrites) => number | Promise<number>;
+}
+
+interface CoderTask {
+  /** What the coder is asked, each in turn in the one draft, as the ones before left it. */
+  parts: ((draft: string) => CoderPart)[];
+  area: string;
+  request: string;
+  subject: string;
+  /** The places for custom code it writes, for the commit and the estimates made from it. */
+  places?: string[];
+  /** Smithable's own part before the coder starts, in the draft alone. */
+  prepare?: (draft: string) => Promise<void>;
+  /**
+   * Smithable's own part once the code is written, in `at`: in the copy first, then in the app, so
+   * that what the type check reads is made as the app's own files are.
+   */
+  after?: (at: string, writes: ProjectWrites, io: Io) => number | Promise<number>;
+  /** Nothing of it is checked in the copy: Smithable's own part runs the code the coder wrote. */
+  appOnly?: true;
+  /** Told what it took and the revision it left, once it is committed. */
+  onBuilt?: (built: Built, revision: string) => void;
+}
+
+/** What a build took: a coder that reports no cost has none here, never zero. */
+export interface Built {
+  ms: number;
+  cost?: { amount: number; currency: Usage["currency"] };
 }
 
 export function runCoder(
@@ -196,25 +232,27 @@ export function runCoder(
   return projectCommand(dir, io, (root) => runCoderLocked(root, io, coder, task));
 }
 
+/** Why no coder may write code here: none is set up, or the AI policy keeps the one there is. */
+export function coderRefusal(coder: Coder | undefined): string | undefined {
+  if (!coder)
+    return "No coder is set up: set SMITHABLE_CODER=claude-code (see docs/ai.md), or write the code yourself.";
+  // The same policy as every model call: a coder elsewhere needs a policy that allows it.
+  const policy = parsePolicy(process.env.SMITHABLE_AI_POLICY);
+  const as = { name: coder.name, location: coder.location } as Parameters<typeof allowedBy>[1];
+  return allowedBy(policy, as)
+    ? undefined
+    : `The coder (${coder.name}) runs ${coder.location === "elsewhere" ? "outside the EU" : `on ${coder.location}`}, which the AI policy (${process.env.SMITHABLE_AI_POLICY ?? "eu-only"}) does not allow. Set SMITHABLE_AI_POLICY to best-available or allow:${coder.name} to use it (see docs/ai.md).`;
+}
+
 export async function runCoderLocked(
   dir: string,
   io: Io,
   coder: Coder | undefined,
   task: CoderTask,
 ): Promise<number> {
-  if (!coder) {
-    io.err(
-      "No coder is set up: set SMITHABLE_CODER=claude-code (see docs/ai.md), or write the code yourself.\n",
-    );
-    return 1;
-  }
-  // The same policy as every model call: a coder elsewhere needs a policy that allows it.
-  const policy = parsePolicy(process.env.SMITHABLE_AI_POLICY);
-  const as = { name: coder.name, location: coder.location } as Parameters<typeof allowedBy>[1];
-  if (!allowedBy(policy, as)) {
-    io.err(
-      `The coder (${coder.name}) runs ${coder.location === "elsewhere" ? "outside the EU" : `on ${coder.location}`}, which the AI policy (${process.env.SMITHABLE_AI_POLICY ?? "eu-only"}) does not allow. Set SMITHABLE_AI_POLICY to best-available or allow:${coder.name} to use it (see docs/ai.md).\n`,
-    );
+  const kept = coderRefusal(coder);
+  if (kept || !coder) {
+    io.err(`${kept}\n`);
     return 1;
   }
   ensureRepository(dir);
@@ -224,44 +262,55 @@ export async function runCoderLocked(
     return 1;
   }
   const started = Date.now();
-  return withProjectWrites(dir, io, async (writes) => {
-    const draft = await draftCode(dir, coder, task);
+  const code = await withProjectWrites(dir, io, async (writes) => {
+    const draft = await draftCode(dir, io, coder, task);
     io.out(`${usageLine(draft.usages)}\n`);
     if (draft.refused.length) {
       io.err(
-        `The code was not applied: after a second try it still uses what custom code may not.\n${draft.refused.map((l) => `  ${l}\n`).join("")}What custom code may use is listed in README.md.\n`,
+        `The code was not applied: after a second try it still uses or changes what it may not.\n${draft.refused.map((l) => `  ${l}\n`).join("")}What custom code may use is listed in README.md.\n`,
       );
       return 1;
     }
-    if (draft.files.length === 0) {
-      io.err("The coder changed nothing.\n");
+    if (draft.idle) {
+      io.err(
+        `The coder changed nothing${task.places && task.places.length > 1 ? ` for ${task.places[draft.idle - 1]}` : ""}.\n`,
+      );
+      return 1;
+    }
+    // The app is as it was: what fails the type check never reaches it.
+    if (draft.failed) {
+      io.err(`${draft.failed} failed with the new code. Nothing was changed.\n`);
       return 1;
     }
     const names = draft.files.map(({ name }) => name);
-    const touched = git(dir, ["status", "--porcelain", "--", ...names.map(literalPath)]);
+    // Git's warnings apart: it has one for a folder that is not there yet, as for a first action.
+    const touched = gitRead(dir, ["status", "--porcelain", "--", ...names.map(literalPath)]);
     if (!touched.ok || touched.out) {
       io.err("The files the coder prepared changed in the project. Its draft was not applied.\n");
       return 1;
     }
-    writes.change(
-      draft.files.map(({ name, data, mode }) => ({
+    writes.change([
+      ...withoutGone(dir),
+      ...draft.files.map(({ name, data, mode }) => ({
         path: join(dir, name),
         data,
         mode,
         setMode: true,
       })),
-    );
+    ]);
     shortenCustomCode(dir, writes);
     const checks: [string, () => boolean | Promise<boolean>][] = [
       ...(task.after
         ? [
-            ["Smithable", async () => (await task.after?.(writes)) === 0] as [
+            ["Smithable", async () => (await task.after?.(dir, writes, io)) === 0] as [
               string,
               () => Promise<boolean>,
             ],
           ]
         : []),
+      // Once more, of the app: another file of it may have been edited while the coder worked.
       ["The type check", () => exec("pnpm", ["typecheck"], dir) === 0],
+      // In the app, not the copy: they run the code, with what only the app has (its settings, its data).
       ["The tests", () => exec("pnpm", ["test"], dir) === 0],
     ];
     for (const [what, check] of checks) {
@@ -280,23 +329,32 @@ export async function runCoderLocked(
       }),
       first,
     );
+    const known = draft.usages.every((u) => u.cost > 0 && u.currency === usage.currency);
     const trailer = `Smithable-AI: ${JSON.stringify({
       request: task.request,
       tier: usage.tier,
       model: usage.model,
       tokens: usage.inputTokens + usage.outputTokens,
-      cost: Number(usage.cost.toFixed(6)),
+      // One run of several without a cost leaves the sum unknown, which is written as 0.
+      cost: known ? Number(usage.cost.toFixed(6)) : 0,
       currency: usage.currency,
     })}`;
-    const message = `smithable: ${task.subject}\n\nSmithable-Code: ${JSON.stringify({ files: names })}\nSmithable-Duration: ${Date.now() - started} ms\n${trailer}\n`;
+    const ms = Date.now() - started;
+    const message = `smithable: ${task.subject}\n\nSmithable-Code: ${JSON.stringify({ files: names, ...(task.places ? { places: task.places } : {}) })}\nSmithable-Duration: ${ms} ms\n${trailer}\n`;
     const commit = writes.commit(message);
     if (!commit.ok) {
       io.err(`Could not commit: ${commit.out}\n`);
       return 1;
     }
     io.out(`Wrote ${names.join(", ")}; the type check and tests pass. Undo with: smithable undo\n`);
+    task.onBuilt?.(
+      { ms, ...(known ? { cost: { amount: usage.cost, currency: usage.currency } } : {}) },
+      projectRevision(dir),
+    );
     return 0;
   });
+  if (task.places) logBuild(dir, task.places, code === 0, Date.now() - started);
+  return code;
 }
 
 const literalPath = (name: string) => `:(top,literal)${name}`;
@@ -311,23 +369,34 @@ function shortenCustomCode(dir: string, writes: ProjectWrites): void {
   if (treeText(path) !== data) writes.change([{ path, data }]);
 }
 
-/** The coder works in a copy so its edits can be attributed before touching the live project. */
-async function draftCode(dir: string, coder: Coder, task: CoderTask) {
+/**
+ * The coder works in a copy so its edits can be attributed, and type-checked, before touching the
+ * live project.
+ */
+async function draftCode(dir: string, io: Io, coder: Coder, task: CoderTask) {
   const parent = scratchDir("smithable-coder-", true);
   const draft = join(parent, "app");
   try {
-    const base = git(dir, ["rev-parse", "HEAD"]).out;
+    const head = git(dir, ["rev-parse", "HEAD"]).out;
     const clone = git(dir, ["clone", "-q", "--no-hardlinks", "--no-checkout", "--", dir, draft]);
     // The Git child creates app; the coder only needs write access inside it.
     sealScratch(parent);
     if (!clone.ok) throw new Error(clone.out);
     const isolated = git(draft, ["remote", "remove", "origin"]);
     if (!isolated.ok) throw new Error(isolated.out);
-    const checkout = git(draft, ["checkout", "-q", "--detach", base]);
+    const checkout = git(draft, ["checkout", "-q", "--detach", head]);
     if (!checkout.ok) throw new Error(checkout.out);
     const root = realpathSync(draft);
     const deps = join(dir, "node_modules");
     if (existsSync(deps)) copyCoderPackages(deps, join(draft, "node_modules"));
+    let base = head;
+    if (task.prepare) {
+      await task.prepare(draft);
+      git(draft, ["add", "-A"]);
+      const ready = git(draft, ["commit", "-q", "--allow-empty", "-m", "prepared"]);
+      if (!ready.ok) throw new Error(ready.out);
+      base = git(draft, ["rev-parse", "HEAD"]).out;
+    }
     const before = watched(draft);
     const usages: Usage[] = [];
     /** One run of the coder, and the files that differ from the project after it. */
@@ -335,23 +404,66 @@ async function draftCode(dir: string, coder: Coder, task: CoderTask) {
       usages.push(await coder.run(draft, prompt, task.area));
       return changedIn(draft, root, base, before, task.area);
     };
-    let names = await attempt(task.prompt);
-    let refused = task.refuses?.(draft, names) ?? [];
-    if (refused.length) {
-      names = await attempt(
-        `${task.prompt}\n\nYour first version is in the files already. It was refused, because it uses what custom code may not:\n${refused.map((l) => `- ${l}`).join("\n")}\nChange those files so that nothing of it is left, and keep the rest of what they do.`,
-      );
-      refused = task.refuses?.(draft, names) ?? [];
+    /** What those files hold now, to tell whether a part of the task wrote anything. */
+    const stamp = (files: string[]) =>
+      files
+        .map((name) => {
+          const path = join(draft, name);
+          return `${name} ${existsSync(path) ? createHash("sha256").update(treeBytes(path)).digest("hex") : "gone"}`;
+        })
+        .join("\n");
+    let names: string[] = [];
+    let refused: string[] = [];
+    /** The part the coder changed nothing for, from 1; the ones after it are not asked. */
+    let idle = 0;
+    const files: (string | undefined)[] = [];
+    for (const [i, read] of task.parts.entries()) {
+      const part = read(draft);
+      files.push(part.file);
+      const was = stamp(names);
+      names = await attempt(part.prompt);
+      refused = part.refuses?.(draft, names) ?? [];
+      if (refused.length) {
+        names = await attempt(
+          `${part.prompt}\n\nYour first version is in the files already. It was refused, because it uses or changes what it may not:\n${refused.map((l) => `- ${l}`).join("\n")}\nChange those files so that nothing of it is left, and keep the rest of what they do.`,
+        );
+        refused = part.refuses?.(draft, names) ?? [];
+      }
+      if (refused.length) break;
+      if (stamp(names) === was) {
+        idle = i + 1;
+        break;
+      }
     }
-    return {
-      usages,
-      refused,
-      files: names.map((name) => {
+    // A later part may have put an earlier one's file back, or deleted it: all of them are written,
+    // or none is.
+    const isWritten = (file: string) =>
+      names.includes(file) && lstatSync(join(draft, file), { throwIfNoEntry: false })?.isFile();
+    if (!idle && !refused.length)
+      idle = files.findIndex((file) => file !== undefined && !isWritten(file)) + 1;
+    const contents = () =>
+      names.map((name) => {
         const path = join(draft, name);
         const stat = lstatSync(path, { throwIfNoEntry: false });
         return { name, data: stat ? treeBytes(path) : null, mode: stat && stat.mode & 0o777 };
-      }),
-    };
+      });
+    const written = contents();
+    let failed =
+      idle || refused.length || task.appOnly ? undefined : await failing(draft, io, task);
+    // What the app would get is compared with what lies in the copy when the check is done. A file
+    // changed and put back during the check is not seen here: the check in the app reads its own.
+    if (!failed) {
+      const held = contents();
+      const same = written.every(({ data }, i) => {
+        const now = held[i]?.data;
+        return data && now ? data.equals(now) : data === now;
+      });
+      if (!same) {
+        io.err("The code changed in the coder's copy while it was checked.\n");
+        failed = "The type check";
+      }
+    }
+    return { usages, refused, idle, failed, files: written };
   } catch (error) {
     throw new Error(`The coder failed: ${error instanceof Error ? error.message : String(error)}`);
   } finally {
@@ -359,6 +471,23 @@ async function draftCode(dir: string, coder: Coder, task: CoderTask) {
     removeTree(draft);
     rmdirSync(parent);
   }
+}
+
+/** What fails in the copy with the code written there, of Smithable's own part and the type check. */
+async function failing(draft: string, io: Io, task: CoderTask): Promise<string | undefined> {
+  if (task.after) {
+    // Said only when it fails: it is done again, and told, in the app.
+    let said = "";
+    const err = (line: string) => {
+      said += line;
+    };
+    const status = await task.after(draft, new ProjectWrites(draft), { out: () => {}, err });
+    if (status !== 0) {
+      io.err(said);
+      return "Smithable";
+    }
+  }
+  return exec("pnpm", ["typecheck"], draft) === 0 ? undefined : "The type check";
 }
 
 /** The files a coder changed in its copy; anything outside its area, or Git's history, is refused. */
@@ -455,8 +584,16 @@ export function writeCode(
   concept: string,
   instructions: string,
   coder: Coder | undefined = coderFromEnv(),
+  /** The revision it is to be written on, and told the one it left: nothing came in between. */
+  on?: { revision: string; left: (revision: string) => void },
 ): Promise<number> {
-  return projectCommand(dir, io, (root) => writeCodeLocked(root, io, concept, instructions, coder));
+  return projectCommand(dir, io, async (root) => {
+    if (on && projectRevision(root) !== on.revision) {
+      io.err(`The app changed meanwhile, so the code of ${concept} was not written.\n`);
+      return 1;
+    }
+    return writeCodeLocked(root, io, concept, instructions, coder, on?.left);
+  });
 }
 
 async function writeCodeLocked(
@@ -465,20 +602,49 @@ async function writeCodeLocked(
   concept: string,
   instructions: string,
   coder: Coder | undefined,
+  left?: (revision: string) => void,
 ): Promise<number> {
+  const part = codePart(dir, io, concept, instructions);
+  if (!part) return 1;
+  return runCoderLocked(dir, io, coder, {
+    // One place that is there already: what it needs may be in a file it uses.
+    parts: [() => ({ ...part, file: undefined })],
+    area: "src/custom",
+    request: instructions,
+    subject: `Write the code of ${concept}`,
+    places: [concept],
+    onBuilt: (_took, revision) => left?.(revision),
+  });
+}
+
+/** What a coder is asked for one place's code, and what its draft may not have. */
+export function codePart(
+  dir: string,
+  io: Io,
+  concept: string,
+  instructions: string,
+): CoderPart | undefined {
   const { ir, auth, content, ux } = loadSpec(dir, io);
-  if (!ir || !auth) return 1;
+  if (!ir || !auth) return undefined;
   const packages = declaredPackages(dir);
   const already = new Set(
     customOutside(dir, { ir, auth, content, ux }).map((o) => `${o.file} ${o.what}`),
   );
-  const file = customFile(concept);
+  const file = customFile(concept, ir);
   if (!file || !existsSync(join(dir, file))) {
     io.err(
       `${concept} has no custom code to write. Queries, actions, customized pages and hooks do.\n`,
     );
-    return 1;
+    return undefined;
   }
+  const own = ownFiles(dir);
+  if (own.includes(file)) {
+    io.err(
+      `${file} is the owner's own file, so Smith does not write in it: it may use the database directly, and its access rules are the owner's to keep. The owner changes it, or gives it back first.\n`,
+    );
+    return undefined;
+  }
+  const taking = new Set(ownTaken(dir, own).map((t) => `${t.file} ${t.own}`));
   const index = projectIndex(dir, ir, auth);
   const info = index.concepts.find((c) => c.concept === concept);
   const paths =
@@ -516,24 +682,41 @@ Rules:
 - Import only what is listed under "What custom code may use" below, and the other files in src/custom/. Records are read and changed through the functions there, which keep the access rules; pass them the caller the function is given, or await currentCaller(). Never #/db, drizzle-orm, process.env or Node's modules. Smithable checks every file you change, all of it: what a file used from elsewhere before you came goes too.
 - Keep the exported function's name and signature; its types come from src/generated/.
 - For each rule of this part that you implement, put "// implements rule <id>" above the code, and a Vitest test named "rule <id>: …" in src/custom/ next to it.
-${examplesRule}- Finish when "pnpm typecheck" passes; Smithable runs the tests afterwards.
+${own.length ? `- These files are the owner's own: ${own.join(", ")}. Do not change them. A file that uses one already may go on using it; no other file may start to.\n` : ""}${examplesRule}- Finish when "pnpm typecheck" passes; Smithable runs the tests afterwards.
 
 What custom code may use${concept.startsWith("page:") ? " (this file may also go on using what the generated page it started from imports)" : ""}:
 
 ${surfaceText(typeof packages === "string" ? [] : Object.keys(packages))}
 ${context.text}`;
-  return runCoderLocked(dir, io, coder, {
+  return {
     prompt,
-    area: "src/custom",
-    request: instructions,
-    subject: `Write the code of ${concept}`,
+    file,
     // Every file he changes ends on the surface, whole: what was there before is no excuse.
     // Nor may another file take what is new because of his (a glob that meets his test).
+    // The owner's own files stay as they are, and none is used where it was not (§5).
     refuses: (draft, files) =>
-      outsideLines(
-        customOutside(draft, { ir, auth, content, ux }).filter(
-          (o) => files.includes(o.file) || !already.has(`${o.file} ${o.what}`),
+      outsideLines([
+        ...own
+          .filter((path) => files.includes(path))
+          .map((path) => ({
+            file: path,
+            line: 1,
+            what: "own",
+            says: "is the owner's own file. Put it back as it was.",
+          })),
+        ...ownTaken(draft, own)
+          .filter((t) => !taking.has(`${t.file} ${t.own}`))
+          .map((t) => ({
+            file: t.file,
+            line: t.line,
+            what: t.own,
+            says: `starts to use ${t.own}, which is the owner's own file. Only a file that used it before may.`,
+          })),
+        ...customOutside(draft, { ir, auth, content, ux }).filter(
+          (o) =>
+            !own.includes(o.file) &&
+            (files.includes(o.file) || !already.has(`${o.file} ${o.what}`)),
         ),
-      ),
-  });
+      ]),
+  };
 }

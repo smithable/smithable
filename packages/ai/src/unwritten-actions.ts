@@ -55,12 +55,15 @@ export function withoutUnwritten<
     const { wants, why } = (leaf ?? {}) as { wants?: unknown; why?: unknown };
     return `${wants} ${why}`.split(/[^\p{L}\p{N}_]+/u);
   });
-  const parts = read.operations.filter(unwritten).map(({ args }) => {
+  const parts = read.operations.filter(unwritten).map(({ op, args }) => {
     const name = String(args?.action);
     const intent = typeof args?.intent === "string" ? args.intent.trim() : "";
     return {
       wants: intent.replace(/[.\s]+$/, "") || `the action "${name}"`,
       said: own.some((words) => words.includes(name)),
+      // Where its code goes and the step that adds it, for building the rest. Not with a step left
+      // out beside it: the action alone would be built, and nothing would run it.
+      build: beside.length ? {} : { at: `action:${name}`, steps: [{ op, args }] },
     };
   });
   const work = list(answer.work);
@@ -82,7 +85,7 @@ export function withoutUnwritten<
       ...work,
       ...parts
         .filter(({ said }) => !said || !work.length)
-        .map(({ wants }) => ({ does: wants, place: "action" })),
+        .map(({ wants, build }) => ({ does: wants, place: "action", ...build })),
     ],
   };
 }

@@ -69,12 +69,33 @@ const starters = Object.keys(specs).map((path) => ({
   content: (parse(contents[path.replace("smithable.yml", "smithable.content.yml")] ?? "") ??
     {}) as Obj,
 }));
-const isPictures = (field: unknown) => {
+const pictureType = (field: unknown) => {
   const type = typeof field === "string" ? field : (field as Obj)?.type;
-  return typeof type === "string" && /^pictures!?$/.test(type.trim());
+  return typeof type === "string" ? /^(pictures?)!?$/.exec(type.trim())?.[1] : undefined;
 };
 const sampleRows = (starter: string, model: string) =>
   (parse(samples[`../../../examples/${starter}/samples/${model}.yml`] ?? "[]") ?? []) as Obj[];
+
+/**
+ * What is bare among a model's sample records. A model with both a `picture` and a `pictures` field
+ * needs a picture in each of them; any other needs one in its first picture field.
+ */
+function bareRecords(starter: string, model: string, fields: Obj, rows: Obj[]): string[] {
+  const all = Object.entries<unknown>(fields).filter(([, f]) => pictureType(f));
+  const both = new Set(all.map(([, f]) => pictureType(f))).size === 2;
+  const shown = both ? all : all.slice(0, 1);
+  if (shown.length === 0) return [];
+  if (rows.length === 0) return [`${starter}: ${model} has no sample records`];
+  return rows.flatMap((row) =>
+    shown.flatMap(([field, declared]) => {
+      // `pictures` takes a list, `picture` one.
+      const photos = pictureType(declared) === "pictures" ? row[field] : [row[field]];
+      return Array.isArray(photos) && photos.some((photo: Obj) => photo?.file)
+        ? []
+        : [`${starter}: ${model} "${row.title ?? row.name}" has no ${field}`];
+    }),
+  );
+}
 
 /** The picture files a model's sample records name, one picture or a list of them. */
 const sampleFiles = (text: string): string[] =>
@@ -178,19 +199,27 @@ describe("starter pictures", () => {
       for (const def of Object.values<Obj>(s.spec.pages ?? {})) {
         for (const section of Object.values<Obj>(def.landing ?? {})) {
           const model = section?.records as string | undefined;
-          const field = Object.entries<unknown>(s.spec.models?.[model ?? ""]?.fields ?? {}).find(
-            ([, f]) => isPictures(f),
-          )?.[0];
-          if (!model || !field) continue;
-          const rows = sampleRows(s.name, model);
-          if (rows.length === 0) bare.push(`${s.name}: ${model} has no sample records`);
-          for (const row of rows)
-            if (!Array.isArray(row[field]) || !row[field].some((photo: Obj) => photo?.file))
-              bare.push(`${s.name}: ${model} "${row.title ?? row.name}"`);
+          if (!model) continue;
+          const fields = s.spec.models?.[model]?.fields ?? {};
+          bare.push(...bareRecords(s.name, model, fields, sampleRows(s.name, model)));
         }
       }
     }
     expect(bare).toEqual([]);
+  });
+
+  test("a model with a picture and a pictures field is checked on both", () => {
+    const fields = { title: "text", cover: "picture", gallery: { type: "pictures!" } };
+    const photo = { file: "a.webp" };
+    const rows = [
+      { title: "Full", cover: photo, gallery: [photo] },
+      { title: "No gallery", cover: photo, gallery: [] },
+      { title: "No cover", gallery: [photo] },
+    ];
+    expect(bareRecords("made-up", "room", fields, rows)).toEqual([
+      'made-up: room "No gallery" has no gallery',
+      'made-up: room "No cover" has no cover',
+    ]);
   });
 
   // A sample record's picture may be made by an AI; a page's own content shows photographs, or

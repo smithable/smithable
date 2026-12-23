@@ -48,10 +48,61 @@ export function pauseAfter(tries: number): number {
   return Math.min(MINUTE * 2 ** Math.max(tries - 1, 0), 3 * 60 * MINUTE);
 }
 
-/** A target's settings, e.g. statusFeed → OUTGOING_STATUSFEED_URL and OUTGOING_STATUSFEED_SECRET. */
-export function targetSettings(target: string): { url: string; secret: string } {
+/**
+ * A target's settings, e.g. statusFeed → OUTGOING_STATUSFEED_URL and OUTGOING_STATUSFEED_SECRET;
+ * and the two that limit what it may be sent (notAllowed), OUTGOING_STATUSFEED_ONLY and _SINCE.
+ */
+export function targetSettings(target: string): {
+  url: string;
+  secret: string;
+  only: string;
+  since: string;
+} {
   const name = `OUTGOING_${target.toUpperCase()}`;
-  return { url: `${name}_URL`, secret: `${name}_SECRET` };
+  return {
+    url: `${name}_URL`,
+    secret: `${name}_SECRET`,
+    only: `${name}_ONLY`,
+    since: `${name}_SINCE`,
+  };
+}
+
+/**
+ * Why a call may not go to its target by the target's own limits, or nothing: `only`, the marks of
+ * the entries that may be sent there, and `since`, the time from which on. Asked at each try, so a
+ * call that waited is held to the limits of now. A limit that is set and says nothing, or cannot
+ * be read, lets nothing through. Code's own call (`tell`) has a body of any form, which could claim
+ * a mark or a time, so with either limit it is not sent; an action's own call has no mark.
+ */
+export function notAllowed(
+  call: { entry: string; model: string | null; body: string },
+  only: string | undefined,
+  since: string | undefined,
+): string | undefined {
+  if (only === undefined && since === undefined) return undefined;
+  if (call.model === null && call.entry === "tell")
+    return "the target takes only calls of the outgoing section";
+  let sent: { mark?: unknown; at?: unknown };
+  try {
+    sent = JSON.parse(call.body) ?? {};
+  } catch {
+    return "the call cannot be read";
+  }
+  if (
+    only !== undefined &&
+    (call.model === null ||
+      typeof sent.mark !== "string" ||
+      !only.split(/[\s,]+/).includes(sent.mark))
+  )
+    return "the entry is not one of those the target may be sent, as it is now or was then";
+  if (since !== undefined) {
+    // A date and a time with its zone: one without would be read in the machine's own.
+    const from = /T.*(Z|[+-]\d\d:\d\d)$/.test(since) ? Date.parse(since) : Number.NaN;
+    if (Number.isNaN(from)) return "the time from which the target may be sent cannot be read";
+    if (!(typeof sent.at === "string" && Date.parse(sent.at) >= from))
+      return "it happened before the time from which the target may be sent";
+  }
+  return undefined;
 }
 
 /** An IPv6 address written out in full (eight groups of four), so no short form slips past. */

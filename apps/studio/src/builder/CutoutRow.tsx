@@ -12,10 +12,10 @@ export interface CutoutPlace {
   /** The theme's page colours, light then dark, which show through the picture. */
   surfaces: string[];
   /**
-   * The hero's picture now: its thumbnail's address, and a cut-out's credit, without which it has
-   * no thumbnail; none: the section has no picture.
+   * The hero's picture now (its subject is what the cut-outs are asked by): its thumbnail's
+   * address, and a cut-out's credit, without which it has no thumbnail.
    */
-  replaces?: { src?: string | undefined; credit?: Credits | undefined } | undefined;
+  replaces: { src?: string | undefined; credit?: Credits | undefined };
   choose: (picked: { asset: string; alt: string }) => void;
 }
 
@@ -28,10 +28,13 @@ export function CutoutRow({
   subject,
   place,
   held,
+  searched,
 }: {
   subject: string;
   place: CutoutPlace;
   held: boolean;
+  /** The library's search and filters are shown above: said not to reach the cut-outs. */
+  searched: boolean;
 }) {
   const [found, setFound] = useState<Cutout[]>([]);
   const [reads, setReads] = useState(0);
@@ -39,13 +42,15 @@ export function CutoutRow({
   const [alt, setAlt] = useState("");
   const [keeping, setKeeping] = useState(false);
   const [refused, setRefused] = useState<string>();
-  const altId = useId();
   // As the suggestions: a Keep that answers after the chooser closed, or the slot changed, places
   // nothing.
   const live = useRef<object>(undefined);
   useLayoutEffect(() => {
     const mine = { subject };
     live.current = mine;
+    // Nothing of another subject stays while this one's list is read.
+    setFound([]);
+    setRefused(undefined);
     setPicked(undefined);
     setKeeping(false);
     return () => {
@@ -91,71 +96,22 @@ export function CutoutRow({
       <h3 className="text-sm font-medium">Cut-outs</h3>
       <p className="text-xs text-quiet">
         A subject without its background, beside the headline on the page's own colour.
+        {searched && " The search above covers only your own files."}
       </p>
       {picked ? (
-        <div className="space-y-2 rounded border border-line p-2" data-cutout-confirm>
-          <div className="flex gap-2">
-            {place.surfaces.map((surface, at) => (
-              <div
-                key={at === 0 ? "light" : "dark"}
-                className="min-w-0 flex-1 rounded border border-line p-2"
-                style={{ background: surface }}
-              >
-                <img src={picked.large} alt={alt} className="h-32 w-full object-contain" />
-              </div>
-            ))}
-          </div>
-          <label htmlFor={altId} className="block text-xs text-muted">
-            What the new picture shows
-          </label>
-          <input
-            id={altId}
-            value={alt}
-            disabled={held || keeping}
-            onChange={(event) => setAlt(event.target.value)}
-            className="w-full rounded border border-line bg-panel px-2 py-1 text-sm"
-          />
-          <PictureCredit of={picked} />
-          <div className="flex items-center gap-2 text-xs text-muted">
-            {place.replaces ? (
-              <>
-                {place.replaces.src && (
-                  <img
-                    src={place.replaces.src}
-                    alt=""
-                    className="h-10 w-14 rounded object-contain"
-                  />
-                )}
-                <span>Replaces the picture here now.</span>
-              </>
-            ) : (
-              <span>The section has no picture now: this adds one.</span>
-            )}
-          </div>
-          {place.replaces?.credit && <PictureCredit of={place.replaces.credit} />}
-          <p className="text-xs text-muted">
-            Keeping copies it into your library: {storageSize(picked.bytes)} of your storage.
-          </p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={held || keeping}
-              aria-busy={keeping}
-              className="rounded border border-accent px-2 py-1 text-sm hover:bg-subtle disabled:opacity-60"
-              onClick={() => void keep(picked)}
-            >
-              Keep and use
-            </button>
-            <button
-              type="button"
-              disabled={keeping}
-              className="rounded border border-line px-2 py-1 text-sm hover:bg-subtle disabled:opacity-60"
-              onClick={() => setPicked(undefined)}
-            >
-              Back
-            </button>
-          </div>
-        </div>
+        <CutoutConfirm
+          picked={picked}
+          place={place}
+          alt={alt}
+          setAlt={setAlt}
+          held={held}
+          keeping={keeping}
+          keep={() => void keep(picked)}
+          back={() => {
+            setPicked(undefined);
+            setRefused(undefined);
+          }}
+        />
       ) : (
         <ul className="grid grid-cols-3 gap-2">
           {found.map((cutout) => (
@@ -180,5 +136,86 @@ export function CutoutRow({
         </p>
       )}
     </section>
+  );
+}
+
+/** What Keep would do with the chosen cut-out: nothing is copied before its button. */
+export function CutoutConfirm({
+  picked,
+  place,
+  alt,
+  setAlt,
+  held,
+  keeping,
+  keep,
+  back,
+}: {
+  picked: Cutout;
+  place: CutoutPlace;
+  alt: string;
+  setAlt: (alt: string) => void;
+  held: boolean;
+  keeping: boolean;
+  keep: () => void;
+  back: () => void;
+}) {
+  const altId = useId();
+  return (
+    <div className="space-y-2 rounded border border-line p-2" data-cutout-confirm>
+      <div className="flex gap-2">
+        {place.surfaces.map((surface, at) => (
+          <figure key={at === 0 ? "light" : "dark"} className="min-w-0 flex-1 space-y-1">
+            <div className="rounded border border-line p-2" style={{ background: surface }}>
+              <img src={picked.large} alt={alt} className="h-32 w-full object-contain" />
+            </div>
+            <figcaption className="text-xs text-muted">
+              {at === 0 ? "On the light page" : "On the dark page"}
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+      <label htmlFor={altId} className="block text-xs text-muted">
+        What the new picture shows
+      </label>
+      <input
+        id={altId}
+        value={alt}
+        disabled={held || keeping}
+        onChange={(event) => setAlt(event.target.value)}
+        className="w-full rounded border border-line bg-panel px-2 py-1 text-sm"
+      />
+      <PictureCredit of={picked} label="The new picture" />
+      <div className="flex items-center gap-2 text-xs text-muted">
+        {place.replaces.src && (
+          <img src={place.replaces.src} alt="" className="h-10 w-14 rounded object-contain" />
+        )}
+        <span>Replaces the picture here now.</span>
+      </div>
+      {place.replaces.credit && (
+        <PictureCredit of={place.replaces.credit} label="The picture here now" />
+      )}
+      <p className="text-xs text-muted">
+        Keeping copies it into your library: {storageSize(picked.bytes)} of your storage.
+      </p>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={held || keeping}
+          aria-busy={keeping}
+          className="rounded border border-accent px-2 py-1 text-sm hover:bg-subtle disabled:opacity-60"
+          onClick={keep}
+        >
+          Keep and use
+        </button>
+        <button
+          type="button"
+          disabled={keeping}
+          className="rounded border border-line px-2 py-1 text-sm hover:bg-subtle disabled:opacity-60"
+          onClick={back}
+        >
+          Back
+        </button>
+      </div>
+    </div>
   );
 }

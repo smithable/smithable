@@ -67,8 +67,16 @@ export function libraryFacets(rows: readonly LibraryFields[]) {
   };
 }
 
-/** A partial result describes exactly how many files the filters have seen. */
-export function libraryResultText(matches: number, loaded: number, partial: boolean): string {
-  if (partial) return `Showing ${matches} of ${loaded} loaded`;
-  return matches === 0 ? "No matches." : `Showing ${matches} of ${loaded}`;
+/**
+ * A partial result describes exactly how many files the filters have seen, and `where` which files
+ * are counted: the suggestions and cut-outs listed beside them are not.
+ */
+export function libraryResultText(
+  matches: number,
+  loaded: number,
+  partial: boolean,
+  where = "",
+): string {
+  if (partial) return `Showing ${matches} of ${loaded} loaded${where}`;
+  return matches === 0 ? `No matches${where}.` : `Showing ${matches} of ${loaded}${where}`;
 }

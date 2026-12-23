@@ -2,7 +2,7 @@ import { type SpecIR, validateSpec } from "@smithable/core";
 import { buildContext, buildIndex } from "@smithable/index";
 import { describe, expect, test } from "vitest";
 import { gapClaim, NOTHING_NAMED, namedAfter, planOf } from "./honest-plan.js";
-import { proposeChange } from "./propose.js";
+import { buildOf, promptFor, proposeChange } from "./propose.js";
 import { type Provider, REPAIRS } from "./provider.js";
 
 const spec = Object.values(
@@ -363,6 +363,83 @@ describe("a request with a part that cannot be done", () => {
   });
 
   test("a stronger model that cannot be reached leaves it failed, not impossible", async () => {
-    expect((await run(model([partly]), model([]))).kind).toBe("failed");
+    const result = await run(model([partly]), model([]));
+    // Its report says that only a smaller model answered, and which operations it tried (T4694).
+    expect(result).toMatchObject({ kind: "failed", unreached: true, tried: ["addField"] });
+    // One whose answer could not be read did answer, alone or after a smaller one.
+    const unread = () =>
+      model([], {
+        complete: async () => ({ text: "{no", model: "m", inputTokens: 1, outputTokens: 1 }),
+      });
+    for (const providers of [[unread()], [model([partly]), unread()]]) {
+      const answered = await run(...providers);
+      expect(answered.kind).toBe("failed");
+      expect(answered).not.toHaveProperty("unreached");
+    }
+  });
+});
+
+describe("building the rest (honest-plan.md §3)", () => {
+  const ask = "Work out the route between the customers";
+  const plan = {
+    does: "Orders the customers by a map service.",
+    place: "action" as const,
+    at: "action:planRoute",
+    steps: [{ op: "addAction", args: { action: "planRoute", intent: "Order the customers." } }],
+  };
+  const files = { spec };
+
+  test("the steps that add its places are checked, and the app's files are left as they are", () => {
+    const daily = { does: "Plans it each morning.", place: "hooks" as const, at: "hooks" };
+    const build = buildOf(files, [plan, daily], ask);
+    expect(build?.places).toEqual([
+      { at: "action:planRoute", does: plan.does },
+      { at: "hooks", does: daily.does },
+    ]);
+    expect(build?.operations.map(({ op }) => op)).toEqual(["addAction"]);
+    expect(build?.files.spec).toContain("planRoute");
+    expect(files.spec).toBe(spec);
+    // Two pieces of one place are one place, added once.
+    const twice = buildOf(files, [plan, { ...plan, does: "And says how long it is." }], ask);
+    expect(twice?.places).toEqual([
+      { at: "action:planRoute", does: `${plan.does} And says how long it is.` },
+    ]);
+    // A place the app has already needs no step.
+    expect(buildOf(files, [daily], ask)?.operations).toEqual([]);
+  });
+
+  test("nothing is offered when any piece has no place, or a step does more than add one", () => {
+    const query = { does: "Finds them.", place: "query" as const, at: "query:near" };
+    const field = { op: "addField", args: { model: "Customer", field: "stop", type: "int" } };
+    const count = {
+      op: "addTile",
+      args: { page: "overview", tile: "all", measure: "count", of: "Customer" },
+    };
+    const merge = { op: "addAction", args: { action: "tidy", merge: "Customer" } };
+    for (const wrong of [
+      { ...plan, at: undefined },
+      { ...plan, at: "hooks" },
+      { ...plan, steps: [...plan.steps, field] },
+      { ...plan, steps: [...plan.steps, count] },
+      // A standard action has no code of its own.
+      { ...plan, steps: [{ op: "addAction", args: { action: "planRoute", merge: "Customer" } }] },
+      query,
+      // A step of no place in the plan, whatever piece it stands beside.
+      { does: "Each morning.", place: "hooks" as const, at: "hooks", steps: [merge] },
+      { ...plan, steps: [...plan.steps, { op: "addAction", args: { action: "other" } }] },
+    ])
+      expect(buildOf(files, [plan, wrong], ask), JSON.stringify(wrong)).toBeUndefined();
+    expect(buildOf(files, [{ ...plan, steps: [] }], ask)).toBeUndefined();
+  });
+
+  test("he is asked where the code goes only where a coder can write it", () => {
+    const slice = buildContext(index, ask);
+    const prompt = (builds?: boolean) =>
+      promptFor({ location: "eu" }, slice, undefined, undefined, builds);
+    expect(prompt().system).not.toContain('"at"');
+    expect(prompt(true).system).toContain('"at"');
+    expect(prompt(true).operations.map(({ name }) => name)).toContain("addCustomPage");
+    const { work } = namedAfter(NOTHING_NAMED, { leaves: [route], work: [plan] }, []);
+    expect(work).toEqual([plan]);
   });
 });

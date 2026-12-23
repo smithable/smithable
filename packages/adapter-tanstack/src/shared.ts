@@ -950,3 +950,15 @@ export function sequenceEntries(
 /** A model's first stored field of one of these scalar kinds (a picture, a text), if any. */
 export const scalarField = (model: ModelIR, ...kinds: string[]) =>
   model.fields.find((f) => !f.formula && f.type.kind === "scalar" && kinds.includes(f.type.name));
+
+/** A value with the keys of its objects sorted, so the same facts always write the same JSON. */
+export const sorted = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(sorted)
+    : value && typeof value === "object"
+      ? Object.fromEntries(
+          Object.keys(value as object)
+            .sort()
+            .map((k) => [k, sorted((value as Record<string, unknown>)[k])]),
+        )
+      : value;

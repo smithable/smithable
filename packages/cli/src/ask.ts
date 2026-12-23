@@ -22,8 +22,9 @@ import { PEOPLE_PATH, validateSpec } from "@smithable/core";
 import { appParts, buildContext, specLines, summarize } from "@smithable/index";
 import { anthropic } from "./anthropic.js";
 import { bedrock } from "./bedrock.js";
+import { type BuildOffer, buildOffer, buildRest, canBuild } from "./build-work.js";
 import { claudeCode } from "./claude-code.js";
-import { coderFromEnv, writeCode } from "./code.js";
+import { coderFromEnv, coderRefusal, writeCode } from "./code.js";
 import { logTokens } from "./context.js";
 import type { Io } from "./io.js";
 import { type OpFlags, requiredButEmpty, runOperation } from "./op.js";
@@ -353,6 +354,7 @@ export async function proposeFor(
     heldBack: heldBack(configured, parsePolicy(process.env.SMITHABLE_AI_POLICY)),
     kit: kitSummary(),
     app,
+    builds: canBuild(),
     ...around,
     // What only the project's data can tell: a new required field on a table with rows.
     check: (before, after, effects) => {
@@ -431,7 +433,13 @@ export async function applyProposal(
   proposal: Extract<Proposal, { kind: "change" }>,
   /** The revision the proposal was made against. */
   base = projectRevision(dir),
-  status?: Pick<OpFlags, "outcome" | "runtimeChecking" | "runtimeProgress">,
+  {
+    onApplied,
+    ...status
+  }: Pick<OpFlags, "outcome" | "runtimeChecking" | "runtimeProgress"> & {
+    /** Told the revision it left, read before anything else could change the app. */
+    onApplied?: (revision: string) => void;
+  } = {},
 ): Promise<number> {
   const tokens = proposal.usage.reduce((sum, u) => sum + u.inputTokens + u.outputTokens, 0);
   const cost = proposal.usage.reduce((sum, u) => sum + u.cost, 0);
@@ -463,6 +471,7 @@ export async function applyProposal(
       return code;
     }
   }
+  if (revision !== base) onApplied?.(revision);
   return 0;
 }
 
@@ -504,8 +513,8 @@ const PLACE_WORDS = {
   hooks: "what follows when a record changes",
 };
 
-/** A plan in plain lines (docs/design/honest-plan.md §3). */
-export function planLines(plan: Extract<Proposal, { kind: "plan" }>): string {
+/** A plan in plain lines (docs/design/honest-plan.md §3), with what building the rest takes. */
+export function planLines(plan: Extract<Proposal, { kind: "plan" }>, build?: BuildOffer): string {
   return [
     ...(plan.can
       ? ["I can do a part of this:", ...plan.can.operations.map((o) => `  - ${o.description}`)]
@@ -523,11 +532,134 @@ export function planLines(plan: Extract<Proposal, { kind: "plan" }>): string {
           ...plan.work.map(({ does, place }) => `  - ${does} (${PLACE_WORDS[place]})`),
           "What may still not work:",
           ...plan.risks.map((risk) => `  - ${risk}`),
+          ...(build ? buildLines(build) : []),
         ]
       : ["I don't know a way to build that in this app."]),
     ...(plan.can && plan.note ? [plan.note] : []),
     "",
   ].join("\n");
+}
+
+/** Shows a change with what to know of it, and applies it on its yes. */
+async function applyShown(
+  dir: string,
+  io: Io,
+  request: string,
+  id: string,
+  proposal: Extract<Proposal, { kind: "change" }>,
+  base: string,
+  yes: boolean,
+  onApplied?: (revision: string) => void,
+): Promise<number> {
+  io.out("Proposed change:\n");
+  for (const [i, o] of proposal.operations.entries())
+    io.out(`  ${i + 1}. ${o.description}${o.destructive ? " (loses data)" : ""}\n`);
+  if (proposal.note) io.out(`${proposal.note}\n`);
+  // What it would leave wrong for visitors, before the yes (T4654).
+  for (const says of proposal.warnings ?? []) io.out(`${says}\n`);
+  const confirmed = await confirm(io, "Apply it?", yes);
+  if (confirmed !== true) {
+    proposalOutcome(dir, id, "declined");
+    return confirmed;
+  }
+  let left: string | undefined;
+  const leaves = (revision: string) => {
+    left = revision;
+    onApplied?.(revision);
+  };
+  const applied = await applyProposal(dir, io, request, proposal, base, { onApplied: leaves });
+  proposalOutcome(dir, id, applied === 0 ? "applied" : "failed");
+  if (applied !== 0) return applied;
+  // A new query needs its code: a coder writes it when one is set up (ARCHITECTURE §9.2).
+  for (const { op, args } of proposal.operations) {
+    if (op !== "addQuery") continue;
+    const concept = `query:${String(args.query)}`;
+    const coder = coderFromEnv();
+    if (!coder) {
+      io.out(
+        `${concept} works with a placeholder (every record, newest first). Write its code in src/custom/queries/, or set up a coder and run: smithable code ${concept} "${request}"\n`,
+      );
+      continue;
+    }
+    const code = await writeCode(
+      dir,
+      io,
+      concept,
+      `${request}${args.intent ? ` (${String(args.intent)})` : ""}`,
+      coder,
+      // Only what goes on from here has to know that nothing came in between.
+      onApplied && left ? { revision: left, left: leaves } : undefined,
+    );
+    if (code !== 0) return code;
+  }
+  return 0;
+}
+
+const buildLines = ({ adds, note, estimate }: BuildOffer): string[] => [
+  ...(adds.length
+    ? ["Building it also does this to the app:", ...adds.map((a) => `  - ${a}`)]
+    : []),
+  ...(note ? [note] : []),
+  estimate,
+];
+
+/**
+ * A plan's two choices in the terminal, each with its own yes: the part he can do, and building the
+ * rest. --yes answers neither, since it says yes to a whole change, never to a half taken for one.
+ */
+async function takePlan(
+  dir: string,
+  io: Io,
+  request: string,
+  id: string,
+  plan: Extract<Proposal, { kind: "plan" }>,
+  base: string,
+  flags: { yes: boolean; part?: boolean; build?: boolean },
+): Promise<number> {
+  const part = partOf(plan);
+  const offer = buildOffer(dir, plan.work, request);
+  io.out(planLines(plan, offer));
+  const asks = !flags.yes && process.stdin.isTTY;
+  let took = false;
+  let now = base;
+  if (part && (flags.part || (asks && (await confirm(io, "Do the part I can?", false)) === true))) {
+    const shown = { ...part, usage: plan.usage };
+    const status = await applyShown(dir, io, request, id, shown, base, flags.yes, (after) => {
+      now = after;
+    });
+    // Not taken after all, or it failed: what is left of the plan is not gone on with.
+    if (status !== 0 || now === base) return status;
+    took = true;
+  }
+  // Asked of the app as it is now: the part may be what the rest builds on, and may be a build itself.
+  const rest = took ? buildOffer(dir, plan.work, request) : offer;
+  const told = offer && buildLines(offer).join("\n");
+  const lines = rest && buildLines(rest).join("\n");
+  if (lines && lines !== told) io.out(`${lines}\n`);
+  if (rest && (flags.build || (asks && (await confirm(io, "Build the rest?", false)) === true))) {
+    const built = await buildRest(dir, io, request, plan.work, now);
+    if (!took) proposalOutcome(dir, id, built === 0 ? "applied" : "failed");
+    return built;
+  }
+  if (flags.build && !rest) {
+    if (!took) proposalOutcome(dir, id, "declined");
+    io.err(
+      `${coderRefusal(coderFromEnv()) ?? "I don't know a way to build the rest in this app."}\n`,
+    );
+    return 1;
+  }
+  if (took) return 0;
+  proposalOutcome(dir, id, "declined");
+  if (!asks && (part || rest)) {
+    const ways = [
+      ...(part ? ["--part to do the part I can"] : []),
+      ...(rest ? ["--build to build the rest"] : []),
+    ];
+    io.out(`Nothing was changed. Add ${ways.join(", or ")}.\n`);
+  }
+  // Nothing that can be done is an answer, as any "I can't" is. A part not taken in a script is
+  // not, nor is a rest he did not manage.
+  return plan.unsettled || (part && !asks) ? 1 : 0;
 }
 
 /**
@@ -538,7 +670,7 @@ export async function ask(
   dir: string,
   io: Io,
   request: string | undefined,
-  flags: { yes: boolean; part?: boolean },
+  flags: { yes: boolean; part?: boolean; build?: boolean },
 ): Promise<number> {
   if (!request) {
     io.err('ask needs a request, like: smithable ask "Customers should have a website"\n');
@@ -546,31 +678,14 @@ export async function ask(
   }
   const id = randomUUID();
   const base = projectRevision(dir);
-  let proposal = await proposeFor(dir, io, request, id, {
+  const proposal = await proposeFor(dir, io, request, id, {
     onCloser: () => io.out("Looking closer…\n"),
   });
   if (!proposal) return 1;
   io.out(
     `${usageLine(proposal.usage, proposal.kind === "change" || proposal.kind === "answer" ? proposal.generator : undefined)}\n`,
   );
-  if (proposal.kind === "plan") {
-    io.out(planLines(proposal));
-    const part = partOf(proposal);
-    // A choice of its own: --yes says yes to a whole change, never to a half taken for one.
-    const asks = !flags.yes && process.stdin.isTTY;
-    if (part && !flags.part && !asks)
-      io.out("Nothing was changed. Add --part to do the part I can.\n");
-    const chosen: true | number =
-      part && flags.part ? true : part && asks ? await confirm(io, "Do the part I can?", false) : 1;
-    if (!part || chosen !== true) {
-      proposalOutcome(dir, id, "declined");
-      // Nothing that can be done is an answer, as any "I can't" is. A part not taken is not, nor
-      // is a rest he did not manage.
-      if (part && chosen !== true) return chosen;
-      return proposal.unsettled ? 1 : 0;
-    }
-    proposal = { ...part, usage: proposal.usage };
-  }
+  if (proposal.kind === "plan") return takePlan(dir, io, request, id, proposal, base, flags);
   switch (proposal.kind) {
     case "failed":
       io.err(`${proposal.message}\n`);
@@ -606,39 +721,5 @@ export async function ask(
       );
       return 0;
   }
-  io.out("Proposed change:\n");
-  for (const [i, o] of proposal.operations.entries())
-    io.out(`  ${i + 1}. ${o.description}${o.destructive ? " (loses data)" : ""}\n`);
-  if (proposal.note) io.out(`${proposal.note}\n`);
-  // What it would leave wrong for visitors, before the yes (T4654).
-  for (const says of proposal.warnings ?? []) io.out(`${says}\n`);
-  const confirmed = await confirm(io, "Apply it?", flags.yes);
-  if (confirmed !== true) {
-    proposalOutcome(dir, id, "declined");
-    return confirmed;
-  }
-  const applied = await applyProposal(dir, io, request, proposal, base);
-  proposalOutcome(dir, id, applied === 0 ? "applied" : "failed");
-  if (applied !== 0) return applied;
-  // A new query needs its code: a coder writes it when one is set up (ARCHITECTURE §9.2).
-  for (const { op, args } of proposal.operations) {
-    if (op !== "addQuery") continue;
-    const concept = `query:${String(args.query)}`;
-    const coder = coderFromEnv();
-    if (!coder) {
-      io.out(
-        `${concept} works with a placeholder (every record, newest first). Write its code in src/custom/queries/, or set up a coder and run: smithable code ${concept} "${request}"\n`,
-      );
-      continue;
-    }
-    const code = await writeCode(
-      dir,
-      io,
-      concept,
-      `${request}${args.intent ? ` (${String(args.intent)})` : ""}`,
-      coder,
-    );
-    if (code !== 0) return code;
-  }
-  return 0;
+  return applyShown(dir, io, request, id, proposal, base, flags.yes);
 }

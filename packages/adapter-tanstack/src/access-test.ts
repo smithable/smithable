@@ -179,6 +179,17 @@ function ownSide(
   return given && side.field.type.values[0] === ours && theirs ? { [field.name]: theirs } : {};
 }
 
+/** Whether a capacity reads its number from this field of the model (booking.md §2). */
+const holdsPlaces = (field: FieldIR, model: ModelIR, ir: SpecIR): boolean =>
+  ir.models.some(({ capacity, fields }) => {
+    const per = fields.find((f) => f.name === capacity?.per);
+    return (
+      per?.type.kind === "relation" &&
+      per.type.model === model.name &&
+      capacity?.max === `${per.name}.${field.name}`
+    );
+  });
+
 function testValue(
   field: FieldIR,
   model: ModelIR,
@@ -201,9 +212,13 @@ function testValue(
   switch (field.type.name) {
     case "int":
       // A number within bounds keeps to them (a priority of 1 to 5).
-      return field.min !== undefined || field.max !== undefined
-        ? String(field.min ?? field.max)
-        : "n";
+      if (field.min === undefined && field.max === undefined) return "n";
+      // One that says how many places there are leaves at least one, or nothing fits beside it.
+      return String(
+        holdsPlaces(field, model, ir)
+          ? Math.max(1, field.min ?? (field.max as number))
+          : (field.min ?? field.max),
+      );
     case "decimal":
       return vary ? String(field.min ?? field.max ?? "1.5 + n") : "1.5";
     case "money":
@@ -262,6 +277,14 @@ function fixtureAlternatives(field: FieldIR): string | undefined {
     return `Array.from({ length: Math.min(existing.length + 1, ${last} - ${first} + 1) }, (_, i) => ${first} + i)`;
   }
   return `Array.from({ length: existing.length + 1 }, (_, i) => ${first} + i * ${direction})`;
+}
+
+/** Whether two test records may differ in this field: a user is the same one both times. */
+function differs(field: FieldIR): boolean {
+  if (field.type.kind === "relation") return field.type.model !== USER_MODEL;
+  if (field.type.kind === "choice") return field.type.values.length > 1;
+  if (field.type.name === "bool") return true;
+  return field.min === undefined || field.min !== field.max;
 }
 
 /** A model whose test values carry a stored file (a required picture or document): sent through a data function, it comes with its sender's receipt. */
@@ -401,6 +424,7 @@ function ${make}(owner: string | null, values: Record<string, unknown> = {}${gro
     return `${by}${at}${address}`;
   };
   let updates = false;
+  let locks = false;
   // The models whose visitors' records are counted in the audit log (an address owns them).
   const flooded: string[] = [];
   const describes = ir.models.map((model) => {
@@ -473,6 +497,62 @@ ${expectedRows}
     });
   });`;
     });
+    // The reference a record belongs through is locked (support-portal-path.md §2): a change to
+    // another parent is refused as a value the app cannot take, to one who may change the record
+    // and read the other parent, so that no access rule refuses it first.
+    const through =
+      model.ownerKind === "through"
+        ? model.fields.find((f) => f.name === model.ownedBy)
+        : undefined;
+    const above = through?.type.kind === "relation" && modelNamed(ir, through.type.model);
+    // The second parent reads as the first does, and has a place where the move would take one.
+    const parentWhere: Record<string, unknown> = Object.fromEntries(
+      Object.entries((above && modelAccess(above, auth).read.where) || {}).map(([k, v]) => [
+        k,
+        Array.isArray(v) ? v[0] : v,
+      ]),
+    );
+    const places = model.capacity?.per === through?.name ? model.capacity?.max : undefined;
+    if (typeof places === "string") parentWhere[places.split(".")[1] as string] = 1;
+    // No case where a unique key of the parent may not fit a second one.
+    const twice =
+      above &&
+      !above.unique?.some(({ fields }) =>
+        fields.every((name) => {
+          const f = above.fields.find((g) => g.name === name) as FieldIR;
+          return name in parentWhere || !differs(f);
+        }),
+      );
+    const mover =
+      through &&
+      above &&
+      twice &&
+      lockOf(model, through) === true &&
+      roles.find(
+        (role) =>
+          role !== null &&
+          expected(access, role).changeOwn &&
+          expected(modelAccess(above, auth), role).readOwn,
+      );
+    if (through && above && mover) {
+      locks = true;
+      const key = dataKey(through);
+      const parentFits = Object.keys(parentWhere).length ? `, ${JSON.stringify(parentWhere)}` : "";
+      const held = JSON.stringify({ ...where, ...ownSide(model, ir, auth, ux, mover) }).slice(
+        1,
+        -1,
+      );
+      tests.push(`  test("a ${humanize(model.name).toLowerCase()} is not moved to another ${humanize(above.name).toLowerCase()}", async () => {
+    const viewer = signedIn(${JSON.stringify(mover)});
+    const first = insert${above.name}(viewer.id${parentFits});
+    const second = insert${above.name}(viewer.id${parentFits});
+    const row = insert${model.name}(viewer.id, { ${key}: first.id${held ? `, ${held}` : ""} });
+    const moved = ${used}.update(viewer, row.id, { ${key}: second.id });
+    await expect(moved).rejects.toThrow(BadInput);
+    await expect(moved).rejects.toThrow(new RegExp(w.cannotChangeNow(".+")));
+    expect((await ${data}.get(viewer, row.id))?.${key}).toBe(first.id);
+  });`);
+    }
     // A list is for the records themselves: related records it adds up stay out of it, since
     // some may not be the viewer's to read.
     const lists = aggregatedLists(model);
@@ -771,13 +851,49 @@ ${tests.join("\n\n")}
         )
       : undefined;
     const fits = where ? `...${JSON.stringify(where)}, ` : "";
+    // A compound key may leave room for only one record that fits (T4769): the three are then made and
+    // tried one at a time, each gone before the next.
+    const apart = Boolean(model.unique?.length);
+    const alone = (name: string, owner: string, body: string) => `
+    const ${name} = (times: { windowFrom?: Date; windowUntil?: Date }) => isolatedFixture(async () => {
+      const row = insert${model.name}(${owner}, { ${fits}...times });
+${body}
+    });`;
+    const eachOf = (name: string) =>
+      `[await ${name}({ windowFrom: later }), await ${name}({ windowFrom: earlier, windowUntil: later }), await ${name}({ windowUntil: earlier })]`;
     const cases = roles.flatMap((role) => {
       const e = expected(access, role);
       if (!e.readOthers && !e.readOwn) return [];
       const viewer = role === null ? "null" : `signedIn(${JSON.stringify(role)})`;
       const title = role === null ? "a visitor who has not signed in" : role;
-      const others = e.readOthers
-        ? `
+      const chooses = role !== null && signedIn;
+      const others = !e.readOthers
+        ? ""
+        : apart
+          ? `${alone(
+              "seen",
+              signedIn ? "stranger.id" : "null",
+              `      const read = await reads(${data}, viewer, row.id);
+      // A reading page shows what is on show now, to everyone, the crew too (show-window.md §5).
+      const reading = async () => (await ${data}.list(viewer as never, ${data}.reading(viewer as never))).some((r) => r.id === row.id);
+      const shown = await reading();${
+        chooses
+          ? `
+      // With the choice in their settings on, it also shows them what they may change outside its times.
+      db.update(user).set({ seesAll: true }).where(eq(user.id, viewer.id)).run();
+      return [read, shown, await reading()];`
+          : `
+      return [read, shown];`
+      }`,
+            )}
+    expect(${eachOf("seen")}).toEqual(${JSON.stringify(
+      [false, true, false].map((now) => [
+        now || e.changeOthers,
+        now,
+        ...(chooses ? [now || e.changeOthers] : []),
+      ]),
+    )});`
+          : `
     const before = insert${model.name}(${signedIn ? "stranger.id" : "null"}, { ${fits}windowFrom: later });
     const inside = insert${model.name}(${signedIn ? "stranger.id" : "null"}, { ${fits}windowFrom: earlier, windowUntil: later });
     const after = insert${model.name}(${signedIn ? "stranger.id" : "null"}, { ${fits}windowUntil: earlier });
@@ -793,8 +909,7 @@ ${tests.join("\n\n")}
     const chosen = (await ${data}.list(viewer, ${data}.reading(viewer))).map((row) => row.id);
     expect([before.id, inside.id, after.id].map((id) => chosen.includes(id))).toEqual(${JSON.stringify(e.changeOthers ? [true, true, true] : [false, true, false])});`
         : ""
-    }`
-        : "";
+    }`;
       const own =
         role !== null && e.readOwn
           ? `
@@ -858,17 +973,25 @@ ${tests.join("\n\n")}
       const viewer = role === null ? "null" : `signedIn(${JSON.stringify(role)})`;
       const title = role === null ? "a visitor who has not signed in" : role;
       const owner = signedIn ? "stranger.id" : "null";
-      const others = e.readOthers
-        ? `
+      const wanted = JSON.stringify(e.changeOthers ? [true, false, false] : [false, true, false]);
+      const listed = `      return (await lookingAt(friday, () => ${data}.list(viewer as never, ${data}.reading(viewer as never)))).some((r) => r.id === row.id);`;
+      const others = !e.readOthers
+        ? ""
+        : apart
+          ? `${alone("shown", owner, listed)}
+    expect(${eachOf("shown")}).toEqual(${wanted});`
+          : `
     const before = insert${model.name}(${owner}, { ${fits}windowFrom: later });
     const inside = insert${model.name}(${owner}, { ${fits}windowFrom: earlier, windowUntil: later });
     const after = insert${model.name}(${owner}, { ${fits}windowUntil: earlier });
     const shown = (await lookingAt(friday, () => ${data}.list(viewer as never, ${data}.reading(viewer as never)))).map((row) => row.id);
-    expect([before.id, inside.id, after.id].map((id) => shown.includes(id))).toEqual(${JSON.stringify(e.changeOthers ? [true, false, false] : [false, true, false])});`
-        : "";
+    expect([before.id, inside.id, after.id].map((id) => shown.includes(id))).toEqual(${wanted});`;
       const own =
         role !== null && signedIn && e.changeOwn && !e.changeOthers
-          ? `
+          ? apart
+            ? `${alone("mine", "viewer.id", listed)}${alone("theirs", "stranger.id", listed)}
+    expect([await mine({ windowFrom: later }), await theirs({ windowFrom: later })]).toEqual([true, false]);`
+            : `
     const mine = insert${model.name}(viewer.id, { ${fits}windowFrom: later });
     const theirs = insert${model.name}(stranger.id, { ${fits}windowFrom: later });
     const read = (await lookingAt(friday, () => ${data}.list(viewer, ${data}.reading(viewer)))).map((row) => row.id);
@@ -914,11 +1037,20 @@ ${tests.join("\n\n")}
       cases.push(`  test("its articles page shows a visitor only the article on show", async () => {
     const earlier = new Date(Date.now() - 60 * 60 * 1000);
     const later = new Date(Date.now() + 60 * 60 * 1000);
-    const before = insert${model.name}(${owner}, { ${fits}windowFrom: later });
+${
+  apart
+    ? `${alone(
+        "shown",
+        owner,
+        `      return (await ${data}.articleRows(null, undefined, true, ${by}1000)).some((r) => r.id === row.id);`,
+      ).slice(1)}
+    expect(${eachOf("shown")}).toEqual([false, true, false]);`
+    : `    const before = insert${model.name}(${owner}, { ${fits}windowFrom: later });
     const inside = insert${model.name}(${owner}, { ${fits}windowFrom: earlier, windowUntil: later });
     const after = insert${model.name}(${owner}, { ${fits}windowUntil: earlier });
     const shown = (await ${data}.articleRows(null, undefined, true, ${by}1000)).map((row) => row.id);
-    expect([before.id, inside.id, after.id].map((id) => shown.includes(id))).toEqual([false, true, false]);
+    expect([before.id, inside.id, after.id].map((id) => shown.includes(id))).toEqual([false, true, false]);`
+}
   });`);
     }
     // The article's own page, looked at another time, is previewed as its visitors get it
@@ -946,7 +1078,28 @@ ${tests.join("\n\n")}
     const earlier = new Date(Date.now() - 60 * 60 * 1000);
     const later = new Date(Date.now() + 60 * 60 * 1000);
     const friday = new Date(Date.now() + 2 * 60 * 60 * 1000);
-    const before = insert${model.name}(stranger.id, { ${fits}windowFrom: later });
+${
+  apart
+    ? `    const page = (row: ReturnType<typeof insert${model.name}>) => ${data}.around(viewer, ${articleArgs(model, "row")}, true);${alone(
+        "found",
+        "stranger.id",
+        "      return (await lookingAt(friday, () => page(row)))?.row.id === row.id;",
+      )}
+    expect(${eachOf("found")}).toEqual([true, false, false]);${
+      draft
+        ? `
+    const draft = insert${model.name}(stranger.id, ${draft});
+    expect((await lookingAt(friday, () => page(draft)))?.row.id).toBeUndefined();
+    // At the real clock the page is the person's own view.
+    expect((await page(draft))?.row.id).toBe(draft.id);
+    // Nor is it the one beside another, where the key leaves room for one.
+    const beside = tryInsert${model.name}(stranger.id, { ${fits}windowFrom: later }${otherKeys(model, access.read.where)});
+    const shown = beside && (await lookingAt(friday, () => page(beside)));
+    expect(shown?.row.id).toBe(beside?.id);
+    expect([shown?.newer?.id, shown?.older?.id]).not.toContain(draft.id);`
+        : ""
+    }`
+    : `    const before = insert${model.name}(stranger.id, { ${fits}windowFrom: later });
     const inside = insert${model.name}(stranger.id, { ${fits}windowFrom: earlier, windowUntil: later });
     const after = insert${model.name}(stranger.id, { ${fits}windowUntil: earlier });${draft ? `\n    const draft = insert${model.name}(stranger.id, ${draft});` : ""}
     const page = (row: typeof before) => ${data}.around(viewer, ${articleArgs(model, "row")}, true);
@@ -958,7 +1111,8 @@ ${tests.join("\n\n")}
     expect([found[0]?.newer?.id, found[0]?.older?.id]).not.toContain(draft.id);
     expect((await page(draft))?.row.id).toBe(draft.id);`
         : ""
-    }
+    }`
+}
   });`);
     }
     // A count over a list of the windowed model takes in only what is on show, for a visitor as on
@@ -985,10 +1139,18 @@ ${tests.join("\n\n")}
     const earlier = new Date(Date.now() - 60 * 60 * 1000);
     const later = new Date(Date.now() + 60 * 60 * 1000);
     const parent = insert${parent.name}(${owner}, { ${parentFits}});
-    insert${model.name}(${owner}, { ${fits}${back.name}Id: parent.id, windowFrom: later });
+${
+  apart
+    ? `    const counted = (times: { windowFrom?: Date; windowUntil?: Date }) => isolatedFixture(async () => {
+      insert${model.name}(${owner}, { ${fits}${back.name}Id: parent.id, ...times });
+      return (await ${camel(parent.name)}Data.get(null, parent.id))?.${counted.name};
+    });
+    expect(${eachOf("counted")}).toEqual([0, 1, 0]);`
+    : `    insert${model.name}(${owner}, { ${fits}${back.name}Id: parent.id, windowFrom: later });
     insert${model.name}(${owner}, { ${fits}${back.name}Id: parent.id, windowFrom: earlier, windowUntil: later });
     insert${model.name}(${owner}, { ${fits}${back.name}Id: parent.id, windowUntil: earlier });
-    expect((await ${camel(parent.name)}Data.get(null, parent.id))?.${counted.name}).toBe(1);
+    expect((await ${camel(parent.name)}Data.get(null, parent.id))?.${counted.name}).toBe(1);`
+}
   });`);
       }
     }
@@ -1440,7 +1602,7 @@ ${orm.length ? `import { ${orm.join(", ")} } from "drizzle-orm";\n` : ""}import 
 import { db } from "#/db";
 ${tables.length ? `import { ${tables.join(", ")} } from "#/db/schema";\n` : ""}import * as schema from "#/db/schema";
 import { AccessDenied${singletonMergeChecks ? ", Conflict" : ""}${own ? ", type Viewer" : ""} } from "#/kit/access";
-${signedIn && !own ? 'import { caller as signedIn } from "#/kit/testing";\n' : ""}${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${other ? `\n${other.imports}` : ""}${
+${locks && !other ? 'import { BadInput } from "#/kit/refusal";\nimport { w } from "#/kit/words";\n' : ""}${signedIn && !own ? 'import { caller as signedIn } from "#/kit/testing";\n' : ""}${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${ir.models.some(sendsFiles) ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${other ? `\n${other.imports}` : ""}${
   ir.models.some((m) => m.window)
     ? `
 import { traced } from "#/kit/trace.server";

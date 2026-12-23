@@ -1,0 +1,170 @@
+// The first prompt never ends in an error (T4916): a description whose draft fails, at any stage
+// or by a throw, ends in the closest starter, with the reason said while it is made.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, vi } from "vitest";
+import { create, describedStarter } from "./new.js";
+import { DESCRIBED, draftFailure, replaceProject } from "./replace.js";
+import { tempDir } from "./test-dir.js";
+
+vi.mock("./new.js", async (original) => ({
+  ...(await original<typeof import("./new.js")>()),
+  create: vi.fn(),
+}));
+
+const description = "A booking app for my hair salon: customers book a time for a service";
+
+test.each(["preparing", "drafting", "building", "throw"] as const)(
+  "a draft that fails (%s) ends in the booking starter, and says why while it is made",
+  async (stage) => {
+    vi.mocked(create).mockReset();
+    vi.mocked(create).mockImplementation(async (dir, io, _starter, options = {}) => {
+      if (options.starterOnly) {
+        mkdirSync(join(dir, "src", "db"), { recursive: true });
+        writeFileSync(join(dir, "src", "db", "index.ts"), "");
+        writeFileSync(join(dir, "smithable.yml"), "The starter");
+        return 0;
+      }
+      if (stage === "throw") throw new Error("Something broke");
+      options.onStage?.(stage);
+      // A failed build comes after the draft was shown.
+      if (stage === "building") options.onDraft?.({ "smithable.yml": "A draft" }, []);
+      io.err("No model drafted a valid project.\n");
+      return 1;
+    });
+    const dir = tempDir("smithable-fallback-");
+    mkdirSync(join(dir, "node_modules"));
+    const told: (string | undefined)[] = [];
+    const code = await replaceProject(
+      dir,
+      { out: () => {}, err: () => {} },
+      { describe: description },
+      (_stage, _draft, _assumptions, instead) => {
+        if (instead) told.push(instead);
+      },
+    );
+    expect(code).toBe(0);
+    expect(told).toEqual([
+      "Your description could not be used this time: the AI model did not produce a working app from it. The booking starter is made instead.",
+    ]);
+    expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe("The starter");
+    expect(readFileSync(join(dir, "data", ".smithable", "notice.txt"), "utf8")).toContain(
+      "This is the booking starter",
+    );
+    expect(readFileSync(join(dir, DESCRIBED), "utf8")).toBe(description);
+    expect(existsSync(join(dir, "node_modules"))).toBe(true);
+  },
+);
+
+test("a making cut off too often ends in the booking starter, with no draft tried", async () => {
+  vi.mocked(create).mockReset();
+  vi.mocked(create).mockImplementation(async (dir, _io, _starter, options = {}) => {
+    if (!options.starterOnly) throw new Error("a draft was tried");
+    mkdirSync(join(dir, "src", "db"), { recursive: true });
+    writeFileSync(join(dir, "src", "db", "index.ts"), "");
+    writeFileSync(join(dir, "smithable.yml"), "The starter");
+    return 0;
+  });
+  const dir = tempDir("smithable-fallback-cut-");
+  mkdirSync(join(dir, "node_modules"));
+  const told: (string | undefined)[] = [];
+  const code = await replaceProject(
+    dir,
+    { out: () => {}, err: () => {} },
+    { describe: description, interrupted: true },
+    (_stage, _draft, _assumptions, instead) => {
+      if (instead) told.push(instead);
+    },
+  );
+  expect(code).toBe(0);
+  expect(told).toEqual([
+    "Your description could not be used this time: making the app was interrupted twice. The booking starter is made instead.",
+  ]);
+  // A draft that threw would be caught and end in the starter too: none was asked for at all.
+  expect(vi.mocked(create).mock.calls.map(([, , , options]) => options?.starterOnly)).toEqual([
+    "Making the app was interrupted twice",
+  ]);
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe("The starter");
+  expect(readFileSync(join(dir, DESCRIBED), "utf8")).toBe(description);
+});
+
+test("the starter for a booking description is the booking one", () => {
+  expect(describedStarter(description)).toBe("booking");
+});
+
+test("the reason is named only from the fixed sentences", () => {
+  expect(draftFailure("No model is available under the AI policy.")).toBe(
+    "no AI model is available",
+  );
+  for (const said of [
+    "This AI allowance (€5.00) is used up.",
+    "The account model allowance is used up.",
+    "The provider allowance cannot admit this call.",
+  ])
+    expect(draftFailure(said)).toBe("the AI allowance is used up");
+  expect(draftFailure("Large (some-model) sent nothing for 2 minutes and was stopped.")).toBe(
+    "the AI model did not answer in time",
+  );
+  // A description's own words about an allowance are no reason.
+  expect(draftFailure("Unknown field allowance in the model Leave allowance.")).toBe(
+    "the AI model did not produce a working app from it",
+  );
+});
+
+test("with no model set up the page says so, and the words are kept", async () => {
+  const told: (string | undefined)[] = [];
+  vi.mocked(create).mockReset();
+  vi.mocked(create).mockImplementation(async (dir, io) => {
+    mkdirSync(join(dir, "src", "db"), { recursive: true });
+    writeFileSync(join(dir, "src", "db", "index.ts"), "");
+    io.out("No model is set up, so this is the booking starter unchanged, not your app.\n");
+    // Said before the starter is built, not once it is there (T4951).
+    expect(told).toHaveLength(1);
+    return 0;
+  });
+  const dir = tempDir("smithable-fallback-none-");
+  mkdirSync(join(dir, "node_modules"));
+  const code = await replaceProject(
+    dir,
+    { out: () => {}, err: () => {} },
+    { describe: description },
+    (_stage, _draft, _assumptions, instead) => {
+      if (instead) told.push(instead);
+    },
+  );
+  expect(code).toBe(0);
+  expect(told).toEqual([
+    "Your description could not be used this time: no AI model is set up. The booking starter is made instead.",
+  ]);
+  expect(readFileSync(join(dir, DESCRIBED), "utf8")).toBe(description);
+  expect(readFileSync(join(dir, "data", ".smithable", "notice.txt"), "utf8")).toContain(
+    "Your words are in Smith's box, to send again or change.",
+  );
+});
+
+test("the starter made instead gets what was answered, and says what it closed (T4951)", async () => {
+  const closed = {
+    part: "visitors" as const,
+    question: "Who may read the Item records without signing in?",
+    chosen: "Nobody: kept private until you choose to show them.",
+    options: [],
+  };
+  const said: unknown[] = [];
+  vi.mocked(create).mockReset();
+  vi.mocked(create).mockImplementation(async (dir, _io, _starter, options = {}) => {
+    if (!options.starterOnly) return 1;
+    options.onDraft?.({}, [closed]);
+    mkdirSync(join(dir, "src", "db"), { recursive: true });
+    writeFileSync(join(dir, "src", "db", "index.ts"), "");
+    return 0;
+  });
+  const dir = tempDir("smithable-fallback-answers-");
+  mkdirSync(join(dir, "node_modules"));
+  const to = { describe: description, answers: "No, nothing" };
+  const watch = (_stage: unknown, _draft: unknown, assumptions?: unknown[]) => {
+    said.push(...(assumptions ?? []));
+  };
+  expect(await replaceProject(dir, { out: () => {}, err: () => {} }, to, watch)).toBe(0);
+  expect(said).toEqual([closed]);
+  expect(vi.mocked(create).mock.lastCall?.[3]).toMatchObject(to);
+});

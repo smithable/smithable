@@ -41,6 +41,17 @@ export const COMMANDS: Command[] = [
     options: [],
   },
   {
+    name: "custom-code",
+    usage: "custom-code [dir]",
+    text: [
+      "Say what the app's own code (src/custom/) newly uses that it may not, a line each, with what",
+      "to use instead. Fails when there is any; nothing is installed, so a commit hook can call it.",
+      "--no-plugins runs none of the project's code: it fails when the project declares a plugin.",
+      "--no-own holds the owner's own files (smithable own) to it too, for a host that allows none.",
+    ],
+    options: ["no-plugins", "no-own"],
+  },
+  {
     name: "review-assets",
     usage: "review-assets [dir] [--approve <digest>]",
     text: [
@@ -277,7 +288,10 @@ export const COMMANDS: Command[] = [
   {
     name: "update",
     usage: "update --security [dir]",
-    text: ["Bring in this Smithable's security fixes; kept only when the checks pass"],
+    text: [
+      "Bring in this Smithable's security fixes; kept only when the tests pass",
+      "and the scans find nothing that was not there before",
+    ],
     options: ["security"],
   },
   {
@@ -286,9 +300,10 @@ export const COMMANDS: Command[] = [
     text: [
       "A model proposes the change in plain language; it is applied after you",
       "confirm (--yes applies it directly). When only a part of it can be done it says so;",
-      "--part does that part. Setting up models: docs/ai.md",
+      "--part does that part, and --build has the coder build the rest where one is set up.",
+      "Setting up models and a coder: docs/ai.md",
     ],
-    options: ["yes", "part", "dir"],
+    options: ["yes", "part", "build", "dir"],
   },
   {
     name: "code",
@@ -432,6 +447,16 @@ export const COMMANDS: Command[] = [
       'as JSON: [{"asset": "m_…", "variants": ["w480.webp", …]}], sorted',
     ],
     options: ["json", "dir"],
+  },
+  {
+    name: "own",
+    usage: "own <file> [--back] [--yes]",
+    text: [
+      "Take one file in src/custom/ as your own, outside what custom code may use: it may use the",
+      "database directly, its access rules are yours to keep, and Smith no longer writes in it",
+      "--back holds it to the list again; either is one change that undo takes back",
+    ],
+    options: ["back", "yes", "dir"],
   },
   {
     name: "customize",

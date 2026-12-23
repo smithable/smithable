@@ -951,6 +951,38 @@ async function personTimeFlow(dir, base) {
   }
 }
 
+/**
+ * A link to a part of a page, pressed by keyboard from the top (T4775): the address says the part,
+ * the keyboard is on it, it is in view below the header, and the next Tab goes on inside it.
+ */
+async function followsToPart(page, link, id) {
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await link.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForURL((url) => url.hash === `#${id}`);
+  const seen = (id) => {
+    const part = document.getElementById(id);
+    const header = document.querySelector('header[data-part="header"]');
+    const top = Math.round(part?.getBoundingClientRect().top);
+    const edge = Math.round(header?.getBoundingClientRect().bottom ?? 0);
+    const held = document.activeElement;
+    return {
+      there: held === part && top >= edge - 1 && top < innerHeight - 100,
+      says: `focus on ${held?.tagName}#${held?.id}, its top at ${top}, the header to ${edge}, scrolled ${Math.round(scrollY)} of ${document.documentElement.scrollHeight}`,
+    };
+  };
+  await page
+    .waitForFunction(`(${seen})(${JSON.stringify(id)}).there`, null, { timeout: 5000 })
+    .catch(async () => {
+      const { says } = await page.evaluate(seen, id);
+      throw new Error(`the link to ${id} did not go there: ${says}`);
+    });
+  await page.keyboard.press("Tab");
+  const inside = (id) => document.getElementById(id)?.contains(document.activeElement);
+  if (!(await page.evaluate(inside, id)))
+    throw new Error(`after the link to ${id}, Tab does not go on inside it`);
+}
+
 async function bookingFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -990,6 +1022,12 @@ async function bookingFlow(dir, base) {
       .getByRole("heading", { name: "A small studio by the harbour" })
       .waitFor({ timeout: 10000 * P });
     await page.getByRole("heading", { name: "Who teaches" }).waitFor();
+    step = "a button to a part of another page";
+    await followsToPart(
+      page,
+      page.getByRole("link", { name: "Write to us", exact: true }),
+      "contact",
+    );
     step = "the staff's schedule";
     await open(page, schedule);
     // Staff see the schedule as members do, with the way into the workspace.
@@ -3538,9 +3576,12 @@ async function callFlow(dir, base, receiver) {
       Object.keys(sent.record).join() !== "id,title,status" ||
       typeof sent.before?.status !== "string" ||
       sent.before.status === "resolved" ||
-      "title" in sent.before
+      "title" in sent.before ||
+      // The entry's mark stands last, after all a call had before (outgoing.md, the limits).
+      Object.keys(sent).at(-1) !== "mark" ||
+      !/^[0-9a-f]{32}$/.test(sent.mark)
     )
-      throw new Error(`the call: ${call.body.slice(0, 300)}`);
+      throw new Error(`the call: ${call.body.slice(0, 400)}`);
     for (
       let i = 0;
       i < 50 * P && !query(dir, "select id from audit_log where action = 'called'").length;
@@ -4976,6 +5017,30 @@ console.log(JSON.stringify({ kept: kept(), broken: db.pragma("foreign_key_check"
  * The painter's jobs without photos (T1119): the jobs page's cards and the landing's latest jobs
  * are text cards, with no empty picture slot, since no job shown has a picture yet.
  */
+/**
+ * An enquiry's page where the visitor's words can still be edited (T4776): the app's own fields
+ * are on it all the same, and the saved address and number are links.
+ */
+async function builderEnquiryFlow(base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await signInAs(page, base, "admin");
+    await open(page, `${base}/enquiries/1`);
+    const form = page.locator('[data-kit="model-form"]');
+    await form.locator('[data-field="status"] [data-part="label"]').waitFor();
+    await form.locator('[data-field="followUpOn"] [data-part="label"]').waitFor();
+    for (const kind of ["mailto:", "tel:"])
+      await form.locator(`a[href^="${kind}"]`).first().waitFor();
+    console.log("  ✓ builder: an enquiry's page shows its status, and its address and number link");
+  } catch (error) {
+    console.log(`  ✗ builder: ${error.message.split("\n")[0]}\n    at ${page.url()}`);
+    failures.push("builder enquiry flow");
+  } finally {
+    await browser.close();
+  }
+}
+
 async function painterFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -5093,12 +5158,16 @@ async function painterFlow(dir, base) {
     );
     // Asking without choosing a job, and from a job's page (T4662): both are kept in one list and
     // told to whoever runs the app; only the second names a job.
-    await open(page, base);
-    await page
-      .locator("[data-hero]")
-      .getByRole("link", { name: "Ask for a quote", exact: true })
-      .click();
-    await page.waitForURL(`${base}/#contact`);
+    // The first button leads to the form below, the second to the gallery on the same page.
+    const inHero = (name) => page.locator("[data-hero]").getByRole("link", { name, exact: true });
+    // Each twice: pressed again with the address already saying the part, it still goes there.
+    for (const [name, id] of [
+      ["See our work", "gallery"],
+      ["See our work", "gallery"],
+      ["Ask for a quote", "contact"],
+      ["Ask for a quote", "contact"],
+    ])
+      await followsToPart(page, inHero(name), id);
     const [chosen] = query(dir, "SELECT id FROM jobs WHERE surface = 'facade' ORDER BY id");
     for (const [path, name] of [
       ["", "Front Page"],
@@ -8191,6 +8260,28 @@ async function landingFlow(dir, base) {
     if (await page.locator('[data-section="classes"] [data-part="placeholder"]').count())
       throw new Error("cards of a model without pictures show placeholders");
     console.log("  ✓ browser: cards of a model without pictures stay text cards");
+    // From a page in the site's frame the home page, which has its own, is made once: the frame
+    // changes in the same step as the page (T4813).
+    await open(page, `${base}/about`);
+    await page.locator("body[data-hydrated=true]").waitFor({ timeout: 10000 * P });
+    await page.evaluate(() => {
+      // Each one by itself, also one that is gone again before this is told of it.
+      window.made = new Set();
+      const found = '[data-section="classes"]';
+      new MutationObserver((changes) => {
+        for (const { addedNodes, removedNodes } of changes)
+          for (const node of [...addedNodes, ...removedNodes]) {
+            if (node.matches?.(found)) window.made.add(node);
+            for (const inner of node.querySelectorAll?.(found) ?? []) window.made.add(inner);
+          }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await page.getByRole("banner").getByRole("link", { name: "Stillwater Yoga" }).click();
+    await page.locator('[data-section="classes"]').waitFor({ timeout: 10000 * P });
+    await page.waitForTimeout(1000);
+    const made = await page.evaluate(() => window.made.size);
+    if (made !== 1) throw new Error(`the home page was made ${made} times from the about page`);
+    console.log("  ✓ browser: the home page is made once when it is reached from the about page");
     // The site's frame: the public pages as a menu (a button on a phone), contact details below.
     await page
       .getByRole("banner")
@@ -12925,6 +13016,7 @@ test("the session cookie's name and attributes", async () => {
       }
       if (example === "restaurant") await restaurantFlow(base);
       if (example === "painter") await painterFlow(dir, base);
+      if (example === "builder") await builderEnquiryFlow(base);
       if (example === "builder")
         step(
           "an app made before its contact form had an outbox gets it by one added migration",

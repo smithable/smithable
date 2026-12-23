@@ -23,7 +23,7 @@ Status: 2026-09-30, proposed by Fable after Johan's "a site to show my dogs" cam
 
 ### 2.2 The draft, with the answers
 
-`draftProject` takes `description` plus `answers: { question, answer }[]`, folded into the description as "Answers: …". Everything else in the drafting stays (the strongest model, errors back with diagnostics, the two repairs, optional files dropped, the person's confirmation).
+`draftProject` takes `description` plus `answers: { question, answer }[]`, folded into the description as "Answers: …". Everything else in the drafting stays (the strongest model, errors back with diagnostics, the two repairs, optional files dropped, the person's confirmation). What visitors see is decided by one thing (`visitorsMayLook`): our own question on it, by its exact text, answered with its yes choices. No words of a description, however public it sounds, and no other question or answer open anything: every way of reading them for it had a case it got wrong, and open by mistake shows people's records, while closed by mistake costs the owner a click. So a description that sounds public has that question asked, and otherwise `keptPrivate` closes what the draft or the starter left open and says where to open it. `--answers` come without their questions, so they open nothing. `create` passes this once, for every way in; only a starter taken as it is, with no description and no answer, stays open. A site brought in keeps its pages public and its records private, as some may be what its visitors sent in. The yes shows what the app is about, never a kind of record visitors may add without signing in, or its parts (an order's lines): those the owner opens by hand. Every combination is a row in `visitors-table.test.ts`.
 
 ### 2.3 Where the questions are asked
 
@@ -33,7 +33,7 @@ Status: 2026-09-30, proposed by Fable after Johan's "a site to show my dogs" cam
 
 ### 2.4 The records starter
 
-`examples/records/`: `Item` (name, a `picture` field once #13 lands, until then a `url` field for a picture link, a `markdown`/text `about`, `tags` as a choice, `addedOn` date), a landing page with hero and a records section of items, an `items` crud page, `defaultAccess: shared`, admins only for create, public read of items. Its texts are generic on purpose ("Our items", "What we keep track of"). Like every example it runs through `test:apps`, and `smithable new --starter records` works without a model.
+`examples/records/`: `Item` (name, a `picture` field, a `markdown`/text `about`, `tags` as a choice, `addedOn` date), a landing page with hero and a records section of items, an `items` crud page, `defaultAccess: shared`, admins only for create, public read of items. Its texts are generic on purpose ("Our items", "What we keep track of"). Like every example it runs through `test:apps`, and `smithable new --starter records` works without a model.
 
 ### 2.5 The fallback, told
 
@@ -105,6 +105,32 @@ Its real worth is not the draft's quality but that **a person confirms it before
 Whether the brief also makes better drafts is a measurement, not an assumption: `scripts/bench-m12.mjs --brief` runs the 34 descriptions through the brief (filled by the reader where it can, else by the small model in the `clarify` call) and the expansion, then one pass for the fields, against the direct draft with the same model, on the scorecard (valid, models kept and added, actions, own words, flaws, cost, time). The expectation to test: fewer records missed and fewer own words and actions; if the actions are what is lost, the brief stays the confirmation step and the draft stays as it is.
 
 Order: (a) first; then (b), since it is what the models change needs; (c) after the bench, as an experiment under the benchmark rule.
+
+### 2.11 What it says it has, it has
+
+A first version is checked against its own words before it is shown (`packages/ai/src/promises.ts`): the person's description with the answers folded in, the app's one-sentence description, which its privacy page repeats as its purpose, and the privacy page's own text. By rule, with no model:
+
+| Promised | Kept when |
+| - | - |
+| Contact details | A page visitors open has a contact section with a phone number or an email; an address or opening hours when those are named |
+| A form (a contact form, an enquiry, a quote asked for) | Visitors may add the record, a page they open has its form, and the form has room for what they write: anything beside a person's own name, an email and a box to tick (a newsletter's sign-up has none). A sentence that mentions staff, members or signing in, or keeps visitors out, is never read as a promise of one |
+| Photos | Records have a picture field, or there is a gallery; where the sentence shows them to visitors, one they can see |
+| A page ("a page for each project", "an about page", a FAQ, a blog, testimonials) | A page or section has that word in its name, title, kind or records; one they may open, when the sentence is about visitors |
+
+What the model can build goes back to it once, with the operations that add it, in a round of its own after the flaws for visitors (§2.10). An operation it answers with that is refused goes back with the reason, twice at most, since leaving it out unsaid would lose what was asked for.
+
+**Nothing here changes who may see or add anything.** The words that ask for it may be the draft's own, and a rule about wording is no permission. A flaw's remedy may open or close something, a promise's never, so the two are never in one round. In a round about promises:
+
+- Only a short list of operations that add is applied, and none with a phone number or an email address in it. Setting a text, items or a field's rules replaces what is there, so it is applied only where nothing is yet. The first answer puts in what the description gives; what is missing after that is the person's to give.
+- A form is built only for a record the draft itself already lets visitors add; a page for visitors only as a section where they already are.
+- It takes away only what stands in the way of the form it adds: a contact section without a form on that page, and a field that links that record to another (a contact form's visitors cannot choose among records), with the link's line in a mail. Both are put back when the form does not come of it.
+- When the access file comes out changed, or a new flaw does, whose own round might open something, the round's additions are left out and the model is told why.
+
+What would need more is named, and the person says.
+
+What is still missing is said by Smith with the draft's assumptions ("A first version without …"), by name, with one press to add what can be added. What only the owner knows is asked for, never made up: a phone number that the description does not give. Photos that have a place and no picture are said once the library's pictures are chosen, a gallery with none among them, and a record that only those who sign in see, when no other has a place.
+
+The words are read in English and Swedish, the languages the app kit has words in. Other words are not seen, and nothing is guessed: a wrong "this is missing" is worse than a silence. In an app with nothing for visitors, contact details are its records' and are not checked. A site brought in with `--from` has checks of its own.
 
 ## 3. What is built
 

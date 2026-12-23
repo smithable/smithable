@@ -480,11 +480,29 @@ export async function checkStudioSelection(browser, base, shot) {
       ]);
       assert.equal((await response.json()).ok, true);
       await frame.locator(shapes).waitFor();
-      // Its shapes may be drawn just after the layer itself: counted once the third is there, so
-      // two, or a fourth, still fail (T4520).
+      // Its shapes may be drawn just after the layer itself (T4520), and the preview may redraw
+      // between a wait and a count (T4879), or load again
+      // during a read (T4972): read until one read finds three drawn, all visible.
       const drawn = frame.locator(shapes).locator("i");
-      await drawn.nth(2).waitFor();
-      assert.equal(await drawn.count(), 3);
+      const until = Date.now() + 60000;
+      let seen;
+      do {
+        await page.waitForTimeout(100);
+        const read = drawn.evaluateAll((all) => {
+          const visible = all.filter((shape) => {
+            const box = shape.getBoundingClientRect();
+            return (
+              box.width > 0 && box.height > 0 && getComputedStyle(shape).visibility !== "hidden"
+            );
+          });
+          return `${all.length} drawn, ${visible.length} visible`;
+        });
+        seen = await read.catch((error) => {
+          if (!/Execution context was destroyed/.test(error?.message)) throw error;
+          return "no answer: the preview loaded again during the read";
+        });
+      } while (seen !== "3 drawn, 3 visible" && Date.now() < until);
+      assert.equal(seen, "3 drawn, 3 visible", "the hero's shapes");
       await sectionForm
         .getByRole("button", { name: "Shapes: Horizon", exact: true })
         .and(sectionForm.locator('[aria-pressed="true"]'))
@@ -576,10 +594,19 @@ export async function checkStudioSelection(browser, base, shot) {
     await sectionForm.waitFor();
     await chooseMedia.click();
     await library.getByText("hero.webp (here now)", { exact: true }).waitFor();
-    const { answer: chosen } = await answerTo(page, `${base}/api/op`, "setSectionPicture");
+    // It asks what the new picture shows, and does not send the old picture's words (T4795).
     await library.getByRole("button", { name: "Use picture: logo.webp", exact: true }).click();
+    const newWords = sectionForm.getByLabel("What the new picture shows", { exact: true });
+    await newWords.waitFor();
+    assert.equal(await newWords.inputValue(), "");
+    const useNew = sectionForm.getByRole("button", { name: "Use the new picture", exact: true });
+    assert(await useNew.isDisabled(), "a new picture went in without words of its own");
+    await newWords.fill("The studio's mark");
+    const { answer: chosen } = await answerTo(page, `${base}/api/op`, "setSectionPicture");
+    await useNew.click();
     const op = await chosen;
     assert.equal(op.request().postDataJSON()?.args?.src, "images/logo.webp");
+    assert.equal(op.request().postDataJSON()?.args?.alt, "The studio's mark");
     assert.equal((await op.json()).ok, true);
     await library.waitFor({ state: "detached" });
     await frame.locator('[data-hero] img[src*="logo"]').first().waitFor();

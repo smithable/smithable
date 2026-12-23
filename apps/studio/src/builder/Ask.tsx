@@ -11,8 +11,10 @@ import {
   type StyleProposal,
   type TraceEntry,
 } from "../api";
+import { boxTakesAsked } from "../asked";
 import { ChatLog } from "../chat/Chat";
 import { useCloser } from "../closer";
+import { type ReportOf, ReportThis } from "../Feedback";
 import type { GuideChip, GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
 import { usageReceipt } from "../receipt";
@@ -145,7 +147,13 @@ export function Ask({
   draftFrom,
   helpRequest,
   onApplyingChange,
+  asked,
+  onAsked,
 }: {
+  /** Words offered from outside for the box (asked.ts): put there to read and send, never sent. */
+  asked?: string;
+  /** The offer was answered: put in the box, or not because the person's own words are there. */
+  onAsked?: (put: boolean) => void;
   /** Initial words for Smith inside the reference creation dialog. Uses its own draft. */
   helpRequest?: string;
   /** Reports a confirmed change in flight to the dialog owning the help view. */
@@ -225,6 +233,7 @@ export function Ask({
    */
   ready?: Ready;
 }) {
+  const scope = helpRequest !== undefined ? ("reference-help" as const) : undefined;
   // A request half written stays when the person looks elsewhere (another tab, a mode) and
   // comes back: kept for the browser tab's session.
   const [request, setRequestState] = useState(() => {
@@ -443,7 +452,7 @@ export function Ask({
       setTurn(sent);
       const next = await api.ask(text, {
         turn: sent,
-        scope: helpRequest !== undefined ? "reference-help" : undefined,
+        scope,
         conversation: [
           ...(trace
             ? threadLines(trace, said, words)
@@ -475,6 +484,8 @@ export function Ask({
                 : undefined;
       if (trace && reply) {
         say(text, reply);
+        if (next.kind === "failed" && next.report)
+          setUnmanaged({ id: next.id, kind: "failed", ...(scope ? { scope } : {}) });
         setProposal(undefined);
         clearRequest(revision);
       }
@@ -498,6 +509,8 @@ export function Ask({
   });
   // Right after a request's changes applied, "Undo that" is offered until the next thing is sent.
   const [justApplied, setJustApplied] = useState(false);
+  // What he did not manage last, while its report can be offered: until the next thing is asked.
+  const [unmanaged, setUnmanaged] = useState<ReportOf>();
   // One per Smith on screen: his window and his floating panel can both show the guide's reason.
   const guidingHint = useId();
   // Speech (smith-speech.md, step 1): what is heard goes into the box, and is sent a moment
@@ -591,10 +604,7 @@ export function Ask({
     onApplyingChange?.(true);
     setBusy(true);
     try {
-      const result = await api.applyProposal(
-        proposal.id,
-        helpRequest !== undefined ? "reference-help" : undefined,
-      );
+      const result = await api.applyProposal(proposal.id, scope);
       // The app moved since it was proposed: the same proposal, with what it does now, asked again.
       if (result.stale && proposal.kind === "change") {
         // What it did before is not what it does now: without a new answer, none is shown.
@@ -621,9 +631,10 @@ export function Ask({
           : result.output,
       );
       if (result.retry) return;
-      setProposal(undefined);
+      // The part of a plan is in: what is left of it is asked about next, with the request it is of.
+      setProposal(result.rest);
       if (result.ok) {
-        clearRequest(revision);
+        if (!result.rest) clearRequest(revision);
         setJustApplied(true);
         onDone?.();
         if (done.length && !guiding) onChangeApplied?.();
@@ -641,13 +652,43 @@ export function Ask({
     if (proposal?.kind !== "plan") return;
     setBusy(true);
     try {
-      setProposal(
-        await api.partOfPlan(proposal.id, helpRequest !== undefined ? "reference-help" : undefined),
-      );
+      setProposal(await api.partOfPlan(proposal.id, scope));
     } catch (error) {
       setOutput((error as Error).message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  // "Build the rest": a coder writes it, all of it or nothing.
+  const [building, setBuilding] = useState(false);
+  const buildRest = async () => {
+    if (proposal?.kind !== "plan") return;
+    const { id } = proposal;
+    const revision = proposalRevision.current;
+    onBeginChange?.();
+    onApplyingChange?.(true);
+    setBusy(true);
+    setBuilding(true);
+    try {
+      const result = await api.buildPlan(id, scope);
+      setOutput(result.ok ? `Done. ${result.output}` : "");
+      setProposal(
+        result.ok
+          ? undefined
+          : { kind: "failed", id, usage: "", message: result.output, report: result.report },
+      );
+      if (result.ok) {
+        clearRequest(revision);
+        setJustApplied(true);
+        onDone?.();
+      }
+    } catch (error) {
+      setOutput((error as Error).message);
+    } finally {
+      setBuilding(false);
+      setBusy(false);
+      onApplyingChange?.(false);
     }
   };
 
@@ -736,6 +777,19 @@ export function Ask({
                         ? "pointing"
                         : "waiting";
   const box = useRef<HTMLTextAreaElement>(null);
+  // Offered words wait until the box is shown, takes typing and no waiting request is due.
+  const boxTakes = !making && !guiding && !asking && stage !== "overlay" && waiting.length === 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the box first takes it
+  useEffect(() => {
+    if (asked === undefined || !boxTakes) return;
+    const free = boxTakesAsked(requestNow.current, asked);
+    if (free) {
+      clearTimeout(sendLater.current);
+      requestNow.current = asked;
+      setRequest(asked);
+    }
+    onAsked?.(free);
+  }, [asked, boxTakes]);
   // Words heard move the caret to the end of the box; where it was is put back (T4350).
   useLayoutEffect(() => {
     const at = box.current;
@@ -777,8 +831,10 @@ export function Ask({
     setRequest(detailed);
     void propose(detailed);
   };
+  // While Smith reads the history the next request waits too, or its answer could come first.
+  const holding = busy || history.busy;
   const send = () => {
-    if (guiding || busy || !request.trim()) return;
+    if (guiding || holding || !request.trim()) return;
     clearTimeout(sendLater.current);
     speech.stopSpeaking();
     if (proposal?.kind === "question") {
@@ -799,6 +855,7 @@ export function Ask({
       return;
     }
     setJustApplied(false);
+    setUnmanaged(undefined);
     // "I want to leave feedback", "feedback: <words>": the feedback panel, by rule (A 242).
     const said = feedbackRequest(request.trim());
     if (said !== undefined && onFeedback) {
@@ -1104,6 +1161,9 @@ export function Ask({
                 setProposal(undefined);
               }}
               onPart={() => void takePart()}
+              onBuild={() => void buildRest()}
+              building={building}
+              scope={scope}
               onOption={answerQuestion}
               onRefine={(more) => {
                 const detailed = `${request.trim()} (${more})`;
@@ -1111,6 +1171,11 @@ export function Ask({
                 void propose(detailed);
               }}
             />
+          </div>
+        )}
+        {unmanaged && !busy && !proposal && (
+          <div className="mr-8">
+            <ReportThis of={unmanaged} />
           </div>
         )}
         {docs && (
@@ -1263,12 +1328,12 @@ export function Ask({
                 onKeyDown={(e) => {
                   if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
                   e.preventDefault();
-                  if (!busy) send();
+                  send();
                 }}
                 rows={2}
                 className="block min-w-0 flex-1 resize-none rounded-md border border-line-strong bg-panel px-2 py-1.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
               />
-              <Button type="submit" disabled={guiding || busy || !request.trim()}>
+              <Button type="submit" disabled={guiding || holding || !request.trim()}>
                 {making ? "Make it once the app is there" : busy && !proposal ? "Working…" : "Send"}
               </Button>
             </>
@@ -1303,7 +1368,7 @@ export function Ask({
                   history.take(text);
                 }}
                 // Words in the box are a request of their own: the prompts rest until it is sent.
-                disabled={busy || Boolean(request.trim())}
+                disabled={holding || Boolean(request.trim())}
                 resting={!busy && Boolean(request.trim())}
                 leftOpen={leftOpen}
                 onReask={setReasked}

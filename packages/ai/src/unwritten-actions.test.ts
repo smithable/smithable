@@ -1,7 +1,8 @@
 import { type SpecIR, validateSpec } from "@smithable/core";
 import { buildContext, buildIndex } from "@smithable/index";
 import { describe, expect, test } from "vitest";
-import { proposeChange } from "./propose.js";
+import type { Work } from "./honest-plan.js";
+import { buildOf, proposeChange } from "./propose.js";
 import type { Provider } from "./provider.js";
 import { withoutUnwritten } from "./unwritten-actions.js";
 
@@ -57,6 +58,18 @@ describe("an action whose code nobody has written", () => {
       operations: [],
       leaves: [{ wants: 'the action "checkWebsites"' }],
     });
+  });
+
+  test("can be built with its code when it is left out alone, and not without its timer", () => {
+    const build = (...steps: Step[]) => {
+      const { work } = withoutUnwritten(files("status"), operations(...steps)) as { work?: Work[] };
+      return buildOf(files("status"), work ?? [], "check that the websites answer");
+    };
+    const alone = build(owner, check);
+    expect(alone?.places).toEqual([{ at: "action:checkWebsites", does: wants }]);
+    expect(alone?.operations.map(({ op }) => op)).toEqual(["addAction"]);
+    // The action would be built, and nothing would run it.
+    expect(build(owner, check, minute)).toBeUndefined();
   });
 
   test("is not said twice where the answer leaves a part to it by name", () => {

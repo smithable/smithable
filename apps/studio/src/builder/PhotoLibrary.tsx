@@ -489,7 +489,12 @@ export function PhotoLibrary({
         {(source.length > 0 || partial) && (
           <div className="flex flex-wrap items-center gap-2">
             <p aria-live="polite" className="text-xs text-quiet">
-              {libraryResultText(count, source.length, partial)}
+              {libraryResultText(
+                count,
+                source.length,
+                partial,
+                publicView ? "" : library?.hosted ? " in your library" : " in the project",
+              )}
             </p>
             {partial &&
               (library.next ? (
@@ -562,7 +567,7 @@ export function PhotoLibrary({
           <SuggestedRow subject={subject} choose={choose} held={held} />
         )}
         {choose && kind === "image" && subject && library?.hosted && cutout && (
-          <CutoutRow subject={subject} place={cutout} held={held} />
+          <CutoutRow subject={subject} place={cutout} held={held} searched={source.length > 0} />
         )}
         {!publicView &&
           library &&

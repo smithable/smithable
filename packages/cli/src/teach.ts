@@ -100,12 +100,14 @@ The app's smithable.yml:
 \`\`\`yaml
 ${specText}\`\`\``;
   const code = await runCoderLocked(dir, io, coder, {
-    prompt,
+    parts: [() => ({ prompt })],
     area,
     request: `Teach Smithable "${key}"`,
     subject: `Teach Smithable the ${key} section`,
     // Smithable's own part: declare the plugin, then check and regenerate the app with it.
-    after: async (writes) => {
+    // In the app alone, as the type check: regenerating runs the plugin, which is so run once.
+    appOnly: true,
+    after: async (_at, writes) => {
       if (!existsSync(pluginPath(dir, key))) {
         io.err(`The coder did not write ${pluginPath(dir, key)}.\n`);
         return 1;

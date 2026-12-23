@@ -104,8 +104,21 @@ turning free edits of it back into changes exists only for the starters' own des
   path, once the app is in place.
 - The reader's verdict and questions become part of what `clarify --json` answers, so the
   service and the command line use one thing.
-- A failure is said on the same screen: a description the model cannot use brings the starter
-  in with the notice (as today); a replace that fails says so and offers "Try again".
+- A failure is said on the same screen. A description never ends in an error (Johan,
+  2026-12-23): when its draft fails or throws, the closest starter is made instead, the screen
+  says so while it is made, with the reason where it is certain (no model, the allowance used
+  up, the model not answering in time), and the person's words are put back in Smith's box,
+  unsent, until something is sent. A website's build never turns into a starter by itself. A
+  replace that fails says so in plain words and offers "Try again".
+- A Studio stopped in the middle takes the making up again at its next start (T4956). What the
+  app is made from is in a mark, written before the description is taken
+  on and removed before the project opens to changes again, so a mark found at a start means
+  nobody has worked in the app. The answers given are kept, and questions not yet answered are
+  asked again. A draft cut off twice is not tried a third time: the closest starter is made,
+  with no model asked. In a hosted workspace the mark is Studio's own file beside the project,
+  which the project's code cannot forge; a local Studio keeps it in `data/.smithable/` and
+  honours it only when started as replaceable. Only the words and the app's settings are read
+  from it, never a folder to copy. Requests typed while waiting are not kept.
 
 **Studio's page (A).** The making screen: description, stage, bar, questions with their
 suggested answers, the waiting requests, then "What it does"; the hand-over to Builder when

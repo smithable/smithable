@@ -152,6 +152,7 @@ export async function deploy(
     ...[...PROVIDER_KEYS, ...targetKeys(dir)]
       .filter((k) => process.env[k])
       .flatMap((k) => ["-e", k]),
+    ...targetLimits(dir, process.env).flatMap((k) => ["-e", k]),
     name,
   ]);
   if (started.status !== 0) return putBack(`${started.stderr}\nThe container did not start.`);
@@ -262,6 +263,16 @@ function targetKeys(dir: string): string[] {
     `OUTGOING_${t.toUpperCase()}_URL`,
     `OUTGOING_${t.toUpperCase()}_SECRET`,
   ]);
+}
+
+/**
+ * The limits set on what each target may be sent, OUTGOING_<TARGET>_ONLY and _SINCE: one that is
+ * set and empty too, since it lets nothing through and left out it would let everything.
+ */
+export function targetLimits(dir: string, env: NodeJS.ProcessEnv): string[] {
+  return targets(dir)
+    .flatMap((t) => [`OUTGOING_${t.toUpperCase()}_ONLY`, `OUTGOING_${t.toUpperCase()}_SINCE`])
+    .filter((k) => env[k] !== undefined);
 }
 
 /** A target without its address or secret keeps its calls in the outbox: said before a release. */

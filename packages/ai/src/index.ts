@@ -36,8 +36,9 @@ export { noticeMissing } from "./notice-asked.js";
 export { searchPhrases } from "./phrases.js";
 export type { PickedPictures, PictureCredit, PictureEntry } from "./pictures.js";
 export { eligiblePictures, pickPictures } from "./pictures.js";
+export { photosToAdd, type Unkept, unkeptPromises } from "./promises.js";
 export type { Proposal, ProposedOperation } from "./propose.js";
-export { plainSchema, proposeChange } from "./propose.js";
+export { type BuildSteps, buildOf, plainSchema, proposeChange } from "./propose.js";
 export type {
   Completion,
   CompletionRequest,
@@ -69,11 +70,14 @@ export {
 } from "./provider.js";
 export {
   nameFrom,
+  ownWords,
   type Question as ReadQuestion,
   type Reading,
   readDescription,
   readSharing,
   readsBothSharings,
+  visitorsMayLook,
+  visitorsQuestion,
 } from "./read-description.js";
 export { chooseMove, type MoveChoice, type OpenMove } from "./sample-move.js";
 export { type DraftedSamples, draftSamples, sampledModels } from "./samples.js";
