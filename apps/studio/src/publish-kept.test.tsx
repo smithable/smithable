@@ -32,3 +32,23 @@ test("with every rule holding, publishing asks as before", () => {
   expect(publish(html)).toBeDefined();
   expect(publish(html)).not.toMatch(/\sdisabled=""/);
 });
+
+test("open items and a broken rule are both listed, and the button keeps the count", () => {
+  const html = renderToStaticMarkup(
+    <PublishConfirmation
+      project="Booking"
+      busy={false}
+      open={[{ title: "Privacy page", summary: "needs your review", lines: [] }]}
+      broken={[{ rule: "late", line: "A member could cancel." }]}
+      onConfirm={() => {}}
+      onClose={() => {}}
+    />,
+  );
+  expect(html).toContain("1 open item in Review");
+  expect(html).toContain("Privacy page");
+  expect(html).toContain("A member could cancel.");
+  expect(html).toContain("Publish it all the same");
+  expect(html.match(/<button[^>]*>Continue to publishing, 1 item open<\/button>/)?.[0]).toMatch(
+    /\sdisabled=""/,
+  );
+});

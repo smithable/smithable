@@ -8,6 +8,7 @@ import {
   needsLook,
   type OpenItem,
   publishLabel,
+  reviewNextLabel,
   reviewSections,
 } from "./release-review";
 import { Button, Tabs } from "./ui";
@@ -470,7 +471,7 @@ export function ReleaseReview({
               ))}
               {onContinue && (
                 <Button disabled={loading || !!review?.ownCode?.length} onClick={onContinue}>
-                  {publishLabel(openItems ?? 0)}
+                  {reviewNextLabel(openItems ?? 0)}
                 </Button>
               )}
               {!hosted && (

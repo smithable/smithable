@@ -118,7 +118,7 @@ export function reviewSections(
       ? [
           {
             id: "noting" as const,
-            title: "Worth noting",
+            title: "Wider access than usual",
             state: "needs-look" as const,
             summary:
               warnings.length === 1 ? "one thing to check" : `${warnings.length} things to check`,
@@ -226,10 +226,12 @@ export const openItems = (review: Review, options: { hosted?: boolean } = {}): O
 };
 
 /** Going on past open items is never silent: the button says how many there are. */
-export const publishLabel = (open: number) =>
-  open
-    ? `Continue to publishing, ${open} ${open === 1 ? "item" : "items"} open`
-    : "Continue to publishing";
+const openSuffix = (open: number) =>
+  open ? `, ${open} ${open === 1 ? "item" : "items"} open` : "";
+/** The confirmation's button. */
+export const publishLabel = (open: number) => `Continue to publishing${openSuffix(open)}`;
+/** Review's own button: it leads to the confirmation, so it has other words (T4784). */
+export const reviewNextLabel = (open: number) => `Next: confirm${openSuffix(open)}`;
 
 /** The hosted release flow's saved progress, as the service writes it (T879 S2). */
 export type ReleaseProgress = NonNullable<NonNullable<import("./api").Project["beta"]>["release"]>;
