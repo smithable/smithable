@@ -11,6 +11,7 @@ import {
   type StyleProposal,
   type TraceEntry,
 } from "../api";
+import { boxTakesAsked } from "../asked";
 import { ChatLog } from "../chat/Chat";
 import { useCloser } from "../closer";
 import { type ReportOf, ReportThis } from "../Feedback";
@@ -748,7 +749,7 @@ export function Ask({
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the box first takes it
   useEffect(() => {
     if (asked === undefined || !boxTakes) return;
-    const free = requestNow.current === "";
+    const free = boxTakesAsked(requestNow.current, asked);
     if (free) {
       clearTimeout(sendLater.current);
       requestNow.current = asked;

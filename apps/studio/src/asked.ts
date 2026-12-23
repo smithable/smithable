@@ -13,6 +13,13 @@ export function askedId(search: string): string | undefined {
   return id && id.length <= 60 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) ? id : undefined;
 }
 
+/**
+ * The box takes offered words when it is empty, or holds exactly them already: React may run the
+ * effect that puts them there twice, and the second run is no draft of the person's (T4876).
+ */
+export const boxTakesAsked = (box: string, offered: string): boolean =>
+  box === "" || box === offered;
+
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** The service's words for the id, or nothing: no service here, an unknown id, a stale one. */
