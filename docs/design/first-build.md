@@ -33,7 +33,7 @@ Status: 2026-09-30, proposed by Fable after Johan's "a site to show my dogs" cam
 
 ### 2.4 The records starter
 
-`examples/records/`: `Item` (name, a `picture` field once #13 lands, until then a `url` field for a picture link, a `markdown`/text `about`, `tags` as a choice, `addedOn` date), a landing page with hero and a records section of items, an `items` crud page, `defaultAccess: shared`, admins only for create, public read of items. Its texts are generic on purpose ("Our items", "What we keep track of"). Like every example it runs through `test:apps`, and `smithable new --starter records` works without a model.
+`examples/records/`: `Item` (name, a `picture` field, a `markdown`/text `about`, `tags` as a choice, `addedOn` date), a landing page with hero and a records section of items, an `items` crud page, `defaultAccess: shared`, admins only for create, public read of items. Its texts are generic on purpose ("Our items", "What we keep track of"). Like every example it runs through `test:apps`, and `smithable new --starter records` works without a model.
 
 ### 2.5 The fallback, told
 

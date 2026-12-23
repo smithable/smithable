@@ -14,6 +14,7 @@ models:
     fields:
       name: string!
       summary: text
+      picture: picture
       kind: general | favorite | archived      # the first value is the default
       link: url
       addedOn: date! = TODAY()

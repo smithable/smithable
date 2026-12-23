@@ -5,6 +5,8 @@ theme:
   preset: minimal
 
 pages:
+  items:
+    table: { sort: -addedOn }         # newest first, as the list's words say
   home:
     theme: { preset: playful }         # the public page warmer than the tool behind it
     sections:
