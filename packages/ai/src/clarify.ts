@@ -109,5 +109,14 @@ export function describedWith(
 ): string {
   const given = answers.filter((a) => a.answer.trim());
   if (given.length === 0) return description;
-  return `${description}\n\nAnswers:\n${given.map((a) => `- ${a.question} ${a.answer.trim()}`).join("\n")}`;
+  // One line each, with one "?" and at the question's end, so that what was asked and what was
+  // answered can be told apart again (answersIn, read-description.ts).
+  const line = (text: string) => text.trim().replace(/\s+/g, " ");
+  const asked = (question: string) => {
+    const words = line(question);
+    return /^\(\d+\)$/.test(words)
+      ? words
+      : `${words.replace(/[?:.\s]+$/, "").replaceAll("?", ";")}?`;
+  };
+  return `${description}\n\nAnswers:\n${given.map((a) => `- ${asked(a.question)} ${line(a.answer)}`).join("\n")}`;
 }

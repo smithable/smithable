@@ -70,6 +70,7 @@ export {
 } from "./provider.js";
 export {
   nameFrom,
+  ownWords,
   type Question as ReadQuestion,
   type Reading,
   readDescription,

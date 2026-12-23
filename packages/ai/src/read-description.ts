@@ -252,7 +252,101 @@ const PHRASES: [RegExp, string][] = [
 const SCHEDULE =
   /\bevery-(minute|hour|day|morning|evening|night|week|month)\b|\b(hourly|daily|nightly|weekly)\b/i;
 
+const AUDIENCE = {
+  question: "Who will sign in to it?",
+  options: { "Only me": "me", "People I invite": "team", "Anyone who signs up": "members" },
+} as const;
+const VISITORS = {
+  question: "Should people see anything without signing in?",
+  options: ["No, nothing", "Yes, they can look", "Yes, and they can send a form"],
+};
+
+/** A description as `describedWith` folds it: the person's own words, and each answer with its question. */
+function answersIn(given: string): {
+  own: string;
+  answers: { question: string; answer: string }[];
+} {
+  const [own = "", ...rest] = given.split("\n\nAnswers:\n");
+  const answers = rest
+    .join("\n")
+    .split("\n")
+    .filter((line) => line.trim())
+    .map((line) => {
+      const [, question, answer] = /^- (\(\d+\)|[^?]*\?) (.*)$/.exec(line) ?? [];
+      return { question: question ?? "", answer: answer ?? line.replace(/^- /, "") };
+    });
+  return { own, answers };
+}
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.toLowerCase();
+const NO = /^(no|nope|not|nobody|nothing|none|never|nej|ingen|inget|ei)(?!\p{L})/iu;
+const YES = /^(yes|yeah|yep|sure|ja|kyllä)(?!\p{L})/iu;
+// "Yes, but only the menu", "yes, once signed in": not a plain yes.
+const LIMIT = /\b(but|only|except|unless|after|once|when|if|not|just)\b/i;
+const SIGNED_IN = /\b(sign(s|ed|ing)?[- ]?in|log(s|ged|ging)?[- ]?in|accounts?|passwords?)\b/i;
+const WITHOUT = /\bwithout\b/i;
+
+/**
+ * What the answers settle, and the words that are left to read: a question's own words are the
+ * app's, not the person's ("Should people see anything …? No, nothing" names no visitors), and
+ * count only when it is answered yes. What visitors see is opened by a plain yes alone; a no to
+ * anything about it closes it, whatever else was said.
+ */
+function heard(given: string): {
+  said: string;
+  audience?: Reading["audience"];
+  visitors?: Reading["visitors"];
+} {
+  const { own, answers } = answersIn(given);
+  const said = [own];
+  let audience: Reading["audience"];
+  let opened = false;
+  let closed = false;
+  for (const { question, answer } of answers) {
+    const numbered = /^\(\d+\)$/.test(question);
+    const signsIn = Object.entries(AUDIENCE.options).find(([option]) => same(answer, option));
+    if (signsIn && (numbered || same(question, AUDIENCE.question))) {
+      audience = signsIn[1];
+      continue;
+    }
+    if (
+      same(question, VISITORS.question) ||
+      (numbered && VISITORS.options.some((option) => same(answer, option)))
+    ) {
+      const plain = YES.test(answer) && !LIMIT.test(answer);
+      if (plain || (!NO.test(answer) && readWords(answer).visitors === "read")) opened = true;
+      else closed = true;
+      continue;
+    }
+    const about = !numbered && readWords(question).visitors === "read";
+    if (NO.test(answer)) {
+      if (about) closed = true;
+      said.push(answer.replace(NO, ""));
+    } else if (YES.test(answer) && !(about && (LIMIT.test(answer) || needsSignIn(question))))
+      said.push(`${question} ${answer}`);
+    else said.push(answer);
+  }
+  return {
+    said: said.join("\n"),
+    ...(audience ? { audience } : {}),
+    ...(closed ? { visitors: "nothing" } : opened ? { visitors: "read" } : {}),
+  };
+}
+/** "Do visitors sign in to see the menu?": a yes to it opens nothing. */
+const needsSignIn = (question: string) => SIGNED_IN.test(question) && !WITHOUT.test(question);
+
+/** The person's own words: the description and what they answered, without what they were asked. */
+export function ownWords(given: string): string {
+  return heard(given).said;
+}
+
+/** Reads a description, with the answers folded into it (`describedWith`) read as answers. */
 export function readDescription(given: string): Reading {
+  const { said, ...settled } = heard(given);
+  return readWords(said, settled);
+}
+
+function readWords(given: string, settled: Pick<Reading, "audience" | "visitors"> = {}): Reading {
   const description = PHRASES.reduce((text, [phrase, as]) => text.replace(phrase, as), given);
   const words = description.match(/[\p{L}\p{N}][\p{L}\p{N}’'-]*/gu) ?? [];
   const ownLooks = lookingAtOwn(description);
@@ -264,6 +358,7 @@ export function readDescription(given: string): Reading {
     leftover: [],
     questions: [],
     trace: [],
+    ...settled,
   };
   // English by the description as written, before its phrases were joined.
   const written = given.match(/[\p{L}\p{N}][\p{L}\p{N}’'-]*/gu) ?? [];
@@ -463,7 +558,11 @@ export function readDescription(given: string): Reading {
   // Both said ("a public calendar … rehearsal notes stay private"): about different things,
   // perhaps, so asked rather than one word winning (T2505, row 30 of T2510).
   const both = closed > 0 && open > 0;
-  if (!both && closed) reading.visitors = "nothing";
+  // A yes opens nothing where the description itself says something stays private.
+  if (settled.visitors === "read" && closed) reading.visitors = undefined;
+  if (settled.visitors === "nothing" || (settled.visitors && !closed))
+    reading.visitors = settled.visitors;
+  else if (!both && closed) reading.visitors = "nothing";
   else if (!both && (open || (who.people > 0 && who.look > 0))) reading.visitors = "read";
 
   // Who signs in. People from outside who do something themselves sign up; a group that works
@@ -473,7 +572,8 @@ export function readDescription(given: string): Reading {
     reading.kind === undefined ||
     OUTWARD.has(reading.kind) ||
     (reading.kind === "kiosk" && cateringTruck);
-  if (outsiders) reading.audience = "members";
+  if (settled.audience) reading.audience = settled.audience;
+  else if (outsiders) reading.audience = "members";
   else if (who.team) reading.audience = "team";
   else if (reading.kind === "status") reading.audience = "team";
   else if (!outward && who.ours) reading.audience = "team";
@@ -496,14 +596,14 @@ export function readDescription(given: string): Reading {
   if (!reading.audience && reading.kind !== undefined)
     reading.questions.push({
       about: "audience",
-      question: "Who will sign in to it?",
-      options: ["Only me", "People I invite", "Anyone who signs up"],
+      question: AUDIENCE.question,
+      options: Object.keys(AUDIENCE.options),
     });
   if (reading.visitors === undefined && (reading.kind !== undefined || both))
     reading.questions.push({
       about: "visitors",
-      question: "Should people see anything without signing in?",
-      options: ["No, nothing", "Yes, they can look", "Yes, and they can send a form"],
+      question: VISITORS.question,
+      options: [...VISITORS.options],
     });
   // A language named, but not two together ("for our Swedish customers", "in Swedish"): which
   // the app is in is asked (languages.md §6 step 6). Two named together the draft settles, and

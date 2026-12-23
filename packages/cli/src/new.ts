@@ -25,6 +25,7 @@ import {
   type Edit,
   LANGUAGE_NAMES,
   nameFrom,
+  ownWords,
   readDescription,
   readEdit,
   STARTER_TEXTS,
@@ -603,14 +604,17 @@ export async function create(
     }
   }
   if (description && options.answers && !saved) {
-    const given = options.answers.split(";").map((a) => a.trim());
+    const given = answersGiven(options.answers);
     // Among --answers, one of the access question's choices, exactly (T2505, T3269).
     accessAnswer ??= given.map(accessChoice).find((c) => c !== undefined);
-    description = describedWith(
-      description,
-      given.map((answer, i) => ({ question: `(${i + 1})`, answer })),
-    );
+    description = answeredWith(description, options.answers);
   }
+  // What was answered counts in the choice of starter too: a public one is weighed again.
+  if (description && !saved && !website && starter === undefined && (asking || options.answers))
+    name =
+      providers.length && !options.starterOnly
+        ? starterFor(description, name).name
+        : describedStarter(description);
   if (website?.contentMode === "sample" && description)
     description = replaceSitePersonalText(description, website.personalMap, { context: "text" });
   let files = saved?.files ?? prepared ?? (STARTERS[name] as Record<string, string>);
@@ -1623,12 +1627,22 @@ export async function clarify(io: Io, description: string, json: boolean): Promi
   return 0;
 }
 
+const answersGiven = (answers: string) => answers.split(";").map((a) => a.trim());
+
+/** A description with `--answers` folded in: in order, their questions not known here. */
+export function answeredWith(description: string, answers = ""): string {
+  return describedWith(
+    description,
+    answersGiven(answers).map((answer, i) => ({ question: `(${i + 1})`, answer })),
+  );
+}
+
 /** The kind of app the description says it is, else the closest starter. */
 function pickedStarter(description: string): string {
   const reading = readDescription(description);
   return reading.read && reading.kind && OFFERED_STARTERS[reading.kind]
     ? reading.kind
-    : closestStarter(description, OFFERED_STARTERS);
+    : closestStarter(ownWords(description), OFFERED_STARTERS);
 }
 
 /**

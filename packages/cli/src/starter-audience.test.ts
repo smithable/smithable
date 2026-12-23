@@ -193,13 +193,15 @@ test("without a model, new --describe builds the starter as private as the descr
   const quiet = { out: () => {}, err: () => {} };
   // The files as the build writes them, from onDraft (after keptPrivate, before anything is
   // installed or migrated; the rest of the build needs installed packages and is not this test's).
-  const build = async (describe: string) => {
+  const build = async (describe: string, answers?: string, starterOnly?: string) => {
     const dir = join(tempDir("no-model-"), "app");
     const told: string[] = [];
     let drafted: Record<string, string> | undefined;
     let assumed: string[] = [];
     await create(dir, { out: (t) => told.push(t), err: quiet.err }, undefined, {
       describe,
+      answers,
+      starterOnly,
       yes: true,
       unattended: true,
       installed: true,
@@ -237,6 +239,14 @@ test("without a model, new --describe builds the starter as private as the descr
       expect(made.told + made.assumed.join(" ")).not.toMatch(/Export CSV/);
       // No name in the description: none invented, the starter's kept (T826).
       expect(made.assumed.join(" ")).not.toMatch(/as your description names it/);
+    }
+    // What was answered counts too, in order and without its question (T4951).
+    const place = "A place where neighbours post things to sell";
+    // With no model, and as the starter made instead of a draft that failed.
+    for (const instead of [undefined, "The AI model did not answer in time"]) {
+      for (const answer of ["No, nothing", "Only members", "Not sure", "Yes, but only members"])
+        expect((await build(place, answer, instead)).read, answer).toEqual([]);
+      expect((await build(place, "Yes, they can look", instead)).read).toEqual(["Item"]);
     }
     // A name in the description's shape is the app's, said as an assumption (T826).
     const northside = await build(
@@ -335,4 +345,20 @@ test("a board for staff that people outside must not see is built closed (T2452)
     STARTERS[picked] as Record<string, string>,
   );
   expect(readable(shown.files)).not.toEqual([]);
+});
+
+test("answered that visitors see nothing, no starter leaves a record open (T4951)", () => {
+  const open = Object.keys(STARTERS).filter((name) => publicRecords(name).length);
+  expect(open.length).toBeGreaterThan(5);
+  for (const name of open) {
+    const starter = STARTERS[name] as Record<string, string>;
+    for (const description of ["An app for our work", "A public site for people to look at"]) {
+      const answered = describedWith(description, [
+        { question: "Should people see anything without signing in?", answer: "No, nothing" },
+      ]);
+      const kept = keptPrivate(starter, answered, starter);
+      expect(readable(kept.files), `${name}: ${description}`).toEqual([]);
+      expect(kept.assumption?.chosen).toMatch(/^Nobody: kept private/);
+    }
+  }
 });

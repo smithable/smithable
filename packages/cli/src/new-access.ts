@@ -2,6 +2,7 @@ import {
   type Assumption,
   closestStarter,
   noticeMissing,
+  ownWords,
   readDescription,
   readSharing,
   readsBothSharings,
@@ -599,9 +600,10 @@ export function starterFor(description: string, picked: string): { name: string;
   const closed = Object.fromEntries(
     Object.entries(OFFERED_STARTERS).filter(([name]) => !publicRecords(name).length),
   ) as Record<string, Record<string, string>>;
-  const other = closestStarter(description, closed);
+  const words = ownWords(description);
+  const other = closestStarter(words, closed);
   const score = (name: string) =>
-    starterScore(description, (STARTERS[name] ?? {}) as Record<string, string>);
+    starterScore(words, (STARTERS[name] ?? {}) as Record<string, string>);
   return score(other) > 0 && score(other) >= score(picked)
     ? { name: other }
     : { name: picked, ...noteOf(picked, description) };

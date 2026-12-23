@@ -27,6 +27,7 @@ import { SPEC_FILES } from "./managed.js";
 import type { ModelProgress } from "./model-progress.js";
 import {
   administered,
+  answeredWith,
   create,
   describedStarter,
   knownZone,
@@ -99,6 +100,9 @@ export type Progress = (
 export function stoppedLine(stage: "starting" | "preparing" | "drafting" | "building"): string {
   return `The description's draft stopped while ${stage}.\n`;
 }
+
+/** What a build says when no model is set up, with the starter it came as (new.ts). */
+const UNCHANGED = /No model is set up, so this is the ([a-z-]+) starter unchanged[^\n]*/;
 
 /** The person's own words, kept beside the notice when a starter came instead of their app. */
 export const DESCRIBED = join("data", ".smithable", "described.txt");
@@ -368,10 +372,21 @@ export async function replaceProject(
   let stage: Parameters<typeof stoppedLine>[0] = "starting";
   // What the build said, for the line it gives when no model is set up (T778).
   let told = "";
+  // Said on the building page as soon as it is known, before the starter is built (T4951).
+  let toldInstead = false;
   const kept: Io = {
     out: (text) => {
       told += text;
       io.out(text);
+      const starter = UNCHANGED.exec(told)?.[1];
+      if (!starter || toldInstead || !to.describe) return;
+      toldInstead = true;
+      progress(
+        "building",
+        undefined,
+        undefined,
+        `Your description could not be used this time: no AI model is set up. The ${starter} starter is made instead.`,
+      );
     },
     err: (text) => {
       said += text;
@@ -451,7 +466,7 @@ export async function replaceProject(
         if (said) io.err(said.endsWith("\n") ? said : `${said}\n`);
         io.err(stoppedLine(stopped));
       };
-      const starter = to.starter ?? describedStarter(to.describe ?? "");
+      const starter = to.starter ?? describedStarter(answeredWith(to.describe ?? "", to.answers));
       const why = draftFailure(said);
       const instead = `Your description could not be used this time: ${why}. The ${starter} starter is made instead.`;
       try {
@@ -463,6 +478,8 @@ export async function replaceProject(
           ...(to.describe
             ? {
                 describe: to.describe,
+                // What was answered keeps the starter as private as it would the draft (T4951).
+                answers: to.answers,
                 yes: true,
                 starterOnly: why.replace(/^./, (c) => c.toUpperCase()),
               }
@@ -484,20 +501,17 @@ export async function replaceProject(
       if (to.describe) writeFileSync(join(beside, DESCRIBED), to.describe.trim());
     }
     // No model: the starter unchanged, said in Studio as its notice too (T778, Fable M647).
-    const [unchanged, unchangedStarter] =
-      /No model is set up, so this is the ([a-z-]+) starter unchanged[^\n]*/.exec(told) ?? [];
+    const [unchanged] = UNCHANGED.exec(told) ?? [];
     if (made === 0 && unchanged) {
-      if (to.describe)
-        progress(
-          "building",
-          undefined,
-          undefined,
-          `Your description could not be used this time: no AI model is set up. The ${unchangedStarter} starter is made instead.`,
-        );
       mkdirSync(join(beside, "data", ".smithable"), { recursive: true });
       writeFileSync(
         join(beside, "data", ".smithable", "notice.txt"),
-        starterNotice(beside, unchanged),
+        starterNotice(
+          beside,
+          to.describe
+            ? `${unchanged} Your words are in Smith's box, to send again or change.`
+            : unchanged,
+        ),
       );
       if (to.describe) writeFileSync(join(beside, DESCRIBED), to.describe.trim());
     }

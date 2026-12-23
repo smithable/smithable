@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { nameFrom, readDescription, stem } from "./read-description.js";
+import { describedWith } from "./clarify.js";
+import { nameFrom, ownWords, readDescription, stem } from "./read-description.js";
 
 test("words settle the shape, who signs in and what anyone sees; nothing is asked when all three are said", () => {
   const read = readDescription(
@@ -221,4 +222,63 @@ test("'not only see … but' is no denial (T2452)", () => {
     "A job board for the staff of a ferry repair yard: the foreman posts jobs. Mechanics not only see the board but claim jobs on it.",
   );
   expect(read.visitors).not.toBe("nothing");
+});
+
+const VISITORS = "Should people see anything without signing in?";
+const answered = (description: string, question: string, answer: string) =>
+  readDescription(describedWith(description, [{ question, answer }]));
+
+test("a question's own words are not the person's: a no closes, a plain yes opens (T4951)", () => {
+  const status = "A status page for our servers";
+  for (const question of [VISITORS, "(1)"]) {
+    expect(answered(status, question, "No, nothing").visitors, question).toBe("nothing");
+    expect(answered(status, question, "Yes, they can look").visitors, question).toBe("read");
+  }
+  // The answer wins over the description's words.
+  expect(answered("A site where people look at our recipes", VISITORS, "No").visitors).toBe(
+    "nothing",
+  );
+  // Not a plain yes, or no yes at all: not open.
+  for (const answer of ["Yes, but only members", "Only the menu", "Yes, once signed in"])
+    expect(answered(status, VISITORS, answer).visitors, answer).not.toBe("read");
+  // Said private in the description itself: a yes does not open that part.
+  for (const text of [
+    "A public calendar of our concerts, and rehearsal notes that stay private",
+    "An internal log of our repairs",
+  ])
+    expect(answered(text, VISITORS, "Yes, they can look").visitors, text).not.toBe("read");
+});
+
+test("a model's question is read with its answer, in any shape (T4951)", () => {
+  const shop = "A place to post things for sale";
+  const browse = "Can anyone browse the ads without an account?";
+  expect(answered(shop, browse, "No").visitors).toBe("nothing");
+  expect(answered(shop, browse, "Yes").visitors).toBe("read");
+  // More than one question mark, a line break, none at all: the words stay the question's.
+  for (const question of [
+    "Who is it for? Can anyone browse the ads?",
+    "The ads:\ncan anyone browse them?",
+    "Tell us whether anyone can browse the ads",
+  ])
+    expect(answered(shop, question, "No").visitors, question).toBe("nothing");
+  // A yes to signing in is no yes to looking.
+  expect(answered(shop, "Must people sign in to see the ads?", "Yes").visitors).not.toBe("read");
+  // A question answered with something else is only its answer.
+  expect(answered(shop, "Who can see it?", "My neighbours").visitors).not.toBe("read");
+  // One no among the answers closes.
+  const both = describedWith(shop, [
+    { question: browse, answer: "Yes" },
+    { question: VISITORS, answer: "No, nothing" },
+  ]);
+  expect(readDescription(both).visitors).toBe("nothing");
+});
+
+test("who signs in is settled by its answer, and its words are the person's own (T4951)", () => {
+  const who = "Who will sign in to it?";
+  const text = "A booking app where customers book a time";
+  expect(answered(text, who, "Only me").audience).toBe("me");
+  expect(answered(text, "(2)", "People I invite").audience).toBe("team");
+  expect(ownWords(describedWith(text, [{ question: "Mostly for?", answer: "Bookings" }]))).toBe(
+    `${text}\nBookings`,
+  );
 });
