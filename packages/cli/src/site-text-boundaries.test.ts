@@ -130,6 +130,8 @@ test("an address written across two links is held, and replaced across a mark", 
 test("a page that writes a mark itself is read as before, and a model is given none", () => {
   const own = parse("<p>Storgatan 12&#x10FFFC;kg</p><a>One</a> <a>Show more</a>");
   expect(separatedText(own)).toBe(own.structuredText);
+  const glued = personal(`<p>Storgatan 12${MARK} kg</p>`);
+  expect(glued.entries.map((e) => e.original)).toContain("Storgatan 12");
   const html = page('<a href="/a">Close</a> <a href="/b">Show more</a>');
   const text = visibleSourceText(html);
   expect(text).toContain(MARK);

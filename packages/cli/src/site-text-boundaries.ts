@@ -15,7 +15,10 @@ import type { HTMLElement, TextNode } from "node-html-parser";
 export const MARK = "\u{10FFFD}";
 
 /** The text without its marks: the page as it reads, for every reader but the one of names. */
-export const unmarked = (text: string) => text.replaceAll(`${MARK} `, "");
+export const unmarked = (text: string) => text.replace(MARKS, "");
+
+/** A mark as it is put in, after a space: one a page glued to its own word is never taken out. */
+export const MARKS = /(?<=\s)\u{10FFFD} /gu;
 
 // Holds a mark's place until it is seen whether the page has a space there.
 const PLACE = "\u{10FFFC}";

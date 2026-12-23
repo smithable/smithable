@@ -18,6 +18,7 @@ import {
   type SitePersonalKind,
   type SitePersonalMap,
 } from "./site-personal-types.js";
+import { MARKS } from "./site-text-boundaries.js";
 
 interface SearchText {
   text: string;
@@ -89,7 +90,7 @@ export function searchable(value: string, queryPlus = false): SearchText {
     }
     transform(/\p{Cf}/gu, () => "");
     // A mark between a page's labels (site-text-boundaries) hides nothing that is held.
-    transform(/\u{10FFFD} /gu, () => "");
+    transform(MARKS, () => "");
     transform(new RegExp(HTML_REFERENCE), (text) => new TextNode(text).text);
     transform(new RegExp(PERCENT_SCALAR), decodePercent);
     transform(
