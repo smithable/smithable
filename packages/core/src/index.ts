@@ -361,7 +361,8 @@ export {
   validatePeople,
 } from "./people.js";
 export type { Patch, PluginApi, PluginModule, SpecPlugin } from "./plugin.js";
-export { checkJson, PLUGIN_API, resolvePlugin } from "./plugin.js";
+export { builtInKey, checkJson, PLUGIN_API, resolvePlugin } from "./plugin.js";
+export { PLUGIN_IMPORTS, pluginImports } from "./plugin-imports.js";
 export { type PreviewPage, previewPages, previewRecordPath } from "./preview-pages.js";
 export { privacyCheck } from "./privacy-check.js";
 export {

@@ -256,3 +256,42 @@ test("a plugin module is the plugin, or a function of the plugin API returning i
     "needs a name, a schema and apply()",
   );
 });
+
+test("a plugin's key is its folder's name, and not a section's or a companion file's", () => {
+  expect(resolvePlugin(newsletter, "x.mjs", "newsletter").key).toBe("newsletter");
+  expect(() => resolvePlugin(newsletter, "x.mjs", "news")).toThrow(
+    'x.mjs: the plugin\'s key is "newsletter" but its folder is "news".',
+  );
+  for (const key of ["smithable", "models", "content", "auth"])
+    expect(() => resolvePlugin({ ...newsletter, key }, "x.mjs", key)).toThrow(
+      `x.mjs: "${key}" is built into Smithable.`,
+    );
+});
+
+test("a schema keyword that is not checked is refused by name, however deep", () => {
+  const withSchema = (schema: Record<string, unknown>) => () =>
+    resolvePlugin({ ...newsletter, schema }, "x.mjs");
+  expect(withSchema({ oneOf: [{ type: "string" }] })).toThrow(
+    'x.mjs: the schema uses "oneOf", which Smithable does not check.',
+  );
+  expect(
+    withSchema({ properties: { lists: { items: { type: "string", minLength: 1 } } } }),
+  ).toThrow('the schema, at "lists", uses "minLength"');
+  expect(withSchema({ additionalProperties: { const: 1 } })).toThrow('uses "const"');
+  // A property may have any name, and annotations ask nothing of a value.
+  expect(
+    withSchema({
+      title: "t",
+      description: "d",
+      properties: { oneOf: { type: "string", default: "a", examples: ["a"], "x-docs": "y" } },
+    }),
+  ).not.toThrow();
+  const operation = {
+    name: "addThing",
+    apply: () => [],
+    schema: { type: "object", properties: { thing: { type: "string", format: "email" } } },
+  };
+  expect(() => resolvePlugin({ ...newsletter, operations: [operation] } as never, "x.mjs")).toThrow(
+    'the schema of operation addThing, at "thing", uses "format"',
+  );
+});
