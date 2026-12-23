@@ -481,13 +481,14 @@ export async function checkStudioSelection(browser, base, shot) {
       assert.equal((await response.json()).ok, true);
       await frame.locator(shapes).waitFor();
       // Its shapes may be drawn just after the layer itself (T4520), and the preview may redraw
-      // between a wait and a count (T4879): read until one read finds three drawn, all visible.
+      // between a wait and a count (T4879), or load again
+      // during a read (T4972): read until one read finds three drawn, all visible.
       const drawn = frame.locator(shapes).locator("i");
       const until = Date.now() + 60000;
       let seen;
       do {
         await page.waitForTimeout(100);
-        seen = await drawn.evaluateAll((all) => {
+        const read = drawn.evaluateAll((all) => {
           const visible = all.filter((shape) => {
             const box = shape.getBoundingClientRect();
             return (
@@ -495,6 +496,10 @@ export async function checkStudioSelection(browser, base, shot) {
             );
           });
           return `${all.length} drawn, ${visible.length} visible`;
+        });
+        seen = await read.catch((error) => {
+          if (!/Execution context was destroyed/.test(error?.message)) throw error;
+          return "no answer: the preview loaded again during the read";
         });
       } while (seen !== "3 drawn, 3 visible" && Date.now() < until);
       assert.equal(seen, "3 drawn, 3 visible", "the hero's shapes");

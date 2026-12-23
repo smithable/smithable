@@ -8,6 +8,7 @@ import {
   needsLook,
   type OpenItem,
   publishLabel,
+  reviewNextLabel,
   reviewSections,
 } from "./release-review";
 import { Button, Tabs } from "./ui";
@@ -114,10 +115,29 @@ export function ReleaseReview({
         <p>
           A part of the app written in code uses what such code may not. The app cannot be published
           until it is changed. Ask Smith to put it right, or change the file.
+          {!hosted && (
+            <>
+              {" "}
+              Or take the file as your own, in a terminal: <code>smithable own &lt;file&gt;</code>.
+            </>
+          )}
         </p>
         <ul className="list-disc space-y-1 pl-5 break-words" data-review-own-code>
           {review.ownCode?.map((line) => (
             <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </>
+    ),
+    "own-files": (
+      <>
+        <p>
+          These may use the database directly, so what they show and change is yours to check. Smith
+          does not write in them.
+        </p>
+        <ul className="list-disc space-y-1 pl-5 break-words" data-review-own-files>
+          {review.ownFiles?.map((file) => (
+            <li key={file}>{file}</li>
           ))}
         </ul>
       </>
@@ -451,7 +471,7 @@ export function ReleaseReview({
               ))}
               {onContinue && (
                 <Button disabled={loading || !!review?.ownCode?.length} onClick={onContinue}>
-                  {publishLabel(openItems ?? 0)}
+                  {reviewNextLabel(openItems ?? 0)}
                 </Button>
               )}
               {!hosted && (

@@ -79,6 +79,8 @@ interface UndoFlags {
   confirmation?: string;
   onPreview?: (preview: UndoPreview) => void;
   onRestored?: () => void;
+  /** Why the change that would be undone may not be, asked once the project is held. */
+  refuses?: (dir: string, change: string) => string | undefined;
   outcome?: Outcome;
   /** Look Cancel after a standalone removal reverses owned fields without rewinding history. */
   lookRevision?: { expected: string; onResult: (revision: string) => void };
@@ -254,6 +256,11 @@ async function undoChangeLocked(
   if (!target) {
     if (change === undefined) return undoLocked(dir, io, flags);
     io.err(`No change ${change} to undo: it is not in the history, or it is undone already.\n`);
+    return 1;
+  }
+  const why = flags.refuses?.(dir, target.sha);
+  if (why) {
+    io.err(why);
     return 1;
   }
   const forward = forwardOnly(dir, target);

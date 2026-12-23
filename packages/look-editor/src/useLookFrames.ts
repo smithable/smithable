@@ -26,6 +26,8 @@ type Commit = {
   reject(error: Error): void;
   timer: ReturnType<typeof setTimeout>;
   follow: ReturnType<typeof setInterval>;
+  /** The `data-copy` of each replacement that is not on screen yet. */
+  replaced: Set<string | undefined>;
   check: () => void;
 };
 const reloadFrame = (frame: HTMLIFrameElement) => {
@@ -33,6 +35,8 @@ const reloadFrame = (frame: HTMLIFrameElement) => {
   url.searchParams.set("__sm_reload", crypto.randomUUID());
   frame.src = url.href;
 };
+/** How long a frame may stay silent after it was loaded for a save before a new one takes its place. */
+const SILENT_MS = 10_000;
 /** One binding per owned document. A WindowProxy alone cannot identify a reloaded document. */
 export function useLookFrames(
   host: LookEditorHost,
@@ -44,11 +48,14 @@ export function useLookFrames(
   discovered: (frame: HTMLIFrameElement, path?: string, status?: string) => void,
   history: (direction: "undo" | "redo") => void,
   navigated: (frame: HTMLIFrameElement, path: string) => void,
+  /** Puts a new frame element in the place of this one. */
+  /** Puts a new element in the frame's place, and says what its `data-copy` will be. */
+  replace: (frame: HTMLIFrameElement) => string,
 ) {
   const enabled = !!project;
   const [status, setStatus] = useState("Opening preview…");
-  const current = useRef({ css, mode, discovered, history, navigated });
-  current.current = { css, mode, discovered, history, navigated };
+  const current = useRef({ css, mode, discovered, history, navigated, replace });
+  current.current = { css, mode, discovered, history, navigated, replace };
   const challenges = useRef(new Map<HTMLIFrameElement, string>());
   const tours = useRef(new Set<string>());
   const bindings = useRef(new Map<HTMLIFrameElement, Binding>());
@@ -105,6 +112,9 @@ export function useLookFrames(
     if (connected.current.has(frame)) return;
     connected.current.add(frame);
     armConnection(frame);
+    // A replacement is waited for before it can answer. React attaches the frames one by one, so
+    // they are looked at once all are: the other view's would seem gone, and be loaded again.
+    if (commit.current?.replaced.has(frame.dataset.copy)) queueMicrotask(commit.current.check);
   };
   const send = useRef<(frame: HTMLIFrameElement, binding: Binding, reset?: boolean) => void>(
     () => {},
@@ -385,13 +395,26 @@ export function useLookFrames(
         challenges.current.delete(frame);
         reloadFrame(frame);
       };
+      // Chromium now and then never begins a frame's reload, while a new frame at the same address
+      // loads at once (T4840). Its replacement loads after the save, so it is not loaded again.
+      const replaced = new Set<string | undefined>();
+      const replaceSilent = () => {
+        for (const frame of frames.current)
+          if (frame.isConnected && track.silent(frame, SILENT_MS)) {
+            track.replaces(frame);
+            replaced.add(current.current.replace(frame));
+          }
+      };
       // A frame replaced while the save waits is not waited for; its replacement is (loaded).
       const check = () => {
         if (commit.current?.track !== track) return;
         const onScreen = [...frames.current].filter((f) => f.isConnected && f.dataset.frame);
         const { settled, fresh } = track.follow(onScreen);
-        for (const frame of fresh) load(frame);
+        for (const frame of fresh)
+          if (replaced.delete(frame.dataset.copy)) track.replaces(frame);
+          else load(frame);
         if (settled) endCommit();
+        else replaceSilent();
       };
       commit.current = {
         track,
@@ -402,6 +425,7 @@ export function useLookFrames(
           if (commit.current?.track === track) endCommit(new Error(track.failure(Date.now())));
         }, 30000),
         follow: setInterval(check, 1000),
+        replaced,
       };
       setStatus("Waiting for the saved generation…");
       for (const frame of visible) {

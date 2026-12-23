@@ -83,3 +83,19 @@ export function refusedFirst(request: Request, allowed: Set<string>) {
   if (!request.headers.get("origin") || !allowed.has(request.headers.get("origin")!)) throw new Error("unknown site");
   return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
 }
+export const z1 = (request: Request) => {
+  if (request.headers.get("origin") !== "https://example.com") return new Response(null, { status: 403 });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+};
+export const z2 = (request: Request) => {
+  if ("https://example.com" === request.headers.get("origin")) {
+    return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+  }
+  return new Response("x");
+};
+export const z3 = new Function("x", "return x");
+export const z4 = new Function("a", "b", "c", "return a + b + c");
+export const z5 = (request: Request) => {
+  if ((request.headers.get("origin") ?? "") !== "https://example.com") throw new Error("unknown site");
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+};

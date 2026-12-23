@@ -672,7 +672,7 @@ function command(dir: string, what: string, args: string[]): Result {
  * What the app's own code uses that it may not (custom-code-surface.md §4), whoever wrote it. An
  * app whose list was not written down yet has nothing that can be told to be new.
  */
-function ownCode(dir: string): Result {
+function ownCode(dir: string, options?: { refusesOwn?: boolean }): Result {
   const { ir, auth, content, ux, path } = loadSpec(dir, { out: () => {}, err: () => {} });
   const by = "Smithable";
   if (!ir || !auth)
@@ -684,7 +684,7 @@ function ownCode(dir: string): Result {
       findings: ["The spec has errors."],
     };
   // The folder of the spec that was read: a path to smithable.yml itself names the same app.
-  const found = customNew(dirname(path), { ir, auth, content, ux }) ?? [];
+  const found = customNew(dirname(path), { ir, auth, content, ux }, options) ?? [];
   return { what: "Your own code", by, ok: !found.length, findings: found.map(outsideLine) };
 }
 
@@ -744,16 +744,21 @@ export function worsened(
 /**
  * `smithable custom-code`: that check alone, for a commit hook or a build. It installs
  * nothing and starts no process, but reading the spec loads the plugins it declares,
- * and a plugin can end the process: with `noPlugins` a project that declares one is not read. 0: nothing new; 1: something is, a line each; 2: the spec could not be read.
+ * and a plugin can end the process: with `noPlugins` a project that declares one is not read.
+ * A host that allows no file of the owner's own asks with `refusesOwn`. 0: nothing new; 1: something is, a line each; 2: the spec could not be read.
  */
-export function customCodeCommand(dir: string, io: Io, noPlugins = false): number {
+export function customCodeCommand(
+  dir: string,
+  io: Io,
+  { noPlugins = false, refusesOwn = false }: { noPlugins?: boolean; refusesOwn?: boolean } = {},
+): number {
   if (noPlugins && declaredPlugins(isDirectory(dir) ? dir : dirname(dir)).length) {
     io.err(
       "The app's own code was not checked: the project declares plugins, and none is run here.\n",
     );
     return 2;
   }
-  const { checked, findings } = ownCode(dir);
+  const { checked, findings } = ownCode(dir, { refusesOwn });
   if (checked === false) {
     io.err("The app's own code was not checked: its spec has errors. Run smithable validate.\n");
     return 2;

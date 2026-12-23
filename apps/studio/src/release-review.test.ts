@@ -8,6 +8,7 @@ import {
   openItems,
   publishLabel,
   releaseProgress,
+  reviewNextLabel,
   reviewSections,
   trustedRelease,
 } from "./release-review";
@@ -54,6 +55,21 @@ test("own code that uses what it may not is an open item, first in the list", ()
     expect(
       reviewSections({ ...fixture(), ...(ownCode ? { ownCode } : {}) }).some(
         (s) => s.id === "own-code",
+      ),
+    ).toBe(false);
+});
+
+test("the owner's own files are named, and never hold up publishing", () => {
+  const some = { ...fixture(), ownFiles: ["src/custom/a.ts", "src/custom/b.ts"] };
+  expect(reviewSections(some).find((s) => s.id === "own-files")).toMatchObject({
+    state: "suggestion",
+    summary: "2 files are outside the check by your choice",
+  });
+  expect(needsLook(some)).toBe(needsLook(fixture()));
+  for (const ownFiles of [[], undefined])
+    expect(
+      reviewSections({ ...fixture(), ...(ownFiles ? { ownFiles } : {}) }).some(
+        (s) => s.id === "own-files",
       ),
     ).toBe(false);
 });
@@ -274,7 +290,7 @@ test("the way to publishing says how many items are open, and lists the access l
     privacy: [],
   };
   const open = openItems(review, { hosted: true });
-  expect(open.map((item) => item.title)).toEqual(["Worth noting", "Privacy page"]);
+  expect(open.map((item) => item.title)).toEqual(["Wider access than usual", "Privacy page"]);
   expect(open[0]?.lines).toEqual(review.warnings);
   // What may be lost is said in its own words, not only that the records changed.
   const removed = { ...fixture(), migrations: ["Removed field Customer.note."] };
@@ -282,4 +298,6 @@ test("the way to publishing says how many items are open, and lists the access l
   expect(publishLabel(open.length)).toBe("Continue to publishing, 2 items open");
   expect(publishLabel(1)).toBe("Continue to publishing, 1 item open");
   expect(publishLabel(0)).toBe("Continue to publishing");
+  expect(reviewNextLabel(open.length)).toBe("Next: confirm, 2 items open");
+  expect(reviewNextLabel(0)).toBe("Next: confirm");
 });

@@ -129,10 +129,24 @@ Your own code: failed. src/custom/actions/plan.ts:3 uses #/db. Custom code reads
 
 - **Code Smithable writes for you** (`smithable code`, or Smith) is held to the list before any of it reaches your app. If a second try still uses something else, nothing is applied and you are told why.
 - **An agent that works through MCP** cannot change the app while its code uses something new that is not on the list.
-- **Publishing** stops until it is put right: `smithable deploy` and Studio's release review say which line.
+- **Publishing** stops until it is put right: `smithable deploy` and Studio's release review say which line. Change it, or take the file as your own (below).
 - **Your own edits** are not in the way of your work: `smithable validate` warns, and operations go on.
 
 What your files used before Smithable had this check stays as it is. The first change writes it down in `.smithable/custom-code.json`, which only gets shorter.
+
+### A file of your own
+
+You may take one file outside the list, on your own computer, when it needs the database itself:
+
+```console
+$ smithable own src/custom/merge.ts
+This file may use the database directly. Its access rules are then yours to keep, and an update of Smithable may break it. Smith does not write in it, nor start to use it from another file.
+Make src/custom/merge.ts your own file? [y/N]
+```
+
+It is one change, which `smithable undo` takes back, and `smithable own src/custom/merge.ts --back` holds the file to the list again. Commit your other changes first. The choice stands in `.smithable/custom-code.json`, and `smithable verify --depth tests` and the release review name the file each time. Your other files may use what it exports. Keep it small, give it a test, and let it decide by itself what it lets out: Smith may still change your other files, so take no such decision from them. The restaurant starter has one, `src/custom/sections/todays-menu.server.ts`: it gives visitors the menu that is on today, though they may not read menus that are drafts or still to come.
+
+If you host apps for others and allow no such files, `smithable custom-code --no-own` holds them to the list like any other.
 
 The list guards against mistakes. It is not a sandbox: code that wants to get round it can.
 

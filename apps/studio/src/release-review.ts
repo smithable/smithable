@@ -5,6 +5,7 @@ export type ReviewState = "needs-look" | "suggestion" | "fine" | "unchanged" | "
 export type ReviewPart =
   | "noting"
   | "own-code"
+  | "own-files"
   | "kept"
   | "pictures"
   | "access"
@@ -89,6 +90,19 @@ export function reviewSections(
           },
         ]
       : []),
+    ...(review.ownFiles?.length
+      ? [
+          {
+            id: "own-files" as const,
+            title: "Files of your own",
+            state: "suggestion" as const,
+            summary:
+              review.ownFiles.length === 1
+                ? "1 file is outside the check by your choice"
+                : `${review.ownFiles.length} files are outside the check by your choice`,
+          },
+        ]
+      : []),
     // Never an open item: a rule that does not hold asks at Publish and does not stop it.
     ...(kept && kept.state !== "not-configured"
       ? [
@@ -104,7 +118,7 @@ export function reviewSections(
       ? [
           {
             id: "noting" as const,
-            title: "Worth noting",
+            title: "Wider access than usual",
             state: "needs-look" as const,
             summary:
               warnings.length === 1 ? "one thing to check" : `${warnings.length} things to check`,
@@ -212,10 +226,12 @@ export const openItems = (review: Review, options: { hosted?: boolean } = {}): O
 };
 
 /** Going on past open items is never silent: the button says how many there are. */
-export const publishLabel = (open: number) =>
-  open
-    ? `Continue to publishing, ${open} ${open === 1 ? "item" : "items"} open`
-    : "Continue to publishing";
+const openSuffix = (open: number) =>
+  open ? `, ${open} ${open === 1 ? "item" : "items"} open` : "";
+/** The confirmation's button. */
+export const publishLabel = (open: number) => `Continue to publishing${openSuffix(open)}`;
+/** Review's own button: it leads to the confirmation, so it has other words (T4784). */
+export const reviewNextLabel = (open: number) => `Next: confirm${openSuffix(open)}`;
 
 /** The hosted release flow's saved progress, as the service writes it (T879 S2). */
 export type ReleaseProgress = NonNullable<NonNullable<import("./api").Project["beta"]>["release"]>;

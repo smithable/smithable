@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
+import { reveal, shows } from "./open-details.mjs";
 import { op, seenPage, startStudio, stop, studioEnv } from "./studio-fixture.mjs";
 import { openPreviewAddress } from "./studio-form-checks.mjs";
 
@@ -179,15 +180,6 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
         await section.locator(":scope > summary").click();
       return section;
     };
-    const reveal = async (locator) => {
-      const parents = locator.locator("xpath=ancestor::details");
-      for (let index = 0; index < (await parents.count()); index++) {
-        const detail = parents.nth(index);
-        if (!(await detail.evaluate((element) => element.open)))
-          await detail.locator(":scope > summary").click();
-      }
-      await locator.waitFor({ state: "visible" });
-    };
     const entry = async (areaName, name) => {
       const section = await area(areaName);
       const result = section.locator(`details[data-path='${JSON.stringify([areaName, name])}']`);
@@ -332,11 +324,9 @@ test("condition rows preserve valid drafts, contextual fields and atomic operati
       ["models", "Order", "fields", "conditionNote", "required", "status"],
       ["draft"],
     );
-    required = await key(noteAgain, "required");
-    assert.equal(
-      await required.getByRole("combobox", { name: "required mode", exact: true }).inputValue(),
-      "condition",
-    );
+    required = noteAgain.locator('[data-key="required"]').first();
+    const requiredMode = required.getByRole("combobox", { name: "required mode", exact: true });
+    await shows(required, () => requiredMode.inputValue(), "condition");
     console.log(
       "PASS required mode refusal retains the draft, Cancel restores it and Undo restores a saved condition",
     );

@@ -23,10 +23,12 @@ import { generate } from "./generate.js";
 import type { GenerationBound } from "./generation-budget.js";
 import { ensureRepository } from "./git.js";
 import type { Io } from "./io.js";
+import { MAKING } from "./making-mark.js";
 import { SPEC_FILES } from "./managed.js";
 import type { ModelProgress } from "./model-progress.js";
 import {
   administered,
+  answeredWith,
   create,
   describedStarter,
   knownZone,
@@ -54,6 +56,8 @@ export interface Replacement {
   admin?: string;
   /** The zone of the person who asked (their browser's): the app's, as with `new --timezone`. */
   timezone?: string;
+  /** Drafting was cut off too often (T4956): the closest starter, with no model asked. */
+  interrupted?: boolean;
 }
 
 /** Studio's notice for a starter that came unchanged, with what visitors may save from it (T3559). */
@@ -100,6 +104,9 @@ export function stoppedLine(stage: "starting" | "preparing" | "drafting" | "buil
   return `The description's draft stopped while ${stage}.\n`;
 }
 
+/** What a build says when no model is set up, with the starter it came as (new.ts). */
+const UNCHANGED = /No model is set up, so this is the ([a-z-]+) starter unchanged[^\n]*/;
+
 /** The person's own words, kept beside the notice when a starter came instead of their app. */
 export const DESCRIBED = join("data", ".smithable", "described.txt");
 
@@ -131,7 +138,9 @@ function installed(dir: string): string {
 /** Studio's own settings for the preview, which belong to the workspace, not to the app. */
 const PREVIEW_CONFIG = join("data", ".smithable", "preview.vite.config.mjs");
 const stays = (path: string) =>
-  path === PREVIEW_CONFIG || ["node_modules", ".git"].includes(path.split(sep)[0] ?? "");
+  path === PREVIEW_CONFIG ||
+  path === MAKING ||
+  ["node_modules", ".git"].includes(path.split(sep)[0] ?? "");
 
 /** Every file under `root`, as paths from it; what `stays` is left out. Refuses symlinks. */
 function filesOf(root: string, under = ""): string[] {
@@ -268,6 +277,8 @@ export async function replaceProject(
   },
   /** Where a local model's call is, while one runs; nothing once it ends. Never a stage (T2913). */
   watchModel?: (model?: ModelProgress) => void,
+  /** The process is stopping: a draft that fails now was stopped, and nothing takes its place. */
+  stopping?: () => boolean,
 ): Promise<number> {
   if (to.timezone && !knownZone(to.timezone)) {
     io.err(`Unknown time zone "${to.timezone}". Use a name like Europe/Mariehamn.\n`);
@@ -368,10 +379,21 @@ export async function replaceProject(
   let stage: Parameters<typeof stoppedLine>[0] = "starting";
   // What the build said, for the line it gives when no model is set up (T778).
   let told = "";
+  // Said on the building page as soon as it is known, before the starter is built (T4951).
+  let toldInstead = false;
   const kept: Io = {
     out: (text) => {
       told += text;
       io.out(text);
+      const starter = UNCHANGED.exec(told)?.[1];
+      if (!starter || toldInstead || !to.describe) return;
+      toldInstead = true;
+      progress(
+        "building",
+        undefined,
+        undefined,
+        `Your description could not be used this time: no AI model is set up. The ${starter} starter is made instead.`,
+      );
     },
     err: (text) => {
       said += text;
@@ -421,13 +443,13 @@ export async function replaceProject(
     // website's build, which never turns into a starter by itself (Johan, 2026-12-23).
     let made: number;
     try {
-      made = await drafted();
+      made = to.interrupted ? 1 : await drafted();
     } catch (error) {
       if (control) throw error;
       said += `${error instanceof Error ? error.message : String(error)}\n`;
       made = 1;
     }
-    if (made !== 0 && control) {
+    if (made !== 0 && (control || stopping?.())) {
       io.err(said);
       return made;
     }
@@ -451,8 +473,8 @@ export async function replaceProject(
         if (said) io.err(said.endsWith("\n") ? said : `${said}\n`);
         io.err(stoppedLine(stopped));
       };
-      const starter = to.starter ?? describedStarter(to.describe ?? "");
-      const why = draftFailure(said);
+      const starter = to.starter ?? describedStarter(answeredWith(to.describe ?? "", to.answers));
+      const why = to.interrupted ? "making the app was interrupted twice" : draftFailure(said);
       const instead = `Your description could not be used this time: ${why}. The ${starter} starter is made instead.`;
       try {
         fresh();
@@ -460,6 +482,10 @@ export async function replaceProject(
         // The starter as it is, kept as private as the description asks (T778), never plain.
         made = await create(beside, starterIo, starter, {
           ...options,
+          // What was closed to visitors is said here too, as with a draft (T4951).
+          onDraft: (files, assumptions) => progress("building", files, assumptions),
+          // What was answered keeps the starter as private as it would the draft (T4951).
+          answers: to.answers,
           ...(to.describe
             ? {
                 describe: to.describe,
@@ -484,20 +510,17 @@ export async function replaceProject(
       if (to.describe) writeFileSync(join(beside, DESCRIBED), to.describe.trim());
     }
     // No model: the starter unchanged, said in Studio as its notice too (T778, Fable M647).
-    const [unchanged, unchangedStarter] =
-      /No model is set up, so this is the ([a-z-]+) starter unchanged[^\n]*/.exec(told) ?? [];
+    const [unchanged] = UNCHANGED.exec(told) ?? [];
     if (made === 0 && unchanged) {
-      if (to.describe)
-        progress(
-          "building",
-          undefined,
-          undefined,
-          `Your description could not be used this time: no AI model is set up. The ${unchangedStarter} starter is made instead.`,
-        );
       mkdirSync(join(beside, "data", ".smithable"), { recursive: true });
       writeFileSync(
         join(beside, "data", ".smithable", "notice.txt"),
-        starterNotice(beside, unchanged),
+        starterNotice(
+          beside,
+          to.describe
+            ? `${unchanged} Your words are in Smith's box, to send again or change.`
+            : unchanged,
+        ),
       );
       if (to.describe) writeFileSync(join(beside, DESCRIBED), to.describe.trim());
     }

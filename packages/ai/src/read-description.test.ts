@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { nameFrom, readDescription, stem } from "./read-description.js";
+import { describedWith } from "./clarify.js";
+import { nameFrom, ownWords, readDescription, stem, visitorsMayLook } from "./read-description.js";
 
 test("words settle the shape, who signs in and what anyone sees; nothing is asked when all three are said", () => {
   const read = readDescription(
@@ -221,4 +222,86 @@ test("'not only see … but' is no denial (T2452)", () => {
     "A job board for the staff of a ferry repair yard: the foreman posts jobs. Mechanics not only see the board but claim jobs on it.",
   );
   expect(read.visitors).not.toBe("nothing");
+});
+
+const VISITORS = "Should people see anything without signing in?";
+const PLACE = "A place where neighbours post things to sell";
+const PUBLIC = "A public site where people look at things to buy";
+const answered = (description: string, question: string, answer: string) =>
+  readDescription(describedWith(description, [{ question, answer }]));
+
+test("once something is answered, only our own question's yes opens what visitors see (T4951)", () => {
+  for (const text of [PLACE, PUBLIC, "A status page for our servers"])
+    for (const answer of ["Yes, they can look", "Yes, and they can send a form"])
+      expect(answered(text, VISITORS, answer).visitors, text).toBe("read");
+  // A no, a limit, an unclear answer, free text, a yes in other words, another question's yes.
+  const answers = [
+    "No, nothing",
+    "No",
+    "Not sure",
+    "Yes",
+    "Yes, for members",
+    "Yes, but only signed-in people can see ads",
+    "Only people I invite can see it",
+    "Anyone can see it",
+  ];
+  const questions = [
+    VISITORS,
+    // Without its question (--answers), and as a model may write them.
+    "(1)",
+    "Can anyone browse the ads without an account?",
+    "Can the ads be viewed without signing in?",
+    "Should public access be disabled?",
+    "Should the app track public holidays?",
+    "Should visitors be required to authenticate to see the ads?",
+    "Is it public?",
+    "Who is it for? Can anyone browse the ads?",
+    `${VISITORS} Or only members`,
+  ];
+  for (const text of [PLACE, PUBLIC])
+    for (const question of questions) {
+      for (const answer of answers)
+        expect(answered(text, question, answer).visitors, `${question} ${answer}`).toBe("nothing");
+      if (question !== VISITORS)
+        expect(answered(text, question, "Yes, they can look").visitors, question).toBe("nothing");
+    }
+  // Said private in the description itself: our own yes does not open that part.
+  for (const text of [
+    "A public calendar of our concerts, and rehearsal notes that stay private",
+    "An internal log of our repairs",
+  ])
+    expect(answered(text, VISITORS, "Yes, they can look").visitors, text).toBe("nothing");
+  // Nothing answered: the description is read as it is.
+  expect(answered(PUBLIC, VISITORS, " ").visitors).toBe("read");
+});
+
+test("who signs in is settled by its answer, and its words are the person's own (T4951)", () => {
+  const who = "Who will sign in to it?";
+  const text = "A booking app where customers book a time";
+  expect(answered(text, who, "Only me").audience).toBe("me");
+  expect(answered(text, "(2)", "People I invite").audience).toBe("team");
+  expect(ownWords(describedWith(text, [{ question: "Mostly for?", answer: "Bookings" }]))).toBe(
+    `${text}\nBookings`,
+  );
+});
+
+test("no words of a description let visitors see records, however public it sounds (T4951)", () => {
+  const yes = (text: string, answer: string) =>
+    visitorsMayLook(describedWith(text, [{ question: VISITORS, answer }]));
+  for (const text of [
+    PUBLIC,
+    "A public catalogue of our museum's objects for visitors to browse online",
+    "A public list of tools that can be viewed by registered members",
+    "A public list of tools that can be viewed by invited members",
+    "A public list of tools that can be viewed by approved members",
+    "A recipe site where only members can see the recipes",
+  ]) {
+    expect(visitorsMayLook(text), text).toBe(false);
+    expect(yes(text, "Yes, they can look"), text).toBe(true);
+    // Both yes buttons in Studio, chosen together.
+    expect(yes(text, "Yes, they can look, Yes, and they can send a form"), text).toBe(true);
+    for (const answer of ["Yes, they can look, No, nothing", "Yes, they can look, members only"])
+      expect(yes(text, answer), `${text} ${answer}`).toBe(false);
+  }
+  expect(yes("Our recipes. They are private.", "Yes, they can look")).toBe(false);
 });

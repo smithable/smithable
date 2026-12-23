@@ -18,6 +18,7 @@ import { menuRulesProp, placementOf } from "../menu-rules.js";
 import { liveModels, pushEntries, smsEntries } from "../outgoing.js";
 import {
   adminPage,
+  dropUnused,
   HEADER,
   join,
   literal,
@@ -290,7 +291,7 @@ export function rootRoute(
   const pageRoutes = [...ir.pages]
     .sort((a, b) => b.route.length - a.route.length || (a.route < b.route ? -1 : 1))
     .map((p) => [p.route, p.id]);
-  return `${HEADER}import { createRootRoute, HeadContent, Scripts, ScriptOnce${signIn ? ", useRouter" : ""} } from "@tanstack/react-router";
+  const text = `${HEADER}import { createRootRoute, HeadContent, Scripts, ScriptOnce${signIn ? ", useRouter" : ""} } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 ${icons.length ? `import { ${icons.join(", ")} } from "lucide-react";\n` : ""}import { app } from "#/generated/app";
@@ -506,6 +507,8 @@ ${asking ? `        {asks && <Ask who={viewer?.id ?? "visitor"} ai={ai}${privacy
   );
 }
 `;
+  // An app whose menu has no page, with none at "/", asks about no page.
+  return dropUnused(text, ["pageAccess"]);
 }
 
 /**

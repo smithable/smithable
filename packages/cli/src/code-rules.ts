@@ -113,7 +113,11 @@ export const CODE_RULES: Rule[] = [
     "text run as code",
     "This runs text as code. Whoever can change the text decides what the app does. Write the steps as code, or choose between functions by name.",
     any("eval($CODE)", "new Function(..., $CODE)", "Function(..., $CODE)"),
-    ...not('eval("...")', 'new Function("...")', 'Function("...")'),
+    ...not('eval("...")'),
+    // Its parameters are texts too: with one that is not fixed, it is a value again.
+    ...["new Function", "Function"].flatMap((make) =>
+      not(...[1, 2, 3, 4, 5, 6].map((n) => `${make}(${Array(n).fill('"..."').join(", ")})`)),
+    ),
   ),
   rule(
     "sql-from-text",
@@ -227,17 +231,21 @@ export const CODE_RULES: Rule[] = [
       },
     },
     { "metavariable-regex": { metavariable: "$NAME", regex: "(?i)[\"']?origin[\"']?$" } },
-    // The same header of the same request, given back only where a list has it.
-    ...["includes", "has"]
-      .flatMap((has) =>
-        ["", " ?? $OTHER", " || $OTHER", "!"].map(
-          (rest) => `$LIST.${has}($REQUEST.headers.get($NAME)${rest})`,
-        ),
-      )
-      .flatMap((listed) => [
+    // The same header of the same request, given back only where a list has it or it is the one named.
+    ...["", " ?? $OTHER", " || $OTHER", "!"]
+      .map((rest) => `$REQUEST.headers.get($NAME)${rest}`)
+      .flatMap((asked) => [
+        ...["includes", "has"].map((has) => [`$LIST.${has}(${asked})`, `!$LIST.${has}(${asked})`]),
+        // In brackets: `origin || "" === "x"` lets every origin in.
+        ...[`(${asked}) === "..."`, `"..." === (${asked})`].map((is) => [
+          is,
+          is.replace("===", "!=="),
+        ]),
+      ])
+      .flatMap(([listed, unlisted]) => [
         `if (${listed}) { ... }`,
         `if (${listed}) return ...;`,
-        ...[`!${listed}`, `$FIRST || !${listed}`].flatMap((refused) => [
+        ...[`${unlisted}`, `$FIRST || ${unlisted}`].flatMap((refused) => [
           `if (${refused}) return ...;\n...`,
           `if (${refused}) { ... return ...; }\n...`,
           `if (${refused}) throw ...;\n...`,

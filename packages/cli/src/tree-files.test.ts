@@ -30,6 +30,7 @@ const WRITES_ITSELF: Record<string, string> = {
   "look-sheet.ts":
     "the look sheet in the cache folder, checked on real paths never to be the project",
   "managed.ts": "its own scratch folder (wx)",
+  "making-mark.ts": "Studio's own file beside the project (wx, renamed); else changeTree",
   "media-cache.ts": "inside asProject, under public/media only",
   "new-preview.ts": "a private local preview cache outside the project",
   "new.ts": "a new folder, or the folder beside the project a replacement is made in",
