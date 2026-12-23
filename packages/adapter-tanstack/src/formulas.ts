@@ -33,6 +33,14 @@ function tsType(field: FieldIR): string {
 
 const isMoney = (field: FieldIR) => field.type.kind === "scalar" && field.type.name === "money";
 
+const isDecimal = (field: FieldIR) => field.type.kind === "scalar" && field.type.name === "decimal";
+
+/** The digits a number has after the point: 2 for 0.25, 7 for 1e-7. */
+function decimalsOf(value: number): number {
+  const [digits = "", exponent = "0"] = String(value).split("e");
+  return Math.max(0, (digits.split(".")[1]?.length ?? 0) - Number(exponent));
+}
+
 /**
  * Compiles checked formulas to TypeScript that works on records as stored: money in cents.
  * Formulas themselves work in whole currency units, like a spreadsheet.
@@ -79,7 +87,10 @@ export function ${withFormulasName(model)}<T extends Row>(row: T): ${withType} {
 `;
 }
 
-/** A Vitest test per example: the formula must give the expected value. */
+/**
+ * A Vitest test per example: the formula must give the expected value. A decimal is compared to
+ * the digits the example gives, since 0.1 + 0.2 is not exactly 0.3.
+ */
 export function formulasTestSource(model: ModelIR): string | undefined {
   const cases = model.fields.flatMap((field) =>
     (field.examples ?? []).map((example) => ({ field, example })),
@@ -97,8 +108,12 @@ export function formulasTestSource(model: ModelIR): string | undefined {
       .map(([k, v]) => `${k} ${v}`)
       .join(", ");
     const expected = inCents(field.name, example.expected);
+    const matcher =
+      isDecimal(field) && typeof expected === "number"
+        ? `toBeCloseTo(${JSON.stringify(expected)}, ${decimalsOf(expected)})`
+        : `toBe(${JSON.stringify(expected)})`;
     return `  test(${JSON.stringify(`${title} gives ${example.expected}`)}, () => {
-    expect(${formulasName(model)}.${field.name}({ ${input.join(", ")} })).toBe(${JSON.stringify(expected)});
+    expect(${formulasName(model)}.${field.name}({ ${input.join(", ")} })).${matcher};
   });`;
   });
   const byField = [...new Set(cases.map((c) => c.field.name))].map(
