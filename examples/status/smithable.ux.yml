@@ -8,7 +8,7 @@ pages:
   home:
     sections:
       open: { line: detectedAt }       # since when, with the clock time
-      recent: { layout: list }         # the resolved incidents as quiet rows
+      recent: { layout: list, line: resolvedAt }   # the resolved incidents as quiet rows, with when
       planned: { band: muted, line: [startsAt, endsAt] }   # when it is, from start to end
   incidents:
     table: { sort: -detectedAt }       # newest first, by when it happened
