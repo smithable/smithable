@@ -26,6 +26,9 @@ type Commit = {
   reject(error: Error): void;
   timer: ReturnType<typeof setTimeout>;
   follow: ReturnType<typeof setInterval>;
+  silence: ReturnType<typeof setTimeout>;
+  /** The names of silent frames whose replacements are not on screen yet. */
+  replaced: Set<string | undefined>;
   check: () => void;
 };
 const reloadFrame = (frame: HTMLIFrameElement) => {
@@ -33,6 +36,8 @@ const reloadFrame = (frame: HTMLIFrameElement) => {
   url.searchParams.set("__sm_reload", crypto.randomUUID());
   frame.src = url.href;
 };
+/** How long a frame may stay silent after a save before a new one takes its place. */
+const SILENT_MS = 10_000;
 /** One binding per owned document. A WindowProxy alone cannot identify a reloaded document. */
 export function useLookFrames(
   host: LookEditorHost,
@@ -44,11 +49,13 @@ export function useLookFrames(
   discovered: (frame: HTMLIFrameElement, path?: string, status?: string) => void,
   history: (direction: "undo" | "redo") => void,
   navigated: (frame: HTMLIFrameElement, path: string) => void,
+  /** Puts a new frame element in the place of this one. */
+  replace: (frame: HTMLIFrameElement) => void,
 ) {
   const enabled = !!project;
   const [status, setStatus] = useState("Opening preview…");
-  const current = useRef({ css, mode, discovered, history, navigated });
-  current.current = { css, mode, discovered, history, navigated };
+  const current = useRef({ css, mode, discovered, history, navigated, replace });
+  current.current = { css, mode, discovered, history, navigated, replace };
   const challenges = useRef(new Map<HTMLIFrameElement, string>());
   const tours = useRef(new Set<string>());
   const bindings = useRef(new Map<HTMLIFrameElement, Binding>());
@@ -66,6 +73,7 @@ export function useLookFrames(
     if (!pending) return;
     clearTimeout(pending.timer);
     clearInterval(pending.follow);
+    clearTimeout(pending.silence);
     commit.current = undefined;
     if (error) pending.reject(error);
     else {
@@ -105,6 +113,8 @@ export function useLookFrames(
     if (connected.current.has(frame)) return;
     connected.current.add(frame);
     armConnection(frame);
+    // A replacement is waited for from its first moment, so that none of its answers is missed.
+    if (commit.current?.replaced.has(frame.dataset.frame)) commit.current.check();
   };
   const send = useRef<(frame: HTMLIFrameElement, binding: Binding, reset?: boolean) => void>(
     () => {},
@@ -385,12 +395,24 @@ export function useLookFrames(
         challenges.current.delete(frame);
         reloadFrame(frame);
       };
+      // Chromium now and then never begins a frame's reload, while a new frame at the same address
+      // loads at once (T4840). Its replacement loads after the save, so it is not loaded again.
+      const replaced = new Set<string | undefined>();
+      const replaceSilent = () => {
+        for (const frame of frames.current)
+          if (frame.isConnected && track.silent(frame)) {
+            replaced.add(frame.dataset.frame);
+            current.current.replace(frame);
+          }
+      };
       // A frame replaced while the save waits is not waited for; its replacement is (loaded).
       const check = () => {
         if (commit.current?.track !== track) return;
         const onScreen = [...frames.current].filter((f) => f.isConnected && f.dataset.frame);
         const { settled, fresh } = track.follow(onScreen);
-        for (const frame of fresh) load(frame);
+        for (const frame of fresh)
+          if (replaced.delete(frame.dataset.frame)) track.replaces(frame);
+          else load(frame);
         if (settled) endCommit();
       };
       commit.current = {
@@ -402,6 +424,8 @@ export function useLookFrames(
           if (commit.current?.track === track) endCommit(new Error(track.failure(Date.now())));
         }, 30000),
         follow: setInterval(check, 1000),
+        silence: setTimeout(replaceSilent, SILENT_MS),
+        replaced,
       };
       setStatus("Waiting for the saved generation…");
       for (const frame of visible) {

@@ -21,6 +21,8 @@ type CommitStep = {
   phase?: Phase;
   /** Loaded once more after it rendered CSS of an earlier generation. */
   retried?: boolean;
+  /** Put in the place of a frame that never began to load. */
+  replacement?: boolean;
 };
 
 export const NOT_CONFIRMED =
@@ -67,6 +69,15 @@ export class LookCommit<F> {
     step.phase = undefined;
     step.milestones.clear();
     return true;
+  }
+  /** Nothing has been heard of this frame since it was loaded, and it is not a replacement itself. */
+  silent(frame: F): boolean {
+    const step = this.steps.get(frame);
+    return !!step && !step.phase && !step.milestones.size && !step.replacement;
+  }
+  replaces(frame: F) {
+    const step = this.steps.get(frame);
+    if (step) step.replacement = true;
   }
   /**
    * Follows the frames on screen: one gone is not waited for, one new is (the caller loads it).
