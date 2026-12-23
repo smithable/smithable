@@ -70,6 +70,7 @@ export {
   route,
 } from "./provider.js";
 export {
+  besidesVisitors,
   nameFrom,
   ownWords,
   type Question as ReadQuestion,
@@ -79,6 +80,7 @@ export {
   readsBothSharings,
   visitorsMayLook,
   visitorsQuestion,
+  visitorsReading,
 } from "./read-description.js";
 export { chooseMove, type MoveChoice, type OpenMove } from "./sample-move.js";
 export { type DraftedSamples, draftSamples, sampledModels } from "./samples.js";
