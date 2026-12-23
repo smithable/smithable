@@ -13,7 +13,8 @@ export async function reveal(locator, tries = 3) {
     }
     await locator.waitFor({ state: "visible", timeout: 5000 });
   } catch (error) {
-    const redrawn = !(await drawn.evaluate((element) => element.isConnected).catch(() => false));
+    // A check that cannot be made says nothing: the first failure stands.
+    const redrawn = !(await drawn.evaluate((element) => element.isConnected).catch(() => true));
     if (!redrawn || tries <= 1) throw error;
     console.log("The form was drawn again while its sections were opened: opening them once more.");
     await reveal(locator, tries - 1);
