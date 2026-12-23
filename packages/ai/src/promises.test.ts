@@ -150,8 +150,7 @@ test("the starters keep what their descriptions promise", () => {
   const unkept = Object.entries(STARTER_TEXTS).flatMap(([name, { text }]) =>
     names(starter(name), text).map((what) => `${name}: ${what}`),
   );
-  // The records starter's items hold no picture yet, though its text says so.
-  expect(unkept).toEqual([`records: ${PHOTOS}`]);
+  expect(unkept).toEqual([]);
 });
 
 test("a finished site with the roofer's parts keeps them, and each one taken out is named", () => {

@@ -1,67 +1,83 @@
 # A made-up card game's collection, as the starter shows it (docs/spec/v0.1.md, Sample data).
 - name: Lantern Pike
+  picture: { file: lantern-pike.webp, alt: "A green pike among dark reeds, with a glowing lantern lure before its mouth", generated: true, kind: ai-drawn }
   summary: No. 03 of 60, water, rare foil. The lure glows when you tilt the card. From the last unopened pack in a kiosk on Gotland, and still without a scratch.
   kind: favorite
   addedOn: 2026-09-24
 - name: Moss Elk
+  picture: { file: moss-elk.webp, alt: "A moose with moss and ferns on its back and antlers, among spruces", generated: true, kind: ai-drawn }
   summary: No. 11 of 60, forest, common. Found in a shoebox of cards behind the counter of a café that was closing. The antlers are printed slightly off, which we like.
   kind: general
   addedOn: 2026-09-18
 - name: Net Warden
+  picture: { file: net-warden.webp, alt: "A bearded sea spirit draped in herring nets and floats on a rocky shore", generated: true, kind: ai-drawn }
   summary: No. 22 of 60, shore, uncommon. Guards the herring nets and takes one fish in ten. Swapped for two duplicates with a collector in Jomala.
   kind: general
   addedOn: 2026-09-14
 - name: Storm Tern
+  picture: { file: storm-tern.webp, alt: "A white tern with a black cap diving into a gale", generated: true, kind: ai-drawn }
   summary: No. 29 of 60, air, rare foil. Attacks twice when the weather card is Gale. The foil has faded along one edge from a summer in a window.
   kind: favorite
   addedOn: 2026-09-10
 - name: Reed Weaver
+  picture: { file: reed-weaver.webp, alt: "A beaver weaving a wall of reeds at the water's edge", generated: true, kind: ai-drawn }
   summary: No. 08 of 60, shore, common. Builds a wall of reeds that stops one hit. We have three; this is the one with square corners.
   kind: general
   addedOn: 2026-09-03
 - name: Chest Crab
+  picture: { file: chest-crab.webp, alt: "A red crab carrying a wooden sea chest on the sea floor", generated: true, kind: ai-drawn }
   summary: No. 41 of 60, water, rare. Carries a sea chest and may keep one card of yours in it. Signed on the back by someone with the initials A. J.
   kind: favorite
   addedOn: 2026-08-31
 - name: Birch Imp
+  picture: { file: birch-imp.webp, alt: "A small imp of white birch bark holding a curl of bark as a shield", generated: true, kind: ai-drawn }
   summary: No. 05 of 60, forest, common. Peels itself a new shield every third turn. The art shows real birch bark, scanned and printed.
   kind: general
   link: https://en.wikipedia.org/wiki/Birch_bark
   addedOn: 2026-08-27
 - name: Chart Seal
+  picture: { file: chart-seal.webp, alt: "A grey seal floating over an old sea chart", generated: true, kind: ai-drawn }
   summary: No. 17 of 60, water, uncommon. Looks at the top three cards of any deck. The sea chart behind it shows depths in fathoms.
   kind: general
   addedOn: 2026-08-20
 - name: Clockwork Heron
+  picture: { file: clockwork-heron.webp, alt: "A heron made of brass gears and copper plates, standing on one leg", generated: true, kind: ai-drawn }
   summary: No. 47 of 60, air, rare. Waits two turns and then moves twice. A first print, told apart by the missing dot after the number.
   kind: favorite
   link: https://en.wikipedia.org/wiki/Heron
   addedOn: 2026-08-15
 - name: Rag Troll
+  picture: { file: rag-troll.webp, alt: "A friendly troll of patched rags sitting among mossy boulders", generated: true, kind: ai-drawn }
   summary: No. 14 of 60, forest, uncommon. Gets stronger for every card in your discard pile. The lower corner has been taped from behind.
   kind: general
   addedOn: 2026-08-06
 - name: Kettle Newt
+  picture: { file: kettle-newt.webp, alt: "A spotted newt curled in a steaming copper kettle", generated: true, kind: ai-drawn }
   summary: No. 33 of 60, water, common. Boils one puddle a game. Traded away for a Spindle Fox; we kept a scan.
   kind: archived
   addedOn: 2026-07-30
 - name: Butter Sprite
+  picture: { file: butter-sprite.webp, alt: "A small golden sprite sitting on the rim of a butter churn", generated: true, kind: ai-drawn }
   summary: No. 02 of 60, farm, common. Makes the next card one point cheaper. Smells faintly of the kitchen drawer it was found in.
   kind: general
   addedOn: 2026-07-21
 - name: Wool Moth
+  picture: { file: wool-moth.webp, alt: "A fluffy cream and russet moth nibbling a red banner", generated: true, kind: ai-drawn }
   summary: No. 26 of 60, farm, uncommon. Eats one cloak or banner. Played so often that the sleeve has been changed twice.
   kind: general
   addedOn: 2026-07-12
 - name: Spindle Fox
+  picture: { file: spindle-fox.webp, alt: "A red fox spinning a thread on a wooden spindle in a hay barn", generated: true, kind: ai-drawn }
   summary: No. 38 of 60, farm, rare. Spins an opponent's card back into their hand. Traded on to finish a run of water cards.
   kind: archived
   addedOn: 2026-06-28
 - name: Twin Flames
+  picture: { file: twin-flames.webp, alt: "Two small flame spirits leaning together on two candles at a winter window", generated: true, kind: ai-drawn }
   summary: No. 55 of 60, fire, rare foil. Two candles that only work together. Pulled from the same pack on a Christmas Eve.
   kind: favorite
   addedOn: 2026-06-14
 - name: Barometer Frog
+  picture: { file: barometer-frog.webp, alt: "A green frog sitting on a brass barometer", generated: true, kind: ai-drawn }
   summary: No. 19 of 60, air, uncommon. Shows the next weather card a turn early. Its dial reads Storm, Regn, Ostadigt and Vackert.
   kind: general
   addedOn: 2026-05-30

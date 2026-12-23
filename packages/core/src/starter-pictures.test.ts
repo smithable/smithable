@@ -71,7 +71,7 @@ const starters = Object.keys(specs).map((path) => ({
 }));
 const isPictures = (field: unknown) => {
   const type = typeof field === "string" ? field : (field as Obj)?.type;
-  return typeof type === "string" && /^pictures!?$/.test(type.trim());
+  return typeof type === "string" && /^pictures?!?$/.test(type.trim());
 };
 const sampleRows = (starter: string, model: string) =>
   (parse(samples[`../../../examples/${starter}/samples/${model}.yml`] ?? "[]") ?? []) as Obj[];
@@ -185,7 +185,7 @@ describe("starter pictures", () => {
           const rows = sampleRows(s.name, model);
           if (rows.length === 0) bare.push(`${s.name}: ${model} has no sample records`);
           for (const row of rows)
-            if (!Array.isArray(row[field]) || !row[field].some((photo: Obj) => photo?.file))
+            if (![row[field]].flat().some((photo: Obj) => photo?.file))
               bare.push(`${s.name}: ${model} "${row.title ?? row.name}"`);
         }
       }
