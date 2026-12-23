@@ -109,3 +109,13 @@ export const z2 = (request: Request) => {
   return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
 };
 export const z3 = (name: string) => new Function(name, "return 1"); // text-as-code
+export const z4 = (request: Request) => {
+  if (request.headers.get("origin") || "" === "https://example.com") {
+    return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+  }
+  return new Response("x");
+};
+export const z5 = (request: Request) => {
+  if ("https://example.com" !== request.headers.get("origin") && request.method === "POST") return new Response(null, { status: 403 });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+};

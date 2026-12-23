@@ -116,7 +116,7 @@ export const CODE_RULES: Rule[] = [
     ...not('eval("...")'),
     // Its parameters are texts too: with one that is not fixed, it is a value again.
     ...["new Function", "Function"].flatMap((make) =>
-      not(`${make}("...")`, `${make}("...", "...")`, `${make}("...", "...", "...")`),
+      not(...[1, 2, 3, 4, 5, 6].map((n) => `${make}(${Array(n).fill('"..."').join(", ")})`)),
     ),
   ),
   rule(
@@ -236,7 +236,11 @@ export const CODE_RULES: Rule[] = [
       .map((rest) => `$REQUEST.headers.get($NAME)${rest}`)
       .flatMap((asked) => [
         ...["includes", "has"].map((has) => [`$LIST.${has}(${asked})`, `!$LIST.${has}(${asked})`]),
-        ...[`${asked} === "..."`, `"..." === ${asked}`].map((is) => [is, is.replace("===", "!==")]),
+        // In brackets: `origin || "" === "x"` lets every origin in.
+        ...[`(${asked}) === "..."`, `"..." === (${asked})`].map((is) => [
+          is,
+          is.replace("===", "!=="),
+        ]),
       ])
       .flatMap(([listed, unlisted]) => [
         `if (${listed}) { ... }`,
