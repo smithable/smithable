@@ -41,51 +41,81 @@ export function withoutUnwritten<
   if (!read.operations.some(unwritten)) return answer;
   let rest = files;
   const kept: typeof read.operations = [];
-  const beside: string[] = [];
+  const dropped: { step: (typeof read.operations)[number]; says: string }[] = [];
   for (const [i, step] of read.operations.entries()) {
     if (unwritten(step)) continue;
     const result = applyOperation(rest, step.op ?? "", step.args ?? {});
     if (result.ok) {
       kept.push(step);
       rest = result.files;
-    } else beside.push(said[i] as string);
+    } else dropped.push({ step, says: said[i] as string });
   }
+  const actions = read.operations.filter(unwritten);
+  /** The action a step cannot stand without; every one of them when no single one is enough. */
+  const needed = ({ op = "", args = {} }: (typeof read.operations)[number]) => {
+    const enough = actions.filter((action) => {
+      const added = applyOperation(rest, action.op ?? "", action.args ?? {});
+      return added.ok && applyOperation(added.files, op, args).ok;
+    });
+    return enough.length ? enough : actions;
+  };
+  const beside = new Map(actions.map((action) => [action, [] as string[]]));
+  for (const { step, says } of dropped)
+    for (const action of needed(step)) beside.get(action)?.push(says);
+  const parts = actions.map((action) => {
+    const name = String(action.args?.action);
+    const intent = typeof action.args?.intent === "string" ? action.args.intent.trim() : "";
+    const lost = beside.get(action) ?? [];
+    return {
+      name,
+      at: `action:${name}`,
+      wants: intent.replace(/[.\s]+$/, "") || `the action "${name}"`,
+      with: lost.length ? ` Left out with it: ${lost.join("; ")}.` : "",
+      step: { op: action.op, args: action.args },
+    };
+  });
   // A part the answer itself leaves to the action, by its name, is not said a second time.
   const own = list(answer.leaves).map((leaf) => {
     const { wants, why } = (leaf ?? {}) as { wants?: unknown; why?: unknown };
-    return `${wants} ${why}`.split(/[^\p{L}\p{N}_]+/u);
+    const words = `${wants} ${why}`.split(/[^\p{L}\p{N}_]+/u);
+    return { leaf, names: parts.filter(({ name }) => words.includes(name)) };
   });
-  const parts = read.operations.filter(unwritten).map(({ op, args }) => {
-    const name = String(args?.action);
-    const intent = typeof args?.intent === "string" ? args.intent.trim() : "";
-    return {
-      wants: intent.replace(/[.\s]+$/, "") || `the action "${name}"`,
-      said: own.some((words) => words.includes(name)),
-      // Where its code goes and the step that adds it, for building the rest. Not with a step left
-      // out beside it: the action alone would be built, and nothing would run it.
-      build: beside.length ? {} : { at: `action:${name}`, steps: [{ op, args }] },
-    };
+  const unsaid = parts.filter((part) => !own.some(({ names }) => names.includes(part)));
+  // Where the code goes and the step that adds it are for building the rest. Not with a step left
+  // out beside the action: it would be built alone, and nothing would run it.
+  const work = list(answer.work).map((item) => {
+    const { at, steps: _steps, ...bare } = (item ?? {}) as { at?: unknown; steps?: unknown };
+    return parts.some((part) => part.with && part.at === at) ? bare : item;
   });
-  const work = list(answer.work);
+  const gone = new Set([...actions, ...dropped.map(({ step }) => step)].map(({ op }) => op));
   return {
     ...answer,
     // Its note speaks of the steps as they were.
     note: undefined,
     ...(kept.length ? { operations: kept } : { kind: "none", operations: [] }),
+    // A part it says such a step does is not done; in doubt it is named again.
+    settled: list(answer.settled).filter(
+      (item) => !list((item as { by?: unknown } | null)?.by).some((op) => gone.has(op as string)),
+    ),
     leaves: [
-      ...list(answer.leaves),
-      ...parts
-        .filter(({ said }) => !said)
-        .map(({ wants }) => ({
-          wants,
-          why: `It needs code that nobody has written yet: Smithable has no step of its own for it.${beside.length ? ` Left out with it: ${beside.join("; ")}.` : ""}`,
-        })),
+      ...own.map(({ leaf, names }) => {
+        const more = names.map((part) => part.with).join("");
+        return more
+          ? { ...(leaf as object), why: `${(leaf as { why?: unknown }).why ?? ""}${more}` }
+          : leaf;
+      }),
+      ...unsaid.map((part) => ({
+        wants: part.wants,
+        why: `It needs code that nobody has written yet: Smithable has no step of its own for it.${part.with}`,
+      })),
     ],
     work: [
       ...work,
-      ...parts
-        .filter(({ said }) => !said || !work.length)
-        .map(({ wants, build }) => ({ does: wants, place: "action", ...build })),
+      ...(work.length ? unsaid : parts).map((part) => ({
+        does: part.wants,
+        place: "action",
+        ...(part.with ? {} : { at: part.at, steps: [part.step] }),
+      })),
     ],
   };
 }

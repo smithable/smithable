@@ -72,6 +72,53 @@ describe("an action whose code nobody has written", () => {
     expect(build(owner, check, minute)).toBeUndefined();
   });
 
+  test("whose place the answer names itself is not built without its timer either", () => {
+    const answer = withoutUnwritten(files("status"), {
+      ...operations(owner, check, minute),
+      leaves: [{ wants: "whether they answer", why: "checkWebsites needs code." }],
+      work: [
+        { does: "Ask each address.", place: "action", at: "action:checkWebsites", steps: [check] },
+      ],
+    });
+    expect(answer.work).toEqual([{ does: "Ask each address.", place: "action" }]);
+    expect(answer.leaves).toEqual([
+      {
+        wants: "whether they answer",
+        why: expect.stringMatching(/^checkWebsites needs code\. Left out with it: .*checkWebsites/),
+      },
+    ]);
+  });
+
+  test("beside another takes only its own timer with it", () => {
+    const fax = step("addAction", { action: "sendFax", intent: "Fax each owner." });
+    const { leaves, work } = withoutUnwritten(files("status"), operations(check, fax, minute)) as {
+      leaves: { wants: string; why: string }[];
+      work?: Work[];
+    };
+    expect(leaves.map(({ wants, why }) => [wants, why.includes("Left out with it")])).toEqual([
+      [wants, true],
+      ["Fax each owner", false],
+    ]);
+    expect(work?.map(({ at }) => at)).toEqual([undefined, "action:sendFax"]);
+  });
+
+  test("settles nothing, though a step of the same kind stays", () => {
+    const restore = step("addAction", {
+      action: "restore",
+      on: "Component",
+      set: { status: "operational" },
+    });
+    const answer = withoutUnwritten(files("status"), {
+      ...operations(owner, restore, check),
+      settled: [
+        { part: 1, by: ["addAction"] },
+        { part: 2, by: ["addField"] },
+      ],
+    });
+    expect(answer.operations).toEqual([owner, restore]);
+    expect((answer as { settled?: unknown }).settled).toEqual([{ part: 2, by: ["addField"] }]);
+  });
+
   test("is not said twice where the answer leaves a part to it by name", () => {
     const own = {
       wants: "whether the websites answer",
@@ -183,6 +230,22 @@ describe("a request the model answers with one", () => {
       cannot: [{ wants: "Post every invoice to the accounting system" }],
       can: { operations: [{ op: "addField" }] },
     });
+  });
+
+  test("a stronger model with nothing but such an action leaves the part that can be done", async () => {
+    const request = "add an owner name to components and check that their websites answer";
+    const probe = step("addAction", { action: "probe", intent: "Probe the component addresses." });
+    const result = await run("status", request, [operations(owner, check)], [operations(probe)]);
+    expect(result).toMatchObject({ kind: "plan", can: { operations: [{ op: "addField" }] } });
+  });
+
+  test("a note that is only a stand-in still goes back to the model", async () => {
+    const request = "add an owner name to components and check that their websites answer";
+    const answer = operations(owner, check);
+    const sent = [{ ...answer, note: "TODO" }, answer];
+    const result = await run("status", request, sent);
+    expect(result.kind).toBe("plan");
+    expect(sent).toHaveLength(0);
   });
 
   test("a stronger model that does it with a step of Smithable's own is a change", async () => {
