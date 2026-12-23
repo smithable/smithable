@@ -185,7 +185,7 @@ test("a draft that came out with no sign-in is closed by the same rule", () => {
 // enquiries, and lets anyone read them as well as what the site showed.
 const site = {
   "smithable.yml":
-    "smithable: 0.1\napp: { name: Harbour, description: Haircuts }\nmodels:\n  Service: { fields: { name: string! } }\n  Enquiry: { fields: { name: string!, message: text! } }\npages:\n  services: { crud: Service }\n  home: { route: /, sections: { story: { text: } } }\n",
+    "smithable: 0.1\napp: { name: Harbour, description: Haircuts }\nmodels:\n  Service: { fields: { name: string! } }\n  Enquiry: { fields: { name: string!, message: text! } }\npages:\n  services: { crud: Service }\n  home: { route: /, sections: { story: { text: }, contact: { form: Enquiry } } }\n",
   "smithable.auth.yml":
     "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: all }\nadmins: [owner@example.org]\npublic:\n  pages: [home, services]\n  read: [Service, Enquiry]\n  create: [Enquiry]\n",
 };
@@ -240,6 +240,8 @@ test.each([
     // The site's own page stays public, and visitors can still write.
     expect(auth).toMatch(/pages: \[?.*home/);
     expect(auth).toMatch(/create: \[?.*Enquiry/);
+    const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
+    expect(spec).toMatch(/contact: \{ form: Enquiry \}/);
     // Said with a yes too: the enquiries it does not show.
     expect(told).toMatch(NOTICE);
     expect(told).toMatch(
