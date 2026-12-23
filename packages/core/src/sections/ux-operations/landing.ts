@@ -211,6 +211,32 @@ export const setSiteHeader: Operation<{ part: SiteHeaderPart; shown: "show" | "h
   },
 };
 
+/** The footer's line about Smithable: off takes the key away, which is no line. */
+export const setBuiltWith: Operation<{ value: "on" | "off" }> = {
+  name: "setBuiltWith",
+  sets: ["smithable.ux.yml:builtWith"],
+  summary:
+    'Show (on) or remove (off) the line "Built with Smithable", a link to smithable.ai, in the footer of the public site.',
+  schema: {
+    type: "object",
+    required: ["value"],
+    additionalProperties: false,
+    properties: {
+      value: { type: "string", enum: ["on", "off"], description: "on, or off (no line)." },
+    },
+  },
+  positional: ["value"],
+  describe: ({ value }) =>
+    `${value === "off" ? "Remove" : "Show"} "Built with Smithable" in the public site's footer`,
+  destructive: () => false,
+  apply({ ux }, { value }) {
+    if (value !== "on" && value !== "off")
+      throw new OperationError(`"${String(value)}" is not on or off.`);
+    ux.put(["builtWith"], value === "on" ? true : undefined, { prune: 0 });
+    return [];
+  },
+};
+
 export const setSectionLook: Operation<{
   page: string;
   section: string;

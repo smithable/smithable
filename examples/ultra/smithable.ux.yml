@@ -6,6 +6,7 @@ theme:
   density: standard
   motion: subtle
 chrome: light
+builtWith: true
 assistant: { voice: friendly }
 
 tones:

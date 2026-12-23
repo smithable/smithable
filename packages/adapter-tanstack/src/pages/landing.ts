@@ -1122,6 +1122,7 @@ export const site: LandingSite = ${literal({
     menu,
     ...(legal.length ? { legal } : {}),
     ...(Object.keys(contact).length ? { contact } : {}),
+    ...(ux.builtWith ? { builtWith: true } : {}),
   })};
 `;
 }

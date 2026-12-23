@@ -80,6 +80,8 @@ export interface LandingSite {
   /** The privacy page and the like: a footer line, not a menu entry. */
   legal?: LandingLink[];
   contact?: { address?: string; phone?: string; email?: string; hours?: string };
+  /** The footer's line about Smithable (builtWith in smithable.ux.yml): none unless true. */
+  builtWith?: true;
 }
 
 const isGroup = (m: LandingLink | LandingGroup): m is LandingGroup => "items" in m;
@@ -1032,6 +1034,7 @@ function LandingLayoutView({
                 © {new Date().getFullYear()} {appName}
               </p>
               <LegalLinks links={site?.legal} />
+              {site?.builtWith && <BuiltWith />}
               {account}
               <ConsentSettings className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 hover:underline" />
               <AppearancePicker icon />
@@ -1047,6 +1050,7 @@ function LandingLayoutView({
             </p>
             {footerLinks && <nav aria-label={w.footer}>{footerLinks}</nav>}
             <LegalLinks links={site?.legal} />
+            {site?.builtWith && <BuiltWith />}
             {account}
             <ConsentSettings className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 text-left hover:underline" />
             <AppearancePicker icon />
@@ -1072,6 +1076,20 @@ function LegalLinks({ links }: { links?: LandingLink[] }) {
         </Link>
       ))}
     </>
+  );
+}
+
+/** The footer's line about Smithable: a plain link, nothing loaded from there. */
+function BuiltWith() {
+  return (
+    <a
+      href="https://smithable.ai"
+      rel="noopener"
+      data-part="built-with"
+      className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 hover:underline"
+    >
+      {w.builtWith}
+    </a>
   );
 }
 

@@ -653,6 +653,8 @@ test("the whole app's look goes through its operations", () => {
   expect(operationFor(u, ["aiBadge"], false)).toEqual(["setAiBadge", { value: "off" }]);
   expect(operationFor(u, ["aiBadge"], true)).toEqual(["setAiBadge", { value: "on" }]);
   expect(operationFor(u, ["aiBadge"], undefined)).toEqual(["setAiBadge", { value: "default" }]);
+  expect(operationFor(u, ["builtWith"], true)).toEqual(["setBuiltWith", { value: "on" }]);
+  expect(operationFor(u, ["builtWith"], undefined)).toEqual(["setBuiltWith", { value: "off" }]);
   expect(operationFor(u, ["chrome"], undefined)).toEqual(["setChrome", { chrome: "inherit" }]);
   expect(operationFor(u, ["navigation"], "topbar")).toEqual([
     "setMenuLayout",

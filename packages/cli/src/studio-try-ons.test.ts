@@ -8,6 +8,7 @@ test("every write Look makes inside its session is a try-on", () => {
     "setTheme",
     "resetThemeOverride",
     "setSiteHeader",
+    "setBuiltWith",
     "setMenuLayout",
     "setChrome",
     "setMenuActive",
