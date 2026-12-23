@@ -20,3 +20,17 @@ export async function reveal(locator, tries = 3) {
     await reveal(locator, tries - 1);
   }
 }
+
+// Waits until Studio's form shows a value. After an Undo the project's file has it before the form is
+// drawn again, so a form read as soon as the file is right may be the old one (T4943).
+export async function shows(section, read, wanted, ms = 15000) {
+  const until = Date.now() + ms;
+  while (true) {
+    await reveal(section);
+    const value = await read();
+    if (value === wanted) return;
+    if (Date.now() > until)
+      throw Error(`The form shows ${JSON.stringify(value)}, not ${JSON.stringify(wanted)}`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}

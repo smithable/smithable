@@ -1,6 +1,3 @@
-// Not in main's daily check (full-groups.mjs, T3761): on GitHub's runners it failed in two of the
-// runs it was given, each at another step: opening a section after an Undo, and a list's date that
-// read empty after an Undo. The cause is not known.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -9,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
-import { reveal } from "./open-details.mjs";
+import { reveal, shows } from "./open-details.mjs";
 import { op, seenPage, startStudio, stop, studioEnv } from "./studio-fixture.mjs";
 import { openPreviewAddress } from "./studio-form-checks.mjs";
 
@@ -278,10 +275,8 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
       ["models", "Order", "capacity", "closes"],
       "2 hours before customer.dateStarts",
     );
-    await reveal(closes);
-    assert.ok(
-      await closes.getByRole("checkbox", { name: "Set a deadline", exact: true }).isChecked(),
-    );
+    const deadlineSet = closes.getByRole("checkbox", { name: "Set a deadline", exact: true });
+    await shows(closes, () => deadlineSet.isChecked(), true);
     assert.equal(
       await closes.getByRole("spinbutton", { name: "Offset amount", exact: true }).inputValue(),
       "2",
@@ -326,8 +321,7 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
     await waitStored(["outgoing", "dateDigest", "list", "within"], undefined);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await waitStored(["outgoing", "dateDigest", "list", "within"], "2 weeks");
-    await reveal(list.locator('[data-key="when"]'));
-    assert.equal(await listDate.inputValue(), "customer.dateDay");
+    await shows(list.locator('[data-key="when"]'), () => listDate.inputValue(), "customer.dateDay");
     assert.equal(
       await list.getByRole("spinbutton", { name: "Window amount", exact: true }).inputValue(),
       "2",

@@ -1,6 +1,3 @@
-// Not in main's daily check (full-groups.mjs, T3761): in one of six runs on GitHub's runners the
-// served page lost its section and the test waited 30 s for it, with no error said. The cause is not
-// known.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -113,6 +110,9 @@ pages:
     configFile: false,
     resolve: { tsconfigPaths: true },
     plugins: [tailwind()],
+    // Its dependencies are found before the first page: found while it loads, they are bundled twice,
+    // and a page with both copies of React is emptied.
+    optimizeDeps: { entries: ["fixture.tsx"] },
     server: { host: "127.0.0.1", port: 0 },
     logLevel: "warn",
   });
@@ -131,7 +131,7 @@ pages:
       await page.route(/\/fixture-page\?/, (route) =>
         route.fulfill({
           contentType: "text/html",
-          body: `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+          body: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
             <link rel="stylesheet" href="/src/styles.css">
             <style>@media (max-width: 767px) { [data-part="wordmark"] { max-width: 8rem; } }</style>
             <div id="root">${renderPage(mode)}</div>
