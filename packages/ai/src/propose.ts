@@ -43,8 +43,10 @@ import {
   type Named,
   NOTHING_NAMED,
   namedAfter,
+  PLACE_STEPS,
   PLACES,
   planOf,
+  type Work,
 } from "./honest-plan.js";
 import { placeholderIn } from "./placeholder.js";
 import { planWarnings } from "./plan-checks.js";
@@ -115,6 +117,8 @@ export type Proposal =
       usage: Usage[];
       /** The operations of the last answer that had any, by name. */
       tried?: string[];
+      /** The places custom code was being built in, when it is a build that failed. */
+      building?: Work["place"][];
       /** The strongest model allowed gave no answer, not even one that could not be read. */
       unreached?: true;
     }
@@ -141,12 +145,17 @@ A record belongs to whoever created it. When the request says it belongs to, is 
 Use the exact names of models, fields and pages from the app. New names are camelCase (fields) or PascalCase (models).
 Field types (shorthand): string, text, email, phone, url, int, decimal, money, bool, date, datetime; choices as "a | b | c"; a reference to another model as "Customer"; a list of related records as "Order[]". A year on its own is a string, not an int, which is shown as 2,026. Append ! for required, add "unique", and "= value" for a default: "email! unique", "int = 60".`;
 
+/** Said only where a coder can write the code: where each piece of it goes (honest-plan.md §4). */
+const BUILDS = `Each "work" also says where its code goes, so that it can be built: "at", the name of the query, action or page as "query:<name>", "action:<name>" or "page:<name>", or "hooks" for hooks; and, when the app has no such part yet, "steps": the operations that add it and show it, in the form of "operations", only addQuery (with an addTile of measure "query" that shows it), addAction without "on", "merge" or "split" (with the input it needs), and addCustomPage. "steps" are never part of "operations".`;
+
 /**
  * The operations a model may propose: the project's, its plugins' included, but the whole-file
  * edit and those only a person or a host may call (forModels).
  */
 const proposable = (plugins?: readonly SpecPlugin[]) =>
   operationsFor(plugins).filter((o) => o.name !== "editSpec" && forModels(o));
+
+const makesPlace = ({ name }: AnyOperation) => (PLACE_STEPS as readonly string[]).includes(name);
 
 /** The operation's arguments, compactly: names, types, allowed values and hints. */
 export function signature(op: AnyOperation): string {
@@ -204,28 +213,29 @@ export function relevantOperations(
  * saves the repair round. Loose: only the operation names, for servers whose JSON Schema
  * support stops at that (the provider falls back to it).
  */
-export function answerSchema(operations: AnyOperation[], strict = true): object {
-  const item = strict
-    ? {
-        anyOf: operations.map((op) => ({
+export function answerSchema(operations: AnyOperation[], strict = true, builds = false): object {
+  const itemOf = (offered: AnyOperation[]) =>
+    strict
+      ? {
+          anyOf: offered.map((op) => ({
+            type: "object",
+            required: ["op", "args"],
+            additionalProperties: false,
+            properties: { op: { const: op.name }, args: plainSchema(op.schema) },
+          })),
+        }
+      : {
           type: "object",
           required: ["op", "args"],
-          additionalProperties: false,
-          properties: { op: { const: op.name }, args: plainSchema(op.schema) },
-        })),
-      }
-    : {
-        type: "object",
-        required: ["op", "args"],
-        properties: { op: { enum: operations.map((o) => o.name) }, args: { type: "object" } },
-      };
+          properties: { op: { enum: offered.map((o) => o.name) }, args: { type: "object" } },
+        };
   return {
     type: "object",
     required: ["kind", "leaves"],
     properties: {
       kind: { enum: ["operations", "question", "answer", "style", "none"] },
       rule: { type: "string" },
-      operations: { type: "array", items: item },
+      operations: { type: "array", items: itemOf(operations) },
       question: { type: "string" },
       options: { type: "array", items: { type: "string" } },
       text: { type: "string" },
@@ -258,8 +268,17 @@ export function answerSchema(operations: AnyOperation[], strict = true): object 
         type: "array",
         items: {
           type: "object",
-          required: ["does", "place"],
-          properties: { does: { type: "string" }, place: { enum: [...PLACES] } },
+          required: ["does", "place", ...(builds ? ["at"] : [])],
+          properties: {
+            does: { type: "string" },
+            place: { enum: [...PLACES] },
+            ...(builds
+              ? {
+                  at: { type: "string" },
+                  steps: { type: "array", items: itemOf(operations.filter(makesPlace)) },
+                }
+              : {}),
+          },
         },
       },
       risks: { type: "array", items: { type: "string" } },
@@ -278,12 +297,17 @@ export function promptFor(
   context: ContextSlice,
   plugins?: readonly SpecPlugin[],
   kit: readonly string[] = [],
+  builds = false,
 ): { system: string; user: string; operations: AnyOperation[] } {
-  const operations = relevantOperations(context.concepts, plugins);
+  const relevant = relevantOperations(context.concepts, plugins);
+  const operations = builds
+    ? [...relevant, ...proposable(plugins).filter((o) => makesPlace(o) && !relevant.includes(o))]
+    : relevant;
+  const base = builds ? `${SYSTEM}\n${BUILDS}` : SYSTEM;
   // What every app does by itself, in the kit's words (A 163): part of the stable prefix.
   const system = kit.length
-    ? `${SYSTEM}\n\nWhat every app does by itself (its kit, the same in every app; no operation changes it):\n${kit.map((line) => `- ${line}`).join("\n")}`
-    : SYSTEM;
+    ? `${base}\n\nWhat every app does by itself (its kit, the same in every app; no operation changes it):\n${kit.map((line) => `- ${line}`).join("\n")}`
+    : base;
   if (provider.location === "local") {
     return {
       system: `${system}\n\nOperation arguments:\n${proposable(plugins).map(signature).join("\n")}`,
@@ -376,6 +400,8 @@ export async function proposeChange(options: {
   app?: string;
   /** What every app does by itself, in the kit's words (the adapter's kitSummary). */
   kit?: readonly string[];
+  /** A coder can write custom code here: he is asked where each piece of it goes too. */
+  builds?: boolean;
   /** Told when a model gave up and a stronger one gets the request: "Looking closer…". */
   onCloser?: () => void;
   /** What the AI policy kept from this request (see `heldBack`), said once when no model managed it. */
@@ -547,7 +573,7 @@ export async function proposeChange(options: {
     let astrayTold = false;
     // Whether this model was told a text of its change is only a stand-in (T4771).
     let hollowTold = false;
-    const prompted = promptFor(provider, context, files.plugins, options.kit);
+    const prompted = promptFor(provider, context, files.plugins, options.kit, options.builds);
     const { system, operations } = prompted;
     // A model that gave up is followed by the stronger one behind its address, when the host names
     // one: the marked call goes there. A second round of any kind already did, so it is asked on the
@@ -557,8 +583,8 @@ export async function proposeChange(options: {
     const climbed = (attempt: number) => provider.stronger !== undefined && attempt > 0;
     const asked = () => `${prompted.user}${aroundChange}${claim ? `${claim}${now}` : ""}`;
     let user = asked();
-    const schema = answerSchema(operations);
-    const fallbackSchema = answerSchema(operations, false);
+    const schema = answerSchema(operations, true, options.builds);
+    const fallbackSchema = answerSchema(operations, false, options.builds);
     let prompt = user;
     /** An answer that cannot be applied may still name a part rightly: heard once per answer. */
     const hear = (answer: Answer) => {
@@ -982,6 +1008,75 @@ function settled(
   return "add" in gap
     ? { checked: moved(dryRun(files, [...checked.operations, gap.add])) }
     : { checked, ask: gap };
+}
+
+/** What building a plan's work does to the app beside the code itself, checked and not applied. */
+export interface BuildSteps {
+  /** Each part of the app whose code is to be written, once, and all it is to do. */
+  places: { at: string; does: string }[];
+  operations: ProposedOperation[];
+  files: ProjectFiles;
+  /** Who a new page is for, said with it. */
+  note?: string;
+}
+
+/** The place a step adds or shows; undefined for a step that is no place's. */
+function placeOf({ op, args }: { op: string; args: OperationArgs }): string | undefined {
+  if (op === "addQuery") return `query:${args.query}`;
+  if (op === "addAction") return `action:${args.action}`;
+  if (op === "addCustomPage") return `page:${args.page}`;
+  return op === "addTile" && args.measure === "query" ? `query:${args.of}` : undefined;
+}
+
+/**
+ * How a plan's custom work is built in the app as it is (docs/design/honest-plan.md §3): the
+ * steps that add its places, checked as a change is. Undefined when any of it has no place that
+ * code can be written in: then nothing is offered.
+ */
+export function buildOf(
+  files: ProjectFiles,
+  work: readonly Work[],
+  request: string,
+): BuildSteps | undefined {
+  const places = new Map<string, string[]>();
+  for (const { at, place, does } of work) {
+    if (!at || at.split(":")[0] !== place) return undefined;
+    places.set(at, [...(places.get(at) ?? []), does]);
+  }
+  const steps = [
+    ...new Map(
+      work.flatMap((w) => w.steps ?? []).map((step) => [JSON.stringify(step), step]),
+    ).values(),
+  ];
+  // Every step is of a place the plan names: nothing else comes in with it.
+  if (!places.size || !steps.every((step) => places.has(placeOf(step) ?? ""))) return undefined;
+  const { checked, ask, beyond } = steps.length
+    ? settled(files, dryRun(files, steps), request)
+    : { checked: { ok: true as const, operations: [], files, effects: [] } };
+  // A page that would open records to visitors, or asks who it is for, is a change of its own.
+  if (!checked.ok || ask || beyond || checked.files.auth !== files.auth) return undefined;
+  const audience = steps.length
+    ? checkAudience(files, checked.files, request, checked.operations)
+    : undefined;
+  if (audience && !("note" in audience)) return undefined;
+  const { ir } = validateSpec(
+    { path: "smithable.yml", text: checked.files.spec },
+    files.plugins ? { plugins: files.plugins } : {},
+  );
+  const written = (at: string) => {
+    const [kind, name] = at.split(":");
+    if (kind === "query") return ir?.queries.some((q) => q.name === name);
+    if (kind === "action") return ir?.actions.some((a) => a.name === name && a.custom);
+    if (kind === "page") return ir?.pages.some((p) => p.id === name && p.pattern.kind === "custom");
+    return at === "hooks";
+  };
+  if (![...places.keys()].every(written)) return undefined;
+  return {
+    places: [...places].map(([at, does]) => ({ at, does: does.join(" ") })),
+    operations: checked.operations,
+    files: checked.files,
+    ...(audience ? { note: audience.note } : {}),
+  };
 }
 
 /** Applies the operations one after the other to copies of the files. */

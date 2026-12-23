@@ -308,6 +308,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     return ask(values.dir ?? ".", io, args.join(" ") || undefined, {
       yes: values.yes === true,
       part: values.part === true,
+      build: values.build === true,
     });
   if (command === "translate") return translate(values.dir ?? ".", io, args[0]);
   if (command === "timers") return timers(values.dir ?? ".", io, args, values.at);
@@ -725,6 +726,7 @@ const CONFIG = {
     url: { type: "string" },
     yes: { type: "boolean" },
     part: { type: "boolean" },
+    build: { type: "boolean" },
     setup: { type: "boolean" },
     change: { type: "string" },
     plan: { type: "string" },

@@ -2,7 +2,7 @@
 // the request, kept from one model to the next so that a part once named is never dropped in
 // silence, and put to the person as a plan. What the rules here cannot tell is whether a model
 // named every part it left out: that is measured.
-import type { ProjectFiles } from "@smithable/core";
+import type { OperationArgs, ProjectFiles } from "@smithable/core";
 import type { ProposedOperation } from "./propose.js";
 
 /** A part of the request that a model checked against the operations and says they cannot do. */
@@ -18,7 +18,14 @@ export const PLACES = ["query", "action", "page", "hooks"] as const;
 export interface Work {
   does: string;
   place: (typeof PLACES)[number];
+  /** Where its code goes, asked for only when a coder can write it: "action:planRoute", "hooks". */
+  at?: string;
+  /** The operations that add that place and show it, when the app has none: PLACE_STEPS only. */
+  steps?: { op: string; args: OperationArgs }[];
 }
+
+/** The operations that make a place for custom code: none changes what is stored or who may do what. */
+export const PLACE_STEPS = ["addQuery", "addAction", "addCustomPage", "addTile"] as const;
 
 /** What an answer may say of the parts it leaves out; as the model wrote it, so nothing is sure. */
 export interface PlanAnswer {
@@ -113,9 +120,20 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
       gaps.push({ wants, why: why || NO_REASON });
   if (!gaps.length) return NOTHING_NAMED;
   const work = list(answer.work).flatMap((item) => {
-    const { does, place } = fields(item);
+    const { does, place, at, steps } = fields(item);
     const known = PLACES.find((p) => p === place);
-    return known && text(does) ? [{ does: text(does), place: known }] : [];
+    if (!known || !text(does)) return [];
+    const makes = list(steps).map(fields);
+    return [
+      {
+        does: text(does),
+        place: known,
+        ...(text(at) ? { at: text(at) } : {}),
+        ...(makes.length
+          ? { steps: makes.map(({ op, args }) => ({ op: text(op), args: fields(args) })) }
+          : {}),
+      },
+    ];
   });
   const risks = list(answer.risks).map(text).filter(Boolean);
   if (work.length) return { gaps, work, risks };

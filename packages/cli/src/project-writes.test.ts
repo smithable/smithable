@@ -126,7 +126,7 @@ test("the coder drafts in another directory and keeps a concurrent staged edit o
       },
     },
     {
-      prompt: "Edit the fixture",
+      parts: [() => ({ prompt: "Edit the fixture" })],
       area: "src/custom",
       request: "Edit the fixture",
       subject: "Edit fixture",

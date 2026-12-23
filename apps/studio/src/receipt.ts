@@ -7,7 +7,12 @@
  */
 import type { TraceEntry } from "./api";
 
-type Spent = { model?: string; costs: Map<string, number> };
+type Spent = {
+  model?: string;
+  costs: Map<string, number>;
+  /** One of the models said nothing of what it spent (a coder of your own): unknown, never 0. */
+  unreported?: boolean;
+};
 
 /** Whether the line says amounts: not where the service pays for the model. */
 let priced = true;
@@ -26,7 +31,9 @@ function money(amount: number, currency: string): string {
 
 function cost(spent: Spent): string {
   const paid = [...spent.costs].filter(([, n]) => n > 0);
-  return paid.length ? paid.map(([c, n]) => money(n, c)).join(" + ") : "0";
+  const sum = paid.map(([c, n]) => money(n, c)).join(" + ");
+  if (spent.unreported) return sum ? `${sum} and more not reported` : "not reported";
+  return sum || "0";
 }
 
 function by(spent: Spent): string {
@@ -37,15 +44,21 @@ function by(spent: Spent): string {
 /** The receipt of a history entry, or of a request's changes together (their costs summed). */
 export function receipt(group: TraceEntry[]): string {
   const costs = new Map<string, number>();
-  const models = new Set<string>();
+  // Each model, and whether any of its changes says what it spent: a request's is on its first.
+  const models = new Map<string, boolean>();
+  // Code is a run of its own, never one of a request's later changes: its own cost, or none.
+  let unreported = false;
   for (const e of group) {
     if (e.engine === "generator" || e.isUndo) continue;
-    models.add(e.model ?? e.engine);
+    const by = e.model ?? e.engine;
+    const said = (e.cost ?? 0) > 0 || e.engine !== "frontier model";
+    if (!said && !e.operation) unreported = true;
+    models.set(by, said || models.get(by) === true);
     const currency = e.currency ?? "EUR";
     costs.set(currency, (costs.get(currency) ?? 0) + (e.cost ?? 0));
   }
-  const model = models.size ? [...models].join(" and ") : undefined;
-  return `${group.every((e) => e.isUndo) ? "Undone" : "Done"} by ${by({ model, costs })}`;
+  const model = models.size ? [...models.keys()].join(" and ") : undefined;
+  return `${group.every((e) => e.isUndo) ? "Undone" : "Done"} by ${by({ model, costs, unreported: unreported || [...models.values()].includes(false) })}`;
 }
 
 /**
