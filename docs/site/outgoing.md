@@ -147,7 +147,7 @@ An entry can change after you have agreed what the other system gets: *created* 
 | `OUTGOING_STATUSFEED_ONLY` | The marks of the entries that may be sent there, with spaces or commas between them. Nothing else is. |
 | `OUTGOING_STATUSFEED_SINCE` | A date and time with its zone, such as `2026-10-13T08:00:00Z`. Nothing that happened before it is sent. |
 
-`smithable validate --explain` lists each entry's mark. It is made of the entry's name and target, what fires it (for a timer, the timer's rule too), its condition, the fields it sends and whether it sends what they were before. Change any of these and the mark is another, so nothing more goes until you put the new one in the setting. An entry without `show` sends every field, so a new field on the model changes its mark.
+`smithable validate --explain` lists each entry's mark. It is made of the entry's name and target, what fires it (for a timer, the timer's rule too), its condition, the fields it sends with their types (for a choice, its values too) and whether it sends what they were before. Change any of these and the mark is another, so nothing more goes until you put the new one in the setting. An entry without `show` sends every field, so a new field on the model changes its mark.
 
 - The limits are asked at each try, so a call that has waited is held to the limits of that moment.
 - What they stop is not tried again. Activity says why, and **Send again** asks the limits once more.

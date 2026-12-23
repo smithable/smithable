@@ -85943,7 +85943,7 @@ const ENTRIES: {
     model: "Order",
     when: "created",
     target: "kitchen",
-    mark: "b0d6dc763aa8c064bc1617b4adba77cd",
+    mark: "a462c05297467367435d087ce23c3d1a",
   },
 ];
 
@@ -91808,7 +91808,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/order.schema.ts": "cf6bfc1f generated",
   "src/generated/order.server.ts": "e68e214c generated",
   "src/generated/order.ts": "1ffdc1e8 generated",
-  "src/generated/outgoing.server.ts": "8bfc3f0b generated",
+  "src/generated/outgoing.server.ts": "bbbc87ee generated",
   "src/generated/pages.ts": "77feee0c generated",
   "src/generated/push.ts": "22b841d2 generated",
   "src/generated/roles.ts": "6b44c69a generated",

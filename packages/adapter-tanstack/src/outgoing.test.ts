@@ -504,7 +504,7 @@ test("an entry's mark is the same until the entry sends something else, or at an
   const said = "when: Case created, where: { status: urgent }, show: [title, status]";
   const mark = marks(entry(said)).told as string;
   // Written down: a release that changes it stops every target that is limited to it.
-  expect(mark).toBe("af5c926df9708c86b10e4ea03c37eeac");
+  expect(mark).toBe("e6ef25fde6fc0bafffb231a969997508");
   // The order things are written in, a field that is not sent and another entry change nothing.
   expect(
     marks(entry("show: [status, title], where: { status: urgent }, when: Case created")).told,
@@ -535,6 +535,31 @@ test("an entry's mark is the same until the entry sends something else, or at an
   // Its name and its target are part of it.
   expect(marks(`  said: { ${said}, to: feed }`).said).not.toBe(mark);
   expect(marks(`  told: { ${said}, to: other }`).told).not.toBe(mark);
+  // A sent field that becomes another type sends something else under the same name.
+  const typed = (type: string) =>
+    marks("  told: { when: Case created, show: [detail], to: feed }", `      detail: ${type}`).told;
+  const types = ["int", "decimal", "string", "text", "email", "phone", "date", "datetime", "bool"];
+  types.push("open | closed", "open | closed | urgent", "User");
+  expect(new Set(types.map(typed)).size).toBe(types.length);
+  // So a yes to a number lets no address through, nor a yes to two choices a third.
+  const { notAllowed } = kit as unknown as {
+    notAllowed(call: { entry: string; model: string; body: string }, only: string): unknown;
+  };
+  const tried = (type: string, approved: string) =>
+    notAllowed(
+      { entry: "told", model: "Case", body: JSON.stringify({ mark: typed(type) }) },
+      typed(approved) as string,
+    );
+  expect(tried("int", "int")).toBeUndefined();
+  for (const [now, approved] of [
+    ["email", "int"],
+    ["string", "int"],
+    ["open | closed | urgent", "open | closed"],
+  ] as const)
+    expect(tried(now, approved)).toMatch(/not one of/);
+  // Not the order of its choices, nor what its record must hold.
+  expect(typed("closed | open")).toBe(typed("open | closed"));
+  expect(typed("int!")).toBe(typed("int"));
   // Without `show` everything is sent, so a new field makes another mark.
   const all = "when: Case created";
   expect(marks(entry(all), "      email: email").told).not.toBe(marks(entry(all)).told);

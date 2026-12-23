@@ -229,7 +229,7 @@ export function toldAbout(ir: SpecIR, model: string): boolean {
 
 /**
  * An entry to a target as it stands, in 32 hex digits: its name and target, what fires it (a timer
- * with its own rule), its condition, the fields its record really carries with their kinds, and
+ * with its own rule), its condition, the fields its record really carries with their types, and
  * whether what they were goes along. A target's `OUTGOING_<TARGET>_ONLY` names the marks it may be
  * sent, so an entry that comes to send anything else, or at another time, is not sent until someone
  * says yes to its new mark. A custom action's entry has none: its input and output are its code's.
@@ -250,12 +250,12 @@ export function entryMark(ir: SpecIR, o: RecordOutgoing): string {
     whole: !o.show,
     sent: sent
       .filter((f) => shown.includes(f.name))
-      .map((f) => [
+      // The whole type: a number that became an address, or one more choice, is something else sent.
+      .map((f): [string, FieldIR["type"]] => [
         f.name,
-        f.type.kind,
-        ...(f.type.kind === "relation" ? [f.type.model, Boolean(f.type.many)] : []),
+        f.type.kind === "choice" ? { ...f.type, values: [...f.type.values].sort() } : f.type,
       ])
-      .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)),
+      .sort(([a], [b]) => (a < b ? -1 : 1)),
     previous: Boolean(o.previous),
   };
   return sha256Hex(JSON.stringify(sorted(facts))).slice(0, 32);
