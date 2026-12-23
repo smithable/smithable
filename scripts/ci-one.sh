@@ -26,7 +26,8 @@ case "${2:-}" in
 esac
 head=$(gh api "repos/$repo/commits/heads/$ref" --jq .sha)
 since=$(date -u +%FT%TZ)
-gh workflow run one.yml -R "$repo" --ref "$ref" -f "select=$sel"
+# Its own answer is an address: standard output is the id alone.
+gh workflow run one.yml -R "$repo" --ref "$ref" -f "select=$sel" >&2
 
 # The run appears a few seconds later. one.yml names each run "one <selection> <branch>", so
 # another selection or an unrelated label's run on the same head is never taken for this one.
