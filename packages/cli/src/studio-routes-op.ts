@@ -20,6 +20,7 @@ export const TRY_ONS = [
   "setPictureStyle",
   "setAiBadge",
   "setSiteHeader",
+  "setBuiltWith",
   // Look's menu and added themes (T4298): written at once, undone by Cancel with the rest.
   "setMenuLayout",
   "setChrome",

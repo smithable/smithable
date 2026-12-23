@@ -530,6 +530,8 @@ export function operationFor(
     const text = typeof value === "string" ? value : undefined;
     if (where === "aiBadge" && typeof value !== "string")
       return ["setAiBadge", { value: value === undefined ? "default" : value ? "on" : "off" }];
+    if (where === "builtWith" && typeof value !== "string")
+      return ["setBuiltWith", { value: value ? "on" : "off" }];
     if (where === "menuActive" && value !== true && value !== false)
       return ["setMenuActive", { active: text ?? "inherit" }];
     if (where === "chrome" && value !== true && value !== false)

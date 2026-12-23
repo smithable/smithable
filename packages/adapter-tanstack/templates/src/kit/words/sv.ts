@@ -108,6 +108,7 @@ export const w = {
   bookingClosed: "Bokningen för det här har stängt.",
   bookUntil: (when: string) => `Boka senast ${when}.`,
   bookingClosedAt: (when: string) => `Bokningen stängde ${when}.`,
+  builtWith: "Byggd med Smithable",
   cancelUntil: (when: string) => `Avboka senast ${when}.`,
   cancellingClosedAt: (when: string) => `Avbokningen stängde ${when}: kontakta oss för att ändra.`,
   cancel: "Avbryt",

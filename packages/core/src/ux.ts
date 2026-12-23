@@ -138,6 +138,8 @@ export interface UxIR {
    * true for every one, false for none; unsaid, each by its kind (on where it looks real).
    */
   aiBadge?: boolean;
+  /** The line "Built with Smithable" in the public site's footer; unsaid (or false), none. */
+  builtWith?: true;
   /**
    * The image style the app's library pictures are in (docs/design/first-look.md §4.2), a style id
    * of the image library. Unsaid, the placed pictures' record says what they are.
@@ -513,6 +515,7 @@ export function validateUx(
         "pages",
         "tones",
         "aiBadge",
+        "builtWith",
         "pictures",
         "assistant",
         "navigation",
@@ -629,6 +632,7 @@ export function validateUx(
       const said = readBoolean(ctx, value, '"aiBadge"');
       if (said !== undefined) ux.aiBadge = said;
     }
+    if (key === "builtWith" && readBoolean(ctx, value, '"builtWith"')) ux.builtWith = true;
     if (key === "navigation" || key === "chrome" || key === "menuActive") {
       const allowed: readonly string[] =
         key === "navigation" ? NAVIGATIONS : key === "chrome" ? CHROMES : ACTIVES;

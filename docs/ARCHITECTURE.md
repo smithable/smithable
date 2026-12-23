@@ -199,6 +199,21 @@ app's own bookkeeping.
 | Technology-neutral? | It names fields, no format or component. |
 | Better than free text plus custom code? | The line follows a renamed or removed field, and the card keeps the section's layouts. |
 
+#### "Built with Smithable" in the footer
+
+`builtWith: true` (`smithable.ux.yml`) puts one line in the public site's footer, a plain link to
+smithable.ai. The engine never sets it: unsaid there is no line and nothing about it is generated.
+Whether new apps start with it is the choice of whoever makes them, a host for example. The words
+are the kit's, so the content file has no text for it.
+
+| Growth question | Concrete reason |
+| --- | --- |
+| Common across applications? | Any app with a public site may say what it was made with, whatever it is about. |
+| Deterministic? | One yes or no; the site's frame draws the line or leaves it out. |
+| Reduces AI use or ambiguity? | "Take away the Built with line" is one operation, where a footer's own link is a text and an address on each landing page, to be found and removed one by one. |
+| Technology-neutral? | It names no component or markup. |
+| Better than free text plus custom code? | The line is on every page in the site's frame, in the page's language, and goes from all of them with one key. A footer section's `items` reach only their own landing page. |
+
 #### Bounded section rhythm, media composition and record emphasis
 
 The existing surface vocabulary changes paper/borders and --section-gap together; density sizes
