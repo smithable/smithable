@@ -177,6 +177,10 @@ fi
 # T2821: the unit run starts on a machine not busier than its cores (VERIFY_LOAD_WAIT seconds at most, 600; 0 turns it off; CI does not wait).
 . "$(dirname "${BASH_SOURCE[0]}")/load-wait.sh"
 wait_for_load verify "${VERIFY_LOAD_WAIT:-600}" VERIFY_LOAD_WAIT
+# Asked before a lint place is taken: the question also sweeps old temporary folders, which can take
+# minutes on a busy machine.
+gates_idle=0
+scripts/gate.sh --idle || gates_idle=$?
 # Before the unit run's note: a run that waits for a lint place is no unit run yet.
 take_place
 before=$(scripts/mark-verified.sh --tree) || exit 1
@@ -229,7 +233,7 @@ for a in "${args[@]}"; do
     *) unset_workers+=("$a") ;;
   esac
 done
-if ! scripts/gate.sh --idle; then
+if [ "$gates_idle" != 0 ]; then
   args=(--maxWorkers=2 "${unset_workers[@]}")
   echo "verify: a gate runs or waits: the unit tests take two workers."
 # No unit run takes every core on its own either: four workers unless asked otherwise (T3219).
