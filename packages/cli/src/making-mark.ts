@@ -117,16 +117,10 @@ export function readMark(dir: string): Mark | undefined {
 }
 
 /**
- * Writes the mark; a making goes on without one where it cannot be written. An older mark never
- * stays behind a failed write, since its counts are not this making's: throws where it would.
+ * Writes the mark, or throws: a making is not gone on with where it could not be taken up again.
+ * An older mark does not stay behind a failed write, since its counts are not this making's.
  */
-export function writeMark(
-  dir: string,
-  to: object,
-  drafts: number,
-  resumes: number,
-  log: (text: string) => void,
-): void {
+export function writeMark(dir: string, to: object, drafts: number, resumes: number): void {
   const kept = marked(to);
   if (!kept) return;
   const file = markFile(dir);
@@ -141,8 +135,8 @@ export function writeMark(
     writeFileSync(`${file}.new`, data, { flag: "wx", mode: 0o600 });
     renameSync(`${file}.new`, file);
   } catch (error) {
-    log(String(error));
     removeMark(dir);
+    throw error;
   }
 }
 

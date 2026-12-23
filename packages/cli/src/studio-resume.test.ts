@@ -153,7 +153,7 @@ test("cut off twice, the draft is not tried again and the words are not lost", a
 }, 180_000);
 
 test("a Studio not started as replaceable drops a local mark and keeps its words", async () => {
-  writeMark(dir, { describe: description }, 0, 0, () => {});
+  writeMark(dir, { describe: description }, 0, 0);
   const before = asked;
   await start();
   expect((await project()).making).toBeUndefined();
@@ -161,6 +161,18 @@ test("a Studio not started as replaceable drops a local mark and keeps its words
   expect((await project()).described).toBe(description);
   expect(asked).toBe(before);
   await stop();
+}, 90_000);
+
+test("a mark that cannot be read holds the project, replacements too", async () => {
+  mkdirSync(join(dir, MAKING), { recursive: true });
+  await start(true);
+  const refused = await call("/api/project/replace", {
+    method: "POST",
+    body: JSON.stringify({ describe: description, wait: false }),
+  });
+  expect(refused.status).toBe(409);
+  await stop();
+  rmSync(join(dir, MAKING), { recursive: true });
 }, 90_000);
 
 test("a mark that names a folder to copy is not one", () => {

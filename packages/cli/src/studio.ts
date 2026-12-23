@@ -923,7 +923,13 @@ export async function studio(
   /** Takes a described app on and answers for it later, through `making`. */
   const startMaking = (to: Asked, drafts = 0, resumes = 0) => {
     // On disk before the answer says it is taken on: the service counts on it from there.
-    writeMark(dir, to, drafts, resumes, log);
+    try {
+      writeMark(dir, to, drafts, resumes);
+    } catch (error) {
+      // Not taken on: who asked makes the app another way.
+      replaceable = true;
+      throw error;
+    }
     asked = to;
     replaceable = false;
     making = {
@@ -938,7 +944,7 @@ export async function studio(
       // Tried again, it is not asked again; and the bar runs from where the draft begins.
       asked = { ...settled, ask: false };
       if (stopping) return;
-      writeMark(dir, asked, drafts + 1, resumes, log);
+      writeMark(dir, asked, drafts + 1, resumes);
       if (making) {
         const { questions: _, ...rest } = making;
         making = { ...rest, stage: "drafting", since: new Date().toISOString() };
@@ -1069,11 +1075,21 @@ export async function studio(
         res.once("close", () => clients.delete(res));
         return;
       }
+      // Held: a mark may still be there, so nothing at all changes the project.
+      if (
+        held &&
+        !["GET", "HEAD"].includes(req.method ?? "GET") &&
+        url.pathname !== "/api/feedback"
+      )
+        return json(
+          { ok: false, output: "This app cannot be changed just now. Open it again in a moment." },
+          409,
+        );
       if (await peopleRoute(ctx, exchange)) return;
       // While a described app is being made, the project here is not the person's yet:
       // nothing else changes it (what they type waits on the page until it is in place).
       if (
-        (held || (making && making.stage !== "failed") || generationRunning(dir)) &&
+        ((making && making.stage !== "failed") || generationRunning(dir)) &&
         !["GET", "HEAD"].includes(req.method ?? "GET") &&
         ![
           "/api/project/replace",
@@ -1331,7 +1347,8 @@ export async function studio(
       }
     } else {
       // Not taken up, now or later, since the project opens to changes: the words are kept.
-      endMaking(cutOff.to.describe);
+      // Words already saved are not written over.
+      endMaking(described() ? undefined : cutOff.to.describe);
     }
   }
   if (options.host && !studioToken())
