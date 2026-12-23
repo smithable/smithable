@@ -4078,7 +4078,10 @@ try {
         await changesReached();
         last = Date.now();
         const until = last + 60000 * P;
-        while (Date.now() - last < 3000 * P && Date.now() < until) await page.waitForTimeout(100);
+        while (Date.now() - last < 3000 * P) {
+          if (Date.now() > until) throw new Error("the preview kept loading for a minute");
+          await page.waitForTimeout(100);
+        }
       } finally {
         page.off("framenavigated", moved);
       }
