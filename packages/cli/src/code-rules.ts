@@ -76,6 +76,8 @@ export const CODE_RULES: Rule[] = [
       "<$TAG dangerouslySetInnerHTML={$HTML}>...</$TAG>",
       "$EL.innerHTML = $HTML",
       "$EL.outerHTML = $HTML",
+      // What a constant object holds can be changed after it was made.
+      "$EL.__html = $HTML",
       "$EL.insertAdjacentHTML($WHERE, $HTML)",
       "document.write($HTML)",
     ),
@@ -86,6 +88,7 @@ export const CODE_RULES: Rule[] = [
         `<$TAG dangerouslySetInnerHTML={{ __html: ${safe} }}>...</$TAG>`,
         `$EL.innerHTML = ${safe}`,
         `$EL.outerHTML = ${safe}`,
+        `$EL.__html = ${safe}`,
         `$EL.insertAdjacentHTML($WHERE, ${safe})`,
         `document.write(${safe})`,
       ),

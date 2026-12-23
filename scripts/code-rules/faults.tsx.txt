@@ -71,3 +71,8 @@ export function z(request: Request) {
   if (request.method !== "GET") return new Response(null, { status: 405 });
   return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
 }
+export const Changed = ({ note }: { note: string }) => {
+  const markup = { __html: "<b>OK</b>" };
+  markup.__html = note; // raw-html
+  return <p dangerouslySetInnerHTML={markup} />;
+};
