@@ -1,6 +1,6 @@
 # When Smith cannot do it: try harder, then an honest plan (design)
 
-Status: proposed 2026-12-22 (T4649). Built: the check for a stand-in text (§2, T4771), the ladder (§9, task 1) and the plan (§9, task 2, with its measure in §10). The report, building the rest and its estimate are not. Johan's decision the same day: "If Smith interprets the message as a change request, but can't figure it out, he should try harder, according to the model escalation pattern. If the model still thinks that this is not doable with core smithable, then it will suggest custom work and estimate build time and cost and what might not work still. On failure or if Smith gives up, the user gets the option to report the issue/feature request."
+Status: proposed 2026-12-22 (T4649). Built: the check for a stand-in text (§2, T4771), the ladder (§9, task 1), the plan (§9, task 2, with its measure in §10), the report (§5) and building the rest with its estimate (§3 and §4, T4695). Johan's decision the same day: "If Smith interprets the message as a change request, but can't figure it out, he should try harder, according to the model escalation pattern. If the model still thinks that this is not doable with core smithable, then it will suggest custom work and estimate build time and cost and what might not work still. On failure or if Smith gives up, the user gets the option to report the issue/feature request."
 
 No spec construct is added: this is what Smith answers, not what an app is. Builds on ARCHITECTURE §9.1 and §9.2 and on [change-verified.md](change-verified.md) §4.1 (a plan is tied to its base).
 
@@ -72,9 +72,12 @@ What the person reads:
 - **`work` may be empty.** Where none of the places fits, he says "I don't know a way to build this in this app", and there is no Build button and no estimate. More places are for the note about interfaces for custom code, not for this one.
 - **No coder set up:** the plan is shown, without the Build button, and says what a developer would have to write.
 - **Building is one change, however many places it has.** Today each `writeCode` makes its own commit, so a second place that fails would leave the first behind. Here all places are written in one copy, only in `src/custom/`, and become one commit when the type check and the tests pass with all of them. One undo takes it back. A failed build changes nothing and ends in §5.
+- **A place that is not there yet is added with its code** (T4695). A plan names a kind of place, and code is written in one that exists. So where a coder is set up and the AI policy lets it run, he also says where each piece goes (`at`: `action:planRoute`, `hooks`) and the `steps` that add the place and show it. The steps are only `addQuery`, an `addTile` that shows a query, a custom `addAction` and `addCustomPage`: none of them changes what is stored or who may do what. They are checked as a change is, shown with the plan ("Building it also does this to the app"), made in the coder's copy first, and go into the same commit as the code. A piece with no such place, or with any other step, gives no Build button. Without a coder he is not asked, so the prompt is the one §10 measured.
+- **After the part, the rest.** The part's own change moves the app, so the plan is bound to the app with the part in it, and what is left is offered again, worked out anew: the part may be what the rest builds on. Any other change ends the plan.
+- **An older build is undone like any older change:** its place goes from the spec; code of it that is still in `src/custom/` is named and never deleted. A build undone is not redone, since a redo would bring the places without their code: he builds it again.
 - **Rules check what rules can.** The operations in `can` pass every check a change passes. `cannot` and `risks` must not be empty, and `place` is from the list. Whether `leaves` is complete no rule can tell: a model can miss a part and not know it. So this is measured, on a fixed set of requests with a known impossible part (§9, task 2), and the note's promise is no wider than that: he says what he knows he left out.
 
-The command line prints the same plan and asks the same two questions; `--yes` answers neither. Applying the part is a choice of its own there (`--part`), so a script never takes a half for a whole.
+The command line prints the same plan and asks the same two questions; `--yes` answers neither. Applying the part is a choice of its own there (`--part`), so a script never takes a half for a whole. Building the rest is another (`--build`).
 
 ## 4. The estimate
 
@@ -82,7 +85,8 @@ The command line prints the same plan and asks the same two questions; `--yes` a
 
 - **On a person's own machine:** from this app's history. Each build that succeeded has its time and what the coder reported as its cost in its commit (`Smithable-Duration` and `Smithable-AI`, `code.ts:247–255`). The estimate is the shortest and the longest of the builds of the same kind of place, with their number.
 - **The cost is only what a coder reported.** A coder that reports none (a command does not, and its commit says 0, `code.ts:143`) has an unknown cost, never zero: "I don't know what it costs." The plan says that the figure is the coder's own, and that a bill may differ.
-- **From a host:** a host may hand the engine its own figures in the same shape. Where they come from is the host's to say; the engine holds none.
+- **From a host:** a host may hand the engine its own figures in the same shape. Where they come from is the host's to say; the engine holds none. Not built: no host has a coder yet, and `source` comes with it.
+- **Alike is the same kinds of place:** a build of an action and a page is compared with others of an action and a page, never with the sum of two.
 - **Fewer than three builds of the kind:** no number. "I have too few earlier builds to say how long." An invented range would look like knowledge.
 
 ```ts
@@ -90,13 +94,14 @@ interface Estimate {
   minutes: [number, number];
   /** Left out when any of the builds has no reported cost. */
   cost?: { from: number; to: number; currency: Currency };
-  /** How many builds it is made from, and whose. */
+  /** How many of this app's builds it is made from. */
   of: number;
-  source: "this app" | "host";
+  /** How many more failed; left out when none was ever written down here. */
+  failed?: number;
 }
 ```
 
-It is always a range, always with its basis, under the word *Estimate*, and never a price or an offer. The time is that of the build, not of a person who reads and tries it afterwards; the plan says that too. When the build is done the real time and cost stand beside the estimate. A failed build leaves no commit, so nothing counts them today. The build slice records each attempt's kind, outcome and time with the app's local data; from then the plan can say "6 earlier builds, 2 more failed". Until there is such a record it says that failed builds are not counted.
+It is always a range, always with its basis, under the word *Estimate*, and never a price or an offer. The time is that of the build, not of a person who reads and tries it afterwards; the plan says that too. When the build is done the real time and cost stand beside the estimate. A failed build leaves no commit, so nothing counts them today. Each attempt's kinds, outcome and time are written with the app's local data (`data/.smithable/builds.jsonl`, never sent); from then the plan can say "6 earlier builds, 2 more failed". Until there is such a record it says that failed builds are not counted.
 
 ## 5. Reporting it
 
@@ -117,7 +122,7 @@ Offered as one button on a plan, on a failure and on a failed build. It opens th
 
 A person who chose never to be asked for reports gets no button here; feedback stays in the menu. The names of the fields follow the design for usage data when that is decided.
 
-Built (`packages/cli/src/smith-report.ts`) for a plan and for a failure, in Smith's chat and in the creation wizard. A failed build has no place in Studio yet: its button comes with *Build the rest* (task 4). A service is sent the kind `feedback`, which it knows, with a sentence of Smithable's as the comment when the person wrote none.
+Built (`packages/cli/src/smith-report.ts`) for a plan and for a failure, in Smith's chat and in the creation wizard. A failed build has the same button; its report says that it was a build, and of which kinds of place. A service is sent the kind `feedback`, which it knows, with a sentence of Smithable's as the comment when the person wrote none.
 
 ## 6. Questions: T3290 and T3291
 

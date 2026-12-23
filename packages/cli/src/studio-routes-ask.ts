@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { LOSS_NO, type Proposal, partOf, searchPhrases } from "@smithable/ai";
 import { applyProposal, proposalOutcome, proposeFor, providersFor, usageLine } from "./ask.js";
+import { type BuildOffer, buildOffer, buildRest } from "./build-work.js";
 import { logTokens } from "./context.js";
 import type { Outcome } from "./op.js";
 import { projectRevision } from "./project-revision.js";
@@ -8,6 +9,16 @@ import { runtimeContinues } from "./runtime-preflight.js";
 import { smithReportOffered } from "./smith-report.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
 import { styleQuestion } from "./studio-routes-style.js";
+
+type Plan = Extract<Proposal, { kind: "plan" }>;
+
+/** A plan as the page gets it: no files, no steps of its own, and what building the rest takes. */
+const planned = ({ usage: _usage, can, work, ...plan }: Plan, build: BuildOffer | undefined) => ({
+  ...plan,
+  ...(can ? { can: { ...can, files: undefined } } : {}),
+  work: work.map(({ does, place }) => ({ does, place })),
+  ...(build ? { build } : {}),
+});
 
 /** Smith's: a question's search phrases, a proposal, and applying it. True when one answered. */
 export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolean> {
@@ -114,7 +125,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
           : undefined;
     const before = steps ? proposalVerification(steps) : undefined;
     // A kept plan was made when the question was asked: its base is that one's.
-    const base = steps || (proposal?.kind === "plan" && proposal.can) ? asked : undefined;
+    const base = steps || proposal?.kind === "plan" ? asked : undefined;
     pending[slot] = proposal
       ? { id, request: String(request), proposal, ...(base ? { base } : {}) }
       : undefined;
@@ -147,7 +158,9 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         ? { verification: before.verification }
         : {}),
       ...(rest.kind === "change" ? { files: undefined } : {}),
-      ...(rest.kind === "plan" && rest.can ? { can: { ...rest.can, files: undefined } } : {}),
+      ...(proposal.kind === "plan"
+        ? planned(proposal, buildOffer(dir, proposal.work, String(request)))
+        : {}),
       usage: usageLine(usage, rest.kind === "change" ? rest.generator : undefined),
     });
   }
@@ -170,7 +183,11 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       });
     const usage = current.proposal.usage;
     // The plan's own base stays: an app that changed since is found at Apply, and asked again.
-    pending[slot] = { ...current, proposal: { ...part, usage } };
+    pending[slot] = {
+      ...current,
+      proposal: { ...part, usage },
+      ...(current.proposal.kind === "plan" ? { plan: current.proposal } : {}),
+    };
     const { verification } = proposalVerification(part.operations);
     return json({
       ...part,
@@ -179,6 +196,65 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       ...(verification ? { verification } : {}),
       usage: usageLine(usage),
     });
+  }
+  // "Build the rest" (honest-plan.md §3): a yes of its own, bound to the plan by its id.
+  if (req.method === "POST" && url.pathname === "/api/ask/build") {
+    const { id, scope } = await body();
+    const slot = scope === "reference-help" ? "referenceHelp" : "standard";
+    const current = pending[slot];
+    const plan = current?.id === id && current?.proposal.kind === "plan" ? current.proposal : null;
+    if (!current?.base || !plan)
+      return json({
+        ok: false,
+        output: "That plan is no longer the latest one; ask again.",
+      });
+    // Taken at once: a second press builds nothing.
+    delete pending[slot];
+    const { base } = current;
+    // It takes minutes, longer than some browsers wait for a silent answer: a space now and then,
+    // which JSON lets stand before the answer, keeps it coming.
+    x.res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    const alive = setInterval(() => x.res.write(" "), 20_000);
+    let ok = false;
+    // What it took, or why it was not made: not the lines about files a terminal wants.
+    let output = "";
+    try {
+      const built = await capture((io) => {
+        const err = (line: string) => {
+          output += line;
+          io.err(line);
+        };
+        const onBuilt = (took: string) => {
+          output = took;
+        };
+        return buildRest(dir, { ...io, err }, current.request, plan.work, base, { onBuilt });
+      });
+      ok = built.ok;
+      output = output.trim() || built.output;
+    } catch (error) {
+      output = error instanceof Error ? error.message : String(error);
+    } finally {
+      clearInterval(alive);
+    }
+    proposalOutcome(dir, current.id, ok ? "applied" : "failed");
+    if (ok) changed({ description: output });
+    const failed: Proposal = {
+      kind: "failed",
+      message: output,
+      building: plan.work.map(({ place }) => place),
+      usage: plan.usage,
+    };
+    // Kept for its report, unless something else was asked meanwhile.
+    if (!ok && !pending[slot])
+      pending[slot] = { id: current.id, request: current.request, proposal: failed };
+    x.res.end(
+      JSON.stringify({
+        ok,
+        output,
+        ...(!ok && smithReportOffered(failed) ? { report: "offer" } : {}),
+      }),
+    );
+    return true;
   }
   if (req.method === "POST" && url.pathname === "/api/ask/apply") {
     // The id must still be the latest proposal for the requesting surface.
@@ -225,8 +301,31 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     proposalOutcome(dir, confirmed.id, result.ok ? "applied" : "failed");
     if (outcome.runtime) ctx.restored(packages);
     else if (result.ok) changed({ description: result.output });
+    // The part is in: what is left of its plan can be built now, on the app with the part in it.
+    let rest: Record<string, unknown> | undefined;
+    const build =
+      result.ok && confirmed.plan && !pending[slot]
+        ? buildOffer(dir, confirmed.plan.work, confirmed.request)
+        : undefined;
+    if (build && confirmed.plan) {
+      const { can: _done, ...left } = confirmed.plan;
+      const next = randomUUID();
+      pending[slot] = {
+        id: next,
+        request: confirmed.request,
+        proposal: left,
+        base: projectRevision(dir),
+      };
+      rest = {
+        ...planned(left, build),
+        id: next,
+        usage: "",
+        ...(smithReportOffered(left) ? { report: "offer" } : {}),
+      };
+    }
     return json({
       ...result,
+      ...(rest ? { rest } : {}),
       ...(outcome.runtime ? { runtime: outcome.runtime } : {}),
       ...(retry ? { retry } : {}),
     });

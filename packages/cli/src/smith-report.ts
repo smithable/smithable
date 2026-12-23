@@ -26,7 +26,7 @@ export interface SmithReport {
   comment: string;
   smith: {
     reached: "no model" | "a smaller model" | "the strongest model allowed";
-    ended: "gave up" | "failed";
+    ended: "gave up" | "failed" | "failed to build custom code";
     operations: string[];
     places: string[];
   };
@@ -68,13 +68,24 @@ const smithOf = (proposal: Ended): SmithReport["smith"] => ({
     : proposal.kind === "failed" && proposal.unreached
       ? "a smaller model"
       : "the strongest model allowed",
-  ended: proposal.kind === "plan" ? "gave up" : "failed",
+  ended:
+    proposal.kind === "plan"
+      ? "gave up"
+      : proposal.building
+        ? "failed to build custom code"
+        : "failed",
   operations: ours(
     proposal.kind === "plan"
       ? (proposal.can?.operations ?? []).map(({ op }) => op)
       : (proposal.tried ?? []),
   ),
-  places: proposal.kind === "plan" ? [...new Set(proposal.work.map(({ place }) => place))] : [],
+  places: [
+    ...new Set(
+      proposal.kind === "plan"
+        ? proposal.work.map(({ place }) => place)
+        : (proposal.building ?? []),
+    ),
+  ],
 });
 
 const alwaysLines = (smith: SmithReport["smith"]) =>

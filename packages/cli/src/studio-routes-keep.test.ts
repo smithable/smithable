@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { applyProposal, proposeFor } from "./ask.js";
+import { buildOffer, buildRest } from "./build-work.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
 import { askRoutes } from "./studio-routes-ask.js";
 
@@ -19,6 +20,7 @@ const keep = {
 // The project's revision as the route reads it; a test moves it to stand for an edit.
 const revision = vi.hoisted(() => ({ now: "r1" }));
 vi.mock("./project-revision.js", () => ({ projectRevision: () => revision.now }));
+vi.mock("./build-work.js", () => ({ buildOffer: vi.fn(), buildRest: vi.fn() }));
 vi.mock("./ask.js", () => ({
   proposeFor: vi.fn(async () => ({
     kind: "question",
@@ -39,13 +41,29 @@ function studio() {
     dir: "/nowhere",
     log: () => {},
     pending: {},
+    installed: () => [],
+    changed: vi.fn(),
+    capture: async (fn: (io: object) => Promise<number>) => {
+      let output = "";
+      const add = (t: string) => {
+        output += t;
+      };
+      return { ok: (await fn({ out: add, err: add })) === 0, output };
+    },
     proposalVerification: () => ({ base: "the revision after the plan is made" }),
   } as unknown as StudioContext;
   const call = async (path: string, data: Record<string, unknown>) => {
     let answer: unknown;
     const x = {
       req: { method: "POST" },
-      res: { setHeader: vi.fn() },
+      res: {
+        setHeader: vi.fn(),
+        writeHead: vi.fn(),
+        write: vi.fn(),
+        end: (text: string) => {
+          answer = JSON.parse(text);
+        },
+      },
       url: new URL(`http://studio${path}`),
       json: (value: unknown) => {
         answer = value;
@@ -145,4 +163,93 @@ test("the part of a plan becomes a change with its own Apply, bound to that plan
   vi.mocked(proposeFor).mockImplementation(async () => ({ ...planned, can: undefined }));
   const none = await call("/api/ask", { request: "Show a route" });
   expect((await call("/api/ask/part", { id: none.id })).kind).toBe("failed");
+});
+
+test("building the rest is bound to the plan by its id, and starts once (T4695)", async () => {
+  vi.stubEnv("XDG_CONFIG_HOME", "/nowhere");
+  const { ctx, call } = studio();
+  const steps = [{ op: "addAction", args: { action: "planRoute" } }];
+  const work = [{ does: "It.", place: "action" as const, at: "action:planRoute", steps }];
+  const offer = { adds: ["Add the custom action planRoute"], estimate: "Too few." };
+  const plan = {
+    kind: "plan" as const,
+    can: keep,
+    cannot: [{ wants: "the route", why: "Nothing works out a route." }],
+    work,
+    risks: ["It may be late."],
+    usage: [],
+  };
+  revision.now = "r6";
+  vi.mocked(proposeFor).mockImplementation(async () => plan);
+  vi.mocked(buildOffer).mockReturnValue(offer);
+  const request = "Add a place and a route";
+  const first = await call("/api/ask", { request });
+  // The page gets what it shows; the steps stay here.
+  expect(first).toMatchObject({ build: offer, work: [{ does: "It.", place: "action" }] });
+  expect(JSON.stringify(first)).not.toContain('planRoute"}');
+  const second = await call("/api/ask", { request });
+  expect(await call("/api/ask/build", { id: first.id })).toMatchObject({ ok: false });
+  expect(buildRest).not.toHaveBeenCalled();
+
+  vi.mocked(buildRest).mockImplementation(async (_dir, io, _request, _work, _base, more) => {
+    io.out("Wrote src/custom/actions/plan-route.ts\n");
+    more?.onBuilt?.("It took 12 minutes.");
+    return 0;
+  });
+  const both = await Promise.all([
+    call("/api/ask/build", { id: second.id }),
+    call("/api/ask/build", { id: second.id }),
+  ]);
+  expect(buildRest).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(buildRest).mock.calls[0]?.slice(2, 5)).toEqual([request, work, "r6"]);
+  expect(both.map(({ ok }) => ok)).toEqual([true, false]);
+  expect(both[0]?.output).toBe("It took 12 minutes.");
+  expect(ctx.changed).toHaveBeenCalledTimes(1);
+
+  // One that fails says why, and has its report, which knows that it was a build.
+  vi.mocked(buildRest).mockImplementation(async (_dir, io) => {
+    io.out("Frontier model\n");
+    io.err("The tests failed with the new code.\n");
+    return 1;
+  });
+  const third = await call("/api/ask", { request });
+  expect(await call("/api/ask/build", { id: third.id })).toEqual({
+    ok: false,
+    output: "The tests failed with the new code.",
+    report: "offer",
+  });
+  expect(ctx.pending.standard).toMatchObject({
+    id: third.id,
+    proposal: { kind: "failed", building: ["action"] },
+  });
+});
+
+test("once the part is in, what is left of its plan is offered on the app as it is then (T4695)", async () => {
+  vi.stubEnv("XDG_CONFIG_HOME", "/nowhere");
+  const { ctx, call } = studio();
+  const cannot = [{ wants: "the route", why: "Nothing works out a route." }];
+  const work = [{ does: "It.", place: "hooks" as const, at: "hooks" }];
+  const plan = { kind: "plan" as const, can: keep, cannot, work, risks: ["Late."], usage: [] };
+  vi.mocked(proposeFor).mockImplementation(async () => plan);
+  vi.mocked(applyProposal).mockImplementation(async () => {
+    revision.now = "r8";
+    return 0;
+  });
+  const take = async () => {
+    revision.now = "r7";
+    const { id } = await call("/api/ask", { request: "Add a place and a route" });
+    await call("/api/ask/part", { id });
+    return { id, applied: await call("/api/ask/apply", { id }) };
+  };
+  vi.mocked(buildOffer).mockReturnValue({ adds: [], estimate: "Too few." });
+  const { id, applied } = await take();
+  expect(applied).toMatchObject({ ok: true, rest: { kind: "plan", cannot, build: { adds: [] } } });
+  const rest = applied.rest as { id: string; can?: unknown };
+  expect(rest.can).toBeUndefined();
+  expect(rest.id).not.toBe(id);
+  expect(ctx.pending.standard).toMatchObject({ id: rest.id, base: "r8" });
+  // Where nobody can build it the part is the end of it, as it was.
+  vi.mocked(buildOffer).mockReturnValue(undefined);
+  expect((await take()).applied).not.toHaveProperty("rest");
+  expect(ctx.pending.standard).toBeUndefined();
 });

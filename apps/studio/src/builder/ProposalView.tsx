@@ -23,6 +23,8 @@ export function ProposalView({
   onOption,
   onRefine,
   onPart,
+  onBuild,
+  building,
   scope,
 }: {
   proposal: Proposal;
@@ -35,6 +37,9 @@ export function ProposalView({
   onRefine?: (more: string) => void;
   /** The part of a plan that can be done, shown as a proposal of its own. */
   onPart?: () => void;
+  /** Builds a plan's custom work; without it none is offered. */
+  onBuild?: () => void;
+  building?: boolean;
   /** Whose proposal it is, for its report. */
   scope?: "reference-help";
 }) {
@@ -209,6 +214,8 @@ export function ProposalView({
           words={words}
           busy={busy}
           onPart={onPart}
+          onBuild={onBuild}
+          building={building}
           onCancel={onCancel}
           scope={scope}
         />
@@ -262,6 +269,8 @@ export function PlanView({
   words,
   busy,
   onPart,
+  onBuild,
+  building,
   onCancel,
   scope,
 }: {
@@ -269,10 +278,14 @@ export function PlanView({
   words?: Words;
   busy: boolean;
   onPart?: () => void;
+  /** Builds a plan's custom work; without it none is offered. */
+  onBuild?: () => void;
+  building?: boolean;
   onCancel: () => void;
   scope?: "reference-help";
 }) {
   const list = "list-disc space-y-1 pl-5";
+  const build = onBuild && plan.build;
   return (
     <div className="space-y-3 text-sm">
       {!plan.can && plan.note && <p>{plan.note}</p>}
@@ -319,15 +332,38 @@ export function PlanView({
               ))}
             </ul>
           </div>
+          {build && build.adds.length > 0 && (
+            <div>
+              <p className="font-medium">Building it also does this to the app</p>
+              <ul className={list}>
+                {build.adds.map((adds) => (
+                  <li key={adds}>{adds}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {build?.note && <p>{build.note}</p>}
+          {build && <p>{build.estimate}</p>}
         </>
       ) : (
         <p>I don't know a way to build that in this app.</p>
       )}
       {plan.can && plan.note && <p>{plan.note}</p>}
+      {building && (
+        <p role="status">
+          Building it. That can take many minutes; the app stays as it is until all of it is made
+          and tested.
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         {plan.can && onPart && (
           <Button disabled={busy} onClick={onPart}>
             Do the part you can
+          </Button>
+        )}
+        {build && (
+          <Button variant={plan.can ? "ghost" : "primary"} disabled={busy} onClick={onBuild}>
+            Build the rest
           </Button>
         )}
         <Button variant="ghost" disabled={busy} onClick={onCancel}>

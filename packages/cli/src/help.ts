@@ -299,9 +299,10 @@ export const COMMANDS: Command[] = [
     text: [
       "A model proposes the change in plain language; it is applied after you",
       "confirm (--yes applies it directly). When only a part of it can be done it says so;",
-      "--part does that part. Setting up models: docs/ai.md",
+      "--part does that part, and --build has the coder build the rest where one is set up.",
+      "Setting up models and a coder: docs/ai.md",
     ],
-    options: ["yes", "part", "dir"],
+    options: ["yes", "part", "build", "dir"],
   },
   {
     name: "code",

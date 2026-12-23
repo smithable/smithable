@@ -630,9 +630,10 @@ export function Ask({
           : result.output,
       );
       if (result.retry) return;
-      setProposal(undefined);
+      // The part of a plan is in: what is left of it is asked about next, with the request it is of.
+      setProposal(result.rest);
       if (result.ok) {
-        clearRequest(revision);
+        if (!result.rest) clearRequest(revision);
         setJustApplied(true);
         onDone?.();
         if (done.length && !guiding) onChangeApplied?.();
@@ -655,6 +656,38 @@ export function Ask({
       setOutput((error as Error).message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  // "Build the rest": a coder writes it, all of it or nothing, while the app stays as it is.
+  const [building, setBuilding] = useState(false);
+  const buildRest = async () => {
+    if (proposal?.kind !== "plan") return;
+    const { id } = proposal;
+    const revision = proposalRevision.current;
+    onBeginChange?.();
+    onApplyingChange?.(true);
+    setBusy(true);
+    setBuilding(true);
+    try {
+      const result = await api.buildPlan(id, scope);
+      setOutput(result.ok ? `Done. ${result.output}` : "");
+      setProposal(
+        result.ok
+          ? undefined
+          : { kind: "failed", id, usage: "", message: result.output, report: result.report },
+      );
+      if (result.ok) {
+        clearRequest(revision);
+        setJustApplied(true);
+        onDone?.();
+      }
+    } catch (error) {
+      setOutput((error as Error).message);
+    } finally {
+      setBuilding(false);
+      setBusy(false);
+      onApplyingChange?.(false);
     }
   };
 
@@ -1127,6 +1160,8 @@ export function Ask({
                 setProposal(undefined);
               }}
               onPart={() => void takePart()}
+              onBuild={() => void buildRest()}
+              building={building}
               scope={scope}
               onOption={answerQuestion}
               onRefine={(more) => {
