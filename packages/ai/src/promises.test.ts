@@ -228,6 +228,75 @@ test("photos with a place and no picture are named by their records", () => {
   expect(photosToAdd(files, "A painter's site.", new Set())).toEqual([]);
 });
 
+test("a form with no room for a message is not the form to write to the team", () => {
+  /** A public page's form for one kind of record that visitors may add. */
+  const site = (model: string, fields: string) => ({
+    "smithable.yml": SPEC.replace(
+      "pages:\n",
+      `models:\n  Event:\n    fields: { name: string! }\n  ${model}:\n    fields: { ${fields} }\npages:\n`,
+    ).replace("      hero:", `      hero:\n      contact: { form: ${model} }`),
+    "smithable.auth.yml": `${AUTH}  create: [${model}]\n`,
+  });
+  const text = "A public site for a club, with a contact form.";
+  const signUp = site("SignUp", "name: string!, email: email!, agreed: bool!");
+  // Named, and no second form for it: only room to write, if that is what visitors write to the team.
+  const [missing, ...rest] = unkeptPromises(signUp, text);
+  expect(rest).toEqual([]);
+  expect(missing?.what).toBe(FORM);
+  expect(missing?.fix).toContain("already have a form for SignUp, with nowhere to write a message");
+  expect(missing?.fix).not.toContain("addSection");
+  // By what it asks for, whatever it is called.
+  expect(names(site("SignUp", "name: string!, email: email!, message: text!"), text)).toEqual([]);
+  expect(names(site("Lead", "name: string!, phone: phone!, job: string!"), text)).toEqual([]);
+  expect(names(site("Lead", "name: string!, kind: roof | wall"), text)).toEqual([]);
+  expect(names(site("Enquiry", "email: email!, message: string!"), text)).toEqual([]);
+  const person = "firstName: string!, lastName: string!, email: email!";
+  expect(names(site("SignUp", person), text)).toEqual([FORM]);
+  // A phone number is left to be called: that is a way to write to the team.
+  for (const phone of ["phone: phone!", "phone: string!"])
+    expect(names(site("Callback", `name: string!, ${phone}`), text)).toEqual([]);
+  // Only a person's own name says nothing: which project, or which firm, is something to say.
+  for (const about of ["projectName", "companyName", "eventName", "subject", "ort"])
+    expect(names(site("Enquiry", `email: email!, ${about}: string!`), text)).toEqual([]);
+  for (const own of ["name", "fullName", "contactName", "surname", "namn", "efternamn"])
+    expect(names(site("SignUp", `email: email!, ${own}: string!`), text)).toEqual([FORM]);
+  // Also where the email is kept as plain text.
+  for (const reach of ["email", "emailAddress", "epost"])
+    expect(names(site("SignUp", `name: string!, ${reach}: string!`), text)).toEqual([FORM]);
+  // An enquiry with a form and no message gets the room, beside a sign-up that has no form yet.
+  const enquiry = site("Enquiry", "email: email!");
+  const both = {
+    "smithable.yml": enquiry["smithable.yml"].replace(
+      "models:\n",
+      "models:\n  Newsletter:\n    fields: { email: email! }\n",
+    ),
+    "smithable.auth.yml": `${AUTH}  create: [Newsletter, Enquiry]\n`,
+  };
+  expect(unkeptPromises(both, text)[0]?.fix).toMatch(
+    /^Visitors already have a form for Enquiry, .*\(addField, type text\) and add no other form\. /,
+  );
+  // The only page visitors open has its contact section in use: no second one is asked for there.
+  expect(unkeptPromises(both, text)[0]?.fix).not.toContain("addSection");
+});
+
+test("photos that only a private record has a place for are named by it, not passed over", () => {
+  const files = {
+    ...bare,
+    "smithable.yml": SPEC.replace(
+      "pages:\n",
+      "models:\n  Job:\n    fields: { name: string!, photos: pictures }\npages:\n  jobs: { crud: Job }\n",
+    ),
+  };
+  const text = "A website for a builder with photos of finished houses.";
+  expect(names(files, text)).toEqual([]);
+  expect(photosToAdd(files, text, new Set())).toEqual(["Jobs"]);
+  expect(photosToAdd(files, text, new Set(["Job"]))).toEqual([]);
+  // Said once: where visitors are shown photos, their own place is what is missing.
+  const shown = "Visitors see photos of finished houses.";
+  expect(names(files, shown)).toEqual([PHOTOS]);
+  expect(photosToAdd(files, shown, new Set())).toEqual([]);
+});
+
 type Answer = { op: string; args: Record<string, unknown> }[] | string;
 /** The roofer's draft from these answers, one a round and none after them, and what was asked. */
 async function drafted(answers: Answer[], description = ROOFER) {
@@ -258,11 +327,12 @@ async function drafted(answers: Answer[], description = ROOFER) {
   };
 }
 const PUBLIC = { pages: ["home", "projects"], read: ["Project"], create: ["Enquiry"] };
+const ENQUIRY = { email: "email!", message: "text!", about: "Project" };
 const FIRST = [
   { op: "setApp", args: { name: "Fairweather", description: "A roofing firm's work." } },
   { op: "addModel", args: { model: "Project", fields: { name: "string!", about: "text" } } },
   { op: "addPage", args: { page: "projects", model: "Project" } },
-  { op: "addModel", args: { model: "Enquiry", fields: { email: "email!", about: "Project" } } },
+  { op: "addModel", args: { model: "Enquiry", fields: ENQUIRY } },
   { op: "addPage", args: { page: "enquiries", model: "Enquiry" } },
   { op: "addLandingPage", args: { page: "home" } },
   { op: "setPublic", args: PUBLIC },
@@ -682,7 +752,19 @@ test("no remedy opens anything: a form only for what the draft lets visitors add
     ),
     "smithable.auth.yml": `${AUTH}  create: [Enquiry]\n`,
   };
-  expect(form("Visitors send us an enquiry.", open)?.fix).toContain('"form": "Enquiry"');
+  const sent = form("Visitors send us an enquiry.", open)?.fix;
+  expect(sent).toContain('"form": "Enquiry"');
+  // Room to write is asked for only where there is none: a message kept as a string is one.
+  const holds = (fields: string) => ({
+    ...open,
+    "smithable.yml": open["smithable.yml"].replace("email: email!, message: text!", fields),
+  });
+  const short = holds("email: email!, message: string!");
+  expect(form("Visitors send us an enquiry.", short)?.fix).toBe(sent);
+  expect(form("Visitors send us an enquiry.", holds("email: email!"))?.fix).toContain(
+    "When the one is Enquiry, it has nowhere to write a message yet: give it a text field first (addField)",
+  );
+  expect(sent).not.toContain("addField");
   const all = [ROOFER, "Visitors read our blog.", "A site with a FAQ, photos and an about page."];
   for (const text of all)
     for (const { fix } of unkeptPromises(open, text)) {
