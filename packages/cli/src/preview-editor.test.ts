@@ -3,6 +3,7 @@ import {
   BADGES_HIDDEN,
   framedLocally,
   guardUpgrades,
+  listPerRound,
   type Middleware,
   picturesSandboxed,
   previewConfig,
@@ -1341,6 +1342,81 @@ test("a text changed in place and saved with Enter is sent to Studio once, not a
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+test("a server emptied while a request loads its modules answers the next one (T2377)", async () => {
+  // Vite's own module runner: no package here depends on Vite, but Studio's web app does.
+  const { createRequire } = await import("node:module");
+  const studio = createRequire(new URL("../../../apps/studio/package.json", import.meta.url));
+  const { ESModulesEvaluator, ModuleRunner } = await import(studio.resolve("vite/module-runner"));
+  const { moduleRunnerTransform } = await import(studio.resolve("vite"));
+  // As TanStack Start's: the entry makes the handler as it loads, a request then loads the app's
+  // start file, and that imports the library again.
+  const files: Record<string, string> = {
+    "/entry": 'import { make } from "/library"; export const handler = make();',
+    "/library": 'export * from "/core";',
+    "/core": 'import { make } from "/make"; export { make };',
+    "/make": 'export const make = () => async () => (await import("/start")).answer();',
+    "/start":
+      'import { make } from "/library"; import.meta.hot.accept(); export const answer = () => typeof make;',
+  };
+  const run = async (guarded: boolean) => {
+    const asked: string[] = [];
+    const held = new Map<string, () => void>();
+    const hold = new Set<string>();
+    const runner = new ModuleRunner(
+      {
+        hmr: { logger: false },
+        sourcemapInterceptor: false,
+        transport: {
+          connect: () => {},
+          async invoke({ data }: { data: { name: string; data: [string] } }) {
+            if (data.name === "getBuiltins") return { result: [] };
+            const [url] = data.data;
+            asked.push(url);
+            if (hold.delete(url)) await new Promise<void>((go) => held.set(url, go));
+            const code = (await moduleRunnerTransform(files[url], null, url, files[url])).code;
+            return { result: { code, file: url, id: url, url, invalidate: false } };
+          },
+        },
+      },
+      new ESModulesEvaluator(),
+    );
+    if (guarded) listPerRound({ environments: { ssr: { hot: { send: () => {} }, runner } } });
+    const ask = async () => (await runner.import("/entry")).handler();
+    const settled = (answer: Promise<unknown>) => answer.catch((error: Error) => error.message);
+    // A request is loading the start file when the server is emptied.
+    hold.add("/start");
+    const first = settled(ask());
+    await vi.waitFor(() => expect(held.has("/start")).toBe(true));
+    // What is registered for hot updates stays when the list is emptied.
+    const callback = { deps: ["/start"], fn: () => {} };
+    const registered = { id: "/start", callbacks: [callback] };
+    runner.hmrClient.hotModulesMap.set("/start", registered);
+    runner.evaluatedModules.clear();
+    // Another one has the library's core loading, not done, when the first goes on.
+    hold.add("/make");
+    const second = settled(runner.import("/core"));
+    await vi.waitFor(() => expect(held.has("/make")).toBe(true));
+    asked.length = 0;
+    held.get("/start")?.();
+    // The first has begun the library before a third comes, which needs it for the entry.
+    await vi.waitFor(() => expect(asked).toContain("/library"));
+    const third = settled(ask());
+    if (guarded) {
+      // The old load ends with what it had, and leaves the hot updates to the newer module.
+      expect(await first).toBe("function");
+      expect(registered.callbacks[0]).toBe(callback);
+      expect(runner.hmrClient.hotModulesMap.get("/start")).toBe(registered);
+    } else await Promise.race([third, new Promise((r) => setTimeout(r, 2000))]);
+    held.get("/make")?.();
+    const answers = await Promise.all([first, third]);
+    await second;
+    return [...answers, await settled(ask())];
+  };
+  expect(await run(true)).toEqual(["function", "function", "function"]);
+  // Without it Vite still breaks: when this fails, Vite has its own fix and `listPerRound` can go.
+  expect((await run(false))[2]).toMatch(/make\) is not a function/);
 });
 
 test("a compiled file written without the watcher's word is taken in again at settled (T2369)", async () => {

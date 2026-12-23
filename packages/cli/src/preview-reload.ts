@@ -1,6 +1,22 @@
 import { statSync } from "node:fs";
 import type { Middleware, UpgradeServer } from "./preview-guard.js";
 
+/** The parts of Vite's module runner the plugin uses. */
+export interface Runner {
+  evaluatedModules: { clear(): void };
+  import?(url: string): Promise<unknown>;
+  /** Where the modules it runs register for hot updates. */
+  hmrClient?: object;
+}
+
+/** The same object with maps of its own: what the original's hold now, or nothing. */
+function ownMaps<T extends object>(original: T, filled: boolean): T {
+  const own = Object.assign(Object.create(Object.getPrototypeOf(original)), original);
+  for (const [key, value] of Object.entries(original))
+    if (value instanceof Map) own[key] = new Map(filled ? value : []);
+  return own;
+}
+
 /** The parts of Vite's dev server the plugin uses. */
 export interface DevServer {
   watcher: { on(event: string, listener: (file: string) => void): void };
@@ -14,7 +30,7 @@ export interface DevServer {
       /** Whom the environment serves: the browser ("client") or the server. */
       config?: { consumer?: "client" | "server" };
       /** The module runner in this process (a runnable environment, as TanStack Start's ssr). */
-      runner?: { evaluatedModules: { clear(): void } };
+      runner?: Runner;
       moduleGraph?: {
         getModulesByFile(file: string): Set<unknown> | undefined;
         invalidateModule(module: unknown): void;
@@ -71,6 +87,37 @@ export function reloadServer(server: Pick<DevServer, "environments">) {
     environment.moduleGraph?.invalidateAll();
     if (environment.runner) environment.runner.evaluatedModules.clear();
     else environment.hot.send({ type: "full-reload", path: "*" });
+  }
+}
+
+/**
+ * A server's module runner can be emptied (`reloadServer`, or Vite's own full reload) while requests
+ * are loading modules. Vite lets those loads go on in the emptied list, among the modules of newer
+ * requests, and then takes a module that is still loading for a circular import. Either a request
+ * hung, or the app's entry ran before `createStartHandler` was there; Vite keeps a module's
+ * failure, so every request failed until the next change (T2377). So the loads under way keep a
+ * list of their own, as it was, and only later requests begin in the emptied one. What the modules
+ * of an old load register for hot updates goes nowhere. Vite's own fixes (its #22369 and #23009)
+ * leave this case out.
+ */
+export function listPerRound(server: Pick<DevServer, "environments">) {
+  for (const [name, environment] of Object.entries(server.environments ?? {})) {
+    const runner = browser(name, environment) ? undefined : environment.runner;
+    const load = runner?.import;
+    if (!runner || !load) continue;
+    const modules = runner.evaluatedModules;
+    const clear = modules.clear;
+    // The runner as one round's loads see it, with the modules it is fetching for them.
+    const begin = (): Runner =>
+      Object.assign(Object.create(runner), { concurrentModuleNodePromises: new Map() });
+    let round = begin();
+    runner.import = (url) => load.call(round, url);
+    modules.clear = () => {
+      round.evaluatedModules = ownMaps(modules, true);
+      if (runner.hmrClient) round.hmrClient = ownMaps(runner.hmrClient, false);
+      round = begin();
+      clear.call(modules);
+    };
   }
 }
 

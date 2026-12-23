@@ -29,7 +29,7 @@ export {
   tokenGuard,
   type UpgradeServer,
 } from "./preview-guard.js";
-export { holdFullReloads, reloadServer, unseen } from "./preview-reload.js";
+export { holdFullReloads, listPerRound, reloadServer, unseen } from "./preview-reload.js";
 export { BADGES_HIDDEN, RUNTIME } from "./preview-runtime.js";
 
 import {
@@ -44,6 +44,7 @@ import {
   type DevServer,
   fileStamp,
   holdFullReloads,
+  listPerRound,
   reloadServer,
   unseen,
 } from "./preview-reload.js";
@@ -208,6 +209,7 @@ export function smithableEditor(
       }
       // Last of the headers, so a picture's policy is the one sent.
       server.middlewares.use(picturesSandboxed);
+      listPerRound(server);
       if (options.holdUpdates) holdFullReloads(server);
       let changed = 0;
       let tree: string | undefined;
