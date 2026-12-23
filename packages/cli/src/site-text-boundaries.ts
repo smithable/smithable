@@ -1,29 +1,45 @@
 /**
- * Keeps the words of two separate controls apart (T3984): read as one text, a "Close" button and a
- * "Show more" link look like a person's name. A mark goes between words of two different buttons,
- * links or headings only, so a name inside one of them, across inline formatting, or between one
- * and the plain words beside it, is read as before.
+ * Keeps the words of separate parts of a page apart (T3984): read as one text, a "Close" button
+ * and a "Show more" link look like a person's name. A mark goes where the words of a heading end or
+ * begin, and between two different buttons or links, so a name inside one of them, across inline
+ * formatting, or between a link and the plain words beside it, is read as before. The mark parts
+ * names only: a role is still read as standing beside a name across it.
  */
 
-import type { HTMLElement, Node, TextNode } from "node-html-parser";
+import type { HTMLElement, TextNode } from "node-html-parser";
 
-const CONTROL = /^(?:a|button|h[1-6])$/i;
+/** A visible character that is no letter, space or format mark, so that it survives cleaning. */
+export const MARK = "¦";
 
-export function separateControls(root: HTMLElement): HTMLElement {
-  // The outermost control holding the last words read, if any.
-  let last: Node | undefined;
-  const walk = (node: HTMLElement, control: Node | undefined) => {
+const HEADING = /^h[1-6]$/i;
+const CONTROL = /^(?:a|button)$/i;
+
+/** The page's text with the marks in; the tree is left as it was. */
+export function separatedText(root: HTMLElement): string {
+  const marked: [TextNode, string][] = [];
+  let last: HTMLElement | undefined;
+  let started = false;
+  const walk = (node: HTMLElement, part: HTMLElement | undefined) => {
     for (const child of node.childNodes) {
       if (child.nodeType === 1) {
         const element = child as HTMLElement;
-        walk(element, control ?? (CONTROL.test(element.rawTagName) ? element : undefined));
-      } else if (child.nodeType === 3 && (child as TextNode).rawText.trim()) {
+        const tag = element.rawTagName ?? "";
+        // A heading is a part of its own also inside a link; otherwise the outermost control is.
+        walk(element, HEADING.test(tag) ? element : (part ?? (CONTROL.test(tag) ? element : part)));
+      } else if (child.nodeType === 3 && (child as TextNode).text.trim()) {
         const text = child as TextNode;
-        if (control && last && control !== last) text.rawText = ` · ${text.rawText}`;
-        last = control;
+        const heading = (e: HTMLElement | undefined) => !!e && HEADING.test(e.rawTagName);
+        if (started && part !== last && (heading(part) || heading(last) || (part && last))) {
+          marked.push([text, text.rawText]);
+          text.rawText = ` ${MARK} ${text.rawText}`;
+        }
+        last = part;
+        started = true;
       }
     }
   };
   walk(root, undefined);
-  return root;
+  const out = root.structuredText;
+  for (const [text, raw] of marked) text.rawText = raw;
+  return out;
 }

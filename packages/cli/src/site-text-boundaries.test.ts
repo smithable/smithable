@@ -3,17 +3,17 @@ import { parse } from "node-html-parser";
 import { expect, test } from "vitest";
 import { extractImageContexts } from "./image-context.js";
 import { visibleSourceText } from "./site-bundle.js";
-import { extractSiteFacts, siteFactsResult } from "./site-facts.js";
+import { extractSiteFacts } from "./site-facts.js";
 import { projectSitePersonal } from "./site-personal.js";
-import { separateControls } from "./site-text-boundaries.js";
+import { separatedText } from "./site-text-boundaries.js";
 import { digest } from "./website-input.js";
 
 const address = "https://business.example/";
 const page = (body: string) =>
   `<meta property="og:site_name" content="Harbour"><script type="application/ld+json">{"@type":"LocalBusiness","name":"Harbour","url":"${address}"}</script>${body}`;
 
-/** The names held, read as a website's build reads a page. */
-function names(body: string): string[] {
+/** What is held, read as a website's build reads a page. */
+function personal(body: string) {
   const html = page(body);
   const text = visibleSourceText(html);
   const { personalMap } = projectSitePersonal({
@@ -22,8 +22,13 @@ function names(body: string): string[] {
     sourceCorpus: { version: 1, pages: [{ id: "p1", text, sha256: digest(text) }] },
     pages: [{ id: "p1", url: address, html }],
   });
-  return personalMap.entries.filter((e) => e.kind === "name").map((e) => e.original);
+  return personalMap;
 }
+
+const names = (body: string) =>
+  personal(body)
+    .entries.filter((e) => e.kind === "name")
+    .map((e) => e.original);
 
 const controls = [
   '<div class="team"><button>Close</button><a href="/more">Show more</a></div>',
@@ -32,40 +37,57 @@ const controls = [
   "<p>Contact our team</p>\n<button>Close</button>\n<button>Show more</button>",
 ];
 
-test("separate buttons, links and headings make no name", () => {
-  for (const body of controls) expect(names(body), body).toEqual([]);
-  expect(JSON.stringify(siteFactsResult(page(controls[0] as string), address))).not.toContain(
-    "(sample",
-  );
-});
+// Names held before the marks, which must stay held.
+const held = [
+  "<p>Our owner Anna Berglund.</p>",
+  "<p>Our owner <b>Anna</b> <i>Berglund</i>.</p>",
+  '<p>Our owner <a href="/anna">Anna</a> Berglund.</p>',
+  '<h3><a href="/anna">Anna</a> Berglund</h3><p class="team">owner</p>',
+  '<div class="team"><a href="/anna"><span>Anna</span> <span>Berglund</span></a></div>',
+  '<div class="team"><div>Anna</div><div>Berglund</div></div>',
+  "<h2>Our Team</h2><h3>Anna Berglund</h3>",
+  "<h3>Anna Berglund</h3><h4>Owner</h4>",
+  "<h2>Meet the owner</h2><h3>Anna Berglund</h3>",
+  '<a href="/o">Owner</a> <a href="/a">Anna Berglund</a>',
+  '<button aria-label="Owner">x</button><button aria-label="Anna Berglund">y</button>',
+];
 
-test("a name is still found in one element, across inline formatting and beside a control", () => {
+test("separate buttons, links, headings, labels and captions make no name", () => {
   for (const body of [
-    "<p>Our owner Anna Berglund.</p>",
-    "<p>Our owner <b>Anna</b> <i>Berglund</i>.</p>",
-    '<p>Our owner <a href="/anna">Anna</a> Berglund.</p>',
-    '<h3><a href="/anna">Anna</a> Berglund</h3><p class="team">owner</p>',
-    '<div class="team"><a href="/anna"><span>Anna</span> <span>Berglund</span></a></div>',
-    '<div class="team"><div>Anna</div><div>Berglund</div></div>',
+    ...controls,
+    '<div class="team"><h3>Anna</h3><p>The quickest way in.</p></div>',
+    '<div class="team"><a href="/q"><h3>Anna</h3><h4>The quickest way</h4></a></div>',
+    '<div class="team"><a href="/a">Close</a>&nbsp;<a href="/b">Show more</a></div>',
+    '<p>Our team</p><button aria-label="Close">x</button><button aria-label="Show more">y</button>',
+    '<figure><img src="/a.jpg" alt=""><figcaption><a href="/a">Close</a> <a href="/b">Show more</a></figcaption></figure>',
+    '<nav><a href="/1">Driver Instructor</a> <a href="/2">Motorway Lessons</a> <a href="/3">Prices</a> <a href="/4">Booking Line</a></nav>',
   ])
-    expect(names(body), body).toContain("Anna Berglund");
+    expect(names(body), body).toEqual([]);
 });
 
-test("an address and a number are still held", () => {
-  const html = page(
-    '<a href="mailto:anna@example.test">anna@example.test</a><a href="tel:+3581812345">+358 18 123 45</a>',
-  );
-  const text = visibleSourceText(html);
-  expect(text).toContain("anna@example.test · +358 18 123 45");
-  const found = names(
-    '<a href="mailto:anna@example.test">anna@example.test</a><button>Close</button>',
-  );
-  expect(found).toEqual([]);
+test("a name held before is still held", () => {
+  for (const body of held) expect(names(body), body).toContain("Anna Berglund");
 });
 
-test("only a change of control is marked", () => {
-  const text = separateControls(
-    parse("<a>One <b>two</b></a> plain <button>three</button><h2>four</h2>"),
-  ).structuredText;
-  expect(text.replace(/\s+/g, " ")).toBe("One two plain three · four");
+test("an address, a mail address and a number are still held", () => {
+  const entries = (body: string) => personal(body).entries.map((e) => `${e.kind}:${e.original}`);
+  expect(
+    entries(
+      '<a href="mailto:anna@example.test">anna@example.test</a><a href="tel:+3581812345">+358 18 123 45</a>',
+    ),
+  ).toEqual(
+    expect.arrayContaining(["email:anna@example.test", expect.stringMatching(/^phone:\+358/)]),
+  );
+  expect(entries('<div class="staff"><h4><address>Storgatan 12</address></h4></div>')).toContain(
+    "address:Storgatan 12",
+  );
+});
+
+test("marking leaves the page as it was", () => {
+  const root = parse(
+    "<a>One <b>two</b></a> plain <button>three</button><button>four</button><h2>five</h2>six",
+  );
+  const before = root.toString();
+  expect(separatedText(root).replace(/\s+/g, " ")).toBe("One two plain three ¦ four ¦ five ¦ six");
+  expect(root.toString()).toBe(before);
 });

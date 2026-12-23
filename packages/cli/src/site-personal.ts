@@ -11,7 +11,7 @@ import {
   type SiteFacts,
   UNLABELED_CONTACT_ACTION,
 } from "./site-facts.js";
-import { separateControls } from "./site-text-boundaries.js";
+import { MARK, separatedText } from "./site-text-boundaries.js";
 
 export { parseSitePersonalMap } from "./site-personal-map.js";
 export { replaceSitePersonalText, sitePersonalReplacer } from "./site-personal-replace.js";
@@ -165,6 +165,8 @@ export function projectSitePersonal(
       value.includes("?") && value.includes("+")
         ? searchable(value, true).text
         : normalizeSitePersonalText(value);
+    // The marks part names, never a role from its name: what stands beside one is read without them.
+    const spaced = text.replaceAll(MARK, " ");
     for (const match of text.matchAll(
       /[\p{L}\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu,
     ))
@@ -233,7 +235,7 @@ export function projectSitePersonal(
           .map((role) => `[${role[0]?.toUpperCase()}${role[0]}]${role.slice(1)}`)
           .join(
             "|",
-          )})\\s+(\\p{Lu}[\\p{L}'’-]+(?:\\s+\\p{Lu}[\\p{L}'’-]+){1,3})(?=["'”’)]*[.!?,]|\\s+\\p{Ll})`,
+          )})[\\s${MARK}]+(\\p{Lu}[\\p{L}'’-]+(?:\\s+\\p{Lu}[\\p{L}'’-]+){1,3})(?=["'”’)]*[.!?,]|[\\s${MARK}]+\\p{Ll})`,
         "gu",
       ),
     ))
@@ -254,8 +256,8 @@ export function projectSitePersonal(
       }
       while (parts.at(-1) && stop.has(parts.at(-1)?.toLowerCase() ?? ""))
         if (persons.split("|").includes(parts.pop()?.toLowerCase() ?? "")) person = true;
-      const before = text.slice(Math.max(0, at - 120), at),
-        after = text.slice(at + match[0].length, at + match[0].length + 120);
+      const before = spaced.slice(Math.max(0, at - 120), at),
+        after = spaced.slice(at + match[0].length, at + match[0].length + 120);
       person ||= personBefore.test(before.slice(-30)) || personAfter.test(after.slice(0, 30));
       // A menu read as text is one long run of capitals ("Driver Instructor Training Motorway
       // Lessons Prices"): a role among them is an entry, not what the next words are.
@@ -284,8 +286,8 @@ export function projectSitePersonal(
         !CONTACT_US.test(match[0]) &&
         (names ||
           prefixed ||
-          beforeRole.test(text.slice(Math.max(0, at - 30), at)) ||
-          afterRole.test(text.slice(at + match[0].length, at + match[0].length + 30)))
+          beforeRole.test(before.slice(-30)) ||
+          afterRole.test(after.slice(0, 30)))
       ) {
         labels.add(name);
       }
@@ -412,7 +414,7 @@ export function projectSitePersonal(
     for (const element of root.querySelectorAll(
       '[itemtype$="/Person"], [itemprop="author"], [rel="author"], .author, .staff, .team, .person',
     ))
-      scan(separateControls(element).structuredText, "person");
+      scan(separatedText(element), "person");
     for (const element of root.querySelectorAll(
       '[itemprop="email"], [itemprop="telephone"], [itemprop="streetAddress"], address',
     )) {
