@@ -4,8 +4,8 @@ import { expect, test } from "vitest";
 import { extractImageContexts } from "./image-context.js";
 import { visibleSourceText } from "./site-bundle.js";
 import { extractSiteFacts } from "./site-facts.js";
-import { projectSitePersonal } from "./site-personal.js";
-import { separatedText } from "./site-text-boundaries.js";
+import { projectSitePersonal, replaceSitePersonalText } from "./site-personal.js";
+import { separatedText, unmarked } from "./site-text-boundaries.js";
 import { digest } from "./website-input.js";
 
 const address = "https://business.example/";
@@ -97,4 +97,25 @@ test("only a label is marked, and the page is left as it was", () => {
   const before = root.toString();
   expect(separatedText(root).replace(/\s+/g, " ")).toBe("One two plain ThreeFour ¦ Five more six");
   expect(root.toString()).toBe(before);
+});
+
+test("without its marks the page reads exactly as before", () => {
+  for (const body of [
+    ...held,
+    ...controls,
+    "<h2>Five</h2> <a>Six</a>&nbsp;<a>Seven more</a>\n  <button> Eight more </button>",
+    '<a href="/a">info@studio.</a><a href="/b">Design enquiries</a>',
+  ]) {
+    const root = parse(body);
+    expect(unmarked(separatedText(root)), body).toBe(root.structuredText);
+  }
+});
+
+test("an address written across two links is held, and replaced across a mark", () => {
+  const map = personal('<a href="/a">info@studio.</a><a href="/b">Design enquiries</a>');
+  expect(map.entries.map((e) => e.original)).toContain("info@studio.Design");
+  const spaced = personal('<a href="/a">Storgatan</a> <a href="/b">12 info@example.test</a>');
+  const held = spaced.entries.map((e) => e.original);
+  expect(held).toContain("Storgatan 12");
+  expect(replaceSitePersonalText("Storgatan ¦ 12", spaced)).not.toContain("Storgatan");
 });

@@ -1,5 +1,4 @@
 // Deterministic local projection. The map is private source data, never model context.
-
 import { randomBytes } from "node:crypto";
 import { parse } from "node-html-parser";
 import type { SiteImageContext } from "./image-context.js";
@@ -11,7 +10,7 @@ import {
   type SiteFacts,
   UNLABELED_CONTACT_ACTION,
 } from "./site-facts.js";
-import { MARK, separatedText } from "./site-text-boundaries.js";
+import { separatedText, unmarked } from "./site-text-boundaries.js";
 
 export { parseSitePersonalMap } from "./site-personal-map.js";
 export { replaceSitePersonalText, sitePersonalReplacer } from "./site-personal-replace.js";
@@ -165,13 +164,13 @@ export function projectSitePersonal(
       value.includes("?") && value.includes("+")
         ? searchable(value, true).text
         : normalizeSitePersonalText(value);
-    // The marks part names, never a role from its name: what stands beside one is read without them.
-    const spaced = text.replaceAll(MARK, " ");
-    for (const match of text.matchAll(
+    // The marks only part the words of a name: everything else reads the page without them.
+    const plain = unmarked(text);
+    for (const match of plain.matchAll(
       /[\p{L}\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu,
     ))
       add("email", match[0]);
-    const phoneText = text.replace(
+    const phoneText = plain.replace(
       /(?<!\d[ .-]?)\b(?:(?:\d{1,2}[.:]\d{2}|\d{4})\s*[-–]\s*(?:\d{1,2}[.:]\d{2}|\d{4})|[12]\d{3}[- ](?:0?[1-9]|1[0-2])[- ](?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])[./ -](?:0?[1-9]|1[0-2])[./ -][12]\d{3}|(?:0?[1-9]|[12]\d|3[01])[./-](?:0?[1-9]|1[0-2])[./-]\d{2})\b(?![ .-]\d)/gu,
       (part) => " ".repeat(part.length),
     );
@@ -184,7 +183,7 @@ export function projectSitePersonal(
       for (const match of phoneText.matchAll(pattern))
         if (match[0].replace(/\D/g, "").length >= 7) {
           const at = match.index ?? 0,
-            context = text.slice(Math.max(0, at - 16), at + match[0].length + 16);
+            context = plain.slice(Math.max(0, at - 16), at + match[0].length + 16);
           if (
             !/[+().-]/u.test(match[0]) &&
             /(?:€|£|:-|\bkr\b|\bEUR\b|\bUSD\b|\$|\bSEK\b)/iu.test(context) &&
@@ -198,7 +197,7 @@ export function projectSitePersonal(
             continue;
           add("phone", match[0]);
         }
-    for (const match of text.matchAll(
+    for (const match of plain.matchAll(
       /(?<![\p{L}\p{N}])(?:\d{1,5}\s+\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*){0,3}\s+(?:Street|Road|Lane|Avenue|Way|Drive|St\.|Rd\.|Ave\.)|\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*){0,2}\s+(?:Street|Road|Lane|Avenue|Way|Drive|St\.|Rd\.|Ave\.)\s+\d{1,5}[a-zA-Z]?|\p{Lu}[\p{L}'’-]*(?:gatan|vägen|tie|katu)\s+\d{1,5}[a-zA-Z]?)(?![\p{L}\p{N}])/gu,
     ))
       add("address", match[0]);
@@ -228,14 +227,14 @@ export function projectSitePersonal(
       ...roleWords.split("|"),
     ]);
     // A sentence that ends or goes on after the name is no menu, however many capitals come before.
-    for (const match of text.matchAll(
+    for (const match of plain.matchAll(
       new RegExp(
         `(?<!\\p{L})(?:${persons
           .split("|")
           .map((role) => `[${role[0]?.toUpperCase()}${role[0]}]${role.slice(1)}`)
           .join(
             "|",
-          )})[\\s${MARK}]+(\\p{Lu}[\\p{L}'’-]+(?:\\s+\\p{Lu}[\\p{L}'’-]+){1,3})(?=["'”’)]*[.!?,]|[\\s${MARK}]+\\p{Ll})`,
+          )})\\s+(\\p{Lu}[\\p{L}'’-]+(?:\\s+\\p{Lu}[\\p{L}'’-]+){1,3})(?=["'”’)]*[.!?,]|\\s+\\p{Ll})`,
         "gu",
       ),
     ))
@@ -256,8 +255,11 @@ export function projectSitePersonal(
       }
       while (parts.at(-1) && stop.has(parts.at(-1)?.toLowerCase() ?? ""))
         if (persons.split("|").includes(parts.pop()?.toLowerCase() ?? "")) person = true;
-      const before = spaced.slice(Math.max(0, at - 120), at),
-        after = spaced.slice(at + match[0].length, at + match[0].length + 120);
+      const before = unmarked(text.slice(Math.max(0, at - 240), at)).slice(-120),
+        after = unmarked(text.slice(at + match[0].length, at + match[0].length + 240)).slice(
+          0,
+          120,
+        );
       person ||= personBefore.test(before.slice(-30)) || personAfter.test(after.slice(0, 30));
       // A menu read as text is one long run of capitals ("Driver Instructor Training Motorway
       // Lessons Prices"): a role among them is an entry, not what the next words are.

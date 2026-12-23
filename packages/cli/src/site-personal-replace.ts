@@ -88,6 +88,8 @@ export function searchable(value: string, queryPlus = false): SearchText {
       current = { text: parts.join(""), starts, ends };
     }
     transform(/\p{Cf}/gu, () => "");
+    // A mark between a page's labels (site-text-boundaries) hides nothing that is held.
+    transform(/¦ /gu, () => "");
     transform(new RegExp(HTML_REFERENCE), (text) => new TextNode(text).text);
     transform(new RegExp(PERCENT_SCALAR), decodePercent);
     transform(

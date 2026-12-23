@@ -11,6 +11,12 @@ import type { HTMLElement, TextNode } from "node-html-parser";
 /** A visible character that is no letter, space or format mark, so that it survives cleaning. */
 export const MARK = "¦";
 
+/** The text without its marks: the page as it reads, for every reader but the one of names. */
+export const unmarked = (text: string) => text.replaceAll(`${MARK} `, "");
+
+// Holds a mark's place until it is seen whether the page has a space there.
+const PLACE = "\uE000";
+
 const PART = /^(?:a|button|h[1-6])$/i;
 
 /** A capitalised word and then a small one ("Show more", "The quickest way"): no surname alone. */
@@ -36,7 +42,7 @@ export function separatedText(root: HTMLElement): string {
         // One inside the other is one label, however its words are wrapped.
         if (part && last && !holds(part, last) && !holds(last, part) && opensLabel(part.text)) {
           marked.push([text, text.rawText]);
-          text.rawText = ` ${MARK} ${text.rawText}`;
+          text.rawText = text.rawText.replace(/^\s*/, `$&${PLACE}`);
         }
         last = part;
       }
@@ -45,5 +51,6 @@ export function separatedText(root: HTMLElement): string {
   walk(root, undefined);
   const out = root.structuredText;
   for (const [text, raw] of marked) text.rawText = raw;
-  return out;
+  // Only where there is a space already: no address or number without one is ever split.
+  return out.replace(/(?<=\s)\uE000/gu, `${MARK} `).replaceAll(PLACE, "");
 }
