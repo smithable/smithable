@@ -1,6 +1,17 @@
 import { statSync } from "node:fs";
 import type { Middleware, UpgradeServer } from "./preview-guard.js";
 
+/** The parts of Vite's module runner the plugin uses; `cachedRequest` is private to Vite. */
+export interface Runner {
+  evaluatedModules: { clear(): void };
+  cachedRequest?(
+    url: string,
+    module: { importers: Set<string> },
+    path?: string[],
+    metadata?: unknown,
+  ): Promise<unknown>;
+}
+
 /** The parts of Vite's dev server the plugin uses. */
 export interface DevServer {
   watcher: { on(event: string, listener: (file: string) => void): void };
@@ -14,7 +25,7 @@ export interface DevServer {
       /** Whom the environment serves: the browser ("client") or the server. */
       config?: { consumer?: "client" | "server" };
       /** The module runner in this process (a runnable environment, as TanStack Start's ssr). */
-      runner?: { evaluatedModules: { clear(): void } };
+      runner?: Runner;
       moduleGraph?: {
         getModulesByFile(file: string): Set<unknown> | undefined;
         invalidateModule(module: unknown): void;
@@ -71,6 +82,37 @@ export function reloadServer(server: Pick<DevServer, "environments">) {
     environment.moduleGraph?.invalidateAll();
     if (environment.runner) environment.runner.evaluatedModules.clear();
     else environment.hot.send({ type: "full-reload", path: "*" });
+  }
+}
+
+/**
+ * A server's module runner can be emptied (`reloadServer`, or Vite's own full reload) while a request
+ * is loading modules. That load goes on with the path of imports it has come by, and Vite takes a
+ * module on the path that is still loading for a circular import and hands it over half done. In the
+ * new list it is another request's module: the app's entry then ran before `createStartHandler` was
+ * there, and Vite keeps a module's failure, so every request failed until the next change (T2377).
+ * So a load from before starts a path of its own in the new list. Vite's own fixes (its #22369 and
+ * #23009) leave out a list that was emptied.
+ */
+export function freshPaths(server: Pick<DevServer, "environments">) {
+  for (const [name, environment] of Object.entries(server.environments ?? {})) {
+    const runner = browser(name, environment) ? undefined : environment.runner;
+    const load = runner?.cachedRequest?.bind(runner);
+    if (!runner || !load) continue;
+    const modules = runner.evaluatedModules;
+    const clear = modules.clear.bind(modules);
+    let round = 0;
+    modules.clear = () => {
+      round++;
+      clear();
+    };
+    runner.cachedRequest = (url, module, path = [], metadata) => {
+      const start = `request ${round}`;
+      const loading = load(url, module, path[0] === start ? path : [start], metadata);
+      // Noted as if a module had imported this one; Vite finds a server's entries by having none.
+      module.importers.delete(start);
+      return loading;
+    };
   }
 }
 

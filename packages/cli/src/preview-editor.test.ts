@@ -2,6 +2,7 @@ import { expect, test, vi } from "vitest";
 import {
   BADGES_HIDDEN,
   framedLocally,
+  freshPaths,
   guardUpgrades,
   type Middleware,
   picturesSandboxed,
@@ -1341,6 +1342,65 @@ test("a text changed in place and saved with Enter is sent to Studio once, not a
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+test("a server emptied while a request loads its modules answers the next one (T2377)", async () => {
+  // Vite's own module runner: no package here depends on Vite, but Studio's web app does.
+  const { createRequire } = await import("node:module");
+  const studio = createRequire(new URL("../../../apps/studio/package.json", import.meta.url));
+  const { ESModulesEvaluator, ModuleRunner } = await import(studio.resolve("vite/module-runner"));
+  const { moduleRunnerTransform } = await import(studio.resolve("vite"));
+  // As TanStack Start's: the entry makes the handler as it loads, a request then loads the app's
+  // start file, and that imports the library again.
+  const files: Record<string, string> = {
+    "/entry": 'import { make } from "/library"; export const handler = make();',
+    "/library": 'export * from "/core";',
+    "/core": 'import { make } from "/make"; export { make };',
+    "/make": 'export const make = () => async () => (await import("/start")).answer();',
+    "/start": 'import { make } from "/library"; export const answer = () => typeof make;',
+  };
+  const run = async (guarded: boolean) => {
+    const held = new Map<string, () => void>();
+    const hold = new Set<string>();
+    const runner = new ModuleRunner(
+      {
+        hmr: false,
+        sourcemapInterceptor: false,
+        transport: {
+          async invoke({ data }: { data: { name: string; data: [string] } }) {
+            if (data.name === "getBuiltins") return { result: [] };
+            const [url] = data.data;
+            if (hold.delete(url)) await new Promise<void>((go) => held.set(url, go));
+            const code = (await moduleRunnerTransform(files[url], null, url, files[url])).code;
+            return { result: { code, file: url, id: url, url, invalidate: false } };
+          },
+        },
+      },
+      new ESModulesEvaluator(),
+    );
+    if (guarded) freshPaths({ environments: { ssr: { hot: { send: () => {} }, runner } } });
+    const ask = async () => (await runner.import("/entry")).handler();
+    const settled = (answer: Promise<unknown>) => answer.catch((error: Error) => error.message);
+    // A request is loading the start file when the server is emptied.
+    hold.add("/start");
+    const first = settled(ask());
+    await vi.waitFor(() => expect(held.has("/start")).toBe(true));
+    runner.evaluatedModules.clear();
+    // Another one has the library's core loading, not done, when the first goes on.
+    hold.add("/make");
+    const second = settled(runner.import("/core"));
+    await vi.waitFor(() => expect(held.has("/make")).toBe(true));
+    held.get("/start")?.();
+    const third = settled(ask());
+    await new Promise((r) => setTimeout(r, 50));
+    held.get("/make")?.();
+    await Promise.all([first, second, third]);
+    const entry = runner.evaluatedModules.getModuleByUrl("/entry");
+    return [await settled(ask()), entry.importers.size];
+  };
+  expect(await run(true)).toEqual(["function", 0]);
+  // Without it Vite still breaks: when this fails, Vite has its own fix and `freshPaths` can go.
+  expect((await run(false))[0]).toMatch(/make\) is not a function/);
 });
 
 test("a compiled file written without the watcher's word is taken in again at settled (T2369)", async () => {
