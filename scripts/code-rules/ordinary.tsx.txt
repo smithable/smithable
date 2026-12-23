@@ -73,3 +73,13 @@ export function z(request: Request, allowed: Set<string>) {
   }
   return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
 }
+export function listedOnly(request: Request, allowed: string[]) {
+  if (allowed.includes(request.headers.get("origin") ?? "")) {
+    return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+  }
+  return new Response("x");
+}
+export function refusedFirst(request: Request, allowed: Set<string>) {
+  if (!request.headers.get("origin") || !allowed.has(request.headers.get("origin")!)) throw new Error("unknown site");
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+}

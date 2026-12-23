@@ -206,12 +206,23 @@ export const CODE_RULES: Rule[] = [
       },
     },
     { "metavariable-regex": { metavariable: "$NAME", regex: "(?i)[\"']?origin[\"']?$" } },
-    // One that was looked up in a list on the way here.
-    ...[
-      "if (<... $LIST.includes(<... $ASKED.headers.get(...) ...>) ...>) { ... }\n...",
-      "if (<... $LIST.has(<... $ASKED.headers.get(...) ...>) ...>) { ... }\n...",
-      "if (<... $LIST.includes(<... $ASKED.headers.get(...) ...>) ...>) return ...;\n...",
-      "if (<... $LIST.has(<... $ASKED.headers.get(...) ...>) ...>) return ...;\n...",
-    ].map((pattern) => ({ "pattern-not-inside": pattern })),
+    // The same header of the same request, given back only where a list has it.
+    ...["includes", "has"]
+      .flatMap((has) =>
+        ["", " ?? $OTHER", " || $OTHER", "!"].map(
+          (rest) => `$LIST.${has}($REQUEST.headers.get($NAME)${rest})`,
+        ),
+      )
+      .flatMap((listed) => [
+        `if (${listed}) { ... }`,
+        `if (${listed}) return ...;`,
+        ...[`!${listed}`, `$FIRST || !${listed}`].flatMap((refused) => [
+          `if (${refused}) return ...;\n...`,
+          `if (${refused}) { ... return ...; }\n...`,
+          `if (${refused}) throw ...;\n...`,
+          `if (${refused}) { ... throw ...; }\n...`,
+        ]),
+      ])
+      .map((pattern) => ({ "pattern-not-inside": pattern })),
   ),
 ];

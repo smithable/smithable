@@ -76,3 +76,25 @@ export const Changed = ({ note }: { note: string }) => {
   markup.__html = note; // raw-html
   return <p dangerouslySetInnerHTML={markup} />;
 };
+export function onlyLogged(request: Request, allowed: string[]) {
+  if (!allowed.includes(request.headers.get("origin") ?? "")) console.warn("unknown site");
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+}
+export function loggedInBlock(request: Request, allowed: string[]) {
+  if (!allowed.includes(request.headers.get("origin") ?? "")) {
+    console.warn("unknown site");
+  }
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+}
+export function otherHeader(request: Request, allowed: string[]) {
+  if (!allowed.includes(request.headers.get("accept") ?? "")) return new Response(null, { status: 406 });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+}
+export function otherRequest(request: Request, first: Request, allowed: string[]) {
+  if (!allowed.includes(first.headers.get("origin") ?? "")) return new Response(null, { status: 403 });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+}
+export function wrongWay(request: Request, blocked: string[]) {
+  if (blocked.includes(request.headers.get("origin") ?? "")) return new Response(null, { status: 403 });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+}
