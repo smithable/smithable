@@ -98,7 +98,10 @@ case "$a" in
   "run list"*) echo 1 ;;
   *"--json baseRefName,labels"*".baseRefName, .labels[].name"*) printf '%s\\n' "\${BASE_REF:-main}"; printf '%s\\n' "$LABELS" | tr ',' '\\n' ;;
   "workflow run"*) touch "$d/dispatched" ;;
+  # Which run each check is of: asked last before the merge.
+  *"--json statusCheckRollup"*detailsUrl*) [ -z "$ROLLUP_FAIL" ] || exit 1; printf '%b' "\${RUNS_CHECKS:-1\\tcheck\\tSUCCESS\\n1\\tsite\\tSUCCESS\\n}" ;;
   *"--json statusCheckRollup"*) touch "$d/waiting"; printf 'check\\tCOMPLETED\\tSUCCESS\\n' ;;
+  "api repos/o/r/actions/variables/WIDE_LANE --jq .value") [ -n "$WIDE_LANE" ] && echo "$WIDE_LANE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
   *"--json state "*|*"--json state") landed && echo MERGED || echo OPEN ;;
   *"--json headRefName,baseRefName"*) echo "false c/x main" ;;
   *"--json baseRefName -q"*) echo main ;;
@@ -298,6 +301,39 @@ test("a failed check merges nothing", () => {
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.match(run.stdout, /a check failed/);
   assert.ok(!existsSync(join(dir, "merging")));
+});
+
+// T4837: a head on which only the wide lane's short checks ran.
+test("a head of the wide lane merges only while the lane is on", () => {
+  const ran = (run, jobs) =>
+    Object.entries(jobs)
+      .map(([name, result]) => `${run}\\t${name}\\t${result}\\n`)
+      .join("");
+  const SHORT = ran(1, { check: "SUCCESS", "after-merge": "SUCCESS", site: "SKIPPED" });
+  const WHOLE = { check: "SUCCESS", "after-merge": "SKIPPED", site: "SUCCESS" };
+  const merges = (env) => {
+    const { run, dir } = mergeGreen(env);
+    const merged = existsSync(join(dir, "merging"));
+    assert.equal(run.status === 0, merged, run.stdout + run.stderr);
+    if (!merged) assert.match(run.stdout, /Not merging #587: /);
+    return merged ? "merged" : run.stdout;
+  };
+  assert.equal(merges({ RUNS_CHECKS: SHORT, WIDE_LANE: "true" }), "merged");
+  const closed = /the wide lane is closed/;
+  for (const WIDE_LANE of ["", "false"])
+    assert.match(merges({ RUNS_CHECKS: SHORT, WIDE_LANE }), closed);
+  // A whole run of the same head, and one from before the site was a job: the variable says nothing.
+  assert.equal(merges({ RUNS_CHECKS: SHORT + ran(2, WHOLE) }), "merged");
+  assert.equal(merges({ RUNS_CHECKS: ran(1, WHOLE) }), "merged");
+  const OLD = { check: "SUCCESS", "lint-build-units": "SUCCESS" };
+  assert.equal(merges({ RUNS_CHECKS: ran(1, OLD) }), "merged");
+  // The site of another run, whose own check failed or was cancelled, does not make the short one whole.
+  for (const check of ["FAILURE", "CANCELLED"])
+    assert.match(merges({ RUNS_CHECKS: SHORT + ran(2, { ...WHOLE, check }) }), closed);
+  // What GitHub does not list proves nothing: the lane's job, the site or the run missing.
+  for (const jobs of [ran(1, { check: "SUCCESS" }), ran("-", WHOLE), ran(1, { site: "SUCCESS" })])
+    assert.match(merges({ RUNS_CHECKS: jobs }), closed);
+  assert.match(merges({ ROLLUP_FAIL: "1" }), /its checks could not be read/);
 });
 
 // T4643: a head with an older green check, then full-ci. Each look at the runs gives the next of `runs`.

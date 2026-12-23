@@ -10,8 +10,8 @@ set -euo pipefail
 MOST_HOURS=30
 WHOLE="Secrets in the whole history" # ci.yml's name for main's own scan
 main=$(git rev-parse --verify "HEAD^1^{commit}")
-# That step as a commit has it, up to the next one.
-scanner() { git show "$1:.github/workflows/ci.yml" | awk -v name="      - name: $WHOLE" '$0 == name { on = 1; print; next } /^      - / { on = 0 } on'; }
+# That step as a commit has it, up to the next one or the end of its job.
+scanner() { git show "$1:.github/workflows/ci.yml" | awk -v name="      - name: $WHOLE" '$0 == name { on = 1; print; next } /^      - |^ ? ?[^ ]/ { on = 0 } on'; }
 none() { echo "secret-scan: the whole history, since $1." >&2; exit 0; }
 
 # What GitHub answers is judged here, whole: `runs` prints main's scheduled runs, newest first, as "<id> <commit>";
@@ -32,8 +32,8 @@ judge() {
     if (jobs.length !== answer.total_count) say("does not list all its jobs");
     if (!jobs.every((j) => String(j.run_id) === id && j.head_sha === sha)) say("lists jobs of another run");
     const only = (name) => { const js = jobs.filter((j) => j.name === name); return js.length === 1 ? js[0] : undefined; };
-    const [scope, job] = [only("scope"), only("lint-build-units")];
-    if (!scope || !job) say("has no scope or lint-build-units job");
+    const [scope, job] = [only("scope"), only("secrets")];
+    if (!scope || !job) say("has no scope or secrets job");
     if (scope.conclusion !== "success") say(`has a scope job that says ${scope.conclusion ?? scope.status}`);
     if (job.status === "completed" && job.conclusion === "skipped") say("redundant");
     const steps = (job.steps ?? []).filter((s) => s.name === whole);
