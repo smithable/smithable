@@ -8,6 +8,8 @@ import { extractImageContexts } from "./image-context.js";
 import { templateKitRevision } from "./maintenance.js";
 import { extractSiteFacts } from "./site-facts.js";
 import { projectSitePersonal } from "./site-personal.js";
+import { sitePersonalReplacer } from "./site-personal-replace.js";
+import type { SitePersonalKind } from "./site-personal-types.js";
 import { tempDir } from "./test-dir.js";
 import { loadSpec } from "./validate.js";
 import { VERSION } from "./version.js";
@@ -23,9 +25,9 @@ import { wordProbe } from "./website-probe.js";
 const io = { out: () => {}, err: () => {} };
 const address = "https://business.example/";
 
-/** A site with a person whose two names are words the engine writes itself. */
-async function held() {
-  const html = `<meta property="og:site_name" content="Jane Doe"><script type="application/ld+json">[{"@type":"Person","name":"Close Show"},{"@type":"LocalBusiness","name":"Jane Doe","url":"${address}","telephone":"+3581812345","email":"a@example.test"}]</script><a href="tel:+3581812345">Call</a><a href="mailto:a@example.test">Mail</a>`;
+/** A site with a person whose names are words the engine writes itself. */
+async function held(person = "Close Show") {
+  const html = `<meta property="og:site_name" content="Jane Doe"><script type="application/ld+json">[{"@type":"Person","name":"${person}"},{"@type":"LocalBusiness","name":"Jane Doe","url":"${address}","telephone":"+3581812345","email":"a@example.test"}]</script><a href="tel:+3581812345">Call</a><a href="mailto:a@example.test">Mail</a>`;
   const value = {
     version: 1 as const,
     facts: extractSiteFacts(html, address),
@@ -47,7 +49,7 @@ async function held() {
     [],
     () => {},
   );
-  expect(context.personalMap.entries.some((e) => e.original === "Close Show")).toBe(true);
+  expect(context.personalMap.entries.some((e) => e.original === person)).toBe(true);
   return context;
 }
 
@@ -78,8 +80,12 @@ assistant:
 }
 
 /** The compiled app, checked as a website's build checks it; `added` changes one file by hand. */
-async function built(change: Partial<Plain>, added?: { file: string; text: string }) {
-  const context = await held();
+async function built(
+  change: Partial<Plain>,
+  added?: { file: string; text: string; for?: string },
+  person?: string,
+) {
+  const context = await held(person);
   const dir = tempDir("website-spans-");
   mkdirSync(join(dir, "public"));
   const write = (file: string, text: string) => {
@@ -101,7 +107,11 @@ async function built(change: Partial<Plain>, added?: { file: string; text: strin
     write(file.path, file.content);
   // Ask's server file is where this first stopped.
   expect(readFileSync(join(dir, "src/generated/ask.server.ts"), "utf8")).toMatch(/\bshow\b/i);
-  if (added) write(added.file, readFileSync(join(dir, added.file), "utf8") + added.text);
+  if (added) {
+    const now = readFileSync(join(dir, added.file), "utf8");
+    if (added.for) expect(now).toContain(added.for);
+    write(added.file, added.for ? now.replace(added.for, added.text) : now + added.text);
+  }
   return () => replaceWebsitePersonalArtifacts(dir, context, true);
 }
 
@@ -158,6 +168,157 @@ test("a probe proves nothing where it cannot give back what it swapped", () => {
   const copied = deep.copy(inside);
   expect([...(copied.b.get("k") as Set<string>)]).not.toContain("close");
   expect(deep.proven(inside)).toEqual(new Set());
-  // Nothing to swap: a word under three letters, or one no input holds.
-  expect(wordProbe(["Jo", "Show"], { a: "Jo" })).toBeUndefined();
+  // Nothing to swap: a word under three letters is held and never proven, one no input holds is.
+  const bare = wordProbe(["Jo", "Show"], { a: "Jo" });
+  expect(bare?.restore("Jo show")).toBe("Jo show");
+  expect(bare?.proven({ a: "Jo" })).toEqual(new Set(["show"]));
+});
+
+// The hooks file says "... the others still run. Daily jobs run in production ...".
+const said = "still run. Daily jobs";
+
+test("a whole name made of the engine's own words across a full stop passes (T4982)", async () => {
+  const person = "Run Daily";
+  // Neither word is in the inputs, one is inside another word, or one is a word of the copy.
+  for (const description of ["A shop.", "A shop with a brunch.", "A shop with daily deals."]) {
+    expect(await built({ description }, undefined, person), description).not.toThrow();
+    // The draft's own check, on the files as the build hands them over.
+    const context = await held(person);
+    const files = replaceWebsitePersonalFiles(sources({ description }), context);
+    expect(draftedIdentityProblem(files, context), description).toBeUndefined();
+  }
+});
+
+test("a whole name with an inserted word in it, or in a changed file, still stops", async () => {
+  const person = "Run Daily";
+  const stops = "source contact details";
+  // A part of it among the app's own names; the whole of it is replaced before anything is compiled.
+  for (const change of [
+    { field: "daily" },
+    { choice: "daily" },
+    { page: "daily" },
+    { field: "run" },
+  ])
+    expect(await built(change, undefined, person), JSON.stringify(change)).toThrow(stops);
+  // The same words in a file that is not the compiler's exact output, the comment's own included.
+  const file = "src/generated/hooks.ts";
+  for (const added of [
+    { file, text: "\n" },
+    { file, text: "\n// Run Daily\n" },
+    { file, for: said, text: "still run. Daily  jobs" },
+    { file, for: said, text: "still Run Daily jobs" },
+  ])
+    expect(await built({}, added, person), JSON.stringify(added)).toThrow(stops);
+  for (const text of ["\n// a@example.test\n", "\n// +358 18 12345\n"])
+    expect(await built({}, { file, text }, "Ada Quill"), text).toThrow(stops);
+});
+
+test("a whole name of one inserted word and one of the engine's still stops", async () => {
+  // "Rose" alone is an ordinary word and may stand; Ask's file reads the field as row.rose.
+  expect(await built({ field: "rose" }, undefined, "Rose Quill")).not.toThrow();
+  expect(await built({ field: "rose" }, undefined, "Row Rose")).toThrow("source contact details");
+  // The same name passes where neither word was inserted.
+  expect(await built({}, undefined, "Row Rose")).not.toThrow();
+});
+
+test("only plain words the engine wrote are its own, each of them", () => {
+  const own = (words: string[], inputs: unknown) => {
+    const probe = wordProbe(words, inputs);
+    if (!probe) throw new Error("no probe");
+    const probed = probe.copy(inputs);
+    return { is: probe.ownWords(probed), written: probe.copy };
+  };
+  const none = own(["Run", "Daily"], { a: "A shop." }).is;
+  for (const text of ["run. Daily", "Run Daily", "run_daily", "run - daily", "runDaily", "daily"])
+    expect(none(text), text).toBe(true);
+  // In one word, in capitals, with anything else in it, or not a held word at all.
+  for (const text of [
+    "rundaily",
+    "RUN daily",
+    "run&nbsp;daily",
+    "run, daily",
+    "run 1",
+    "run fast",
+    "",
+  ])
+    expect(none(text), text).toBe(false);
+  // The engine's "run" beside an inserted "daily": what the compiler wrote of it is a stand-in.
+  const mixed = own(["Run", "Daily"], { field: "daily" });
+  expect(mixed.is(`run. ${mixed.written("Daily")}`)).toBe(false);
+  expect(mixed.is(`run${mixed.written("Daily")}`)).toBe(false);
+  // Two names run together are not the one word they spell.
+  expect(own(["Showing", "Daily"], { field: "show_ing" }).is("ShowIng. Daily")).toBe(false);
+  // A plural the compiler may have made of an input, and a short word an input holds.
+  expect(own(["Stories", "Daily"], { model: "Story" }).is("stories. Daily")).toBe(false);
+  expect(own(["Boxes", "Daily"], { model: "Box" }).is("boxes. Daily")).toBe(false);
+  expect(own(["Runs", "Daily"], { model: "Run" }).is("runs. Daily")).toBe(false);
+  expect(own(["Jo", "Daily"], { a: "job" }).is("jo. Daily")).toBe(false);
+});
+
+/** What stops in a text, by the matcher the build uses for whole names; `spare` as it is asked. */
+function matcher(...held: [SitePersonalKind, string][]) {
+  const replace = sitePersonalReplacer(
+    {
+      version: 1,
+      key: "k",
+      entries: held.map(([kind, original], i) => ({
+        id: `${kind}-${i}`,
+        kind,
+        ordinal: i,
+        original,
+        replacement: `[${i}]`,
+      })),
+      handles: [],
+    },
+    { context: "code" },
+  );
+  return (text: string, spare: (stretch: string) => boolean) => {
+    const asked: string[] = [];
+    const out = replace(text, (start, end) => {
+      asked.push(text.slice(start, end));
+      return spare(text.slice(start, end));
+    });
+    return { asked, out };
+  };
+}
+
+test("only a whole name can be spared: no address, number, street or business is ever asked about", () => {
+  const always = () => true;
+  for (const [kind, held] of [
+    ["email", "run@example.test"],
+    ["phone", "+358 18 12345"],
+    ["address", "Daily Street 4"],
+    ["identity", "Run-Daily"],
+  ] as const) {
+    const { asked, out } = matcher([kind, held])(`the others still ${held} here`, always);
+    expect(asked, kind).toEqual([]);
+    expect(out, kind).toBe("the others still [0] here");
+  }
+  const name = matcher(["name", "Run Daily"])("the others still run. Daily jobs", always);
+  expect(name).toEqual({ asked: ["run. Daily"], out: "the others still run. Daily jobs" });
+});
+
+test("a name is asked about by its place in the text itself, also after encoded text", () => {
+  const find = matcher(["name", "Run Daily"]);
+  const before = "caf\u00e9 &amp; &#x41;b %20 \u{1f600} e\u0301 ";
+  expect(find(`${before}run. Daily jobs`, () => true).asked).toEqual(["run. Daily"]);
+  // An encoded spelling is found, asked about as it stands, and is no plain word.
+  const probe = wordProbe(["Run", "Daily"], {});
+  const own = probe?.ownWords({}) ?? (() => true);
+  for (const spelled of ["run&nbsp;Daily", "&#82;un Daily", "run%20Daily"]) {
+    const { asked, out } = find(`still ${spelled} jobs`, own);
+    expect(asked, spelled).toEqual([spelled]);
+    expect(out, spelled).toBe("still [0] jobs");
+  }
+});
+
+test("a spared name hides no other: the one it overlaps, and the one after it, still stop", () => {
+  // As if "jobs" were inserted, and the other two the engine's.
+  const own = (stretch: string) => !/jobs/i.test(stretch);
+  const both = matcher(["name", "Run Daily"], ["name", "Daily Jobs"]);
+  expect(both("still run. Daily jobs in", own).out).toBe("still run. [1] in");
+  // The longer of two at one place is asked about, and stops for its inserted word.
+  const longer = matcher(["name", "Run Daily"], ["name", "Run Daily Jobs"]);
+  expect(longer("still run. Daily jobs in", own).out).toBe("still [1] in");
+  expect(both("run. Daily and run. Daily jobs", own).out).toBe("run. Daily and run. [1]");
 });
