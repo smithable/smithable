@@ -22,6 +22,11 @@ packages/adapter-tanstack/src/auth*.ts
 packages/adapter-tanstack/src/data.ts
 packages/adapter-tanstack/src/data/**
 packages/adapter-tanstack/src/actions.ts
+# the actions' access checks are written here
+packages/adapter-tanstack/src/actions/**
+# rewrites the page guard of an app without sign-in
+packages/adapter-tanstack/src/generate.ts
+packages/adapter-tanstack/templates/src/kit/page-guard.ts
 packages/adapter-tanstack/src/users.ts
 packages/adapter-tanstack/templates/src/kit/SignIn.tsx
 packages/adapter-tanstack/templates/src/kit/*.server.ts
