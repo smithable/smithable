@@ -370,16 +370,17 @@ jobs:
       - name: The code rules find their faults
         if: >-
           github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-          || (github.event_name == 'pull_request' && (needs.scope.outputs.changed == ''
-          || contains(needs.scope.outputs.changed, 'packages/cli/src/code-rules')
-          || contains(needs.scope.outputs.changed, 'packages/cli/src/security.ts')
-          || contains(needs.scope.outputs.changed, 'scripts/code-rules/')
-          || contains(needs.scope.outputs.changed, 'scripts/test-code-rules.mjs')
-          || contains(needs.scope.outputs.changed, '.github/workflows/ci.yml')))
+          || github.event_name == 'pull_request'
         env:
+          CHANGED: ${{ needs.scope.outputs.changed }}
           SCANNER: semgrep/semgrep:1.178.0
           DIGEST: sha256:32e459968daabe7ab86968184a29109b9564aa00392401156f9788452b42786b
         run: |
+          # Whole paths from their start; no list means that it could not be told, or is very long.
+          touches='^(packages/cli/src/(code-rules|security)\.ts|scripts/code-rules/.+|scripts/test-code-rules\.mjs|\.github/workflows/ci\.yml)$'
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ -n "$CHANGED" ] && ! grep -qE "$touches" <<< "$CHANGED"; then
+            echo "Not run: this pull request does not touch the code rules or what runs them."; exit 0
+          fi
           grep -qF "image: \"$SCANNER\"" packages/cli/src/security.ts || { echo "::error::packages/cli/src/security.ts names another scanner than $SCANNER: change both, and the digest."; exit 1; }
           if command -v semgrep; then echo "::error::This runner has a scanner of its own, which would run in place of the pinned one."; exit 1; fi
           docker pull -q "${SCANNER%:*}@$DIGEST"
