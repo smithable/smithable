@@ -57,7 +57,6 @@ function checkMigrations(complete: boolean) {
   });
   if (complete && files.length > rows.length) stop(rows.length, "was not applied");
 }
-checkMigrations(false);
 
 // A new version with a migration to apply first keeps a copy of the database as it is
 // (db/before-migration.db, the last one only): whoever deploys the app puts it back if this
@@ -75,23 +74,32 @@ function pendingMigrations(): boolean {
   };
   return journal.entries.length > applied;
 }
-if (pendingMigrations()) {
+function keepCopy() {
   const copy = join(dataDir, "db", "before-migration.db");
   if (existsSync(copy)) rmSync(copy);
   sqlite.exec(`VACUUM INTO '${copy.replace(/'/g, "''")}'`);
 }
+
+// The migrator reads what is applied before its transaction begins, so two processes that start
+// in the same moment could both apply the same migration. One at a time: the others wait here,
+// and the lock goes with its process however that ends.
+const turn = new Database(join(dataDir, "db", "migrating.lock"), { timeout: 60_000 });
 
 // Some changes rebuild a table (e.g. making a column required). SQLite only lets a migration do
 // that with foreign keys off, and ignores switching them off inside the migration's transaction;
 // so they are off around it, and every reference is checked afterwards.
 sqlite.pragma("foreign_keys = OFF");
 try {
+  turn.exec("BEGIN EXCLUSIVE");
+  checkMigrations(false);
+  if (pendingMigrations()) keepCopy();
   migrate(own, { migrationsFolder: "drizzle" });
   checkMigrations(true);
   const broken = sqlite.pragma("foreign_key_check") as unknown[];
   if (broken.length > 0) throw new Error(`A migration left ${broken.length} broken references.`);
 } finally {
   sqlite.pragma("foreign_keys = ON");
+  turn.close();
 }
 
 /** Open visitor databases at once, the least recently used closed first. */

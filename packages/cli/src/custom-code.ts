@@ -130,6 +130,15 @@ function customSources(dir: string, all = false): { files: SourceText[]; links: 
   return { files, links: links.sort() };
 }
 
+/** The files of code in src/custom/ that the code scan is to read, so not its tests, and the links there. */
+export function ownSources(dir: string): { files: string[]; links: string[] } {
+  const { files, links } = customSources(dir, true);
+  return {
+    files: files.map((f) => f.path).filter((path) => !/\.test\.([jt]sx?|[cm][jt]s)$/.test(path)),
+    links,
+  };
+}
+
 /** What each customized page's starting file imports: that page's own file may too. */
 export function startingImports(
   { ir, auth, content, ux }: Loaded,
