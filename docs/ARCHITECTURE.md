@@ -184,6 +184,21 @@ contact sections, a footer's line and a privacy page's operator where they say n
 | Technology-neutral? | Five plain texts. |
 | Better than free text plus custom code? | The copies drift apart: a privacy page with an old address is wrong, not only untidy. |
 
+#### When, on a records section's cards
+
+A records section's `line` (`smithable.ux.yml`), one field under each card's title, may be a date or
+a date-time, or two of them as a start and an end: `line: [startsAt, endsAt]`. A page that names
+none is generated as before; no date is shown by default, since a required one may be only the
+app's own bookkeeping.
+
+| Growth question | Concrete reason |
+| --- | --- |
+| Common across applications? | Planned maintenance, events, courses, offers and bookings all have a start and an end that a public card must say. |
+| Deterministic? | One or two named fields of the section's model, checked by type; one formatter, in the app's time zone. |
+| Reduces AI use or ambiguity? | Without it the times are typed again into a description, or the section becomes custom code. |
+| Technology-neutral? | It names fields, no format or component. |
+| Better than free text plus custom code? | The line follows a renamed or removed field, and the card keeps the section's layouts. |
+
 #### Bounded section rhythm, media composition and record emphasis
 
 The existing surface vocabulary changes paper/borders and --section-gap together; density sizes

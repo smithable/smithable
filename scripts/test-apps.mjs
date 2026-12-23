@@ -5625,6 +5625,45 @@ async function statusFlow(base) {
       .locator('[data-section="recent"]')
       .getByText("Website unreachable for twenty minutes")
       .waitFor();
+    // When, in the app's zone (Åland), for a visitor whose browser is in another (T3591): the
+    // server's page and the page once it runs say the same.
+    // The seed reads a sample's time in this machine's zone, so the moment is read so here too.
+    const told = (sample) => {
+      const parts = new Intl.DateTimeFormat("en", {
+        timeZone: "Europe/Mariehamn",
+        dateStyle: "medium",
+        timeStyle: "short",
+        hourCycle: "h23",
+      }).formatToParts(new Date(sample));
+      const { day, month, year, hour, minute } = Object.fromEntries(
+        parts.map(({ type, value }) => [type, value]),
+      );
+      return { day: `${day} ${month} ${year}`, clock: `${hour}:${minute}` };
+    };
+    const span = (from, to) => `${told(from).day}, ${told(from).clock}–${told(to).clock}`;
+    const detected = told("2026-10-01T14:05");
+    const since = `${detected.day}, ${detected.clock}`;
+    const upgrade = span("2026-10-12T22:00", "2026-10-12T23:00");
+    const update = span("2026-10-26T05:00", "2026-10-26T05:30");
+    const away = await browser.newContext({ timezoneId: "America/New_York" });
+    const visitor = await away.newPage();
+    const when = async () => {
+      const text = (name) => visitor.locator(`[data-section="${name}"]`);
+      await text("open")
+        .getByText(`Detected at ${since}`, { exact: true })
+        .waitFor({ timeout: 10000 * P });
+      await text("planned").getByText(upgrade, { exact: true }).waitFor();
+      await text("planned").getByText(update, { exact: true }).waitFor();
+    };
+    await open(visitor, `${base}/`);
+    await when();
+    const plain = await (await fetch(`${base}/`)).text();
+    for (const said of [since, upgrade])
+      if (!plain.includes(said)) throw new Error(`the server's status page does not say ${said}`);
+    await away.close();
+    console.log(
+      "  ✓ browser: an open incident says since when and planned maintenance from when to when, in the app's time zone, to a visitor in New York",
+    );
     await open(page, `${base}/history`);
     await page.getByRole("link", { name: "Website unreachable for twenty minutes" }).click();
     await page

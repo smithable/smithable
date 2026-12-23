@@ -11,10 +11,16 @@ interface When {
   hour: number;
   minute: number;
 }
-const { dayText, fileSize, instantText } = await kit<{
+const { dayText, fileSize, instantText, spanText } = await kit<{
   dayText(day: string): string;
   fileSize(bytes: number): string;
   instantText(at: Date, timeZone?: string): string;
+  spanText(
+    from: Date | string | null,
+    to: Date | string | null,
+    dateOnly: boolean,
+    timeZone?: string,
+  ): string | undefined;
 }>("format");
 const { clockText, dateText, shownZone, wallClock, whenAt, whenOf } = await kit<{
   clockText(hour: number, minute: number): string;
@@ -41,6 +47,23 @@ test("dates and times as custom code writes them", () => {
   expect(instantText(at, ZONE)).toContain("14:30");
   // A visitor has no zone of their own: the app's.
   expect(shownZone(ZONE)).toBe(ZONE);
+});
+
+test("a start and an end, in the app's zone whatever the machine's (T3591)", () => {
+  const span = (from: string | null, to: string | null) =>
+    spanText(from && new Date(from), to && new Date(to), false, ZONE);
+  // Summer time (UTC+3) and winter time (UTC+2).
+  expect(span("2026-10-12T19:00:00Z", "2026-10-12T20:00:00Z")).toBe("12 Oct 2026, 22:00–23:00");
+  expect(span("2026-11-12T19:00:00Z", "2026-11-12T20:00:00Z")).toBe("12 Nov 2026, 21:00–22:00");
+  // One day in UTC, two on Åland.
+  expect(span("2026-10-12T20:00:00Z", "2026-10-12T22:30:00Z")).toBe(
+    "12 Oct 2026, 23:00 – 13 Oct 2026, 01:30",
+  );
+  expect(span("2026-10-12T19:00:00Z", null)).toBe("From 12 Oct 2026, 22:00");
+  expect(span(null, "2026-10-12T19:00:00Z")).toBe("Until 12 Oct 2026, 22:00");
+  expect(span(null, null)).toBeUndefined();
+  expect(spanText("2026-10-12", "2026-10-14", true)).toBe("12 Oct 2026 – 14 Oct 2026");
+  expect(spanText("2026-10-12", "2026-10-12", true)).toBe("12 Oct 2026");
 });
 
 test("a file's size, and the page's language", () => {
