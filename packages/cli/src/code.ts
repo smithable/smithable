@@ -302,6 +302,8 @@ export async function runCoderLocked(
             ],
           ]
         : []),
+      // Once more, of the app: another file of it may have been edited while the coder worked.
+      ["The type check", () => exec("pnpm", ["typecheck"], dir) === 0],
       // In the app, not the copy: they run the code, with what only the app has (its settings, its data).
       ["The tests", () => exec("pnpm", ["test"], dir) === 0],
     ];

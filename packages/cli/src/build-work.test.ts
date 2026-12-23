@@ -121,7 +121,11 @@ test("two places and what adds them are one change, and one undo takes both back
   expect(git(dir, ["rev-list", "--count", `${before}..HEAD`]).out).toBe("1");
   expect(git(dir, ["status", "--porcelain"]).out).toBe("");
   expect(text(dir, "smithable.yml")).toContain("planRoute");
-  expect(vi.mocked(exec).mock.calls.map(([, [what]]) => what)).toEqual(["typecheck", "test"]);
+  expect(vi.mocked(exec).mock.calls.map(([, [what]]) => what)).toEqual([
+    "typecheck",
+    "typecheck",
+    "test",
+  ]);
   expect(io.stderr).toBe("");
   expect(text(dir, ROUTE)).toContain("// Written.");
   expect(text(dir, PLANNER)).toContain("// Written.");
@@ -193,8 +197,8 @@ test("code that fails the type check never reaches the app (T4896)", async () =>
   expect(io.stderr).toContain("The code changed in the coder's copy while it was checked.");
   expect(head(dir)).toBe(before);
   expect(git(dir, ["status", "--porcelain"]).out).toBe("");
-  // One that passes: checked once, in the copy, and tried by the tests in the app, which has the
-  // copy's files to the byte, the generated ones too.
+  // One that passes there is checked once more in the app, which has the copy's files to the byte,
+  // the generated ones too, and is put back when the app has come to differ.
   const trees: string[] = [];
   const tree = (code: number) => (command: string, args: string[], at: string) => {
     git(at, ["add", "-A"]);
@@ -204,14 +208,20 @@ test("code that fails the type check never reaches the app (T4896)", async () =>
     git(at, ["reset", "-q"]);
     return say(code)(command, args, at);
   };
-  vi.mocked(exec).mockImplementationOnce(tree(0)).mockImplementationOnce(tree(0));
+  vi.mocked(exec).mockImplementationOnce(tree(0)).mockImplementationOnce(tree(2));
+  expect(await build()).toBe(1);
+  expect(trees[0]).toContain("src/generated/");
+  expect(trees[1]).toBe(trees[0]);
+  expect(head(dir)).toBe(before);
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+  seen.length = 1;
+  for (let i = 0; i < 3; i++) vi.mocked(exec).mockImplementationOnce(say(0));
   expect(await build(), io.stderr).toBe(0);
   expect(seen.slice(1).map(([where, there]) => [where, there])).toEqual([
     ["typecheck in the copy", true],
+    ["typecheck in the app", true],
     ["test in the app", true],
   ]);
-  expect(trees[0]).toContain("src/generated/");
-  expect(trees[1]).toBe(trees[0]);
 });
 
 test("a later place that puts an earlier one's file back, or writes elsewhere, is no build", async () => {
