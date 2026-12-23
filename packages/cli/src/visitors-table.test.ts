@@ -227,26 +227,141 @@ test("our Yes to a description that reads as private still shows nothing visitor
   expect(assumption?.chosen).toContain("Anyone may read the Service records, as you answered");
 });
 
-test("an edited starter description with our question answered is still that starter, no model", async () => {
-  model.providers.mockReturnValue([{ name: "fixture" }]);
-  model.draft.mockClear();
-  const own = STARTER_TEXTS.booking?.text ?? "";
-  const text = own.replace("a blog and a contact form", "a contact form");
-  expect(text).not.toBe(own);
-  expect((await openQuestions(text)).questions.map((q) => q.question)).toEqual([ours]);
-  for (const [answer, open] of [
-    ["Yes, they can look", true],
-    ["No, nothing", false],
-  ] as const) {
+// An edited starter description, by every way in (T4980): asked our question, still that starter
+// without a model once it is answered, and told before the build what visitors see.
+const own = STARTER_TEXTS.booking?.text ?? "";
+const EDITED = own.replace("a blog and a contact form", "a contact form");
+const STILL = /The booking starter with what your description changes/;
+const authOf = (dir: string) => ({
+  "smithable.auth.yml": readFileSync(join(dir, "smithable.auth.yml"), "utf8"),
+});
+const alone = (answer: string) => JSON.stringify([{ question: ours, answer }]);
+test.each([
+  ["none", undefined, undefined, false],
+  ["folded Yes", asked("Yes, they can look"), undefined, true],
+  ["folded No", asked("No, nothing"), undefined, false],
+  ["paired Yes", undefined, alone("Yes, they can look"), true],
+  ["paired No", undefined, alone("No, nothing"), false],
+  ["paired, limited", undefined, alone("Yes, for members"), false],
+] as const)(
+  "an edited starter description, answer: %s: still that starter, no model",
+  async (_answer, fold, answers, open) => {
+    expect(EDITED).not.toBe(own);
+    model.providers.mockReturnValue([{ name: "fixture" }]);
+    model.draft.mockClear();
+    model.clarify.mockClear();
+    const describe = fold ? fold(EDITED) : EDITED;
     const dir = join(tempDir("visitors-edited-"), "app");
     let told = "";
     const io = { out: (t: string) => (told += t), err: (t: string) => (told += t) };
-    expect(await run(["new", dir, "--yes", "--describe", asked(answer)(text)], io)).toBe(0);
-    const auth = readFileSync(join(dir, "smithable.auth.yml"), "utf8");
-    expect(reads({ "smithable.auth.yml": auth }).length > 0).toBe(open);
-    expect(told).toMatch(/The booking starter with what your description changes/);
+    // The hosted service names the starter clarify gave.
+    const args = ["new", dir, "--yes", "--starter", "booking", "--describe", describe];
+    expect(await run([...args, ...(answers ? ["--answers", answers] : [])], io), told).toBe(0);
+    expect(told).toMatch(STILL);
+    expect(reads(authOf(dir)).length > 0).toBe(open);
+    expect(NOTICE.test(told)).toBe(!open);
+
+    const studio = tempDir("visitors-edited-studio-");
+    mkdirSync(join(studio, "node_modules"));
+    const said: string[] = [];
+    const code = await replaceProject(studio, io, { describe, answers }, (stage, files, chosen) => {
+      if (chosen) said.push(`${stage} ${Boolean(files)}: ${chosen.map((a) => a.chosen).join(" ")}`);
+    });
+    expect(code, told).toBe(0);
+    expect(reads(authOf(studio)).length > 0).toBe(open);
+    // Studio is told before the build, with the files as they are then.
+    expect(said.some((t) => /^building true: /.test(t) && NOTICE.test(t))).toBe(!open);
+    expect(model.draft).not.toHaveBeenCalled();
+    expect(model.clarify).not.toHaveBeenCalled();
+  },
+);
+
+// The builder starter's own words, without the sentence on what people see: the edit itself closes
+// it to visitors, and our Yes wins over that too.
+const SHUT = (STARTER_TEXTS.builder?.text ?? "").split(/(?<=\.)\s+/).at(-1) ?? "";
+test.each([
+  ["none", undefined, false],
+  ["Yes", "Yes, they can look", true],
+  ["No", "No, nothing", false],
+  ["limited", "Only members", false],
+] as const)(
+  "an edit that reads as private, answer: %s: told to Studio before the build what it opens",
+  async (_answer, answer, open) => {
+    model.providers.mockReturnValue([{ name: "fixture" }]);
+    model.draft.mockClear();
+    const { starter: picked, questions } = await openQuestions(SHUT);
+    expect(picked).toBe("builder");
+    expect(questions.map((q) => q.question)).toEqual([ours]);
+    for (const to of [
+      { describe: answer ? asked(answer)(SHUT) : SHUT },
+      { describe: SHUT, answers: answer && alone(answer) },
+    ]) {
+      const studio = tempDir("visitors-edited-shut-");
+      mkdirSync(join(studio, "node_modules"));
+      const said: string[] = [];
+      let told = "";
+      const io = { out: (t: string) => (told += t), err: (t: string) => (told += t) };
+      const code = await replaceProject(studio, io, to, (stage, files, chosen) => {
+        for (const a of chosen ?? []) said.push(`${stage} ${Boolean(files)}: ${a.chosen}`);
+      });
+      expect(code, told).toBe(0);
+      expect(told).toMatch(/The builder starter with what your description changes/);
+      expect(reads(authOf(studio))).toEqual(open ? reads(STARTERS.builder ?? {}) : []);
+      if (open)
+        expect(said).toEqual([
+          expect.stringMatching(
+            /^building true: Anyone may read the .* records, as you answered, though your description reads as private/,
+          ),
+        ]);
+      else expect(said.join()).not.toContain("Anyone may read");
+    }
+    expect(model.draft).not.toHaveBeenCalled();
+  },
+);
+
+test("at a terminal an edited starter description is asked, its own is not", async () => {
+  model.providers.mockReturnValue([{ name: "fixture" }]);
+  const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+  try {
+    const make = async (describe: string, answer?: string) => {
+      model.ask.mockReset();
+      model.ask.mockImplementation(async (_io, questions: { question: string }[]) =>
+        answer === undefined ? undefined : questions.map(({ question }) => ({ question, answer })),
+      );
+      const dir = join(tempDir("visitors-tty-"), "app");
+      const code = await create(dir, { out: () => {}, err: () => {} }, undefined, { describe });
+      const questions = model.ask.mock.calls.flatMap((call) =>
+        (call[1] as { question: string }[]).map((q) => q.question),
+      );
+      return { code, questions, open: code === 0 && reads(authOf(dir)).length > 0 };
+    };
+    expect(await make(EDITED, "Yes, they can look")).toEqual({
+      code: 0,
+      questions: [ours],
+      open: true,
+    });
+    for (const answer of ["No, nothing", "Not sure", ""])
+      expect(await make(EDITED, answer), answer).toEqual({
+        code: 0,
+        questions: [ours],
+        open: false,
+      });
+    // An edit that itself reads as closed is asked too, and only its Yes keeps it open.
+    for (const [answer, open] of [
+      ["Yes, they can look", true],
+      ["No, nothing", false],
+    ] as const)
+      expect(await make(SHUT, answer), answer).toEqual({ code: 0, questions: [ours], open });
+    // Given up: nothing is made.
+    expect(await make(EDITED)).toEqual({ code: 1, questions: [ours], open: false });
+    // Answered already, or the starter's own words: not asked.
+    expect((await make(asked("No, nothing")(EDITED), "Yes, they can look")).questions).toEqual([]);
+    expect(await make(own, "No, nothing")).toEqual({ code: 0, questions: [], open: true });
+  } finally {
+    if (tty) Object.defineProperty(process.stdin, "isTTY", tty);
+    else Reflect.deleteProperty(process.stdin, "isTTY");
   }
-  expect(model.draft).not.toHaveBeenCalled();
 });
 
 test.each(rows.filter((row) => row[0] === "named" && !ANSWERS[row[2]]?.flag))(
@@ -442,4 +557,9 @@ test("clarify asks our question where the starter shows records, for the hosted 
   expect(await ask("A list of customers and deals for our sales team, private")).not.toContain(
     ours,
   );
+  // An edited starter description is asked it alone; the starter's own is asked nothing.
+  expect(await ask(EDITED)).toEqual([ours]);
+  expect(await ask(own)).toEqual([]);
+  expect((await openQuestions(EDITED)).questions.map((q) => q.question)).toEqual([ours]);
+  expect((await openQuestions(own)).questions).toEqual([]);
 });
