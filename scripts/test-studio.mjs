@@ -4065,7 +4065,10 @@ try {
   await step(
     "Sign out on a public page (the landing page) ends Previewing as, though the preview stays on the page (T1705, T1714)",
     async () => {
+      // Maja's change reloads the preview some seconds later: not under the click, whose request it would cancel (T4781).
+      await watchChanges();
       await op("addSampleUser", { name: "Maja", role: "sales" });
+      await changesReached();
       await (await toolbarAction(page, "Sample users")).click();
       const panel = page.getByRole("dialog", { name: "Sample users" });
       const follow = panel.getByRole("button", { name: "Follow", exact: true });
@@ -4087,8 +4090,34 @@ try {
       await preview.locator("html[data-sm-selecting]").waitFor({ state: "detached" });
       // The heading is drawn by the server: before hydration the button has no handler yet.
       await preview.locator("body[data-hydrated=true]").waitFor({ timeout: 60000 * P });
-      await preview.locator('[data-part="sign-out"]').first().click();
-      await status.waitFor({ state: "detached", timeout: 10000 * P });
+      // Told when the step fails: what the app answered, and each page the preview loaded meanwhile (T4781).
+      const clicked = Date.now();
+      const heard = [];
+      const hear = (what) => heard.push(`${Date.now() - clicked} ms: ${what}`);
+      const signOut = (request) => new URL(request.url()).pathname === "/api/auth/sign-out";
+      const answered = (answer) =>
+        signOut(answer.request()) && hear(`sign-out answered ${answer.status()}`);
+      const lost = (request) =>
+        signOut(request) && hear(`sign-out failed: ${request.failure()?.errorText}`);
+      const loaded = (frame) =>
+        frame !== page.mainFrame() &&
+        hear(`the preview loaded ${new URL(frame.url(), base).pathname}`);
+      page.on("response", answered);
+      page.on("requestfailed", lost);
+      page.on("framenavigated", loaded);
+      try {
+        await preview.locator('[data-part="sign-out"]').first().click();
+        await status.waitFor({ state: "detached", timeout: 10000 * P });
+      } catch (error) {
+        console.error(
+          `Sign out, after the click: ${heard.join("; ") || "no answer and no page load"}`,
+        );
+        throw error;
+      } finally {
+        page.off("response", answered);
+        page.off("requestfailed", lost);
+        page.off("framenavigated", loaded);
+      }
       // Signed out, the preview stays on the landing page: no /sign-in cleared it.
       await preview.getByRole("heading", { name: "Acme CRM", level: 1 }).waitFor();
       await op("removeSampleUser", { name: "Maja" });
