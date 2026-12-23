@@ -20,18 +20,22 @@ Read at `origin/main`, 2026-12-23.
 
 ## 2. The rule everything follows
 
-**A preview is worked out as a visitor who is not signed in, whoever looks at the page.** The button shows only when there is a preview.
+**A preview is one public record, read as a visitor who is not signed in, whoever looks at the page.** The button shows only when there is one.
 
-- The platform's robot fetches the page without a session, so it gets what any stranger gets. Working out the same for a signed-in viewer means that the head and the button never promise more than the friend will see.
-- The access rules in `smithable.auth.yml` decide. No second list says what may be shared. A draft, a record only its owner reads and a page that needs sign-in give no preview and no button.
-- A choice inside the app, such as leaving out what is marked for adults, is a condition too. In the model's public read (`where`) it holds by itself. In code of one's own the preview function (§4) must hold it, and gets no viewer it could take a wider right from.
+- The platform's robot fetches the page without a session, so it gets what any stranger gets. Reading the same for a signed-in viewer means that the head and the button never promise more than the friend will see.
+- **One generated function does the reading, for the head and for the button.** It takes the page and the record's address and nothing else. It never asks who is signed in, and no code of the project's own runs in it. Handing such code an empty caller would not be enough: a helper could ask for the person itself (`currentCaller()`).
+- **Everything in a preview comes from that record as it is stored:** the title, text and picture from fields the spec names, and the link from the record's own address. Nothing is copied from the request, so a search term or a mark in the visitor's address can not end up in a link.
+- The access rules in `smithable.auth.yml` decide. A draft, a record only its owner reads and a page that needs sign-in give no preview and no button.
+- A choice that keeps some records from view, such as a mark for adults, is a condition on the record: in the model's public read, or in `share`'s own `where` (§5) when visitors may open the record but it should not be passed on. A choice that one viewer has turned on for themselves changes nothing here.
+- **When in doubt, nothing.** No record, more than one, an error or a slow answer: the page has its ordinary head and no button, and opens as usual.
 - A record made for one family is shared by making it public first, with the app's own field and rule. The share button never opens anything.
 
 ## 3. The button
 
-`ShareButton` in the kit takes the address, the title and the targets.
+`<ShareButton item={…} />` takes one thing: the address of the record that is **on screen now**. It asks the function in §2 for that record and gets the link and the title, or nothing.
 
-- **Which address.** The one the preview names, never what stands in the browser. A page that shows the latest item at `/` shares that item's own address. Search terms, filters and campaign marks are left behind.
+- **Which address.** The record's own, never what stands in the browser. A page that shows the latest item at `/` shares that item, also when a newer one has come since the page was opened. Search terms, filters and campaign marks are left behind.
+- **Button and picture cannot part.** The answer carries the item it is for. While the visitor moves to the next item the button is hidden until the answer for that very item is there, and an answer for another one is dropped. The answer is fetched when the item is shown, not at the click, since a browser opens its share menu only straight after one.
 - **On a phone or tablet** (`navigator.share` exists and the main pointer is coarse) it opens the device's own share menu. Closing that menu is not an error.
 - **Elsewhere** it opens a small menu with plain links and **Copy link**. Some desktop browsers have a share menu as well, but not all, so a computer always gets the same list.
 - **When copying is refused** or the page is not on https, the address is shown in a field, selected.
@@ -63,32 +67,26 @@ Copy link is always there. A new platform is a new row and a word in the spec re
 
 **WebP is not settled.** Facebook's guide names JPEG, GIF and PNG as types. Reports from others say that WebP works, and reports about WhatsApp disagree. The first step (§7) tries it on real platforms. If one that is on by default refuses it, the browser sends one more copy when a picture is uploaded, a JPEG 1200 wide, as it sends the two smaller ones today. Nothing on the server then needs to convert pictures.
 
-### An article
+### Which record a page's head shows
 
-Everything is known from the page's parts, which the spec names or infers from the fields' types. The generated route reads the article once more as a visitor. If that finds nothing, there is no button and no `og:` tag.
+The one its address names, and only that. The head is made before the page's own code runs, so it cannot know what that code will choose.
 
-### A page of one's own
+- **An article** is named by its address already (`/blog/<address>`).
+- **A page of one's own** names its record in the query: `/?picture=blue-hour`. `/` alone names none, and has the page's ordinary head. The button on `/` still shares the item on screen, since its link names it, and the friend's link then has the right preview.
 
-Smithable cannot know what such a page shows, so its code says it, in one function that is created once as a stub:
+The page's component gets the address it was opened with as the prop `item`, read by the same code as the head's, so the page and its head start from the same record.
 
-```ts
-// src/custom/share/reader.ts
-import type { ShareAsk, SharePreview } from "#/generated/share/reader";
+**The address is text.** The router reads `?picture=1e2` as the number 100, and writes text that looks like a number or `true` in quotes. So:
 
-export async function share({ caller, search }: ShareAsk): Promise<SharePreview | null> {
-  const item = await pictures.first(caller, { where: { address: search.get("item") ?? "" } });
-  return item && { path: `/?item=${encodeURIComponent(item.address)}`, title: item.title, text: item.caption, picture: { of: item, field: "picture" } };
-}
-```
+- links and redirects to an item are made by one kit function with the router's own writer (`defaultStringifySearch`);
+- the reader takes the router's value when it is text, else the raw text of the query. `1`, `1.0` and `1e0` are three addresses, quoted or typed by hand, in the first HTML, after a redirect and after moving within the page.
 
-- `caller` is always the signed-out visitor. The signed-in person is not passed in at all.
-- `search` is the address's own query as `URLSearchParams`. The router's parsed values would turn an address like `1e2` into the number 100.
-- `path` must be a path on this app and on this page's route, and the picture a picture field of a record the function read. Anything else gives no preview, and a line in the app's log.
-- `null`, or an error, gives the page its ordinary head and no button. The page itself still opens.
-- The route calls it in its loader, on the server for the first page and again when the address changes. The component gets the result as `share` among its props and places `<ShareButton share={share} />` where it wants.
-- The component should read its item from the same address, so the button and the picture on screen cannot part.
+### An article without `share`
 
-`ShareButton` joins the drawing group of the approved surface, and `share/<page>` its hook points ([custom-code-surface.md §2](custom-code-surface.md)).
+Its head keeps its title, summary and picture for links, as today, with two changes for every app with public articles:
+
+- the tags for links come from the function in §2. A signed-out visitor's page costs nothing more, since its own read is that read already. For a signed-in viewer it is one more read. The writer of a draft keeps its title in the tab, and gets no tags for links;
+- `og:url` and the picture's size are added, and addresses come from `originOf`.
 
 ### Robots
 
@@ -100,26 +98,36 @@ export async function share({ caller, search }: ShareAsk): Promise<SharePreview 
 pages:
   blog:
     articles: Post
-    share: true                          # the default targets and Copy link
-  reader:
-    custom: Reader
-    share: [facebook, whatsapp]          # these, in this order, and Copy link
+    share: true                          # its parts are the articles' own
+  gallery:
+    route: /
+    custom: Gallery
+    share:
+      record: Picture
+      address: address                   # its unique text field; without one, the id
+      title: title
+      text: caption                      # optional
+      picture: image                     # optional
+      where: { audience: everyone }      # optional: only these are passed on
+      to: [facebook, whatsapp]           # optional: these, in this order, and Copy link
 ```
 
 - It is in `smithable.yml` because it is something the app does. How the button looks follows the theme.
-- It is allowed on article pages and pages of one's own. On another kind, on a page that is not public, or with an unknown target, `smithable validate` says so and names what fits.
-- Operations: `setShare page [targets…]` and `removeShare page`. Removing it leaves the project's own file in place, as for a page.
-- An app without the key is generated byte for byte as before, except that an article's head uses `originOf` and gains `og:url` and the picture's size.
+- An article page takes `share: true`, or `share: { where: …, to: … }`. It places the button itself. On a page of one's own the project's component places `<ShareButton>` where it wants.
+- The query's name is the record's name with a small first letter (`?picture=`), or `as: <name>`. `smithable validate --explain` shows it, and the other parts left unsaid. No part is guessed from a field's name.
+- `smithable validate` refuses `share` on another kind of page and on a page that is not public, an unknown target, a field of the wrong type, and an address field that is not unique in the whole app. It warns when the public may not read the model, or may read all of one that has a choice or yes/no field and no `where` anywhere.
+- Operations: `setShare page …` and `removeShare page`.
+- An app without the key is generated as before, but for the articles' heads (above).
 
 **The five questions** ([ARCHITECTURE §2.4](../ARCHITECTURE.md#24-growing-the-dsl)):
 
 | Question | Answer |
 | --- | --- |
 | Common across applications? | Blogs, picture series, story and music collections, events and shops all want one item sent on. |
-| Deterministic? | For an article the parts are known. For a page of one's own, one typed function gives them. No model is asked. |
+| Deterministic? | For an article the parts are known. For a page of one's own the spec names the record and its fields. No model is asked. |
 | Less AI or ambiguity? | Without it each request becomes a hand-made button, often with a platform's script, and a head that such a page cannot change at all today. |
 | Technology-neutral? | It names a wish and platforms, no tags or addresses. |
-| Better than text and custom code? | The rule in §2 is easy to get wrong by hand: a preview made for the viewer shows a draft to its writer and looks right. |
+| Better than text and custom code? | The rule in §2 is easy to get wrong by hand: a preview made with the viewer's rights shows a draft to its writer and looks right. |
 
 ## 6. What it does not do
 
@@ -127,27 +135,35 @@ pages:
 - **No page for each target**, such as a picture made for one platform's format. A tall or very wide picture is cropped as the platform likes.
 - **Other pages** (landing pages, lists, records) keep today's head. They can come later with the same key.
 - **What was shared stays with the platform.** It keeps its own copy of the title and picture. When a record is unpublished, the link stops working at once, but an old preview may remain. The documentation says so.
-- **On localhost** the button and the tags are there, but no platform can fetch them. The preview needs a public address, wherever the app runs. The documentation says this as well.
+- **On localhost** the button and the tags are there, but no platform can fetch them. The preview needs a public address. Apart from that the feature is the same on a checkout and on a hosted app. The documentation says this as well.
+- **A page whose item is not one record** (a chart, a search, a story put together from several) has no preview. It can come when an app needs it.
 
 ## 7. Steps
 
 1. **Try the unknowns** on a public test page with made-up content: WebP and JPEG on Facebook, WhatsApp and Reddit, and each address in §3's table. The answers go into this note. *Done when* the table has no "to be tried" left.
-2. **The preview for articles**, `originOf`, the key, its validation and operations, the spec reference.
+2. **The function in §2 and the articles' heads**, `originOf`, the key, its validation and operations, the spec reference.
 3. **The button** with its targets and words, on articles.
-4. **Pages of one's own**: the function, the loader, the prop, `robots.txt`, the approved surface.
+4. **Pages of one's own**: the parts in the spec, the head, the prop, the kit's link function, `robots.txt`, and `ShareButton` in the approved surface's drawing group ([custom-code-surface.md §2](custom-code-surface.md)).
 
-The generated tests of an app with `share` show, for the article page:
+The tests, for both kinds of page, each in the first HTML, after moving within the page, in the button and in the picture's own address:
 
-- a public article has its own title, address and picture in the head of the first HTML, asked for without a session;
-- a draft and a record the visitor may not read give the same answer as an address that does not exist;
-- the draft's writer, signed in, sees the page without a button and without `og:` tags.
-
-For a page of one's own the engine's tests show that the function never gets the signed-in caller, that a path to another site and a throwing function give no preview, and that two addresses that differ only as `1`, `1.0` and `1e0` stay apart.
+| Case | Shown |
+| --- | --- |
+| A public record, asked for without a session | its own title, link and picture |
+| A draft opened by its writer, signed in | no tags for links, no button; the picture's address is refused to a stranger |
+| A record outside `share`'s `where`, also for a viewer who has chosen to see such records | the page, no tags, no button |
+| An address nobody has, two records, a read that fails | the ordinary head, no button |
+| `?picture=x&q=private+words` | a link with the item alone |
+| `1`, `1.0`, `1e0`, `true` and `"1"` as addresses: typed, linked, redirected to | each its own record |
+| The latest item at `/`, a newer one published, then share | the item that was on screen |
+| Two quick moves whose answers come in the wrong order | a button for the item on screen, or none |
+| The visitor opens the shared link | the same record, with the same title and picture |
 
 The build uses the access rules and changes none. If it turns out to need a change there, it stops and is planned again as a sensitive change.
 
-## 8. For the reader of this note
+## 8. Settled by the first read
 
-1. Is `share` in `smithable.yml` right, or is it presentation and belongs in `smithable.ux.yml`?
-2. A signed-in viewer costs an article page one more read, as a visitor. Is that fine, or should the head be left out for signed-in viewers and only the button ask?
-3. Should a page inside an organisation, behind sign-in, have a button with Copy link alone? This note says no for now.
+- `share` belongs in `smithable.yml`.
+- One more read for a signed-in viewer is right, and the head and the button share the function that makes it.
+- A page behind sign-in has no button for now, not even with Copy link alone.
+- The preview is not made by the project's own code. The first version of this note let a page give it in a function of its own.
