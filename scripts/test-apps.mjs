@@ -2747,11 +2747,28 @@ async function supportFlow(dir, base) {
     const fileUrl = `${base}/files/support-case/${id}/attachments/0`;
     const anonymous = await fetch(fileUrl);
     if (anonymous.status === 200) throw new Error("the attachment is readable without signing in");
+    // Nor a part of it: refused exactly as the whole is.
+    const anonymousPart = await fetch(fileUrl, { headers: { Range: "bytes=0-1" } });
+    if (
+      anonymousPart.status !== anonymous.status ||
+      (await anonymousPart.text()) !== (await anonymous.text())
+    )
+      throw new Error(`a part of the attachment without signing in: ${anonymousPart.status}`);
     // An agent answers from the case's conversation.
     await signInAs(page, base, "admin");
     const read = await page.request.get(fileUrl);
     if (read.status() !== 200 || (await read.text()) !== notes)
       throw new Error(`the attachment for an agent: ${read.status()}`);
+    const part = await page.request.get(fileUrl, { headers: { Range: "bytes=2-5" } });
+    if (
+      part.status() !== 206 ||
+      (await part.text()) !== notes.slice(2, 6) ||
+      part.headers()["content-range"] !== `bytes 2-5/${notes.length}`
+    )
+      throw new Error(`a part of the attachment for an agent: ${part.status()}`);
+    const head = await page.request.head(fileUrl);
+    if (head.status() !== 200 || head.headers()["content-length"] !== String(notes.length))
+      throw new Error(`the attachment's length alone: ${head.status()}`);
     await open(page, `${base}/cases/${id}`);
     const thread = page.locator('[data-kit="thread"]');
     await thread
