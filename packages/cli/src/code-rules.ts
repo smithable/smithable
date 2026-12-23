@@ -2,7 +2,7 @@
 // wrong that the type check, the approved surface (surface-check.ts) and the scan for keys do not
 // see. Written for these apps, as data for Semgrep's engine, which reads JSON as it reads YAML.
 // Each names a way the code can do harm; test files are left out, since they only run on a
-// developer's machine.
+// developer's machine. They read TypeScript and JavaScript, whatever a code file's name ends in.
 //
 // What they do not see, on purpose, since a wrong finding fails an owner's check and gets the whole
 // scan switched off:
@@ -26,7 +26,7 @@ interface Rule {
   id: string;
   message: string;
   severity: "ERROR" | "WARNING";
-  languages: ["typescript"];
+  languages: ["typescript", "javascript"];
   patterns: Pattern[];
   paths?: { exclude: string[] };
   /** The scanner lets this be; the report says it, so that no finding is not read as no fault. */
@@ -46,9 +46,9 @@ const rule = (id: string, looksFor: string, message: string, ...patterns: Patter
   id: `${OWN_RULE}${id}`,
   message,
   severity: "ERROR",
-  languages: ["typescript"],
+  languages: ["typescript", "javascript"],
   patterns,
-  paths: { exclude: ["*.test.ts", "*.test.tsx"] },
+  paths: { exclude: ["*.test.*"] },
   metadata: { looksFor },
 });
 
@@ -91,6 +91,7 @@ export const CODE_RULES: Rule[] = [
       "$EL.outerHTML = $HTML",
       // What a constant object holds can be changed after it was made.
       "$EL.__html = $HTML",
+      "Object.assign($EL, { ..., __html: $HTML, ... })",
       "$EL.insertAdjacentHTML($WHERE, $HTML)",
       "document.write($HTML)",
     ),
@@ -102,6 +103,7 @@ export const CODE_RULES: Rule[] = [
         `$EL.innerHTML = ${safe}`,
         `$EL.outerHTML = ${safe}`,
         `$EL.__html = ${safe}`,
+        `Object.assign($EL, { ..., __html: ${safe}, ... })`,
         `$EL.insertAdjacentHTML($WHERE, ${safe})`,
         `document.write(${safe})`,
       ),
