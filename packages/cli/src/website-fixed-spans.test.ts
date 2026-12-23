@@ -151,6 +151,13 @@ test("a probe proves nothing where it cannot give back what it swapped", () => {
   expect(probe.restore(probe.copy("Shów"))).not.toBe("Shów");
   // A value of an unknown kind could hide a word.
   expect(() => probe.copy({ at: new Date(0) })).toThrow();
+  // A word only a Map or a Set holds is found, swapped and never called proven.
+  const inside = { a: "showroom", b: new Map([["k", new Set(["close"])]]) };
+  const deep = wordProbe(["Close", "Show"], inside);
+  if (!deep) throw new Error("no probe");
+  const copied = deep.copy(inside);
+  expect([...(copied.b.get("k") as Set<string>)]).not.toContain("close");
+  expect(deep.proven(inside)).toEqual(new Set());
   // Nothing to swap: a word under three letters, or one no input holds.
   expect(wordProbe(["Jo", "Show"], { a: "Jo" })).toBeUndefined();
 });

@@ -23,7 +23,7 @@ import {
   proofOnDisk,
   withoutLibraryWords,
 } from "./website-library.js";
-import { wordProbe } from "./website-probe.js";
+import { serialized, wordProbe } from "./website-probe.js";
 
 export { prepareWebsiteContext, type WebsiteContext } from "./website-context.js";
 export { replaceWebsitePersonalFiles } from "./website-personal-files.js";
@@ -177,7 +177,7 @@ function compilerIdentity(
     probed ??= { value: probeCompile(context.personalMap, neutralArgs) };
     return probed.value;
   };
-  return { files, inputs: folded(JSON.stringify([ir, neutralOptions])), probe };
+  return { files, inputs: folded(serialized([ir, neutralOptions])), probe };
 }
 
 const personalWords = (map: WebsiteContext["personalMap"]) =>

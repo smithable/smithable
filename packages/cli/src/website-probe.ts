@@ -13,9 +13,13 @@ const cased = (letters: string, like: string) =>
     .map((c, i) => (like[i] && like[i] !== like[i]?.toLowerCase() ? c.toUpperCase() : c))
     .join("");
 
+/** The inputs as text: what a Map or a Set holds too, which JSON alone leaves out. */
+export const serialized = (value: unknown) =>
+  JSON.stringify(value, (_key, v) => (v instanceof Map || v instanceof Set ? [...v] : v));
+
 export function wordProbe(words: Iterable<string>, inputs: unknown) {
   const all = [...new Set([...words].map(folded))];
-  const held = folded(JSON.stringify(inputs));
+  const held = folded(serialized(inputs));
   // Longest first, so a word inside another is not taken out of it. Under three letters a stand-in
   // would hit too much of the spec: those are checked as ever.
   const swapped = all
@@ -41,12 +45,12 @@ export function wordProbe(words: Iterable<string>, inputs: unknown) {
     }
     at.push(offset);
     const found: { start: number; end: number; word: number }[] = [];
+    const taken = new Uint8Array(plain.length);
     swapped.forEach((word, index) => {
       for (let i = plain.indexOf(word); i >= 0; i = plain.indexOf(word, i + 1)) {
-        const start = at[i] as number;
-        const end = at[i + word.length] as number;
-        if (!found.some((f) => start < f.end && end > f.start))
-          found.push({ start, end, word: index });
+        if (taken.subarray(i, i + word.length).includes(1)) continue;
+        taken.fill(1, i, i + word.length);
+        found.push({ start: at[i] as number, end: at[i + word.length] as number, word: index });
       }
     });
     let out = "";
@@ -83,7 +87,7 @@ export function wordProbe(words: Iterable<string>, inputs: unknown) {
     restore,
     /** The words no probed input holds any more: where one stands, the engine wrote it. */
     proven(probed: unknown): Set<string> {
-      const left = folded(JSON.stringify(probed));
+      const left = folded(serialized(probed));
       return new Set(all.filter((word) => !left.includes(word)));
     },
   };
