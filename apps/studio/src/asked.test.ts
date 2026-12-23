@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { askedId, readAsked } from "./asked";
+import { askedId, boxTakesAsked, readAsked } from "./asked";
 
 test("the address names a request by id only: words in it are not taken", () => {
   expect(askedId("?ask=tidy-up-live")).toBe("tidy-up-live");
@@ -35,4 +35,11 @@ test("without such a service, or for an id it does not offer, there are no words
     [`{"text":"${"a".repeat(601)}"}`, 200, "application/json"],
   ] as const)
     expect(await readAsked("tidy-up", answering(body, status, type).fetcher)).toBeUndefined();
+});
+
+test("a box that already holds the offered words is no draft of the person's", () => {
+  expect(boxTakesAsked("", "Tidy up.")).toBe(true);
+  expect(boxTakesAsked("Tidy up.", "Tidy up.")).toBe(true);
+  expect(boxTakesAsked(" ", "Tidy up.")).toBe(false);
+  expect(boxTakesAsked("Tidy up. Now", "Tidy up.")).toBe(false);
 });
