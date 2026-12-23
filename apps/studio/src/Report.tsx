@@ -91,7 +91,7 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
         }
         setIssue(url.href);
         setDone(
-          "The issue is ready on GitHub. It is not public until you submit it there. Attach the app's description if you can.",
+          "The link to GitHub is ready. The issue is not public until you submit it there. Attach the app's description if you can.",
         );
         window.open(url.href, "_blank", "noopener");
       } else {

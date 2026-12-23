@@ -40,13 +40,13 @@ const NONE: Record<Part, boolean> = {
 
 /**
  * Said before the button where a report opens as an issue (a checkout, never a service): the text
- * is in the link itself, so GitHub has it before anything is submitted there.
+ * is in the link itself, cut where it is too long, so GitHub has it before anything is submitted.
  */
 export function GitHubNote({ mail = false }: { mail?: boolean }) {
   return (
     <p className="text-xs text-muted">
-      The text is in the link that opens, so GitHub gets it as soon as the issue opens, before you
-      submit it there. Once you submit it, anyone can read it.
+      This opens a link to GitHub with as much of the text as fits. Opening it already sends GitHub
+      that text, before you submit the issue there. Once you submit it, anyone can read it.
       {mail && " You can send it by mail instead."}
     </p>
   );
@@ -169,7 +169,7 @@ export function FeedbackDialog({
       result.url
         ? via === "mail"
           ? "It is ready in your mail program. Thank you."
-          : "The issue is ready on GitHub. It is not public until you submit it there. Thank you."
+          : "The link to GitHub is ready. The issue is not public until you submit it there. Thank you."
         : (result.message ?? "Sent to the Smithable team. Thank you."),
     );
   };
