@@ -154,6 +154,9 @@ const HELPS =
   "can|could|may|might|will|should|must|also|then|usually|often|(?:want|need|have|get)s? to|has to|kan|får|ska|skall|vill|brukar|måste|bör|också|sedan|ofta";
 const SENDS =
   "(?:submit|send|fill|complete|use|make|request(?! form)|ask|skicka|fylla|fyller|använda|använder|be|ber|begär)s?r?";
+/** What hands it on: "our volunteers ask visitors to submit the form" is the visitors' form. */
+const HANDS =
+  "to|att|visitors?|customers?|clients?|guests?|people|any(?:one|body)|every(?:one|body)|them|besökare|kunder|gäster|folk|alla|dem";
 const DOES =
   "(?:review|check|read|see|browse|open|write|collect|gather|prepare|approve|print|sign|edit|update|take|receive)";
 /**
@@ -172,7 +175,7 @@ const FIRST = [
   .join("|");
 const SENT = String.raw`(?:[\p{L}-]*-)?(?:forms?(?!\p{L})|enquir|inquir|quotes?(?!\p{L})|estimates?(?!\p{L})|\p{L}*(?:formulär|förfråg|offert))`;
 const SENDER = new RegExp(
-  String.raw`(^|[,;:]|(?<!\p{L})(?:${AND})(?= )) ?(?:our|my|vår|våra|min|mina) (?:[\p{L}-]+ )??(?!(?:${AND}|${HELPS}) )([\p{L}-]+) (?:(?:${HELPS}) )*(${FIRST})?${SENDS}(?: (?!(?:${AND}) )[\p{L}-]+){0,6}? ${SENT}`,
+  String.raw`(^|[,;:]|(?<!\p{L})(?:${AND})(?= )) ?(?:our|my|vår|våra|min|mina) (?:[\p{L}-]+ )??(?!(?:${AND}|${HELPS}) )([\p{L}-]+) (?:(?:${HELPS}) )*(${FIRST})?${SENDS}(?: (?!(?:${AND}|${HANDS}) )[\p{L}-]+){0,6}? ${SENT}`,
   "giu",
 );
 /** Those of "ours" that a public form is for, and what is nobody: "our site makes it easy to". */

@@ -258,6 +258,9 @@ test.each([
   ["Visitors see our services, our contact details and send an enquiry.", [CONTACT, FORM]],
   ["Visitors can browse our services, our product reviews and send an enquiry.", [FORM]],
   ["Visitors can browse our services, our status update and send an enquiry.", [FORM]],
+  ["Our volunteers ask visitors to submit the contact form.", [FORM]],
+  ["Our volunteers use a tablet to let people fill in the contact form.", [FORM]],
+  ["Våra volontärer ber besökare fylla i ett kontaktformulär.", [FORM]],
   ["Besökare kan se katalogen och därefter skicka en förfrågan.", [FORM]],
   [
     "Visitors can compare prices and submit the contact form, and our volunteers submit the contact form.",
