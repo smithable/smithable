@@ -4,9 +4,9 @@
 // happen and no change without what it sends; it is sent after, and what cannot be sent is tried
 // again with growing pauses for a day, then given up and shown in Activity, where an
 // administrator can send it again. A call is signed with its target's secret.
-import { createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
-import { and, eq, isNull, lte } from "drizzle-orm";
+import { and, count, eq, isNull, lte } from "drizzle-orm";
 import { db } from "#/db";
 import { outgoingCall, outgoingMail } from "#/db/schema";
 import { AccessDenied, Conflict, type Viewer } from "./access";
@@ -621,6 +621,27 @@ export function sendSoon() {
   }, 0).unref?.();
 }
 
+/** What a call says while its target has no address or secret. */
+const WAITING = "waiting for its address";
+
+/** How many calls wait for the target's address and secret: for the administrators' view of it. */
+export function waitingCalls(target: string): number {
+  return (
+    db
+      .select({ n: count() })
+      .from(outgoingCall)
+      .where(
+        and(
+          eq(outgoingCall.target, target),
+          eq(outgoingCall.error, WAITING),
+          isNull(outgoingCall.sentAt),
+          isNull(outgoingCall.failedAt),
+        ),
+      )
+      .get()?.n ?? 0
+  );
+}
+
 /** Sends the calls that are due, signed; a target without its settings waits for them. */
 async function sendCalls(now: number): Promise<{ done: number; more: boolean }> {
   let done = 0;
@@ -677,14 +698,19 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
             });
           }),
         );
-      // Wait for configuration without repeatedly filling the due batch.
+      // Wait for configuration without repeatedly filling the due batch. Activity says so once,
+      // when the first call begins to wait.
       else
         await recordDelivery(() =>
-          db
-            .update(outgoingCall)
-            .set({ nextAt: new Date(now + 10 * MINUTE) })
-            .where(eq(outgoingCall.id, call.id))
-            .run(),
+          db.transaction((tx) => {
+            const first = waitingCalls(call.target) === 0;
+            tx.update(outgoingCall)
+              .set({ nextAt: new Date(now + 10 * MINUTE), error: WAITING })
+              .where(eq(outgoingCall.id, call.id))
+              .run();
+            if (first)
+              audit(tx, null, { action: "calls waiting", details: { target: call.target } });
+          }),
         );
       continue;
     }
@@ -721,8 +747,9 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
         {
           "Content-Type": "application/json",
           "X-Event": call.entry,
-          // The same on every try of this call, so a receiver that got it once can tell a repeat.
-          "Idempotency-Key": `${call.id}-${call.createdAt.getTime()}`,
+          // The same on every try of this call, Send again included, so a receiver that got it once
+          // can tell a repeat: from its id and its body, which never change (createdAt does).
+          "Idempotency-Key": `${call.id}-${createHash("sha256").update(call.body).digest("hex").slice(0, 32)}`,
           "X-Signature-256": `sha256=${createHmac("sha256", secret).update(call.body).digest("hex")}`,
         },
         call.body,
@@ -793,7 +820,7 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
 
 /**
  * "Send again" on a mail or call that was given up (administrators): tried again from now, for
- * a day.
+ * a day, which is why createdAt starts again.
  */
 export function sendAgain(
   viewer: Viewer | null,

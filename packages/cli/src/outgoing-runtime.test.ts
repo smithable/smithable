@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { validateSpec } from "@smithable/core";
@@ -53,7 +54,16 @@ function fixture() {
   const db = {
     select: () => ({
       from: (t: typeof mail) => ({
-        where: () => ({
+        where: (target: unknown) => ({
+          get: () => ({
+            n: rows[t.kind].filter(
+              (r) =>
+                r.target === target &&
+                r.error === "waiting for its address" &&
+                !r.sentAt &&
+                !r.failedAt,
+            ).length,
+          }),
           orderBy: () => ({
             limit: (n: number) => ({
               all: () =>
@@ -77,7 +87,9 @@ function fixture() {
       set: (values: object) => ({
         where: (id: number) => ({
           run: () => {
-            Object.assign(rows[t.kind].find((r) => r.id === id) ?? {}, values);
+            const row = rows[t.kind].find((r) => r.id === id);
+            Object.assign(row ?? {}, values);
+            return { changes: row ? 1 : 0 };
           },
         }),
       }),
@@ -108,6 +120,7 @@ function fixture() {
       "outgoingCall",
       "eq",
       "and",
+      "count",
       "isNull",
       "lte",
       "sendMail",
@@ -122,15 +135,17 @@ function fixture() {
       "notAllowed",
       "pauseAfter",
       "withoutTokens",
+      "createHash",
       "createHmac",
       "outsideTrace",
       "Conflict",
-      `${source}; return {sendDue, workedOut, queueContact};`,
+      `${source}; return {sendDue, workedOut, queueContact, sendAgain, waitingCalls};`,
     )(
       db,
       mail,
       call,
       (_: unknown, id: number) => id,
+      (first: unknown) => first,
       () => {},
       () => {},
       () => {},
@@ -151,12 +166,15 @@ function fixture() {
       notAllowed,
       () => 60000,
       (text: string) => text,
+      createHash,
       () => ({ update: () => ({ digest: () => "signature" }) }),
       (fn: () => void) => fn(),
       Conflict,
     ) as {
       sendDue(): Promise<number>;
       queueContact(mail: object, kept?: object): void;
+      sendAgain(viewer: object, again: { call: number }): void;
+      waitingCalls(target: string): number;
       workedOut(fields: [string, string, () => unknown, (v: unknown) => string][]): {
         labels: [string, string][];
         values: Record<string, string>;
@@ -235,6 +253,70 @@ test("a failed webhook releases its guard for later calls and keeps retry timing
   f.rows.call.push(f.row(2));
   expect(await kit.sendDue()).toBe(1);
   expect(f.post).toHaveBeenCalledTimes(2);
+});
+
+/** The keys the receiver was given, call by call. */
+const keysOf = (post: { mock: { calls: unknown[][] } }) =>
+  post.mock.calls.map((c) => (c[1] as Record<string, string>)["Idempotency-Key"]);
+
+test("a call's key is the same on every try, Send again included, and no other call's (T5012)", async () => {
+  const { rows, row, post, load } = fixture();
+  const body = JSON.stringify({ event: "told", at: "2026-12-23T10:00:00.000Z" });
+  rows.call.push({ ...row(1), body });
+  post.mockResolvedValue(500);
+  const { sendDue, sendAgain } = load();
+  await sendDue();
+  // Tried for a day, then given up.
+  vi.setSystemTime(Date.now() + 25 * 60 * 60_000);
+  await sendDue();
+  expect(rows.call[0]?.failedAt).toBeInstanceOf(Date);
+  vi.setSystemTime(Date.now() + 60 * 60_000);
+  sendAgain({ role: "admin" }, { call: 1 });
+  post.mockResolvedValue(200);
+  await sendDue();
+  expect(rows.call[0]?.sentAt).toBeInstanceOf(Date);
+  const [key, ...later] = keysOf(post);
+  expect(later).toEqual([key, key]);
+  // What a receiver takes: short, and visible characters only.
+  expect(key).toMatch(/^1-[0-9a-f]{32}$/);
+  // The same words as another call, and another body under the same number (a restored copy).
+  rows.call.push({ ...row(2), body }, { ...row(1), id: 3, body: `${body} ` });
+  await sendDue();
+  expect(new Set(keysOf(post)).size).toBe(3);
+});
+
+test("calls to a target with no address wait, said once in Activity and counted, and go when it is set (T5012)", async () => {
+  const { rows, row, post, load, audited } = fixture();
+  vi.stubEnv("TEST_WEBHOOK_URL", "");
+  rows.call.push(row(1), row(2));
+  post.mockResolvedValue(200);
+  const { sendDue, waitingCalls } = load();
+  await sendDue();
+  const said = [{ action: "calls waiting", details: { target: "test" } }];
+  expect(audited).toEqual(said);
+  expect(waitingCalls("test")).toBe(2);
+  expect(waitingCalls("other")).toBe(0);
+  // Looked at again every ten minutes, a later call among them: nothing more is said.
+  rows.call.push(row(3));
+  for (let i = 0; i < 3; i++) {
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    await sendDue();
+  }
+  expect(audited).toEqual(said);
+  expect(waitingCalls("test")).toBe(3);
+  expect(post).not.toHaveBeenCalled();
+  // Set: they go, and none is counted. Unset again: a new line.
+  vi.stubEnv("TEST_WEBHOOK_URL", "https://example.test/hook");
+  vi.setSystemTime(Date.now() + 11 * 60_000);
+  await sendDue();
+  expect(post).toHaveBeenCalledTimes(3);
+  expect(waitingCalls("test")).toBe(0);
+  vi.stubEnv("TEST_WEBHOOK_SECRET", "");
+  rows.call.push(row(4));
+  await sendDue();
+  expect(audited.filter((l) => (l as { action: string }).action === "calls waiting")).toHaveLength(
+    2,
+  );
 });
 
 test("a target is sent only the entries its limits name, by the limits of each try", async () => {
