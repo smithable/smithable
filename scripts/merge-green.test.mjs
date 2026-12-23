@@ -203,22 +203,23 @@ test("merge-green waits for the new head's checks after updating the branch (clo
 });
 
 // merge-green in the background, in a process group of its own; `then` runs once it watches the checks
-// (or has ended). spawnSync's timeout ends only the wrapper, so the wrapper ends the group itself a
-// little before that: a run that hangs is killed (status 137) and leaves nothing behind (T3197). It is
-// named by its job, %1, which bash knows has ended: never by a number another process may have by then.
+// (or has ended). spawnSync's timeout ends only the wrapper, so the wrapper ends the group itself after
+// `hang`, and has a minute left to say so on a loaded machine: a run that hangs is killed (status 137)
+// and leaves nothing behind (T3197). It is named by its job, %1, which bash knows has ended: never by a
+// number another process may have by then.
 function inBackground(dir, then, env, hang = HANG) {
   const sh = `set -m
 bash scripts/merge-green.sh 587 --repo o/r > "$FAKE_GH/out" 2>&1 & pid=$!
 echo "group $pid"
 ended() { [ -z "$(jobs -r)" ]; }
-turn() { /bin/sleep 0.05; [ $SECONDS -lt ${Math.floor((hang * 0.95) / 1000)} ] || kill -KILL %1 2>/dev/null; }
+turn() { /bin/sleep 0.05; [ $SECONDS -lt ${hang / 1000} ] || kill -KILL %1 2>/dev/null; }
 until [ -s "$FAKE_GH/watching" ] || ended; do turn; done
 ${then}
 until ended; do turn; done
 wait $pid; echo $?`;
   const run = spawnSync("bash", ["-c", sh], {
     encoding: "utf8",
-    timeout: hang,
+    timeout: hang + 60_000,
     env: { ...fakeEnv(dir), ...env },
   });
   return {
@@ -232,7 +233,7 @@ wait $pid; echo $?`;
 test("a merge-green that hangs before it watches is ended with its whole group (T3197)", () => {
   const { dir } = mergeGreen({ NOT_RUN: "1" });
   writeFileSync(join(dir, "gh"), "#!/usr/bin/env bash\n/bin/sleep 600\n");
-  const { run, status, group } = inBackground(dir, ":", {}, 5_000);
+  const { run, status, group } = inBackground(dir, ":", {}, 4_000);
   assert.equal(status, "137", run.stdout + run.stderr);
   assert.ok(group > 1);
   // Its children are killed with it, and gone once init has taken them in.
