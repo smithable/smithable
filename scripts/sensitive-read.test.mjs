@@ -205,6 +205,10 @@ test("the list on disk covers where actions and the page guard write access chec
     "packages/adapter-tanstack/src/actions/custom.ts",
     "packages/adapter-tanstack/src/generate.ts",
     "packages/adapter-tanstack/templates/src/kit/page-guard.ts",
+    "packages/adapter-tanstack/src/shared.ts",
+    "packages/adapter-tanstack/src/api/tools.ts",
+    "packages/adapter-tanstack/src/pages/list.ts",
+    "packages/adapter-tanstack/src/pages/record/index.ts",
   ])
     assert.ok(
       globs.some((g) => g.test(path)),
