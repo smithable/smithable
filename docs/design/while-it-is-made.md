@@ -104,8 +104,12 @@ turning free edits of it back into changes exists only for the starters' own des
   path, once the app is in place.
 - The reader's verdict and questions become part of what `clarify --json` answers, so the
   service and the command line use one thing.
-- A failure is said on the same screen: a description the model cannot use brings the starter
-  in with the notice (as today); a replace that fails says so and offers "Try again".
+- A failure is said on the same screen. A description never ends in an error (Johan,
+  2026-12-23): when its draft fails or throws, the closest starter is made instead, the screen
+  says so while it is made, with the reason where it is certain (no model, the allowance used
+  up, the model not answering in time), and the person's words are put back in Smith's box,
+  unsent, until something is sent. A website's build never turns into a starter by itself. A
+  replace that fails says so in plain words and offers "Try again".
 
 **Studio's page (A).** The making screen: description, stage, bar, questions with their
 suggested answers, the waiting requests, then "What it does"; the hand-over to Builder when

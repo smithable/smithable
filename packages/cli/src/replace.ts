@@ -28,6 +28,7 @@ import type { ModelProgress } from "./model-progress.js";
 import {
   administered,
   create,
+  describedStarter,
   knownZone,
   named,
   withoutSampleDomains,
@@ -87,6 +88,8 @@ export type Progress = (
   draft?: Record<string, string>,
   /** The draft's choices where the description left the shape open (smith-first.md §4). */
   assumptions?: Assumption[],
+  /** The description could not be used: why, and which starter is made instead. */
+  instead?: string,
 ) => void;
 
 /**
@@ -95,6 +98,22 @@ export type Progress = (
  */
 export function stoppedLine(stage: "starting" | "preparing" | "drafting" | "building"): string {
   return `The description's draft stopped while ${stage}.\n`;
+}
+
+/** The person's own words, kept beside the notice when a starter came instead of their app. */
+export const DESCRIBED = join("data", ".smithable", "described.txt");
+
+/**
+ * Why a description's draft failed, in words for the person: only what is certain, read from the
+ * fixed sentences of the policy, the allowance and the time limit, never from a guess.
+ */
+export function draftFailure(said: string): string {
+  if (said.includes("No model is available")) return "no AI model is available";
+  if (/allowance( \([^)\n]*\))? is used up|allowance cannot admit this call/i.test(said))
+    return "the AI allowance is used up";
+  if (/\) (sent nothing for|did not finish its answer within) \d/.test(said))
+    return "the AI model did not answer in time";
+  return "the AI model did not produce a working app from it";
 }
 
 /** What decides the install: the same in both means the packages installed here fit. */
@@ -361,42 +380,53 @@ export async function replaceProject(
   try {
     fresh();
     progress("drafting");
-    let made = await create(beside, kept, to.starter, {
-      onModelProgress: watchModel,
-      ...options,
-      describe: to.describe,
-      answers: to.answers,
-      instructions: to.instructions,
-      ...(control
-        ? {
-            unattended: true,
-            websiteInput: control.websiteInput,
-            interpretSiteImages: to.website?.interpretText === true,
-            websiteOwnerDescription: to.website?.ownerDescription === true,
-            onWebsite: control.websiteSummary,
-            sampleData: false,
-            pictureData: Boolean(control.websiteInput),
-            maxCalls: control.maxCalls,
-            maxTokens: control.maxTokens ?? 150_000,
-            onCall: control.onCall,
-            onBudget: control.onBudget,
-            onStage: (now: "preparing" | "drafting" | "building") => {
-              stage = now;
-              control.stage?.(now);
-            },
-            onAssumptions: control.assumptions,
-            onUsage: control.usage,
-            onDiagnostic: control.diagnostic,
-          }
-        : {
-            onStage: (now: "preparing" | "drafting" | "building") => {
-              stage = now;
-            },
-          }),
-      onDraft: (files, assumptions) => {
-        if (!control) progress("building", files, assumptions);
-      },
-    });
+    const drafted = () =>
+      create(beside, kept, to.starter, {
+        onModelProgress: watchModel,
+        ...options,
+        describe: to.describe,
+        answers: to.answers,
+        instructions: to.instructions,
+        ...(control
+          ? {
+              unattended: true,
+              websiteInput: control.websiteInput,
+              interpretSiteImages: to.website?.interpretText === true,
+              websiteOwnerDescription: to.website?.ownerDescription === true,
+              onWebsite: control.websiteSummary,
+              sampleData: false,
+              pictureData: Boolean(control.websiteInput),
+              maxCalls: control.maxCalls,
+              maxTokens: control.maxTokens ?? 150_000,
+              onCall: control.onCall,
+              onBudget: control.onBudget,
+              onStage: (now: "preparing" | "drafting" | "building") => {
+                stage = now;
+                control.stage?.(now);
+              },
+              onAssumptions: control.assumptions,
+              onUsage: control.usage,
+              onDiagnostic: control.diagnostic,
+            }
+          : {
+              onStage: (now: "preparing" | "drafting" | "building") => {
+                stage = now;
+              },
+            }),
+        onDraft: (files, assumptions) => {
+          if (!control) progress("building", files, assumptions);
+        },
+      });
+    // A description always ends in an app: a throw is a failed draft too. A durable job is a
+    // website's build, which never turns into a starter by itself (Johan, 2026-12-23).
+    let made: number;
+    try {
+      made = await drafted();
+    } catch (error) {
+      if (control) throw error;
+      said += `${error instanceof Error ? error.message : String(error)}\n`;
+      made = 1;
+    }
     if (made !== 0 && control) {
       io.err(said);
       return made;
@@ -421,15 +451,12 @@ export async function replaceProject(
         if (said) io.err(said.endsWith("\n") ? said : `${said}\n`);
         io.err(stoppedLine(stopped));
       };
-      const starter = to.starter ?? "crm";
-      const why = /allowance/i.test(said)
-        ? "the AI allowance is used up"
-        : said.includes("No model is available")
-          ? "no AI model is available"
-          : "the AI model did not produce a working app from it";
+      const starter = to.starter ?? describedStarter(to.describe ?? "");
+      const why = draftFailure(said);
+      const instead = `Your description could not be used this time: ${why}. The ${starter} starter is made instead.`;
       try {
         fresh();
-        progress("building");
+        progress("building", undefined, undefined, instead);
         // The starter as it is, kept as private as the description asks (T778), never plain.
         made = await create(beside, starterIo, starter, {
           ...options,
@@ -451,20 +478,28 @@ export async function replaceProject(
         join(beside, "data", ".smithable", "notice.txt"),
         starterNotice(
           beside,
-          `The description could not be used this time: ${why}. This is the ${starter} starter; describe changes to it below.`,
+          `The description could not be used this time: ${why}. This is the ${starter} starter; your words are in Smith's box, to send again or change.`,
         ),
       );
+      if (to.describe) writeFileSync(join(beside, DESCRIBED), to.describe.trim());
     }
     // No model: the starter unchanged, said in Studio as its notice too (T778, Fable M647).
-    const unchanged = /No model is set up, so this is the [a-z-]+ starter unchanged[^\n]*/.exec(
-      told,
-    )?.[0];
+    const [unchanged, unchangedStarter] =
+      /No model is set up, so this is the ([a-z-]+) starter unchanged[^\n]*/.exec(told) ?? [];
     if (made === 0 && unchanged) {
+      if (to.describe)
+        progress(
+          "building",
+          undefined,
+          undefined,
+          `Your description could not be used this time: no AI model is set up. The ${unchangedStarter} starter is made instead.`,
+        );
       mkdirSync(join(beside, "data", ".smithable"), { recursive: true });
       writeFileSync(
         join(beside, "data", ".smithable", "notice.txt"),
         starterNotice(beside, unchanged),
       );
+      if (to.describe) writeFileSync(join(beside, DESCRIBED), to.describe.trim());
     }
     return await arrive(async (paths) => {
       progress("arriving");
