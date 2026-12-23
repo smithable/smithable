@@ -6,23 +6,16 @@
 // administrator can send it again. A call is signed with its target's secret.
 import { createHmac, randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
-import { and, count, eq, isNull, lte } from "drizzle-orm";
+import { and, count, eq, gt, isNull, lte } from "drizzle-orm";
 import { db } from "#/db";
-import { outgoingCall, outgoingMail } from "#/db/schema";
+import { auditLog, outgoingCall, outgoingMail } from "#/db/schema";
 import { AccessDenied, Conflict, type Viewer } from "./access";
 import { audit } from "./audit.server";
 import { post, proxied, proxyRefusal } from "./call.server";
 import { dayText } from "./format";
 import { log } from "./log.server";
 import { type Mail, mailConfigured, refusedBy, sendMail } from "./mail";
-import {
-  DAY_OF_TRIES,
-  notAllowed,
-  pauseAfter,
-  privateAddress,
-  targetSettings,
-  withoutTokens,
-} from "./outgoing";
+import { notAllowed, pauseAfter, privateAddress, targetSettings, withoutTokens } from "./outgoing";
 import { outsideTrace } from "./trace.server";
 import { w } from "./words";
 
@@ -648,6 +641,17 @@ export function waitingCalls(target: string): number {
   );
 }
 
+const SENT_AGAIN = "call sent again";
+
+/** Whether an administrator sent the call again in the last day, by its line in Activity. */
+const sentAgain = (call: number, now: number) =>
+  db
+    .select({ details: auditLog.details })
+    .from(auditLog)
+    .where(and(eq(auditLog.action, SENT_AGAIN), gt(auditLog.at, new Date(now - DAY))))
+    .all()
+    .some((line) => line.details?.call === call);
+
 /** Sends the calls that are due, signed; a target without its settings waits for them. */
 async function sendCalls(now: number): Promise<{ done: number; more: boolean }> {
   let done = 0;
@@ -794,11 +798,7 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
                 ? error.message
                 : String(error);
       const pause = refused === 407 ? MINUTE : refused === 429 ? 10 * MINUTE : pauseAfter(tries);
-      // Given up after a day of tries: by their number too, since a call sent again, or one that
-      // waited for its address, is older than its tries.
-      const late =
-        now - call.createdAt.getTime() >= DAY &&
-        tries >= (refused === 407 || refused === 429 ? DAY / pause : DAY_OF_TRIES);
+      const late = now - call.createdAt.getTime() >= DAY && !sentAgain(call.id, now);
       await recordDelivery(() =>
         db.transaction((tx) => {
           tx.update(outgoingCall)
@@ -830,8 +830,8 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
 
 /**
  * "Send again" on a mail or call that was given up (administrators): tried again from now, for
- * a day. A mail's day starts again with its createdAt; a call's is counted by its tries, since its
- * createdAt is in its Idempotency-Key.
+ * a day. A mail's day starts again with its createdAt; a call's createdAt is in its
+ * Idempotency-Key, so its new day starts with the line in Activity.
  */
 export function sendAgain(
   viewer: Viewer | null,
@@ -858,13 +858,20 @@ export function sendAgain(
           .update(outgoingMail)
           .set({ ...fresh, createdAt: new Date() })
           .where(and(eq(outgoingMail.id, again.mail), isNull(outgoingMail.sentAt)))
-          .run()
-      : db
-          .update(outgoingCall)
-          .set(fresh)
-          .where(and(eq(outgoingCall.id, again.call), isNull(outgoingCall.sentAt)))
-          .run();
-  if (changed.changes) sendSoon();
+          .run().changes
+      : db.transaction((tx) => {
+          const unsent = and(eq(outgoingCall.id, again.call), isNull(outgoingCall.sentAt));
+          const call = tx.select().from(outgoingCall).where(unsent).get();
+          if (!call) return 0;
+          audit(tx, viewer, {
+            action: SENT_AGAIN,
+            model: call.model ?? undefined,
+            record: call.recordId ?? undefined,
+            details: { outgoing: call.entry, target: call.target, call: call.id },
+          });
+          return tx.update(outgoingCall).set(fresh).where(unsent).run().changes;
+        });
+  if (changed) sendSoon();
 }
 
 // What was queued before a restart goes out after it; then every minute, for the retries. A

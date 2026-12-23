@@ -25,8 +25,7 @@ const refusedBy = new Function(
 
 // The rule that limits what a target may be sent, as the generated apps get it.
 const kitPath: string = "../../adapter-tanstack/templates/src/kit/outgoing.ts";
-const { DAY_OF_TRIES, notAllowed, pauseAfter } = (await import(kitPath)) as {
-  DAY_OF_TRIES: number;
+const { notAllowed, pauseAfter } = (await import(kitPath)) as {
   notAllowed: unknown;
   pauseAfter: (tries: number) => number;
 };
@@ -49,11 +48,11 @@ function fixture() {
   };
   const audited: object[] = [];
   const log = { warn: vi.fn(), error: vi.fn() };
-  const rows = { mail: [] as Row[], call: [] as Row[] };
+  const rows = { mail: [] as Row[], call: [] as Row[], audit: [] as Row[] };
   // A column is its name, and a condition a test of a row: the kit's own conditions are what runs.
   type Test = (row: Row) => boolean;
   const cell = (row: Row, column: string) => (row as unknown as Record<string, unknown>)[column];
-  const table = (kind: "mail" | "call") =>
+  const table = (kind: "mail" | "call" | "audit") =>
     new Proxy({ kind }, { get: (t, name) => (name === "kind" ? t.kind : name) });
   /** What the hosted service's proxy answered a call with, when it was that. */
   const held: { status?: number } = {};
@@ -61,10 +60,12 @@ function fixture() {
   const call = table("call");
   const storage = { failures: 0, words: "database is locked" };
   const db = {
-    select: () => ({
+    select: (fields?: { n?: unknown }) => ({
       from: (t: typeof mail) => ({
         where: (test: Test) => ({
-          get: () => ({ n: rows[t.kind].filter(test).length }),
+          get: () =>
+            fields?.n ? { n: rows[t.kind].filter(test).length } : rows[t.kind].find(test),
+          all: () => rows[t.kind].filter(test),
           orderBy: () => ({
             limit: (n: number) => ({
               all: () => rows[t.kind].filter(test).slice(0, n),
@@ -116,9 +117,11 @@ function fixture() {
       "db",
       "outgoingMail",
       "outgoingCall",
+      "auditLog",
       "eq",
       "and",
       "count",
+      "gt",
       "isNull",
       "lte",
       "sendMail",
@@ -131,7 +134,6 @@ function fixture() {
       "proxyRefusal",
       "targetSettings",
       "notAllowed",
-      "DAY_OF_TRIES",
       "pauseAfter",
       "withoutTokens",
       "createHmac",
@@ -142,17 +144,22 @@ function fixture() {
       db,
       mail,
       call,
+      table("audit"),
       (column: string, value: unknown) => (r: Row) => cell(r, column) === value,
       (...tests: Test[]) =>
         (r: Row) =>
           tests.every((test) => test(r)),
-      () => {},
+      () => "count",
+      (column: string, value: Date) => (r: Row) => (cell(r, column) as Date) > value,
       (column: string) => (r: Row) => cell(r, column) == null,
       (column: string, value: Date) => (r: Row) => (cell(r, column) as Date) <= value,
       sendMail,
       refusedBy,
       () => true,
-      (_tx: unknown, _viewer: unknown, line: object) => audited.push(line),
+      (_tx: unknown, _viewer: unknown, line: object) => {
+        audited.push(line);
+        rows.audit.push({ at: new Date(), ...line } as unknown as Row);
+      },
       log,
       post,
       () => true,
@@ -164,7 +171,6 @@ function fixture() {
         since: "TEST_WEBHOOK_SINCE",
       }),
       notAllowed,
-      DAY_OF_TRIES,
       pauseAfter,
       (text: string) => text,
       () => ({ update: () => ({ digest: () => "signature" }) }),
@@ -262,67 +268,57 @@ const keysOf = (post: { mock: { calls: unknown[][] } }) =>
 const HOUR = 60 * 60_000;
 
 test("a call's key is the same on every try, Send again and its new day included (T5012)", async () => {
-  const { rows, row, post, load } = fixture();
+  const { rows, row, post, load, held, audited } = fixture();
   rows.call.push(row(1));
   const began = Date.now();
-  // The key an app built before had: a rebuild changes none under way.
-  const key = `1-${began}`;
-  post.mockResolvedValue(500);
   const { sendDue, sendAgain } = load();
-  /** Turns every quarter of an hour until the call is given up: how long that took. */
-  const untilGivenUp = async () => {
+  /** Turns every minute until the call is given up, by hourly answers: how long that took. */
+  const untilGivenUp = async (answers: (number | undefined)[]) => {
     const from = Date.now();
     while (!rows.call[0]?.failedAt) {
+      held.status = answers[Math.floor((Date.now() - from) / HOUR) % answers.length];
       await sendDue();
-      vi.setSystemTime(Date.now() + HOUR / 4);
-      expect(Date.now() - from).toBeLessThan(48 * HOUR);
+      vi.setSystemTime(Date.now() + 60_000);
+      expect(Date.now() - from).toBeLessThan(28 * HOUR);
     }
     return rows.call[0].failedAt.getTime() - from;
   };
-  const day = await untilGivenUp();
-  expect(day).toBeGreaterThanOrEqual(24 * HOUR);
-  expect(day).toBeLessThan(30 * HOUR);
-  const tries = post.mock.calls.length;
-  // Days later: a whole day of tries again, as many as the first.
-  vi.setSystemTime(Date.now() + 72 * HOUR);
-  sendAgain({ role: "admin" }, { call: 1 });
-  expect(rows.call[0]?.failedAt).toBeNull();
-  expect(await untilGivenUp()).toBe(day);
-  expect(post).toHaveBeenCalledTimes(2 * tries);
+  post.mockRejectedValue(new Error("no answer"));
+  expect(await untilGivenUp([undefined])).toBeGreaterThanOrEqual(24 * HOUR);
+  // Days later: a whole day again, and once more, whatever mix of answers there is: the hosted
+  // service's proxy asking to wait a minute (407) or ten (429), and the receiver's own errors.
+  for (const answers of [[undefined], [407, undefined], [429, 407, undefined], [429]]) {
+    vi.setSystemTime(Date.now() + 72 * HOUR);
+    sendAgain({ role: "admin" }, { call: 1 });
+    expect(rows.call[0]?.failedAt).toBeNull();
+    expect(audited.at(-1)).toMatchObject({ action: "call sent again", details: { call: 1 } });
+    expect(await untilGivenUp(answers)).toBeGreaterThanOrEqual(24 * HOUR);
+  }
   sendAgain({ role: "admin" }, { call: 1 });
   post.mockResolvedValue(200);
   await sendDue();
   expect(rows.call[0]?.sentAt).toBeInstanceOf(Date);
-  expect(new Set(keysOf(post))).toEqual(new Set([key]));
-  // Another call has another.
-  rows.call.push({ ...row(2), createdAt: new Date(began) });
-  await sendDue();
-  expect(keysOf(post).at(-1)).toBe(`2-${began}`);
+  // The key an app built before had, so a rebuild changes none under way.
+  expect(new Set(keysOf(post))).toEqual(new Set([`1-${began}`]));
+  // Sent: Send again does and says nothing.
+  const lines = audited.length;
+  sendAgain({ role: "admin" }, { call: 1 });
+  expect(audited).toHaveLength(lines);
 });
 
-test("a call the hosted service holds back is tried for a day after Send again too (T5012)", async () => {
-  const { rows, row, post, load, held } = fixture();
-  rows.call.push({ ...row(1), createdAt: new Date(Date.now() - 72 * HOUR) });
-  held.status = 429;
-  post.mockRejectedValue(new Error("used up"));
-  const { sendDue } = load();
-  for (let i = 1; i < 144; i++) {
-    await sendDue();
-    expect(rows.call[0]?.failedAt).toBeUndefined();
-    vi.setSystemTime(Date.now() + HOUR / 6);
-  }
+test("only its own Send again gives an old call a new day (T5012)", async () => {
+  const { rows, row, post, load } = fixture();
+  const old = new Date(Date.now() - 48 * HOUR);
+  rows.call.push({ ...row(1), createdAt: old }, { ...row(2), createdAt: old });
+  post.mockRejectedValue(new Error("no answer"));
+  const { sendDue, sendAgain } = load();
+  sendAgain({ role: "admin" }, { call: 2 });
+  // A line of another kind with the same number, as an app's own code may write.
+  rows.audit.push({ at: new Date(), action: "rang", details: { call: 1 } } as never);
   await sendDue();
   expect(rows.call[0]?.failedAt).toBeInstanceOf(Date);
-});
-
-test("the day of tries is what the pauses make of it (T5012)", () => {
-  const at = (tries: number) => {
-    let ms = 0;
-    for (let n = 1; n < tries; n++) ms += pauseAfter(n);
-    return ms;
-  };
-  expect(at(DAY_OF_TRIES)).toBeGreaterThanOrEqual(24 * HOUR);
-  expect(at(DAY_OF_TRIES - 1)).toBeLessThan(24 * HOUR);
+  expect(rows.call[1]?.failedAt).toBeNull();
+  expect(keysOf(post)).toEqual([`1-${old.getTime()}`, `2-${old.getTime()}`]);
 });
 
 test("calls to a target with no address wait, said once in Activity and counted, and go when it is set (T5012)", async () => {
