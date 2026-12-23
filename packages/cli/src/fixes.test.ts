@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { run } from "./cli.js";
@@ -87,6 +87,21 @@ test("a fix affects an app by its kit files, packages or features, read from the
     answer: "yes",
     reason: "The app has no sign-in.",
   });
+  // A custom action only when its contract names what it touches.
+  const touching = fix({ features: ["action:touches"] });
+  expect(affects(crm, touching)).toMatchObject({ answer: "no" });
+  const spec = join(crm, "smithable.yml");
+  const before = readFileSync(spec, "utf8");
+  expect(before).toContain("    custom: true\n");
+  writeFileSync(
+    spec,
+    before.replace("    custom: true\n", "    custom: true\n    touches: { reads: [Customer] }\n"),
+  );
+  expect(affects(crm, touching)).toEqual({
+    answer: "yes",
+    reason: "The app has a custom action with touches.",
+  });
+  writeFileSync(spec, before);
   mkdirSync(join(crm, "src", "kit"), { recursive: true });
   writeFileSync(join(crm, "src", "kit", "Upload.tsx"), "");
   expect(affects(crm, fix({ kit: ["src/kit/Upload.tsx"] }))).toEqual({

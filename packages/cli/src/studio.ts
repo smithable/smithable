@@ -917,7 +917,8 @@ export async function studio(
       open.questions.map((q, i) => ({ question: q.question, answer: answers[i] ?? "" })),
     );
     // A public starter picked here is weighed again, now with what was answered (T4951).
-    const picked = to.starter ?? (starter && starterFor(describe, starter).name);
+    const weighed = open.picked ?? starter;
+    const picked = to.starter ?? (weighed && starterFor(describe, weighed).name);
     return { ...to, ...(picked ? { starter: picked } : {}), describe };
   };
   /** Takes a described app on and answers for it later, through `making`. */
