@@ -8,6 +8,7 @@ import {
   type SiteModelProjection,
   type SitePersonalMap,
 } from "./site-personal.js";
+import { separateControls } from "./site-text-boundaries.js";
 import { inlineHidden, integer, list, record, string, webAddress } from "./site-validation.js";
 
 export interface SiteReadPage {
@@ -156,7 +157,7 @@ export function visibleSourceText(html: string): string {
       'meta[name="description"], meta[property="og:site_name"], meta[property="og:title"], meta[property="og:description"]',
     )
     .map((el) => el.getAttribute("content") ?? "");
-  const text = [root.structuredText, ...attributes, ...meta]
+  const text = [separateControls(root).structuredText, ...attributes, ...meta]
     .join("\n")
     .replace(/\s+/gu, " ")
     .trim();

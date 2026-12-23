@@ -1,4 +1,5 @@
 // Deterministic local projection. The map is private source data, never model context.
+
 import { randomBytes } from "node:crypto";
 import { parse } from "node-html-parser";
 import type { SiteImageContext } from "./image-context.js";
@@ -10,6 +11,7 @@ import {
   type SiteFacts,
   UNLABELED_CONTACT_ACTION,
 } from "./site-facts.js";
+import { separateControls } from "./site-text-boundaries.js";
 
 export { parseSitePersonalMap } from "./site-personal-map.js";
 export { replaceSitePersonalText, sitePersonalReplacer } from "./site-personal-replace.js";
@@ -410,7 +412,7 @@ export function projectSitePersonal(
     for (const element of root.querySelectorAll(
       '[itemtype$="/Person"], [itemprop="author"], [rel="author"], .author, .staff, .team, .person',
     ))
-      scan(element.structuredText, "person");
+      scan(separateControls(element).structuredText, "person");
     for (const element of root.querySelectorAll(
       '[itemprop="email"], [itemprop="telephone"], [itemprop="streetAddress"], address',
     )) {
