@@ -133,7 +133,7 @@ outgoing:
   // A clock timer running a custom action, once.
   expect(timers).toContain('clock: {"every":"monday","at":"08:00"}');
   expect(timers).toContain(
-    'await asCaller(as("weekly"), (caller) => digest({} as DigestInput, caller));',
+    'await runDigest(as("weekly"), {});',
   );
   // The table, the kit's clock, the data modules loading the tick.
   expect(file("src/db/schema.ts")).toContain('"timer_runs"');

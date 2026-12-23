@@ -248,16 +248,15 @@ const ${camel(timer.name)}Timer: ClockTimer = {
     // A custom action, run once.
     const a = run as ActionIR;
     const names_ = actionNames(a);
-    use(names_.custom, a.name);
-    use("#/kit/caller.server", "asCaller");
-    use(names_.module, `type ${names_.inputType}`);
+    // The way every run of it goes: its records, its line in Activity, what it tells (customActionServer).
+    use(`${names_.module}.server`, names_.run);
     return `
 /** ${timer.name}: on its clock, runs "${a.name}" once. */
 const ${camel(timer.name)}Timer: ClockTimer = {
   clock: ${JSON.stringify(clock)},
   async run(due) {
     await attempt({ timer: ${JSON.stringify(timer.name)}, record: 0, due }, undefined, async () => {
-      await asCaller(as(${JSON.stringify(timer.name)}), (caller) => ${a.name}({} as ${names_.inputType}, caller));${listRuns}
+      await ${names_.run}(as(${JSON.stringify(timer.name)}), {});${listRuns}
       return "done";
     });
   },
