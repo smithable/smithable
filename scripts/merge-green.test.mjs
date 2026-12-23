@@ -171,7 +171,14 @@ function mergeGreen(env = {}) {
     join(dir, "sleep"),
     '#!/usr/bin/env bash\necho "sleep $*" >> "$FAKE_GH/calls"\nexec /bin/sleep 0.01\n',
   );
-  for (const f of ["gh", "sleep"]) chmodSync(join(dir, f), 0o755);
+  // $TRIES: how often a round tries to merge, in place of the script's 24. Each try starts many programs,
+  // and eight rounds of 24 took longer than HANG on a loaded machine (T5034).
+  if (env.TRIES)
+    writeFileSync(
+      join(dir, "seq"),
+      '#!/usr/bin/env bash\n[ "$*" != 24 ] || set -- "$TRIES"\nexec /usr/bin/seq "$@"\n',
+    );
+  for (const f of ["gh", "sleep", ...(env.TRIES ? ["seq"] : [])]) chmodSync(join(dir, f), 0o755);
   if (!env.NO_READ) for (const h of ["old", "new"]) withRead(dir, h);
   delete env.NO_READ;
   if (env.REVERT_LINE)
@@ -196,22 +203,23 @@ test("merge-green waits for the new head's checks after updating the branch (clo
 });
 
 // merge-green in the background, in a process group of its own; `then` runs once it watches the checks
-// (or has ended). spawnSync's timeout ends only the wrapper, so the wrapper ends the group itself a
-// little before that: a run that hangs is killed (status 137) and leaves nothing behind (T3197). It is
-// named by its job, %1, which bash knows has ended: never by a number another process may have by then.
+// (or has ended). spawnSync's timeout ends only the wrapper, so the wrapper ends the group itself after
+// `hang`, and has a minute left to say so on a loaded machine: a run that hangs is killed (status 137)
+// and leaves nothing behind (T3197). It is named by its job, %1, which bash knows has ended: never by a
+// number another process may have by then.
 function inBackground(dir, then, env, hang = HANG) {
   const sh = `set -m
 bash scripts/merge-green.sh 587 --repo o/r > "$FAKE_GH/out" 2>&1 & pid=$!
 echo "group $pid"
 ended() { [ -z "$(jobs -r)" ]; }
-turn() { /bin/sleep 0.05; [ $SECONDS -lt ${Math.floor((hang * 0.95) / 1000)} ] || kill -KILL %1 2>/dev/null; }
+turn() { /bin/sleep 0.05; [ $SECONDS -lt ${hang / 1000} ] || kill -KILL %1 2>/dev/null; }
 until [ -s "$FAKE_GH/watching" ] || ended; do turn; done
 ${then}
 until ended; do turn; done
 wait $pid; echo $?`;
   const run = spawnSync("bash", ["-c", sh], {
     encoding: "utf8",
-    timeout: hang,
+    timeout: hang + 60_000,
     env: { ...fakeEnv(dir), ...env },
   });
   return {
@@ -225,7 +233,7 @@ wait $pid; echo $?`;
 test("a merge-green that hangs before it watches is ended with its whole group (T3197)", () => {
   const { dir } = mergeGreen({ NOT_RUN: "1" });
   writeFileSync(join(dir, "gh"), "#!/usr/bin/env bash\n/bin/sleep 600\n");
-  const { run, status, group } = inBackground(dir, ":", {}, 5_000);
+  const { run, status, group } = inBackground(dir, ":", {}, 4_000);
   assert.equal(status, "137", run.stdout + run.stderr);
   assert.ok(group > 1);
   // Its children are killed with it, and gone once init has taken them in.
@@ -803,7 +811,7 @@ test("a head merge-green did not see read is refused: the update of the branch b
 
 test("green and still blocked, it names the required check's cancelled runs and one to run again, and merges nothing (T3657)", () => {
   const blocked = (...runs) =>
-    mergeGreen({ BLOCKED: "1", RUNS: ["100 7 success 3", ...runs].join("\n") });
+    mergeGreen({ BLOCKED: "1", TRIES: "1", RUNS: ["100 7 success 3", ...runs].join("\n") });
   const said = ({ run }) => run.stdout + run.stderr;
   // Another workflow's cancelled run (8) comes first in the list and is never named.
   const mixed = blocked("90 8 cancelled 1", "101 7 cancelled 2", "102 7 cancelled 1");
@@ -819,8 +827,13 @@ test("green and still blocked, it names the required check's cancelled runs and 
     /gh run rerun 102 --repo o\/r\)/,
   );
   // Only another workflow's was cancelled, or none: it goes round again, as before.
-  for (const runs of [["90 8 cancelled 1"], []])
-    assert.match(said(blocked(...runs)), /still not merged after eight rounds/);
+  for (const runs of [["90 8 cancelled 1"], []]) {
+    const round = blocked(...runs);
+    assert.match(said(round), /still not merged after eight rounds/);
+    // One try a round: eight tries are eight rounds.
+    const calls = readFileSync(join(round.dir, "calls"), "utf8");
+    assert.equal(calls.match(/pr merge 587 .*--match-head-commit new/g)?.length, 8);
+  }
   // Cancelled runs alone stop nothing.
   assert.equal(mergeGreen({ RUNS: "101 7 cancelled 0" }).run.status, 0);
 });
