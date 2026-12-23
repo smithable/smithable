@@ -4,7 +4,7 @@
 // its change needs (T2449), the same plan a local gate draws.
 // Every planned folder of examples/ is in exactly one group, so a new example is never left out:
 // the slowest ones (CI's times, 2026-12-04) run alone, the rest three at a time.
-//   node scripts/full-groups.mjs [--plan "<gate.sh --plan line>"] [--selection] [--burst] [--lockage]
+//   node scripts/full-groups.mjs [--plan "<gate.sh --plan line>"] [--selection] [--burst] [--lockage] [--browser]
 //   node scripts/full-groups.mjs --one <example | studio:part>   one app or one Studio step alone
 //     (.github/workflows/one.yml, T2450); anything else exits 2, so no other command can run.
 // Without --plan: every app, Studio, the visual matrix. Prints two lines for $GITHUB_OUTPUT:
@@ -24,6 +24,14 @@ export function groups(examples) {
   return out;
 }
 
+// Every browser test in scripts/, so that a new one is never left unrun (T3421). The release
+// review's has its own part. One at a time: each starts a browser and most a Studio and a preview.
+export const browserTests = readdirSync(new URL(".", import.meta.url))
+  .filter(
+    (f) => /^[a-z0-9-]+-browser\.test\.mjs$/.test(f) && f !== "release-review-browser.test.mjs",
+  )
+  .toSorted();
+
 // Studio's steps, one job each; the gate runs walk and release review together when the plan says
 // studio=yes, and the visual matrix when it says visual=yes. The look walk joins them on GitHub only.
 const STUDIO = {
@@ -38,6 +46,10 @@ const STUDIO = {
   // Undo's wait for the preview under a burst of changes (T1870): main only.
   burst:
     'node scripts/studio-burst.mjs --rounds 10 --undo-slack 3000 --out "$RUNNER_TEMP/studio-burst"',
+  // The browser tests of scripts/ and the plain first-look walk (T3421, T3187): main's daily and
+  // hand-started runs only, not the run after a merge.
+  "browser-tests": `node --test --test-concurrency=1 ${browserTests.map((f) => `scripts/${f}`).join(" ")}`,
+  "first-look": "node scripts/first-look-browser.mjs",
   // The versions an app's install pulls in, against their release times (T2118): as the gate,
   // only when the adapter changed.
   lockage: "scripts/typecheck-app.sh --lock-only",
@@ -46,7 +58,7 @@ const STUDIO = {
 /**
  * @param {string} line gate.sh's plan line
  * @param {string[]} examples the folders of examples/
- * @param {{ selection?: boolean, burst?: boolean, lockage?: boolean }} extra
+ * @param {{ selection?: boolean, burst?: boolean, lockage?: boolean, browser?: boolean }} extra
  */
 export function matrices(line, examples, extra = {}) {
   const { apps, studio, visual } = parsePlan(line);
@@ -62,6 +74,7 @@ export function matrices(line, examples, extra = {}) {
     ...(extra.selection ? ["selection"] : []),
     ...(extra.burst ? ["burst"] : []),
     ...(extra.lockage ? ["lockage"] : []),
+    ...(extra.browser ? ["browser-tests", "first-look"] : []),
   ];
   return {
     apps: planned.length ? { include: groups(planned).map((group) => ({ group })) } : null,
@@ -100,6 +113,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
           selection: args.includes("--selection"),
           burst: args.includes("--burst"),
           lockage: args.includes("--lockage"),
+          browser: args.includes("--browser"),
         });
   if (!m) {
     console.error(
