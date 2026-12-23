@@ -2747,11 +2747,28 @@ async function supportFlow(dir, base) {
     const fileUrl = `${base}/files/support-case/${id}/attachments/0`;
     const anonymous = await fetch(fileUrl);
     if (anonymous.status === 200) throw new Error("the attachment is readable without signing in");
+    // Nor a part of it: refused exactly as the whole is.
+    const anonymousPart = await fetch(fileUrl, { headers: { Range: "bytes=0-1" } });
+    if (
+      anonymousPart.status !== anonymous.status ||
+      (await anonymousPart.text()) !== (await anonymous.text())
+    )
+      throw new Error(`a part of the attachment without signing in: ${anonymousPart.status}`);
     // An agent answers from the case's conversation.
     await signInAs(page, base, "admin");
     const read = await page.request.get(fileUrl);
     if (read.status() !== 200 || (await read.text()) !== notes)
       throw new Error(`the attachment for an agent: ${read.status()}`);
+    const part = await page.request.get(fileUrl, { headers: { Range: "bytes=2-5" } });
+    if (
+      part.status() !== 206 ||
+      (await part.text()) !== notes.slice(2, 6) ||
+      part.headers()["content-range"] !== `bytes 2-5/${notes.length}`
+    )
+      throw new Error(`a part of the attachment for an agent: ${part.status()}`);
+    const head = await page.request.head(fileUrl);
+    if (head.status() !== 200 || head.headers()["content-length"] !== String(notes.length))
+      throw new Error(`the attachment's length alone: ${head.status()}`);
     await open(page, `${base}/cases/${id}`);
     const thread = page.locator('[data-kit="thread"]');
     await thread
@@ -5627,24 +5644,10 @@ async function statusFlow(base) {
       .waitFor();
     // When, in the app's zone (Åland), for a visitor whose browser is in another (T3591): the
     // server's page and the page once it runs say the same.
-    // The seed reads a sample's time in this machine's zone, so the moment is read so here too.
-    const told = (sample) => {
-      const parts = new Intl.DateTimeFormat("en", {
-        timeZone: "Europe/Mariehamn",
-        dateStyle: "medium",
-        timeStyle: "short",
-        hourCycle: "h23",
-      }).formatToParts(new Date(sample));
-      const { day, month, year, hour, minute } = Object.fromEntries(
-        parts.map(({ type, value }) => [type, value]),
-      );
-      return { day: `${day} ${month} ${year}`, clock: `${hour}:${minute}` };
-    };
-    const span = (from, to) => `${told(from).day}, ${told(from).clock}–${told(to).clock}`;
-    const detected = told("2026-10-01T14:05");
-    const since = `${detected.day}, ${detected.clock}`;
-    const upgrade = span("2026-10-12T22:00", "2026-10-12T23:00");
-    const update = span("2026-10-26T05:00", "2026-10-26T05:30");
+    // The clock's times as the sample files have them, on a machine in any zone (T4986).
+    const since = "1 Oct 2026, 14:05";
+    const upgrade = "12 Oct 2026, 22:00–23:00";
+    const update = "26 Oct 2026, 05:00–05:30";
     const away = await browser.newContext({ timezoneId: "America/New_York" });
     const visitor = await away.newPage();
     const when = async () => {

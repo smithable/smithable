@@ -774,6 +774,8 @@ export function seedModule(
       ? JSON.stringify(person.email)
       : `SAMPLE_USERS ? ${JSON.stringify(person.id)} : null`;
   };
+  // What the rows use of the kit's zoned.ts, told as they are written: a text may look like a call.
+  const helpers = new Set<string>();
   const blocks = ordered.flatMap((model) => {
     const n = tableNames(model);
     // A calendar's records are placed around the day the samples are loaded, never an empty week.
@@ -811,7 +813,18 @@ export function seedModule(
           addressOwned(model) && field.name === model.ownedBy && typeof filled === "string"
             ? filled.trim().toLowerCase()
             : filled;
-        const value = sampleLiteral(field, given);
+        // A default may name its zone itself (2026-09-01T08:00Z): then it is that moment. One that
+        // does not is the clock's time, as a sample's is: never the zone of the machine that seeds.
+        const byDefault = own === undefined && typeof given === "string";
+        const named = byDefault && /(Z|[+-]\d{2}:\d{2})$/.test(given);
+        const clock =
+          byDefault && !named && field.type.kind === "scalar" && field.type.name === "datetime";
+        const value = sampleLiteral(
+          field,
+          clock ? `${given}Z` : given,
+          field === start || named ? undefined : ir.app.timezone,
+        );
+        if (value.startsWith("instantOf(")) helpers.add("instantOf");
         // A sample picture from public/images/samples/, when the app ships any.
         if (storesPictures(field) && options.samples?.[model.name])
           return `${dataKey(field)}: null`;
@@ -822,6 +835,9 @@ export function seedModule(
         if (isPictures(field))
           return `${dataKey(field)}: [${Array.from({ length: 1 + (i % 3) }, (_, k) => sample((i + k) % 3, alt)).join(", ")}].filter((p) => p !== null)`;
         if (field !== start || value === "null") return `${dataKey(field)}: ${value}`;
+        helpers.add("wallTime");
+        if (field.type.kind === "scalar" && field.type.name === "datetime")
+          helpers.add("instantOf");
         return field.type.kind === "scalar" && field.type.name === "date"
           ? `${dataKey(field)}: aroundToday(new Date(${JSON.stringify(`${row[field.name]}T00:00:00Z`)}), ${i % 2}).slice(0, 10)`
           : `${dataKey(field)}: instantOf(aroundToday(${value}, ${i % 2}), app.timeZone)`;
@@ -892,11 +908,15 @@ ${people.map((u) => `      { id: ${JSON.stringify(u.id)}, name: ${JSON.stringify
   // has nothing to import.
   return `${HEADER}// Sample data for development. Run with \`pnpm db:seed\`; tables that already have rows are left alone.
 ${blocks.length ? 'import { db } from "./index";\n' : ""}${blocks.length ? 'import * as schema from "./schema";\n' : ""}${pictures ? `import { ${blocks.some((b) => b.includes(": Picture")) ? "type Picture, " : ""}samplePicture } from "#/kit/uploads";\n` : ""}${
-  // The calendar's helper, only when a sample is moved with it (a skipped model moves none).
-  blocks.some((b) => b.includes("aroundToday("))
+  helpers.size
     ? `import { app } from "#/generated/app";
-import { ${blocks.some((b) => b.includes("instantOf(")) ? "instantOf, wallTime" : "wallTime"} } from "#/kit/zoned";
-
+import { ${[...helpers].sort().join(", ")} } from "#/kit/zoned";
+`
+    : ""
+}${
+  // The calendar's helper, only when a sample is moved with it (a skipped model moves none).
+  helpers.has("wallTime")
+    ? `
 /**
  * A sample moved to this week (0) or the next (1) in the app's time zone, as a wall time
  * ("2026-09-30T09:00"): the same weekday, and the clock time the sample is written with.
@@ -931,10 +951,13 @@ export function dependencyOrder(models: ModelIR[]): ModelIR[] {
   return done;
 }
 
-export function sampleLiteral(field: FieldIR, value: unknown): string {
+/** A sample's value in the seed; its date and time is the clock's in the app's zone, if it has one. */
+export function sampleLiteral(field: FieldIR, value: unknown, timeZone?: string): string {
   if (value === null || value === undefined) return "null";
   if (field.type.kind === "scalar" && field.type.name === "datetime")
-    return `new Date(${JSON.stringify(value)})`;
+    return timeZone
+      ? `instantOf(${JSON.stringify(String(value).slice(0, 16))}, app.timeZone)`
+      : `new Date(${JSON.stringify(value)})`;
   return JSON.stringify(value);
 }
 
