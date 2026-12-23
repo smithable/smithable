@@ -202,6 +202,7 @@ export {
   FILES_MAX,
   isFile,
   isFiles,
+  isMoney,
   isPicture,
   isPictures,
   isUpload,
@@ -217,6 +218,7 @@ export {
   storesFiles,
   storesPictures,
   TIMER_EVERY,
+  titleField,
   typeKey,
   USER_MODEL,
 } from "./ir.js";
@@ -390,7 +392,6 @@ export {
   type SampleRecordValue,
   type SamplesIR,
   sampleFileText,
-  titleField,
   validateSamples,
 } from "./samples.js";
 export { buildJsonSchema } from "./schema.js";

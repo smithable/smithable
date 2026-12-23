@@ -17,7 +17,14 @@ import type { AuthIR } from "./auth.js";
 import { type ContentIR, PICTURE_KINDS, type PictureKind } from "./content.js";
 import { ParseContext } from "./context.js";
 import type { Diagnostic } from "./diagnostics.js";
-import { type FieldIR, type ModelIR, PICTURES_MAX, type SpecIR, USER_MODEL } from "./ir.js";
+import {
+  type FieldIR,
+  type ModelIR,
+  PICTURES_MAX,
+  type SpecIR,
+  titleField,
+  USER_MODEL,
+} from "./ir.js";
 import { humanize } from "./naming.js";
 import type { PersonIR } from "./people.js";
 import { didYouMean } from "./suggest.js";
@@ -50,27 +57,7 @@ export const PEOPLE_FILE = "people";
 /** The Ask check's questions, samples/ask.yml (ask-samples.ts), skipped here too. */
 export const ASK_FILE = "ask";
 
-/**
- * The field that names a record: the one the model's `namedBy` says; else, by the fields' types
- * and order (docs/design/inference.md), its first short text, else its first long text (a
- * message: its words), which the app cuts to its first line (the kit's titleOf); else its number.
- * Never a field's name: what a field is called says nothing to the engine.
- */
-export function titleField(model: ModelIR): string {
-  if (model.namedBy) return model.namedBy;
-  return titleFieldByRule(model);
-}
-
-/** The title rule alone, what `titleField` settles when the spec says nothing. */
-export function titleFieldByRule(model: ModelIR): string {
-  const kind = (f: { type: ModelIR["fields"][number]["type"] }, ...names: string[]) =>
-    f.type.kind === "scalar" && names.includes(f.type.name);
-  const stored = model.fields.filter((f) => !f.formula);
-  return (
-    (stored.find((f) => kind(f, "string")) ?? stored.find((f) => kind(f, "text", "markdown")))
-      ?.name ?? "id"
-  );
-}
+export { titleField };
 
 /**
  * The project's sample files, checked against the spec: each file a model's, each record's
