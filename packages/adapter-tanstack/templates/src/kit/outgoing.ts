@@ -48,6 +48,9 @@ export function pauseAfter(tries: number): number {
   return Math.min(MINUTE * 2 ** Math.max(tries - 1, 0), 3 * 60 * MINUTE);
 }
 
+/** How many tries fill a day with those pauses: the first one a day after the call began. */
+export const DAY_OF_TRIES = 16;
+
 /**
  * A target's settings, e.g. statusFeed → OUTGOING_STATUSFEED_URL and OUTGOING_STATUSFEED_SECRET;
  * and the two that limit what it may be sent (notAllowed), OUTGOING_STATUSFEED_ONLY and _SINCE.

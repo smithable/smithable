@@ -4,7 +4,7 @@
 // happen and no change without what it sends; it is sent after, and what cannot be sent is tried
 // again with growing pauses for a day, then given up and shown in Activity, where an
 // administrator can send it again. A call is signed with its target's secret.
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { and, count, eq, isNull, lte } from "drizzle-orm";
 import { db } from "#/db";
@@ -15,7 +15,14 @@ import { post, proxied, proxyRefusal } from "./call.server";
 import { dayText } from "./format";
 import { log } from "./log.server";
 import { type Mail, mailConfigured, refusedBy, sendMail } from "./mail";
-import { notAllowed, pauseAfter, privateAddress, targetSettings, withoutTokens } from "./outgoing";
+import {
+  DAY_OF_TRIES,
+  notAllowed,
+  pauseAfter,
+  privateAddress,
+  targetSettings,
+  withoutTokens,
+} from "./outgoing";
 import { outsideTrace } from "./trace.server";
 import { w } from "./words";
 
@@ -621,7 +628,7 @@ export function sendSoon() {
   }, 0).unref?.();
 }
 
-/** What a call says while its target has no address or secret. */
+/** What a call says while its target has no address or secret; given up, it says why instead. */
 const WAITING = "waiting for its address";
 
 /** How many calls wait for the target's address and secret: for the administrators' view of it. */
@@ -635,7 +642,6 @@ export function waitingCalls(target: string): number {
           eq(outgoingCall.target, target),
           eq(outgoingCall.error, WAITING),
           isNull(outgoingCall.sentAt),
-          isNull(outgoingCall.failedAt),
         ),
       )
       .get()?.n ?? 0
@@ -748,8 +754,8 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
           "Content-Type": "application/json",
           "X-Event": call.entry,
           // The same on every try of this call, Send again included, so a receiver that got it once
-          // can tell a repeat: from its id and its body, which never change (createdAt does).
-          "Idempotency-Key": `${call.id}-${createHash("sha256").update(call.body).digest("hex").slice(0, 32)}`,
+          // can tell a repeat: nothing changes a call's createdAt.
+          "Idempotency-Key": `${call.id}-${call.createdAt.getTime()}`,
           "X-Signature-256": `sha256=${createHmac("sha256", secret).update(call.body).digest("hex")}`,
         },
         call.body,
@@ -788,7 +794,11 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
                 ? error.message
                 : String(error);
       const pause = refused === 407 ? MINUTE : refused === 429 ? 10 * MINUTE : pauseAfter(tries);
-      const late = now - call.createdAt.getTime() >= DAY;
+      // Given up after a day of tries: by their number too, since a call sent again, or one that
+      // waited for its address, is older than its tries.
+      const late =
+        now - call.createdAt.getTime() >= DAY &&
+        tries >= (refused === 407 || refused === 429 ? DAY / pause : DAY_OF_TRIES);
       await recordDelivery(() =>
         db.transaction((tx) => {
           tx.update(outgoingCall)
@@ -820,7 +830,8 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
 
 /**
  * "Send again" on a mail or call that was given up (administrators): tried again from now, for
- * a day, which is why createdAt starts again.
+ * a day. A mail's day starts again with its createdAt; a call's is counted by its tries, since its
+ * createdAt is in its Idempotency-Key.
  */
 export function sendAgain(
   viewer: Viewer | null,
@@ -839,14 +850,13 @@ export function sendAgain(
     failedAt: null,
     error: null,
     tries: 0,
-    createdAt: new Date(),
     nextAt: new Date(),
   };
   const changed =
     "mail" in again
       ? db
           .update(outgoingMail)
-          .set(fresh)
+          .set({ ...fresh, createdAt: new Date() })
           .where(and(eq(outgoingMail.id, again.mail), isNull(outgoingMail.sentAt)))
           .run()
       : db

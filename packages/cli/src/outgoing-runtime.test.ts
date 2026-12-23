@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { validateSpec } from "@smithable/core";
@@ -26,7 +25,11 @@ const refusedBy = new Function(
 
 // The rule that limits what a target may be sent, as the generated apps get it.
 const kitPath: string = "../../adapter-tanstack/templates/src/kit/outgoing.ts";
-const { notAllowed } = (await import(kitPath)) as { notAllowed: unknown };
+const { DAY_OF_TRIES, notAllowed, pauseAfter } = (await import(kitPath)) as {
+  DAY_OF_TRIES: number;
+  notAllowed: unknown;
+  pauseAfter: (tries: number) => number;
+};
 
 function fixture() {
   vi.useFakeTimers();
@@ -47,29 +50,24 @@ function fixture() {
   const audited: object[] = [];
   const log = { warn: vi.fn(), error: vi.fn() };
   const rows = { mail: [] as Row[], call: [] as Row[] };
-  const table = (kind: "mail" | "call") => ({ kind, id: "id", nextAt: "nextAt" });
+  // A column is its name, and a condition a test of a row: the kit's own conditions are what runs.
+  type Test = (row: Row) => boolean;
+  const cell = (row: Row, column: string) => (row as unknown as Record<string, unknown>)[column];
+  const table = (kind: "mail" | "call") =>
+    new Proxy({ kind }, { get: (t, name) => (name === "kind" ? t.kind : name) });
+  /** What the hosted service's proxy answered a call with, when it was that. */
+  const held: { status?: number } = {};
   const mail = table("mail");
   const call = table("call");
   const storage = { failures: 0, words: "database is locked" };
   const db = {
     select: () => ({
       from: (t: typeof mail) => ({
-        where: (target: unknown) => ({
-          get: () => ({
-            n: rows[t.kind].filter(
-              (r) =>
-                r.target === target &&
-                r.error === "waiting for its address" &&
-                !r.sentAt &&
-                !r.failedAt,
-            ).length,
-          }),
+        where: (test: Test) => ({
+          get: () => ({ n: rows[t.kind].filter(test).length }),
           orderBy: () => ({
             limit: (n: number) => ({
-              all: () =>
-                rows[t.kind]
-                  .filter((r) => !r.sentAt && !r.failedAt && r.nextAt.getTime() <= Date.now())
-                  .slice(0, n),
+              all: () => rows[t.kind].filter(test).slice(0, n),
             }),
           }),
         }),
@@ -85,11 +83,11 @@ function fixture() {
     }),
     update: (t: typeof mail) => ({
       set: (values: object) => ({
-        where: (id: number) => ({
+        where: (test: Test) => ({
           run: () => {
-            const row = rows[t.kind].find((r) => r.id === id);
-            Object.assign(row ?? {}, values);
-            return { changes: row ? 1 : 0 };
+            const changed = rows[t.kind].filter(test);
+            for (const row of changed) Object.assign(row, values);
+            return { changes: changed.length };
           },
         }),
       }),
@@ -133,9 +131,9 @@ function fixture() {
       "proxyRefusal",
       "targetSettings",
       "notAllowed",
+      "DAY_OF_TRIES",
       "pauseAfter",
       "withoutTokens",
-      "createHash",
       "createHmac",
       "outsideTrace",
       "Conflict",
@@ -144,11 +142,13 @@ function fixture() {
       db,
       mail,
       call,
-      (_: unknown, id: number) => id,
-      (first: unknown) => first,
+      (column: string, value: unknown) => (r: Row) => cell(r, column) === value,
+      (...tests: Test[]) =>
+        (r: Row) =>
+          tests.every((test) => test(r)),
       () => {},
-      () => {},
-      () => {},
+      (column: string) => (r: Row) => cell(r, column) == null,
+      (column: string, value: Date) => (r: Row) => (cell(r, column) as Date) <= value,
       sendMail,
       refusedBy,
       () => true,
@@ -156,7 +156,7 @@ function fixture() {
       log,
       post,
       () => true,
-      () => undefined,
+      () => held.status,
       () => ({
         url: "TEST_WEBHOOK_URL",
         secret: "TEST_WEBHOOK_SECRET",
@@ -164,9 +164,9 @@ function fixture() {
         since: "TEST_WEBHOOK_SINCE",
       }),
       notAllowed,
-      () => 60000,
+      DAY_OF_TRIES,
+      pauseAfter,
       (text: string) => text,
-      createHash,
       () => ({ update: () => ({ digest: () => "signature" }) }),
       (fn: () => void) => fn(),
       Conflict,
@@ -190,7 +190,7 @@ function fixture() {
     body: "{}",
     target: "test",
   });
-  return { rows, row, post, sendMail, load, storage, audited, log };
+  return { rows, row, post, sendMail, load, storage, audited, log, held };
 }
 
 afterEach(() => vi.unstubAllEnvs());
@@ -259,30 +259,70 @@ test("a failed webhook releases its guard for later calls and keeps retry timing
 const keysOf = (post: { mock: { calls: unknown[][] } }) =>
   post.mock.calls.map((c) => (c[1] as Record<string, string>)["Idempotency-Key"]);
 
-test("a call's key is the same on every try, Send again included, and no other call's (T5012)", async () => {
+const HOUR = 60 * 60_000;
+
+test("a call's key is the same on every try, Send again and its new day included (T5012)", async () => {
   const { rows, row, post, load } = fixture();
-  const body = JSON.stringify({ event: "told", at: "2026-12-23T10:00:00.000Z" });
-  rows.call.push({ ...row(1), body });
+  rows.call.push(row(1));
+  const began = Date.now();
+  // The key an app built before had: a rebuild changes none under way.
+  const key = `1-${began}`;
   post.mockResolvedValue(500);
   const { sendDue, sendAgain } = load();
-  await sendDue();
-  // Tried for a day, then given up.
-  vi.setSystemTime(Date.now() + 25 * 60 * 60_000);
-  await sendDue();
-  expect(rows.call[0]?.failedAt).toBeInstanceOf(Date);
-  vi.setSystemTime(Date.now() + 60 * 60_000);
+  /** Turns every quarter of an hour until the call is given up: how long that took. */
+  const untilGivenUp = async () => {
+    const from = Date.now();
+    while (!rows.call[0]?.failedAt) {
+      await sendDue();
+      vi.setSystemTime(Date.now() + HOUR / 4);
+      expect(Date.now() - from).toBeLessThan(48 * HOUR);
+    }
+    return rows.call[0].failedAt.getTime() - from;
+  };
+  const day = await untilGivenUp();
+  expect(day).toBeGreaterThanOrEqual(24 * HOUR);
+  expect(day).toBeLessThan(30 * HOUR);
+  const tries = post.mock.calls.length;
+  // Days later: a whole day of tries again, as many as the first.
+  vi.setSystemTime(Date.now() + 72 * HOUR);
+  sendAgain({ role: "admin" }, { call: 1 });
+  expect(rows.call[0]?.failedAt).toBeNull();
+  expect(await untilGivenUp()).toBe(day);
+  expect(post).toHaveBeenCalledTimes(2 * tries);
   sendAgain({ role: "admin" }, { call: 1 });
   post.mockResolvedValue(200);
   await sendDue();
   expect(rows.call[0]?.sentAt).toBeInstanceOf(Date);
-  const [key, ...later] = keysOf(post);
-  expect(later).toEqual([key, key]);
-  // What a receiver takes: short, and visible characters only.
-  expect(key).toMatch(/^1-[0-9a-f]{32}$/);
-  // The same words as another call, and another body under the same number (a restored copy).
-  rows.call.push({ ...row(2), body }, { ...row(1), id: 3, body: `${body} ` });
+  expect(new Set(keysOf(post))).toEqual(new Set([key]));
+  // Another call has another.
+  rows.call.push({ ...row(2), createdAt: new Date(began) });
   await sendDue();
-  expect(new Set(keysOf(post)).size).toBe(3);
+  expect(keysOf(post).at(-1)).toBe(`2-${began}`);
+});
+
+test("a call the hosted service holds back is tried for a day after Send again too (T5012)", async () => {
+  const { rows, row, post, load, held } = fixture();
+  rows.call.push({ ...row(1), createdAt: new Date(Date.now() - 72 * HOUR) });
+  held.status = 429;
+  post.mockRejectedValue(new Error("used up"));
+  const { sendDue } = load();
+  for (let i = 1; i < 144; i++) {
+    await sendDue();
+    expect(rows.call[0]?.failedAt).toBeUndefined();
+    vi.setSystemTime(Date.now() + HOUR / 6);
+  }
+  await sendDue();
+  expect(rows.call[0]?.failedAt).toBeInstanceOf(Date);
+});
+
+test("the day of tries is what the pauses make of it (T5012)", () => {
+  const at = (tries: number) => {
+    let ms = 0;
+    for (let n = 1; n < tries; n++) ms += pauseAfter(n);
+    return ms;
+  };
+  expect(at(DAY_OF_TRIES)).toBeGreaterThanOrEqual(24 * HOUR);
+  expect(at(DAY_OF_TRIES - 1)).toBeLessThan(24 * HOUR);
 });
 
 test("calls to a target with no address wait, said once in Activity and counted, and go when it is set (T5012)", async () => {
