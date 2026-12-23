@@ -248,7 +248,7 @@ const ${camel(timer.name)}Timer: ClockTimer = {
     // A custom action, run once.
     const a = run as ActionIR;
     const names_ = actionNames(a);
-    // The way every run of it goes: its records, its line in Activity, what it tells (customActionServer).
+    // The way every run of it goes: the records it is given, what it tells (customActionServer).
     use(`${names_.module}.server`, names_.run);
     return `
 /** ${timer.name}: on its clock, runs "${a.name}" once. */

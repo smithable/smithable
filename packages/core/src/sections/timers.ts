@@ -389,7 +389,7 @@ function readTimer(
         ctx.error(
           at("run"),
           "invalid-timer",
-          `${capitalize(where)} runs "${run}", which cannot run without its ${needs.map((n) => `"${n}"`).join(" and ")}; a timer has nobody to ask. Make the input optional, or run an action that needs none.`,
+          `${capitalize(where)} runs "${run}", which cannot run without its ${needs.map((n) => `"${n}"`).join(" and ")}; a timer has nobody to ask. Let it run a custom action that requires no input.`,
           undefined,
           plain(
             `cannot run ${run}, because it asks for something first and a timer has nobody to ask; choose an action that needs no input.`,
