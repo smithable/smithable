@@ -57,3 +57,19 @@ export function t() {
   execSync("git status", { encoding: "utf8" });
 }
 export const u = (branch: string) => spawn("git", ["checkout", branch], { stdio: "inherit" });
+export const v = () => spawn("git", [`status`], { shell: true });
+export const w = () => {
+  const markup = { __html: "<b>OK</b>" };
+  return <p dangerouslySetInnerHTML={markup} />;
+};
+export const x = new Function("return 42");
+export function y(request: Request, allowed: string[]) {
+  if (!allowed.includes(request.headers.get("origin") ?? "")) return new Response(null, { status: 403 });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+}
+export function z(request: Request, allowed: Set<string>) {
+  if (!allowed.has(request.headers.get("origin")!)) {
+    return new Response(null, { status: 403 });
+  }
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+}

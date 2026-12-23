@@ -65,3 +65,9 @@ export function w(branch: string, args: string[]) {
   spawnSync("git", args, { cwd: "/tmp", shell: true }); // command-from-text
   spawnSync(`git ${branch}`, { shell: true }); // command-from-text
 }
+export const x = (body: string) => new Function("a", body); // text-as-code
+export const y = (branch: string) => spawn("git", [`checkout ${branch}`], { shell: true }); // command-from-text
+export function z(request: Request) {
+  if (request.method !== "GET") return new Response(null, { status: 405 });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+}

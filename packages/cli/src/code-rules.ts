@@ -56,7 +56,7 @@ const capital = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
 /** Both ways to start a program through a shell, with what comes before the settings. */
 const inShell = (values: string) =>
   ["spawn", "spawnSync"].map((run) => `${run}(${values}, { ..., shell: true, ... })`);
-const text = `("[^"]*"|'[^']*')`;
+const text = "(\"[^\"]*\"|'[^']*'|`[^`$]*`)";
 /** A list with nothing in it but texts that stand in the code. */
 const FIXED_LIST = `\\[\\s*(${text}\\s*(,\\s*${text}\\s*)*,?\\s*)?\\]`;
 /** A name whose last word is a secret's, written as inviteToken, invite_token or INVITE_TOKEN. */
@@ -90,11 +90,13 @@ export const CODE_RULES: Rule[] = [
         `document.write(${safe})`,
       ),
     ),
+    { "pattern-not-inside": 'const $HTML = { __html: "..." };\n...' },
   ),
   rule(
     "text-as-code",
     "This runs text as code. Whoever can change the text decides what the app does. Write the steps as code, or choose between functions by name.",
     any("eval($CODE)", "new Function(..., $CODE)", "Function(..., $CODE)"),
+    ...not('eval("...")', 'new Function("...")', 'Function("...")'),
   ),
   rule(
     "sql-from-text",
@@ -201,5 +203,12 @@ export const CODE_RULES: Rule[] = [
       },
     },
     { "metavariable-regex": { metavariable: "$NAME", regex: "(?i)[\"']?origin[\"']?$" } },
+    // One that was looked up in a list on the way here.
+    ...[
+      "if (<... $LIST.includes(<... $ASKED.headers.get(...) ...>) ...>) { ... }\n...",
+      "if (<... $LIST.has(<... $ASKED.headers.get(...) ...>) ...>) { ... }\n...",
+      "if (<... $LIST.includes(<... $ASKED.headers.get(...) ...>) ...>) return ...;\n...",
+      "if (<... $LIST.has(<... $ASKED.headers.get(...) ...>) ...>) return ...;\n...",
+    ].map((pattern) => ({ "pattern-not-inside": pattern })),
   ),
 ];
