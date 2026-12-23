@@ -10,6 +10,7 @@ import {
   type SiteFacts,
   UNLABELED_CONTACT_ACTION,
 } from "./site-facts.js";
+import { separatedText, unmarked } from "./site-text-boundaries.js";
 
 export { parseSitePersonalMap } from "./site-personal-map.js";
 export { replaceSitePersonalText, sitePersonalReplacer } from "./site-personal-replace.js";
@@ -163,11 +164,13 @@ export function projectSitePersonal(
       value.includes("?") && value.includes("+")
         ? searchable(value, true).text
         : normalizeSitePersonalText(value);
-    for (const match of text.matchAll(
+    // The marks only part the words of a name: everything else reads the page without them.
+    const plain = unmarked(text);
+    for (const match of plain.matchAll(
       /[\p{L}\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu,
     ))
       add("email", match[0]);
-    const phoneText = text.replace(
+    const phoneText = plain.replace(
       /(?<!\d[ .-]?)\b(?:(?:\d{1,2}[.:]\d{2}|\d{4})\s*[-–]\s*(?:\d{1,2}[.:]\d{2}|\d{4})|[12]\d{3}[- ](?:0?[1-9]|1[0-2])[- ](?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])[./ -](?:0?[1-9]|1[0-2])[./ -][12]\d{3}|(?:0?[1-9]|[12]\d|3[01])[./-](?:0?[1-9]|1[0-2])[./-]\d{2})\b(?![ .-]\d)/gu,
       (part) => " ".repeat(part.length),
     );
@@ -180,7 +183,7 @@ export function projectSitePersonal(
       for (const match of phoneText.matchAll(pattern))
         if (match[0].replace(/\D/g, "").length >= 7) {
           const at = match.index ?? 0,
-            context = text.slice(Math.max(0, at - 16), at + match[0].length + 16);
+            context = plain.slice(Math.max(0, at - 16), at + match[0].length + 16);
           if (
             !/[+().-]/u.test(match[0]) &&
             /(?:€|£|:-|\bkr\b|\bEUR\b|\bUSD\b|\$|\bSEK\b)/iu.test(context) &&
@@ -194,7 +197,7 @@ export function projectSitePersonal(
             continue;
           add("phone", match[0]);
         }
-    for (const match of text.matchAll(
+    for (const match of plain.matchAll(
       /(?<![\p{L}\p{N}])(?:\d{1,5}\s+\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*){0,3}\s+(?:Street|Road|Lane|Avenue|Way|Drive|St\.|Rd\.|Ave\.)|\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*){0,2}\s+(?:Street|Road|Lane|Avenue|Way|Drive|St\.|Rd\.|Ave\.)\s+\d{1,5}[a-zA-Z]?|\p{Lu}[\p{L}'’-]*(?:gatan|vägen|tie|katu)\s+\d{1,5}[a-zA-Z]?)(?![\p{L}\p{N}])/gu,
     ))
       add("address", match[0]);
@@ -224,7 +227,7 @@ export function projectSitePersonal(
       ...roleWords.split("|"),
     ]);
     // A sentence that ends or goes on after the name is no menu, however many capitals come before.
-    for (const match of text.matchAll(
+    for (const match of plain.matchAll(
       new RegExp(
         `(?<!\\p{L})(?:${persons
           .split("|")
@@ -252,8 +255,11 @@ export function projectSitePersonal(
       }
       while (parts.at(-1) && stop.has(parts.at(-1)?.toLowerCase() ?? ""))
         if (persons.split("|").includes(parts.pop()?.toLowerCase() ?? "")) person = true;
-      const before = text.slice(Math.max(0, at - 120), at),
-        after = text.slice(at + match[0].length, at + match[0].length + 120);
+      const before = unmarked(text.slice(Math.max(0, at - 240), at)).slice(-120),
+        after = unmarked(text.slice(at + match[0].length, at + match[0].length + 240)).slice(
+          0,
+          120,
+        );
       person ||= personBefore.test(before.slice(-30)) || personAfter.test(after.slice(0, 30));
       // A menu read as text is one long run of capitals ("Driver Instructor Training Motorway
       // Lessons Prices"): a role among them is an entry, not what the next words are.
@@ -282,8 +288,8 @@ export function projectSitePersonal(
         !CONTACT_US.test(match[0]) &&
         (names ||
           prefixed ||
-          beforeRole.test(text.slice(Math.max(0, at - 30), at)) ||
-          afterRole.test(text.slice(at + match[0].length, at + match[0].length + 30)))
+          beforeRole.test(before.slice(-30)) ||
+          afterRole.test(after.slice(0, 30)))
       ) {
         labels.add(name);
       }
@@ -410,7 +416,7 @@ export function projectSitePersonal(
     for (const element of root.querySelectorAll(
       '[itemtype$="/Person"], [itemprop="author"], [rel="author"], .author, .staff, .team, .person',
     ))
-      scan(element.structuredText, "person");
+      scan(separatedText(element), "person");
     for (const element of root.querySelectorAll(
       '[itemprop="email"], [itemprop="telephone"], [itemprop="streetAddress"], address',
     )) {
@@ -527,7 +533,7 @@ export function projectSitePersonal(
       contactLabels.set(key, replacements.get(key) ?? UNLABELED_CONTACT_ACTION);
     }
   }
-  const replace = (value: string) =>
+  const replaced = (value: string) =>
     contactLabels.get(canonical(value)) ??
     replaceSitePersonalText(
       value.replace(
@@ -540,6 +546,8 @@ export function projectSitePersonal(
       map,
       { preserveSamples: false },
     );
+  // What a model is given has no marks in it: they are for reading names only.
+  const replace = (value: string) => unmarked(replaced(value));
   const projectFact = (fact: SiteFact, businessSlot = false): SiteFact => {
     const value = businessSlot && fact.kind === "name" ? fact.value : replace(fact.value);
     return {

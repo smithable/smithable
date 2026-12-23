@@ -10,6 +10,7 @@ import {
   type SpecIR,
   USER_MODEL,
 } from "@smithable/core";
+import { hasInvitations } from "../auth.js";
 import { asksGrant, closing } from "../occupies.js";
 import { afterCustom } from "../outgoing.js";
 import {
@@ -21,84 +22,114 @@ import {
   shownTitleKey,
   type Texts,
 } from "../shared.js";
+import { useModule } from "../use.js";
 import { actionNames, outputType } from "./inputs.js";
 
 /**
- * A custom action's fence (docs/design/intents.md §6): the data functions its contract's touches
- * name, by model (reads: get and list; writes: those and create, update, remove, the update
- * narrowed to the fields named); its triggers are words only. The type goes to the action's module,
- * where the code reads it; the value is built in its server module. Undefined without touches.
+ * A custom action's fence (docs/design/intents.md §6): functions for the models its contract's
+ * touches name (reads: get and list; writes: those and create, update, remove, the update narrowed
+ * to the fields named); its triggers are words only. They are those of the use modules (use.ts), so
+ * each checks that the viewer is the one the app handed out, and takes nothing else than its caller
+ * may give. The type goes to the action's module, where the code reads it; the value is built in its
+ * server module. Undefined without touches.
  */
 export function touchesParts(action: ActionIR, ir: SpecIR, t: Texts, auth: AuthIR) {
   if (!action.custom || !action.touches) return undefined;
   const a = actionNames(action);
-  const touches = action.touches ?? { reads: [], writes: [] };
-  // A model written is reached through its write functions; users are only ever read here.
-  const reads = touches.reads.filter(
-    (m) => m === USER_MODEL || !touches.writes.some((w) => w.model === m),
-  );
-  if (touches.writes.some((w) => w.model === USER_MODEL) && !reads.includes(USER_MODEL))
-    reads.push(USER_MODEL);
-  const entries: { key: string; type: string; value: string; module?: string; data?: string }[] =
-    [];
-  for (const name of reads) {
-    if (name === USER_MODEL) {
-      entries.push({
-        key: "user",
-        type: "{ list: typeof listUsers }",
-        value: "{ list: listUsers }",
-        module: "#/generated/users.server",
-        data: "listUsers",
-      });
-      continue;
+  const { reads, writes } = action.touches;
+  const entries: { key: string; type: string[]; value: string[] }[] = [];
+  /** What the type reads, by module; the value reads the same. */
+  const used = new Map<string, string>();
+  /** What only the value reads: the data functions behind a grant. */
+  const granting = new Map<string, string>();
+  const written = writes.filter((w) => w.model !== USER_MODEL);
+  // A model written is reached through its write functions; users are only ever read here: who
+  // signs in is the users page's.
+  const models = [
+    ...reads
+      .filter((m) => m !== USER_MODEL && !written.some((w) => w.model === m))
+      .map((name) => ({ name, write: undefined })),
+    ...written.map((write) => ({ name: write.model, write })),
+  ];
+  let checks = false;
+  // Listed by the users page's own function: an app without that page has none.
+  if (hasInvitations(ir, auth) && (reads.includes(USER_MODEL) || written.length < writes.length)) {
+    used.set("listUsers", "#/generated/users.server");
+    checks = true;
+    entries.push({
+      key: "user",
+      type: ["list(viewer: Viewer | null, origin: string): ReturnType<typeof listUsers>"],
+      value: [
+        "list: async (viewer, origin) => listUsers(accepted(viewer as Caller | null), origin)",
+      ],
+    });
+  }
+  for (const { name, write } of models) {
+    const model = modelNamed(ir, name);
+    const n = names(model, t);
+    // By a name of its own: an action may be called what the records are.
+    const use = `${n.tableKey}Use`;
+    used.set(`${n.tableKey} as ${use}`, useModule(model));
+    const type = [
+      `get(viewer: Viewer | null, id: number): ReturnType<typeof ${use}.get>`,
+      `list(viewer: Viewer | null, ask?: Parameters<typeof ${use}.list>[1]): ReturnType<typeof ${use}.list>`,
+    ];
+    const value = [`get: ${use}.get`, `list: ${use}.list`];
+    if (write) {
+      // Who runs it was granted it by name: a time closed to its owner is the action's to change,
+      const granted = closing(model, ir, auth);
+      // and so is a place its owner keeps (booking.md §7); a delete there keeps its own grant.
+      const grants = asksGrant(model, ir, auth);
+      if (grants) {
+        granting.set(n.data, `${n.module}.server`);
+        checks = true;
+      }
+      const keys = write.fields?.map((f) =>
+        JSON.stringify(dataKey(model.fields.find((x) => x.name === f) as FieldIR)),
+      );
+      const values = `Parameters<typeof ${use}.update>[2]`;
+      if (!keys) {
+        type.push(
+          `create(viewer: Viewer | null, values: Parameters<typeof ${use}.create>[1]): ReturnType<typeof ${use}.create>`,
+          `remove(viewer: Viewer | null, id: number): ReturnType<typeof ${use}.remove>`,
+        );
+        value.push(
+          `create: ${use}.create`,
+          granted
+            ? `remove: async (viewer, id) => ${n.data}.remove(accepted(viewer as Caller | null), id, undefined, undefined, true)`
+            : `remove: ${use}.remove`,
+        );
+      }
+      // Narrowed to the fields named: an update of others does not type-check.
+      type.push(
+        `update(viewer: Viewer | null, id: number, values: ${keys ? `Pick<${values}, ${keys.join(" | ")}>` : values}): ReturnType<typeof ${use}.update>`,
+      );
+      value.push(
+        grants
+          ? `update: async (viewer, id, values) => ${n.data}.update(accepted(viewer as Caller | null), id, values, undefined, undefined, undefined, undefined, true)`
+          : `update: ${use}.update`,
+      );
     }
-    const n = names(modelNamed(ir, name), t);
-    entries.push({
-      key: camelKey(name),
-      type: `Pick<typeof ${n.data}, "get" | "list">`,
-      value: `{ get: (...args: Parameters<typeof ${n.data}.get>) => ${n.data}.get(...args), list: (...args: Parameters<typeof ${n.data}.list>) => ${n.data}.list(...args) }`,
-      module: `${n.module}.server`,
-      data: n.data,
-    });
+    entries.push({ key: camelKey(name), type, value });
   }
-  // People are not written through a data function: who signs in is the users page's.
-  for (const write of touches.writes.filter((w) => w.model !== USER_MODEL)) {
-    const n = names(modelNamed(ir, write.model), t);
-    const model = modelNamed(ir, write.model);
-    // Who runs it was granted it by name: a time closed to its owner is the action's to change.
-    const granted = closing(model, ir, auth);
-    // So is a place its owner keeps (booking.md §7); a delete there keeps its own grant.
-    const grants = asksGrant(model, ir, auth);
-    const keys = write.fields?.map((f) =>
-      dataKey(model.fields.find((x) => x.name === f) as FieldIR),
-    );
-    // Narrowed to the fields named: an update of others does not type-check.
-    const update = keys
-      ? `(viewer: Viewer | null, id: number, values: Pick<Parameters<typeof ${n.data}.update>[2], ${keys.map((k) => JSON.stringify(k)).join(" | ")}>) => ReturnType<typeof ${n.data}.update>`
-      : `typeof ${n.data}.update`;
-    entries.push({
-      key: camelKey(write.model),
-      type: `Pick<typeof ${n.data}, "get" | "list"${keys ? "" : ' | "create" | "remove"'}> & { update: ${update} }`,
-      value: `{ get: (...args: Parameters<typeof ${n.data}.get>) => ${n.data}.get(...args), list: (...args: Parameters<typeof ${n.data}.list>) => ${n.data}.list(...args)${keys ? "" : `, create: (...args: Parameters<typeof ${n.data}.create>) => ${n.data}.create(...args), remove: ${granted ? `(...[viewer, id, together, seen]: Parameters<typeof ${n.data}.remove>) => ${n.data}.remove(viewer, id, together, seen, true)` : `(...args: Parameters<typeof ${n.data}.remove>) => ${n.data}.remove(...args)`}`}, update: (viewer: Viewer | null, id: number, values: Parameters<typeof ${n.data}.update>[2]) => ${n.data}.update(viewer, id, values${grants ? ", undefined, undefined, undefined, undefined, true" : ""}) }`,
-      module: `${n.module}.server`,
-      data: n.data,
-    });
-  }
-  const typeImports = [...new Map(entries.map((e) => [e.data, e.module])).entries()]
-    .map(([data, module]) => `import type { ${data} } from "${module}";\n`)
-    .join("");
-  const type = `/** What the "${action.name}" code may reach (its contract's touches): a fence, not a wall. */
+  return {
+    type: `/**
+ * What the "${action.name}" code may reach (its contract's touches): a fence, not a wall. Give each
+ * function the viewer the action was given: one made up, copied or changed is refused.
+ */
 export interface ${a.touches} {
-${entries.map((e) => `  ${e.key}: ${e.type};`).join("\n")}
+${entries.map((e) => `  ${e.key}: {\n${e.type.map((line) => `    ${line};\n`).join("")}  };`).join("\n")}
 }
-`;
-  const valueImports = [...new Map(entries.map((e) => [e.data, e.module])).entries()].map(
-    ([data, module]) => ({ data: data as string, module: module as string }),
-  );
-  const value = `{
-${entries.map((e) => `      ${e.key}: ${e.value},`).join("\n")}
-    }`;
-  return { type, typeImports, value, valueImports };
+`,
+    typeImports: [...used]
+      .map(([name, module]) => `import type { ${name} } from "${module}";\n`)
+      .join(""),
+    value: `{
+${entries.map((e) => `      ${e.key}: {\n${e.value.map((line) => `        ${line},\n`).join("")}      },`).join("\n")}
+    }`,
+    valueImports: [...used, ...granting],
+    checks,
+  };
 }
 
 /** A model's name as a key of the fence: Invoice → invoice, OrderLine → orderLine. */
@@ -122,7 +153,7 @@ function customRun(action: ActionIR, ir: SpecIR, t: Texts, auth: AuthIR) {
   // The data functions it reads the input's records with, and its fence's, each imported once.
   const dataImports = new Map<string, string>([
     ...readers.map((n): [string, string] => [n.data, `${n.module.replace(/\.ts$/, "")}.server`]),
-    ...(fence?.valueImports ?? []).map((i): [string, string] => [i.data, i.module]),
+    ...(fence?.valueImports ?? []),
   ]);
   const runImports = `${rows || told ? 'import { db } from "#/db";\n' : ""}${rows ? 'import { audit } from "#/kit/audit.server";\n' : ""}${told ? 'import { outgoingAfter } from "#/generated/outgoing.server";\nimport { log } from "#/kit/log.server";\n' : ""}import { ${action.name} as implementation } from "${a.custom}";
 ${[...dataImports].map(([data, module]) => `import { ${data} } from "${module}";\n`).join("")}`;
@@ -203,7 +234,7 @@ export function actionModule(action: ActionIR, ir: SpecIR, auth: AuthIR, t: Text
   const people = action.input.some(
     (f) => f.type.kind === "relation" && f.type.model === USER_MODEL,
   );
-  return `${HEADER}${fence ? `${fence.typeImports}${fence.type.includes("viewer: Viewer") ? 'import type { Viewer } from "#/kit/access";\n' : ""}` : ""}import { createServerFn } from "@tanstack/react-start";
+  return `${HEADER}${fence ? `${fence.typeImports}${fence.typeImports ? 'import type { Viewer } from "#/kit/access";\n' : ""}` : ""}import { createServerFn } from "@tanstack/react-start";
 import { w } from "#/kit/words";
 import { ${people ? "allows, " : ""}check, type Rule } from "#/kit/access";
 import { writeAllowed } from "#/kit/limit";
@@ -261,9 +292,10 @@ export const ${action.name} = createServerFn({ method: "POST" })
 export function customActionServer(action: ActionIR, ir: SpecIR, t: Texts, auth: AuthIR): string {
   const a = actionNames(action);
   const { runImports, body } = customRun(action, ir, t, auth);
+  const fence = touchesParts(action, ir, t, auth);
   return `${HEADER}${runImports}import { AccessDenied, check, type Viewer } from "#/kit/access";
-import { asCaller, type Caller } from "#/kit/caller.server";
-import { ${a.access}, type ${a.outputType}${touchesParts(action, ir, t, auth) ? `, type ${a.touches}` : ""} } from "./${kebab(action.name)}";
+import { ${fence?.checks ? "accepted, " : ""}asCaller, type Caller } from "#/kit/caller.server";
+import { ${a.access}, type ${a.outputType}${fence ? `, type ${a.touches}` : ""} } from "./${kebab(action.name)}";
 import type { ${a.inputType} } from "./${kebab(action.name)}.input";
 
 /** Runs "${action.name}" as \`viewer\`: its rule, the records it names, the run, what it records and tells. */

@@ -119,16 +119,37 @@ export function controlUnfit(field: FieldIR, control: Control): string | undefin
 }
 
 /**
- * The field a records card shows as its second line (`line`): a stored field read as words, a
- * choice or a number, never a picture, a file or a list.
+ * The fields a records card shows as its second line (`line`): a stored field read as words, a
+ * choice, a number or a date, never a picture, a file or a list; or two dates (or two date-times),
+ * a start and an end.
  */
-export function cardLine(model: ModelIR, line?: string): FieldIR | undefined {
-  const f = line === undefined ? undefined : model.fields.find((x) => x.name === line);
-  if (!f) return undefined;
-  if (f.type.kind === "choice") return f;
-  return f.type.kind === "scalar" &&
-    ["string", "text", "int", "decimal", "email", "phone", "url"].includes(f.type.name)
-    ? f
+export function cardLine(model: ModelIR, line?: string | string[]): FieldIR[] | undefined {
+  // A list is always the two: one field is written by its name alone, as the JSON Schema has it.
+  if (Array.isArray(line) && line.length !== 2) return undefined;
+  const names = typeof line === "string" ? [line] : (line ?? []);
+  const fields = names.flatMap((name) => model.fields.find((f) => f.name === name) ?? []);
+  const [first, second] = fields;
+  if (!first || fields.length !== names.length) return undefined;
+  const kind = (f: FieldIR) => (f.type.kind === "scalar" ? f.type.name : f.type.kind);
+  if (second)
+    return first !== second &&
+      kind(first) === kind(second) &&
+      ["date", "datetime"].includes(kind(first))
+      ? fields
+      : undefined;
+  return [
+    "choice",
+    "string",
+    "text",
+    "int",
+    "decimal",
+    "email",
+    "phone",
+    "url",
+    "date",
+    "datetime",
+  ].includes(kind(first))
+    ? fields
     : undefined;
 }
 
