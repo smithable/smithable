@@ -6,7 +6,7 @@ import { checkOf, type Verification } from "@smithable/core";
 import { expect, test } from "vitest";
 import { run } from "./cli.js";
 import { type Coder, writeCode } from "./code.js";
-import { CUSTOM_CODE, customNew, ownFiles } from "./custom-code.js";
+import { CUSTOM_CODE, customNew, ownFiles, withoutGone } from "./custom-code.js";
 import { generate } from "./generate.js";
 import { git } from "./git.js";
 import { mcpServer } from "./mcp.js";
@@ -150,6 +150,64 @@ test("a file given back is held to what it was before", async () => {
   expect(news(dir)).toEqual([`${MERGE} process.env`]);
   expect(read(dir, CUSTOM_CODE)).toBe(list);
   expect((await own(dir, MERGE, "--back")).out).toContain("not your own file");
+});
+
+test("what a file had before stays written down while it is the owner's own, used or not", async () => {
+  const dir = await app();
+  rmSync(join(dir, CUSTOM_CODE));
+  expect(await make(dir)).toBe(0);
+  commit(dir);
+  const list = read(dir, CUSTOM_CODE);
+  expect((await own(dir, MERGE, "--yes")).code).toBe(0);
+  // Without the old use for a while, and generated then.
+  put(dir, MERGE, "export const merge = () => 1;\n");
+  expect(await make(dir)).toBe(0);
+  put(dir, MERGE, `${DIRECT}export const key = process.env.KEY;\n`);
+  commit(dir);
+  expect((await own(dir, MERGE, "--back")).code).toBe(0);
+  expect(read(dir, CUSTOM_CODE)).toBe(list);
+  expect(news(dir)).toEqual([`${MERGE} process.env`]);
+});
+
+test("a mark is for the file that was there, not for a new one in its place", async () => {
+  const dir = await app();
+  plainScripts(dir);
+  const aside = "src/custom/aside.ts";
+  put(dir, aside, DIRECT);
+  commit(dir);
+  expect((await own(dir, aside, "--yes")).code).toBe(0);
+  expect((await own(dir, MERGE, "--yes")).code).toBe(0);
+  rmSync(join(dir, aside));
+  commit(dir);
+  // Smith writes one there again: held to the surface, and not the owner's own afterwards.
+  const beside = (text: string) => (draft: string) => {
+    put(draft, SHIP, `${read(dir, SHIP)}// Written.\n`);
+    put(draft, aside, text);
+  };
+  const io = captureIo();
+  const direct = scripted(beside(DIRECT), beside(DIRECT));
+  expect(await writeCode(dir, io, "action:ship", "Ship it", direct)).toBe(1);
+  expect(io.stderr).toContain(`${aside}:1 uses #/db`);
+  const io2 = captureIo();
+  const plain = scripted(beside("export const one = 1;\n"));
+  expect(await writeCode(dir, io2, "action:ship", "Ship it", plain), io2.stderr).toBe(0);
+  expect(ownFiles(dir)).toEqual([MERGE]);
+  put(dir, aside, DIRECT);
+  expect(news(dir)).toEqual([`${aside} #/db db`]);
+});
+
+test("a page customized in the place of an own file that is gone is held to the surface", async () => {
+  const dir = await app();
+  const page = "src/custom/pages/orders.tsx";
+  put(dir, page, DIRECT);
+  commit(dir);
+  expect((await own(dir, page, "--yes")).code).toBe(0);
+  rmSync(join(dir, page));
+  commit(dir);
+  expect(withoutGone(dir).map((c) => JSON.parse(c.data).own)).toEqual([undefined]);
+  const customized = await call("customize", "page:orders", "--dir", dir);
+  expect(customized.code, customized.err).toBe(0);
+  expect(ownFiles(dir)).toEqual([]);
 });
 
 test("only a file of code that is held to the surface can be the owner's own", async () => {
@@ -305,6 +363,12 @@ test("no MCP client takes a file as the owner's own, nor brings one back by an u
   const start = head(dir);
   expect(await undo()).toContain("only the owner undoes that");
   expect(head(dir)).toBe(start);
+  expect(ownFiles(dir)).toEqual([]);
+  // Nor two at once, where the first takes back the change above it.
+  expect((await own(dir, PLAN, "--yes")).code).toBe(0);
+  const both = await Promise.all([undo(), undo()]);
+  expect(both[0]).toContain(`Undid: Make ${PLAN}`);
+  expect(both[1]).toContain("only the owner undoes that");
   expect(ownFiles(dir)).toEqual([]);
   // The owner does.
   expect((await call("undo", "--dir", dir)).code).toBe(0);

@@ -5,6 +5,7 @@ import {
   customPageSource,
   implementationIndex,
 } from "@smithable/adapter-tanstack";
+import { withoutGone } from "./custom-code.js";
 import { generate, hashFile, readRecord } from "./generate.js";
 import { ensureRepository, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
@@ -89,7 +90,10 @@ async function customizeLocked(
     source = customPageSource(ir, pageId, options);
   }
   return withProjectWrites(dir, io, async (writes) => {
-    writes.change([{ path: join(dir, customPath), data: source, fresh: true }]);
+    writes.change([
+      ...withoutGone(dir),
+      { path: join(dir, customPath), data: source, fresh: true },
+    ]);
     const code = await generate(dir, io, {
       tools: true,
       force: false,

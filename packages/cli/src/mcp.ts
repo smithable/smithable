@@ -25,7 +25,7 @@ import { loadPlugins } from "./plugins.js";
 import { restore } from "./restore.js";
 import { projectIndex } from "./rules.js";
 import { childOptions } from "./secrets.js";
-import { undoableChanges, undoLatest } from "./undo.js";
+import { undoLatest } from "./undo.js";
 import { loadSpec } from "./validate.js";
 import { verify } from "./verify.js";
 import { VERSION } from "./version.js";
@@ -79,15 +79,12 @@ function refusedForSurface(dir: string, io: Io): boolean {
   return true;
 }
 
-/** No undo through MCP that makes a file the owner's own again: only a person does (§5). */
-function refusedForOwn(dir: string, io: Io): boolean {
-  const last = undoableChanges(dir)[0];
-  const files = last ? ownAgain(dir, last.sha) : [];
-  if (!files.length) return false;
-  io.err(
-    `Nothing was undone: the last change gave ${files.join(", ")} back from the owner's own files, and only the owner undoes that, with smithable undo.\n`,
-  );
-  return true;
+/** No undo through MCP makes a file the owner's own again: only a person does (§5). */
+function refusedForOwn(dir: string, change: string): string | undefined {
+  const files = ownAgain(dir, change);
+  return files.length
+    ? `Nothing was undone: after the last change ${files.join(", ")} is no longer the owner's own, and only the owner undoes that, with smithable undo.\n`
+    : undefined;
 }
 
 /** "addField" → "smithable_add_field". */
@@ -267,7 +264,7 @@ function tools(dir: string): Tool[] {
       name: "smithable_undo",
       description: "Undoes the last operation: the spec, the code and the development database.",
       inputSchema: noInput,
-      run: (_, io) => (refusedForOwn(dir, io) ? 1 : undoLatest(dir, io)),
+      run: (_, io) => undoLatest(dir, io, { refuses: refusedForOwn }),
     },
     {
       name: "smithable_apply_version",

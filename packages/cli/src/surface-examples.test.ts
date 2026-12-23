@@ -10,7 +10,7 @@ import {
 } from "@smithable/adapter-tanstack";
 import { describe, expect, test } from "vitest";
 import { customNew, customOutside, ownFiles, startingImports } from "./custom-code.js";
-import { outsideLine, outsideOf } from "./surface-check.js";
+import { importsOf, outsideLine, outsideOf } from "./surface-check.js";
 import { loadSpec } from "./validate.js";
 
 // The approved surface against the apps it is for (docs/design/custom-code-surface.md §6).
@@ -132,6 +132,13 @@ describe.each(examples.map((e) => [e.name, e] as const))("%s", (name, example) =
     expect(ownFiles(dir)).toEqual(own);
     expect([...new Set(customOutside(dir, loaded).map((o) => o.file))]).toEqual(own);
     if (own.length) expect(customNew(dir, loaded)).toEqual([]);
+    // What such a file lets out is decided in it: Smith may change the files beside it.
+    for (const path of own) {
+      const text = readFileSync(join(dir, path), "utf8");
+      const modules = importsOf({ path, text }).map((i) => i.module);
+      expect(modules).toContain("#/db");
+      expect(modules.filter((m) => /^\.|custom\//.test(m))).toEqual([]);
+    }
   });
 });
 

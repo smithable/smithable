@@ -180,7 +180,9 @@ As built (`packages/cli/src/own.ts`):
 - What the file used before there was a check stays written down while it is the owner's own, so a file given back is held to just what it was.
 - `verify` says "by the owner's choice", since an agent reads the same words: "1 file is outside the approved surface by the owner's choice: src/custom/merge.ts." Studio's release review names the files too, and they never hold up publishing.
 - Smith's draft is refused when it changes, deletes or replaces such a file, or takes one from a file that did not before: by an import, a re-export, a type or `import.meta.glob`. What another file already passes on from one is not followed.
-- An undo through MCP is refused when it would make a file the owner's own again. The owner's own undo does it.
+- An undo through MCP is refused when it would make a file the owner's own again, asked once the project is held. The owner's own undo does it.
+- The mark is for the file that was there: when that is gone, the mark goes before anything is written in its place.
+- What decides what such a file lets out belongs in it, since Smith may change the files beside it. The restaurant's takes nothing from `src/custom/`.
 - The option for a host is `smithable custom-code --no-own`: such files are held to the list as any other.
 - A starter brings its mark in `examples/<name>/.smithable/custom-code.json`, for the plain starter only, as its code.
 

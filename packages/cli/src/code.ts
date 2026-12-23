@@ -16,6 +16,7 @@ import {
   outsideLines,
   ownFiles,
   ownTaken,
+  withoutGone,
 } from "./custom-code.js";
 import { declaredPackages } from "./generate.js";
 import { ensureRepository, git, gitRead, uncommittedRefusal } from "./git.js";
@@ -288,14 +289,15 @@ export async function runCoderLocked(
       io.err("The files the coder prepared changed in the project. Its draft was not applied.\n");
       return 1;
     }
-    writes.change(
-      draft.files.map(({ name, data, mode }) => ({
+    writes.change([
+      ...withoutGone(dir),
+      ...draft.files.map(({ name, data, mode }) => ({
         path: join(dir, name),
         data,
         mode,
         setMode: true,
       })),
-    );
+    ]);
     shortenCustomCode(dir, writes);
     const checks: [string, () => boolean | Promise<boolean>][] = [
       ...(task.after

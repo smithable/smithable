@@ -48,6 +48,20 @@ export function ownFiles(dir: string): string[] {
   return named.filter((name) => files.some((f) => f.path === name));
 }
 
+/**
+ * The list without the marks of files that are gone, to write before a new file is put in such a
+ * place: that one is not what the owner took as their own. Nothing when every marked file is there.
+ */
+export function withoutGone(dir: string): { path: string; data: string }[] {
+  const path = join(dir, CUSTOM_CODE);
+  const named = existsSync(path) ? ownIn(treeText(path)) : [];
+  const own = ownFiles(dir);
+  const gone = named.filter((name) => !own.includes(name));
+  if (!gone.length) return [];
+  const before = Object.entries(outsideBefore(dir) ?? {}).filter(([file]) => !gone.includes(file));
+  return [{ path, data: listText(own, before) }];
+}
+
 /** What undoing a change would make the owner's own again. */
 export function ownAgain(dir: string, change: string): string[] {
   const at = (revision: string) => {
@@ -169,8 +183,8 @@ export function outsideBefore(dir: string): Before | undefined {
 
 /**
  * The list as it goes on: the first time all there is, and after that never more than it had
- * (§4). It is the text of the file. What an own file had before stays on it, so that one given
- * back is held to what it was.
+ * (§4). It is the text of the file. What an own file had before stays on it as it was, used at the
+ * moment or not, so that one given back is held to just that.
  */
 export function customCodeText(
   dir: string,
@@ -180,10 +194,16 @@ export function customCodeText(
   const before = outsideBefore(dir);
   const outside: Before = {};
   for (const { file, what } of found)
-    if (!before || before[file]?.includes(what)) outside[file] = [...(outside[file] ?? []), what];
-  const sorted = Object.keys(outside)
-    .sort()
-    .map((file) => [file, [...new Set(outside[file])].sort()]);
+    if (!before || (!own.includes(file) && before[file]?.includes(what)))
+      outside[file] = [...(outside[file] ?? []), what];
+  for (const file of own) if (before?.[file]) outside[file] = before[file];
+  return listText(own, Object.entries(outside));
+}
+
+function listText(own: readonly string[], outside: [string, string[]][]): string {
+  const sorted = outside
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([file, uses]) => [file, [...new Set(uses)].sort()]);
   const list = { version: 1, ...(own.length ? { own: [...own].sort() } : {}) };
   return `${JSON.stringify({ ...list, outside: Object.fromEntries(sorted) }, null, 2)}\n`;
 }

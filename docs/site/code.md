@@ -144,7 +144,7 @@ This file may use the database directly. Its access rules are then yours to keep
 Make src/custom/merge.ts your own file? [y/N]
 ```
 
-It is one change, which `smithable undo` takes back, and `smithable own src/custom/merge.ts --back` holds the file to the list again. Commit your other changes first. The choice stands in `.smithable/custom-code.json`, and `smithable verify --depth tests` and the release review name the file each time. Your other files may use what it exports. Keep it small and give it a test: what it lets out is decided there and nowhere else. The restaurant starter has one, `src/custom/sections/todays-menu.server.ts`: it gives visitors the menu that is on today, though they may not read menus that are drafts or still to come.
+It is one change, which `smithable undo` takes back, and `smithable own src/custom/merge.ts --back` holds the file to the list again. Commit your other changes first. The choice stands in `.smithable/custom-code.json`, and `smithable verify --depth tests` and the release review name the file each time. Your other files may use what it exports. Keep it small, give it a test, and let it decide by itself what it lets out: Smith may still change your other files, so take no such decision from them. The restaurant starter has one, `src/custom/sections/todays-menu.server.ts`: it gives visitors the menu that is on today, though they may not read menus that are drafts or still to come.
 
 If you host apps for others and allow no such files, `smithable custom-code --no-own` holds them to the list like any other.
 
