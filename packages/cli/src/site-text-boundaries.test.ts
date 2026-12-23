@@ -143,3 +143,10 @@ test("a page that writes a mark itself is read as before, and a model is given n
   });
   expect(JSON.stringify(model)).not.toContain(MARK);
 });
+
+// The known limit, accepted with the change: a surname that opens a sentence in its own heading or
+// link reads like a label, so it is parted from a first name in another. Widen this knowingly.
+test("a surname that opens a sentence in its own heading is not joined to the first name", () => {
+  const body = '<div class="team"><h3>Anna</h3><h4>Berglund has run it</h4></div>';
+  expect(names(body)).not.toContain("Anna Berglund");
+});
