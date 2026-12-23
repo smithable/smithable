@@ -2877,9 +2877,29 @@ try {
         }
       }
       await page.getByRole("button", { name: "Select", exact: true }).click();
-      // A reload keeps the place (the browser tab's session).
+      // A reload keeps the place (the browser tab's session), also once Studio has heard which page
+      // the preview is on: the preview says so again each time it is told of Select.
       await page.reload();
       await email.first().waitFor({ timeout: 30000 * P });
+      await preview
+        .locator('[data-sm-concept="field:Customer.email"]')
+        .waitFor({ timeout: 60000 * P });
+      await page.evaluate(() => {
+        window.smithableHeard = new Promise((heard) => {
+          window.addEventListener("message", (e) => {
+            if (e.data?.source === "smithable-preview" && e.data.type === "navigated")
+              requestAnimationFrame(() => requestAnimationFrame(heard));
+          });
+        });
+      });
+      await page.getByRole("button", { name: "Select", exact: true }).click();
+      const place = await page.evaluate(async () => {
+        await window.smithableHeard;
+        return JSON.parse(sessionStorage.getItem("smithable:place") ?? "{}").nocode;
+      });
+      await page.getByRole("button", { name: "Select", exact: true }).click();
+      if (place?.selection?.concept !== "field:Customer.email")
+        throw new Error(`the reload lost the picked field: ${JSON.stringify(place)}`);
       await firstWindow("code");
       await page.getByLabel("File", { exact: true }).selectOption("smithable.ux.yml");
       // Beside the file, its part of the spec reference, following the file chosen.
