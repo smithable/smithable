@@ -1,12 +1,12 @@
 // `smithable update --security` on a real repository, with stand-ins for the scanners, pnpm and the
 // generator: an update is kept unless it made the app worse than the version before it.
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { readAdvisories } from "./advisories.js";
 import { ensureRepository, git } from "./git.js";
 import type { ProjectWrites } from "./project-writes.js";
-import { readSemgrep, updateSecurity, worsened } from "./security.js";
+import { maliciousPackages, readSemgrep, updateSecurity, worsened } from "./security.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 
@@ -14,10 +14,18 @@ let dir: string;
 let bin: string;
 /** What the update writes: the lockfile, moved to fixed versions, and what a test adds. */
 let update: Record<string, string>;
+let installed: boolean;
 
 vi.mock("./generate.js", () => ({
-  generate: async (root: string, _io: unknown, { writes }: { writes: ProjectWrites }) => {
+  // As the real one: the versions chosen, the question, and only then the install.
+  generate: async (
+    root: string,
+    _io: unknown,
+    { writes, mayInstall }: { writes: ProjectWrites; mayInstall: () => boolean },
+  ) => {
     writes.change(Object.entries(update).map(([name, data]) => ({ path: join(root, name), data })));
+    if (!mayInstall()) return 1;
+    installed = true;
     return 0;
   },
 }));
@@ -32,22 +40,26 @@ const tool = (name: string, script: string) => {
 };
 const osv = (...found: [string, string, string][]) =>
   JSON.stringify({
-    results: [
-      {
-        packages: found.map(([name, version, id]) => ({
-          package: { name, version },
-          vulnerabilities: [{ id }],
-        })),
-      },
-    ],
+    results: found.length
+      ? [
+          {
+            packages: found.map(([name, version, id]) => ({
+              package: { name, version },
+              vulnerabilities: [{ id }],
+            })),
+          },
+        ]
+      : [],
   });
+/** OSV-Scanner's exit status is 1 when its report names an advisory. */
+const statusOf = (report: string) => (report.includes('"vulnerabilities"') ? 1 : 0);
 /** Answers one report before the update and another once its lockfile is there. */
-const answers = (name: string, before: string, after: string, status = 0) => {
+const answers = (name: string, before: string, after: string, status = statusOf(after)) => {
   writeFileSync(join(bin, `${name}.before`), before);
   writeFileSync(join(bin, `${name}.after`), after);
   tool(
     name,
-    `if grep -q updated pnpm-lock.yaml; then cat "${bin}/${name}.after"; exit ${status}; fi\ncat "${bin}/${name}.before"`,
+    `if grep -q updated pnpm-lock.yaml; then cat "${bin}/${name}.after"; exit ${status}; fi\ncat "${bin}/${name}.before"; exit ${statusOf(before)}`,
   );
 };
 const leaks = (found: object[]) => {
@@ -62,6 +74,7 @@ beforeEach(() => {
   dir = tempDir("security-update-");
   bin = tempDir("security-bin-");
   update = { "pnpm-lock.yaml": "updated\n" };
+  installed = false;
   mkdirSync(join(dir, "src"));
   writeFileSync(join(dir, ".gitignore"), "data/\n");
   writeFileSync(join(dir, "package.json"), '{"dependencies":{"a":"1.0.0"}}');
@@ -230,6 +243,37 @@ test("a package known to be malicious is never carried along", () => {
   expect(worsened(code, code).refused).toEqual([]);
 });
 
+test("a version known to be malicious is not installed, and every version stays as it was", async () => {
+  // Known by its own id, or by an alias of another advisory; the project's settings accept neither.
+  writeFileSync(join(dir, "osv-scanner.toml"), "[[PackageOverrides]]\nignore = true\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "settings"]);
+  const alias = JSON.parse(osv(["evil", "2.0.0", "GHSA-9"]));
+  alias.results[0].packages[0].vulnerabilities[0].aliases = ["MAL-2026-1"];
+  for (const report of [osv(["evil", "2.0.0", "MAL-2026-1"]), JSON.stringify(alias)]) {
+    answers("osv-scanner", osv(), report, 1);
+    const asks = readFileSync(join(bin, "osv-scanner"), "utf8");
+    tool("osv-scanner", `echo "$*" >> "${bin}/asked"\n${asks}`);
+    const { kept, said } = await run();
+    expect(kept).toBe(false);
+    expect(installed).toBe(false);
+    expect(said).toContain("evil@2.0.0: MAL-2026-1");
+    expect(said).toContain("Every version stays as it was");
+  }
+  expect(readFileSync(join(bin, "asked"), "utf8")).toMatch(
+    /--config \S+data\/\.smithable\/osv-\w+\/settings\.toml --lockfile/,
+  );
+});
+
+test("when the versions cannot be checked for malicious packages nothing is installed", async () => {
+  // What OSV-Scanner does without the network: an empty report, and another exit status.
+  answers("osv-scanner", osv(), '{"results":[]}', 127);
+  const { kept, said } = await run();
+  expect(kept).toBe(false);
+  expect(installed).toBe(false);
+  expect(said).toContain("could not be checked for malicious packages");
+});
+
 test("the image's paths and the installed tool's are both read for the code", () => {
   const report = (path: string) =>
     readSemgrep(
@@ -243,4 +287,60 @@ test("the image's paths and the installed tool's are both read for the code", ()
     ).keys;
   expect(report("/src/src/a.ts")).toEqual(["/src/src/a.ts x.eval eval(x);"]);
   expect(readSemgrep({ status: 0, stdout: clean, stderr: "", by: "t" }).keys).toEqual([]);
+});
+
+test("the install waits for the answer about the lockfile, and then takes that lockfile as it is", async () => {
+  const { runTools } = await vi.importActual<typeof import("./generate.js")>("./generate.js");
+  tool("pnpm", `echo "$*" >> "${bin}/ran"`);
+  const ran = () => readFileSync(join(bin, "ran"), "utf8").trim().split("\n");
+  const start = (answer: boolean) =>
+    runTools(dir, captureIo(), undefined, ["package.json"], false, undefined, () => {
+      expect(ran()).toEqual(["install --lockfile-only --silent"]);
+      return answer;
+    });
+  expect(await start(false)).toBe(1);
+  expect(ran()).toEqual(["install --lockfile-only --silent"]);
+  rmSync(join(bin, "ran"));
+  await start(true);
+  expect(ran().slice(0, 2)).toEqual([
+    "install --lockfile-only --silent",
+    "install --frozen-lockfile --silent",
+  ]);
+});
+
+test("only an answer that can be read in full and agrees with the exit status counts", () => {
+  const packages = (...list: unknown[]) => JSON.stringify({ results: [{ packages: list }] });
+  const of = (vulnerabilities?: unknown) => ({
+    package: { name: "a", version: "1.0.0" },
+    vulnerabilities,
+  });
+  const ask = (report: string, status: number) => {
+    tool("osv-scanner", `cat <<'EOF'\n${report}\nEOF\nexit ${status}`);
+    return maliciousPackages(dir);
+  };
+  mkdirSync(join(dir, "data/.smithable"), { recursive: true });
+  writeFileSync(join(dir, "data/.smithable/osv-malicious.toml"), "the project's own\n");
+  expect(ask('{"results":[]}', 0)).toEqual({ found: [] });
+  expect(ask(packages(of([{ id: "GHSA-1", aliases: ["CVE-1"] }])), 1)).toEqual({ found: [] });
+  for (const [report, status] of [
+    ['{"results":[]}', 1],
+    ["{}", 0],
+    ["not json", 0],
+    ['{"results":[{}]}', 1],
+    [packages(), 1],
+    [packages(null), 1],
+    [packages(of()), 1],
+    [packages(of([])), 1],
+    [packages(of([{}])), 1],
+    [packages(of([{ id: "GHSA-1", aliases: "MAL-1" }])), 1],
+    [packages(of([{ id: "GHSA-1" }]), of()), 1],
+    [packages({ vulnerabilities: [{ id: "GHSA-1" }] }), 1],
+    [packages(of([{ id: "GHSA-1" }])), 0],
+  ] as const)
+    expect(ask(report, status), report).toHaveProperty("unknown");
+  expect(ask(packages(of(), of([{ id: "MAL-2026-1" }])), 1)).toEqual({
+    found: ["a@1.0.0: MAL-2026-1"],
+  });
+  // Its settings are gone, and what was there is untouched.
+  expect(readdirSync(join(dir, "data/.smithable"))).toEqual(["osv-malicious.toml"]);
 });

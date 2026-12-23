@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import {
   advisoriesCacheDir,
@@ -260,6 +260,71 @@ export function readOsv(r: Ran): Result {
     findings,
     keys: findings.map(advisoryKey),
   };
+}
+
+/**
+ * The packages in the lockfile known to be malicious (an MAL- advisory, by its id or an alias), or
+ * why that is not known. With settings of our own: the project's osv-scanner.toml accepts none.
+ */
+export function maliciousPackages(dir: string): { found: string[] } | { unknown: string } {
+  mkdirSync(join(dir, "data/.smithable"), { recursive: true });
+  // In the project, where the scanner's image can read it.
+  const own = mkdtempSync(join(dir, "data/.smithable/osv-"));
+  let r: Ran | undefined;
+  try {
+    writeFileSync(join(own, "settings.toml"), "");
+    r = runTool(TOOLS.osv, dir, (src) => [
+      "scan",
+      "source",
+      "--config",
+      `${src}/data/.smithable/${basename(own)}/settings.toml`,
+      "--lockfile",
+      `${src}/pnpm-lock.yaml`,
+      "--format",
+      "json",
+    ]);
+  } finally {
+    rmSync(own, { recursive: true, force: true });
+  }
+  const stopped = r ? finished(TOOLS.osv, r) : notRun(TOOLS.osv);
+  if (stopped || !r) return { unknown: stopped?.findings[0] ?? "" };
+  return readMalicious(r);
+}
+
+/** An answer only when all of it can be read and it agrees with the exit status (1: advisories). */
+function readMalicious(r: Ran): { found: string[] } | { unknown: string } {
+  const list = (value: unknown) => (Array.isArray(value) ? (value as unknown[]) : undefined);
+  const field = (value: unknown, name: string) => (value as Record<string, unknown> | null)?.[name];
+  const results = list(field(parse<unknown>(r.stdout), "results"));
+  if (!results) return { unknown: "OSV-Scanner gave no report." };
+  const found: string[] = [];
+  let advisories = 0;
+  let readable = true;
+  for (const result of results) {
+    const packages = list(field(result, "packages"));
+    if (!packages?.length) readable = false;
+    for (const p of packages ?? []) {
+      const name = field(field(p, "package"), "name");
+      const version = field(field(p, "package"), "version");
+      const vulnerabilities = list(field(p, "vulnerabilities"));
+      if (typeof name !== "string" || typeof version !== "string" || !vulnerabilities?.length)
+        readable = false;
+      const ids = (vulnerabilities ?? []).flatMap((v) => {
+        const aliases = field(v, "aliases") ?? [];
+        const names = [field(v, "id"), ...(list(aliases) ?? [undefined])];
+        if (!names.every((id) => typeof id === "string" && id)) readable = false;
+        return names.filter((id) => typeof id === "string");
+      });
+      advisories += vulnerabilities?.length ?? 0;
+      const id = ids.find((each) => each.startsWith("MAL-"));
+      if (id) found.push(`${name}@${version}: ${id}`);
+    }
+  }
+  // A malicious package named in an answer that is odd elsewhere is still one.
+  if (found.length) return { found };
+  return readable && advisories > 0 === (r.status === 1)
+    ? { found }
+    : { unknown: "OSV-Scanner's report could not be read in full." };
 }
 
 /** What was read from the packages' advisory lists, kept an hour: GitHub answers sixty calls an hour without a token. */
@@ -793,7 +858,8 @@ export async function security(dir: string, io: Io, level: Level): Promise<numbe
 
 /**
  * `smithable update --security [dir]`: brings in this Smithable's security fixes (the stack
- * profile's overrides and versions), reinstalls, and keeps them only when the type check and
+ * profile's overrides and versions), installs them only when none of the versions chosen is known
+ * to be malicious (one that is, or no answer, leaves every version as it was), and keeps them only when the type check and
  * the tests pass and the normal scans ran and found nothing the version before did not have: an
  * old key in the history, or an advisory with no fix, is no reason to stay without the fixes
  * there are. One commit, undoable.
@@ -811,7 +877,19 @@ async function updateSecurityLocked(dir: string, io: Io): Promise<number> {
   }
   return withProjectWrites(dir, io, async (writes) => {
     const before = await scans(dir);
-    if ((await generate(dir, io, { tools: true, force: false, writes })) !== 0) return 1;
+    // The hosted service tells the two refusals apart by their first sentence.
+    const mayInstall = () => {
+      const packages = maliciousPackages(dir);
+      if ("found" in packages && !packages.found.length) return true;
+      io.err(
+        "unknown" in packages
+          ? `The update was not installed: its versions could not be checked for malicious packages. ${packages.unknown}\nEvery version stays as it was.\n`
+          : `The update was not installed: it would bring packages known to be malicious.\n${packages.found.map((what) => `  ${what}\n`).join("")}Every version stays as it was.\n`,
+      );
+      return false;
+    };
+    if ((await generate(dir, io, { tools: true, force: false, writes, mayInstall })) !== 0)
+      return 1;
     const after = await checks(dir, "normal");
     report(io, "normal", after);
     const { refused, carried } = worsened(before, after);
