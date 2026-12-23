@@ -4,4 +4,4 @@ defaultAccess: private
 defaultRole: sales
 roles:
   admin: {}
-  sales: { pages: all, actions: [closeOrder], create: all, read: [Customer], write: [Customer] }
+  sales: { pages: all, actions: [closeOrder, tidyOrder, clearOrder], create: all, read: [Customer], write: [Customer] }

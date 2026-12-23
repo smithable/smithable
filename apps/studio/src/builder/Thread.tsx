@@ -79,7 +79,7 @@ export function Thread({
  * change carries what the model used, so words asked of a model again are said again.
  */
 function saidAbove(line: ThreadLine, above: ThreadLine | undefined) {
-  return "tokens" in line && line.tokens === 0 && !!above && "id" in above
+  return "tokens" in line && line.tokens === 0 && above && "id" in above
     ? above.request === line.request
     : false;
 }

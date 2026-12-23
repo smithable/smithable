@@ -268,7 +268,7 @@ export const setSectionLook: Operation<{
       value: {
         type: "string",
         description:
-          'A value the key allows, models for a hero\'s facts ("Instructor ClassType"), or "default".',
+          'A value the key allows, models for a hero\'s facts ("Instructor ClassType"), a field or a start and an end for a records section\'s line ("startsAt endsAt"), or "default".',
       },
     },
   },
@@ -341,6 +341,17 @@ export const setSectionLook: Operation<{
       editors.ux.put(
         ["pages", page, "sections", section, key],
         models.length ? models : undefined,
+        { prune: 0 },
+      );
+      return [];
+    }
+    // One field, or two (a card's start and end): the ux check says whether the line can be them.
+    if (allowed === "fields") {
+      const fields =
+        value === "default" || value === "inherit" ? [] : value.split(/[\s,]+/).filter(Boolean);
+      editors.ux.put(
+        ["pages", page, "sections", section, key],
+        fields.length > 1 ? fields : fields[0],
         { prune: 0 },
       );
       return [];

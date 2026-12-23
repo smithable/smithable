@@ -4,9 +4,10 @@ import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync 
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { readAdvisories } from "./advisories.js";
+import { CODE_RULES } from "./code-rules.js";
 import { ensureRepository, git } from "./git.js";
 import type { ProjectWrites } from "./project-writes.js";
-import { maliciousPackages, readSemgrep, updateSecurity, worsened } from "./security.js";
+import { maliciousPackages, readSemgrep, report, updateSecurity, worsened } from "./security.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 
@@ -148,6 +149,99 @@ test("a scan that could not run refuses it, also where it had run before", async
   rmSync(join(dir, "data"), { recursive: true });
   vi.mocked(readAdvisories).mockResolvedValue({ advisories: [], unread: ["a"] });
   expect((await run()).said).toContain("Dependencies, at their source: this could not be checked.");
+});
+
+test("code is scanned with our own rules everywhere, and with fetched ones only outside the hosted service", async () => {
+  tool("semgrep", `echo "$@" >> "${bin}/semgrep.args"; echo '${clean}'`);
+  const configs = async () => {
+    rmSync(join(bin, "semgrep.args"), { force: true });
+    expect((await run()).kept).toBe(true);
+    git(dir, ["reset", "-q", "--hard", "HEAD~1"]);
+    // Before the update and after it.
+    const calls = readFileSync(join(bin, "semgrep.args"), "utf8").trim().split("\n");
+    expect(calls).toHaveLength(2);
+    return calls.map((call) =>
+      [...call.matchAll(/--config (\S+)/g)].map(([, config]) => config?.replace(/^.*\//, "")),
+    );
+  };
+  const everywhere = ["rules.json", "typescript", "react"];
+  // Also where the setting is there and says no.
+  for (const value of ["", "0", "false"]) {
+    vi.stubEnv("SMITHABLE_OWN_CODE_RULES", value);
+    expect(await configs()).toEqual([everywhere, everywhere]);
+  }
+  for (const [name, value] of [
+    // The hosted image's setting, for a container that has no level.
+    ["SMITHABLE_OWN_CODE_RULES", "1"],
+    ["SMITHABLE_HOSTED_LEVEL", "normal"],
+  ] as const) {
+    vi.stubEnv(name, value);
+    expect(await configs()).toEqual([["rules.json"], ["rules.json"]]);
+    vi.stubEnv(name, "");
+  }
+});
+
+test("a rule the scanner left out is no clean scan, and a fetched rule with our rule's name is not ours", () => {
+  const answer = (report: object) =>
+    readSemgrep(
+      {
+        status: 0,
+        stdout: JSON.stringify({ errors: [], results: [], ...report }),
+        stderr: "",
+        by: "t",
+      },
+      () => "eval(x)",
+    );
+  expect(answer({ skipped_rules: [] }).ok).toBe(true);
+  expect(answer({ skipped_rules: [{ rule_id: "a" }] })).toMatchObject({
+    ok: false,
+    checked: false,
+  });
+  const found = (check_id: string) =>
+    answer({ results: [{ path: "/src/src/a.ts", start: { line: 1 }, check_id }] });
+  // In its image, and as an installed tool with the folder's whole path before the name.
+  for (const id of [
+    "rules.smithable-text-as-code",
+    "tmp.smithable-rules-aB3xYz.smithable-text-as-code",
+  ])
+    expect(found(id)).toMatchObject({
+      findings: [expect.stringContaining("This runs text as code.")],
+      keys: ["/src/src/a.ts smithable-text-as-code eval(x)"],
+    });
+  for (const id of [
+    "typescript.other.smithable-text-as-code",
+    "typescript.rules.smithable-text-as-code",
+  ])
+    expect(found(id)).toMatchObject({
+      findings: ["src/a.ts:1  smithable-text-as-code"],
+      keys: [`/src/src/a.ts ${id} eval(x)`],
+    });
+});
+
+test("a scan with no finding says what it looked for, and never that the app has no faults", () => {
+  const clean = readSemgrep({
+    status: 0,
+    stdout: '{"errors":[],"results":[]}',
+    stderr: "",
+    by: "t",
+  });
+  const io = captureIo();
+  expect(report(io, "normal", [clean])).toBe(0);
+  const said = io.stdout;
+  for (const rule of CODE_RULES) expect(said).toContain(rule.metadata.looksFor);
+  expect(said).toContain("other faults, and these written another way, are not seen");
+  expect(said).toContain("no proof that the app has no faults");
+});
+
+test("a finding of our own rules stays the same one, wherever its rule file was", async () => {
+  // The scanner writes the rule file's folder, a new one each time, before the rule's name.
+  const found = (line: number) =>
+    `{"results":[{"path":"${join(dir, "src/a.ts")}","start":{"line":${line}},"check_id":"'"$folder"'.smithable-text-as-code"}],"errors":[]}`;
+  tool("semgrep", `folder=$(basename "$(dirname "$3")")\necho '${found(1)}'`);
+  const { kept, said } = await run();
+  expect(kept).toBe(true);
+  expect(said).toContain("These were there before the update");
+  expect(said).toContain("src/a.ts:1  smithable-text-as-code: This runs text as code.");
 });
 
 test("a scan that could not run before the update refuses it, whatever the one after finds", async () => {

@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import {
@@ -10,6 +11,7 @@ import {
   readAdvisories,
 } from "./advisories.js";
 import { appName } from "./build.js";
+import { CODE_RULES, LOOKED_FOR } from "./code-rules.js";
 import { customNew } from "./custom-code.js";
 import { generate } from "./generate.js";
 import { ensureRepository, uncommittedRefusal } from "./git.js";
@@ -102,7 +104,7 @@ export interface Result {
    * undefined where that could not be told, which is never the same as anything.
    */
   keys?: (string | undefined)[];
-  /** Said at every run though nothing fails for it: an advisory accepted, with why. */
+  /** Said at every run though nothing fails for it: an advisory accepted, with why; what a scan looked for. */
   notes?: string[];
 }
 
@@ -455,29 +457,53 @@ export function readGitleaks(r: Ran, text: string | undefined): Result {
   };
 }
 
-/** Risky code patterns in the app's source, generated and custom alike. */
-function code(dir: string): Result {
-  const r = runTool(TOOLS.semgrep, dir, (src) => [
-    "scan",
-    "--config",
-    "p/typescript",
-    "--config",
-    "p/react",
-    "--metrics",
-    "off",
-    "--json",
-    "--quiet",
-    "--exclude",
-    "node_modules",
-    "--exclude",
-    "dist",
-    `${src}/src`,
-  ]);
-  if (!r) return notRun(TOOLS.semgrep);
-  // Its image has the project at /src; the installed tool names the files where they are.
-  return readSemgrep(r, (path) =>
-    readTreeOrNone(resolve(dir, path.replace(/^\/src\//, "")))?.toString("utf8"),
-  );
+/**
+ * Whether code is scanned with Smithable's own rules only: on the hosted service. A workspace there
+ * is told its level; its image sets the other for whatever runs without one, as the weekly update.
+ */
+const ownRulesOnly = (env: NodeJS.ProcessEnv = process.env): boolean =>
+  Boolean(hostedLevel(env)) || env.SMITHABLE_OWN_CODE_RULES === "1";
+
+/**
+ * Risky code patterns in the app's source, generated and custom alike: our own rules everywhere, and
+ * beside them, outside the hosted service, two sets that the scanner fetches.
+ */
+export function code(dir: string): Result {
+  const folder = mkdtempSync(join(tmpdir(), "smithable-rules-"));
+  try {
+    writeFileSync(join(folder, "rules.json"), JSON.stringify({ rules: CODE_RULES }));
+    const installed = has(TOOLS.semgrep.binary);
+    const configs = [
+      join(installed ? folder : "/rules", "rules.json"),
+      ...(ownRulesOnly() ? [] : ["p/typescript", "p/react"]),
+    ];
+    const r = runTool(
+      TOOLS.semgrep,
+      dir,
+      (src) => [
+        "scan",
+        ...configs.flatMap((config) => ["--config", config]),
+        "--metrics",
+        "off",
+        "--disable-version-check",
+        "--json",
+        "--quiet",
+        "--exclude",
+        "node_modules",
+        "--exclude",
+        "dist",
+        `${src}/src`,
+      ],
+      ["-v", `${folder}:/rules:ro`],
+    );
+    if (!r) return notRun(TOOLS.semgrep);
+    // Its image has the project at /src; the installed tool names the files where they are.
+    return readSemgrep(r, (path) =>
+      readTreeOrNone(resolve(dir, path.replace(/^\/src\//, "")))?.toString("utf8"),
+    );
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -500,6 +526,7 @@ export function readSemgrep(
       check_id: string;
     }[];
     errors?: { level?: string; message?: string; type?: unknown }[];
+    skipped_rules?: unknown[];
   }>(r.stdout);
   if (!report?.results)
     return notChecked(TOOLS.semgrep, r, "Semgrep gave no report, so this was not checked.");
@@ -511,8 +538,17 @@ export function readSemgrep(
       r,
       `Semgrep could not scan everything (${String(serious[0]?.message ?? serious[0]?.type ?? "an error").split("\n")[0]}), so this was not checked.`,
     );
+  if (report.skipped_rules?.length)
+    return notChecked(TOOLS.semgrep, r, "Semgrep left out some rules, so this was not checked.");
+  // The scanner writes the folder a rule file was in before a rule's name: ours is a new one each time.
+  const nameOf = (id: string) => id.split(".").at(-1) as string;
+  const own = (id: string) =>
+    /^(rules|(.*\.)?smithable-rules-\w+)\.[^.]+$/.test(id)
+      ? CODE_RULES.find((rule) => rule.id === nameOf(id))
+      : undefined;
   const findings = report.results.map(
-    (f) => `${f.path.replace(/^\/src\//, "")}:${f.start.line}  ${f.check_id.split(".").at(-1)}`,
+    (f) =>
+      `${f.path.replace(/^\/src\//, "")}:${f.start.line}  ${nameOf(f.check_id)}${own(f.check_id) ? `: ${own(f.check_id)?.message}` : ""}`,
   );
   // The code itself, since an update moves lines and may change what stands on one.
   const keys = report.results.map((f) => {
@@ -521,7 +557,7 @@ export function readSemgrep(
       .slice(f.start.line - 1, f.end?.line ?? f.start.line)
       .map((line) => line.trim())
       .join("\n");
-    return code ? `${f.path} ${f.check_id} ${code}` : undefined;
+    return code ? `${f.path} ${own(f.check_id)?.id ?? f.check_id} ${code}` : undefined;
   });
   const warnings = errors.map((e) => `Partly read: ${String(e.message ?? "").split("\n")[0]}`);
   return {
@@ -530,7 +566,7 @@ export function readSemgrep(
     ok: findings.length === 0,
     findings,
     keys,
-    ...(warnings.length ? { notes: warnings } : {}),
+    notes: [LOOKED_FOR, ...warnings],
   };
 }
 
@@ -788,7 +824,7 @@ export function report(io: Io, level: Level, results: Result[]): number {
   io.out(
     failed
       ? `\n${failed} check${failed === 1 ? "" : "s"} failed${unchecked ? `, ${unchecked} of them because ${unchecked === 1 ? "it" : "they"} could not check: a check that did not run is never a pass` : ""}. Findings are never suppressed: fix them, or record an exception in the tool's own ignore file, visible in the project.\n`
-      : "\nAll checks passed.\n",
+      : "\nAll checks passed. Each looks only for what it knows, so this is no proof that the app has no faults.\n",
   );
   return failed ? 1 : 0;
 }
