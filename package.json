@@ -25,6 +25,7 @@
     "test:visual": "node scripts/test-visual.mjs",
     "test:container": "node scripts/test-container.mjs",
     "test:fresh": "scripts/test-fresh.sh",
+    "test:code-rules": "node scripts/test-code-rules.mjs",
     "test:deploy": "node scripts/test-deploy.mjs",
     "test:apps:one": "node scripts/test-apps.mjs",
     "site": "tsc -b packages/core packages/adapter-tanstack packages/cli && node scripts/build-docs.mjs",
