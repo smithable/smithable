@@ -245,6 +245,11 @@ test.each([
   ["Visitors browse, and our volunteer can review and submit the contact form.", []],
   ["Visitors browse, and our volunteers read the rules and then fill in the contact form.", []],
   ["Besökare ser katalogen, och våra volontärer granskar och skickar en förfrågan.", []],
+  // In either order.
+  ["Volunteers submit the contact form while visitors browse the catalogue.", []],
+  ["Our volunteers submit the contact form, and visitors browse the catalogue.", []],
+  ["Volontärer skickar en förfrågan medan besökare ser katalogen.", []],
+  ["Volunteers check the list while visitors submit the contact form.", [FORM]],
   // Visitors all the same: named so, carried on from, or the only ones there are.
   ["Visitors can browse the catalogue, and our customers submit the contact form.", [FORM]],
   ["Visitors can browse the catalogue, and then submit the contact form.", [FORM]],

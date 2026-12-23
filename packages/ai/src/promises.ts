@@ -184,17 +184,16 @@ const FROM_OUTSIDE = new RegExp(
 /** Whether the sentence gives its form to somebody else than those it is open to. */
 function sentByOthers(sentence: string): boolean {
   const senders = [...sentence.matchAll(SENDER)];
-  const visitors = sentence.search(/visitor|besökare/i);
+  const visitors = /visitor|besökare/i.test(sentence);
   return (
     senders.length > 0 &&
     senders.every(
-      ({ index, 1: after, 2: whose, 3: who = "", 4: first }) =>
+      ({ 1: after, 2: whose, 3: who = "", 4: first }) =>
         !FROM_OUTSIDE.test(who) &&
         // ", our status update and send an enquiry" ends a list; a new sender comes after an "and".
         !(first && after === ",") &&
-        // "Homeowners request a quote" are visitors, until visitors are named beside them.
-        (/^(?:our|my|vår|våra|min|mina) $/i.test(whose ?? "") ||
-          (visitors >= 0 && visitors < index)),
+        // "Homeowners request a quote" are visitors, unless visitors are named beside them, before or after.
+        (/^(?:our|my|vår|våra|min|mina) $/i.test(whose ?? "") || visitors),
     )
   );
 }
