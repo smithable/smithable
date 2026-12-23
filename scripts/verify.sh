@@ -116,7 +116,7 @@ changed_checks() {
 # The changed files are named to Biome, from the merge base to the working copy with its new files: the marker is for
 # that tree, and Biome's own --changed reads the commits only, so work not yet committed went unread (T3226).
 lint() {
-  local rest base list status=0
+  local rest base list changed status=0 slowest=" scripts/merge-green.test.mjs"
   rest=$(node -p 'const l = require("./package.json").scripts.lint; l.startsWith("biome check . && ") ? l.slice(17) : ""' 2>/dev/null) || rest=
   base=$(git merge-base origin/main HEAD 2>/dev/null) || base=
   list=$(mktemp) || return 1
@@ -127,6 +127,12 @@ lint() {
     echo "verify: lint on the whole tree (origin/main, its merge base, the changed files or the lint script could not be read)."
     gently pnpm lint
     return
+  fi
+  # T5033: merge-green's own test took over half an hour on a loaded machine, more than all the rest of lint.
+  # It drives the scripts, so a change that touches none of them leaves it to CI. Deleted files count too.
+  if changed=$(changed_files) && ! grep -qE '^(scripts|\.github)/|^package\.json$' <<<"$changed" && [[ $rest == *"$slowest"* ]]; then
+    rest=${rest/"$slowest"/}
+    echo "verify: the change touches no script or workflow: scripts/merge-green.test.mjs is left to CI."
   fi
   # Let xargs size each call to the system's argument limit. The prefix also keeps a
   # filename beginning with a dash from becoming an option.

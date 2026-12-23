@@ -631,3 +631,17 @@ test("a killed run frees its place though its child lives on", { skip }, () =>
     assert.doesNotThrow(() => process.kill(stub, 0), "the killed run's child is still there");
   }),
 );
+
+test("merge-green's slow test is run by lint only for a change to scripts, workflows or the package", () => {
+  // The lint line's files are written down, not run: a `node --test` inside a test runs nothing.
+  const files = "scripts/a.test.mjs scripts/merge-green.test.mjs scripts/z.test.mjs";
+  const base = JSON.stringify({ scripts: { lint: `biome check . && echo ran ${files} >> calls` } });
+  const ran = (changed) => {
+    const r = run(changed, { base });
+    assert.equal(r.status, 0, r.err);
+    return r.calls.find((c) => c.startsWith("ran "));
+  };
+  assert.equal(ran("packages/cli/src/thing.ts"), "ran scripts/a.test.mjs scripts/z.test.mjs");
+  for (const changed of ["scripts/thing.sh", ".github/workflows/x.yml"])
+    assert.equal(ran(changed), `ran ${files}`, changed);
+});
