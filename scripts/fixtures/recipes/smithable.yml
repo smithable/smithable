@@ -1,0 +1,29 @@
+smithable: 0.1
+
+app:
+  name: Kitchen
+  currency: EUR
+  timezone: Europe/Mariehamn
+
+# A record's parts read one at a time (docs/design/reading-view.md): a recipe's steps and pictures.
+models:
+  Recipe:
+    fields:
+      title: string!
+      status: { type: draft | published, default: draft }
+      photos: pictures
+      steps: "Step[]"
+  Step:
+    fields:
+      recipe: Recipe!
+      place: int
+      text: markdown
+      photo: picture
+
+pages:
+  recipes: { crud: Recipe }
+  albums: { route: /albums, crud: Recipe }
+  steps: { crud: Step }
+
+navigation:
+  main: [recipes, albums, steps]

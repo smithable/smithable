@@ -1,0 +1,10 @@
+smithableAuth: 0.1
+signIn: { selfSignUp: true }
+defaultAccess: shared
+roles:
+  member: { pages: all }
+public:
+  pages: [recipes, albums]
+  read:
+    - Recipe: { where: { status: published } }
+    - Step

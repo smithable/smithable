@@ -59,6 +59,14 @@ export {
   weekBy,
 } from "./ux/fields.js";
 export { ICONS, type Icon, pageIcon } from "./ux/icons.js";
+export {
+  READ_KEYS,
+  READ_OPENS,
+  READ_SECONDS,
+  READ_TURNS,
+  type ReadIR,
+  readableParts,
+} from "./ux/read.js";
 export { stagePage } from "./ux/sections.js";
 export { THEME_AREAS, THEME_PRESETS, type ThemeArea, type ThemePreset } from "./ux/theme.js";
 
@@ -82,6 +90,7 @@ import {
   recordPicture,
 } from "./ux/fields.js";
 import { ICONS, type Icon } from "./ux/icons.js";
+import type { ReadIR } from "./ux/read.js";
 import { readRecord, readSections } from "./ux/record.js";
 import {
   dropUndrawnCards,
@@ -300,6 +309,8 @@ export interface PageUx {
   formAside?: "summary";
   /** The record's conversation before its form (A 215): the thread an agent opened the case for. */
   recordFirst?: "thread";
+  /** The record's parts read one at a time (docs/design/reading-view.md §3.1). */
+  recordRead?: ReadIR;
   /** The line under a record's name on cards and in pickers (record-names.md §3): a name part. */
   subtitle?: NamePartIR;
   /** Smaller parts after the subtitle. */
@@ -1168,7 +1179,7 @@ export function validateUx(
             continue;
           }
           if (part.key === "record") {
-            const record = readRecord(ctx, part.value, ir, model, where);
+            const record = readRecord(ctx, part.value, ir, model, where, auth);
             if (Object.keys(record.lists).length) result.lists = record.lists;
             if (record.summaryFields) result.summaryFields = record.summaryFields;
             if (record.subtitle) result.subtitle = record.subtitle;
@@ -1176,6 +1187,7 @@ export function validateUx(
             if (record.header) result.recordHeader = record.header;
             if (record.first) result.recordFirst = record.first;
             if (record.pictures) result.recordPictures = record.pictures;
+            if (record.read) result.recordRead = record.read;
             continue;
           }
           if (part.key === "icon") {
