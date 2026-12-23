@@ -17,7 +17,7 @@ const dir = mkdtempSync(join(tmpdir(), "code-rules-"));
 process.env.SMITHABLE_OWN_CODE_RULES = "1";
 try {
   mkdirSync(join(dir, "src/custom"), { recursive: true });
-  const last = "export const last = (text: string) => eval(text); // text-as-code\n";
+  const last = "\nexport const last = (text: string) => eval(text); // text-as-code\n";
   const wanted = Object.entries({ faults: "", ordinary: last }).flatMap(([name, more]) => {
     const sample = readFileSync(join(samples, `${name}.tsx.txt`), "utf8") + more;
     writeFileSync(join(dir, `src/custom/${name}.tsx`), sample);
