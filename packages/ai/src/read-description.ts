@@ -306,12 +306,11 @@ function heard(given: string): {
   const { own, answers } = answersIn(given);
   const said = [own];
   let audience: Reading["audience"];
-  let open = false;
+  // Answered more than once, every answer has to be a yes: any other closes, in either order.
+  const ours = answers.filter(({ question }) => same(question, VISITORS.question));
+  const open = ours.length > 0 && ours.every(({ answer }) => yesChosen(answer));
   for (const { question, answer } of answers) {
-    if (same(question, VISITORS.question)) {
-      open = yesChosen(answer);
-      continue;
-    }
+    if (same(question, VISITORS.question)) continue;
     const numbered = /^\(\d+\)$/.test(question);
     const signsIn = Object.entries(AUDIENCE.options).find(([option]) => same(answer, option));
     if (signsIn && (numbered || same(question, AUDIENCE.question))) audience = signsIn[1];

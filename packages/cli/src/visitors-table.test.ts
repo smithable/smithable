@@ -48,11 +48,18 @@ const asked = (answer: string) => (text: string) =>
   describedWith(text, [{ question: ours, answer }]);
 
 /** `--answers` as the hosted service gives them: each question with its answer (T4967). */
-const paired = (question: string, answer: string) =>
+const paired = (question: string, ...answers: string[]) =>
   JSON.stringify([
     { question: "Which colours?", answer: "Blue; green" },
-    { question, answer },
+    ...answers.map((answer) => ({ question, answer })),
   ]);
+const twice =
+  (...answers: string[]) =>
+  (text: string) =>
+    describedWith(
+      text,
+      answers.map((answer) => ({ question: ours, answer })),
+    );
 
 /** Each kind of answer: folded into the description as Studio does, or given as `--answers`. */
 const ANSWERS: Record<string, { fold?: (text: string) => string; flag?: string; yes?: true }> = {
@@ -68,6 +75,10 @@ const ANSWERS: Record<string, { fold?: (text: string) => string; flag?: string; 
   "paired, our Yes": { flag: paired(ours, "Yes, they can look"), yes: true },
   "paired, our No": { flag: paired(ours, "No, nothing") },
   "paired, limited": { flag: paired(ours, "Yes, for members") },
+  "our question twice, No then Yes": { fold: twice("No, nothing", "Yes, they can look") },
+  "our question twice, Yes then No": { fold: twice("Yes, they can look", "No, nothing") },
+  "paired twice, No then Yes": { flag: paired(ours, "No, nothing", "Yes, they can look") },
+  "paired twice, Yes then No": { flag: paired(ours, "Yes, they can look", "No, nothing") },
   "paired, unclear": { flag: paired(ours, "Not sure") },
   "paired, another question's yes": { flag: paired("Is it public?", "Yes, they can look") },
   "paired, not whole": { flag: `[{"question":"${ours}","answer":"Yes, they can look"},{}]` },
@@ -109,7 +120,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 test("the table has only the two open kinds of row", () => {
-  expect(rows).toHaveLength(56);
+  expect(rows).toHaveLength(72);
   const open = rows.filter((row) => row[3]).map((row) => `${row[1]}, ${row[2]}`);
   expect([...new Set(open)].sort()).toEqual([
     "a description, our Yes",
@@ -208,6 +219,8 @@ test.each([
   ["none", {}, false],
   ["--answers yes", { answers: "Yes, they can look" }, false],
   ["--answers, paired, our Yes", { answers: paired(ours, "Yes, they can look") }, true],
+  ["--answers, No then Yes", { answers: paired(ours, "No, nothing", "Yes, they can look") }, false],
+  ["--answers, Yes then No", { answers: paired(ours, "Yes, they can look", "No, nothing") }, false],
   ["--answers, paired, our No", { answers: paired(ours, "No, nothing") }, false],
   ["our No", { said: "No, nothing" }, false],
   ["our question, unclear", { said: "Not sure" }, false],
