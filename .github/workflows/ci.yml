@@ -37,6 +37,7 @@ on:
       - "docs/ROADMAP.md"
       - "docs/VISION.md"
       - "docs/as-built.md"
+      - "docs/changes/*.md"
       - "docs/releasing.md"
       - "*.md"
       - ".github/*.md"
