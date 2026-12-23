@@ -43,3 +43,10 @@ test("a mark that cannot be written is said, and no older one stays", () => {
   expect(() => writeMark(dir, { describe: "A booking app" }, 1, 0)).toThrow();
   expect(readMark(dir)).toBeUndefined();
 });
+
+test("a mark that says nothing is removed", () => {
+  const dir = project();
+  writeFileSync(markFile(dir), "{ half", { mode: 0o600 });
+  expect(readMark(dir)).toBeUndefined();
+  expect(existsSync(markFile(dir))).toBe(false);
+});

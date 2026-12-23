@@ -97,16 +97,9 @@ function read(dir: string): string | undefined {
   }
 }
 
-/** The mark, if there is one; throws where it cannot be told, so that the project stays closed. */
-export function readMark(dir: string): Mark | undefined {
-  const text = read(dir);
-  if (text === undefined) return undefined;
+function parsed(text: string): Mark | undefined {
   try {
-    const value = JSON.parse(text) as {
-      to?: unknown;
-      drafts?: unknown;
-      resumes?: unknown;
-    };
+    const value = JSON.parse(text) as { to?: unknown; drafts?: unknown; resumes?: unknown };
     const to = marked(value.to);
     return to
       ? { to, drafts: count(value.drafts, DRAFTS), resumes: count(value.resumes, RESUMES) }
@@ -114,6 +107,18 @@ export function readMark(dir: string): Mark | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The mark, if there is one; throws where that cannot be told, so that the project stays closed.
+ * Marks are written whole, so one that says nothing was never Studio's: it is removed.
+ */
+export function readMark(dir: string): Mark | undefined {
+  const text = read(dir);
+  if (text === undefined) return undefined;
+  const mark = parsed(text);
+  if (!mark) removeMark(dir);
+  return mark;
 }
 
 /**
@@ -127,7 +132,10 @@ export function writeMark(dir: string, to: object, drafts: number, resumes: numb
   const data = `${JSON.stringify({ to: kept, drafts, resumes })}\n`;
   try {
     if (!projectUser()) {
-      changeTree([{ path: file, data }]);
+      changeTree([
+        { path: `${file}.new`, data },
+        { path: file, from: `${file}.new` },
+      ]);
       return;
     }
     // Made anew and renamed into place, so a link at either name is never written through.

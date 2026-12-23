@@ -1342,8 +1342,14 @@ export async function studio(
           cutOff.resumes + 1,
         );
       } catch (error) {
+        // The mark may be gone with the failed write: the words are kept for the next start.
         held = true;
         log(String(error));
+        try {
+          if (!described()) changeTree([{ path: describedFile, data: cutOff.to.describe }]);
+        } catch (failed) {
+          log(String(failed));
+        }
       }
     } else {
       // Not taken up, now or later, since the project opens to changes: the words are kept.
