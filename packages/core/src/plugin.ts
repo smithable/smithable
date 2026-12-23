@@ -62,21 +62,50 @@ export const PLUGIN_API: PluginApi = { OperationError, didYouMean, identifier, k
 /** What a plugin module exports: the plugin, or a factory given the API. */
 export type PluginModule = SpecPlugin | ((api: PluginApi) => SpecPlugin);
 
-/** The plugin a module exported, checked to be one; `where` names the module in the error. */
-export function resolvePlugin(exported: unknown, where = "The plugin module"): SpecPlugin {
-  const plugin =
-    typeof exported === "function"
-      ? (exported as (api: PluginApi) => unknown)(PLUGIN_API)
-      : exported;
-  const p = plugin as Partial<SpecPlugin> | undefined;
-  if (!p || typeof p !== "object" || typeof p.key !== "string" || !p.schema)
-    throw new Error(
-      `${where} must export default { key, description, schema, expand?, patch?, generate?, operations?, summarize? }, or a function of the plugin API returning it.`,
-    );
-  for (const op of p.operations ?? [])
-    if (typeof op.name !== "string" || !op.schema || typeof op.apply !== "function")
-      throw new Error(`${where}: each operation needs a name, a schema and apply().`);
-  return p as SpecPlugin;
+/** The keywords checkJson checks. */
+const CHECKED = new Set([
+  "type",
+  "enum",
+  "properties",
+  "required",
+  "additionalProperties",
+  "items",
+  "pattern",
+  "minimum",
+  "maximum",
+  "minItems",
+  "maxItems",
+  "uniqueItems",
+  "minProperties",
+]);
+
+/** Keywords that say something about a value and ask nothing of it; so do all "x-" ones. */
+const ANNOTATIONS = new Set([
+  "$schema",
+  "$comment",
+  "title",
+  "description",
+  "default",
+  "examples",
+  "deprecated",
+]);
+
+/**
+ * Throws on the first keyword checkJson would pass over, in the schema or one inside it: a
+ * plugin's author would take it to be checked. `at` says where, for the message.
+ */
+export function refuseUnchecked(schema: unknown, at: string): void {
+  if (!schema || typeof schema !== "object") return;
+  for (const [keyword, value] of Object.entries(schema)) {
+    if (!CHECKED.has(keyword) && !ANNOTATIONS.has(keyword) && !keyword.startsWith("x-"))
+      throw new Error(
+        `${at} uses "${keyword}", which Smithable does not check. It checks ${[...CHECKED].join(", ")}.`,
+      );
+    if (keyword === "properties")
+      for (const [name, property] of Object.entries((value ?? {}) as object))
+        refuseUnchecked(property, `${at}, at "${name}",`);
+    if (keyword === "items" || keyword === "additionalProperties") refuseUnchecked(value, at);
+  }
 }
 
 /** The sections a plugin may add to: the ones with named entries. */
@@ -234,7 +263,8 @@ function applyPatch(
 /**
  * A small JSON Schema check (type, properties, required, additionalProperties, items, enum,
  * pattern, minimum, maximum, minItems, maxItems, uniqueItems, minProperties), enough for plugin
- * sections, with messages that name the path. Other keywords are not checked.
+ * sections, with messages that name the path. Other keywords are not checked here: resolvePlugin
+ * (plugin-load.ts) refuses a plugin whose schemas use one.
  */
 const TYPE_WORDS: Record<string, string> = {
   array: "a list",

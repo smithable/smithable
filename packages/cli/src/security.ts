@@ -12,7 +12,7 @@ import {
 } from "./advisories.js";
 import { appName } from "./build.js";
 import { CODE_RULES, LOOKED_FOR } from "./code-rules.js";
-import { customNew } from "./custom-code.js";
+import { customNew, ownSources } from "./custom-code.js";
 import { generate } from "./generate.js";
 import { ensureRepository, uncommittedRefusal } from "./git.js";
 import { hostedLevel, levelLine } from "./hosted-level.js";
@@ -477,6 +477,7 @@ export function code(dir: string): Result {
       join(installed ? folder : "/rules", "rules.json"),
       ...(ownRulesOnly() ? [] : ["p/typescript", "p/react"]),
     ];
+    const own = ownSources(dir);
     const r = runTool(
       TOOLS.semgrep,
       dir,
@@ -492,15 +493,29 @@ export function code(dir: string): Result {
         "node_modules",
         "--exclude",
         "dist",
+        // It reads .mts and .cts only when they are named. A link that is named stops the scan.
+        "--scan-unknown-extensions",
         `${src}/src`,
+        ...own.files.filter((path) => /\.[mc]ts$/.test(path)).map((path) => `${src}/${path}`),
       ],
       ["-v", `${folder}:/rules:ro`],
     );
     if (!r) return notRun(TOOLS.semgrep);
     // Its image has the project at /src; the installed tool names the files where they are.
-    return readSemgrep(r, (path) =>
-      readTreeOrNone(resolve(dir, path.replace(/^\/src\//, "")))?.toString("utf8"),
-    );
+    const at = (path: string) => resolve(dir, installed ? path : path.replace(/^\/src\//, ""));
+    const result = readSemgrep(r, (path) => readTreeOrNone(at(path))?.toString("utf8"));
+    if (result.checked === false) return result;
+    // It passes over a link and a file that is too large without a word.
+    const report = parse<{ paths?: { scanned?: string[] } }>(r.stdout);
+    const read = new Set((report?.paths?.scanned ?? []).map(at));
+    const unread = [...own.files, ...own.links].filter((path) => !read.has(resolve(dir, path)));
+    return {
+      ...result,
+      notes: [
+        ...(result.notes ?? []),
+        ...(unread.length ? [`Not read, so nothing is known of them: ${unread.join(", ")}`] : []),
+      ],
+    };
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -525,7 +540,7 @@ export function readSemgrep(
       end?: { line: number };
       check_id: string;
     }[];
-    errors?: { level?: string; message?: string; type?: unknown }[];
+    errors?: { level?: string; message?: string; type?: unknown; path?: string }[];
     skipped_rules?: unknown[];
   }>(r.stdout);
   if (!report?.results)
@@ -559,7 +574,13 @@ export function readSemgrep(
       .join("\n");
     return code ? `${f.path} ${own(f.check_id)?.id ?? f.check_id} ${code}` : undefined;
   });
-  const warnings = errors.map((e) => `Partly read: ${String(e.message ?? "").split("\n")[0]}`);
+  const warnings = errors.map((e) => {
+    const said = String(e.message ?? "")
+      .split("\n")[0]
+      ?.replace(" /src/", " ");
+    const path = e.path?.replace(/^\/src\//, "");
+    return `Partly read: ${path ? `${path}: ` : ""}${said}`;
+  });
   return {
     what: TOOLS.semgrep.what,
     by: r.by,

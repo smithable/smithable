@@ -25,7 +25,7 @@ import { placeholdersOf } from "./template.js";
 import { sectionImages, validateUx } from "./ux.js";
 
 export interface Companion {
-  key: Exclude<keyof Editors, "spec" | "themes" | "translations">;
+  key: Exclude<keyof Editors, "spec" | "themes" | "translations" | "written">;
   file: string;
   /** A new file's text; without it the file is never created (sign-in is chosen, not implied). */
   empty?: string;
@@ -174,6 +174,12 @@ const content: Companion = {
     if (effect.kind === "rename-model" || effect.kind === "rename-page") {
       const path = [effect.kind === "rename-model" ? "models" : "pages", effect.from];
       if (editor.has(path)) editor.renameKey(path, effect.to);
+      return undefined;
+    }
+    // A renamed action's texts too.
+    if (effect.kind === "rename-action") {
+      if (editor.has(["actions", effect.from]))
+        editor.renameKey(["actions", effect.from], effect.to);
       return undefined;
     }
     // The texts of a choice field's values: a renamed value's text goes to its new name, and
@@ -526,6 +532,23 @@ const auth: Companion = {
       const kind = effect.kind === "rename-model" ? "model" : "page";
       editor.replaceAll(renameReferences(editor.text, references, kind, effect.from, effect.to));
       return undefined;
+    }
+    // Who may run an action is said here by its name, and a rename changes no access: it is
+    // refused while a role or the api block names the action.
+    if (effect.kind === "rename-action") {
+      const { from, to } = effect;
+      const names = (list: unknown) => Array.isArray(list) && list.includes(from);
+      const { auth } = validateAuth({ path: "smithable.auth.yml", text: editor.text });
+      const by = [
+        ...(auth?.roles ?? [])
+          .filter((r) => r.grants !== "all" && names(r.grants.actions))
+          .map((r) => `the role "${r.name}"`),
+        ...(names(auth?.api?.actions) ? [`"api"`] : []),
+      ];
+      if (!by.length) return undefined;
+      return {
+        refusal: `smithable.auth.yml names the action "${from}" under ${by.join(" and ")}, and a rename does not change who may run what. Take it out there first, rename it, then name "${to}" there.`,
+      };
     }
     // A removed page is no longer one visitors may open.
     if (effect.kind === "remove-page") {

@@ -410,6 +410,9 @@ export function changedBy(before: SpecIR, after: SpecIR, effects: Effect[] = [])
   const pages = new Map(
     effects.flatMap((e) => (e.kind === "rename-page" ? [[e.from, e.to] as const] : [])),
   );
+  const actions = new Map(
+    effects.flatMap((e) => (e.kind === "rename-action" ? [[e.from, e.to] as const] : [])),
+  );
   const fieldRenames = new Map(
     effects.flatMap((e) =>
       e.kind === "rename-field" ? [[`${e.model}.${e.from}`, `${e.model}.${e.to}`] as const] : [],
@@ -442,7 +445,7 @@ export function changedBy(before: SpecIR, after: SpecIR, effects: Effect[] = [])
       (p) => p.name,
       pages,
     ),
-    actions: differing(before.actions, after.actions, (a) => a.name),
+    actions: differing(before.actions, after.actions, (a) => a.name, actions),
   };
 }
 
@@ -570,13 +573,10 @@ function customConsequences(
 ): Consequence[] {
   if (!custom) return [];
   // Looked up by the names before the change: custom code still uses the old ones.
-  const old = (kind: "model" | "page", name: string) =>
-    effects.find(
-      (e) =>
-        (e.kind === "rename-model" || e.kind === "rename-page") &&
-        e.kind === `rename-${kind}` &&
-        e.to === name,
-    ) as { from: string } | undefined;
+  const old = (kind: "model" | "page" | "action", name: string) =>
+    effects.find((e) => e.kind === `rename-${kind}` && "to" in e && e.to === name) as
+      | { from: string }
+      | undefined;
   const fieldOld = (name: string) => {
     const [model, field] = name.split(".") as [string, string];
     const e = effects.find(
@@ -588,9 +588,11 @@ function customConsequences(
     ...changed.models.map((m) => `model:${old("model", m)?.from ?? m}`),
     ...changed.fields.map((f) => `field:${fieldOld(f)}`),
     ...changed.pages.map((p) => `page:${old("page", p)?.from ?? p}`),
-    ...changed.actions.map((a) => `action:${a}`),
+    ...changed.actions.map((a) => `action:${old("action", a)?.from ?? a}`),
   ];
-  const files = [...new Set(concepts.flatMap(custom))].sort();
+  // What goes or moves with its action is not left to update.
+  const taken = new Set(effects.flatMap((e) => ("code" in e ? (e.code ?? []) : [])));
+  const files = [...new Set(concepts.flatMap(custom))].filter((f) => !taken.has(f)).sort();
   return files.map((file) => ({
     about: "custom-code" as const,
     says: `${file} uses what changes and may need updating.`,

@@ -47,6 +47,7 @@ export function ActivityLog({
   models,
   actions,
   targets,
+  waiting,
   app,
   onFilter,
   onForget,
@@ -62,6 +63,8 @@ export function ActivityLog({
   actions?: string[];
   /** The targets the app's outgoing calls go to: a filter for each one's deliveries. */
   targets?: string[];
+  /** How many calls wait for the filtered target's address. */
+  waiting?: number;
   onFilter?: (next: ActivityFilters) => void;
   onForget?: (target: Forgotten) => Promise<unknown>;
   onResend?: (again: { mail: number } | { call: number }) => Promise<unknown>;
@@ -158,7 +161,9 @@ export function ActivityLog({
           </label>
         </div>
       )}
-      {filters?.target ? <TargetSummary target={filters.target} lines={lines} app={app} /> : null}
+      {filters?.target ? (
+        <TargetSummary target={filters.target} lines={lines} waiting={waiting} app={app} />
+      ) : null}
       {lines.length === 0 ? (
         <p className="text-muted-foreground">{w.nothingMatches}</p>
       ) : (
@@ -185,7 +190,9 @@ export function ActivityLog({
                   ? w.keptInPreview
                   : line.action === "skipped in the preview"
                     ? w.skippedInPreview
-                    : words(line.action)}
+                    : line.action === "calls waiting"
+                      ? w.callsWaitForAddress
+                      : words(line.action)}
               </span>
               {line.record && <span className="font-medium">{line.record}</span>}
               {line.fields?.length ? (
@@ -249,10 +256,12 @@ export function ActivityLog({
 function TargetSummary({
   target,
   lines,
+  waiting = 0,
   app,
 }: {
   target: string;
   lines: ActivityLine[];
+  waiting?: number;
   app: AppUi;
 }) {
   const last = lines.find((l) => l.action === "called" || l.action === "call not made");
@@ -267,6 +276,7 @@ function TargetSummary({
               : w.callNotMade,
           )
         : w.noCallsYet}
+      {waiting ? ` ${w.callsWaiting(waiting)}` : null}
     </p>
   );
 }

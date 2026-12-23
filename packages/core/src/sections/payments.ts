@@ -22,6 +22,7 @@ import {
   type ActionIR,
   type Condition,
   type FieldIR,
+  isMoney,
   type ModelIR,
   PAYMENT_STATUSES,
   type PaymentIR,
@@ -134,7 +135,6 @@ export function paymentModels(): ModelIR[] {
   ];
 }
 
-const isMoney = (f: FieldIR) => f.type.kind === "scalar" && f.type.name === "money";
 const namesMe = (c: Condition) => Object.values(c).some((w) => w === "ME()" || w === "not ME()");
 
 /** A condition on the record: the actions' `when` grammar, with no person (it is checked as the app too). */

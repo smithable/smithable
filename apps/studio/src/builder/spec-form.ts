@@ -459,7 +459,7 @@ export function operationFor(
     if (typeof value === "string") return ["changeField", { model: name, field, type: value }];
     if (value === undefined) return ["removeField", { model: name, field }];
   }
-  // A page or an action taken away through its own operation, which follows its references.
+  // A page, an action or a query taken away through its own operation, which follows its references.
   if (
     file === "smithable.yml" &&
     path.length === 2 &&
@@ -468,6 +468,7 @@ export function operationFor(
   ) {
     if (first === "pages") return ["removePage", { page: key }];
     if (first === "actions") return ["removeAction", { action: key }];
+    if (first === "queries") return ["removeQuery", { query: key }];
   }
   // A chart's choices, as the command line's setChart makes them (T2910): a dashboard tile that
   // is a chart (it has by), or a chart section's chart. Unsaid is the default: none takes a

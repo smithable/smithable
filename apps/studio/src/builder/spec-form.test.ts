@@ -168,7 +168,7 @@ test("a field is renamed through renameField; other entries offer no rename", ()
   expect(renameFor("smithable.ux.yml", ["pages", "home"], "start")).toBeUndefined();
 });
 
-test("a page and an action are taken away through their own operations", () => {
+test("a page, an action and a query are taken away through their own operations", () => {
   expect(operationFor("smithable.yml", ["pages", "team"], undefined)).toEqual([
     "removePage",
     { page: "team" },
@@ -176,6 +176,10 @@ test("a page and an action are taken away through their own operations", () => {
   expect(operationFor("smithable.yml", ["actions", "merge"], undefined)).toEqual([
     "removeAction",
     { action: "merge" },
+  ]);
+  expect(operationFor("smithable.yml", ["queries", "atRisk"], undefined)).toEqual([
+    "removeQuery",
+    { query: "atRisk" },
   ]);
 });
 
@@ -196,6 +200,7 @@ test("every operation a control writes through is one core lists for its key", (
     ["smithable.yml", ["models", "Order", "fields", "note"], undefined],
     ["smithable.yml", ["pages", "orders"], undefined],
     ["smithable.yml", ["actions", "ship"], undefined],
+    ["smithable.yml", ["queries", "atRisk"], undefined],
     ["smithable.ux.yml", ["pages", "orders", "icon"], "Box"],
     ["smithable.auth.yml", ["defaultAccess"], "private"],
     ["smithable.auth.yml", ["public", "read"], ["Order"]],
