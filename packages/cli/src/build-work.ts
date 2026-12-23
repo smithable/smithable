@@ -141,10 +141,10 @@ export function buildRest(
               if ((await generated(draft)) !== 0)
                 throw new Error(`the app could not be generated with the new places.\n${said}`);
             },
-            after: async (writes) => {
-              writes.change(specChanges(root, before, build.files));
+            after: async (at, writes, io) => {
+              writes.change(specChanges(at, before, build.files));
               said = "";
-              const status = await generated(root, writes);
+              const status = await generated(at, writes);
               if (status !== 0) io.err(said);
               return status;
             },

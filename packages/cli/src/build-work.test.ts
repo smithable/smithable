@@ -121,7 +121,11 @@ test("two places and what adds them are one change, and one undo takes both back
   expect(git(dir, ["rev-list", "--count", `${before}..HEAD`]).out).toBe("1");
   expect(git(dir, ["status", "--porcelain"]).out).toBe("");
   expect(text(dir, "smithable.yml")).toContain("planRoute");
-  expect(vi.mocked(exec).mock.calls.map(([, [what]]) => what)).toEqual(["typecheck", "test"]);
+  expect(vi.mocked(exec).mock.calls.map(([, [what]]) => what)).toEqual([
+    "typecheck",
+    "typecheck",
+    "test",
+  ]);
   expect(io.stderr).toBe("");
   expect(text(dir, ROUTE)).toContain("// Written.");
   expect(text(dir, PLANNER)).toContain("// Written.");
@@ -158,6 +162,66 @@ test("a second place that fails leaves nothing of the first", async () => {
     expect(text(dir, "smithable.yml")).toBe(SPEC);
     expect(existsSync(join(dir, ROUTE))).toBe(false);
   }
+});
+
+test("code that fails the type check never reaches the app (T4896)", async () => {
+  const dir = await app();
+  const before = head(dir);
+  const seen: [string, boolean, string][] = [];
+  const say =
+    (code: number) =>
+    (_command: string, [what = ""]: string[], at: string) => {
+      // What a preview would show at that moment.
+      seen.push([
+        `${what} in the ${at === dir ? "app" : "copy"}`,
+        existsSync(join(at, ROUTE)),
+        `${existsSync(join(dir, ROUTE))} ${git(dir, ["status", "--porcelain"]).out}`,
+      ]);
+      return what === "typecheck" ? code : 0;
+    };
+  vi.mocked(exec).mockImplementationOnce(say(2));
+  const io = captureIo();
+  const build = () => buildRest(dir, io, ASK, WORK, projectRevision(dir), { coder: coder().it });
+  expect(await build()).toBe(1);
+  expect(seen).toEqual([["typecheck in the copy", true, "false "]]);
+  expect(io.stderr).toContain("The type check failed with the new code. Nothing was changed.");
+  expect(head(dir)).toBe(before);
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+  // Nor does code that is another when the check is done than when it began.
+  const swapped = (_command: string, _args: string[], at: string) => {
+    put(at, ROUTE, "export const other = 1;\n");
+    return 0;
+  };
+  vi.mocked(exec).mockImplementationOnce(swapped);
+  expect(await build()).toBe(1);
+  expect(io.stderr).toContain("The code changed in the coder's copy while it was checked.");
+  expect(head(dir)).toBe(before);
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+  // One that passes there is checked once more in the app, which has the copy's files to the byte,
+  // the generated ones too, and is put back when the app has come to differ.
+  const trees: string[] = [];
+  const tree = (code: number) => (command: string, args: string[], at: string) => {
+    git(at, ["add", "-A"]);
+    // Its own list of files says which empty ones it wrote, and only the copy had any.
+    const files = git(at, ["ls-files", "-s"]).out.split("\n");
+    trees.push(files.filter((line) => !line.endsWith("\t.smithable/files.json")).join("\n"));
+    git(at, ["reset", "-q"]);
+    return say(code)(command, args, at);
+  };
+  vi.mocked(exec).mockImplementationOnce(tree(0)).mockImplementationOnce(tree(2));
+  expect(await build()).toBe(1);
+  expect(trees[0]).toContain("src/generated/");
+  expect(trees[1]).toBe(trees[0]);
+  expect(head(dir)).toBe(before);
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+  seen.length = 1;
+  for (let i = 0; i < 3; i++) vi.mocked(exec).mockImplementationOnce(say(0));
+  expect(await build(), io.stderr).toBe(0);
+  expect(seen.slice(1).map(([where, there]) => [where, there])).toEqual([
+    ["typecheck in the copy", true],
+    ["typecheck in the app", true],
+    ["test in the app", true],
+  ]);
 });
 
 test("a later place that puts an earlier one's file back, or writes elsewhere, is no build", async () => {
