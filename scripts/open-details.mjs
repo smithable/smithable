@@ -1,9 +1,10 @@
 // Opens the folded sections around a control of Studio's forms, for the browser tests. After a save
-// or an Undo the form is drawn again, so a section counted may be gone at its turn: the whole
-// opening is tried again, each step with a short wait of its own (T3761).
+// or an Undo the form is drawn again, so a section counted may be gone at its turn. Only then is the
+// opening tried again, and said: a click that opens nothing in a form that stayed fails (T3761).
 export async function reveal(locator, tries = 3) {
+  await locator.waitFor({ state: "attached" });
+  const drawn = await locator.elementHandle();
   try {
-    await locator.waitFor({ state: "attached", timeout: 5000 });
     const parents = locator.locator("xpath=ancestor::details");
     for (let index = 0; index < (await parents.count()); index++) {
       const detail = parents.nth(index);
@@ -12,7 +13,9 @@ export async function reveal(locator, tries = 3) {
     }
     await locator.waitFor({ state: "visible", timeout: 5000 });
   } catch (error) {
-    if (tries <= 1) throw error;
+    const redrawn = !(await drawn.evaluate((element) => element.isConnected).catch(() => false));
+    if (!redrawn || tries <= 1) throw error;
+    console.log("The form was drawn again while its sections were opened: opening them once more.");
     await reveal(locator, tries - 1);
   }
 }
