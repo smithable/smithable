@@ -13321,8 +13321,9 @@ if (examples.includes("booking")) {
       },
     );
     await asyncStep(
-      "clarify --json: the model's questions and starter for a program; no model means no questions",
+      "clarify --json: the model's questions and starter for a program, and our own on what visitors see, the only one without a model",
       async () => {
+        const about = (answer) => answer.questions.map((q) => q.about ?? "").join();
         const asked = await smithableAsync(
           dir,
           { SMITHABLE_LOCAL_MODEL: "fake-model", SMITHABLE_LOCAL_URL: model.url },
@@ -13331,7 +13332,7 @@ if (examples.includes("booking")) {
           "--json",
         );
         const answer = JSON.parse(asked.out);
-        if (asked.code !== 0 || answer.starter !== "records" || answer.questions.length !== 2)
+        if (asked.code !== 0 || answer.starter !== "records" || about(answer) !== ",,visitors")
           throw new Error(asked.out);
         const none = await smithableAsync(
           dir,
@@ -13340,7 +13341,8 @@ if (examples.includes("booking")) {
           "A site to show my dogs",
           "--json",
         );
-        if (none.code !== 0 || none.out.trim() !== '{"questions":[]}') throw new Error(none.out);
+        if (none.code !== 0 || about(JSON.parse(none.out)) !== "visitors")
+          throw new Error(none.out);
       },
     );
     await asyncStep(
