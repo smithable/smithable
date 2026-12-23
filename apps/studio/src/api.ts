@@ -101,6 +101,8 @@ export interface ReleaseReview {
   warnings?: string[];
   /** What the app's own code uses that it may not, a line each: it stops a release. */
   ownCode?: string[];
+  /** The files the owner has taken as their own (`smithable own`): named, and never an open item. */
+  ownFiles?: string[];
   maintenance: {
     generatedEngine?: string;
     generatedProfile?: string;

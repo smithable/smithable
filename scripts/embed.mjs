@@ -93,12 +93,15 @@ const starters = readdirSync(examples, { withFileTypes: true })
       ]);
     return [name, Object.fromEntries(files)];
   });
-// A starter's own custom code (examples/*/src/custom/**), written by `smithable new` for the
-// plain starter only: an app drafted from it may have changed what the code relies on.
+// A starter's own custom code (examples/*/src/custom/**, and .smithable/custom-code.json), written by
+// `smithable new` for the plain starter only: an app drafted from it may have changed what the code
+// relies on.
 const code = starters.map(([name]) => {
   const dir = join(examples, name, "src", "custom");
+  // Which of it is the owner's own file from the start (custom-code-surface.md §5).
+  const list = join(examples, name, ".smithable", "custom-code.json");
   const files = existsSync(dir)
-    ? walk(dir)
+    ? [...walk(dir), ...(existsSync(list) ? [list] : [])]
         .sort()
         .map((path) => [relative(join(examples, name), path), readFileSync(path, "utf8")])
     : [];
