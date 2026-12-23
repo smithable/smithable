@@ -85,8 +85,13 @@ export function withoutUnwritten<
   // out beside the action: it would be built alone, and nothing would run it.
   const work = list(answer.work).map((item) => {
     const { at, steps: _steps, ...bare } = (item ?? {}) as { at?: unknown; steps?: unknown };
-    return parts.some((part) => part.with && part.at === at) ? bare : item;
+    return parts.some((part) => part.with && part.at === String(at).trim()) ? bare : item;
   });
+  // Work that all says where it goes would be offered to build: not while an action lacks its timer.
+  const placed = work.every((item) => (item as { at?: unknown } | null)?.at);
+  const more = parts.filter(
+    (part) => !work.length || unsaid.includes(part) || (part.with && placed),
+  );
   const gone = new Set([...actions, ...dropped.map(({ step }) => step)].map(({ op }) => op));
   return {
     ...answer,
@@ -95,13 +100,14 @@ export function withoutUnwritten<
     ...(kept.length ? { operations: kept } : { kind: "none", operations: [] }),
     // A part it says such a step does is not done; in doubt it is named again.
     settled: list(answer.settled).filter(
-      (item) => !list((item as { by?: unknown } | null)?.by).some((op) => gone.has(op as string)),
+      (item) =>
+        !list((item as { by?: unknown } | null)?.by).some((op) => gone.has(String(op).trim())),
     ),
     leaves: [
       ...own.map(({ leaf, names }) => {
-        const more = names.map((part) => part.with).join("");
-        return more
-          ? { ...(leaf as object), why: `${(leaf as { why?: unknown }).why ?? ""}${more}` }
+        const lost = names.map((part) => part.with).join("");
+        return lost
+          ? { ...(leaf as object), why: `${(leaf as { why?: unknown }).why ?? ""}${lost}` }
           : leaf;
       }),
       ...unsaid.map((part) => ({
@@ -111,7 +117,7 @@ export function withoutUnwritten<
     ],
     work: [
       ...work,
-      ...(work.length ? unsaid : parts).map((part) => ({
+      ...more.map((part) => ({
         does: part.wants,
         place: "action",
         ...(part.with ? {} : { at: part.at, steps: [part.step] }),

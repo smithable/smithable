@@ -77,7 +77,7 @@ describe("an action whose code nobody has written", () => {
       ...operations(owner, check, minute),
       leaves: [{ wants: "whether they answer", why: "checkWebsites needs code." }],
       work: [
-        { does: "Ask each address.", place: "action", at: "action:checkWebsites", steps: [check] },
+        { does: "Ask each address.", place: "action", at: " action:checkWebsites", steps: [check] },
       ],
     });
     expect(answer.work).toEqual([{ does: "Ask each address.", place: "action" }]);
@@ -102,6 +102,20 @@ describe("an action whose code nobody has written", () => {
     expect(work?.map(({ at }) => at)).toEqual([undefined, "action:sendFax"]);
   });
 
+  test("without its timer keeps another action's work from being built as the rest", () => {
+    const fax = step("addAction", { action: "sendFax", intent: "Fax each owner." });
+    const { work } = withoutUnwritten(files("status"), {
+      ...operations(check, fax, minute),
+      leaves: [
+        { wants: "whether they answer", why: "checkWebsites needs code." },
+        { wants: "a fax", why: "sendFax needs code." },
+      ],
+      work: [{ does: "Fax.", place: "action", at: "action:sendFax", steps: [fax] }],
+    }) as { work?: Work[] };
+    expect(work?.map(({ at }) => at)).toEqual(["action:sendFax", undefined]);
+    expect(buildOf(files("status"), work ?? [], "check and fax")).toBeUndefined();
+  });
+
   test("settles nothing, though a step of the same kind stays", () => {
     const restore = step("addAction", {
       action: "restore",
@@ -111,7 +125,7 @@ describe("an action whose code nobody has written", () => {
     const answer = withoutUnwritten(files("status"), {
       ...operations(owner, restore, check),
       settled: [
-        { part: 1, by: ["addAction"] },
+        { part: 1, by: [" addAction "] },
         { part: 2, by: ["addField"] },
       ],
     });
