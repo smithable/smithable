@@ -1,9 +1,15 @@
 import { statSync } from "node:fs";
 import type { Middleware, UpgradeServer } from "./preview-guard.js";
 
+/** A module in a runner's list: loading while it has a promise and is not evaluated. */
+interface Loaded {
+  promise?: Promise<unknown>;
+  evaluated?: boolean;
+}
+
 /** The parts of Vite's module runner the plugin uses. */
 export interface Runner {
-  evaluatedModules: { clear(): void };
+  evaluatedModules: { clear(): void; invalidateModule?(module: Loaded): void };
   import?(url: string): Promise<unknown>;
   /** Where the modules it runs register for hot updates. */
   hmrClient?: object;
@@ -99,6 +105,12 @@ export function reloadServer(server: Pick<DevServer, "environments">) {
  * list of their own, as it was, and only later requests begin in the emptied one. What the modules
  * of an old load register for hot updates goes nowhere. Vite's own fixes (its #22369 and #23009)
  * leave this case out.
+ *
+ * Vite also tells the runner that a module it asks for again is stale, and the runner then wipes it,
+ * even while others wait for it to load. Two loads can then wait for each other for ever, since the
+ * runner no longer sees that they import one another (T4840). So a list set aside keeps its modules
+ * as they are, and when a module that is loading turns out stale, the list in use is emptied: the
+ * loads under way end with what they began with, and the next request has the file as it is.
  */
 export function listPerRound(server: Pick<DevServer, "environments">) {
   for (const [name, environment] of Object.entries(server.environments ?? {})) {
@@ -113,11 +125,19 @@ export function listPerRound(server: Pick<DevServer, "environments">) {
     let round = begin();
     runner.import = (url) => load.call(round, url);
     modules.clear = () => {
-      round.evaluatedModules = ownMaps(modules, true);
+      round.evaluatedModules = Object.assign(ownMaps(modules, true), {
+        invalidateModule: () => {},
+      });
       if (runner.hmrClient) round.hmrClient = ownMaps(runner.hmrClient, false);
       round = begin();
       clear.call(modules);
     };
+    const stale = modules.invalidateModule;
+    if (stale)
+      modules.invalidateModule = (module) => {
+        if (module.promise && !module.evaluated) modules.clear();
+        else stale.call(modules, module);
+      };
   }
 }
 
