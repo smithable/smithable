@@ -282,3 +282,63 @@ test("who signs in is settled by its answer, and its words are the person's own 
     `${text}\nBookings`,
   );
 });
+
+test("an answer's free text opens nothing; a limit or a who closes (T4951)", () => {
+  const place = "A place where neighbours post things to sell";
+  const open = "A public site where people look at things to buy";
+  const model = "Can anyone browse the ads without an account?";
+  for (const answer of [
+    "Only people I invite can see it",
+    "Yes, but only signed-in people can see ads",
+    "Yes, for members",
+    "People who sign up can look",
+    "Members can browse them",
+    "Not sure",
+    "It is private",
+  ])
+    for (const question of [VISITORS, model])
+      for (const text of [place, open])
+        expect(answered(text, question, answer).visitors, `${question} ${answer}`).toBe("nothing");
+  // Without its question, an answer still never opens, and a limit on who looks closes.
+  for (const answer of [
+    "Only people I invite can see it",
+    "Yes, but only signed-in people can see",
+  ])
+    for (const text of [place, open])
+      expect(answered(text, "(1)", answer).visitors, answer).toBe("nothing");
+  for (const answer of [
+    "Yes",
+    "Yes, for members",
+    "People can look at the ads",
+    "Anyone can see it",
+  ])
+    expect(answered(place, "(1)", answer).visitors, answer).not.toBe("read");
+  // Who signs in is not who may look: a public site stays as it is described.
+  for (const question of ["Who will sign in to it?", "Who signs in?", "(1)"])
+    expect(answered(open, question, "Only the team").visitors, question).toBe("read");
+  // A yes that is about members, a team or signing in is no yes for anyone.
+  for (const question of [
+    "Should members see each other's phone numbers?",
+    "Can anyone in the team see all of it?",
+    "Can anyone who signs up browse the ads?",
+    "Must visitors sign in to look?",
+  ])
+    expect(answered(place, question, "Yes").visitors, question).not.toBe("read");
+  // The control: plain yes.
+  expect(answered(place, VISITORS, "Yes").visitors).toBe("read");
+  expect(answered(place, model, "Yes").visitors).toBe("read");
+  expect(answered(place, "Is it public?", "Yes.").visitors).toBe("read");
+});
+
+test("a look said to be for some only is not open, in the description itself too (T4951)", () => {
+  for (const text of [
+    "A recipe site where only members can see the recipes",
+    "A place to post things to sell. Only people I invite can see it",
+  ])
+    expect(readDescription(text).visitors, text).not.toBe("read");
+  for (const text of [
+    "A gallery where not only members but anyone can see the pictures",
+    "A menu site where visitors can only look at the dishes",
+  ])
+    expect(readDescription(text).visitors, text).toBe("read");
+});

@@ -244,7 +244,15 @@ test("without a model, new --describe builds the starter as private as the descr
     const place = "A place where neighbours post things to sell";
     // With no model, and as the starter made instead of a draft that failed.
     for (const instead of [undefined, "The AI model did not answer in time"]) {
-      for (const answer of ["No, nothing", "Only members", "Not sure", "Yes, but only members"])
+      for (const answer of [
+        "No, nothing",
+        "Only members",
+        "Not sure",
+        "Yes, but only members",
+        "Yes, for members",
+        "Only people I invite can see it",
+        "Yes, but only signed-in people can see ads",
+      ])
         expect((await build(place, answer, instead)).read, answer).toEqual([]);
       expect((await build(place, "Yes, they can look", instead)).read).toEqual(["Item"]);
     }

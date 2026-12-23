@@ -281,59 +281,83 @@ function answersIn(given: string): {
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.toLowerCase();
 const NO = /^(no|nope|not|nobody|nothing|none|never|nej|ingen|inget|ei)(?!\p{L})/iu;
 const YES = /^(yes|yeah|yep|sure|ja|kyllä)(?!\p{L})/iu;
-// "Yes, but only the menu", "yes, once signed in": not a plain yes.
-const LIMIT = /\b(but|only|except|unless|after|once|when|if|not|just)\b/i;
-const SIGNED_IN = /\b(sign(s|ed|ing)?[- ]?in|log(s|ged|ging)?[- ]?in|accounts?|passwords?)\b/i;
-const WITHOUT = /\bwithout\b/i;
+// A yes and nothing after it: "yes, for members" and "yes, but only the menu" are not that.
+const PLAIN_YES = /^(yes|yeah|yep|sure|ja|kyllä)( please)?[.!]*$/i;
+const LIMIT = /\b(but|only|except|unless|after|once|when|if|not|just|cannot)\b|n[’']t\b/i;
+const ACCOUNT =
+  "sign(?:s|ed|ing)?[- ]?(?:in|up)|log(?:s|ged|ging)?[- ]?in|accounts?|passwords?|register\\w*|invit\\w*";
+const SIGNED_IN = new RegExp(`\\b(${ACCOUNT})\\b`, "i");
+const WITHOUT = new RegExp(`\\bwithout (?:\\w+ ){0,3}(${ACCOUNT})\\b`, "i");
+/** Said of anyone at all, not of members or customers, who may be people who sign in. */
+const ANYONE = /\b(anyone|anybody|visitors?|public|internet)\b/i;
+
+const has = (text: string, ...sets: Set<string>[]) =>
+  (text.match(/[\p{L}\p{N}][\p{L}\p{N}’'-]*/gu) ?? []).some((w) =>
+    sets.some((words) => words.has(stem(w))),
+  );
+/** "Do visitors sign in to see the menu?": a yes to it opens nothing. */
+const needsSignIn = (question: string) => SIGNED_IN.test(question) && !WITHOUT.test(question);
 
 /**
- * What the answers settle, and the words that are left to read: a question's own words are the
- * app's, not the person's ("Should people see anything …? No, nothing" names no visitors), and
- * count only when it is answered yes. What visitors see is opened by a plain yes alone; a no to
- * anything about it closes it, whatever else was said.
+ * What an answer says of what visitors see (T4951). Opened only by a plain yes to a question that
+ * is plainly about anyone, or by one of our own choices; an answer's free text opens nothing. Any
+ * other answer about it that says no, sets a limit or names who closes it.
  */
+function seenBy(question: string, answer: string): "opens" | "closes" | undefined {
+  const numbered = /^\(\d+\)$/.test(question);
+  const ours = same(question, VISITORS.question);
+  const choice = VISITORS.options.find((option) => same(answer, option));
+  if (choice && (ours || numbered)) return YES.test(choice) ? "opens" : "closes";
+  const about =
+    ours ||
+    (!numbered &&
+      (/\bpublic\b/i.test(question) ||
+        (has(question, PEOPLE) && has(question, LOOK) && !lookingAtOwn(question).size)));
+  const limited = LIMIT.test(answer) || SIGNED_IN.test(answer) || has(answer, CLOSED);
+  const who = has(answer, PEOPLE, TEAM, ME) || SIGNED_IN.test(answer);
+  // "Only the team" may say who signs in: about something else, it closes when it is of seeing.
+  if (!about)
+    return has(answer, CLOSED) || (limited && has(answer, LOOK, OPEN)) ? "closes" : undefined;
+  if (PLAIN_YES.test(answer)) {
+    if (needsSignIn(question)) return "closes";
+    return ours || (ANYONE.test(question) && !LIMIT.test(question) && !has(question, TEAM, ME))
+      ? "opens"
+      : undefined;
+  }
+  if (NO.test(answer) || limited) return "closes";
+  return who && !/^(anyone|anybody|everyone|everybody)[.!]*$/i.test(answer) ? "closes" : undefined;
+}
+
+/** What the answers settle, and the words left to read: a question's count only with a yes. */
 function heard(given: string): {
+  own: string;
   said: string;
   audience?: Reading["audience"];
-  visitors?: Reading["visitors"];
+  seen?: "opens" | "closes";
 } {
   const { own, answers } = answersIn(given);
   const said = [own];
   let audience: Reading["audience"];
-  let opened = false;
-  let closed = false;
+  let seen: "opens" | "closes" | undefined;
   for (const { question, answer } of answers) {
-    const numbered = /^\(\d+\)$/.test(question);
+    // One answer that closes is enough, whatever the others say.
+    const says = seenBy(question, answer);
+    if (seen !== "closes") seen = says ?? seen;
     const signsIn = Object.entries(AUDIENCE.options).find(([option]) => same(answer, option));
-    if (signsIn && (numbered || same(question, AUDIENCE.question))) {
-      audience = signsIn[1];
+    const numbered = /^\(\d+\)$/.test(question);
+    if (signsIn && (numbered || same(question, AUDIENCE.question))) audience = signsIn[1];
+    else if (same(question, VISITORS.question) || VISITORS.options.some((o) => same(answer, o)))
       continue;
-    }
-    if (
-      same(question, VISITORS.question) ||
-      (numbered && VISITORS.options.some((option) => same(answer, option)))
-    ) {
-      const plain = YES.test(answer) && !LIMIT.test(answer);
-      if (plain || (!NO.test(answer) && readWords(answer).visitors === "read")) opened = true;
-      else closed = true;
-      continue;
-    }
-    const about = !numbered && readWords(question).visitors === "read";
-    if (NO.test(answer)) {
-      if (about) closed = true;
-      said.push(answer.replace(NO, ""));
-    } else if (YES.test(answer) && !(about && (LIMIT.test(answer) || needsSignIn(question))))
-      said.push(`${question} ${answer}`);
-    else said.push(answer);
+    else if (YES.test(answer) && !numbered) said.push(`${question} ${answer}`);
+    else said.push(answer.replace(NO, ""));
   }
   return {
+    own,
     said: said.join("\n"),
     ...(audience ? { audience } : {}),
-    ...(closed ? { visitors: "nothing" } : opened ? { visitors: "read" } : {}),
+    ...(seen ? { seen } : {}),
   };
 }
-/** "Do visitors sign in to see the menu?": a yes to it opens nothing. */
-const needsSignIn = (question: string) => SIGNED_IN.test(question) && !WITHOUT.test(question);
 
 /** The person's own words: the description and what they answered, without what they were asked. */
 export function ownWords(given: string): string {
@@ -342,8 +366,28 @@ export function ownWords(given: string): string {
 
 /** Reads a description, with the answers folded into it (`describedWith`) read as answers. */
 export function readDescription(given: string): Reading {
-  const { said, ...settled } = heard(given);
-  return readWords(said, settled);
+  const { own, said, audience, seen } = heard(given);
+  if (own === given) return readWords(given);
+  const reading = readWords(said, audience ? { audience } : {});
+  // Only the description's own words or a plain yes make anything open; answers can still close.
+  const visitors =
+    seen === "closes"
+      ? "nothing"
+      : seen === "opens"
+        ? readWords(own, { visitors: "read" }).visitors
+        : reading.visitors === "read"
+          ? readWords(own).visitors
+          : reading.visitors;
+  const { visitors: _, ...rest } = reading;
+  return visitors ? { ...rest, visitors } : rest;
+}
+
+/** Whether the words before a look keep it to some people: "only people I invite can". */
+function onlySome(before: string[]): boolean {
+  const at = before.findLastIndex(
+    (w, i) => w.toLowerCase() === "only" && before[i - 1]?.toLowerCase() !== "not",
+  );
+  return at !== -1 && has(before.slice(at + 1).join(" "), PEOPLE, TEAM, ME);
 }
 
 function readWords(given: string, settled: Pick<Reading, "audience" | "visitors"> = {}): Reading {
@@ -437,6 +481,10 @@ function readWords(given: string, settled: Pick<Reading, "audience" | "visitors"
     ) {
       // "Must not see", "can't view", "cannot be able to see": a look said not to happen is a word
       // for closed (T2452); "not only see … but" is no denial.
+      closed++;
+      as.push("closed");
+    } else if (LOOK.has(w) && onlySome(words.slice(Math.max(0, i - 8), i))) {
+      // "Only members can see the recipes": some may, so not anyone (T4951).
       closed++;
       as.push("closed");
     } else if (LOOK.has(w)) {
@@ -559,9 +607,8 @@ function readWords(given: string, settled: Pick<Reading, "audience" | "visitors"
   // perhaps, so asked rather than one word winning (T2505, row 30 of T2510).
   const both = closed > 0 && open > 0;
   // A yes opens nothing where the description itself says something stays private.
-  if (settled.visitors === "read" && closed) reading.visitors = undefined;
-  if (settled.visitors === "nothing" || (settled.visitors && !closed))
-    reading.visitors = settled.visitors;
+  if (closed) reading.visitors = undefined;
+  if (settled.visitors && !closed) reading.visitors = settled.visitors;
   else if (!both && closed) reading.visitors = "nothing";
   else if (!both && (open || (who.people > 0 && who.look > 0))) reading.visitors = "read";
 
