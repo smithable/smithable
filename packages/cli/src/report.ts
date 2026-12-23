@@ -150,7 +150,7 @@ export function buildReport(dir: string, log: string[] = []): Report | undefined
   };
 }
 
-/** The report exactly as it would be sent. */
+/** The whole report, as it is shown before it is sent; a GitHub link holds as much of it as fits. */
 export function reportText(report: Report): string {
   return JSON.stringify(report, null, 2);
 }

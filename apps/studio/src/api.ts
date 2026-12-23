@@ -784,8 +784,8 @@ export const api = {
       shown,
     }),
   /**
-   * The report of the last failure, exactly as it would be sent, the person's choice, and whether
-   * it opens as an issue on GitHub (a checkout) in place of going to a service.
+   * The whole report of the last failure, the person's choice, and whether it opens as an issue on
+   * GitHub (a checkout; its link holds as much of the report as fits) in place of going to a service.
    */
   report: () => call<{ text?: string; choice: "never" | "ask"; github?: boolean }>("/api/report"),
   sendReport: (request: { send: true; shown: string } | { send: false; choice: "never" | "ask" }) =>
