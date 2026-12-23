@@ -49,3 +49,11 @@ export function s() {
   const tokenColour = Math.random() > 0.5 ? "red" : "blue";
   return { hotspot, sessionDelay, tokenColour, passwordHintIndex: Math.floor(Math.random() * 3) };
 }
+export function t() {
+  spawn("git", ["status"], { shell: true });
+  spawnSync("git", ["log", '-1', "--format=%h"], { cwd: "/tmp", shell: true });
+  spawnSync("git status", { shell: true });
+  spawn("git", [], { shell: true });
+  execSync("git status", { encoding: "utf8" });
+}
+export const u = (branch: string) => spawn("git", ["checkout", branch], { stdio: "inherit" });

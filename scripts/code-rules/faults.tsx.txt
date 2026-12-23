@@ -60,3 +60,8 @@ export function v() {
   const reset_token = String(Math.random()); // guessable-secret
   return { API_KEY, otp, reset_token, sessionId: Math.random().toString(36) }; // guessable-secret
 }
+export function w(branch: string, args: string[]) {
+  spawn("git", ["checkout", branch], { shell: true }); // command-from-text
+  spawnSync("git", args, { cwd: "/tmp", shell: true }); // command-from-text
+  spawnSync(`git ${branch}`, { shell: true }); // command-from-text
+}

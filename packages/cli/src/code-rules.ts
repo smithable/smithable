@@ -53,6 +53,12 @@ const secrets = [
 ];
 const camel = (name: string) => name.replace(/_(.)/g, (_, letter: string) => letter.toUpperCase());
 const capital = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
+/** Both ways to start a program through a shell, with what comes before the settings. */
+const inShell = (values: string) =>
+  ["spawn", "spawnSync"].map((run) => `${run}(${values}, { ..., shell: true, ... })`);
+const text = `("[^"]*"|'[^']*')`;
+/** A list with nothing in it but texts that stand in the code. */
+const FIXED_LIST = `\\[\\s*(${text}\\s*(,\\s*${text}\\s*)*,?\\s*)?\\]`;
 /** A name whose last word is a secret's, written as inviteToken, invite_token or INVITE_TOKEN. */
 const SECRET_NAME = `^["']?(${[
   `(.*_)?(${secrets.join("|")})`,
@@ -99,22 +105,25 @@ export const CODE_RULES: Rule[] = [
   rule(
     "command-from-text",
     "This runs a command line made while the app runs, so a value in it can add commands of its own. Use execFile with the values in a list.",
-    any(
-      "exec($COMMAND, ...)",
-      "execSync($COMMAND, ...)",
-      "spawn($COMMAND, ..., { ..., shell: true, ... })",
-      "spawnSync($COMMAND, ..., { ..., shell: true, ... })",
-    ),
-    ...not(
-      'exec("...", ...)',
-      'exec("..." + "...", ...)',
-      'execSync("...", ...)',
-      'execSync("..." + "...", ...)',
-      'spawn("...", { ..., shell: true, ... })',
-      'spawn("...", [], { ..., shell: true, ... })',
-      'spawnSync("...", { ..., shell: true, ... })',
-      'spawnSync("...", [], { ..., shell: true, ... })',
-    ),
+    {
+      "pattern-either": [
+        {
+          patterns: [
+            any("exec($COMMAND, ...)", "execSync($COMMAND, ...)", ...inShell("$COMMAND, ...")),
+            ...["exec", "execSync", "spawn", "spawnSync"].flatMap((run) =>
+              not(`${run}("...", ...)`, `${run}("..." + "...", ...)`),
+            ),
+          ],
+        },
+        {
+          // The command stands in the code: then what it is given has to as well.
+          patterns: [
+            any(...inShell("$COMMAND, $VALUES")),
+            { "metavariable-regex": { metavariable: "$VALUES", regex: `^(?!${FIXED_LIST}$)` } },
+          ],
+        },
+      ],
+    },
   ),
   rule(
     "address-from-text",
