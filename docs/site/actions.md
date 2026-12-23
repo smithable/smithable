@@ -153,7 +153,7 @@ $ smithable op removeAction reopen
 Remove the action reopen. Undo with: smithable undo
 ```
 
-A bare `--when` removes the condition, so the button is offered on every record; `--intent ""` removes the intent. `removeAction` takes the action off the pages that list it and out of what an API offers by name. For anything else (another model, what it adds or copies), remove the action and add it again.
+A bare `--when` removes the condition, so the button is offered on every record; `--intent ""` removes the intent. `removeAction` takes the action off the pages that list it and out of what an API offers by name; code written for a custom action goes with it, once you confirm with `--yes`. `smithable op renameAction reopen openAgain` gives an action another name, and the pages and texts that name it follow. For anything else (another model, what it adds or copies), remove the action and add it again.
 
 ## Who may press them
 

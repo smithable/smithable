@@ -31,6 +31,8 @@ export interface Editors {
   themes: ThemeFiles;
   /** The language files, smithable.content.<language>.yml (docs/design/languages.md §2). */
   translations: TranslationFiles;
+  /** The paths of the actions' and queries' written code (ProjectFiles.written). */
+  written?: readonly string[];
 }
 
 /** The project's language files, one editor each; an operation may add or take one away. */
@@ -62,7 +64,11 @@ export type Effect =
     }
   | { kind: "remove-page"; page: string }
   | { kind: "remove-section"; page: string; section: string }
-  | { kind: "remove-action"; action: string }
+  /** An action or a query gone; `code` is what was written for it, which the host removes. */
+  | { kind: "remove-action"; action: string; code?: string[] }
+  | { kind: "remove-query"; query: string; code?: string[] }
+  /** An action or a query renamed: the host moves what was written for it, `code`. */
+  | { kind: "rename-action" | "rename-query"; from: string; to: string; code?: string[] }
   /** A rule got an id: its text is the baseline for noticing later edits. */
   | { kind: "rule-identified"; rule: string; text: string }
   /**
