@@ -480,11 +480,16 @@ export async function checkStudioSelection(browser, base, shot) {
       ]);
       assert.equal((await response.json()).ok, true);
       await frame.locator(shapes).waitFor();
-      // Its shapes may be drawn just after the layer itself: counted once the third is there, so
-      // two, or a fourth, still fail (T4520).
+      // Its shapes may be drawn just after the layer itself (T4520), and the preview may redraw
+      // between a wait and a count (T4879): counted until it is three, so two or four still fail.
       const drawn = frame.locator(shapes).locator("i");
-      await drawn.nth(2).waitFor();
-      assert.equal(await drawn.count(), 3);
+      const until = Date.now() + 60000;
+      let count = await drawn.count();
+      while (count !== 3 && Date.now() < until) {
+        await page.waitForTimeout(100);
+        count = await drawn.count();
+      }
+      assert.equal(count, 3, "the hero's shapes are drawn");
       await sectionForm
         .getByRole("button", { name: "Shapes: Horizon", exact: true })
         .and(sectionForm.locator('[aria-pressed="true"]'))
