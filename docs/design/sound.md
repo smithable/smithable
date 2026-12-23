@@ -136,12 +136,24 @@ called done.
 
 ## 6 In the reading view
 
-Two additions to the reading view (`reading-view.md`)'s keys, built when both exist:
+Two additions to the keys of the reading view (`reading-view.md`), built when both exist. They hold for a
+record's parts (`record.read`) and for a list's records (`table.read`), there on the page's own model:
 
 | Key | Values | Unsaid |
 | - | - | - |
-| `sound` | a `sound` field of the parts, or `none` | the parts' one `sound` field |
+| `sound` | a `sound` field of the parts, or `false` for no sound | the parts' one `sound` field |
 | `turn` | also `sound`: a part turns when its sound has ended | `hand`, as before |
+
+- **Off is `false`, never a word**, as for `text` and `picture`: a field may be called `none`, and `sound: none`
+  names that field. In the operations it is `--sound f` or `--no-sound`, and `--turn hand|timed|sound`.
+- **A part still needs a text or a picture.** A model with a `sound` and neither is refused as today: a screen with
+  nothing on it is not read, and its record page plays the sound.
+- With `parts` on a `pictures` field, `sound` and `turn: sound` are refused, as `text` is: a picture there has no
+  fields of its own.
+- **Refused, naming the key:** `turn: sound` where there is no `sound` field, or with `sound: false`; and two `sound` fields
+  with neither named.
+
+What it does:
 
 - **Play** starts the part's sound. With `turn: hand` it stops at the part's end. With `turn: sound` the next part
   comes a second later, and its sound starts from its beginning. With `turn: timed` a part stays for its time or until its
@@ -153,10 +165,12 @@ Two additions to the reading view (`reading-view.md`)'s keys, built when both ex
 - **One player for all parts**, given the next file. A phone may refuse a second one that no press started.
 - **Fade.** While a sound is playing it goes on in the dark, and with `turn: sound` so do the parts: that is what
   somebody listening in bed wants. This is the one difference from the silent view, which stops turning.
-- **The screen is kept on** while a sound plays, since a sleeping phone may stop the page's clock and the next part would
-  never come. The ten minutes run from the last touch or the last sound, whichever is later.
-- `turn: sound` without a `sound` field to play is an error that names the key. Two `sound` fields and none named is
-  one too.
+- **The screen is kept on** (`awake: true`, the default) while a sound plays, since a sleeping phone may stop the
+  page's clock and the next part would never come. The ten minutes run from the last touch or the last sound,
+  whichever is later.
+- **`awake: false` means never**, also while a sound plays: the view asks for no lock at all. The phone then sleeps when its
+  own setting says, and the parts may stop there. With `turn: sound` or `timed` `smithable validate --explain` says so in one
+  line. It is allowed, since a view for a desk needs no lock.
 
 ## 7 What stays out
 
@@ -186,8 +200,14 @@ Tests with step 2:
 - In a browser once: chosen in the form, saved, played by a visitor who may read the record, and jumped in. The
   same by one who may not: nothing, and no name of a file.
 
-Tests with step 3, by fake clock and a player that is a stand-in: the end of a sound, the last part, a turn in the
-middle, five quick presses, a part without a sound, the dark while a sound plays and after it, the screen kept on.
+Tests with step 3:
+
+- The keys, for a record's parts and for a list's records: `sound` unsaid, named, `false`, and naming a field called
+  `none`; each refusal of §6, `turn: sound` with `sound: false` among them; `--no-sound`, and a rename of the field.
+- By fake clock and a player that is a stand-in: the end of a sound, the last part, a turn in the middle, five quick
+  presses, a part without a sound, the dark while a sound plays and after it.
+- The screen kept on while a sound plays and ten minutes after it; with `awake: false`, no lock asked for, also while
+  one plays.
 
 Not known until tried: Safari and Firefox, and on a real phone whether the next part's sound starts by itself, five
 parts in a row, and goes on in the dark.
