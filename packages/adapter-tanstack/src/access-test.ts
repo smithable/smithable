@@ -1095,6 +1095,7 @@ ${
     // Nor is it the one beside another, where the key leaves room for one.
     const beside = tryInsert${model.name}(stranger.id, { ${fits}windowFrom: later }${otherKeys(model, access.read.where)});
     const shown = beside && (await lookingAt(friday, () => page(beside)));
+    expect(shown?.row.id).toBe(beside?.id);
     expect([shown?.newer?.id, shown?.older?.id]).not.toContain(draft.id);`
         : ""
     }`
