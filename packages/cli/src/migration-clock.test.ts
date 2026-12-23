@@ -350,11 +350,11 @@ test("the app's server and Studio migrating in the same moment apply a migration
 
 test("a list with a migration twice is refused as it is, wherever the copy stands (T5057)", async () => {
   // The same content and time do not say that a second run changed nothing.
-  for (const applied of [
-    ["a", "b", "b"],
-    ["a", "b", "a"],
-    ["a", "a", "x"],
-  ]) {
+  for (const [applied, says] of [
+    [["a", "b", "b"], "Migration b is listed twice as applied"],
+    [["a", "b", "a"], "#2 is applied in the database but not in the journal"],
+    [["a", "a", "x"], "Migration a is listed twice as applied"],
+  ] as const) {
     const dir = app([
       ["a", 100],
       ["b", 200],
@@ -376,6 +376,7 @@ test("a list with a migration twice is refused as it is, wherever the copy stand
     const before = rows();
     const { io, lines } = said();
     expect(applyMigrations(dir, io)).toBe(false);
+    expect(lines.join("")).toContain(says);
     expect(lines.join("")).toContain("Pause schema changes");
     expect(rows()).toEqual(before);
     db.close();

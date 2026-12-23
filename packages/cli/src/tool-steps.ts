@@ -244,12 +244,14 @@ export function migrationProblem(
     `Migration ${tag} ${why}; the change is stopped. ${RECOVERY}`;
   for (const [i, row] of rows.entries()) {
     const file = files[i];
-    if (!file) {
-      if (longerOk) break;
-      return stop(`#${i}`, "is applied in the database but not in the journal");
-    }
-    if (row.hash !== file.hash || Number(row.created_at) !== file.folderMillis)
-      return stop(file.tag, "is not what the database applied at its place in the journal");
+    if (!file && longerOk) break;
+    if (file && row.hash === file.hash && Number(row.created_at) === file.folderMillis) continue;
+    // Refused either way; the same row again has a plainer name (T5057).
+    const last = rows[i - 1];
+    if (last && row.hash === last.hash && Number(row.created_at) === Number(last.created_at))
+      return stop(files[i - 1]?.tag ?? `#${i - 1}`, "is listed twice as applied");
+    if (!file) return stop(`#${i}`, "is applied in the database but not in the journal");
+    return stop(file.tag, "is not what the database applied at its place in the journal");
   }
   const newest = Math.max(-Infinity, ...rows.map((r) => Number(r.created_at)));
   for (const file of files.slice(rows.length))
