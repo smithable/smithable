@@ -228,60 +228,6 @@ test("photos with a place and no picture are named by their records", () => {
   expect(photosToAdd(files, "A painter's site.", new Set())).toEqual([]);
 });
 
-test.each([
-  ["Visitors can browse the catalogue, and our volunteers submit the contact form.", []],
-  ["Visitors read our news and our new drivers can fill in the feedback form.", []],
-  ["A public site. Our volunteers send an enquiry when stock is low.", []],
-  ["Besökare ser katalogen, och våra volontärer kan skicka en förfrågan.", []],
-  // The visitors' own clause ends before the others' begins.
-  ["Visitors can use the catalogue and our volunteers submit the contact form.", []],
-  ["Besökare kan använda katalogen och våra volontärer skickar en förfrågan.", []],
-  ["Besökare ser katalogen och våra volontärer brukar skicka en förfrågan.", []],
-  ["Visitors browse the catalogue, and our family submits the contact form.", []],
-  ["Visitors browse the catalogue, and our volunteers usually have to fill in the form.", []],
-  ["Visitors browse the catalogue, and our volunteers review and submit the contact form.", []],
-  ["Visitors browse the catalogue, and our family reviews and submits the contact form.", []],
-  ["Visitors browse, and our volunteer can review and submit the contact form.", []],
-  ["Visitors browse, and our volunteers read the rules and then fill in the contact form.", []],
-  ["Besökare ser katalogen, och våra volontärer granskar och skickar en förfrågan.", []],
-  // In either order.
-  ["Our volunteers submit the contact form while visitors browse the catalogue.", []],
-  ["Our volunteers submit the contact form, and visitors browse the catalogue.", []],
-  ["Våra volontärer skickar en förfrågan medan besökare ser katalogen.", []],
-  ["Volunteers check the list while visitors submit the contact form.", [FORM]],
-  // Visitors all the same: named so, carried on from, or the only ones there are.
-  ["Visitors can browse the catalogue, and our customers submit the contact form.", [FORM]],
-  ["Visitors can browse the catalogue, and then submit the contact form.", [FORM]],
-  ["Visitors can browse the catalogue, and easily send an enquiry.", [FORM]],
-  ["Our volunteers submit the contact form, and visitors submit the contact form.", [FORM]],
-  ["A roofer's site. Homeowners request a quote.", [FORM]],
-  ["Visitors see our services, our contact details and send an enquiry.", [CONTACT, FORM]],
-  ["Visitors can browse our services, our product reviews and send an enquiry.", [FORM]],
-  ["Visitors can browse our services, our status update and send an enquiry.", [FORM]],
-  ["Our volunteers ask visitors to submit the contact form.", [FORM]],
-  ["Our volunteers use a tablet to let people fill in the contact form.", [FORM]],
-  ["Våra volontärer ber besökare fylla i ett kontaktformulär.", [FORM]],
-  ["Besökare kan se katalogen och därefter skicka en förfrågan.", [FORM]],
-  [
-    "Visitors can compare prices and submit the contact form, and our volunteers submit the contact form.",
-    [FORM],
-  ],
-  ["Visitors can browse the catalogue and if interested submit the contact form.", [FORM]],
-  ["Visitors can browse the catalogue, and within minutes send an enquiry.", [FORM]],
-  ["Besökare ser katalogen och om intresserade skickar en förfrågan.", [FORM]],
-  ["Visitors can browse our cakes, our events and send an enquiry.", [FORM]],
-  ["Visitors can browse our services, our events check and send an enquiry.", [FORM]],
-  ["Visitors see our prices and our contact request form.", [FORM]],
-  ["Visitors can browse our cakes, our latest update and send an enquiry.", [FORM]],
-  ["Visitors read the news and submit the contact form.", [FORM]],
-  ["Our site makes it easy to request a quote.", [FORM]],
-  ["Our homepage should make people request a quote.", [FORM]],
-  ["Vår hemsida ska använda ett kontaktformulär.", [FORM]],
-  ["Besökare ser katalogen och kan skicka en förfrågan.", [FORM]],
-])("who writes the form: %s", (text, missing) => {
-  expect(names(bare, text)).toEqual(missing);
-});
-
 test("a form with no room for a message is not the form to write to the team", () => {
   /** A public page's form for one kind of record that visitors may add. */
   const site = (model: string, fields: string) => ({
@@ -907,15 +853,6 @@ test("a long description is read quickly, whatever it holds", () => {
   const start = Date.now();
   for (const word of ["roof ", "a, ", "contact ", "no ", "customers with ", "a page ", "send "])
     names(bare, word.repeat(20_000));
-  names(bare, "and volunteers send ".repeat(5000));
-  names(
-    bare,
-    `${"roof ".repeat(800)}Visitors browse ${"and volunteers submit the contact form ".repeat(100)}`,
-  );
-  names(
-    bare,
-    `Visitors browse ${"and volunteers review and submit the contact form ".repeat(2000)}`,
-  );
   names(bare, `${"site ".repeat(1500)}photos`);
   expect(Date.now() - start).toBeLessThan(3000);
 });

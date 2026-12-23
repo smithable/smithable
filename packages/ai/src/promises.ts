@@ -145,50 +145,6 @@ const BY_PHONE = /(?<!\p{L})(?:call|phone|ring|visit|e-?mail)(?!\p{L})[^.,\n]* t
 const THEN_BY_PHONE =
   /^\S* (?:by|over the|on the|via|per) (?:phone|telephone|e-?mail|telefon|e-?post)/iu;
 
-/**
- * A form that "our volunteers" send, not the visitors: only an "our" or a "my" says that somebody
- * else does. The clause ends at the next "and", and few words lead to the form, so it stays fast.
- */
-const AND = "and|but|while|or|och|men|medan";
-const HELPS =
-  "can|could|may|might|will|should|must|also|then|usually|often|(?:want|need|have|get)s? to|has to|kan|får|ska|skall|vill|brukar|måste|bör|också|sedan|ofta";
-const SENDS =
-  "(?:submit|send|fill|complete|use|make|request(?! form)|ask|skicka|fylla|fyller|använda|använder|be|ber|begär)s?r?";
-/** What hands it on: "our volunteers ask visitors to submit the form" is the visitors' form. */
-const HANDS =
-  "to|att|visitors?|customers?|clients?|guests?|people|any(?:one|body)|every(?:one|body)|them|besökare|kunder|gäster|folk|alla|dem";
-const DOES =
-  "(?:review|check|read|see|browse|open|write|collect|gather|prepare|approve|print|sign|edit|update|take|receive)";
-/**
- * What the same sender does first: "volunteers review and submit", "family reviews and submits". The
- * two verbs agree: "our product reviews and send an enquiry" is a list, and the visitors send.
- */
-const FIRST = [
-  [`(?<=(?:s|${HELPS}) )${DOES}`, String.raw`(?!\p{L}+s )`],
-  [`${DOES}s`, String.raw`(?=\p{L}+s )`],
-  ["(?:granska|läs|kontrollera|skriv|samla|öppna|se|ta)(?:r|er|a)?", ""],
-]
-  .map(
-    ([verb, agrees]) =>
-      String.raw`${verb}(?: (?!(?:${AND}) )[\p{L}-]+){0,4} (?:and|och) (?:(?:${HELPS}) )*${agrees}`,
-  )
-  .join("|");
-const SENT = String.raw`(?:[\p{L}-]*-)?(?:forms?(?!\p{L})|enquir|inquir|quotes?(?!\p{L})|estimates?(?!\p{L})|\p{L}*(?:formulär|förfråg|offert))`;
-const SENDER = new RegExp(
-  String.raw`(^|[,;:]|(?<!\p{L})(?:${AND})(?= )) ?(?:our|my|vår|våra|min|mina) (?:[\p{L}-]+ )??(?!(?:${AND}|${HELPS}) )([\p{L}-]+) (?:(?:${HELPS}) )*(${FIRST})?${SENDS}(?: (?!(?:${AND}|${HANDS}) )[\p{L}-]+){0,6}? ${SENT}`,
-  "giu",
-);
-/** Those of "ours" that a public form is for, and what is nobody: "our site makes it easy to". */
-const FROM_OUTSIDE =
-  /^(?:visitors?|customers?|clients?|guests?|people|buyers?|shoppers?|readers?|followers?|fans?|patients?|students?|parents?|tenants?|neighbou?rs?|patrons?|audience|community|(?:web)?site|(?:home)?page|app|besökar(?:e|na)|kund(?:er|erna)?|gäst(?:er|erna)?|läsar(?:e|na)|patient(?:er|erna)|grannar(?:na)?|webbplats(?:en)?|(?:hem|webb)?sidan?|appen)$/iu;
-
-/** The sentence without the forms it gives to somebody else than those a public form is for. */
-const forVisitors = (sentence: string) =>
-  sentence.replace(SENDER, (clause, after: string, who: string, first?: string) =>
-    // ", our status update and send an enquiry" ends a list; a new sender comes after an "and".
-    FROM_OUTSIDE.test(who) || (first && after === ",") ? clause : after,
-  );
-
 const PHOTOS =
   /(?<!\p{L})(?:photos?|photographs?|pictures|images|foton?|bilder|(?:with|and|has|its) an? (?:picture|image))(?!\p{L})/iu;
 
@@ -377,15 +333,14 @@ function formMissing(app: App, said: string): Unkept | undefined {
   const signsUp = app.auth?.signIn !== "none" && app.auth?.signIn.selfSignUp;
   const sentences = said.split(/[.!?\n]+/);
   const forms = sentences.flatMap((sentence, i) => {
-    const theirs = forVisitors(sentence);
     const sent =
       (!signsUp || /visitor|besökare/i.test(sentence)) &&
-      [...theirs.matchAll(FORM_SENT)].some(
+      [...sentence.matchAll(FORM_SENT)].some(
         (m) =>
-          !BY_PHONE.test(theirs.slice(0, m.index)) &&
-          !THEN_BY_PHONE.test(theirs.slice(m.index + m[0].length)),
+          !BY_PHONE.test(sentence.slice(0, m.index)) &&
+          !THEN_BY_PHONE.test(sentence.slice(m.index + m[0].length)),
       );
-    return sent || FORM_NAMED.test(theirs) ? [`${sentence}. ${sentences[i + 1] ?? ""}`] : [];
+    return sent || FORM_NAMED.test(sentence) ? [`${sentence}. ${sentences[i + 1] ?? ""}`] : [];
   });
   // One mention of a form that is kept to some, or not wanted, in its sentence or the next, is a
   // silence for all of them.
