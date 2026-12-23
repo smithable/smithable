@@ -5644,24 +5644,10 @@ async function statusFlow(base) {
       .waitFor();
     // When, in the app's zone (Åland), for a visitor whose browser is in another (T3591): the
     // server's page and the page once it runs say the same.
-    // The seed reads a sample's time in this machine's zone, so the moment is read so here too.
-    const told = (sample) => {
-      const parts = new Intl.DateTimeFormat("en", {
-        timeZone: "Europe/Mariehamn",
-        dateStyle: "medium",
-        timeStyle: "short",
-        hourCycle: "h23",
-      }).formatToParts(new Date(sample));
-      const { day, month, year, hour, minute } = Object.fromEntries(
-        parts.map(({ type, value }) => [type, value]),
-      );
-      return { day: `${day} ${month} ${year}`, clock: `${hour}:${minute}` };
-    };
-    const span = (from, to) => `${told(from).day}, ${told(from).clock}–${told(to).clock}`;
-    const detected = told("2026-10-01T14:05");
-    const since = `${detected.day}, ${detected.clock}`;
-    const upgrade = span("2026-10-12T22:00", "2026-10-12T23:00");
-    const update = span("2026-10-26T05:00", "2026-10-26T05:30");
+    // The clock's times as the sample files have them, on a machine in any zone (T4986).
+    const since = "1 Oct 2026, 14:05";
+    const upgrade = "12 Oct 2026, 22:00–23:00";
+    const update = "26 Oct 2026, 05:00–05:30";
     const away = await browser.newContext({ timezoneId: "America/New_York" });
     const visitor = await away.newPage();
     const when = async () => {

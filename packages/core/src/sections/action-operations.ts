@@ -3,6 +3,7 @@ import type { YamlValue } from "../edit.js";
 import type { CustomActionIR, ModelIR, SpecIR } from "../ir.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
 import { FIELD_NAME_PATTERN, nameRule } from "./names.js";
+import { checkNewName, writtenOf } from "./written-code.js";
 
 const fields = (description: string) => ({
   type: "object",
@@ -602,7 +603,7 @@ const removeAction: Operation<{ action: string }> = {
   name: "removeAction",
   sets: ["smithable.yml:actions.*"],
   summary:
-    "Remove an action, from the pages that offer it too. A custom action's code in src/custom/actions/ stays.",
+    "Remove an action, from the pages that offer it too. Code written for it in src/custom/actions/ goes with it, once confirmed.",
   schema: {
     type: "object",
     required: ["action"],
@@ -612,7 +613,8 @@ const removeAction: Operation<{ action: string }> = {
   positional: ["action"],
   describe: ({ action }) => `Remove the action ${action}`,
   destructive: () => false,
-  apply({ spec, content }, { action }, ir) {
+  // Written code that goes with it asks for confirmation (applyOperation, from the effect).
+  apply({ spec, content, written }, { action }, ir) {
     const found = ir.actions.find((a) => a.name === action);
     if (!found) throw new OperationError(`There is no action named "${action}".`);
     spec.removeAndPrune(["actions", action], 0);
@@ -623,11 +625,40 @@ const removeAction: Operation<{ action: string }> = {
       if (rest.length) spec.set(["pages", page.id, "actions"], rest);
       else spec.remove(["pages", page.id, "actions"]);
     }
-    // What programs are offered follows (the access file); the code is the owner's to remove.
-    return [
-      { kind: "remove-action", action },
-      ...(found.custom ? [{ note: "its code in src/custom/actions/ stays" }] : []),
-    ];
+    // What programs are offered follows (the access file).
+    const code = found.custom ? writtenOf(written, "action", action) : [];
+    return [{ kind: "remove-action", action, ...(code.length ? { code } : {}) }];
+  },
+};
+
+const renameAction: Operation<{ from: string; to: string }> = {
+  name: "renameAction",
+  summary:
+    "Rename an action, keeping the code written for it. The pages, timers, mails and texts that name it follow.",
+  schema: {
+    type: "object",
+    required: ["from", "to"],
+    additionalProperties: false,
+    properties: {
+      from: named,
+      to: { type: "string", description: "The new name, camelCase, like mergeCustomers." },
+    },
+  },
+  positional: ["from", "to"],
+  describe: ({ from, to }) => `Rename the action ${from} to ${to}`,
+  destructive: () => false,
+  apply(editors, { from, to }, ir) {
+    checkNewName(
+      editors,
+      "action",
+      ir.actions.map((a) => a.name),
+      from,
+      to,
+    );
+    // The key and the places that name it are rewritten by applyOperation from the effect.
+    const custom = ir.actions.some((a) => a.name === from && a.custom);
+    const code = custom ? writtenOf(editors.written, "action", from) : [];
+    return [{ kind: "rename-action", from, to, ...(code.length ? { code } : {}) }];
   },
 };
 
@@ -754,6 +785,7 @@ export const actionOperations: AnyOperation[] = [
   addAction,
   setAction,
   removeAction,
+  renameAction,
   addExample,
   removeExample,
 ];

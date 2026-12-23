@@ -446,6 +446,8 @@ export const w = {
   answered: (status: string) => `svarade ${status}`,
   callNotMade: "inte gjort efter ett dygns försök",
   noCallsYet: "Inga anrop ännu.",
+  callsWaitForAddress: "har anrop som väntar: ingen adress och hemlighet är angivna för dem",
+  callsWaiting: (n: number) => `${n} anrop väntar på att adress och hemlighet anges.`,
   sentTo: "Skickat till",
   sendAgain: "Skicka igen",
   sendInvitation: "Skicka inbjudan",

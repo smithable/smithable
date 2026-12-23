@@ -24,6 +24,7 @@ import { accessOperations } from "./sections/access-operations.js";
 import { formulaExampleOperations } from "./sections/formula-example-operations.js";
 import { ruleOperations } from "./sections/rule-operations.js";
 import { specOperations } from "./sections/spec-operations.js";
+import { renamedPath, writtenOf } from "./sections/written-code.js";
 import { SECTIONS, validateSpec } from "./spec.js";
 import { didYouMean } from "./suggest.js";
 import { type ThemeIR, themeNamed, themeNames } from "./theme.js";
@@ -65,6 +66,45 @@ export interface ProjectFiles {
   themePaths?: Record<string, string>;
   /** Its language files' texts, smithable.content.<language>.yml, by language. */
   translations?: Record<string, string>;
+  /**
+   * The files in src/custom/actions/ and src/custom/queries/ that hold written code, by path: not
+   * a stub as the compiler made it, which the compiler takes away itself. Unsaid, it is not known.
+   */
+  written?: readonly string[];
+}
+
+/** Whether an operation takes written code away with an action or a query. */
+const losesCode = (effects: readonly Effect[]) =>
+  effects.some((e) => (e.kind === "remove-action" || e.kind === "remove-query") && e.code);
+
+/** The written code there is after an operation. */
+function writtenAfter(written: readonly string[], effects: readonly Effect[]): string[] {
+  return effects.reduce<string[]>(
+    (paths, e) => {
+      if (!("code" in e) || !e.code) return paths;
+      const { code } = e;
+      return "to" in e
+        ? paths.map((p) => (code.includes(p) ? renamedPath(p, e.to) : p))
+        : paths.filter((p) => !code.includes(p));
+    },
+    [...written],
+  );
+}
+
+/** The written code of an action or a query this step removes and a later one adds again. */
+function keptCode(
+  written: readonly string[] | undefined,
+  { op, args }: { op: string; args: OperationArgs },
+  later: { op: string; args: OperationArgs }[],
+): string[] {
+  const kind = op === "removeAction" ? "action" : op === "removeQuery" ? "query" : undefined;
+  const name = kind && args?.[kind];
+  const add = kind === "action" ? "addAction" : "addQuery";
+  return kind &&
+    typeof name === "string" &&
+    later.some((s) => s?.op === add && s.args?.[kind] === name)
+    ? writtenOf(written, kind, name)
+    : [];
 }
 
 /** A language's file in a project. */
@@ -145,6 +185,14 @@ export function operationsSetting(
   return operationsFor(plugins).filter((op) => op.sets?.some((p) => setsKey(p, file, path)));
 }
 
+/** What a rename's name is in the parser's references, and the section its key is in. */
+const RENAMED = {
+  "rename-model": ["model", "models"],
+  "rename-page": ["page", "pages"],
+  "rename-action": ["action", "actions"],
+  "rename-query": ["query", "queries"],
+} as const;
+
 /** The most steps one batch change takes (the CLI refuses more; Studio offers no more at once). */
 export const BATCH_STEPS = 50;
 
@@ -171,7 +219,15 @@ export function applyOperations(
   const effects: Effect[] = [];
   let own = false;
   for (const [index, step] of steps.entries()) {
-    const result = applyOperation(current, step.op, step.args);
+    // An action removed and added again in one change keeps its code, as it keeps its name.
+    const kept = keptCode(current.written, step, steps.slice(index + 1));
+    const result = applyOperation(
+      kept.length
+        ? { ...current, written: current.written?.filter((p) => !kept.includes(p)) ?? [] }
+        : current,
+      step.op,
+      step.args,
+    );
     // Nothing of the list is applied; with more than one step, the one that failed is named.
     if (!result.ok) {
       if (steps.length < 2) return result;
@@ -183,7 +239,9 @@ export function applyOperations(
         diagnostics: result.diagnostics.map((d) => ({ ...d, message: at(d.message) })),
       };
     }
-    current = result.files;
+    current = kept.length
+      ? { ...result.files, written: [...(result.files.written ?? []), ...kept] }
+      : result.files;
     descriptions.push(result.description);
     added.push(...result.added);
     removed.push(...result.removed);
@@ -322,6 +380,7 @@ function openEditors(files: ProjectFiles) {
     },
   };
   const editors = {
+    ...(files.written ? { written: files.written } : {}),
     spec: new YamlEditor(files.spec),
     themes,
     translations,
@@ -354,16 +413,17 @@ function runOperation(
     const done = op.apply(editors, args, before.ir);
     effects = done.filter((e): e is Effect => !("note" in e));
     for (const e of done) if ("note" in e) notes.push(e.note);
-    // A renamed model or page: every place the spec names it is rewritten from where the parser
-    // saw the name in the text as it was, then its own key; the companions do the same for their
-    // files in their follow. The operation itself only checks and says what it renames.
+    // A renamed model, page, action or query: every place the spec names it is rewritten from
+    // where the parser saw the name in the text as it was, then its own key; the companions do
+    // the same for their files in their follow. The operation itself only checks and says what it
+    // renames.
     for (const effect of effects) {
-      if (effect.kind !== "rename-model" && effect.kind !== "rename-page") continue;
-      const kind = effect.kind === "rename-model" ? "model" : "page";
+      if (effect.kind === "rename-field" || !("to" in effect)) continue;
+      const [kind, section] = RENAMED[effect.kind];
       editors.spec.replaceAll(
         renameReferences(editors.spec.text, before.references, kind, effect.from, effect.to),
       );
-      editors.spec.renameKey([kind === "model" ? "models" : "pages", effect.from], effect.to);
+      editors.spec.renameKey([section, effect.from], effect.to);
     }
     // The other sections and the companions follow what the operation did (a field renamed, a
     // page removed); one of them may refuse, when something it owns still needs what went away.
@@ -536,7 +596,7 @@ function changeResult(
   translationsNow: Record<string, string>,
 ): OperationResult {
   // The operation's own loss, apart from the stored files: the person is told of both.
-  const own = op.destructive(args, before, after);
+  const own = op.destructive(args, before, after) || losesCode(effects);
   return {
     ok: true,
     files: {
@@ -555,6 +615,7 @@ function changeResult(
         : {}),
       ...written,
       ...(translated.size ? { translations: translationsNow } : {}),
+      ...(files.written ? { written: writtenAfter(files.written, effects) } : {}),
     },
     added: added.map((a) => ({ path: a.path ?? `themes/${a.theme.name}.yml`, text: a.text })),
     removed: [...removedLanguages].map(translationPath),

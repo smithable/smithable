@@ -1080,6 +1080,31 @@ export function conditionFits(
   return f.type.kind === "scalar" && f.type.name === "bool" && typeof wanted === "boolean";
 }
 
+/** A field that holds an amount of money. */
+export const isMoney = (f: FieldIR): boolean => f.type.kind === "scalar" && f.type.name === "money";
+
+/**
+ * The field that names a record: the one the model's `namedBy` says; else, by the fields' types
+ * and order (docs/design/inference.md), its first short text, else its first long text (a
+ * message: its words), which the app cuts to its first line (the kit's titleOf); else its number.
+ * Never a field's name: what a field is called says nothing to the engine.
+ */
+export function titleField(model: ModelIR): string {
+  if (model.namedBy) return model.namedBy;
+  return titleFieldByRule(model);
+}
+
+/** The title rule alone, what `titleField` settles when the spec says nothing. */
+export function titleFieldByRule(model: ModelIR): string {
+  const kind = (f: { type: ModelIR["fields"][number]["type"] }, ...names: string[]) =>
+    f.type.kind === "scalar" && names.includes(f.type.name);
+  const stored = model.fields.filter((f) => !f.formula);
+  return (
+    (stored.find((f) => kind(f, "string")) ?? stored.find((f) => kind(f, "text", "markdown")))
+      ?.name ?? "id"
+  );
+}
+
 /** A field that stores a picture (a file with its description and size). */
 export const isPicture = (f: FieldIR): boolean =>
   f.type.kind === "scalar" && f.type.name === "picture";

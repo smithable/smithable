@@ -2,8 +2,18 @@
 // The app's database packages are stubs here (node:sqlite, and the migrator's own rule: apply an
 // entry only if its time is later than the newest applied); the real ones run in test:apps and in
 // the replay the task's note names.
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
@@ -102,7 +112,7 @@ function app(entries: [string, number][]): string {
   put(
     "node_modules/better-sqlite3/index.js",
     `const { DatabaseSync } = require("node:sqlite");
-module.exports = class { constructor(f) { this.db = new DatabaseSync(f); }
+module.exports = class { constructor(f, o) { this.db = new DatabaseSync(f, { timeout: 5000, ...o }); }
   pragma(s) { return s === "foreign_key_check" ? [] : []; }
   exec(s) { this.db.exec(s); } prepare(s) { return this.db.prepare(s); } close() { this.db.close(); } };`,
   );
@@ -122,11 +132,22 @@ exports.readMigrationFiles = ({ migrationsFolder: m }) =>
 exports.migrate = (db, c) => {
   db.exec("create table if not exists __drizzle_migrations (id SERIAL PRIMARY KEY, hash text not null, created_at numeric)");
   const last = db.prepare("select created_at from __drizzle_migrations order by created_at desc limit 1").get();
-  for (const m of readMigrationFiles(c))
-    if (!last || Number(last.created_at) < m.folderMillis) {
-      for (const s of m.sql) db.exec(s);
-      db.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)").run(m.hash, m.folderMillis);
-    }
+  // Between the look and BEGIN, as in the real one: with MEET each waits here for the other.
+  if (process.env.MEET) {
+    const fs = require("node:fs");
+    fs.writeFileSync(process.env.MEET + "/" + process.pid, "");
+    for (let i = 0; i < 30 && fs.readdirSync(process.env.MEET).length < 2; i++)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+  db.exec("BEGIN");
+  try {
+    for (const m of readMigrationFiles(c))
+      if (!last || Number(last.created_at) < m.folderMillis) {
+        for (const s of m.sql) db.exec(s);
+        db.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)").run(m.hash, m.folderMillis);
+      }
+    db.exec("COMMIT");
+  } catch (e) { db.exec("ROLLBACK"); throw e; }
 };`,
   );
   put(
@@ -258,6 +279,107 @@ test("a pending migration older than, or as old as, the newest applied is refuse
     expect(lines.join("")).toContain("Migration c is older");
     expect(lines.join("")).toContain("reviewed recovery on a copy");
     expect(await state(dir)).toEqual({ tables: ["a", "b"], ledger: [100, 200] });
+  }
+});
+
+/** The app's own server at its start: its real src/db/index.ts, in a process of its own. */
+function server(dir: string, meet: string) {
+  const text = readFileSync(
+    new URL("../../adapter-tanstack/templates/src/db/index.ts", import.meta.url),
+    "utf8",
+  );
+  mkdirSync(join(dir, "src/kit"), { recursive: true });
+  writeFileSync(join(dir, "src/db/index.ts"), text.replace('"./schema"', '"./schema.ts"'));
+  writeFileSync(
+    join(dir, "src/kit/visitor.ts"),
+    'export const dataDir = "data", demo = false, visitor = () => undefined;\n',
+  );
+  writeFileSync(
+    join(dir, "package.json"),
+    '{"name":"app","type":"module","imports":{"#/*":"./src/*.ts"}}',
+  );
+  const child = spawn(process.execPath, ["src/db/index.ts"], {
+    cwd: dir,
+    env: { ...process.env, MEET: meet },
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  let err = "";
+  child.stderr.on("data", (d) => {
+    err += d;
+  });
+  const done = once(child, "exit").then(([code]) => ({ code, err }));
+  return { child, done };
+}
+
+test("the app's server and Studio migrating in the same moment apply a migration once (T5057)", async () => {
+  // A rebuilt table: it can run twice without an error, so nothing but the ledger tells.
+  const dir = app([["a", 100]]);
+  writeFileSync(
+    join(dir, "drizzle/a.sql"),
+    "DROP TABLE IF EXISTS a;--> statement-breakpoint\nCREATE TABLE a (x integer);",
+  );
+  const meet = join(dir, "meet");
+  mkdirSync(meet);
+  const looked = async () => {
+    for (let i = 0; i < 300 && readdirSync(meet).length === 0; i++)
+      await new Promise((r) => setTimeout(r, 50));
+    expect(readdirSync(meet)).toHaveLength(1);
+  };
+  const { io, lines } = said();
+  vi.stubEnv("MEET", meet);
+  try {
+    const app = server(dir, meet);
+    await looked();
+    expect([applyMigrations(dir, io), lines]).toEqual([true, []]);
+    expect(await app.done).toMatchObject({ code: 0 });
+    expect(await state(dir)).toEqual({ tables: ["a"], ledger: [100] });
+    // One that is stopped in the middle keeps nobody waiting.
+    rmSync(join(dir, "data"), { recursive: true });
+    for (const f of readdirSync(meet)) rmSync(join(meet, f));
+    const stopped = server(dir, meet);
+    await looked();
+    expect(existsSync(join(dir, "data/db/migrating.lock"))).toBe(true);
+    stopped.child.kill("SIGKILL");
+    await stopped.done;
+    expect(applyMigrations(dir, io)).toBe(true);
+    expect(await state(dir)).toEqual({ tables: ["a"], ledger: [100] });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+}, 60_000);
+
+test("a list with a migration twice is refused as it is, wherever the copy stands (T5057)", async () => {
+  // The same content and time do not say that a second run changed nothing.
+  for (const [applied, says] of [
+    [["a", "b", "b"], "Migration b is listed twice as applied"],
+    [["a", "b", "a"], "#2 is applied in the database but not in the journal"],
+    [["a", "a", "x"], "Migration a is listed twice as applied"],
+  ] as const) {
+    const dir = app([
+      ["a", 100],
+      ["b", 200],
+    ]);
+    mkdirSync(join(dir, "data/db"), { recursive: true });
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(join(dir, "data/db/app.db"));
+    db.exec(
+      "create table __drizzle_migrations (id SERIAL PRIMARY KEY, hash text not null, created_at numeric)",
+    );
+    const at: Record<string, number> = { a: 100, b: 200, x: 300 };
+    for (const tag of applied)
+      db.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)").run(
+        row(tag, at[tag] ?? 0).hash,
+        at[tag] ?? 0,
+      );
+    const rows = () =>
+      db.prepare("select rowid, hash, created_at from __drizzle_migrations order by rowid").all();
+    const before = rows();
+    const { io, lines } = said();
+    expect(applyMigrations(dir, io)).toBe(false);
+    expect(lines.join("")).toContain(says);
+    expect(lines.join("")).toContain("Pause schema changes");
+    expect(rows()).toEqual(before);
+    db.close();
   }
 });
 

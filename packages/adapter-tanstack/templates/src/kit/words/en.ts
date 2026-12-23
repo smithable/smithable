@@ -464,6 +464,10 @@ export const w = {
   answered: (status: string) => `answered ${status}`,
   callNotMade: "not made after a day of tries",
   noCallsYet: "No calls yet.",
+  /** A target of outgoing calls with no address or secret set: its line, and how many wait. */
+  callsWaitForAddress: "has calls waiting: no address and secret are set for them",
+  callsWaiting: (n: number) =>
+    `${n} ${n === 1 ? "call waits" : "calls wait"} for an address and secret to be set.`,
   sentTo: "Sent to",
   sendAgain: "Send again",
   sendInvitation: "Send invitation",
