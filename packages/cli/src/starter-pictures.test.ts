@@ -25,4 +25,5 @@ test("no starter ships a picture the library has withdrawn", () => {
     }),
   );
   expect(found).toEqual([]);
+  expect(Object.values(STARTER_ASSETS).flatMap((files) => Object.keys(files))).not.toHaveLength(0);
 });

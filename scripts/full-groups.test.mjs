@@ -40,6 +40,7 @@ test("every browser test in scripts/ is run by a part (T3421)", () => {
   );
   const { studio } = matrices("apps=none studio=yes visual=no why=x", [], { browser: true });
   const run = studio.include.find((p) => p.part === "browser-tests").run;
+  assert.ok(browserTests.length > 0);
   for (const f of files.filter((f) => f !== "release-review-browser.test.mjs"))
     assert.ok(browserTests.includes(f) && run.includes(`scripts/${f}`), f);
   assert.ok(studio.include.some((p) => p.part === "release-review"));

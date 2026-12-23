@@ -83,13 +83,21 @@ test("No code follows real preview navigation without losing edits or opening hi
       page.evaluate(
         () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
       );
-    const appFrame = async () => {
-      const frame = await (
-        await page.locator('iframe[title="App preview"]').elementHandle()
-      )?.contentFrame();
-      assert.ok(frame, "no app frame");
-      await frame.waitForURL((url) => url.origin === new URL(project.preview).origin);
-      return frame;
+    // A change of the app reloads the preview: the frame is asked for again until its page is up.
+    const appFrame = async (tries = 20) => {
+      try {
+        const frame = await (
+          await page.locator('iframe[title="App preview"]').elementHandle()
+        )?.contentFrame();
+        assert.ok(frame, "no app frame");
+        await frame.waitForURL((url) => url.origin === new URL(project.preview).origin);
+        await frame.locator("body[data-hydrated]").waitFor({ timeout: 5000 });
+        return frame;
+      } catch (error) {
+        if (tries <= 1) throw error;
+        await page.waitForTimeout(500);
+        return appFrame(tries - 1);
+      }
     };
     const go = async (path) => {
       const count = await page.evaluate(() => window.followReports.length);
