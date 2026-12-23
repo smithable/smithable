@@ -172,7 +172,7 @@ const FIRST = [
   .join("|");
 const SENT = String.raw`(?:[\p{L}-]*-)?(?:forms?(?!\p{L})|enquir|inquir|quotes?(?!\p{L})|estimates?(?!\p{L})|\p{L}*(?:formulär|förfråg|offert))`;
 const SENDER = new RegExp(
-  String.raw`(^|[,;:]|(?<!\p{L})(?:${AND})(?= )) ?(our |the |my |vår |våra |min |mina )?(?:[\p{L}-]+ )??([\p{L}-]+) (?:(?:${HELPS}) )*(${FIRST})?${SENDS}(?: (?!(?:${AND}) )[\p{L}-]+){0,6}? ${SENT}`,
+  String.raw`(^|[,;:]|(?<!\p{L})(?:${AND})(?= )) ?(our |the |my |vår |våra |min |mina )?([\p{L}-]+ )??([\p{L}-]+) (?:(?:${HELPS}) )*(${FIRST})?${SENDS}(?: (?!(?:${AND}) )[\p{L}-]+){0,6}? ${SENT}`,
   "giu",
 );
 /** Those a public form is for, and the words that only carry on from whoever came before. */
@@ -181,20 +181,32 @@ const FROM_OUTSIDE = new RegExp(
   "iu",
 );
 
+/** Words that lead to a time or a condition, no person: "and if interested submit the form". */
+const LEADS =
+  /^(?:if|when|once|unless|until|in|within|at|on|for|with|without|as|after|before|by|from|via|through|during|om|när|efter|innan|inom|på|i|med|för|utan|vid|under) $/iu;
+/** Several of a kind, as people without an "our" are named, in the language visitors are named in. */
+const SEVERAL =
+  /(?<!^(?:alway|sometime|perhap|afterward|thi|it|unles|\p{L}*selve|time|day|week|hour|minute|second))s$/iu;
+const FLERA = /(?:er|ar|or|na)$/iu;
+
 /** Whether the sentence gives its form to somebody else than those it is open to. */
 function sentByOthers(sentence: string): boolean {
   const senders = [...sentence.matchAll(SENDER)];
-  const visitors = /visitor|besökare/i.test(sentence);
+  const several = /visitor/i.test(sentence)
+    ? SEVERAL
+    : /besökare/i.test(sentence)
+      ? FLERA
+      : undefined;
   return (
     senders.length > 0 &&
-    senders.every(
-      ({ 1: after, 2: whose, 3: who = "", 4: first }) =>
-        !FROM_OUTSIDE.test(who) &&
-        // ", our status update and send an enquiry" ends a list; a new sender comes after an "and".
-        !(first && after === ",") &&
-        // "Homeowners request a quote" are visitors, unless visitors are named beside them, before or after.
-        (/^(?:our|my|vår|våra|min|mina) $/i.test(whose ?? "") || visitors),
-    )
+    senders.every(({ 1: after, 2: whose = "", 3: lead = "", 4: who = "", 5: first }) => {
+      if (FROM_OUTSIDE.test(who) || LEADS.test(lead)) return false;
+      // ", our status update and send an enquiry" ends a list; a new sender comes after an "and".
+      if (first && after === ",") return false;
+      if (/^(?:our|my|vår|våra|min|mina) $/i.test(whose)) return true;
+      // "Homeowners request a quote" are visitors, unless visitors are named beside them, before or after.
+      return several !== undefined && (whose !== "" || several.test(who));
+    })
   );
 }
 
