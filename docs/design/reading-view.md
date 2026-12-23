@@ -240,8 +240,8 @@ there the screen is not kept on.
 
 ## 6 What stays out
 
-- **A text per language.** `text` is one field. A record that keeps its texts as related records, one for
-  each language, shows none of them here.
+- **A text per language.** `table.read` shows one text field. A record that keeps its texts as related
+  records, one for each language, shows none of them here. Whether it should is undecided.
 - **A random record**, and other ways through a list than its order.
 - **Sound.** An app's file fields take none today; a voice that reads a part comes with a design of its
   own.
@@ -270,6 +270,7 @@ Tests with step 1:
 - The parts in order: equal values, a part with no value, and the largest first.
 - A part the viewer may not read is neither shown nor counted, for a visitor and for a member.
 - `opens: page` opens the view for a visitor and the page for the one who may change the record.
+- A field name that begins with an underscore is refused, which is what keeps the view's keys free.
 - `?_part=` as `0`, `-1`, `1e2`, `true` and one past the last.
 - By fake clock: the pace, a turn by hand in the middle of a part, a hidden tab, the last part; the wake
   lock held, refused, given late, and let go after ten minutes; the dark, and the touch that only lights.
