@@ -197,15 +197,29 @@ done_merged() {
 }
 # GitHub can go on calling a pull request open after its merge is on the base branch: a new round then took the merged
 # head for one in conflict, merged main into it and pushed that (T4864). So the base branch itself is asked whether it
-# holds the read head, before the branch is changed and before another round. No answer is no: it goes on as before.
+# holds the read head, before another round and before the branch is changed; with "or-refuse", as before a change, no
+# answer refuses: a branch is changed only when it is known not to be merged.
 landed_unsaid() {
-  local base status
-  base=$(gh pr view "$pr" "${repo[@]}" --json baseRefName -q .baseRefName 2>/dev/null) || return 0
-  status=$(gh api "repos/$nwo/compare/$base...$read_head" --jq .status 2>/dev/null) || return 0
-  case "$status" in identical|behind) ;; *) return 0 ;; esac
+  local base status now
+  for _ in 1 2 3; do
+    status=""
+    base=$(gh pr view "$pr" "${repo[@]}" --json baseRefName -q .baseRefName 2>/dev/null) && [ -n "$base" ] &&
+      status=$(gh api "repos/$nwo/compare/$base...$read_head" --jq .status 2>/dev/null) || status=""
+    case "$status" in
+      ahead|diverged) return 0 ;;
+      identical|behind) break ;;
+    esac
+    status=""
+    sleep 5
+  done
+  if [ -z "$status" ]; then
+    [ "${1:-}" != or-refuse ] || refuse "GitHub does not say whether its base branch holds head $read_head already, so the branch is not changed. Merge again."
+    return 0
+  fi
   merged && done_merged
-  # A push since the read is not merged: refused there.
-  still_read_head
+  # Only the head that was read is merged: a push since, or a head that cannot be read, is no success.
+  now=$(head_sha 2>/dev/null) || now=""
+  [ -n "$now" ] && [ "$now" = "$read_head" ] || refuse "$base holds head $read_head, which was read, but the pull request's head is now ${now:-(unknown)}: look at what is merged."
   echo "Merged #$pr: $base holds its head $read_head, though GitHub does not call it merged. Look at it, and close it by hand if it stays open."
   after_merge; exit 0
 }
@@ -538,7 +552,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
   if [ "$merge_state" = DIRTY ]; then
     [ -z "$want" ] || refuse "it has conflicts: merge main into it."
     take_lock
-    landed_unsaid
+    landed_unsaid or-refuse
     before=$(head_sha)
     merge_generated || refuse "it has conflicts: merge main into it."
     own_merge=$(git rev-parse HEAD)
@@ -550,7 +564,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
     [ -z "$want" ] || refuse "it is behind main and has to be up to date: merge main into it."
     echo "#$pr is behind main: updating it."
     take_lock
-    landed_unsaid
+    landed_unsaid or-refuse
     before=$(head_sha)
     gh pr update-branch "$pr" "${repo[@]}"
     # Until GitHub has the new head, the checks it shows are the old head's, green and finished.

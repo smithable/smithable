@@ -85,6 +85,7 @@ case "$a" in
   "api repos/o/r/commits/new --jq"*) echo "$PARENTS" ;;
   # Whether main holds the pull request's own head: from the start with $ON_MAIN, else once it is merged.
   "api repos/o/r/compare/main...old --jq .status"|"api repos/o/r/compare/main...new --jq .status")
+    [ -z "$COMPARE_FAILS" ] || { echo "gh: HTTP 502" >&2; exit 1; }
     { [ -n "$ON_MAIN" ] || after merging; } && echo behind || echo diverged ;;
   "api repos/o/r/compare/main..."*) echo "\${COMPARE:-behind}" ;;
   "api repos/o/r/commits/old/"*) echo 1 ;;
@@ -1185,10 +1186,58 @@ test("a head main already holds is merged, whatever GitHub calls it: no round mo
   assert.doesNotMatch(before.calls, /update-branch|--match-head-commit/);
   assert.equal(before.recorded, "o/r 587\n");
   assert.ok(!before.lock);
-  // A push after the merge is no part of it.
-  const pushed = go({ PUSH_AFTER: "merging" });
-  assert.equal(pushed.status, 1, pushed.said);
-  assert.match(pushed.said, /the head moved from new to pushed/);
+  // While the base branch cannot be asked, the branch is not changed.
+  const unasked = go({ COMPARE_FAILS: "1" });
+  assert.equal(unasked.status, 1, unasked.said);
+  assert.match(unasked.said, /so the branch is not changed/);
+  assert.doesNotMatch(unasked.calls, /update-branch|--match-head-commit/);
+});
+
+// landed_unsaid alone: a line each for what it said and did, and "goes on" when it leaves the rest to the round.
+function landedUnsaid({ compare, head = "echo read", merged = "false", how = "" }) {
+  const fn = readFileSync("scripts/merge-green.sh", "utf8").match(
+    /^landed_unsaid\(\) \{[\s\S]*?^\}$/m,
+  )[0];
+  const sh = `set -euo pipefail
+pr=1 nwo=o/r repo=() read_head=read
+sleep() { :; }
+gh() { case "$*" in *baseRefName*) echo main ;; *compare/main...read*) ${compare} ;; *) exit 9 ;; esac; }
+head_sha() { ${head}; }
+merged() { ${merged}; }
+done_merged() { echo "done_merged"; exit 0; }
+after_merge() { echo "after_merge"; }
+refuse() { echo "refused: $1"; exit 1; }
+${fn}
+landed_unsaid ${how}
+echo "goes on"`;
+  const run = spawnSync("bash", ["-c", sh], { encoding: "utf8", timeout: HANG });
+  return `${run.status} ${run.stdout.trim().replaceAll("\n", " | ")}${run.stderr}`;
+}
+test("only the read head, on the base branch and still the pull request's, counts as merged (T4864)", () => {
+  for (const compare of ["echo behind", "echo identical"]) {
+    assert.match(
+      landedUnsaid({ compare }),
+      /^0 Merged #1: main holds its head read.* \| after_merge$/,
+    );
+    assert.equal(landedUnsaid({ compare, merged: "true" }), "0 done_merged");
+    // A push since, a lookup that fails and one that answers nothing: no success, and nothing done.
+    for (const [head, now] of [
+      ["echo pushed", "pushed"],
+      ["return 1", "\\(unknown\\)"],
+      [":", "\\(unknown\\)"],
+    ])
+      assert.match(
+        landedUnsaid({ compare, head }),
+        new RegExp(`^1 refused: [^|]*is now ${now}[^|]*$`),
+      );
+  }
+  for (const compare of ["echo ahead", "echo diverged"])
+    for (const how of ["", "or-refuse"]) assert.equal(landedUnsaid({ compare, how }), "0 goes on");
+  // No answer, or one it does not know: the branch is not changed.
+  for (const compare of ["return 1", ":", "echo other"]) {
+    assert.equal(landedUnsaid({ compare }), "0 goes on");
+    assert.match(landedUnsaid({ compare, how: "or-refuse" }), /^1 refused: [^|]*not changed[^|]*$/);
+  }
 });
 
 test("a merge is recorded on its tasks once, a failure to record never fails it (T3449)", () => {
