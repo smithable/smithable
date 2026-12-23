@@ -160,6 +160,38 @@ test("a second place that fails leaves nothing of the first", async () => {
   }
 });
 
+test("code that fails the type check never reaches the app (T4896)", async () => {
+  const dir = await app();
+  const before = head(dir);
+  const seen: [string, boolean, string][] = [];
+  const say =
+    (code: number) =>
+    (_command: string, [what = ""]: string[], at: string) => {
+      // What a preview would show at that moment.
+      seen.push([
+        `${what} in the ${at === dir ? "app" : "copy"}`,
+        existsSync(join(at, ROUTE)),
+        `${existsSync(join(dir, ROUTE))} ${git(dir, ["status", "--porcelain"]).out}`,
+      ]);
+      return what === "typecheck" ? code : 0;
+    };
+  vi.mocked(exec).mockImplementationOnce(say(2));
+  const io = captureIo();
+  const build = () => buildRest(dir, io, ASK, WORK, projectRevision(dir), { coder: coder().it });
+  expect(await build()).toBe(1);
+  expect(seen).toEqual([["typecheck in the copy", true, "false "]]);
+  expect(io.stderr).toContain("The type check failed with the new code. Nothing was changed.");
+  expect(head(dir)).toBe(before);
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+  // One that passes: checked once, in the copy, and tried by the tests in the app.
+  vi.mocked(exec).mockImplementationOnce(say(0)).mockImplementationOnce(say(0));
+  expect(await build(), io.stderr).toBe(0);
+  expect(seen.slice(1).map(([where, there]) => [where, there])).toEqual([
+    ["typecheck in the copy", true],
+    ["test in the app", true],
+  ]);
+});
+
 test("a later place that puts an earlier one's file back, or writes elsewhere, is no build", async () => {
   const dir = await app();
   const before = head(dir);

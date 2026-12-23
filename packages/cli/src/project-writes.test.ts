@@ -101,6 +101,7 @@ test("the coder drafts in another directory and keeps a concurrent staged edit o
   );
   ensureRepository(dir);
   const io = captureIo();
+  const steps: boolean[] = [];
   const result = await runCoder(
     dir,
     io,
@@ -130,8 +131,15 @@ test("the coder drafts in another directory and keeps a concurrent staged edit o
       area: "src/custom",
       request: "Edit the fixture",
       subject: "Edit fixture",
+      after: (at) => {
+        steps.push(at === dir);
+        expect(readFileSync(join(at, path), "utf8")).toBe("written by the coder");
+        return 0;
+      },
     },
   );
+  // Smithable's own part is tried in the copy, for the type check, before the app gets it.
+  expect(steps).toEqual([false, true]);
   expect(result, io.stderr).toBe(0);
   expect(git(dir, ["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"]).out).toBe(path);
   expect(git(dir, ["diff", "--cached", "--name-only"]).out).toBe("other.ts");

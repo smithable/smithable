@@ -20,7 +20,7 @@ import { ensureRepository, git, gitRead, uncommittedRefusal } from "./git.js";
 import { exec, type Io } from "./io.js";
 import { projectCommand } from "./project-command.js";
 import { projectRevision } from "./project-revision.js";
-import { type ProjectWrites, withProjectWrites } from "./project-writes.js";
+import { ProjectWrites, withProjectWrites } from "./project-writes.js";
 import { projectIndex } from "./rules.js";
 import {
   childOptions,
@@ -203,7 +203,11 @@ interface CoderTask {
   places?: string[];
   /** Smithable's own part before the coder starts, in the draft alone. */
   prepare?: (draft: string) => Promise<void>;
-  after?: (writes: ProjectWrites) => number | Promise<number>;
+  /**
+   * Smithable's own part once the code is written, in `at`: the app, and before it the copy, where
+   * the type check needs it (not where `prepare` has done the same already).
+   */
+  after?: (at: string, writes: ProjectWrites, io: Io) => number | Promise<number>;
   /** Told what it took and the revision it left, once it is committed. */
   onBuilt?: (built: Built, revision: string) => void;
 }
@@ -254,7 +258,7 @@ export async function runCoderLocked(
   }
   const started = Date.now();
   const code = await withProjectWrites(dir, io, async (writes) => {
-    const draft = await draftCode(dir, coder, task);
+    const draft = await draftCode(dir, io, coder, task);
     io.out(`${usageLine(draft.usages)}\n`);
     if (draft.refused.length) {
       io.err(
@@ -266,6 +270,11 @@ export async function runCoderLocked(
       io.err(
         `The coder changed nothing${task.places && task.places.length > 1 ? ` for ${task.places[draft.idle - 1]}` : ""}.\n`,
       );
+      return 1;
+    }
+    // The app is as it was: what fails the type check never reaches it.
+    if (draft.failed) {
+      io.err(`${draft.failed} failed with the new code. Nothing was changed.\n`);
       return 1;
     }
     const names = draft.files.map(({ name }) => name);
@@ -287,13 +296,13 @@ export async function runCoderLocked(
     const checks: [string, () => boolean | Promise<boolean>][] = [
       ...(task.after
         ? [
-            ["Smithable", async () => (await task.after?.(writes)) === 0] as [
+            ["Smithable", async () => (await task.after?.(dir, writes, io)) === 0] as [
               string,
               () => Promise<boolean>,
             ],
           ]
         : []),
-      ["The type check", () => exec("pnpm", ["typecheck"], dir) === 0],
+      // In the app, not the copy: they run the code, with what only the app has (its settings, its data).
       ["The tests", () => exec("pnpm", ["test"], dir) === 0],
     ];
     for (const [what, check] of checks) {
@@ -352,8 +361,11 @@ function shortenCustomCode(dir: string, writes: ProjectWrites): void {
   if (treeText(path) !== data) writes.change([{ path, data }]);
 }
 
-/** The coder works in a copy so its edits can be attributed before touching the live project. */
-async function draftCode(dir: string, coder: Coder, task: CoderTask) {
+/**
+ * The coder works in a copy so its edits can be attributed, and type-checked, before touching the
+ * live project.
+ */
+async function draftCode(dir: string, io: Io, coder: Coder, task: CoderTask) {
   const parent = scratchDir("smithable-coder-", true);
   const draft = join(parent, "app");
   try {
@@ -417,20 +429,18 @@ async function draftCode(dir: string, coder: Coder, task: CoderTask) {
     }
     // A later part may have put an earlier one's file back, or deleted it: all of them are written,
     // or none is.
-    const written = (file: string) =>
+    const isWritten = (file: string) =>
       names.includes(file) && lstatSync(join(draft, file), { throwIfNoEntry: false })?.isFile();
     if (!idle && !refused.length)
-      idle = files.findIndex((file) => file !== undefined && !written(file)) + 1;
-    return {
-      usages,
-      refused,
-      idle,
-      files: names.map((name) => {
-        const path = join(draft, name);
-        const stat = lstatSync(path, { throwIfNoEntry: false });
-        return { name, data: stat ? treeBytes(path) : null, mode: stat && stat.mode & 0o777 };
-      }),
-    };
+      idle = files.findIndex((file) => file !== undefined && !isWritten(file)) + 1;
+    // Read before anything else runs in the copy: these bytes are what the app gets.
+    const written = names.map((name) => {
+      const path = join(draft, name);
+      const stat = lstatSync(path, { throwIfNoEntry: false });
+      return { name, data: stat ? treeBytes(path) : null, mode: stat && stat.mode & 0o777 };
+    });
+    const failed = idle || refused.length ? undefined : await failing(draft, io, task);
+    return { usages, refused, idle, failed, files: written };
   } catch (error) {
     throw new Error(`The coder failed: ${error instanceof Error ? error.message : String(error)}`);
   } finally {
@@ -438,6 +448,23 @@ async function draftCode(dir: string, coder: Coder, task: CoderTask) {
     removeTree(draft);
     rmdirSync(parent);
   }
+}
+
+/** What fails in the copy with the code written there, of Smithable's own part and the type check. */
+async function failing(draft: string, io: Io, task: CoderTask): Promise<string | undefined> {
+  if (task.after && !task.prepare) {
+    // Said only when it fails: it is done again, and told, in the app.
+    let said = "";
+    const err = (line: string) => {
+      said += line;
+    };
+    const status = await task.after(draft, new ProjectWrites(draft), { out: () => {}, err });
+    if (status !== 0) {
+      io.err(said);
+      return "Smithable";
+    }
+  }
+  return exec("pnpm", ["typecheck"], draft) === 0 ? undefined : "The type check";
 }
 
 /** The files a coder changed in its copy; anything outside its area, or Git's history, is refused. */
