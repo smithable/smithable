@@ -345,7 +345,7 @@ const WHOM = "(?:(?:the|our|my|its|their|all|other|signed-in|logged-in) ){0,2}([
 const TO_SOME = [
   `\\b(?:seen|viewed|browsed|read|visible|shown|available|accessible|open) (?:only )?(?:by|to|for) ${WHOM}`,
   `\\bonly (?:by|to|for) ${WHOM}`,
-  "\\b([a-z]+)[- ]only\\b",
+  "\\b([a-z]+)[- ]only\\b(?! (?:see|view|browse|read|look)\\b)",
 ].map((form) => new RegExp(form, "gi"));
 const SIGNED_IN_TO_LOOK =
   /\b(?:sign|log)(?:s|ed|ging|ing)?[- ](?:in|up) to (?:see|view|browse|read|look)\b|\b(?:after|once|when|by) (?:they |you )?(?:are |have )?(?:sign|log)(?:s|ed|ged|ging|ing)?[- ](?:in|up)\b/i;
@@ -371,7 +371,9 @@ function onlySome(before: string[]): boolean {
   const at = before.findLastIndex(
     (w, i) => w.toLowerCase() === "only" && before[i - 1]?.toLowerCase() !== "not",
   );
-  return at !== -1 && has(before.slice(at + 1).join(" "), PEOPLE, TEAM, ME);
+  // Up to this look, not an earlier one's: "members only see their own; staff see all".
+  const whom = before.slice(at + 1).join(" ");
+  return at !== -1 && has(whom, PEOPLE, TEAM, ME) && !has(whom, LOOK);
 }
 
 function readWords(given: string, settled: Pick<Reading, "audience" | "visitors"> = {}): Reading {

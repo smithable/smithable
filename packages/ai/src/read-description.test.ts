@@ -301,6 +301,7 @@ test("a look said to be for some only closes, in the description itself too (T49
   for (const text of [
     "A gallery where not only members but anyone can see the pictures",
     "A menu site where visitors can only look at the dishes",
+    "A public catalogue of our tools. Members only see their own loans. Staff see all loans.",
     "A site with our recipes, open to anyone who wants to look",
   ])
     expect(readDescription(text).visitors, text).toBe("read");
