@@ -7,6 +7,7 @@ import {
   type CalculatorIR,
   type FieldIR,
   type FieldValue,
+  isSound,
   storesFiles,
   storesPictures,
 } from "../ir.js";
@@ -77,7 +78,7 @@ export function readCalculator(
         : storesPictures(field)
           ? "cannot be a picture"
           : storesFiles(field)
-            ? "cannot be a document"
+            ? `cannot be a ${isSound(field) ? "sound" : "document"}`
             : field.unique
               ? "cannot be unique"
               : field.required && !field.formula

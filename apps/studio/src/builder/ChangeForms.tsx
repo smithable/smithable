@@ -41,6 +41,7 @@ const KINDS: [string, string][] = [
   ["pictures", "Pictures"],
   ["file", "File"],
   ["files", "Files"],
+  ["sound", "Sound"],
   ["int", "Whole number"],
   ["decimal", "Number"],
   ["money", "Amount"],
@@ -171,7 +172,7 @@ function FieldShapeControls({
             set({
               kind: e.target.value,
               target: shape.target || (models[0] ?? ""),
-              ...(["picture", "pictures", "file", "files"].includes(e.target.value)
+              ...(["picture", "pictures", "file", "files", "sound"].includes(e.target.value)
                 ? { unique: "no" as const, rest: "" }
                 : {}),
             })
@@ -211,7 +212,7 @@ function FieldShapeControls({
           />
         </div>
       )}
-      {!["choice", "picture", "pictures", "file", "files"].includes(shape.kind) && (
+      {!["choice", "picture", "pictures", "file", "files", "sound"].includes(shape.kind) && (
         <Label
           text="Unique"
           hint="No two records with the same value here: among one owner's records, in the whole app, or as who may read them says"

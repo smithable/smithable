@@ -678,7 +678,8 @@ export function column(field: FieldIR): { expr: string; uses: string } {
         expr = `text({ mode: "json" }).$type<Picture[]>()`;
         break;
       case "file":
-        // The stored document, the name it was sent with, its kind and size, as JSON.
+      case "sound":
+        // The stored document or sound, the name it was sent with, its kind and size, as JSON.
         expr = `text({ mode: "json" }).$type<StoredFile>()`;
         break;
       case "files":

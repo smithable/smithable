@@ -49,6 +49,7 @@ export const KINDS: Record<string, string> = {
   pictures: "pictures",
   file: "a document",
   files: "documents",
+  sound: "a sound",
   int: "a whole number",
   decimal: "a number",
   money: "an amount",

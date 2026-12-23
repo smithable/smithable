@@ -16,6 +16,7 @@ import {
   type ModelIR,
   type SemanticText,
   type StandardActionIR,
+  isSound,
   storesFiles,
   storesPictures,
   USER_MODEL,
@@ -29,7 +30,7 @@ function unsettable(field: FieldIR): string | undefined {
   if (field.formula) return "it is computed";
   if (field.type.kind === "relation") return "it is a reference";
   if (storesPictures(field)) return "it is a picture";
-  if (storesFiles(field)) return "it is a document";
+  if (storesFiles(field)) return `it is a ${isSound(field) ? "sound" : "document"}`;
   return undefined;
 }
 
@@ -264,7 +265,7 @@ function copyGap(model: ModelIR, values: ActionValueIR[] | undefined): string | 
     if (storesPictures(f))
       return `${model.name}.${f.name} is a required picture, which a copy starts without: ${model.name} cannot be copied by an action yet.`;
     if (storesFiles(f))
-      return `${model.name}.${f.name} is a required document, which a copy starts without: ${model.name} cannot be copied by an action yet.`;
+      return `${model.name}.${f.name} is a required ${isSound(f) ? "sound" : "document"}, which a copy starts without: ${model.name} cannot be copied by an action yet.`;
     const given = values?.find((v) => v.field === f.name);
     if (f.unique && !(given && ("formula" in given || "asked" in given)))
       return values

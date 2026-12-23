@@ -462,6 +462,33 @@ test("a document field: a JSON column, the document input, the uploads map, the 
   expect(bad.diagnostics.map((d) => d.code)).toContain("invalid-field");
 });
 
+test("a sound field: stored as a document is, with its own input and player, and its own kinds (T5064)", () => {
+  const app = (fields: string) => {
+    const spec = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1\napp: { name: Tour }\nmodels:\n  Stop:\n    fields: { name: string!, ${fields} }\npages:\n  stops: { crud: Stop }\n`,
+    }).ir as SpecIR;
+    const files = generateApp(spec, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+    return (path: string) => files.find((f) => f.path === path)?.content;
+  };
+  const at = app("voice: sound");
+  expect(at("src/db/schema.ts")).toContain('voice: text({ mode: "json" }).$type<StoredFile>()');
+  expect(at("src/generated/stop.ts")).toContain('input: bindSound("stop", "voice")');
+  expect(at("src/generated/stop.ts")).toContain("stored: Sound");
+  expect(at("src/generated/stop.ts")).not.toContain("#/kit/FileInput");
+  expect(at("src/generated/uploads.ts")).toContain(
+    '"voice": { kind: "file", sound: true, data: stopData',
+  );
+  expect(at("src/generated/stop.server.ts")).toContain("deleteFile(row.voice,");
+  expect(at("src/generated/stop.server.ts")).toContain("generated: z.literal(true).optional()");
+  expect(at("src/kit/SoundInput.tsx")).toContain("<audio");
+  // An app without one gets no player, and its document's field says nothing of sounds.
+  const plain = app("paper: file");
+  expect(plain("src/kit/SoundInput.tsx")).toBeUndefined();
+  expect(plain("src/generated/uploads.ts")).not.toContain("sound: true");
+  expect(plain("src/generated/stop.server.ts")).not.toContain("generated: z.literal(true)");
+});
+
 test("a required picture's sample rows are inserted only with their picture", () => {
   const tools = validateSpec({
     path: "smithable.yml",

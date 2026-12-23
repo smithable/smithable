@@ -127,7 +127,9 @@ function fieldWord(field: FieldIR): string {
                 ? "picture"
                 : type.name === "file" || type.name === "files"
                   ? "document"
-                  : "";
+                  : type.name === "sound" && field.name !== "sound"
+                    ? "sound"
+                    : "";
   const notes = [holds, field.formula ? "computed" : ""].filter(Boolean);
   return `${name}${notes.length ? ` (${notes.join(", ")})` : ""}`;
 }

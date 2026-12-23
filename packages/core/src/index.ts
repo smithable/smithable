@@ -204,6 +204,7 @@ export {
   isFiles,
   isPicture,
   isPictures,
+  isSound,
   isUpload,
   mergeAsked,
   mergedFields,

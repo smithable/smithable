@@ -25,7 +25,7 @@ function unsettable(field: FieldIR): string | undefined {
     return field.type.many ? "it is a list" : "a call cannot pick a record to refer to yet";
   if (
     field.type.kind === "scalar" &&
-    ["picture", "pictures", "file", "files"].includes(field.type.name)
+    ["picture", "pictures", "file", "files", "sound"].includes(field.type.name)
   )
     return "it holds a file";
   return undefined;

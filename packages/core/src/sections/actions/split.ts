@@ -5,6 +5,7 @@ import {
   type ModelIR,
   type SemanticText,
   type StandardActionIR,
+  isSound,
   storesFiles,
   storesPictures,
 } from "../../ir.js";
@@ -83,7 +84,7 @@ export function readSplitAction(
             : storesPictures(f)
               ? "it is a picture"
               : storesFiles(f)
-                ? "it is a document"
+                ? `it is a ${isSound(f) ? "sound" : "document"}`
                 : undefined;
   const copyEntry = byKey.get("copy");
   const copy: string[] = [];

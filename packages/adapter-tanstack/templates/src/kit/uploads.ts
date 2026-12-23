@@ -244,6 +244,8 @@ export interface StoredFile {
   name: string;
   type: string;
   size: number;
+  /** A sound a person said an AI made. */
+  generated?: true;
 }
 
 export const FILE_MAX_BYTES = 10_000_000;
@@ -269,6 +271,55 @@ const KINDS: Record<string, { type: string; is: (bytes: Uint8Array, text: string
   gif: { type: "image/gif", is: (_, t) => t.startsWith("GIF8") },
   webp: { type: "image/webp", is: (b) => webpSize(b) !== undefined },
 };
+
+/** The kinds a sound may be (a `sound` field takes these alone, and a document's field none). */
+const SOUNDS: typeof KINDS = {
+  mp3: { type: "audio/mpeg", is: mp3 },
+  m4a: { type: "audio/mp4", is: m4a },
+  ogg: { type: "audio/ogg", is: ogg },
+};
+/** Other names a kind goes by. */
+const SAME: Record<string, string> = { jpeg: "jpg", oga: "ogg", opus: "ogg" };
+
+/** MP3: after any ID3 tags, a frame of Layer III whose version, bit rate and sample rate exist. */
+function mp3(b: Uint8Array, text: string): boolean {
+  let at = 0;
+  while (text.startsWith("ID3", at)) {
+    const size = [6, 7, 8, 9].map((i) => b[at + i] ?? 0x80);
+    if (size.some((n) => n > 0x7f)) return false;
+    // The tag's own head, and its foot when it says it has one.
+    at += 10 + size.reduce((sum, n) => sum * 128 + n, 0) + ((b[at + 5] ?? 0) & 0x10 ? 10 : 0);
+  }
+  const [first = 0, second = 0, third = 0] = b.subarray(at, at + 3);
+  const version = (second >> 3) & 3;
+  const rate = third >> 4;
+  return (
+    first === 0xff &&
+    second >> 5 === 7 &&
+    version !== 1 &&
+    ((second >> 1) & 3) === 1 &&
+    rate > 0 &&
+    rate < 15 &&
+    ((third >> 2) & 3) !== 3
+  );
+}
+
+/** M4A: an MP4 file whose first box names "M4A " among its brands. */
+function m4a(b: Uint8Array, text: string): boolean {
+  const size = Buffer.from(b.subarray(0, 4)).reduce((sum, n) => sum * 256 + n, 0);
+  if (!text.startsWith("ftyp", 4) || size < 16 || size > Math.min(b.length, 1024)) return false;
+  // The main brand, its version (4 bytes, no brand), and the others it goes with.
+  if (text.startsWith("M4A ", 8)) return true;
+  for (let at = 16; at + 4 <= size; at += 4) if (text.startsWith("M4A ", at)) return true;
+  return false;
+}
+
+/** Ogg: a first page that starts a Vorbis or an Opus stream. */
+function ogg(b: Uint8Array, text: string): boolean {
+  if (!text.startsWith("OggS\0") || ((b[5] ?? 0) & 2) === 0) return false;
+  const start = 27 + (b[26] ?? 0);
+  return text.startsWith("\x01vorbis", start) || text.startsWith("OpusHead", start);
+}
 
 const u16 = (b: Uint8Array, at: number) => (b[at] ?? 0) | ((b[at + 1] ?? 0) << 8);
 const u32 = (b: Uint8Array, at: number) => (u16(b, at) | (u16(b, at + 2) << 16)) >>> 0;
@@ -315,14 +366,16 @@ function plainText(bytes: Uint8Array): boolean {
   }
 }
 
-/** A document's kind: its name's extension, if its own first bytes are that kind. */
+/** A document's kind, or a sound's: its name's extension, if its own first bytes are that kind. */
 export function fileKind(
   bytes: Uint8Array,
   name: string,
+  sound = false,
 ): { ext: string; type: string } | undefined {
   const raw = name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
-  const ext = raw === "jpeg" ? "jpg" : raw;
-  const kind = ext ? KINDS[ext] : undefined;
+  const ext = raw && Object.hasOwn(SAME, raw) ? SAME[raw] : raw;
+  const kinds = sound ? SOUNDS : KINDS;
+  const kind = ext && Object.hasOwn(kinds, ext) ? kinds[ext] : undefined;
   const text = Buffer.from(bytes).toString("latin1");
   return ext && kind?.is(bytes, text) ? { ext, type: kind.type } : undefined;
 }
@@ -552,23 +605,24 @@ function store(path: string, bytes: Uint8Array, reservation?: UploadReservation)
   }
 }
 
-/** Stores a document sent by a browser under `model/`, and returns what the record keeps of it. */
+/** Stores a document (or a sound, for its field) sent by a browser under `model/`, and returns what the record keeps of it. */
 export function saveFile(
   model: string,
   bytes: Uint8Array,
   name: string,
   held?: UploadReservation,
+  sound = false,
 ): StoredFile {
   if (bytes.length > FILE_MAX_BYTES) throw new BadFile(w.fileTooLarge);
-  const kind = fileKind(bytes, name);
-  if (!kind || bytes.length === 0) throw new BadFile(w.fileKinds);
+  const kind = fileKind(bytes, name, sound);
+  if (!kind || bytes.length === 0) throw new BadFile(sound ? w.soundKinds : w.fileKinds);
   const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 24);
   const file = `${model}/${hash}.${kind.ext}`;
   mkdirSync(join(uploadsDir(), model), { recursive: true });
   const path = join(uploadsDir(), file);
   store(path, bytes, held);
   // The name as the person knew it, without a path, at most 200 characters.
-  const shown = (name.split(/[\\/]/).at(-1) ?? "").slice(-200) || `document.${kind.ext}`;
+  const shown = (name.split(/[\\/]/).at(-1) ?? "").slice(-200) || `${sound ? "sound" : "document"}.${kind.ext}`;
   return { file, name: shown, type: kind.type, size: bytes.length };
 }
 
@@ -625,7 +679,8 @@ export const fileTag = (stored: StoredFile) => `"${stored.file.split("/")[1]?.sp
  * first bytes. The type a record keeps is only shown: it came with the record from a browser.
  */
 export function fileType(stored: StoredFile): string {
-  return KINDS[stored.file.split(".").at(-1) ?? ""]?.type ?? "application/octet-stream";
+  const ext = stored.file.split(".").at(-1) ?? "";
+  return (KINDS[ext] ?? SOUNDS[ext])?.type ?? "application/octet-stream";
 }
 
 /**

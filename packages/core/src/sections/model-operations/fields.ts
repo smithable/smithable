@@ -231,7 +231,9 @@ const changeField: Operation<{ model: string; field: string; type: string; renam
   describe: ({ model, field, type, renames = [] }) =>
     `Change ${model}.${field} to ${type}${renames.length ? `, records with ${renames.map((r) => r.replace("=", " becoming ").replace(/ becoming $/, " left empty")).join(", ")}` : ""}`,
   destructive: ({ model: m, field: f, type }, ir) => {
-    return typeKey(field(ir, m, f).type) !== baseType(type);
+    // A document and a sound are stored alike: neither change loses one.
+    const stored = (key: string) => (key === "sound" ? "file" : key);
+    return stored(typeKey(field(ir, m, f).type)) !== stored(baseType(type));
   },
   apply({ spec }, { model: m, field: f, type, renames = [] }, ir) {
     checkType(type);
@@ -245,7 +247,7 @@ const changeField: Operation<{ model: string; field: string; type: string; renam
         ? "unique by itself"
         : t.kind === "relation" && t.many
           ? "a list of records"
-          : t.kind === "scalar" && ["picture", "pictures", "file", "files"].includes(t.name)
+          : t.kind === "scalar" && ["picture", "pictures", "file", "files", "sound"].includes(t.name)
             ? `a ${t.name}`
             : undefined;
       if (why)
