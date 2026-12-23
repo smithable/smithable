@@ -179,6 +179,17 @@ function ownSide(
   return given && side.field.type.values[0] === ours && theirs ? { [field.name]: theirs } : {};
 }
 
+/** Whether a capacity reads its number from this field of the model (booking.md §2). */
+const holdsPlaces = (field: FieldIR, model: ModelIR, ir: SpecIR): boolean =>
+  ir.models.some(({ capacity, fields }) => {
+    const per = fields.find((f) => f.name === capacity?.per);
+    return (
+      per?.type.kind === "relation" &&
+      per.type.model === model.name &&
+      capacity?.max === `${per.name}.${field.name}`
+    );
+  });
+
 function testValue(
   field: FieldIR,
   model: ModelIR,
@@ -201,9 +212,13 @@ function testValue(
   switch (field.type.name) {
     case "int":
       // A number within bounds keeps to them (a priority of 1 to 5).
-      return field.min !== undefined || field.max !== undefined
-        ? String(field.min ?? field.max)
-        : "n";
+      if (field.min === undefined && field.max === undefined) return "n";
+      // One that says how many places there are leaves at least one, or nothing fits beside it.
+      return String(
+        holdsPlaces(field, model, ir)
+          ? Math.max(1, field.min ?? (field.max as number))
+          : (field.min ?? field.max),
+      );
     case "decimal":
       return vary ? String(field.min ?? field.max ?? "1.5 + n") : "1.5";
     case "money":

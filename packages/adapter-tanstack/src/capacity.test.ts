@@ -100,6 +100,17 @@ test("a capacity is checked in the write's transaction, and the referenced recor
   expect(file("src/generated/access.test.ts")).not.toContain("a capacity:");
 });
 
+test("the app's tests give a record the places are read from at least one, whatever its least is", () => {
+  const none = validateSpec({
+    path: "smithable.yml",
+    text: spec.replace("capacity: int! = 12", "capacity: { type: int!, min: 0 }"),
+  }).ir as SpecIR;
+  const made = generateApp(none, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+  const tests = made.find((f) => f.path === "src/generated/access.test.ts")?.content ?? "";
+  expect(tests).toContain("capacity: 1");
+  expect(tests).not.toContain("capacity: 0 ");
+});
+
 test("without a capacity nothing of it is generated", () => {
   const plain = validateSpec({
     path: "smithable.yml",
