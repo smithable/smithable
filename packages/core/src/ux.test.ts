@@ -602,12 +602,14 @@ test("a records card's line is a date, or a start and an end (T3591)", () => {
   const lineOf = (line: string) => read(line).ux?.pages.home?.looks?.planned?.line;
   expect(lineOf("startsAt")).toBe("startsAt");
   expect(lineOf("[startsAt, endsAt]")).toEqual(["startsAt", "endsAt"]);
-  // Not a date with a date-time, a text, the same field twice, three fields or one there is not.
+  // Not a date with a date-time, a text, the same field twice, three fields, a list of one, or a
+  // field there is not.
   for (const refused of [
     "[day, startsAt]",
     "[title, startsAt]",
     "[startsAt, startsAt]",
     "[startsAt, endsAt, day]",
+    "[startsAt]",
     "[startsAt, nothing]",
   ]) {
     expect(read(refused).diagnostics.some((d) => d.severity === "error")).toBe(true);

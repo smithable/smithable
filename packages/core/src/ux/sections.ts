@@ -400,7 +400,7 @@ export function readSectionLooks(
           options.find((option) => option.key === "line")?.value ?? entry.value,
           "invalid-value",
           Array.isArray(look.line)
-            ? `"line" with several fields is a start and an end: two dates, or two date-times, of ${model.name}, not ${look.line.join(", ") || "none"}.`
+            ? `"line" as a list is a start and an end: two dates, or two date-times, of ${model.name}, not ${look.line.join(", ") || "none"}.`
             : `"line" needs a field of ${model.name} shown as words, a number or a date: ${look.line} is not one.`,
         );
         delete look.line;

@@ -124,10 +124,12 @@ export function controlUnfit(field: FieldIR, control: Control): string | undefin
  * a start and an end.
  */
 export function cardLine(model: ModelIR, line?: string | string[]): FieldIR[] | undefined {
+  // A list is always the two: one field is written by its name alone, as the JSON Schema has it.
+  if (Array.isArray(line) && line.length !== 2) return undefined;
   const names = typeof line === "string" ? [line] : (line ?? []);
   const fields = names.flatMap((name) => model.fields.find((f) => f.name === name) ?? []);
   const [first, second] = fields;
-  if (!first || fields.length !== names.length || fields.length > 2) return undefined;
+  if (!first || fields.length !== names.length) return undefined;
   const kind = (f: FieldIR) => (f.type.kind === "scalar" ? f.type.name : f.type.kind);
   if (second)
     return first !== second &&
