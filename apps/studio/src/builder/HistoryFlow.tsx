@@ -44,6 +44,9 @@ interface Confirm {
   after?: string;
 }
 
+const UNREAD =
+  "I could not read the history just now, so nothing is changed. Ask me again in a moment.";
+
 const undoneAlready = (e: TraceEntry) =>
   `#${e.number ?? "?"} is undone already (by #${e.undoneBy ?? "?"}).`;
 
@@ -72,13 +75,12 @@ export function useHistoryFlow({
   const [answer, setAnswer] = useState<{ request: string } & Answer>();
   const [confirm, setConfirm] = useState<Confirm>();
   const [busy, setBusy] = useState(false);
-  const shown = trace ?? [];
-  // Right after a change the one shown can still be from before it, and the answer would be too.
+  // Right after a change the trace shown can still be from before it, and the answer would be too.
   const latest = () =>
     api
       .project()
       .then((p) => p.trace)
-      .catch(() => shown);
+      .catch(() => undefined);
   const label = (group: TraceEntry[]) => line(group, words);
 
   const reply = (request: string, a: Answer, after?: string) => {
@@ -93,8 +95,8 @@ export function useHistoryFlow({
     const [first] = ids;
     const entry = entries.find((e) => e.id === first);
     if (!first || !entry) {
-      if (found.length) reply(request, { text: found.map(undoneAlready).join(" ") }, after);
-      return;
+      const text = found.map(undoneAlready).join(" ") || "That change is no longer in the history.";
+      return reply(request, { text }, after);
     }
     setBusy(true);
     const check = await api
@@ -146,6 +148,7 @@ export function useHistoryFlow({
     setBusy(true);
     const entries = await latest();
     setBusy(false);
+    if (!entries) return reply(request, { text: UNREAD });
     const byNumber = (n: number) => entries.filter((e) => e.number === n);
     const newest = entries.reduce((n, e) => Math.max(n, e.number ?? 0), 0);
     const say = (a: Answer) => reply(request, a, after);
@@ -340,7 +343,12 @@ export function useHistoryFlow({
     if (!c) return;
     setConfirm(undefined);
     setBusy(true);
-    const entries = c.head && shown[0]?.id !== c.head ? await latest() : shown;
+    const entries = await latest();
+    if (!entries) {
+      setBusy(false);
+      setConfirm(c);
+      return reply(c.request, { text: UNREAD });
+    }
     // The history moved since the confirmation was shown: it is void, checked and asked again.
     if (c.head && entries[0]?.id !== c.head) {
       setBusy(false);

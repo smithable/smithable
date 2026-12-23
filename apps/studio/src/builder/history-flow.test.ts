@@ -101,21 +101,42 @@ test("a confirmation goes by the history it was made from, not by the older one 
   expect(daemon.undo).toHaveBeenCalledWith(id(91));
 });
 
-test("a change undone elsewhere while its confirmation waited is said by number, and not undone again", async () => {
+test("a change undone elsewhere while its confirmation waited is said by number, though the old history is shown", async () => {
   flow(before).take("undo #92");
   await settled();
   daemon.trace = after;
-  flow(after).interrupt("yes");
+  flow(before).interrupt("yes");
   await settled();
-  expect(said(after)).toContain("#92 is undone already (by #93).");
+  expect(said(before)).toContain("#92 is undone already (by #93).");
   expect(daemon.undo).not.toHaveBeenCalled();
 });
 
-test("a refusal names the change by its number, also when the history could not be read", async () => {
-  Object.assign(daemon, {
-    offline: true,
-    refusal: `No change ${id(92)} to undo: it is not in the history, or it is undone already.\n`,
-  });
+test("a new change while the confirmation waited: it is asked again, with the change that stays named", async () => {
+  flow(before).take("undo #92");
+  await settled();
+  daemon.trace = [entry(93), ...before];
+  flow(before).interrupt("yes");
+  await settled();
+  expect(daemon.undo).not.toHaveBeenCalled();
+  expect(said(before)).toMatch(/Undo #92.*The 1 later change stays: #93/);
+});
+
+test("a history that cannot be read is said: nothing is answered or undone from the old one", async () => {
+  flow(before).take("undo #92");
+  await settled();
+  daemon.offline = true;
+  flow(before).interrupt("yes");
+  await settled();
+  expect(said(before)).toMatch(/could not read the history just now.*Undo #92/);
+  expect(daemon.undo).not.toHaveBeenCalled();
+  daemon.offline = false;
+  flow(before).interrupt("yes");
+  await settled();
+  expect(daemon.undo).toHaveBeenCalledWith(id(92));
+});
+
+test("a refusal names the change by its number", async () => {
+  daemon.refusal = `No change ${id(92)} to undo: it is not in the history, or it is undone already.\n`;
   flow(before).take("undo #92");
   await settled();
   expect(said(before)).toContain("No change #92 to undo:");
