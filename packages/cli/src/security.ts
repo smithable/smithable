@@ -502,7 +502,7 @@ export function code(dir: string): Result {
     );
     if (!r) return notRun(TOOLS.semgrep);
     // Its image has the project at /src; the installed tool names the files where they are.
-    const at = (path: string) => resolve(dir, path.replace(/^\/src\//, ""));
+    const at = (path: string) => resolve(dir, installed ? path : path.replace(/^\/src\//, ""));
     const result = readSemgrep(r, (path) => readTreeOrNone(at(path))?.toString("utf8"));
     if (result.checked === false) return result;
     // It passes over a link and a file that is too large without a word.

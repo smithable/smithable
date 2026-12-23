@@ -179,6 +179,8 @@ test("the app's own code that the scan did not read is named, and only files are
     writeFileSync(join(dir, "src/custom/lib", name), "");
   symlinkSync("named.mts", join(dir, "src/custom/lib/link.mts"));
   const scanned = ["read.ts", "named.mts"].map((name) => join(dir, "src/custom/lib", name));
+  // An installed scanner names a file where it is: /src is another folder, not the image's project.
+  scanned.push("/src/src/custom/lib/large.js");
   const said = JSON.stringify({ results: [], errors: [], paths: { scanned } });
   tool("semgrep", `echo "$@" > "${bin}/semgrep.args"; echo '${said}'`);
   const result = code(dir);
