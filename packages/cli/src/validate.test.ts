@@ -298,6 +298,11 @@ pages:
   const io = captureIo();
   expect(await run(["validate", dir, "--explain"], io)).toBe(0);
   expect(io.stdout).toContain("home team: in people's order (sort order); second line role (line)");
+  // The start and the end of a record that has both (T3591).
+  const status = captureIo();
+  const example = join(examples, "status");
+  expect(await run(["validate", example, "--explain"], status)).toBe(0);
+  expect(status.stdout).toContain("second line startsAt to endsAt (line)");
 });
 
 test.each([

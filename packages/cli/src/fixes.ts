@@ -106,7 +106,7 @@ export function readFix(name: string, text: string): { fix: Fix } | { errors: st
 }
 
 const knownFeature = (feature: string) => {
-  if (feature === "any") return true;
+  if (feature === "any" || feature === "action:touches") return true;
   const m = /^(page|field|auth|section|theme):([\w-]+)$/.exec(feature);
   if (!m) return false;
   return m[1] !== "field" || [...SCALAR_TYPES, "choice", "reference", "list"].includes(m[2] ?? "");
@@ -184,13 +184,16 @@ const FEATURE_WORDS = (feature: string) => {
             : `sign-in with ${value}`
           : kind === "section"
             ? `the ${value} section`
-            : `the ${value} theme`;
+            : kind === "action"
+              ? "a custom action with touches"
+              : `the ${value} theme`;
 };
 
 /**
  * Whether the app has a feature a fix names, each a predicate on the spec files (§3): any,
  * page:<kind>, field:<type> (a scalar, choice, reference or list), auth:<provider> or auth:none,
- * section:<name> (non-empty), theme:<preset> (the app's theme, or a page's own; a page theme
+ * section:<name> (non-empty), action:touches (a custom action whose contract names what it
+ * touches), theme:<preset> (the app's theme, or a page's own; a page theme
  * that names no preset keeps the app's). One that needs two things together is written here as
  * one predicate, so a fix never needs AND.
  */
@@ -231,6 +234,7 @@ function holds(feature: string, spec: ReturnType<typeof loadSpec>): boolean {
         ? Object.keys(plugin).length > 0
         : plugin !== undefined;
   }
+  if (kind === "action") return ir.actions.some((a) => a.custom && a.touches);
   if (kind === "theme")
     return (
       ux !== undefined &&

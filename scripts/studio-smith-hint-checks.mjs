@@ -70,8 +70,27 @@ async function givesWay(page, label, phone) {
     `${label}: nothing lies over the More menu's first control`,
   );
   await hint(page).waitFor({ state: "hidden" });
+  // T4754: the call shares the hint's place and stays; its layer is under the open menu's.
+  const layers = await item.evaluate((button) => {
+    const layer = (element) => Number(getComputedStyle(element).zIndex);
+    let menu = button;
+    while (menu && !layer(menu)) menu = menu.parentElement;
+    return [layer(document.querySelector("[data-smith-hint]").parentElement), layer(menu)];
+  });
+  assert.ok(layers[0] < layers[1], `${label}: the call under the folded Smith lies under the menu`);
   await page.keyboard.press("Escape");
   await back();
+
+  // T4754: a dialog that stays mounted but hidden hides nothing.
+  await page.evaluate(() => {
+    const kept = document.createElement("div");
+    kept.hidden = true;
+    kept.dataset.keptDialog = "";
+    kept.innerHTML = '<div role="dialog"></div><div data-studio-overlay></div>';
+    document.body.append(kept);
+  });
+  await back();
+  await page.evaluate(() => document.querySelector("[data-kept-dialog]").remove());
 
   const address = page.locator("[data-preview-page]");
   await address.click();

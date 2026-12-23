@@ -306,12 +306,11 @@ function heard(given: string): {
   const { own, answers } = answersIn(given);
   const said = [own];
   let audience: Reading["audience"];
-  let open = false;
+  // Answered more than once, every answer has to be a yes: any other closes, in either order.
+  const ours = answers.filter(({ question }) => same(question, VISITORS.question));
+  const open = ours.length > 0 && ours.every(({ answer }) => yesChosen(answer));
   for (const { question, answer } of answers) {
-    if (same(question, VISITORS.question)) {
-      open = yesChosen(answer);
-      continue;
-    }
+    if (same(question, VISITORS.question)) continue;
     const numbered = /^\(\d+\)$/.test(question);
     const signsIn = Object.entries(AUDIENCE.options).find(([option]) => same(answer, option));
     if (signsIn && (numbered || same(question, AUDIENCE.question))) audience = signsIn[1];
@@ -332,13 +331,22 @@ export const visitorsQuestion = (): Question => ({ ...VISITORS, options: [...VIS
 
 /**
  * Whether records may be shown without signing in (T4951): only where our own question, by its
- * exact text, was answered with its yes choices, and the description does not say that something is
- * private. However public a description sounds, no words of it open anything: the question is
- * asked then. Every decision on access goes by this, never by `visitors`, which is a reading.
+ * exact text, was answered with its yes choices. No words of a description decide it, neither for
+ * nor against (T4980): the person's own answer wins over any reading of them. Every decision on
+ * access goes by this, never by `visitors`, which is a reading.
  */
-export function visitorsMayLook(given: string): boolean {
-  const { own, open } = heard(given);
-  return open && readWords(own, { visitors: "read" }).visitors === "read";
+export const visitorsMayLook = (given: string): boolean => heard(given).open;
+
+/** How the description itself sounds on what visitors see, its answers apart: a reading, to say. */
+export const visitorsReading = (given: string): Reading["visitors"] =>
+  readWords(heard(given).own).visitors;
+
+/** The description alone where our question is all that was answered; else undefined. */
+export function besidesVisitors(given: string): string | undefined {
+  const { own, answers } = answersIn(given);
+  return answers.length && answers.every((a) => same(a.question, VISITORS.question))
+    ? own
+    : undefined;
 }
 
 /**

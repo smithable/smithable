@@ -18,7 +18,7 @@ const dir = mkdtempSync(join(tmpdir(), "code-rules-"));
 process.env.SMITHABLE_OWN_CODE_RULES = "1";
 try {
   mkdirSync(join(dir, "src/custom"), { recursive: true });
-  const last = "export const last = (text: string) => eval(text); // text-as-code\n";
+  const last = "\nexport const last = (text: string) => eval(text); // text-as-code\n";
   const wanted = [
     ["faults.tsx", "faults.tsx"],
     ["ordinary.tsx", "ordinary.tsx", last],
