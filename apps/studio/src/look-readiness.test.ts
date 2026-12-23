@@ -45,16 +45,16 @@ function preview(
       parentListener = listener;
     },
   });
-  const element = (contentWindow: object) =>
+  const element = (contentWindow: object, copy = "wide-0") =>
     ({
       contentWindow,
       isConnected: true,
       src: `${frameOrigin}/private-page?__sm_look=1`,
-      dataset: { frame: "Private label", view: "wide" },
+      dataset: { frame: "Private label", copy },
     }) as unknown as HTMLIFrameElement;
   const frame = element(frameWindow);
   const frames = new Set([frame]);
-  const replace = vi.fn();
+  const replace = vi.fn(() => "wide-1");
   const hook = createLookFrames(
     {
       kind: "local",
@@ -288,10 +288,11 @@ test.each([
 });
 
 /** Replaces the silent frame as React does; `answer` is what the new one's document says. */
-async function replaced(f: ReturnType<typeof preview>) {
+async function replaced(f: ReturnType<typeof preview>, meanwhile = () => {}) {
   await vi.advanceTimersByTimeAsync(10000);
   const child = { postMessage: vi.fn() };
-  const next = f.element(child);
+  meanwhile();
+  const next = f.element(child, "wide-1");
   f.hook.detach(f.frame);
   f.frames.delete(f.frame);
   f.frames.add(next);
@@ -329,6 +330,25 @@ test("a frame that never begins to load is replaced once, and its replacement co
   expect(next.src).toBe(address);
   await vi.advanceTimersByTimeAsync(60000);
   expect(f.replace).toHaveBeenCalledTimes(1);
+});
+
+test("a page opened just before the replacement comes does not take its place (T4840)", async () => {
+  const f = preview(undefined, undefined, ":root{}");
+  const other = f.element({ postMessage: vi.fn() });
+  const address = other.src;
+  const { next } = await replaced(f, () => {
+    f.frames.add(other);
+    f.hook.connect(other);
+    // Loaded as any new frame is, and the replacement is still awaited.
+    vi.advanceTimersByTime(1000);
+    expect(other.src).not.toBe(address);
+    f.hook.detach(other);
+    f.frames.delete(other);
+  });
+  const own = next.src;
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(next.src).toBe(own);
+  expect(own).toBe(address);
 });
 
 test("a replacement that shows the look of an earlier save does not confirm this one (T4840)", async () => {

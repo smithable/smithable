@@ -27,7 +27,7 @@ type Commit = {
   timer: ReturnType<typeof setTimeout>;
   follow: ReturnType<typeof setInterval>;
   silence: ReturnType<typeof setTimeout>;
-  /** The views (wide, phone) whose silent frame is replaced and whose new one is not on screen yet. */
+  /** The `data-copy` of each replacement that is not on screen yet. */
   replaced: Set<string | undefined>;
   check: () => void;
 };
@@ -50,7 +50,8 @@ export function useLookFrames(
   history: (direction: "undo" | "redo") => void,
   navigated: (frame: HTMLIFrameElement, path: string) => void,
   /** Puts a new frame element in the place of this one. */
-  replace: (frame: HTMLIFrameElement) => void,
+  /** Puts a new element in the frame's place, and says what its `data-copy` will be. */
+  replace: (frame: HTMLIFrameElement) => string,
 ) {
   const enabled = !!project;
   const [status, setStatus] = useState("Opening preview…");
@@ -114,7 +115,7 @@ export function useLookFrames(
     connected.current.add(frame);
     armConnection(frame);
     // A replacement is waited for from its first moment, so that none of its answers is missed.
-    if (commit.current?.replaced.has(frame.dataset.view)) commit.current.check();
+    if (commit.current?.replaced.has(frame.dataset.copy)) commit.current.check();
   };
   const send = useRef<(frame: HTMLIFrameElement, binding: Binding, reset?: boolean) => void>(
     () => {},
@@ -401,8 +402,7 @@ export function useLookFrames(
       const replaceSilent = () => {
         for (const frame of frames.current)
           if (frame.isConnected && track.silent(frame)) {
-            replaced.add(frame.dataset.view);
-            current.current.replace(frame);
+            replaced.add(current.current.replace(frame));
           }
       };
       // A frame replaced while the save waits is not waited for; its replacement is (loaded).
@@ -411,7 +411,7 @@ export function useLookFrames(
         const onScreen = [...frames.current].filter((f) => f.isConnected && f.dataset.frame);
         const { settled, fresh } = track.follow(onScreen);
         for (const frame of fresh)
-          if (replaced.delete(frame.dataset.view)) track.replaces(frame);
+          if (replaced.delete(frame.dataset.copy)) track.replaces(frame);
           else load(frame);
         if (settled) endCommit();
       };

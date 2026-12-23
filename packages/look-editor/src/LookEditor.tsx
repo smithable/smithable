@@ -384,8 +384,9 @@ export function LookEditor({
       }
     },
     ({ dataset }) => {
-      const view = dataset.view === "phone" ? "phone" : "wide";
+      const view = dataset.copy?.startsWith("phone") ? "phone" : "wide";
       setRenewed((counts) => ({ ...counts, [view]: counts[view] + 1 }));
+      return `${view}-${renewed[view] + 1}`;
     },
   );
   useEffect(() => {
@@ -745,7 +746,7 @@ export function LookEditor({
           title={`${onStage.label}, ${mode}${phone ? ", phone" : ""}`}
           src={previewAddress(onStage.path)}
           data-frame={`${onStage.label}-${mode}${phone ? "-phone" : ""}`}
-          data-view={view}
+          data-copy={`${view}-${renewed[view]}`}
           data-mode={mode}
           data-tour={onStage === start.frames[0] && replay ? replay : undefined}
           onLoad={(event) => protocol.loaded(event.currentTarget)}
