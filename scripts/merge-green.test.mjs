@@ -171,7 +171,14 @@ function mergeGreen(env = {}) {
     join(dir, "sleep"),
     '#!/usr/bin/env bash\necho "sleep $*" >> "$FAKE_GH/calls"\nexec /bin/sleep 0.01\n',
   );
-  for (const f of ["gh", "sleep"]) chmodSync(join(dir, f), 0o755);
+  // $TRIES: how often a round tries to merge, in place of the script's 24. Each try starts many programs,
+  // and eight rounds of 24 took longer than HANG on a loaded machine (T5034).
+  if (env.TRIES)
+    writeFileSync(
+      join(dir, "seq"),
+      '#!/usr/bin/env bash\n[ "$*" != 24 ] || set -- "$TRIES"\nexec /usr/bin/seq "$@"\n',
+    );
+  for (const f of ["gh", "sleep", ...(env.TRIES ? ["seq"] : [])]) chmodSync(join(dir, f), 0o755);
   if (!env.NO_READ) for (const h of ["old", "new"]) withRead(dir, h);
   delete env.NO_READ;
   if (env.REVERT_LINE)
@@ -803,7 +810,7 @@ test("a head merge-green did not see read is refused: the update of the branch b
 
 test("green and still blocked, it names the required check's cancelled runs and one to run again, and merges nothing (T3657)", () => {
   const blocked = (...runs) =>
-    mergeGreen({ BLOCKED: "1", RUNS: ["100 7 success 3", ...runs].join("\n") });
+    mergeGreen({ BLOCKED: "1", TRIES: "1", RUNS: ["100 7 success 3", ...runs].join("\n") });
   const said = ({ run }) => run.stdout + run.stderr;
   // Another workflow's cancelled run (8) comes first in the list and is never named.
   const mixed = blocked("90 8 cancelled 1", "101 7 cancelled 2", "102 7 cancelled 1");
@@ -819,8 +826,13 @@ test("green and still blocked, it names the required check's cancelled runs and 
     /gh run rerun 102 --repo o\/r\)/,
   );
   // Only another workflow's was cancelled, or none: it goes round again, as before.
-  for (const runs of [["90 8 cancelled 1"], []])
-    assert.match(said(blocked(...runs)), /still not merged after eight rounds/);
+  for (const runs of [["90 8 cancelled 1"], []]) {
+    const round = blocked(...runs);
+    assert.match(said(round), /still not merged after eight rounds/);
+    // One try a round: eight tries are eight rounds.
+    const calls = readFileSync(join(round.dir, "calls"), "utf8");
+    assert.equal(calls.match(/pr merge 587 .*--match-head-commit new/g)?.length, 8);
+  }
   // Cancelled runs alone stop nothing.
   assert.equal(mergeGreen({ RUNS: "101 7 cancelled 0" }).run.status, 0);
 });
