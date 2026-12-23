@@ -84,6 +84,7 @@ jobs:
       speech: ${{ steps.scope.outputs.speech }}
       changed: ${{ steps.scope.outputs.changed }}
       lane: ${{ steps.scope.outputs.lane }}
+      covers: ${{ steps.covers.outputs.range }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
@@ -206,6 +207,30 @@ jobs:
           basics=true
           { echo "full=$full"; echo "basics=$basics"; echo "engine=$engine"; echo "studio=$studio"; echo "speech=$speech"; echo "lane=$lane"; } >> "$GITHUB_OUTPUT"
           echo "Full check: $full ($why)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Which of main's commits this run covers (T4838): from the last one a full run has tested. No reason to
+      # stop the run when it cannot be told, nor to hold it up: every check waits for this job, which has five
+      # minutes. The script takes one at most, and is stopped here if it does not end by itself. Its answer goes to
+      # a file: the runner's `timeout` stops the script alone, and what that had started would hold a pipe open.
+      - name: The commits this run covers
+        id: covers
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.scope.outputs.full == 'true'
+        env: { GH_TOKEN: "${{ github.token }}", BEFORE: "${{ github.event.before }}" }
+        run: |
+          range= said=$(mktemp)
+          if timeout -k 5 90 node scripts/covered-range.mjs > "$said"; then range=$(cat "$said"); fi
+          echo "range=$range" >> "$GITHUB_OUTPUT"
+
+  # The range in this job's name, where `gh run view --json jobs` shows it from the run's start.
+  covers:
+    name: covers ${{ needs.scope.outputs.covers }}
+    needs: scope
+    if: needs.scope.outputs.covers != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: echo "The commits are in the summary. The job full-result says how they did."
 
   # The short checks, a job each (T4837). What reads them by name: short-result, scripts/secret-scan.sh.
   secrets:
