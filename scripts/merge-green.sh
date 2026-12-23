@@ -94,6 +94,7 @@ on_exit() {
   if [ -n "$watcher" ]; then kill "$watcher" 2>/dev/null || true; fi
   busy_unmark
   release
+  rm -f -- "${counted:-}"
 }
 trap on_exit EXIT
 # Stopped by a signal, the script still releases the lock (bash runs the EXIT trap only on exit).
@@ -395,13 +396,26 @@ open_findings() {
       if (bad) print "Fix it (a new head, read again), or record why not: ~/repos/.session-scripts/read-record.sh --weighed <owner/name> <pr> <sha> <reader@date> \"finding and reason\""
       exit bad }' "$reads/$1"
 }
+# Which reads still count (T4975): what a merge brings in is the head against its merge base with main, and that one moves
+# when main takes in commits the head already holds. A read that saw another change than the merge would bring in now is left
+# out of $counted, by the script beside the readers' own, outside the repository; without it, or without its answer, refused.
+# A changed answer asks the sensitive list again, whose approver may be the one left out.
+counted=$(mktemp)
+standing_reads() {
+  local why was; was=$(cat "$counted")
+  why=$("${READ_BASE:-$HOME/repos/.session-scripts/read-base.mjs}" "$nwo" "$pr" "$read_head" 2>&1 >"$counted") || refuse "head $read_head: ${why:-which reads of it still count could not be asked}."
+  [ "$(cat "$counted")" != "$was" ] || return 0
+  [ -z "$why" ] || echo "#$pr: $why"
+  sensitive_read
+}
 need_read() {
   read_head=$(head_sha)
   asked_head "$read_head"
   has_read "$read_head" || refuse "no second reviewer has read head ${read_head:-(unknown)} (no record in $reads). Get a read: run ~/repos/.session-scripts/review-pr.sh --pr $pr in the pull request's worktree, or have another session read it and record it with ~/repos/.session-scripts/read-record.sh (it takes the reader's verdict). A newer push, or an update of the branch, needs a new read."
   local found
   found=$(open_findings "$read_head") || refuse "head $read_head: $found"
-  sensitive_read
+  : > "$counted"
+  standing_reads
 }
 # Whether commit $1 (parents $2, comma-separated) only merges main in: its second parent is on main and git, merging
 # the two by itself, gets the same files. Who made or signed it proves nothing: GitHub signs its conflict editor's
@@ -436,7 +450,7 @@ sensitive_read() {
     plain_merge "$sha" "$parents" || printf '%s\n' "$msg"
   done < "$d/commits" > "$d/msgs"
   branch=$(gh pr view "$pr" "${repo[@]}" --json headRefName -q .headRefName 2>/dev/null) || { rm -rf "$d"; refuse "the pull request's branch could not be read."; }
-  why=$(node "$(dirname "$0")/sensitive-read.mjs" "$d/list" "$reads/$read_head" "$d/msgs" "${reads%/*}/reader-families" "$branch" < "$d/paths" 2>&1) || true
+  why=$(node "$(dirname "$0")/sensitive-read.mjs" "$d/list" "$counted" "$d/msgs" "${reads%/*}/reader-families" "$branch" < "$d/paths" 2>&1) || true
   # Only the check's own `ok` is a pass: no output, or any other, refuses.
   if [ "$why" != "ok" ]; then rm -rf "$d"; refuse "head $read_head: ${why:-the sensitive-list check printed nothing}"; fi
   rm -rf "$d"
@@ -534,7 +548,7 @@ lane_open() {
   awk -F '[ ]' -v repo="$nwo" -v head="$read_head" '$1 != repo || $3 != head || $4 == "weighed" || $4 == "merge-green" { next }
     $6 == "revert=whole" && NF == 6 { whole[$4] = 1 }
     $6 ~ /^verdict=(approve|none|low)$/ { passed[$4] = 1 }
-    END { for (reader in whole) if (reader in passed) exit 0; exit 1 }' "$reads/$read_head" ||
+    END { for (reader in whole) if (reader in passed) exit 0; exit 1 }' "$counted" ||
     refuse "only the short checks have run on it, and no reader who passed head $read_head has recorded that a revert takes the whole change back, generated apps included. Ask the reader for it (~/repos/.session-scripts/read-record.sh --revert-whole, the reader's word alone), or run its whole CI run with the label full-ci."
 }
 for attempt in 1 2 3 4 5 6 7 8; do
@@ -670,6 +684,8 @@ for attempt in 1 2 3 4 5 6 7 8; do
       if [ "$waited" -gt 0 ]; then drop_lock; continue; fi
       current_dependencies
     fi
+    # Main can have moved while the checks were waited for.
+    standing_reads
     lane_open
     gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
     merged && done_merged
