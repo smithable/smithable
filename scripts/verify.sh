@@ -141,7 +141,7 @@ lint() {
 # The places are files beside the gate's lock. Descriptor 7 holds the place and 8 the turn; the work is
 # run with 7 closed (7>&-), so that a child left behind by a stopped run does not keep the place.
 take_place() {
-  local n=${VERIFY_LINT_PLACES:-2} poll=${VERIFY_LINT_POLL:-5} dir=${GATE_HOME:-/var/lib/smithable-gate} i said=
+  local n=${VERIFY_LINT_PLACES:-2} poll=${VERIFY_LINT_POLL:-5} dir=${GATE_HOME:-/var/lib/smithable-gate} i got said=
   [ -z "${CI:-}${VERIFY_PLACE_HELD:-}" ] && [[ $n =~ ^[1-9][0-9]*$ ]] && command -v flock >/dev/null || return 0
   [ -n "${GATE_HOME:-}" ] || [ -w "$dir" ] || dir=$HOME/repos
   # A folder that cannot be written is no queue, never a refusal.
@@ -151,11 +151,15 @@ take_place() {
     said=1
     echo "verify: waiting for one of the $n lint places, held by: $(cat "$dir"/.lint-place.* 2>/dev/null | paste -sd ';' -)"
   }
-  flock -n 8 || { waiting; flock 8; }
+  # A lock that fails for any other reason than being held (75) is no queue either, never an endless wait.
+  flock -n 8 || { waiting; flock 8 || { exec 8>&-; return 0; }; }
   while :; do
     for ((i = 1; i <= n; i++)); do
       { exec 7>>"$dir/.lint-place.$i"; } 2>/dev/null || { exec 8>&-; return 0; }
-      if flock -n 7; then
+      flock -n -E 75 7
+      got=$?
+      [ "$got" = 0 ] || [ "$got" = 75 ] || { exec 7>&- 8>&-; return 0; }
+      if [ "$got" = 0 ]; then
         printf '%s in %s (pid %s, since %s)\n' "${SESSION:-?}" "$PWD" "$$" "$(date +%H:%M)" > "$dir/.lint-place.$i"
         exec 8>&-
         export VERIFY_PLACE_HELD=1

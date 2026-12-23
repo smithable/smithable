@@ -590,7 +590,10 @@ async function places(body) {
     for (let i = 0; i < 1200 && !what(); i++) await new Promise((ok) => setTimeout(ok, 100));
     assert.ok(what(), `not reached: ${runs.map((r) => r.out).join("|")}`);
   };
-  const linting = (name) => existsSync(join(root, `${name}.stub`));
+  // The stub's file is there before its number is in it.
+  const stub = (name) => join(root, `${name}.stub`);
+  const linting = (name) =>
+    existsSync(stub(name)) && readFileSync(stub(name), "utf8").endsWith("\n");
   try {
     const a = start("a");
     const b = start("b");
@@ -607,19 +610,24 @@ async function places(body) {
   }
 }
 
-test("a third lint run waits its turn, says who holds the places, and finishes", () =>
+// Without flock (macOS) there is no queue to test.
+const skip = spawnSync("flock", ["--version"]).status !== 0;
+
+test("a third lint run waits its turn, says who holds the places, and finishes", { skip }, () =>
   places(async ({ a, c, write, until, linting }) => {
     write("a.release", "");
     await a.done;
     await until(() => linting("c"));
     write("c.release", "");
     assert.equal(await c.done, 0, c.out);
-  }));
+  }),
+);
 
-test("a killed run frees its place though its child lives on", () =>
+test("a killed run frees its place though its child lives on", { skip }, () =>
   places(async ({ a, root, until, linting }) => {
     const stub = Number(readFileSync(join(root, "a.stub"), "utf8"));
     a.child.kill("SIGKILL");
     await until(() => linting("c"));
     assert.doesNotThrow(() => process.kill(stub, 0), "the killed run's child is still there");
-  }));
+  }),
+);
