@@ -125,7 +125,7 @@ export function NoCode({
   spec,
   run,
   place,
-  onPlace,
+  onPlace: savePlace,
   target,
   onTargetOpened,
   onLook,
@@ -155,11 +155,18 @@ export function NoCode({
   const mail = mailTemplates(spec.ir);
   const [contextPage, setContextPage] = useState(place.page ?? "");
   const pending = useRef<{ page: string; context: number }>(undefined);
-  const navigation = useRef(new PreviewNavigation());
   const previewPage = useRef<string>(undefined);
   const frame = useRef<number>(undefined);
   const flush = useRef(() => {});
   const initialFollow = useRef(!target && !place.selection && !place.page);
+  // The preview's page as it was when this place was taken, or a part asked for now: loaded anew
+  // (Studio reloaded) or told of Select, the preview reports that page again, which is no move.
+  const [navigation] = useState(() => {
+    const here = keptPage();
+    const kept = target || (!initialFollow.current && place.path === here);
+    return new PreviewNavigation(kept ? here : undefined);
+  });
+  const onPlace = (next: Place["nocode"]) => savePlace({ ...next, path: keptPage() });
   const schedule = useCallback(() => {
     if (frame.current !== undefined) return;
     frame.current = requestAnimationFrame(() => {
@@ -277,7 +284,7 @@ export function NoCode({
     const changed = () => schedule();
     const receive = (event: MessageEvent) => {
       if (!isPreviewMessage(event)) return;
-      const path = navigation.current.receive(event.data, previewFollowContext());
+      const path = navigation.receive(event.data, previewFollowContext());
       if (path !== undefined) enqueue.current(path);
     };
     // A popup can close after its blur event (for example the preview address suggestions).
@@ -304,7 +311,7 @@ export function NoCode({
         window.removeEventListener(type, changed);
       if (frame.current !== undefined) cancelAnimationFrame(frame.current);
     };
-  }, [schedule]);
+  }, [schedule, navigation]);
   // A sentence of the summary opens its entry and brings it into view.
   const jumpTo = (at: { sub: SubView; path: (string | number)[] }) => {
     cancelFollow();

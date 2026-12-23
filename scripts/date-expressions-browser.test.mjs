@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
+import { reveal, shows } from "./open-details.mjs";
 import { op, seenPage, startStudio, stop, studioEnv } from "./studio-fixture.mjs";
 import { openPreviewAddress } from "./studio-form-checks.mjs";
 
@@ -129,15 +130,6 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
       if (!(await section.evaluate((el) => el.open)))
         await section.locator(":scope > summary").click();
       return section;
-    };
-    const reveal = async (locator) => {
-      const parents = locator.locator("xpath=ancestor::details");
-      for (let index = 0; index < (await parents.count()); index++) {
-        const detail = parents.nth(index);
-        if (!(await detail.evaluate((element) => element.open)))
-          await detail.locator(":scope > summary").click();
-      }
-      await locator.waitFor({ state: "visible" });
     };
     const entry = async (areaName, name) => {
       const section = await area(areaName);
@@ -283,10 +275,8 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
       ["models", "Order", "capacity", "closes"],
       "2 hours before customer.dateStarts",
     );
-    await reveal(closes);
-    assert.ok(
-      await closes.getByRole("checkbox", { name: "Set a deadline", exact: true }).isChecked(),
-    );
+    const deadlineSet = closes.getByRole("checkbox", { name: "Set a deadline", exact: true });
+    await shows(closes, () => deadlineSet.isChecked(), true);
     assert.equal(
       await closes.getByRole("spinbutton", { name: "Offset amount", exact: true }).inputValue(),
       "2",
@@ -331,8 +321,7 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
     await waitStored(["outgoing", "dateDigest", "list", "within"], undefined);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await waitStored(["outgoing", "dateDigest", "list", "within"], "2 weeks");
-    await reveal(list.locator('[data-key="when"]'));
-    assert.equal(await listDate.inputValue(), "customer.dateDay");
+    await shows(list.locator('[data-key="when"]'), () => listDate.inputValue(), "customer.dateDay");
     assert.equal(
       await list.getByRole("spinbutton", { name: "Window amount", exact: true }).inputValue(),
       "2",

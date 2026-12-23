@@ -39,14 +39,14 @@ test("a refused step, then refused untouched pages: everything is closed", () =>
   // Every try that keeps a page open is refused; only the last, closing all, goes through.
   refuse.when = (steps) =>
     !steps.some((s) => s.op === "setPublic" && (s.args as { pages: string[] }).pages.length === 0);
-  const kept = keptPrivate(marketplace, nobody, marketplace);
+  const kept = keptPrivate(marketplace, nobody);
   expect(publicOf(kept.files)).toEqual({ pages: [], read: [] });
   expect(kept.assumption?.chosen).toMatch(/kept private/);
 });
 
 test("when even closing everything is refused, the records stay public and it is said", () => {
   refuse.when = () => true;
-  const kept = keptPrivate(marketplace, nobody, marketplace);
+  const kept = keptPrivate(marketplace, nobody);
   expect(publicOf(kept.files).read).toEqual(["Item"]);
   expect(kept.assumption?.chosen).toMatch(
     /^Anyone can read the Item records without signing in: they could not be closed/,

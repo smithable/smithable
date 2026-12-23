@@ -105,6 +105,21 @@ it("follows a genuine return after an old-context navigation was refused", () =>
   expect(follow.receive(message("/customers", 2, 1), 1)).toBe("/customers");
 });
 
+it("a restored place stays through the reloaded page's first report, until the page is left (T4948)", () => {
+  const follow = new PreviewNavigation("/customers/new");
+  expect(follow.receive(message("/customers/new", 0), 0)).toBeUndefined();
+  expect(follow.receive(message("/orders", 1), 0)).toBe("/orders");
+});
+
+it("signing in on the way back to a page is no move from it (T4948)", () => {
+  const follow = new PreviewNavigation("/customers/new");
+  const signIn = "/sign-in?redirect=%2Fcustomers%2Fnew";
+  expect(follow.receive(message(signIn, 0), 0)).toBeUndefined();
+  expect(follow.receive(message("/customers/new", 1), 0)).toBeUndefined();
+  expect(follow.receive(message(signIn, 2), 0)).toBeUndefined();
+  expect(follow.receive(message("/orders", 3), 0)).toBe("/orders");
+});
+
 it("retires superseded documents even before their current editor context arrives", () => {
   const follow = new PreviewNavigation();
   expect(follow.receive(message("/customers", 0, 0, "first"), 1)).toBeUndefined();

@@ -47,8 +47,9 @@ export const COMMANDS: Command[] = [
       "Say what the app's own code (src/custom/) newly uses that it may not, a line each, with what",
       "to use instead. Fails when there is any; nothing is installed, so a commit hook can call it.",
       "--no-plugins runs none of the project's code: it fails when the project declares a plugin.",
+      "--no-own holds the owner's own files (smithable own) to it too, for a host that allows none.",
     ],
-    options: ["no-plugins"],
+    options: ["no-plugins", "no-own"],
   },
   {
     name: "review-assets",
@@ -446,6 +447,16 @@ export const COMMANDS: Command[] = [
       'as JSON: [{"asset": "m_…", "variants": ["w480.webp", …]}], sorted',
     ],
     options: ["json", "dir"],
+  },
+  {
+    name: "own",
+    usage: "own <file> [--back] [--yes]",
+    text: [
+      "Take one file in src/custom/ as your own, outside what custom code may use: it may use the",
+      "database directly, its access rules are yours to keep, and Smith no longer writes in it",
+      "--back holds it to the list again; either is one change that undo takes back",
+    ],
+    options: ["back", "yes", "dir"],
   },
   {
     name: "customize",

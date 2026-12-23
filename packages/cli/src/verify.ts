@@ -30,7 +30,7 @@ import {
   type Verification,
 } from "@smithable/core";
 import { findTests } from "@smithable/index";
-import { customNew, outsideBefore, outsideLines } from "./custom-code.js";
+import { customNew, outsideBefore, outsideLines, ownFiles, ownText } from "./custom-code.js";
 import { countValues, databasePath } from "./database.js";
 import { ensureRepository, git, uncommittedRefusal } from "./git.js";
 import { exec, execQuiet, execQuietWith, type Io, tool } from "./io.js";
@@ -474,14 +474,16 @@ export function surfaceCheck(dir: string, v: Verification): void {
     );
     return;
   }
-  const before = Object.keys(outsideBefore(dir) ?? {}).length;
+  const own = ownFiles(dir);
+  const before = Object.keys(outsideBefore(dir) ?? {}).filter((f) => !own.includes(f)).length;
+  const chosen = ownText(own);
   setCheck(
     v,
     "surface",
     found.length ? "failed" : "passed",
     found.length
-      ? outsideLines(found).join("\n")
-      : `The app's own code uses what it may${before ? `, apart from what ${before === 1 ? "1 file" : `${before} files`} used before there was a check` : ""}.`,
+      ? [...outsideLines(found), ...(chosen ? [chosen] : [])].join("\n")
+      : `The app's own code uses what it may${before ? `, apart from what ${before === 1 ? "1 file" : `${before} files`} used before there was a check` : ""}.${chosen && ` ${chosen}`}`,
     found.length ? { reason: "outside the approved surface" } : {},
   );
 }

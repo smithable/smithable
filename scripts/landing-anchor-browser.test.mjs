@@ -110,6 +110,9 @@ pages:
     configFile: false,
     resolve: { tsconfigPaths: true },
     plugins: [tailwind()],
+    // Its dependencies are found before the first page: found while it loads, they are bundled twice,
+    // and a page with both copies of React is emptied.
+    optimizeDeps: { entries: ["fixture.tsx"] },
     server: { host: "127.0.0.1", port: 0 },
     logLevel: "warn",
   });
@@ -128,7 +131,7 @@ pages:
       await page.route(/\/fixture-page\?/, (route) =>
         route.fulfill({
           contentType: "text/html",
-          body: `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+          body: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
             <link rel="stylesheet" href="/src/styles.css">
             <style>@media (max-width: 767px) { [data-part="wordmark"] { max-width: 8rem; } }</style>
             <div id="root">${renderPage(mode)}</div>
@@ -146,7 +149,8 @@ pages:
     const page = await open("grouped");
     const narrow = await measure(page);
     t.diagnostic(`Phone: ${JSON.stringify(narrow)}`);
-    assert.equal(narrow.lines, 3);
+    // The grouped header keeps the name on one line, shrunk or cut short (T4057).
+    assert.equal(narrow.lines, 1);
     assert.ok(narrow.height > 80);
     await page.getByRole("link", { name: "Jump to workshop" }).click();
     await settled(page);

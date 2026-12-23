@@ -103,3 +103,32 @@ public:
     /const two = tryInsertServiceHour\([^\n]+, \{ weekday: \["monday", "tuesday"\] \}\);/,
   );
 });
+
+test("a show window's records are tried one at a time where a compound key leaves room for one", () => {
+  const windowed = spec
+    .replace("    unique:", "    window: true\n    unique:")
+    .concat("  news: { articles: ServiceHour }\n")
+    .replace("    fields:\n", "    fields:\n      title: string!\n      body: markdown!\n");
+  const access = `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: private
+public:
+  pages: [hours, news]
+  read:
+    - ServiceHour: { where: { weekday: monday, service: lunch } }
+`;
+  const generated = source(windowed, access);
+  const window = generated.slice(
+    generated.indexOf('describe("ServiceHour: on show between its times"'),
+  );
+  // Three that fit the public condition at once would find no unused key (T4769).
+  expect(window).not.toMatch(/const (before|after) = insertServiceHour/);
+  for (const name of ["seen", "shown", "found"])
+    expect(window).toContain(
+      `const ${name} = (times: { windowFrom?: Date; windowUntil?: Date }) => isolatedFixture(`,
+    );
+  // Without the key they are made together, as before.
+  const roomy = source(windowed.replace("    unique: [[weekday, service]]\n", ""), access);
+  expect(roomy).toMatch(/const before = insertServiceHour/);
+  expect(roomy).not.toContain("isolatedFixture");
+});

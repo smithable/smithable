@@ -23,6 +23,7 @@ import {
   proofOnDisk,
   withoutLibraryWords,
 } from "./website-library.js";
+import { serialized, wordProbe } from "./website-probe.js";
 
 export { prepareWebsiteContext, type WebsiteContext } from "./website-context.js";
 export { replaceWebsitePersonalFiles } from "./website-personal-files.js";
@@ -48,8 +49,7 @@ const folded = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").to
  */
 export function withoutFixedWords(inputs: string, map: WebsiteContext["personalMap"]) {
   const fixed = new Set(
-    map.entries
-      .flatMap((entry) => entry.original.match(/[\p{L}\p{M}]+/gu) ?? [])
+    personalWords(map)
       .map(folded)
       .filter((word) => !inputs.includes(word)),
   );
@@ -76,7 +76,11 @@ function compilerIdentity(
   dir: string,
   context: WebsiteContext,
   library: LibraryProof | undefined,
-): { files: Map<string, { actual: string; neutral: string }>; inputs: string } {
+): {
+  files: Map<string, { actual: string; neutral: string }>;
+  inputs: string;
+  probe: () => Probe | undefined;
+} {
   const { ir, auth, content, ux, themes, plugins, samples, people } = loadSpec(dir, {
     out: () => {},
     err: () => {},
@@ -142,12 +146,11 @@ function compilerIdentity(
     ...(neutralSamples ? { samples: neutralSamples } : {}),
   };
   const actual = generateApp(ir, options);
-  const neutral = new Map(
-    generateApp(
-      { ...ir, app: { ...ir.app, name: neutralName, ...zone } },
-      { ...neutralOptions, auth: neutralAuth },
-    ).map((file) => [file.path, file]),
-  );
+  const neutralArgs = [
+    { ...ir, app: { ...ir.app, name: neutralName, ...zone } },
+    { ...neutralOptions, auth: neutralAuth },
+  ] as const;
+  const neutral = new Map(generateApp(...neutralArgs).map((file) => [file.path, file]));
   if (actual.length > 10000) throw new Error("Too many generated website files to check.");
   const files = new Map(
     actual.flatMap((file) => {
@@ -168,7 +171,63 @@ function compilerIdentity(
         : [];
     }),
   );
-  return { files, inputs: folded(JSON.stringify([ir, neutralOptions])) };
+  // Run only when a file of the exact output would stop, and then once.
+  let probed: { value: Probe | undefined } | undefined;
+  const probe = () => {
+    probed ??= { value: probeCompile(context.personalMap, neutralArgs) };
+    return probed.value;
+  };
+  return { files, inputs: folded(serialized([ir, neutralOptions])), probe };
+}
+
+const personalWords = (map: WebsiteContext["personalMap"]) =>
+  map.entries.flatMap((entry) => entry.original.match(/[\p{L}\p{M}]+/gu) ?? []);
+
+/** The compiler's output with the inserted words stood in for, and how to check it (T3983). */
+function probeCompile(
+  map: WebsiteContext["personalMap"],
+  args: Readonly<Parameters<typeof generateApp>>,
+) {
+  try {
+    const probe = wordProbe(personalWords(map), args);
+    if (!probe) return undefined;
+    const probedArgs = probe.copy(args);
+    const files = new Map(generateApp(...probedArgs).map((file) => [file.path, file.content]));
+    const proven = probe.proven(probedArgs);
+    return {
+      files,
+      restore: probe.restore,
+      withoutFixed: (text: string) =>
+        text.replace(/[\p{L}\p{M}]+/gu, (word) => (proven.has(folded(word)) ? "~" : word)),
+    };
+  } catch {
+    // Stand-ins the spec or the compiler does not take: nothing is proven.
+    return undefined;
+  }
+}
+type Probe = NonNullable<ReturnType<typeof probeCompile>>;
+
+/**
+ * Whether a file of the compiler's exact output that would stop holds only the engine's own words:
+ * its probe comes back as it exactly, and the probe, restored literal by literal, holds no one's.
+ */
+function provenEngineText(
+  name: string,
+  neutral: string,
+  probe: Probe | undefined,
+  replace: ReturnType<typeof personalReplacer>,
+): boolean {
+  const source = probe?.files.get(name);
+  if (!probe || source === undefined || probe.restore(source) !== neutral) return false;
+  return !programHasPersonalText(
+    source,
+    name,
+    (value, context) => {
+      const restored = probe.restore(value);
+      return replace(restored, context) === restored ? value : `${value}~`;
+    },
+    probe.withoutFixed,
+  );
 }
 
 /**
@@ -551,6 +610,10 @@ export function replaceWebsitePersonalArtifacts(
                 name,
                 replacePersonal,
                 expected?.actual === source ? withoutFixed : undefined,
+              ) &&
+              !(
+                expected?.actual === source &&
+                provenEngineText(name, expected.neutral, compiler?.probe(), replacePersonal)
               )
             : replacePersonal(checkedSource, matchContext) !== checkedSource;
           if (

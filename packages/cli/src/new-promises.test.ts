@@ -1,4 +1,4 @@
-import type { Assumption, Provider } from "@smithable/ai";
+import { type Assumption, describedWith, type Provider } from "@smithable/ai";
 import { expect, test, vi } from "vitest";
 import { create } from "./new.js";
 import { missingAssumption, photosAssumption } from "./new-promises.js";
@@ -81,8 +81,16 @@ test("new --describe says what its first version lacks, after the model had its 
       { out: (t) => told.push(t), err: (t) => told.push(t) },
       undefined,
       {
-        describe:
+        // With our own question answered yes, as Studio folds it in: else it is kept private (T4951).
+        describe: describedWith(
           "A public website for a roofing firm. Visitors see our projects with photos and our contact details, and send an enquiry.",
+          [
+            {
+              question: "Should people see anything without signing in?",
+              answer: "Yes, they can look",
+            },
+          ],
+        ),
         yes: true,
         unattended: true,
         installed: true,

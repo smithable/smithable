@@ -1,6 +1,6 @@
 # What custom code may use: an approved surface, and the check that holds it (design)
 
-Status: proposed 2026-12-22 (T4650). Slices 1, 2 and 3 (§7) are built. The decision it answers, of the same day: custom code that Smithable builds, through Studio or MCP, uses only approved interfaces that can be tested. An owner who writes their own code on a local checkout may have fewer limits.
+Status: proposed 2026-12-22 (T4650). All four slices (§7) are built. The decision it answers, of the same day: custom code that Smithable builds, through Studio or MCP, uses only approved interfaces that can be tested. An owner who writes their own code on a local checkout may have fewer limits.
 
 It is not like that today. This note says what the surface is, what must be made before it is enough, how it is checked, how an owner steps outside it knowingly, and how it stays the same from one release to the next.
 
@@ -173,6 +173,18 @@ The owner of a local project may go outside, one file at a time: `smithable own 
 - A host may refuse them when an app is published; the check takes that as an option. The engine's default is to allow them.
 
 **A starter may bring one.** The restaurant's read of today's menu becomes a small file of its own, apart from the section that draws it, with its tests: a draft, a menu still to come and a page the visitor may not open all give nothing. Smith can then change how the menu looks and not what is let out. If more apps need to show a part of what a visitor may not read, that is a rule for the spec and gets a note of its own.
+
+As built (`packages/cli/src/own.ts`):
+
+- What it means is said, and then it asks; without a terminal it needs `--yes`. Only a file of code that the check reads can be one: not a link, nor `src/custom/auth.ts`.
+- What the file used before there was a check stays written down while it is the owner's own, so a file given back is held to just what it was.
+- `verify` says "by the owner's choice", since an agent reads the same words: "1 file is outside the approved surface by the owner's choice: src/custom/merge.ts." Studio's release review names the files too, and they never hold up publishing.
+- Smith's draft is refused when it changes, deletes or replaces such a file, or takes one from a file that did not before: by an import, a re-export, a type or `import.meta.glob`. What another file already passes on from one is not followed.
+- An undo through MCP is refused when it would make a file the owner's own again, asked once the project is held. The owner's own undo does it.
+- The mark is for the file that was there: when that is gone, the mark goes before anything is written in its place.
+- What decides what such a file lets out belongs in it, since Smith may change the files beside it. The restaurant's takes nothing from `src/custom/`.
+- The option for a host is `smithable custom-code --no-own`: such files are held to the list as any other.
+- A starter brings its mark in `examples/<name>/.smithable/custom-code.json`, for the plain starter only, as its code.
 
 ## 6. How it stays the same
 

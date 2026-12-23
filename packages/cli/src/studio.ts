@@ -40,10 +40,12 @@ import { improvements } from "./improvements.js";
 import { answersOnIpv6, devServer, type Io, lapFrom, portTaken } from "./io.js";
 import { checkKeptAfterChanges } from "./kept-run.js";
 import { MARKS } from "./look-rules.js";
+import { DRAFTS, RESUMES, readMark, removeMark, writeMark } from "./making-mark.js";
 import { mcpServer } from "./mcp.js";
 import { hostedMediaSource, mediaSyncer } from "./media-cache.js";
 import type { ModelProgress } from "./model-progress.js";
 import { openQuestions } from "./new.js";
+import { starterFor } from "./new-access.js";
 import { closeOldVersion, OLD_HOST, oldVersionsOffered } from "./old-version.js";
 import { projectFiles } from "./op.js";
 import type { RuntimeStage } from "./op-flags.js";
@@ -76,6 +78,7 @@ import { sampleRunner } from "./sample-run.js";
 import {
   childOptions,
   loadsNoProjectCode,
+  projectUser,
   readOwn,
   readTreeOrNone,
   readTreeText,
@@ -779,6 +782,24 @@ export async function studio(
   /** What the person typed while their app was being made, to be made once it is in place. */
   let waiting: string[] = [];
   let asked: Asked | undefined;
+  /** Studio is stopping: a making that ends now is left in its mark for the next start. */
+  let stopping = false;
+  /** A mark that could not be removed: the project stays closed, so that nothing is replaced. */
+  let held = false;
+  /**
+   * The making is over: where it failed the words stay for Smith's box, and its mark goes before
+   * the project opens to changes again.
+   */
+  const endMaking = (failed?: string) => {
+    try {
+      // The words first: a mark goes only once they are safe without it.
+      if (failed) changeTree([{ path: describedFile, data: failed }]);
+      removeMark(dir);
+    } catch (error) {
+      held = true;
+      log(String(error));
+    }
+  };
   /** A local model's progress, while its call runs: the making's stage stays as it is (T2913). */
   const showModel = (model?: ModelProgress) => {
     if (!making || making.stage === "failed") return;
@@ -825,6 +846,7 @@ export async function studio(
         },
         undefined,
         showModel,
+        () => stopping,
       ),
     ).finally(() => {
       replacing = false;
@@ -833,6 +855,8 @@ export async function studio(
       ctx.lookProject = randomUUID();
       said = [];
     }
+    // Stopped in the middle: the project stays closed, and the next start takes the making up.
+    if (stopping && !result.ok) return result;
     // Refused (nothing was touched) or failed: it can be asked again.
     if (!result.ok) replaceable = true;
     writePreviewConfig();
@@ -850,6 +874,7 @@ export async function studio(
       fallback = notice;
       keepFallback(fallback);
     }
+    if (making) endMaking(result.ok ? undefined : making.description);
     await settledAndRenders();
     // The log starts with the person's app: nothing of the app that was here, and nothing
     // of what the dev server said while the files under it were being exchanged.
@@ -887,17 +912,24 @@ export async function studio(
       answer = resolve;
     });
     answer = undefined;
-    return {
-      ...to,
-      ...(starter ? { starter } : {}),
-      describe: describedWith(
-        description,
-        open.questions.map((q, i) => ({ question: q.question, answer: answers[i] ?? "" })),
-      ),
-    };
+    const describe = describedWith(
+      description,
+      open.questions.map((q, i) => ({ question: q.question, answer: answers[i] ?? "" })),
+    );
+    // A public starter picked here is weighed again, now with what was answered (T4951).
+    const picked = to.starter ?? (starter && starterFor(describe, starter).name);
+    return { ...to, ...(picked ? { starter: picked } : {}), describe };
   };
   /** Takes a described app on and answers for it later, through `making`. */
-  const startMaking = (to: Asked) => {
+  const startMaking = (to: Asked, drafts = 0, resumes = 0) => {
+    // On disk before the answer says it is taken on: the service counts on it from there.
+    try {
+      writeMark(dir, to, drafts, resumes);
+    } catch (error) {
+      // Not taken on: who asked makes the app another way.
+      replaceable = true;
+      throw error;
+    }
     asked = to;
     replaceable = false;
     making = {
@@ -911,6 +943,8 @@ export async function studio(
       const settled = await settle(to);
       // Tried again, it is not asked again; and the bar runs from where the draft begins.
       asked = { ...settled, ask: false };
+      if (stopping) return;
+      writeMark(dir, asked, drafts + 1, resumes);
       if (making) {
         const { questions: _, ...rest } = making;
         making = { ...rest, stage: "drafting", since: new Date().toISOString() };
@@ -919,8 +953,10 @@ export async function studio(
       return replaceWith(settled);
     };
     void make().catch((error) => {
-      replaceable = true;
       log(String(error));
+      if (stopping) return;
+      replaceable = true;
+      if (making) endMaking(making.description);
       if (making)
         making = {
           ...making,
@@ -1039,6 +1075,16 @@ export async function studio(
         res.once("close", () => clients.delete(res));
         return;
       }
+      // Held: a mark may still be there, so nothing at all changes the project.
+      if (
+        held &&
+        !["GET", "HEAD"].includes(req.method ?? "GET") &&
+        url.pathname !== "/api/feedback"
+      )
+        return json(
+          { ok: false, output: "This app cannot be changed just now. Open it again in a moment." },
+          409,
+        );
       if (await peopleRoute(ctx, exchange)) return;
       // While a described app is being made, the project here is not the person's yet:
       // nothing else changes it (what they type waits on the page until it is in place).
@@ -1238,7 +1284,7 @@ export async function studio(
       if (req.method === "POST" && url.pathname === "/api/making/retry") {
         if (making?.stage !== "failed" || !asked)
           return json({ ok: false, output: "Nothing is waiting to be tried again." }, 409);
-        startMaking(asked);
+        startMaking({ ...asked, interrupted: false });
         return json({ ok: true, accepted: true }, 202);
       }
       if (await changesRoutes(ctx, exchange)) return;
@@ -1268,11 +1314,58 @@ export async function studio(
     }
   });
   server.listen(port, options.host ?? "127.0.0.1");
+  // A making the last Studio did not finish (T4956): taken up before any request is answered.
+  // Only where its mark can be trusted to replace the project: a hosted workspace's is Studio's own
+  // file; elsewhere only a Studio started as replaceable does, so a project that someone hands
+  // over cannot replace itself.
+  let cutOff: ReturnType<typeof readMark>;
+  try {
+    cutOff = readMark(dir);
+  } catch (error) {
+    // There may be one: nothing is changed until it can be read.
+    held = true;
+    log(String(error));
+  }
+  if (cutOff) {
+    const trusted = Boolean(projectUser()) || options.replaceable === true;
+    const interrupted = cutOff.drafts >= DRAFTS || cutOff.resumes >= RESUMES;
+    if (
+      trusted &&
+      !hasGenerationReceipt(dir) &&
+      cutOff.drafts <= DRAFTS &&
+      cutOff.resumes <= RESUMES
+    ) {
+      try {
+        startMaking(
+          { ...cutOff.to, wait: false, ...(interrupted ? { ask: false, interrupted } : {}) },
+          interrupted ? DRAFTS : cutOff.drafts,
+          cutOff.resumes + 1,
+        );
+      } catch (error) {
+        // The mark stays for the next start; the words are put in Smith's box too.
+        held = true;
+        log(String(error));
+        try {
+          if (!described()) changeTree([{ path: describedFile, data: cutOff.to.describe }]);
+        } catch (failed) {
+          log(String(failed));
+        }
+      }
+    } else {
+      // Not taken up, now or later, since the project opens to changes: the words are kept.
+      // Words already saved are not written over.
+      endMaking(described() ? undefined : cutOff.to.describe);
+    }
+  }
   if (options.host && !studioToken())
     io.err(`Studio listens on ${options.host} without a token (--insecure).\n`);
   io.out(`Smithable Studio: http://localhost:${port} (the app's preview runs on ${preview})\n`);
   await new Promise<void>((resolve) => {
-    for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => resolve());
+    for (const signal of ["SIGINT", "SIGTERM"] as const)
+      process.once(signal, () => {
+        stopping = true;
+        resolve();
+      });
   });
   previewServer.close();
   ctx.inkWash.clear();

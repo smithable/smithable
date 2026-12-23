@@ -31,7 +31,7 @@ import {
   visitorWarnings,
 } from "@smithable/core";
 import { noSignIn, summarize } from "@smithable/index";
-import { customNew, outsideLines } from "./custom-code.js";
+import { customNew, outsideLines, ownFiles } from "./custom-code.js";
 import { gitRead } from "./git.js";
 import { maintenanceInfo } from "./maintenance.js";
 import { lostFields } from "./op.js";
@@ -621,6 +621,8 @@ export function releaseReview(dir: string, options: { hosted?: boolean } = {}) {
             }) ?? [],
           )
         : [],
+    // The files the owner has taken as their own (smithable own): told, and no reason to stop.
+    ownFiles: ownFiles(dir),
     assets: assetReview(dir),
     // Generated pictures that would present the owner's work, each with a choice (§6 of picture-kinds.md).
     pictures: current.ir ? picturesToReview(current.ir, current.content, current.ux) : [],
