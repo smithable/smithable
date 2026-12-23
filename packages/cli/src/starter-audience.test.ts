@@ -405,10 +405,10 @@ test("a starter by its own description stays as it is; an edited one opens nothi
   vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
   try {
     const own = STARTER_TEXTS.booking?.text ?? "";
-    const auth = async (describe: string, answers?: string) => {
+    const auth = async (describe?: string, answers?: string, starter?: string) => {
       const dir = join(tempDir("own-words-"), "app");
       const told: string[] = [];
-      await create(dir, { out: (t) => told.push(t), err: () => {} }, undefined, {
+      await create(dir, { out: (t) => told.push(t), err: () => {} }, starter, {
         describe,
         answers,
         yes: true,
@@ -426,6 +426,17 @@ test("a starter by its own description stays as it is; an edited one opens nothi
       expect((await auth(own, answer)).auth, answer).not.toMatch(/^ {2}read:/m);
     }
     expect((await auth(chosen(own))).auth).toMatch(/^ {2}read:/m);
+    // Named, with no description: as it is with no answer, closed and said with any.
+    for (const name of ["booking", "status", "marketplace", "records"]) {
+      const plain = await auth(undefined, undefined, name);
+      expect(plain.auth, name).toMatch(/^ {2}read:/m);
+      expect(plain.told).not.toMatch(/kept private/);
+      for (const answer of ["No, nothing", "Not sure", "Yes, they can look"]) {
+        const named = await auth(undefined, answer, name);
+        expect(named.auth, `${name} ${answer}`).not.toMatch(/^ {2}read:/m);
+        expect(named.told).toMatch(/kept private until .* To open them: Who can, under No code/);
+      }
+    }
     const edited = await auth(own.replace("a blog and a contact form", "a contact form"));
     expect(edited.told).toMatch(/with what your description changes/);
     expect(edited.auth).not.toMatch(/^ {2}read:/m);

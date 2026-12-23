@@ -627,6 +627,18 @@ export async function create(
   if (website?.contentMode === "sample" && description)
     description = replaceSitePersonalText(description, website.personalMap, { context: "text" });
   let files = saved?.files ?? prepared ?? (STARTERS[name] as Record<string, string>);
+  // What does not pass the draft below is kept private here (T4951): a starter named with answers
+  // and no description, and a draft previewed by a version that still read the words for it.
+  const words = saved
+    ? saved.description
+    : options.answers && !description
+      ? answeredWith("", options.answers)
+      : undefined;
+  if (words !== undefined) {
+    const kept = keptPrivate(files, words);
+    files = kept.files;
+    if (kept.assumption) io.out(`${kept.assumption.question} ${kept.assumption.chosen}\n`);
+  }
   const fullWebsiteImport = website?.contentMode === "full" && !options.websiteOwnerDescription;
   const rejectInvalidWebsite = (draft: Record<string, string>): boolean => {
     if (!fullWebsiteImport) return false;
