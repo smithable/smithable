@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describedWith, visitorsQuestion } from "@smithable/ai";
-import { validateAuth } from "@smithable/core";
+import { validateAuth, validateSpec, visitorWarnings } from "@smithable/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { run } from "./cli.js";
 import { create } from "./new.js";
@@ -294,6 +294,33 @@ public:
   const still = keptPrivate(limited, asked("Yes, they can look")("A public cafe"));
   expect(reads(still.files)).toEqual(["Dish", "Review", "Project"]);
   expect(still.files["smithable.auth.yml"]).toMatch(/Review: \{ where: \{ status: approved \} \}/);
+});
+
+test("what signed-in members add opens with our Yes, and its personal data is still warned about", () => {
+  const files = {
+    "smithable.yml":
+      "smithable: 0.1\napp: { name: A, description: B }\nmodels:\n  Item: { fields: { name: string!, contact: email! } }\npages:\n  items: { crud: Item }\n",
+    "smithable.auth.yml":
+      "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: all, member: { pages: all, create: all } }\ndefaultRole: member\nadmins: [owner@example.org]\npublic:\n  pages: [items]\n  read: [Item]\n",
+  };
+  const row = (answer: string) => {
+    const kept = keptPrivate(files, asked(answer)("A marketplace")).files;
+    const { ir } = validateSpec({ path: "smithable.yml", text: kept["smithable.yml"] ?? "" });
+    if (!ir) throw new Error("The spec is not valid.");
+    const { auth, diagnostics } = validateAuth(
+      { path: "smithable.auth.yml", text: kept["smithable.auth.yml"] ?? "" },
+      ir,
+    );
+    if (!auth) throw new Error("The access rules are not valid.");
+    // What a person is told before Publish.
+    return { reads: auth.public.read, warned: visitorWarnings(ir, auth, diagnostics) };
+  };
+  const yes = row("Yes, they can look");
+  expect(yes.reads).toEqual(["Item"]);
+  expect(yes.warned.map((w) => w.code)).toContain("public-personal-data");
+  const no = row("No, nothing");
+  expect(no.reads).toEqual([]);
+  expect(no.warned.map((w) => w.code)).not.toContain("public-personal-data");
 });
 
 test("no starter shows visitors what visitors send in: a yes changes none of them", () => {
