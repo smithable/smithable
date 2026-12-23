@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { REFERENCE } from "@smithable/ai";
-import { SECTIONS, YamlEditor } from "@smithable/core";
+import { builtInKey, YamlEditor } from "@smithable/core";
 import { type Coder, coderFromEnv, runCoderLocked } from "./code.js";
 import { generate } from "./generate.js";
 import { exec, type Io, tool } from "./io.js";
@@ -46,7 +46,7 @@ async function teachLocked(
     io.err(`There is no ${key}: section in smithable.yml to teach.\n`);
     return 2;
   }
-  if (key === "smithable" || SECTIONS.some((s) => s.key === key)) {
+  if (builtInKey(key)) {
     io.err(`"${key}" is built into Smithable.\n`);
     return 1;
   }

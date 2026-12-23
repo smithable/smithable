@@ -5,8 +5,14 @@ import { modelAccess } from "../access.js";
 import type { AuthIR } from "../auth.js";
 import { confirmPlaceholderProblem } from "../confirm-text.js";
 import type { Entry, ParseContext } from "../context.js";
-import { channelsOf, type ModelIR, type OutgoingIR, type SpecIR, USER_MODEL } from "../ir.js";
-import { titleField } from "../samples.js";
+import {
+  channelsOf,
+  type ModelIR,
+  type OutgoingIR,
+  type SpecIR,
+  titleField,
+  USER_MODEL,
+} from "../ir.js";
 import { notSendable, workedOutFrom, workedOutRefused } from "../sections/outgoing.js";
 import { didYouMean } from "../suggest.js";
 import { placeholdersOf } from "../template.js";

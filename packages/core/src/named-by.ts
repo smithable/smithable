@@ -1,6 +1,5 @@
 import { YamlEditor } from "./edit.js";
-import type { ModelIR, SpecIR } from "./ir.js";
-import { titleFieldByRule } from "./samples.js";
+import { type ModelIR, type SpecIR, titleFieldByRule } from "./ir.js";
 
 /**
  * The title rule before 2026-10-21 (docs/design/inference.md): a short text field called like a

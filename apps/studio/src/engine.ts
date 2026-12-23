@@ -143,6 +143,7 @@ function usePlugins(declared: Project["plugins"] = []): SpecPlugin[] | undefined
             }
           ).default,
           p.name,
+          p.name,
         ),
       ),
     ).then((plugins) => current && setLoaded({ key, plugins }));

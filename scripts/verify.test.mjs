@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -532,3 +532,102 @@ test("verify.sh never lets pnpm install: its own setting overrides an inherited 
     assert.ok(r.deps.length > 0 && r.deps.every((d) => d === "false"), `${inherited}: ${r.deps}`);
   }
 });
+
+// T5033: three worktrees share one gate folder; `pnpm` stands in for a lint that runs until released.
+async function places(body) {
+  const root = mkdtempSync(join(tmpdir(), "smithable-places-"));
+  const write = (file, text, mode = 0o644) => {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text, { mode });
+  };
+  const clean = Object.fromEntries(Object.entries(env).filter(([k]) => k !== "CI"));
+  const runs = [];
+  const start = (name) => {
+    const dir = join(root, name);
+    write(`${name}/scripts/verify.sh`, verify, 0o755);
+    write(`${name}/scripts/gate.sh`, "#!/bin/sh\nexit 0\n", 0o755);
+    write(`${name}/scripts/mark-verified.sh`, "#!/bin/sh\necho tree\n", 0o755);
+    write(`${name}/scripts/embed.mjs`, "");
+    write(`${name}/node_modules/.bin/biome`, "", 0o755);
+    write(
+      `${name}/bin/pnpm`,
+      `#!/bin/sh\necho $$ > ${root}/${name}.stub\nwhile [ ! -e ${root}/${name}.release ] && [ -d ${root} ]; do sleep 0.2; done\n`,
+      0o755,
+    );
+    // A commit that origin/main names too: nothing is changed, so --lint is the lint alone.
+    for (const args of [
+      ["init", "-q"],
+      ["add", "-A"],
+      ["commit", "-qm", "main"],
+      ["update-ref", "refs/remotes/origin/main", "HEAD"],
+    ]) {
+      const git = ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args];
+      assert.equal(spawnSync("git", git, { env: clean }).status, 0, args.join(" "));
+    }
+    const child = spawn("bash", ["scripts/verify.sh", "--lint"], {
+      cwd: dir,
+      env: {
+        ...clean,
+        PATH: `${join(dir, "bin")}:${clean.PATH}`,
+        GATE_HOME: root,
+        SESSION: name,
+        VERIFY_LINT_POLL: "1",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const run = { child, out: "", done: new Promise((ok) => child.on("exit", ok)) };
+    child.stdout.on("data", (d) => {
+      run.out += d;
+    });
+    child.stderr.on("data", (d) => {
+      run.out += d;
+    });
+    runs.push(run);
+    return run;
+  };
+  const until = async (what) => {
+    // Long: this runs beside everything else a machine does; it ends the moment the thing is there.
+    for (let i = 0; i < 1200 && !what(); i++) await new Promise((ok) => setTimeout(ok, 100));
+    assert.ok(what(), `not reached: ${runs.map((r) => r.out).join("|")}`);
+  };
+  // The stub's file is there before its number is in it.
+  const stub = (name) => join(root, `${name}.stub`);
+  const linting = (name) =>
+    existsSync(stub(name)) && readFileSync(stub(name), "utf8").endsWith("\n");
+  try {
+    const a = start("a");
+    const b = start("b");
+    await until(() => linting("a") && linting("b"));
+    const c = start("c");
+    await until(() => c.out.includes("waiting for one of the 2 lint places"));
+    assert.match(c.out, /held by: .*\ba in .*/);
+    assert.ok(!linting("c"), "the third run does not lint while both places are held");
+    await body({ a, b, c, root, write, until, linting });
+  } finally {
+    for (const name of ["a", "b", "c"]) write(`${name}.release`, "");
+    await Promise.all(runs.map((r) => r.done));
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+// Without flock (macOS) there is no queue to test.
+const skip = spawnSync("flock", ["--version"]).status !== 0;
+
+test("a third lint run waits its turn, says who holds the places, and finishes", { skip }, () =>
+  places(async ({ a, c, write, until, linting }) => {
+    write("a.release", "");
+    await a.done;
+    await until(() => linting("c"));
+    write("c.release", "");
+    assert.equal(await c.done, 0, c.out);
+  }),
+);
+
+test("a killed run frees its place though its child lives on", { skip }, () =>
+  places(async ({ a, root, until, linting }) => {
+    const stub = Number(readFileSync(join(root, "a.stub"), "utf8"));
+    a.child.kill("SIGKILL");
+    await until(() => linting("c"));
+    assert.doesNotThrow(() => process.kill(stub, 0), "the killed run's child is still there");
+  }),
+);

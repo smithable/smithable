@@ -118,6 +118,8 @@ The app posts JSON to the address set for `statusFeed`:
   "mark": "3f0c…" }
 ```
 
+A call that is tried again can arrive after a later one about the same record, so a receiver orders calls by the body's `at`, not by when they arrive.
+
 The record is as the API shows it. The mark stands for the entry as it is now ([below](#limit-what-a-target-may-be-sent)); a receiver may leave it. Each call carries three headers:
 
 - **`X-Event`**: the entry's name.

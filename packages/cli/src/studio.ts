@@ -10,6 +10,8 @@ import {
   builtInThemes,
   KEPT_PATH,
   type OperationArgs,
+  PLUGIN_IMPORTS,
+  pluginImports,
   themeThumbnail,
   type Verification,
   validateSpec,
@@ -189,11 +191,15 @@ export function refusal(
 /**
  * A declared plugin's code as Studio serves it to the tab: the project's own file, or none, and
  * none where Studio loads no project code (hosted, beside a secret): the tab is Studio's origin.
+ * A file that imports or requires is not handed over: the tab gets a module that says why.
  */
-export const projectPlugin = (dir: string, name: string): Buffer | undefined =>
-  !loadsNoProjectCode() && declaredPlugins(dir).includes(name)
-    ? readTreeOrNone(pluginPath(dir, name))
-    : undefined;
+export const projectPlugin = (dir: string, name: string): Buffer | undefined => {
+  if (loadsNoProjectCode() || !declaredPlugins(dir).includes(name)) return undefined;
+  const code = readTreeOrNone(pluginPath(dir, name));
+  return code && pluginImports(code.toString("utf8"))
+    ? Buffer.from(`throw new Error(${JSON.stringify(PLUGIN_IMPORTS)});\n`)
+    : code;
+};
 
 /** The plugins the tab imports, with a version for its module cache; none where projectPlugin serves none. */
 export const tabPlugins = (dir: string): { name: string; version: number }[] =>
