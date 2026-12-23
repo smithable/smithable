@@ -298,6 +298,11 @@ const setHeroButtons: Operation<{
       const path = [...at, key];
       if (target === "none" && section)
         throw new OperationError(`"none" takes the button away: name no section with it.`);
+      // Without a page of its own its button still opens one, the app's first.
+      if (target === "none" && hero.kind === "callToAction")
+        throw new OperationError(
+          "A call to action always has its button: remove the section instead (removeSection).",
+        );
       // Only a hero says it has no first button; elsewhere none is a button not given.
       if (target === "none" && (key === "secondButton" || hero.kind !== "hero")) {
         if (spec.has(path)) spec.removeAndPrune(path, at.length);

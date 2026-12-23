@@ -141,7 +141,12 @@ export function openButtons(files: ProjectFiles, done: Step[]): ProjectFiles {
     const to = [...(own ? [own] : []), ...pages].find(formOn);
     // One button to the form is enough: a hero's second one is left out beside it.
     const beside = key === "secondButton" && own?.sections.find((s) => s.name === section.name);
-    const twice = beside && to && beside.buttonSection === formOn(to) && !beside.hideButton;
+    const twice =
+      beside &&
+      to &&
+      !beside.hideButton &&
+      (beside.button ?? page) === to.id &&
+      beside.buttonSection === formOn(to);
     const led =
       to && !twice ? { [key]: to.id, [`${key}Section`]: formOn(to) as string } : { [key]: "none" };
     if (section.kind === "callToAction" && !to)

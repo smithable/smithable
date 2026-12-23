@@ -755,6 +755,22 @@ pages:
   expect(led.auth).toBe(files(form).auth);
   expect(openButtons(led, [])).toBe(led);
 
+  // A second button goes only where the first leads to that same form, not to one of its name elsewhere.
+  const two = (first: string) =>
+    parts(
+      openButtons(
+        {
+          ...files(form, "front, about"),
+          spec: spec(form)
+            .replace(/^( +)button: works\n/m, `$1button: ${first}\n`)
+            .concat("  about:\n    landing:\n      contact:\n        form: Letter\n"),
+        },
+        [],
+      ),
+    ).hero;
+  expect(two("{ page: about, section: contact }")).toEqual(["about", "contact", "front"]);
+  expect(two("{ section: contact }")).toEqual(["front", "contact"]);
+
   // None: the buttons are left out, and a call to action, which is nothing without one.
   const bare = openButtons(files(""), []);
   expect(parts(bare)).toEqual({ hero: ["none"], half: [], footer: [] });

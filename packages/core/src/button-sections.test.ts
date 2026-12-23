@@ -99,13 +99,12 @@ test("setHeroButtons sets the button of a call to action or a picture with text,
   const led = applied("setHeroButtons", { ...at, buttonSection: "visit" }, more);
   expect(partOf(led)).toMatchObject({ button: "home", buttonSection: "visit" });
   expect(heroOf(led)).toEqual(heroOf(more));
-  expect(partOf(applied("setHeroButtons", { ...at, button: "none" }, more))?.button).toBe(
-    undefined,
-  );
   const refused = (args: Record<string, string>) => {
     const result = applyOperation({ spec: more }, "setHeroButtons", { page: "home", ...args });
     return result.ok ? "" : result.message;
   };
+  // Without a page of its own it would still open the app's first.
+  expect(refused({ section: "callToAction", button: "none" })).toContain("remove the section");
   expect(refused({ section: "visit", button: "about" })).toContain("has no button");
   expect(refused({ section: "nothing", button: "about" })).toContain("no section named");
   expect(refused({ section: "callToAction", secondButton: "about" })).toContain(
