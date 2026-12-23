@@ -282,6 +282,7 @@ interface Snapshot {
  */
 export function applyMigrations(dir: string, io: Say): boolean | undefined {
   let sqlite: { pragma(s: string): unknown; close(): void } | undefined;
+  let turn: { exec(s: string): unknown; close(): void } | undefined;
   try {
     const load = createRequire(join(resolve(dir), "package.json"));
     const Database = load("better-sqlite3");
@@ -304,6 +305,11 @@ export function applyMigrations(dir: string, io: Say): boolean | undefined {
         tags,
         complete,
       );
+    // The app's server may start in this moment and migrate too: one at a time, as it does itself.
+    turn = new Database(join(data, "db", "migrating.lock"), { timeout: 60_000 });
+    turn?.exec("BEGIN EXCLUSIVE");
+    if (dropDoubles(sqlite as unknown as Ledger))
+      io.err("A migration was listed twice as applied: the copy was taken off the list.\n");
     // Before any migration SQL runs, and after: a refusal is final, the app's own startup does not retry it.
     const before = check(false);
     if (before) {
@@ -332,12 +338,32 @@ export function applyMigrations(dir: string, io: Say): boolean | undefined {
   } finally {
     sqlite?.pragma("foreign_keys = ON");
     sqlite?.close();
+    turn?.close();
   }
 }
 
 interface Ledger {
   prepare(s: string): { all(): { hash: string; created_at: number }[]; get(): unknown };
+  exec(s: string): unknown;
 }
+
+/**
+ * Before they took turns, the app's server and Studio could both apply one migration (T5057): it
+ * ran twice, its row is there twice, and every later change was refused. An exact copy of a row
+ * (hash and time; no two entries of a journal share a time) is only that, so the copy goes. No
+ * other row, and no data, is touched.
+ */
+function dropDoubles(db: Ledger): boolean {
+  if (!hasLedger(db)) return false;
+  const copies = `from __drizzle_migrations where rowid not in
+    (select min(rowid) from __drizzle_migrations group by hash, created_at)`;
+  if (db.prepare(`select 1 ${copies}`).all().length === 0) return false;
+  db.exec(`delete ${copies}`);
+  return true;
+}
+
+const hasLedger = (db: Ledger) =>
+  !!db.prepare("select name from sqlite_master where name = '__drizzle_migrations'").get();
 
 function journalTags(folder: string): string[] {
   const journal = JSON.parse(readFileSync(join(folder, "meta", "_journal.json"), "utf8")) as {
@@ -353,9 +379,7 @@ function checkLedger(
   complete: boolean,
 ): string | undefined {
   const files = read.map((f, i) => ({ ...f, tag: tags[i] ?? `#${i}` }));
-  const rows = db
-    .prepare("select name from sqlite_master where name = '__drizzle_migrations'")
-    .get()
+  const rows = hasLedger(db)
     ? db.prepare("select hash, created_at from __drizzle_migrations order by rowid").all()
     : [];
   return migrationProblem(rows, files, complete);
