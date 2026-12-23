@@ -3,6 +3,7 @@
 // sent by hand (legal-1.0 section 3); "Never ask" is remembered for the person.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, StudioRequestError } from "./api";
+import { GitHubNote } from "./Feedback";
 import { Button, DialogHeader } from "./ui";
 
 export function ReportDialog({ onClose }: { onClose: () => void }) {
@@ -12,6 +13,7 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
   const focusAfterLoad = useRef(false);
   const loadVersion = useRef(0);
   const [preview, setPreview] = useState("");
+  const [github, setGithub] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string>();
   const [stale, setStale] = useState(false);
@@ -26,9 +28,10 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
     setLoadError(undefined);
     setPreview("");
     try {
-      const { text } = await api.report();
+      const { text, github } = await api.report();
       if (version !== loadVersion.current) return;
       setPreview(text ?? "");
+      setGithub(github === true);
       setStale(false);
       setError(undefined);
     } catch (reason) {
@@ -87,7 +90,9 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
           return;
         }
         setIssue(url.href);
-        setDone("The issue is ready on GitHub. Attach the app's description there if you can.");
+        setDone(
+          "The issue is ready on GitHub. It is not public until you submit it there. Attach the app's description if you can.",
+        );
         window.open(url.href, "_blank", "noopener");
       } else {
         setDone(result.message ?? "Sent. Thank you.");
@@ -143,6 +148,7 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
             {preview}
           </pre>
         )}
+        {preview && github && <GitHubNote />}
         {loading && <p role="status">Loading the report…</p>}
         {!loading && !loadError && !preview && (
           <p ref={loadNotice} tabIndex={-1} role="status">

@@ -23,6 +23,7 @@ export async function reportRoutes(ctx: StudioContext, x: Exchange): Promise<boo
     return json({
       text: built ? reportText(built) : undefined,
       choice: reportChoice() ?? "ask",
+      github: reportsTaken() && !process.env.SMITHABLE_REPORT_URL,
     });
   }
   if (req.method === "POST" && url.pathname === "/api/report") {

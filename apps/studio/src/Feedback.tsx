@@ -38,6 +38,20 @@ const NONE: Record<Part, boolean> = {
   error: false,
 };
 
+/**
+ * Said before the button where a report opens as an issue (a checkout, never a service): the text
+ * is in the link itself, so GitHub has it before anything is submitted there.
+ */
+export function GitHubNote({ mail = false }: { mail?: boolean }) {
+  return (
+    <p className="text-xs text-muted">
+      The text is in the link that opens, so GitHub gets it as soon as the issue opens, before you
+      submit it there. Once you submit it, anyone can read it.
+      {mail && " You can send it by mail instead."}
+    </p>
+  );
+}
+
 /** Report this, beside a plan or a failure of Smith's: it opens the panel and sends nothing. */
 export function ReportThis({ of }: { of: ReportOf }) {
   const [open, setOpen] = useState(false);
@@ -155,7 +169,7 @@ export function FeedbackDialog({
       result.url
         ? via === "mail"
           ? "It is ready in your mail program. Thank you."
-          : "It is ready as an issue on GitHub: send it there. Thank you."
+          : "The issue is ready on GitHub. It is not public until you submit it there. Thank you."
         : (result.message ?? "Sent to the Smithable team. Thank you."),
     );
   };
@@ -277,11 +291,7 @@ export function FeedbackDialog({
         )}
         {part("failure", "The last failure's report", info?.failure)}
         {info?.closed && <p role="status">This service takes no reports from here.</p>}
-        {info && !info.hosted && !info.closed && (
-          <p className="text-xs text-muted">
-            It opens as an issue on GitHub, which anyone can read; or send it by mail instead.
-          </p>
-        )}
+        {info && !info.hosted && !info.closed && <GitHubNote mail />}
         {busy && <p role="status">Finishing the feedback request…</p>}
         {error && <p role="alert">{error}</p>}
         {done && (
