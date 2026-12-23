@@ -95,6 +95,12 @@ test("a fix affects an app by its kit files, packages or features, read from the
   });
   // No package.json to read: may be affected.
   expect(affects(crm, fix({ stack: ["better-auth"] }))).toMatchObject({ answer: "unknown" });
+  writeFileSync(join(crm, "package.json"), `{ "packageManager": "pnpm@12.6.0" }`);
+  expect(affects(crm, fix({ stack: ["pnpm"] }))).toEqual({
+    answer: "yes",
+    reason: "The app uses pnpm.",
+  });
+  expect(affects(crm, fix({ stack: ["pn"] }))).toMatchObject({ answer: "no" });
   writeFileSync(join(crm, "smithable.yml"), "app: [\n");
   expect(affects(crm, fix({ features: ["page:crud"] }))).toMatchObject({ answer: "unknown" });
 });

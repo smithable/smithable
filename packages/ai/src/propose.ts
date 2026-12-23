@@ -33,6 +33,7 @@ import {
 import { lossProblem, lossQuestion, lostAccess } from "./access-loss.js";
 import { answerOf, operationsOf } from "./answer-operations.js";
 import { checkAudience } from "./audience.js";
+import { stageActions } from "./draft-operations.js";
 import { elsewhere } from "./elsewhere.js";
 import {
   ALREADY,
@@ -108,7 +109,15 @@ export type Proposal =
    * written for any page; where it applies is asked next (docs/design/smith-style-rules.md).
    */
   | { kind: "style"; rule: string; note?: string; usage: Usage[] }
-  | { kind: "failed"; message: string; usage: Usage[] }
+  | {
+      kind: "failed";
+      message: string;
+      usage: Usage[];
+      /** The operations of the last answer that had any, by name. */
+      tried?: string[];
+      /** The strongest model allowed gave no answer, not even one that could not be read. */
+      unreached?: true;
+    }
   /** Free building is paused on the hosted service: what, until when, and where to invite. */
   | { kind: "paused"; paused: Paused; usage: Usage[] };
 
@@ -454,6 +463,8 @@ export async function proposeChange(options: {
   // passed every check (docs/design/honest-plan.md §3).
   let named: Named = NOTHING_NAMED;
   let partial: HonestPlan["can"];
+  let steps: string[] = [];
+  const tries = () => (steps.length ? { tried: steps } : {});
   /** The end when no model managed it: a plan when parts were named, and else that he failed. */
   const ended = (message: string): Proposal =>
     named.gaps.length
@@ -464,7 +475,7 @@ export async function proposeChange(options: {
           }),
           usage,
         }
-      : { kind: "failed", message: `${message}${held}`, usage };
+      : { kind: "failed", message: `${message}${held}`, usage, ...tries(), ...unreached() };
   const gaveUp = (said: string) => {
     if (named.gaps.length) {
       claim = `\n\n${gapClaim(named)}`;
@@ -476,6 +487,9 @@ export async function proposeChange(options: {
   // could not be reached stopped for another reason.
   let held = "";
   let reached = false;
+  // Whether the strongest model allowed answered at all, readable or not: what a call used says so.
+  let strongest = false;
+  const unreached = () => (strongest ? {} : { unreached: true as const });
   const said = (options.conversation ?? [])
     .map((turn) => `Person: ${turn.request}\nSmith: ${turn.reply}`)
     .join("\n");
@@ -559,6 +573,8 @@ export async function proposeChange(options: {
       let answer: Answer;
       // A stronger model's turn after one that answered: the next provider's, or the marked call's.
       if (usage.length && (attempt === 0 ? index > 0 : climbs(attempt - 1))) options.onCloser?.();
+      const calls = usage.length;
+      const top = last && !climbs(attempt);
       try {
         answer = (answerOf(
           await completeJson(
@@ -575,10 +591,12 @@ export async function proposeChange(options: {
         problem = error instanceof Error ? error.message : String(error);
         held = "";
         reached = false;
+        strongest ||= top && usage.length > calls;
         break;
       }
       held = options.heldBack ? ` ${options.heldBack}` : "";
       reached = true;
+      strongest ||= top;
       // Words are no plan, so what is left out is said beside them.
       const beside = (text: string, steps: string[] = []) =>
         [text, ...leftLines(namedAfter(named, answer, [ALREADY, ...steps]))]
@@ -603,6 +621,8 @@ export async function proposeChange(options: {
         answer = { ...answer, kind: "none" };
       // The list as it is or from a JSON string; another shape is said, for the next round (T1718).
       const read = operationsOf(answer);
+      if (!("problem" in read) && read.operations.length)
+        steps = read.operations.flatMap(({ op }) => (typeof op === "string" ? [op] : []));
       // A stand-in for a text is giving up: the next model gets the request, and the last one a
       // second round, which a gateway sends to its stronger model (T4771).
       const hollow =
@@ -782,7 +802,7 @@ export async function proposeChange(options: {
   const message = `No model found a change that applies. ${problem}`;
   // A model that could not be reached has checked nothing: he did not manage it, and what a smaller
   // one named is no gap yet.
-  return reached ? ended(message) : { kind: "failed", message, usage };
+  return reached ? ended(message) : { kind: "failed", message, usage, ...tries(), ...unreached() };
 }
 
 /** Said when even the last model left a stand-in: he did not manage it, which is not that it cannot be done. */
@@ -946,14 +966,21 @@ function settled(
   request: string,
 ): { checked: Checked; ask?: { question: string; options: string[] }; beyond?: string } {
   if (!checked.ok) return { checked };
+  const moved = (now: Checked): Checked => {
+    if (!now.ok) return now;
+    const add = stageActions(now.files, files);
+    if (!add.length) return now;
+    const more = dryRun(files, [...now.operations, ...add]);
+    return more.ok ? more : now;
+  };
   const gap = visitorGap(files, checked.files, checked.effects, request, ({ op, args }) => {
     const result = applyOperation(checked.files, op, args);
     return result.ok ? result.files : undefined;
   });
-  if (!gap) return { checked };
+  if (!gap) return { checked: moved(checked) };
   if ("problem" in gap) return { checked, beyond: gap.problem };
   return "add" in gap
-    ? { checked: dryRun(files, [...checked.operations, gap.add]) }
+    ? { checked: moved(dryRun(files, [...checked.operations, gap.add])) }
     : { checked, ask: gap };
 }
 

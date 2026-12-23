@@ -144,14 +144,23 @@ export function affects(dir: string, fix: Fix): Answer {
   }
   if (stack.length) {
     let pkg:
-      | { dependencies?: Record<string, string>; devDependencies?: Record<string, string> }
+      | {
+          dependencies?: Record<string, string>;
+          devDependencies?: Record<string, string>;
+          packageManager?: string;
+        }
       | undefined;
     try {
       pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
     } catch {
       unread ??= "The app's package.json could not be read.";
     }
-    const found = stack.find((p) => pkg?.dependencies?.[p] ?? pkg?.devDependencies?.[p]);
+    const found = stack.find(
+      (p) =>
+        pkg?.dependencies?.[p] ??
+        pkg?.devDependencies?.[p] ??
+        pkg?.packageManager?.startsWith(`${p}@`),
+    );
     if (found) return { answer: "yes", reason: `The app uses ${found}.` };
   }
   if (unread) return { answer: "unknown", reason: unread };

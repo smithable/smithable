@@ -405,6 +405,8 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       );
     case "record-kinds":
       return (await import("./record-kinds.js")).recordKinds(dir, io);
+    case "custom-code":
+      return (await import("./security.js")).customCodeCommand(dir, io, values.plugins === false);
     case "review-assets":
       return values.approve
         ? approveAssetReviewCommand(dir, values.approve, io)
@@ -694,6 +696,7 @@ const CONFIG = {
     use: { type: "boolean" },
     "with-pictures": { type: "boolean" },
     pictures: { type: "boolean" },
+    plugins: { type: "boolean" },
     "from-draft": { type: "boolean" },
     restyle: { type: "string" },
     style: { type: "string" },

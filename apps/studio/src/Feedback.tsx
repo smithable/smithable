@@ -3,6 +3,8 @@
 // (the Changes lines), the spec files as a report sends them, and the last failure's report. It
 // goes where Report this goes (cli/src/report.ts): the service when hosted; otherwise a public
 // GitHub issue the panel says is public, or a mail. No "always" or "never": each time a choice.
+// Opened from Smith's plan or failure (docs/design/honest-plan.md §5) it says which kind it is and
+// what always goes, in Smithable's own words; the person's words are then optional.
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { useCodeModeOn } from "./code-jump";
@@ -19,13 +21,46 @@ const PART_NAME: Record<string, string> = {
   "smithable.kept.yml": "The rules you keep checked",
 };
 
+/** What a report is of: Smith's plan, or a change he did not manage. */
+export interface ReportOf {
+  id: string;
+  kind: "plan" | "failed";
+  scope?: "reference-help";
+}
+
+type Part = "changes" | "specFiles" | "failure" | "asked" | "plan" | "error";
+const NONE: Record<Part, boolean> = {
+  changes: false,
+  specFiles: false,
+  failure: false,
+  asked: false,
+  plan: false,
+  error: false,
+};
+
+/** Report this, beside a plan or a failure of Smith's: it opens the panel and sends nothing. */
+export function ReportThis({ of }: { of: ReportOf }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="ghost" onClick={() => setOpen(true)}>
+        Report this
+      </Button>
+      {open && <FeedbackDialog of={of} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
 export function FeedbackDialog({
-  changes,
+  of,
+  changes = [],
   prefill = "",
   onClose,
 }: {
+  /** A report of what Smith answered, in place of feedback on anything. */
+  of?: ReportOf;
   /** This session's Changes lines, as Changes words them. */
-  changes: string[];
+  changes?: string[];
   /** Words already said to Smith ("feedback: …"). */
   prefill?: string;
   onClose: () => void;
@@ -39,18 +74,37 @@ export function FeedbackDialog({
   const [comment, setComment] = useState(prefill);
   const [info, setInfo] = useState<{
     hosted: boolean;
+    closed?: true;
     specFiles: Record<string, string>;
     failure?: string;
+    always?: string;
+    asked?: string;
+    plan?: string;
+    error?: string;
   }>();
-  const [add, setAdd] = useState({ changes: false, specFiles: false, failure: false });
+  const [add, setAdd] = useState(NONE);
+  const [about, setAbout] = useState<"broken" | "missing">(
+    of?.kind === "plan" ? "missing" : "broken",
+  );
+  const title = of ? "Report this" : "Leave feedback";
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string>();
   const [error, setError] = useState<string>();
   const [link, setLink] = useState<string>();
+  // By its values: the object is a new one each time the opener renders.
+  const [ofId, scope] = [of?.id, of?.scope];
   useEffect(() => {
     dialog.current?.showModal();
-    api.feedback().then(setInfo, () => setInfo({ hosted: false, specFiles: {} }));
   }, []);
+  useEffect(() => {
+    if (ofId !== undefined)
+      api.smithReport(ofId, scope).then(
+        (parts) => (parts.ok ? setInfo(parts) : setError(parts.message)),
+        (e: Error) => setError(e.message),
+      );
+    else api.feedback().then(setInfo, () => setInfo({ hosted: false, specFiles: {} }));
+  }, [ofId, scope]);
+  const ready = Boolean(info && !info.closed && (of || comment.trim()));
   const hasDraft =
     !done && (comment.trim() !== initialComment.current || Object.values(add).some(Boolean));
   const close = () => {
@@ -59,22 +113,33 @@ export function FeedbackDialog({
     else dialog.current?.close();
   };
   const send = async (via: "issue" | "mail") => {
-    if (sending.current || !comment.trim() || !info || done) return;
+    if (sending.current || !ready || !info || done) return;
     sending.current = true;
     setBusy(true);
     setError(undefined);
-    const result = await api
-      .sendFeedback(
-        comment.trim(),
-        {
-          ...(add.changes ? { changes } : {}),
-          ...(add.specFiles ? { specFiles: true } : {}),
-          ...(add.failure ? { failure: true } : {}),
-        },
-        via,
-        { specFiles: info?.specFiles ?? {}, failure: info?.failure },
-      )
-      .catch((e: Error) => ({ ok: false, message: e.message, url: undefined, sent: undefined }));
+    const { changes: withChanges, failure, specFiles, ...smiths } = add;
+    const result = await (of
+      ? api.sendSmithReport({
+          id: of.id,
+          ...(of.scope ? { scope: of.scope } : {}),
+          about,
+          comment: comment.trim(),
+          ...smiths,
+          specFiles,
+          via,
+          shown: { specFiles: info.specFiles },
+        })
+      : api.sendFeedback(
+          comment.trim(),
+          {
+            ...(withChanges ? { changes } : {}),
+            ...(specFiles ? { specFiles: true } : {}),
+            ...(failure ? { failure: true } : {}),
+          },
+          via,
+          { specFiles: info.specFiles, failure: info.failure },
+        )
+    ).catch((e: Error) => ({ ok: false, message: e.message, url: undefined, sent: undefined }));
     sending.current = false;
     setBusy(false);
     if (!result.ok) {
@@ -94,11 +159,7 @@ export function FeedbackDialog({
         : (result.message ?? "Sent to the Smithable team. Thank you."),
     );
   };
-  const part = (
-    key: "changes" | "specFiles" | "failure",
-    label: string,
-    shown: string | undefined,
-  ) =>
+  const part = (key: Part, label: string, shown: string | undefined) =>
     shown === undefined ? null : (
       <div className="space-y-1">
         <label className="flex items-center gap-2 text-sm">
@@ -121,8 +182,9 @@ export function FeedbackDialog({
   return (
     <dialog
       ref={dialog}
-      aria-label="Leave feedback"
-      onClose={() => {
+      aria-label={title}
+      onClose={(event) => {
+        event.stopPropagation();
         // A platform dismiss can close without a cancelable event. Restore the editor in place.
         if (!closing.current && (sending.current || hasDraft)) {
           dialog.current?.showModal();
@@ -130,35 +192,73 @@ export function FeedbackDialog({
         } else onClose();
       }}
       onKeyDown={(event) => {
+        event.stopPropagation();
         if (event.key !== "Escape" || discard.current?.open) return;
         event.preventDefault();
-        event.stopPropagation();
         close();
       }}
       onCancel={(event) => {
         event.preventDefault();
+        event.stopPropagation();
         close();
       }}
       className="m-auto w-[min(40rem,92vw)] rounded-lg bg-panel p-0 text-fg shadow-xl backdrop:bg-black/40"
     >
       <DialogHeader
-        title="Leave feedback"
-        closeLabel="Close feedback"
+        title={title}
+        closeLabel={of ? "Close report" : "Close feedback"}
         onClose={close}
         disabled={busy}
       />
       <div className="space-y-3 p-4">
+        {of && (
+          <fieldset className="flex flex-wrap gap-4 text-sm" disabled={busy || Boolean(done)}>
+            <legend className="sr-only">What it is about</legend>
+            {(
+              [
+                ["missing", "Something is missing"],
+                ["broken", "Something is broken"],
+              ] as const
+            ).map(([kind, label]) => (
+              <label key={kind} className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="about"
+                  checked={about === kind}
+                  onChange={() => setAbout(kind)}
+                />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {info?.always && (
+          <div className="space-y-1 text-xs">
+            <p className="text-muted">This is always sent, with which of the two it is:</p>
+            <pre
+              data-always
+              className="rounded border border-line bg-surface p-2 whitespace-pre-wrap"
+            >
+              {info.always}
+            </pre>
+          </div>
+        )}
         <textarea
-          aria-label="Your feedback"
+          aria-label={of ? "Your own words, if you like" : "Your feedback"}
           value={comment}
           readOnly={busy || Boolean(done)}
           onChange={(e) => setComment(e.target.value)}
           maxLength={5000}
           rows={5}
-          placeholder="What works, what does not, what you wish it did"
+          placeholder={
+            of ? "Your own words, if you like" : "What works, what does not, what you wish it did"
+          }
           className="block w-full resize-y rounded-md border border-line-strong bg-panel px-2 py-1.5 text-sm"
         />
         <p className="text-xs text-muted">You may add, each only if you tick it:</p>
+        {part("asked", "What I asked Smith", info?.asked)}
+        {part("plan", "Smith's plan, which repeats what I asked in other words", info?.plan)}
+        {part("error", "The error", info?.error)}
         {part(
           "changes",
           "What I did in Studio this session",
@@ -176,7 +276,8 @@ export function FeedbackDialog({
             : undefined,
         )}
         {part("failure", "The last failure's report", info?.failure)}
-        {info && !info.hosted && (
+        {info?.closed && <p role="status">This service takes no reports from here.</p>}
+        {info && !info.hosted && !info.closed && (
           <p className="text-xs text-muted">
             It opens as an issue on GitHub, which anyone can read; or send it by mail instead.
           </p>
@@ -201,20 +302,13 @@ export function FeedbackDialog({
               <Button variant="ghost" disabled={busy} onClick={close}>
                 Cancel
               </Button>
-              {info && !info.hosted && (
-                <Button
-                  variant="ghost"
-                  disabled={busy || !comment.trim()}
-                  onClick={() => void send("mail")}
-                >
+              {info && !info.hosted && !info.closed && (
+                <Button variant="ghost" disabled={busy || !ready} onClick={() => void send("mail")}>
                   Send by mail
                 </Button>
               )}
-              <Button
-                disabled={busy || !comment.trim() || !info}
-                onClick={() => void send("issue")}
-              >
-                {info?.hosted ? "Send" : "Open the issue"}
+              <Button disabled={busy || !ready} onClick={() => void send("issue")}>
+                {info?.hosted || info?.closed ? "Send" : "Open the issue"}
               </Button>
             </>
           )}

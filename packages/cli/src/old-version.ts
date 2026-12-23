@@ -151,7 +151,7 @@ export function oldEnvironment(
         ["PATH", "LANG", "LC_ALL", "TZ", "TERM", "TMPDIR"].includes(name) ||
         // Node and the local package and package-manager caches.
         (name.startsWith("NODE_") && name !== "NODE_OPTIONS") ||
-        /^(pnpm_config_(?:store|virtual_store)_dir|PNPM_HOME|COREPACK_(?:HOME|ENABLE_DOWNLOAD_PROMPT))$/.test(
+        /^(pnpm_config_(?:(?:store|virtual_store)_dir|pm_on_fail)|PNPM_HOME|COREPACK_(?:HOME|ENABLE_DOWNLOAD_PROMPT))$/.test(
           name,
         ),
     ),

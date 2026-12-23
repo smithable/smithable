@@ -5014,6 +5014,30 @@ console.log(JSON.stringify({ kept: kept(), broken: db.pragma("foreign_key_check"
  * The painter's jobs without photos (T1119): the jobs page's cards and the landing's latest jobs
  * are text cards, with no empty picture slot, since no job shown has a picture yet.
  */
+/**
+ * An enquiry's page where the visitor's words can still be edited (T4776): the app's own fields
+ * are on it all the same, and the saved address and number are links.
+ */
+async function builderEnquiryFlow(base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await signInAs(page, base, "admin");
+    await open(page, `${base}/enquiries/1`);
+    const form = page.locator('[data-kit="model-form"]');
+    await form.locator('[data-field="status"] [data-part="label"]').waitFor();
+    await form.locator('[data-field="followUpOn"] [data-part="label"]').waitFor();
+    for (const kind of ["mailto:", "tel:"])
+      await form.locator(`a[href^="${kind}"]`).first().waitFor();
+    console.log("  ✓ builder: an enquiry's page shows its status, and its address and number link");
+  } catch (error) {
+    console.log(`  ✗ builder: ${error.message.split("\n")[0]}\n    at ${page.url()}`);
+    failures.push("builder enquiry flow");
+  } finally {
+    await browser.close();
+  }
+}
+
 async function painterFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -12989,6 +13013,7 @@ test("the session cookie's name and attributes", async () => {
       }
       if (example === "restaurant") await restaurantFlow(base);
       if (example === "painter") await painterFlow(dir, base);
+      if (example === "builder") await builderEnquiryFlow(base);
       if (example === "builder")
         step(
           "an app made before its contact form had an outbox gets it by one added migration",

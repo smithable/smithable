@@ -352,10 +352,13 @@ test("hosted: the install child gets the allow-listed environment only, no proxy
   vi.stubEnv("HTTPS_PROXY", "http://user:secret@proxy.example:3128");
   vi.stubEnv("npm_config_https_proxy", "http://user:secret@proxy.example:3128");
   vi.stubEnv("ANTHROPIC_API_KEY", "sk-test-secret");
+  // Without a proxy pnpm could not fetch the version an older app names: the image says to use its own.
+  vi.stubEnv("pnpm_config_pm_on_fail", "ignore");
   const { dir, envs } = app();
   state.workspace = BEFORE + POLICY;
   await update(dir);
   const names = new Set(envs().flat());
+  expect(names.has("pnpm_config_pm_on_fail")).toBe(true);
   for (const name of names) expect(name).not.toMatch(/proxy|secret|key|token|password/i);
   expect(names.has("pnpm_config_virtual_store_dir")).toBe(false);
 });

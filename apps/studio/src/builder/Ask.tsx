@@ -13,6 +13,7 @@ import {
 } from "../api";
 import { ChatLog } from "../chat/Chat";
 import { useCloser } from "../closer";
+import { type ReportOf, ReportThis } from "../Feedback";
 import type { GuideChip, GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
 import { usageReceipt } from "../receipt";
@@ -225,6 +226,7 @@ export function Ask({
    */
   ready?: Ready;
 }) {
+  const scope = helpRequest !== undefined ? ("reference-help" as const) : undefined;
   // A request half written stays when the person looks elsewhere (another tab, a mode) and
   // comes back: kept for the browser tab's session.
   const [request, setRequestState] = useState(() => {
@@ -443,7 +445,7 @@ export function Ask({
       setTurn(sent);
       const next = await api.ask(text, {
         turn: sent,
-        scope: helpRequest !== undefined ? "reference-help" : undefined,
+        scope,
         conversation: [
           ...(trace
             ? threadLines(trace, said, words)
@@ -475,6 +477,8 @@ export function Ask({
                 : undefined;
       if (trace && reply) {
         say(text, reply);
+        if (next.kind === "failed" && next.report)
+          setUnmanaged({ id: next.id, kind: "failed", ...(scope ? { scope } : {}) });
         setProposal(undefined);
         clearRequest(revision);
       }
@@ -498,6 +502,8 @@ export function Ask({
   });
   // Right after a request's changes applied, "Undo that" is offered until the next thing is sent.
   const [justApplied, setJustApplied] = useState(false);
+  // What he did not manage last, while its report can be offered: until the next thing is asked.
+  const [unmanaged, setUnmanaged] = useState<ReportOf>();
   // One per Smith on screen: his window and his floating panel can both show the guide's reason.
   const guidingHint = useId();
   // Speech (smith-speech.md, step 1): what is heard goes into the box, and is sent a moment
@@ -591,10 +597,7 @@ export function Ask({
     onApplyingChange?.(true);
     setBusy(true);
     try {
-      const result = await api.applyProposal(
-        proposal.id,
-        helpRequest !== undefined ? "reference-help" : undefined,
-      );
+      const result = await api.applyProposal(proposal.id, scope);
       // The app moved since it was proposed: the same proposal, with what it does now, asked again.
       if (result.stale && proposal.kind === "change") {
         // What it did before is not what it does now: without a new answer, none is shown.
@@ -641,9 +644,7 @@ export function Ask({
     if (proposal?.kind !== "plan") return;
     setBusy(true);
     try {
-      setProposal(
-        await api.partOfPlan(proposal.id, helpRequest !== undefined ? "reference-help" : undefined),
-      );
+      setProposal(await api.partOfPlan(proposal.id, scope));
     } catch (error) {
       setOutput((error as Error).message);
     } finally {
@@ -799,6 +800,7 @@ export function Ask({
       return;
     }
     setJustApplied(false);
+    setUnmanaged(undefined);
     // "I want to leave feedback", "feedback: <words>": the feedback panel, by rule (A 242).
     const said = feedbackRequest(request.trim());
     if (said !== undefined && onFeedback) {
@@ -1104,6 +1106,7 @@ export function Ask({
                 setProposal(undefined);
               }}
               onPart={() => void takePart()}
+              scope={scope}
               onOption={answerQuestion}
               onRefine={(more) => {
                 const detailed = `${request.trim()} (${more})`;
@@ -1111,6 +1114,11 @@ export function Ask({
                 void propose(detailed);
               }}
             />
+          </div>
+        )}
+        {unmanaged && !busy && !proposal && (
+          <div className="mr-8">
+            <ReportThis of={unmanaged} />
           </div>
         )}
         {docs && (
