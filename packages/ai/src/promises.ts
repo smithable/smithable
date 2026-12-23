@@ -21,7 +21,7 @@ import {
   withBusiness,
 } from "@smithable/core";
 import { PAGE_START } from "./language.js";
-import { readDescription, stem } from "./read-description.js";
+import { readDescription, stem, visitorsQuestion } from "./read-description.js";
 
 /** A promise the app does not keep. */
 export interface Unkept {
@@ -52,6 +52,8 @@ function asked(description: string): string {
   const said = answers
     .slice(0, READ)
     .split("\n")
+    // What visitors see is a choice, not a promise of a form or a page (T4951).
+    .filter((line) => !line.startsWith(`- ${visitorsQuestion().question}`))
     .map((line) => {
       const [, question = "", answer = ""] = /^- (.*?[?)]) (.*)$/.exec(line) ?? [];
       if (/^(yes|ja)\b/i.test(answer)) return `${question} ${answer}`;

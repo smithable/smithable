@@ -114,7 +114,7 @@ test("the starter made instead gets what was answered, and says what it closed (
   const closed = {
     part: "visitors" as const,
     question: "Who may read the Item records without signing in?",
-    chosen: "Nobody: kept private, since your description names no visitors.",
+    chosen: "Nobody: kept private until you choose to show them.",
     options: [],
   };
   const said: unknown[] = [];

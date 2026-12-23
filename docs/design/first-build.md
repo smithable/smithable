@@ -23,7 +23,7 @@ Status: 2026-09-30, proposed by Fable after Johan's "a site to show my dogs" cam
 
 ### 2.2 The draft, with the answers
 
-`draftProject` takes `description` plus `answers: { question, answer }[]`, folded into the description as "Answers: …". Everything else in the drafting stays (the strongest model, errors back with diagnostics, the two repairs, optional files dropped, the person's confirmation). The reader that needs no model takes them apart again (`readDescription`): once something was answered, records are shown without signing in only where our own question on it, by its exact text, was answered with one of its yes choices. No other question or answer opens them, and `keptPrivate` says that they were closed and where to open them. `--answers` come without their questions, so they never open anything.
+`draftProject` takes `description` plus `answers: { question, answer }[]`, folded into the description as "Answers: …". Everything else in the drafting stays (the strongest model, errors back with diagnostics, the two repairs, optional files dropped, the person's confirmation). What visitors see is decided by one thing (`visitorsMayLook`): our own question on it, by its exact text, answered with its yes choices. No words of a description, however public it sounds, and no other question or answer open anything: every way of reading them for it had a case it got wrong, and open by mistake shows people's records, while closed by mistake costs the owner a click. So a description that sounds public has that question asked, and otherwise `keptPrivate` closes what the draft or the starter left open and says where to open it. `--answers` come without their questions, so they open nothing.
 
 ### 2.3 Where the questions are asked
 

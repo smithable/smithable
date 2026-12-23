@@ -1,12 +1,14 @@
 // The starter suggestion weighs who the app is for (T767): a private description never gets a starter
 // that lets anyone read its records unsaid, and a public catalogue still gets the collection starter.
 
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   describedWith,
   draftProject,
   draftProjectByOperations,
   type Provider,
+  STARTER_TEXTS,
 } from "@smithable/ai";
 import { validateAuth, validateSpec, validateUx } from "@smithable/core";
 import { expect, test, vi } from "vitest";
@@ -29,6 +31,12 @@ vi.mock("./generate.js", async (original) => ({
   generate: vi.fn(async () => 0),
 }));
 
+/** A description with our own question on visitors answered yes, as Studio folds it in. */
+const chosen = (description: string) =>
+  describedWith(description, [
+    { question: "Should people see anything without signing in?", answer: "Yes, they can look" },
+  ]);
+
 const PRIVATE = [
   "A recipe collection for a family, with ingredients and shopping lists",
   "A list of our team's equipment and who has what",
@@ -40,7 +48,9 @@ test("a private description never gets a public starter unsaid", async () => {
     // As the questions step and Studio read it, with no model.
     const asked = await openQuestions(description);
     if (asked.starter && publicRecords(asked.starter).length)
-      expect(asked.note, description).toMatch(/is a public site: anyone can read/);
+      expect(asked.note, description).toMatch(
+        /is a public site\. Your app keeps its .* records private/,
+      );
     // As new --describe weighs the closest starter by words, whichever it was.
     for (const picked of ["records", "booking", "barbers", "marketplace"]) {
       const chosen = starterFor(description, picked);
@@ -114,32 +124,41 @@ test("a first build is as private as its description, in both draft modes", asyn
   const recipe = "A recipe collection for a family, with ingredients and shopping lists";
   for (const drafted of await drafts(recipe)) {
     expect(readable(drafted).length, "the draft itself").toBeGreaterThan(0);
-    const kept = keptPrivate(drafted, recipe, records);
+    const kept = keptPrivate(drafted, recipe);
     expect(readable(kept.files)).toEqual([]);
-    expect(kept.assumption?.chosen).toMatch(
-      /kept private, since your description names no visitors/,
+    expect(kept.assumption?.chosen).toBe(
+      "Nobody: kept private until you choose to show them. To open them: Who can, under No code.",
     );
   }
-  // The reader cannot tell for this one, and nothing was answered.
-  const team = "A status page for our servers";
-  const [whole, ops] = await drafts(team);
-  // (b) Unsettled, and the public read is the starter's own (inherited): closed.
-  const inherited = keptPrivate(whole as Record<string, string>, team, records);
-  expect(readable(inherited.files)).toEqual([]);
-  expect(inherited.assumption?.chosen).toMatch(/kept private/);
-  // (c) Unsettled, and the draft decided what is public: kept, and said the other way round.
-  const decided = keptPrivate(ops as Record<string, string>, team, records);
-  expect(readable(decided.files)).toEqual(["Thing"]);
-  expect(decided.assumption?.chosen).toBe("Anyone can read the Thing records without signing in.");
-  expect(decided.assumption?.options).toEqual(["Keep them private"]);
-  // A description that asks for visitors keeps what it asked for, unsaid.
-  const open = keptPrivate(
-    records,
+  // Closed too where the reader cannot tell, and where the description sounds public, whether the
+  // public read is the starter's own or the draft's: no words of a description open it (T4951).
+  for (const description of [
+    "A status page for our servers",
     "A public catalogue of our museum's objects for visitors to browse online",
-    records,
+    "A public list of tools that can be viewed by registered members",
+  ]) {
+    for (const drafted of await drafts(description)) {
+      const kept = keptPrivate(drafted, description);
+      expect(readable(kept.files), description).toEqual([]);
+      expect(kept.assumption?.chosen).toMatch(/kept private/);
+      // Our own question's yes keeps what the draft made, unsaid.
+      const open = keptPrivate(drafted, chosen(description));
+      expect(readable(open.files)).toEqual(readable(drafted));
+      expect(open.assumption).toBeUndefined();
+    }
+  }
+});
+
+test("a description that sounds public asks what visitors see", async () => {
+  const asked = await openQuestions(
+    "A public catalogue of our museum's objects for visitors to browse online",
   );
-  expect(readable(open.files)).toEqual(["Item"]);
-  expect(open.assumption).toBeUndefined();
+  expect(asked.questions.map((q) => q.question)).toContain(
+    "Should people see anything without signing in?",
+  );
+  // One that says it is private is not asked.
+  const inward = await openQuestions("My own collection of vinyl records, private");
+  expect(inward.questions.map((q) => q.about)).not.toContain("visitors");
 });
 
 test("a starter or a first build with no sign-in says what anyone can use, and nothing else", () => {
@@ -277,10 +296,11 @@ test("without a model, new --describe builds the starter as private as the descr
     );
     expect(northside.spec).toMatch(/^\s*name: Northside Recipes$/m);
     expect(northside.assumed).toContain("Northside Recipes, as your description names it.");
-    // A description that asks for visitors keeps the starter public.
-    const open = await build(
-      "A public catalogue of our museum's objects for visitors to browse online",
-    );
+    // A description that sounds public is kept private too; our question's yes keeps the
+    // starter public (T4951).
+    const catalogue = "A public catalogue of our museum's objects for visitors to browse online";
+    expect((await build(catalogue)).read).toEqual([]);
+    const open = await build(chosen(catalogue));
     expect(open.read).toEqual(["Item"]);
     // What visitors may save is said with what was made, asked nowhere, and changed nowhere (T3559).
     const said = /Visitors can save the list "Cards" as a spreadsheet \(Export CSV\)/;
@@ -319,7 +339,7 @@ test("a kind kept private leaves the public pages valid and showing none of it",
   const nobody = "A tool library where neighbors lend each other tools.";
   for (const [name, files] of Object.entries(STARTERS) as [string, Record<string, string>][]) {
     if (!publicRecords(name).length) continue;
-    const kept = keptPrivate(files, nobody, files);
+    const kept = keptPrivate(files, nobody);
     expect(readable(kept.files), name).toEqual([]);
     expect(closedFindings(kept.files), name).toEqual([]);
   }
@@ -341,7 +361,7 @@ test("the first builds the validator refused build and validate without a model"
     ],
   ] as const) {
     const files = STARTERS[name] as Record<string, string>;
-    const kept = keptPrivate(files, description, files);
+    const kept = keptPrivate(files, description);
     expect(readable(kept.files), description).toEqual([]);
     expect(closedFindings(kept.files), description).toEqual([]);
   }
@@ -351,23 +371,15 @@ test("a board for staff that people outside must not see is built closed (T2452)
   const description =
     "A job board for the staff of a ferry repair yard: the foreman posts jobs, mechanics claim them and mark them done. People outside the yard must not see the board.";
   const picked = starterFor(description, "marketplace").name;
-  const built = keptPrivate(
-    STARTERS[picked] as Record<string, string>,
-    description,
-    STARTERS[picked] as Record<string, string>,
-  );
-  expect(readable(built.files)).toEqual([]);
-  // The same starter is open to visitors when the description says they look.
+  const starter = STARTERS[picked] as Record<string, string>;
+  expect(readable(keptPrivate(starter, description).files)).toEqual([]);
+  // The same starter is open to visitors when that is chosen, and by no words alone.
   const open = description.replace(
     "People outside the yard must not see the board.",
     "Anyone can see the board.",
   );
-  const shown = keptPrivate(
-    STARTERS[picked] as Record<string, string>,
-    open,
-    STARTERS[picked] as Record<string, string>,
-  );
-  expect(readable(shown.files)).not.toEqual([]);
+  expect(readable(keptPrivate(starter, open).files)).toEqual([]);
+  expect(readable(keptPrivate(starter, chosen(open)).files)).not.toEqual([]);
 });
 
 test("answered that visitors see nothing, no starter leaves a record open (T4951)", () => {
@@ -379,9 +391,34 @@ test("answered that visitors see nothing, no starter leaves a record open (T4951
       const answered = describedWith(description, [
         { question: "Should people see anything without signing in?", answer: "No, nothing" },
       ]);
-      const kept = keptPrivate(starter, answered, starter);
+      const kept = keptPrivate(starter, answered);
       expect(readable(kept.files), `${name}: ${description}`).toEqual([]);
       expect(kept.assumption?.chosen).toMatch(/^Nobody: kept private/);
     }
   }
 });
+
+test("a starter by its own description stays as it is; an edited one opens nothing (T4951)", async () => {
+  vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
+  try {
+    const own = STARTER_TEXTS.booking?.text ?? "";
+    const auth = async (describe: string) => {
+      const dir = join(tempDir("own-words-"), "app");
+      const told: string[] = [];
+      await create(dir, { out: (t) => told.push(t), err: () => {} }, undefined, {
+        describe,
+        yes: true,
+        installed: true,
+        sampleData: false,
+      });
+      return { auth: readFileSync(join(dir, "smithable.auth.yml"), "utf8"), told: told.join("") };
+    };
+    expect((await auth(own)).auth).toMatch(/^ {2}read:/m);
+    const edited = await auth(own.replace("a blog and a contact form", "a contact form"));
+    expect(edited.told).toMatch(/with what your description changes/);
+    expect(edited.auth).not.toMatch(/^ {2}read:/m);
+    expect(edited.told).toMatch(/kept private until you choose to show them/);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+}, 60_000);

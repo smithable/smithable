@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { describedWith } from "./clarify.js";
-import { nameFrom, ownWords, readDescription, stem } from "./read-description.js";
+import { nameFrom, ownWords, readDescription, stem, visitorsMayLook } from "./read-description.js";
 
 test("words settle the shape, who signs in and what anyone sees; nothing is asked when all three are said", () => {
   const read = readDescription(
@@ -285,44 +285,23 @@ test("who signs in is settled by its answer, and its words are the person's own 
   );
 });
 
-test("a look said to be for some only closes, in the description itself too (T4951)", () => {
+test("no words of a description let visitors see records, however public it sounds (T4951)", () => {
+  const yes = (text: string, answer: string) =>
+    visitorsMayLook(describedWith(text, [{ question: VISITORS, answer }]));
   for (const text of [
-    "A recipe site where only members can see the recipes",
-    "A place to post things to sell. Only people I invite can see it",
-    "A public list of tools that can be viewed by members",
-    "A site with our recipes, visible to our team",
-    "A members-only site with our recipes",
+    PUBLIC,
+    "A public catalogue of our museum's objects for visitors to browse online",
     "A public list of tools that can be viewed by registered members",
     "A public list of tools that can be viewed by invited members",
     "A public list of tools that can be viewed by approved members",
-    "A public list of tools that can be seen by the board",
-    "A public list of tools, visible to paying readers",
-    "A public list of tools, visible to people in our street",
-    "A public list of tools, open to our neighbours",
-    "A public list of tools, only for registered members",
-    "A public list of tools that registered members can view",
-    "A public list of tools, accessible to staff",
-    "A public list of tools, visible after approval",
-    "A public list of tools that is shared with members",
-    "A public list of tools, limited to our club",
-    "A public list of tools that anyone in our club can browse",
-    "A public site with our recipes that people I invite can see",
-    "A site with our recipes, visible to anyone with an account",
-    "A site with our recipes that can be browsed by people who sign up",
-    "A site where people sign in to see the ads",
-  ])
-    expect(readDescription(text).visitors, text).toBe("nothing");
-  for (const text of [
-    "A gallery where not only members but anyone can see the pictures",
-    "A menu site where visitors can only look at the dishes",
-    "A public list of tools that can be viewed by anyone",
-    "A public list of tools, open to the public",
-    "A public list of tools that can be seen by all",
-    "A public list of tools, visible to everyone on the internet",
-    "A public calendar that can be viewed by week or month",
-    "A public site for our café, open for lunch and available to rent",
-    "A public catalogue of our tools. Members only see their own loans. Staff see all loans.",
-    "A site with our recipes, open to anyone who wants to look",
-  ])
-    expect(readDescription(text).visitors, text).toBe("read");
+    "A recipe site where only members can see the recipes",
+  ]) {
+    expect(visitorsMayLook(text), text).toBe(false);
+    expect(yes(text, "Yes, they can look"), text).toBe(true);
+    // Both yes buttons in Studio, chosen together.
+    expect(yes(text, "Yes, they can look, Yes, and they can send a form"), text).toBe(true);
+    for (const answer of ["Yes, they can look, No, nothing", "Yes, they can look, members only"])
+      expect(yes(text, answer), `${text} ${answer}`).toBe(false);
+  }
+  expect(yes("Our recipes. They are private.", "Yes, they can look")).toBe(false);
 });

@@ -258,7 +258,8 @@ const AUDIENCE = {
   question: "Who will sign in to it?",
   options: { "Only me": "me", "People I invite": "team", "Anyone who signs up": "members" },
 } as const;
-const VISITORS = {
+const VISITORS: Question = {
+  about: "visitors",
   question: "Should people see anything without signing in?",
   options: ["No, nothing", "Yes, they can look", "Yes, and they can send a form"],
 };
@@ -284,10 +285,12 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.toLowerCase(
 const NO = /^(no|nope|not|nobody|nothing|none|never|nej|ingen|inget|ei)(?!\p{L})/iu;
 const YES = /^(yes|yeah|yep|sure|ja|kyllä)(?!\p{L})/iu;
 
-const has = (text: string, ...sets: Set<string>[]) =>
-  (text.match(/[\p{L}\p{N}][\p{L}\p{N}’'-]*/gu) ?? []).some((w) =>
-    sets.some((words) => words.has(stem(w))),
-  );
+/** Our own yes choices and nothing else: one, or both together as Studio joins them. */
+function yesChosen(answer: string): boolean {
+  const yes = VISITORS.options.filter((option) => YES.test(option));
+  return [...yes, yes.join(", "), [...yes].reverse().join(", ")].some((all) => same(answer, all));
+}
+
 /**
  * What the answers settle, and the words left to read for the rest: a question's words count only
  * with a yes. What visitors see is never read from the words of a question or an answer (T4951): it
@@ -306,7 +309,7 @@ function heard(given: string): {
   let open = false;
   for (const { question, answer } of answers) {
     if (same(question, VISITORS.question)) {
-      open = VISITORS.options.some((option) => YES.test(option) && same(answer, option));
+      open = yesChosen(answer);
       continue;
     }
     const numbered = /^\(\d+\)$/.test(question);
@@ -324,84 +327,32 @@ export function ownWords(given: string): string {
   return heard(given).said;
 }
 
+/** The one question whose yes lets visitors see records (`visitorsMayLook`). */
+export const visitorsQuestion = (): Question => ({ ...VISITORS, options: [...VISITORS.options] });
+
 /**
- * Reads a description, with the answers folded into it (`describedWith`) read as answers. Once
- * something was answered, visitors see nothing unless our own question was answered yes, whatever
- * else is said: closed by mistake costs its owner a click, open by mistake shows people's records.
+ * Whether records may be shown without signing in (T4951): only where our own question, by its
+ * exact text, was answered with its yes choices, and the description does not say that something is
+ * private. However public a description sounds, no words of it open anything: the question is
+ * asked then. Every decision on access goes by this, never by `visitors`, which is a reading.
  */
-export function readDescription(given: string): Reading {
-  const { own, said, audience, answered, open } = heard(given);
-  if (!answered) return readWords(given);
-  const kept = !open || readWords(own, { visitors: "read" }).visitors !== "read";
-  const settled = {
-    ...(audience ? { audience } : {}),
-    visitors: kept ? "nothing" : "read",
-  } as const;
-  return { ...readWords(said, settled), visitors: settled.visitors, answered };
+export function visitorsMayLook(given: string): boolean {
+  const { own, open } = heard(given);
+  return open && readWords(own, { visitors: "read" }).visitors === "read";
 }
 
-// Who may look, said in the passive: "can be viewed by registered members". It closes unless it is
-// plainly anyone, so that an audience no list knows closes too; "viewed by week" names none.
-const SEEN_BY =
-  /\b(?:seen|viewed|viewable|browsed|read|readable|looked at|visible|shown|accessed|shared|restricted) (?:only )?(?:by|to|for|with) /gi;
-const OPEN_TO = /\b(?:available|accessible|open|limited|reserved) (?:only )?(?:to|for) /gi;
-const SEEN_ONCE = /\b(?:visible|viewable|shown|accessible) (?:only )?(?:after|once|when|if)\b/i;
-/** Whether the next few words name people. */
-const names = (whom: string) =>
-  has(whom.split(/\s+/, 4).join(" "), PEOPLE, TEAM, ME) && !PLAINLY_ANYONE.test(whom);
-const PLAIN_END =
-  "(?=$|[.,;:!?)\\n]| (?:and|or|online|to (?:see|view|browse|read|look)|who (?:wants?|visits?)|on the (?:internet|web)|without|at any time)\\b)";
-const PLAINLY_ANYONE = new RegExp(
-  `^(?:all )?(?:the )?(?:anyone|anybody|everyone|everybody|people|visitors?|(?:general )?public|whole world|world|all)${PLAIN_END}`,
-  "i",
-);
-const NOT_WHO = new RegExp(
-  `^(?:the )?(?:category|date|day|week|month|year|name|type|price|place|area|topic)${PLAIN_END}`,
-  "i",
-);
-const after = (text: string, form: RegExp) =>
-  [...text.matchAll(form)].map((found) => text.slice(found.index + found[0].length));
-const passiveLimit = (text: string) =>
-  SEEN_ONCE.test(text) ||
-  after(text, SEEN_BY).some((whom) => !PLAINLY_ANYONE.test(whom) && !NOT_WHO.test(whom)) ||
-  // "Open for lunch", "available to rent": it closes where it names people, or a "the" or "our".
-  after(text, OPEN_TO).some(
-    (whom) =>
-      names(whom) || (/^(?:the|our|my|its|their) /i.test(whom) && !PLAINLY_ANYONE.test(whom)),
-  );
-/** "Only for registered members", "members only": people named within the next few words. */
-const onlyFor = (text: string) =>
-  after(text, /\bonly (?:by|to|for) /gi).some(names) ||
-  [...text.matchAll(/\b([a-z]+)[- ]only\b(?! (?:see|view|browse|read|look)\b)/gi)].some(
-    ([, whom = ""]) => has(whom, PEOPLE, TEAM, ME),
-  );
-/** "Registered members can view it": people let in, not anyone. */
-const LET_IN =
-  /\b(?:registered|approved|invited|verified|paying|selected|authori[sz]ed|trusted|signed[- ]in|logged[- ]in) [a-z-]+ (?:can |may |will )?(?:see|view|browse|read|look)\b/i;
-const SIGNED_IN_TO_LOOK =
-  /\b(?:sign|log)(?:s|ed|ging|ing)?[- ](?:in|up) to (?:see|view|browse|read|look)\b|\b(?:after|once|when|by) (?:they |you )?(?:are |have )?(?:sign|log)(?:s|ed|ged|ging|ing)?[- ](?:in|up)\b/i;
-// "People I invite can see it", "visible to anyone with an account".
-const CHOSEN =
-  "(?:people|anyone|anybody|everyone|everybody|those|visitors) (?:(?:i|we) (?:invite|choose|pick|let in)|who (?:signs?|logs?)[- ](?:in|up)|(?:with|who (?:has|have)) an? (?:account|login|password|invitation)|(?:in|from|at|of) (?:our|my) [a-z-]+)";
-const CHOSEN_LOOK = new RegExp(
-  `\\b(?:by|to|for) ${CHOSEN}|\\b${CHOSEN} (?:can |may |will )?(?:see|view|browse|read|look)\\b`,
-  "i",
-);
-const toSome = (text: string) =>
-  SIGNED_IN_TO_LOOK.test(text) ||
-  CHOSEN_LOOK.test(text) ||
-  LET_IN.test(text) ||
-  passiveLimit(text) ||
-  onlyFor(text);
-
-/** Whether the words before a look keep it to some people: "only people I invite can". */
-function onlySome(before: string[]): boolean {
-  const at = before.findLastIndex(
-    (w, i) => w.toLowerCase() === "only" && before[i - 1]?.toLowerCase() !== "not",
-  );
-  // Up to this look, not an earlier one's: "members only see their own; staff see all".
-  const whom = before.slice(at + 1).join(" ");
-  return at !== -1 && has(whom, PEOPLE, TEAM, ME) && !has(whom, LOOK);
+/**
+ * Reads a description, with the answers folded into it (`describedWith`) read as answers. Once
+ * something was answered, `visitors` is what `visitorsMayLook` says; before, how the words sound.
+ */
+export function readDescription(given: string): Reading {
+  const { said, audience, answered } = heard(given);
+  if (!answered) return readWords(given);
+  const settled = {
+    ...(audience ? { audience } : {}),
+    visitors: visitorsMayLook(given) ? "read" : "nothing",
+  } as const;
+  return { ...readWords(said, settled), visitors: settled.visitors, answered };
 }
 
 function readWords(given: string, settled: Pick<Reading, "audience" | "visitors"> = {}): Reading {
@@ -432,7 +383,6 @@ function readWords(given: string, settled: Pick<Reading, "audience" | "visitors"
   const who = { me: 0, ours: 0, team: 0, people: 0, contribute: 0, look: 0 };
   let open = 0;
   let closed = 0;
-  let limited = toSome(text);
   // Clauses first: their words are accounted for together.
   const inClause = new Set<number>();
   for (const [pattern, holds] of CLAUSE) {
@@ -497,10 +447,6 @@ function readWords(given: string, settled: Pick<Reading, "audience" | "visitors"
       // "Must not see", "can't view", "cannot be able to see": a look said not to happen is a word
       // for closed (T2452); "not only see … but" is no denial.
       closed++;
-      as.push("closed");
-    } else if (LOOK.has(w) && onlySome(words.slice(Math.max(0, i - 8), i))) {
-      // "Only members can see the recipes": some may, so not anyone (T4951).
-      limited = true;
       as.push("closed");
     } else if (LOOK.has(w)) {
       who.look++;
@@ -621,9 +567,8 @@ function readWords(given: string, settled: Pick<Reading, "audience" | "visitors"
   // Both said ("a public calendar … rehearsal notes stay private"): about different things,
   // perhaps, so asked rather than one word winning (T2505, row 30 of T2510).
   const both = closed > 0 && open > 0;
-  if (limited) reading.visitors = "nothing";
   // A yes opens nothing where the description itself says something stays private.
-  else if (settled.visitors) reading.visitors = closed ? "nothing" : settled.visitors;
+  if (settled.visitors) reading.visitors = closed ? "nothing" : settled.visitors;
   else if (!both && closed) reading.visitors = "nothing";
   else if (!both && (open || (who.people > 0 && who.look > 0))) reading.visitors = "read";
 
@@ -662,11 +607,7 @@ function readWords(given: string, settled: Pick<Reading, "audience" | "visitors"
       options: Object.keys(AUDIENCE.options),
     });
   if (reading.visitors === undefined && (reading.kind !== undefined || both))
-    reading.questions.push({
-      about: "visitors",
-      question: VISITORS.question,
-      options: [...VISITORS.options],
-    });
+    reading.questions.push(visitorsQuestion());
   // A language named, but not two together ("for our Swedish customers", "in Swedish"): which
   // the app is in is asked (languages.md §6 step 6). Two named together the draft settles, and
   // an answer naming two ("Swedish and English") is read the same way.
