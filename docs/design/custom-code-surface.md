@@ -215,7 +215,7 @@ Each is one pull request with its tests, and changes what ARCHITECTURE §6.4 say
 
 Read at `0224f5650`, 2026-12-23. The files are in `packages/adapter-tanstack/src`, unless a path says otherwise; a line is where the generator writes the statement or the call. An app is the same on a local checkout and on a host.
 
-**What there is to run** (`hooks.ts:42-52`): `afterCreate`, `afterUpdate` and `afterDelete`, per model of the spec, and `daily`. There is no hook before a change, on purpose (`docs/site/code.md`, Hooks). A plugin has no kinds of its own: its hooks file has the same four, and each event runs the project's and then each plugin's (`hooks.ts:57`). So "runs `afterCreate`" below means both.
+**What there is to run** (`hooks.ts:42-51`): `afterCreate`, `afterUpdate` and `afterDelete`, per model of the spec, and `daily`. There is no hook before a change, on purpose (`docs/site/code.md`, Hooks). A plugin has no kinds of its own: its hooks file has the same four, and each event runs the project's and then each plugin's (`hooks.ts:55`). So "runs `afterCreate`" below means both.
 
 ### Through the data functions
 
