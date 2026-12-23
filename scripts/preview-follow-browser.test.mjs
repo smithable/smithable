@@ -83,6 +83,13 @@ test("No code follows real preview navigation without losing edits or opening hi
       page.evaluate(
         () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
       );
+    // A saved change replaces the preview's frame: a navigation in the old one is lost with it.
+    const replaced = () =>
+      page
+        .locator('section[aria-busy="true"]', {
+          has: page.getByRole("heading", { name: "Preview" }),
+        })
+        .waitFor({ state: "detached", timeout: 60000 });
     const appFrame = async () => {
       const frame = await (
         await page.locator('iframe[title="App preview"]').elementHandle()
@@ -338,6 +345,7 @@ test("No code follows real preview navigation without losing edits or opening hi
     await followed("orders");
     assert.equal(operations.length, 1, "following added an operation beside the explicit save");
     assert.equal(operations[0].name, "addTimer");
+    await replaced();
     console.log("PASS pending operation protection and following after explicit successful save");
 
     await page.unroute("**/api/op");
@@ -376,6 +384,7 @@ test("No code follows real preview navigation without losing edits or opening hi
     await noCode
       .getByRole("button", { name: "Remove Swedish", exact: true })
       .waitFor({ state: "detached" });
+    await replaced();
 
     await page.route("**/api/op", (route) =>
       route.fulfill({
@@ -401,6 +410,7 @@ test("No code follows real preview navigation without losing edits or opening hi
     assert.equal(await language.inputValue(), "", "successful language choice did not settle");
     await outside();
     await followed("orders");
+    await replaced();
     console.log("PASS language success settles; refused and newer choices stay protected");
 
     await noCode.getByRole("tab", { name: "Who can", exact: true }).click();
@@ -410,6 +420,7 @@ test("No code follows real preview navigation without losing edits or opening hi
     assert.equal(await context(), "orders");
     await outside();
     await followed("customers");
+    await replaced();
     const savedDomains = operations.length;
     await domains.fill("A.COM b.com a.com");
     await navigateInApp("/orders");

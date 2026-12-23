@@ -94,8 +94,10 @@ export function pageForPreviewPath(ir: SpecIR, path: string, languages: string[]
 export class PreviewNavigation {
   private document = "";
   private seen = new Map<string, number>();
-  private path = "";
   private retired = new Set<string>();
+
+  /** `path`: the page a restored place was taken on, whose first report is no move from it. */
+  constructor(private path = "") {}
 
   receive(value: unknown, context: number): string | undefined {
     if (!value || typeof value !== "object") return;
