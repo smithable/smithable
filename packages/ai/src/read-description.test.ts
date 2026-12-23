@@ -283,7 +283,7 @@ test("who signs in is settled by its answer, and its words are the person's own 
   );
 });
 
-test("an answer's free text opens nothing; a limit or a who closes (T4951)", () => {
+test("an answer's free text opens nothing; all but a plain yes closes (T4951)", () => {
   const place = "A place where neighbours post things to sell";
   const open = "A public site where people look at things to buy";
   const model = "Can anyone browse the ads without an account?";
@@ -295,6 +295,9 @@ test("an answer's free text opens nothing; a limit or a who closes (T4951)", () 
     "Members can browse them",
     "Not sure",
     "It is private",
+    "Maybe later",
+    "Yes, with prices",
+    "Anyone can see it",
   ])
     for (const question of [VISITORS, model])
       for (const text of [place, open])

@@ -301,7 +301,7 @@ const needsSignIn = (question: string) => SIGNED_IN.test(question) && !WITHOUT.t
 /**
  * What an answer says of what visitors see (T4951). Opened only by a plain yes to a question that
  * is plainly about anyone, or by one of our own choices; an answer's free text opens nothing. Any
- * other answer about it that says no, sets a limit or names who closes it.
+ * other answer about it closes it: a no, a limit, a who, or one that is not clear.
  */
 function seenBy(question: string, answer: string): "opens" | "closes" | undefined {
   const numbered = /^\(\d+\)$/.test(question);
@@ -314,7 +314,6 @@ function seenBy(question: string, answer: string): "opens" | "closes" | undefine
       (/\bpublic\b/i.test(question) ||
         (has(question, PEOPLE) && has(question, LOOK) && !lookingAtOwn(question).size)));
   const limited = LIMIT.test(answer) || SIGNED_IN.test(answer) || has(answer, CLOSED);
-  const who = has(answer, PEOPLE, TEAM, ME) || SIGNED_IN.test(answer);
   // "Only the team" may say who signs in: about something else, it closes when it is of seeing.
   if (!about)
     return has(answer, CLOSED) || (limited && has(answer, LOOK, OPEN)) ? "closes" : undefined;
@@ -324,8 +323,7 @@ function seenBy(question: string, answer: string): "opens" | "closes" | undefine
       ? "opens"
       : undefined;
   }
-  if (NO.test(answer) || limited) return "closes";
-  return who && !/^(anyone|anybody|everyone|everybody)[.!]*$/i.test(answer) ? "closes" : undefined;
+  return "closes";
 }
 
 /** What the answers settle, and the words left to read: a question's count only with a yes. */
