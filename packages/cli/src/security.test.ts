@@ -3,6 +3,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { LOOKED_FOR } from "./code-rules.js";
 import {
   commandLine,
   freshReport,
@@ -61,7 +62,7 @@ describe("Semgrep", () => {
     const r = readSemgrep(
       ran(0, '{"results":[],"errors":[{"level":"warn","message":"Syntax error in a.ts"}]}'),
     );
-    expect(r).toMatchObject({ ok: true, notes: ["Partly read: Syntax error in a.ts"] });
+    expect(r).toMatchObject({ ok: true, notes: [LOOKED_FOR, "Partly read: Syntax error in a.ts"] });
   });
 });
 

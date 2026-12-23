@@ -1,0 +1,121 @@
+import { exec, execSync, spawn } from "node:child_process";
+export const A = ({ note }: { note: string }) => <p dangerouslySetInnerHTML={{ __html: note }} />; // raw-html
+export const A2 = ({ note }: { note: string }) => <p className="x" dangerouslySetInnerHTML={{ __html: note }} id="y"></p>; // raw-html
+export function b(el: HTMLElement, note: string) {
+  el.innerHTML = note; // raw-html
+  el.innerHTML = `<b>${note}</b>`; // raw-html
+  el.insertAdjacentHTML("beforeend", note); // raw-html
+  document.write(note); // raw-html
+}
+export function c(text: string) {
+  eval(text); // text-as-code
+  return new Function("x", text); // text-as-code
+}
+export const d = (name: string) => db.all(sql.raw(`select * from orders where name = '${name}'`)); // sql-from-text
+export const d2 = (name: string) => db.all(sql.raw("select * from orders where name = " + name)); // sql-from-text
+export function e(name: string) {
+  exec(`convert ${name} out.png`, () => {}); // command-from-text
+  execSync("convert " + name); // command-from-text
+  spawn(name, [], { shell: true }); // command-from-text
+}
+export async function f(host: string, id: string) {
+  await fetch(`https://${host}/orders`); // address-from-text
+  await fetch(`http://${host}/orders/${id}`, { method: "POST" }); // address-from-text
+}
+export const g = { host: "x", rejectUnauthorized: false }; // open-certificate
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; // open-certificate
+export function h() {
+  const inviteToken = Math.random().toString(36).slice(2); // guessable-secret
+  return { password: `p${Math.random()}`, inviteToken }; // guessable-secret
+}
+export const i = (w: Window, data: unknown) => w.postMessage(data, "*"); // message-to-anyone
+export const j = (request: Request) =>
+  new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin") ?? "", "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+const HOME = "https://api.example.com";
+export const l = (host: string) => fetch(`https://${host}/${HOME}`); // address-from-text
+export function n(host: string) {
+  const x = "a fixed text";
+  return fetch(`https://${host}/${x}`); // address-from-text
+}
+export const p = ({ note }: { note: string }) => {
+  const markup = { __html: note };
+  return <p dangerouslySetInnerHTML={markup} />; // raw-html
+};
+export const q = (name: string) => {
+  const query = `select * from orders where name = '${name}'`;
+  return db.all(sql.raw(query)); // sql-from-text
+};
+export function r(command: string) {
+  exec(command); // command-from-text
+  spawn(command, { shell: true }); // command-from-text
+}
+export const s2 = (host: string) => fetch("https://" + host + "/orders"); // address-from-text
+export const t = (request: Request, headers: Headers) =>
+  new Response("x", { headers: { "access-control-allow-origin": request.headers.get("Origin") ?? "", "access-control-allow-credentials": "true" } }); // open-to-every-site
+export const u = (request: Request) =>
+  new Response("x", { headers: { "Access-Control-Allow-Credentials": "true", "Access-Control-Allow-Origin": request.headers.get("origin")! } }); // open-to-every-site
+export function v() {
+  const API_KEY = `k${Math.random()}`; // guessable-secret
+  const otp = Math.floor(Math.random() * 1e6); // guessable-secret
+  const reset_token = String(Math.random()); // guessable-secret
+  return { API_KEY, otp, reset_token, sessionId: Math.random().toString(36) }; // guessable-secret
+}
+export function w(branch: string, args: string[]) {
+  spawn("git", ["checkout", branch], { shell: true }); // command-from-text
+  spawnSync("git", args, { cwd: "/tmp", shell: true }); // command-from-text
+  spawnSync(`git ${branch}`, { shell: true }); // command-from-text
+}
+export const x = (body: string) => new Function("a", body); // text-as-code
+export const y = (branch: string) => spawn("git", [`checkout ${branch}`], { shell: true }); // command-from-text
+export function z(request: Request) {
+  if (request.method !== "GET") return new Response(null, { status: 405 });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+}
+export const Changed = ({ note }: { note: string }) => {
+  const markup = { __html: "<b>OK</b>" };
+  markup.__html = note; // raw-html
+  return <p dangerouslySetInnerHTML={markup} />;
+};
+export function onlyLogged(request: Request, allowed: string[]) {
+  if (!allowed.includes(request.headers.get("origin") ?? "")) console.warn("unknown site");
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+}
+export function loggedInBlock(request: Request, allowed: string[]) {
+  if (!allowed.includes(request.headers.get("origin") ?? "")) {
+    console.warn("unknown site");
+  }
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+}
+export function otherHeader(request: Request, allowed: string[]) {
+  if (!allowed.includes(request.headers.get("accept") ?? "")) return new Response(null, { status: 406 });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+}
+export function otherRequest(request: Request, first: Request, allowed: string[]) {
+  if (!allowed.includes(first.headers.get("origin") ?? "")) return new Response(null, { status: 403 });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+}
+export function wrongWay(request: Request, blocked: string[]) {
+  if (blocked.includes(request.headers.get("origin") ?? "")) return new Response(null, { status: 403 });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+}
+const cleaner = { sanitize: (html: string) => html };
+export const NotCleaned = ({ note }: { note: string }) => <p dangerouslySetInnerHTML={{ __html: cleaner.sanitize(note) }} />; // raw-html
+export const z1 = (request: Request) => {
+  if (request.headers.get("origin") === "https://bad.example") return new Response(null, { status: 403 });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+};
+export const z2 = (request: Request) => {
+  if (request.headers.get("host") !== "example.com") return new Response(null, { status: 403 });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+};
+export const z3 = (name: string) => new Function(name, "return 1"); // text-as-code
+export const z4 = (request: Request) => {
+  if (request.headers.get("origin") || "" === "https://example.com") {
+    return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+  }
+  return new Response("x");
+};
+export const z5 = (request: Request) => {
+  if ("https://example.com" !== request.headers.get("origin") && request.method === "POST") return new Response(null, { status: 403 });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+};
