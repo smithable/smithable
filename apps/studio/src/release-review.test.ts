@@ -58,6 +58,21 @@ test("own code that uses what it may not is an open item, first in the list", ()
     ).toBe(false);
 });
 
+test("the owner's own files are named, and never hold up publishing", () => {
+  const some = { ...fixture(), ownFiles: ["src/custom/a.ts", "src/custom/b.ts"] };
+  expect(reviewSections(some).find((s) => s.id === "own-files")).toMatchObject({
+    state: "suggestion",
+    summary: "2 files are outside the check by your choice",
+  });
+  expect(needsLook(some)).toBe(needsLook(fixture()));
+  for (const ownFiles of [[], undefined])
+    expect(
+      reviewSections({ ...fixture(), ...(ownFiles ? { ownFiles } : {}) }).some(
+        (s) => s.id === "own-files",
+      ),
+    ).toBe(false);
+});
+
 test("a kept rule is told as it stands, and never holds up publishing", () => {
   const at = (state: string) => {
     const rules = [{ rule: "late", asked: "Not after.", state, says: "It could." }];

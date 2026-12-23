@@ -16,7 +16,7 @@ import {
 } from "@smithable/core";
 import { buildContext, estimateTokens } from "@smithable/index";
 import { logTokens } from "./context.js";
-import { customNew, outsideLines } from "./custom-code.js";
+import { customNew, outsideLines, ownAgain } from "./custom-code.js";
 import { customize } from "./customize.js";
 import { describe, TEST_ARGS } from "./inspect.js";
 import { type Io, keepStdoutForProtocol } from "./io.js";
@@ -25,7 +25,7 @@ import { loadPlugins } from "./plugins.js";
 import { restore } from "./restore.js";
 import { projectIndex } from "./rules.js";
 import { childOptions } from "./secrets.js";
-import { undoLatest } from "./undo.js";
+import { undoableChanges, undoLatest } from "./undo.js";
 import { loadSpec } from "./validate.js";
 import { verify } from "./verify.js";
 import { VERSION } from "./version.js";
@@ -37,7 +37,7 @@ const INSTRUCTIONS = `This is a Smithable app. What it does is described in smit
 - To go deeper, call smithable_verify with depth "tests" (the app's type check and the tests that name what changed, on the current revision). Browser checks come from a sampleusers report: when the user hands one over, record it with smithable_verify's record.
 - Find what to change with smithable_context (give it the request) or smithable_inspect; you rarely need to open source files.
 - When no operation fits how a page should look or behave, call smithable_customize_page and edit the file it creates in src/custom/pages/. Custom actions already in the spec are implemented in src/custom/actions/. Never edit src/generated/, src/kit/ or the generated routes: they are overwritten, and a hand edit blocks every later operation.
-- Code in src/custom/ may import only what is listed here, and the other files in src/custom/. Records are read and changed through #/generated/use/, which keeps the access rules; never through #/db or drizzle-orm. A page you customized may also use what its file started with. smithable_verify with depth "tests" checks it (the check "surface"), and no operation is made while a file of yours uses anything else.
+- Code in src/custom/ may import only what is listed here, and the other files in src/custom/. Records are read and changed through #/generated/use/, which keeps the access rules; never through #/db or drizzle-orm. A page you customized may also use what its file started with. smithable_verify with depth "tests" checks it (the check "surface"), and no operation is made while a file of yours uses anything else. A file that the check surface names as outside by the owner's choice is the owner's own: leave it as it is, and do not start to use it from another file.
 
 What custom code may use:
 
@@ -75,6 +75,17 @@ function refusedForSurface(dir: string, io: Io): boolean {
     )
       .map((l) => `  ${l}\n`)
       .join("")}`,
+  );
+  return true;
+}
+
+/** No undo through MCP that makes a file the owner's own again: only a person does (§5). */
+function refusedForOwn(dir: string, io: Io): boolean {
+  const last = undoableChanges(dir)[0];
+  const files = last ? ownAgain(dir, last.sha) : [];
+  if (!files.length) return false;
+  io.err(
+    `Nothing was undone: the last change gave ${files.join(", ")} back from the owner's own files, and only the owner undoes that, with smithable undo.\n`,
   );
   return true;
 }
@@ -256,7 +267,7 @@ function tools(dir: string): Tool[] {
       name: "smithable_undo",
       description: "Undoes the last operation: the spec, the code and the development database.",
       inputSchema: noInput,
-      run: (_, io) => undoLatest(dir, io),
+      run: (_, io) => (refusedForOwn(dir, io) ? 1 : undoLatest(dir, io)),
     },
     {
       name: "smithable_apply_version",

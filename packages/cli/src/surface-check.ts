@@ -133,23 +133,11 @@ function bound(node: unknown, into: Set<string>): void {
   if (node.type === "TSParameterProperty") bound(node.parameter, into);
 }
 
-/**
- * Why an import.meta.glob may not be, or undefined when it may: every address it takes is written
- * out and in src/custom/, and none of the tests there is among them. What cannot be told is refused.
- */
-function globbed(args: Node[], path: string, tests: readonly string[]): string | undefined {
-  const [first, options] = args;
+/** The addresses an import.meta.glob is given, and which of some paths it takes. */
+function globOf([first]: Node[], path: string) {
   const given = (first?.type === "ArrayExpression" ? (first.elements as unknown[]) : [first]).map(
     literal,
   );
-  const moved =
-    options !== undefined &&
-    (options.type !== "ObjectExpression" ||
-      (options.properties as Node[]).some(
-        (p) => p.type !== "ObjectProperty" || p.computed || exported(p.key) === "base",
-      ));
-  if (moved || given.some((g) => g === undefined))
-    return "uses import.meta.glob with addresses or options that are not written out, so what it takes cannot be read. Write them as plain text, without base.";
   const at = (glob: string) =>
     posix.normalize(
       glob.startsWith("#/")
@@ -158,19 +146,41 @@ function globbed(args: Node[], path: string, tests: readonly string[]): string |
           ? glob.slice(1)
           : `${posix.dirname(path)}/${glob}`,
     );
-  const globs = given as string[];
+  const globs = given.filter((g) => g !== undefined);
   const taken = globs.filter((g) => !g.startsWith("!"));
   const left = globs.filter((g) => g.startsWith("!")).map((g) => at(g.slice(1)));
+  return {
+    given,
+    at,
+    taken,
+    takes: (paths: readonly string[]) =>
+      paths.filter(
+        (p) =>
+          taken.some((g) => posix.matchesGlob(p, at(g))) &&
+          !left.some((g) => posix.matchesGlob(p, g)),
+      ),
+  };
+}
+
+/**
+ * Why an import.meta.glob may not be, or undefined when it may: every address it takes is written
+ * out and in src/custom/, and none of the tests there is among them. What cannot be told is refused.
+ */
+function globbed(args: Node[], path: string, tests: readonly string[]): string | undefined {
+  const options = args[1];
+  const { given, at, taken, takes } = globOf(args, path);
+  const moved =
+    options !== undefined &&
+    (options.type !== "ObjectExpression" ||
+      (options.properties as Node[]).some(
+        (p) => p.type !== "ObjectProperty" || p.computed || exported(p.key) === "base",
+      ));
+  if (moved || given.some((g) => g === undefined))
+    return "uses import.meta.glob with addresses or options that are not written out, so what it takes cannot be read. Write them as plain text, without base.";
   // Alternatives may lead out of the folder ("./{../../db,parts}/*.ts").
   if (!taken.every((g) => own(at(g)) && !/[{(].*\.\./.test(g)))
     return "uses import.meta.glob on files outside src/custom/. Import each file it needs by name.";
-  const test = isTest(path)
-    ? undefined
-    : tests.find(
-        (t) =>
-          taken.some((g) => posix.matchesGlob(t, at(g))) &&
-          !left.some((g) => posix.matchesGlob(t, g)),
-      );
+  const test = isTest(path) ? undefined : takes(tests)[0];
   return (
     test &&
     `takes the test ${test} with import.meta.glob. Leave tests out: import.meta.glob([…, "!./**/*.test.*"]).`
@@ -183,11 +193,14 @@ function read(
   tests: readonly string[] = [],
 ): {
   taken: Taken[];
+  /** Each import.meta.glob: which of some paths it takes. */
+  globs: { line: number; takes: (paths: readonly string[]) => string[] }[];
   outside: { line: number; what: string; says: string }[];
 } {
   const tree = program(file.text, /x$/.test(file.path));
   const all = [...nodes(tree)];
   const taken: Taken[] = [];
+  const globs: ReturnType<typeof read>["globs"] = [];
   const outside: { line: number; what: string; says: string }[] = [];
   const take = (node: Node, specifier: string, name?: string) =>
     taken.push({
@@ -269,7 +282,9 @@ function read(
           member(callee) === "glob" &&
           (callee.object as Node).type === "MetaProperty"
         ) {
-          const says = globbed(node.arguments as Node[], file.path, tests);
+          const args = node.arguments as Node[];
+          globs.push({ line: lineOf(node), takes: globOf(args, file.path).takes });
+          const says = globbed(args, file.path, tests);
           if (says) outside.push({ line: lineOf(node), what: "import.meta.glob", says });
         }
         break;
@@ -318,7 +333,7 @@ function read(
     }
   }
   outside.push(...inTogether(all, file.path));
-  return { taken, outside };
+  return { taken, globs, outside };
 }
 
 const REQUIRE = "uses require. Import what it needs with import … from.";
@@ -447,6 +462,26 @@ function inTogether(all: [Node, Node | undefined][], path: string) {
 
 /** What a file's imports are, for a customized page's starting file. */
 export const importsOf = (file: SourceText): Import[] => read(file).taken;
+
+/** Which of the given files of src/custom/ a file takes, by an import or by import.meta.glob. */
+export function takenOf(
+  file: SourceText,
+  paths: readonly string[],
+): { line: number; own: string }[] {
+  let found: ReturnType<typeof read>;
+  try {
+    found = read(file);
+  } catch {
+    // What cannot be read is refused for that.
+    return [];
+  }
+  return paths.flatMap((own) => {
+    const line =
+      found.taken.find((t) => t.module === moduleOf(`/${own}`, file.path))?.line ??
+      found.globs.find((g) => g.takes([own]).length)?.line;
+    return line === undefined ? [] : [{ line, own }];
+  });
+}
 
 /** The app's own modules by shape: one that is no longer made is the type check's to report. */
 const MADE = /^#\/generated\/(?:use\/[\w-]+\.server|(?:actions|queries|incoming)\/[\w-]+)$/;

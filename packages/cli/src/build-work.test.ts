@@ -147,7 +147,7 @@ test("a second place that fails leaves nothing of the first", async () => {
     ["The tests failed", (path) => (path === PLANNER ? "// broken\n" : "// Written.\n")],
     ["changed nothing for page:planner", (path) => (path === PLANNER ? "" : "// Written.\n")],
     [
-      "uses what custom code may not",
+      "uses or changes what it may not",
       (path) => (path === PLANNER ? 'import { db } from "#/db";\nvoid db;\n' : "// Written.\n"),
     ],
   ];

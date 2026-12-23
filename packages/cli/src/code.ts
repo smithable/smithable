@@ -14,6 +14,8 @@ import {
   customOutside,
   outsideBefore,
   outsideLines,
+  ownFiles,
+  ownTaken,
 } from "./custom-code.js";
 import { declaredPackages } from "./generate.js";
 import { ensureRepository, git, gitRead, uncommittedRefusal } from "./git.js";
@@ -264,7 +266,7 @@ export async function runCoderLocked(
     io.out(`${usageLine(draft.usages)}\n`);
     if (draft.refused.length) {
       io.err(
-        `The code was not applied: after a second try it still uses what custom code may not.\n${draft.refused.map((l) => `  ${l}\n`).join("")}What custom code may use is listed in README.md.\n`,
+        `The code was not applied: after a second try it still uses or changes what it may not.\n${draft.refused.map((l) => `  ${l}\n`).join("")}What custom code may use is listed in README.md.\n`,
       );
       return 1;
     }
@@ -421,7 +423,7 @@ async function draftCode(dir: string, io: Io, coder: Coder, task: CoderTask) {
       refused = part.refuses?.(draft, names) ?? [];
       if (refused.length) {
         names = await attempt(
-          `${part.prompt}\n\nYour first version is in the files already. It was refused, because it uses what custom code may not:\n${refused.map((l) => `- ${l}`).join("\n")}\nChange those files so that nothing of it is left, and keep the rest of what they do.`,
+          `${part.prompt}\n\nYour first version is in the files already. It was refused, because it uses or changes what it may not:\n${refused.map((l) => `- ${l}`).join("\n")}\nChange those files so that nothing of it is left, and keep the rest of what they do.`,
         );
         refused = part.refuses?.(draft, names) ?? [];
       }
@@ -631,6 +633,14 @@ export function codePart(
     );
     return undefined;
   }
+  const own = ownFiles(dir);
+  if (own.includes(file)) {
+    io.err(
+      `${file} is the owner's own file, so Smith does not write in it: it may use the database directly, and its access rules are the owner's to keep. The owner changes it, or gives it back first.\n`,
+    );
+    return undefined;
+  }
+  const taking = new Set(ownTaken(dir, own).map((t) => `${t.file} ${t.own}`));
   const index = projectIndex(dir, ir, auth);
   const info = index.concepts.find((c) => c.concept === concept);
   const paths =
@@ -668,7 +678,7 @@ Rules:
 - Import only what is listed under "What custom code may use" below, and the other files in src/custom/. Records are read and changed through the functions there, which keep the access rules; pass them the caller the function is given, or await currentCaller(). Never #/db, drizzle-orm, process.env or Node's modules. Smithable checks every file you change, all of it: what a file used from elsewhere before you came goes too.
 - Keep the exported function's name and signature; its types come from src/generated/.
 - For each rule of this part that you implement, put "// implements rule <id>" above the code, and a Vitest test named "rule <id>: …" in src/custom/ next to it.
-${examplesRule}- Finish when "pnpm typecheck" passes; Smithable runs the tests afterwards.
+${own.length ? `- These files are the owner's own: ${own.join(", ")}. Do not change them. A file that uses one already may go on using it; no other file may start to.\n` : ""}${examplesRule}- Finish when "pnpm typecheck" passes; Smithable runs the tests afterwards.
 
 What custom code may use${concept.startsWith("page:") ? " (this file may also go on using what the generated page it started from imports)" : ""}:
 
@@ -679,11 +689,30 @@ ${context.text}`;
     file,
     // Every file he changes ends on the surface, whole: what was there before is no excuse.
     // Nor may another file take what is new because of his (a glob that meets his test).
+    // The owner's own files stay as they are, and none is used where it was not (§5).
     refuses: (draft, files) =>
-      outsideLines(
-        customOutside(draft, { ir, auth, content, ux }).filter(
-          (o) => files.includes(o.file) || !already.has(`${o.file} ${o.what}`),
+      outsideLines([
+        ...own
+          .filter((path) => files.includes(path))
+          .map((path) => ({
+            file: path,
+            line: 1,
+            what: "own",
+            says: "is the owner's own file. Put it back as it was.",
+          })),
+        ...ownTaken(draft, own)
+          .filter((t) => !taking.has(`${t.file} ${t.own}`))
+          .map((t) => ({
+            file: t.file,
+            line: t.line,
+            what: t.own,
+            says: `starts to use ${t.own}, which is the owner's own file. Only a file that used it before may.`,
+          })),
+        ...customOutside(draft, { ir, auth, content, ux }).filter(
+          (o) =>
+            !own.includes(o.file) &&
+            (files.includes(o.file) || !already.has(`${o.file} ${o.what}`)),
         ),
-      ),
+      ]),
   };
 }

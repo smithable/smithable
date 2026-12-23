@@ -5,6 +5,7 @@ export type ReviewState = "needs-look" | "suggestion" | "fine" | "unchanged" | "
 export type ReviewPart =
   | "noting"
   | "own-code"
+  | "own-files"
   | "kept"
   | "pictures"
   | "access"
@@ -86,6 +87,19 @@ export function reviewSections(
             title: "Your own code",
             state: "needs-look" as const,
             summary: "uses what it may not; this stops publishing",
+          },
+        ]
+      : []),
+    ...(review.ownFiles?.length
+      ? [
+          {
+            id: "own-files" as const,
+            title: "Files of your own",
+            state: "suggestion" as const,
+            summary:
+              review.ownFiles.length === 1
+                ? "1 file is outside the check by your choice"
+                : `${review.ownFiles.length} files are outside the check by your choice`,
           },
         ]
       : []),

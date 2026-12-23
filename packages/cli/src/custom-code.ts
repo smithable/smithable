@@ -1,11 +1,13 @@
 // The project's own code held to the approved surface (docs/design/custom-code-surface.md §4):
 // the files are read here, `surface-check.ts` says what is outside, and what was outside before
-// there was a check is written down once, in .smithable/custom-code.json.
+// there was a check is written down once, in .smithable/custom-code.json, with the files the owner
+// has taken as their own (§5, `own.ts`).
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { customPageSource, surfaceOf } from "@smithable/adapter-tanstack";
 import type { AuthIR, ContentIR, Diagnostic, SpecIR, UxIR } from "@smithable/core";
 import { declaredPackages } from "./generate.js";
+import { git } from "./git.js";
 import { treeText } from "./secrets.js";
 import {
   type Import,
@@ -16,11 +18,62 @@ import {
   outsideOf,
   type Rules,
   type SourceText,
+  takenOf,
 } from "./surface-check.js";
 
 /** What was outside the surface before: only what is in it, file by file, is let be. */
 export const CUSTOM_CODE = ".smithable/custom-code.json";
 type Before = Record<string, string[]>;
+
+/** The files the text of the list names as the owner's own; one that cannot be read names none. */
+function ownIn(text: string): string[] {
+  try {
+    const { own } = JSON.parse(text) as { own?: unknown };
+    return Array.isArray(own) ? [...new Set(own.map(String))].sort() : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Whether the owner may take it as their own: a file of code in src/custom/ that is held to the surface. */
+export const mayBeOwn = (dir: string, path: string): boolean =>
+  customSources(dir).files.some((f) => f.path === path);
+
+/** The owner's own files that are there (§5). What a link leads to is never one. */
+export function ownFiles(dir: string): string[] {
+  const path = join(dir, CUSTOM_CODE);
+  const named = existsSync(path) ? ownIn(treeText(path)) : [];
+  if (!named.length) return [];
+  const { files } = customSources(dir);
+  return named.filter((name) => files.some((f) => f.path === name));
+}
+
+/** What undoing a change would make the owner's own again. */
+export function ownAgain(dir: string, change: string): string[] {
+  const at = (revision: string) => {
+    const shown = git(dir, ["show", `${revision}:./${CUSTOM_CODE}`]);
+    return shown.ok ? ownIn(shown.out) : [];
+  };
+  const after = at(change);
+  return at(`${change}^`).filter((file) => !after.includes(file));
+}
+
+/** "1 file is outside …: src/custom/actions/merge.ts.", or "" without any. */
+export function ownText(files: readonly string[]): string {
+  if (!files.length) return "";
+  return `${files.length === 1 ? "1 file is" : `${files.length} files are`} outside the approved surface by the owner's choice: ${files.join(", ")}.`;
+}
+
+/** Which of the owner's own files each other file takes, the sign-in's too, a line each. */
+export function ownTaken(
+  dir: string,
+  own: readonly string[],
+): { file: string; line: number; own: string }[] {
+  if (!own.length) return [];
+  return customSources(dir, true)
+    .files.filter(({ path }) => !own.includes(path))
+    .flatMap((file) => takenOf(file, own).map((t) => ({ file: file.path, ...t })));
+}
 
 /** What the check needs of a loaded project. */
 export interface Loaded {
@@ -33,7 +86,8 @@ export interface Loaded {
 /** Its sign-in has a contract of its own (§2). */
 const OWN_CONTRACT = "src/custom/auth.ts";
 
-function customSources(dir: string): { files: SourceText[]; links: string[] } {
+/** The files of code in src/custom/ that are held to the surface, or `all` of them. */
+function customSources(dir: string, all = false): { files: SourceText[]; links: string[] } {
   const files: SourceText[] = [];
   const links: string[] = [];
   const walk = (folder: string) => {
@@ -41,7 +95,7 @@ function customSources(dir: string): { files: SourceText[]; links: string[] } {
       const path = `${folder}/${entry.name}`;
       if (entry.isDirectory()) walk(path);
       else if (entry.isSymbolicLink()) links.push(path);
-      else if (isCode(path) && path !== OWN_CONTRACT)
+      else if (isCode(path) && (all || path !== OWN_CONTRACT))
         files.push({ path, text: treeText(join(dir, path)) });
     }
   };
@@ -115,9 +169,14 @@ export function outsideBefore(dir: string): Before | undefined {
 
 /**
  * The list as it goes on: the first time all there is, and after that never more than it had
- * (§4). It is the text of the file.
+ * (§4). It is the text of the file. What an own file had before stays on it, so that one given
+ * back is held to what it was.
  */
-export function customCodeText(dir: string, found: readonly Outside[]): string {
+export function customCodeText(
+  dir: string,
+  found: readonly Outside[],
+  own: readonly string[] = ownFiles(dir),
+): string {
   const before = outsideBefore(dir);
   const outside: Before = {};
   for (const { file, what } of found)
@@ -125,16 +184,28 @@ export function customCodeText(dir: string, found: readonly Outside[]): string {
   const sorted = Object.keys(outside)
     .sort()
     .map((file) => [file, [...new Set(outside[file])].sort()]);
-  return `${JSON.stringify({ version: 1, outside: Object.fromEntries(sorted) }, null, 2)}\n`;
+  const list = { version: 1, ...(own.length ? { own: [...own].sort() } : {}) };
+  return `${JSON.stringify({ ...list, outside: Object.fromEntries(sorted) }, null, 2)}\n`;
 }
 
 /**
- * What the app's own code takes that is neither on the surface nor written down as there before.
+ * What the app's own code takes that is neither on the surface nor written down as there before,
+ * apart from the owner's own files, unless a host `refusesOwn`.
  * undefined when nothing was written down yet: then nothing can be told to be new.
  */
-export function customNew(dir: string, loaded: Loaded): Outside[] | undefined {
+export function customNew(
+  dir: string,
+  loaded: Loaded,
+  { refusesOwn = false }: { refusesOwn?: boolean } = {},
+): Outside[] | undefined {
   const before = outsideBefore(dir);
-  return before && customOutside(dir, loaded).filter((o) => !before[o.file]?.includes(o.what));
+  const own = refusesOwn ? [] : ownFiles(dir);
+  return (
+    before &&
+    customOutside(dir, loaded).filter(
+      (o) => !own.includes(o.file) && !before[o.file]?.includes(o.what),
+    )
+  );
 }
 
 /** The new uses as `smithable validate` warns of them. */

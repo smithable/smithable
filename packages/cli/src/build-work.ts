@@ -126,8 +126,10 @@ export function buildRest(
     const steps = build.operations.length > 0;
     const code = await runCoderLocked(root, io, coder, {
       parts: build.places.map(({ at, does }) => (draft) => {
+        said = "";
         const part = codePart(draft, quiet, at, `${does} It is a part of this request: ${request}`);
-        if (!part?.file) throw new Error(`there is nowhere to write the code of ${at}`);
+        if (!part?.file)
+          throw new Error(said.trim() || `there is nowhere to write the code of ${at}`);
         return part;
       }),
       area: "src/custom",
