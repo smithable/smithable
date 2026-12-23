@@ -585,3 +585,52 @@ test("a records card's line names a field shown as words or a number (T1945)", (
     expect(r.ux?.pages.home?.looks?.team?.line).toBeUndefined();
   }
 });
+
+test("a records card's line is a date, or a start and an end (T3591)", () => {
+  const spec =
+    "smithable: 0.1\napp: { name: Status }\nmodels:\n  Work: { fields: { title: string!, day: date, startsAt: datetime, endsAt: datetime } }\npages:\n  home: { route: /, landing: { planned: { records: Work } } }\n  works: { crud: Work }\n";
+  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
+  if (!ir) throw new Error("invalid spec");
+  const read = (line: string) =>
+    validateUx(
+      {
+        path: "smithable.ux.yml",
+        text: `smithableUx: 0.1\npages:\n  home: { sections: { planned: { line: ${line} } } }\n`,
+      },
+      ir,
+    );
+  const lineOf = (line: string) => read(line).ux?.pages.home?.looks?.planned?.line;
+  expect(lineOf("startsAt")).toBe("startsAt");
+  expect(lineOf("[startsAt, endsAt]")).toEqual(["startsAt", "endsAt"]);
+  // Not a date with a date-time, a text, the same field twice, three fields, a list of one, or a
+  // field there is not.
+  for (const refused of [
+    "[day, startsAt]",
+    "[title, startsAt]",
+    "[startsAt, startsAt]",
+    "[startsAt, endsAt, day]",
+    "[startsAt]",
+    "[startsAt, nothing]",
+  ]) {
+    expect(read(refused).diagnostics.some((d) => d.severity === "error")).toBe(true);
+    expect(lineOf(refused)).toBeUndefined();
+  }
+  const set = applyOperation({ spec, ux: "smithableUx: 0.1\n" }, "setSectionLook", {
+    page: "home",
+    section: "planned",
+    key: "line",
+    value: "startsAt endsAt",
+  });
+  if (!set.ok) throw new Error(set.message);
+  const after = (operation: string, args: Record<string, string>) => {
+    const r = applyOperation(set.files, operation, { model: "Work", ...args });
+    if (!r.ok) throw new Error(r.message);
+    const next = validateSpec({ path: "smithable.yml", text: r.files.spec }).ir;
+    if (!next) throw new Error("invalid spec");
+    return validateUx({ path: "smithable.ux.yml", text: r.files.ux ?? "" }, next).ux?.pages.home
+      ?.looks?.planned?.line;
+  };
+  // Renamed with its field; when one goes, the other is shown alone.
+  expect(after("renameField", { from: "endsAt", to: "until" })).toEqual(["startsAt", "until"]);
+  expect(after("removeField", { field: "endsAt" })).toBe("startsAt");
+});

@@ -808,8 +808,20 @@
                       "description": "The date field that places each record under its day in a week layout; unsaid, the model's first date field."
                     },
                     "line": {
-                      "type": "string",
-                      "description": "A field shown under each record's title, a second line (text, a number, an address or a choice); unsaid, none."
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2
+                        }
+                      ],
+                      "description": "A field shown under each record's title, a second line (text, a number, an address, a choice, or a date with its label), or two dates or date-times, a start and an end: [startsAt, endsAt]; unsaid, none."
                     },
                     "cards": {
                       "enum": [

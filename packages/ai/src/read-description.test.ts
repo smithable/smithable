@@ -305,3 +305,22 @@ test("no words of a description let visitors see records, however public it soun
   }
   expect(yes("Our recipes. They are private.", "Yes, they can look")).toBe(false);
 });
+
+test("our question answered twice opens only where both are a yes, in either order (T4967)", () => {
+  const yes = "Yes, they can look";
+  const twice = (text: string, ...answers: string[]) =>
+    visitorsMayLook(
+      describedWith(
+        text,
+        answers.map((answer) => ({ question: VISITORS, answer })),
+      ),
+    );
+  for (const text of ["", "A public booking site where visitors see the sessions"]) {
+    for (const other of ["No, nothing", "Only members", "Not sure"]) {
+      expect(twice(text, other, yes), other).toBe(false);
+      expect(twice(text, yes, other), other).toBe(false);
+      expect(twice(text, yes, other, yes), other).toBe(false);
+    }
+    expect(twice(text, yes, yes)).toBe(true);
+  }
+});
