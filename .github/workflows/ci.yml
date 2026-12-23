@@ -211,13 +211,14 @@ jobs:
           echo "Full check: $full ($why)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Which of main's commits this run covers (T4838): from the last one a full run has tested. No reason to
-      # stop the run when it cannot be told.
+      # stop the run when it cannot be told, nor to hold it up: every check waits for this job, which has five
+      # minutes. The script takes one at most, and is stopped here if it does not end by itself.
       - name: The commits this run covers
         id: covers
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.scope.outputs.full == 'true'
         env: { GH_TOKEN: "${{ github.token }}", BEFORE: "${{ github.event.before }}" }
         run: |
-          range=$(node scripts/covered-range.mjs) || range=
+          range=$(timeout -k 5 90 node scripts/covered-range.mjs) || range=
           echo "range=$range" >> "$GITHUB_OUTPUT"
 
   # The range in this job's name, where `gh run view --json jobs` shows it from the run's start.

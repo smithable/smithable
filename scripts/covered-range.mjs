@@ -6,19 +6,28 @@
 // covers, and is a fault to mend, not a gap. A run that was replaced while it waited, was cancelled or still goes has
 // covered nothing, so the next one reaches back past it. What cannot be read counts as not covered or, where nothing is
 // known, the run claims only what its own push brought: a gap that is reported is better than one that is not.
-// (env GH_TOKEN, GITHUB_REPOSITORY, BEFORE: main's commit before the push, if a push started it)
+// Every check of the run waits for the job this is in, so all questions to GitHub together have one minute; after it
+// the answer is the short one.
+// (env GH_TOKEN, GITHUB_REPOSITORY, BEFORE: main's commit before the push, if a push started it; COVERED_RANGE_MS: another
+// limit, for the tests)
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 
 const HASH = /^[0-9a-f]{40}$/;
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
-const api = (path) =>
-  JSON.parse(
+const deadline = Date.now() + Number(process.env.COVERED_RANGE_MS ?? 60_000);
+const late = () => Date.now() >= deadline;
+const api = (path) => {
+  if (late()) throw new Error("GitHub took too long");
+  return JSON.parse(
     execFileSync("gh", ["api", `repos/${process.env.GITHUB_REPOSITORY}/actions/${path}`], {
       encoding: "utf8",
       maxBuffer: 64 * 1024 * 1024,
+      timeout: Math.max(deadline - Date.now(), 1),
+      killSignal: "SIGKILL",
     }),
   );
+};
 
 /** Whether the run tested its commit to an end. */
 function ended(run) {
@@ -27,6 +36,8 @@ function ended(run) {
     const [result, second] = jobs.filter((job) => job.name === "full-result");
     return !second && ["success", "failure"].includes(result?.conclusion);
   } catch (error) {
+    // No time left for the others either.
+    if (late()) throw error;
     console.error(`covered-range: run ${run.id} could not be read: ${error.message}`);
     return false;
   }

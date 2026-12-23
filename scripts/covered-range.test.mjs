@@ -2,7 +2,7 @@
 // and that ci.yml puts it where it can be read.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,15 +41,20 @@ writeFileSync(
   `#!${process.execPath}
 const answers = JSON.parse(process.env.ANSWERS);
 const path = process.argv[3];
+// As a GitHub that does not answer in time: "all" of it, or the runs' jobs only.
+if (process.env.STALL === "all" || (process.env.STALL === "jobs" && path.includes("/jobs"))) setInterval(() => {}, 1000);
+else answered();
+function answered() {
 const answer = answers[path.match(/runs\\/(\\d+)\\/jobs/)?.[1] ?? "runs"];
 if (!answer) { console.error("HTTP 502"); process.exit(1); }
 console.log(JSON.stringify(answer));
+}
 `,
 );
 chmodSync(join(dir, "gh"), 0o755);
 
 /** Each run: its commit, what its full-result says (undefined: it has none) and what else it is. */
-function range(runs, { before = d, readable = true } = {}) {
+function range(runs, { before = d, readable = true, stall = "", limit } = {}) {
   const answers = {};
   if (readable)
     answers.runs = {
@@ -76,7 +81,10 @@ function range(runs, { before = d, readable = true } = {}) {
       GITHUB_STEP_SUMMARY: summary,
       ANSWERS: JSON.stringify(answers),
       BEFORE: before,
+      STALL: stall,
+      ...(limit ? { COVERED_RANGE_MS: String(limit) } : {}),
     },
+    timeout: 30_000,
   });
   assert.equal(run.status, 0, run.stderr);
   return { said: run.stdout.trim(), errors: run.stderr, summary: readFileSync(summary, "utf8") };
@@ -146,6 +154,18 @@ test("what cannot be read is not claimed", () => {
     assert.equal(range([], { before }).said, `${d}..${e}`);
 });
 
+test("a GitHub that does not answer in time gives the short range, however many runs there are", () => {
+  // A hundred runs on earlier commits: asked one after the other, each would have to be waited for.
+  const many = Array.from({ length: 100 }, (_, i) => [[a, b, c][i % 3], "success"]);
+  for (const stall of ["all", "jobs"]) {
+    const from = Date.now();
+    const { said, errors } = range(many, { stall, limit: 1500 });
+    assert.equal(said, `${d}..${e}`);
+    assert.match(errors, /main's runs could not be read/);
+    assert.ok(Date.now() - from < 15_000, `${stall}: ${Date.now() - from} ms`);
+  }
+});
+
 test("ci.yml names the range in a job of every full run on main, and it holds nothing up", () => {
   const step = jobs.scope.steps.find((s) => s.id === "covers");
   const main =
@@ -164,5 +184,21 @@ test("ci.yml names the range in a job of every full run on main, and it holds no
     env: { PATH: process.env.PATH, GITHUB_OUTPUT: out },
   });
   assert.equal(run.status, 0);
+  assert.equal(readFileSync(out, "utf8"), "range=\n");
+  // Nor does one that never ends: it is stopped well inside the job's own time, and the run goes on.
+  const [, limit] = /timeout -k 5 (\d+) node scripts\/covered-range\.mjs/.exec(step.run) ?? [];
+  assert.ok(Number(limit) + 5 <= (jobs.scope["timeout-minutes"] * 60) / 2, `limit ${limit}`);
+  const stuck = join(dir, "stuck");
+  mkdirSync(stuck);
+  // It ends for no signal but the last, and what it started holds the output open.
+  writeFileSync(join(stuck, "node"), "#!/bin/bash\ntrap '' TERM\nsleep 60 & wait; sleep 60\n");
+  chmodSync(join(stuck, "node"), 0o755);
+  writeFileSync(out, "");
+  const stopped = spawnSync("bash", ["-e", "-c", step.run.replace(`-k 5 ${limit}`, "-k 1 1")], {
+    cwd: dir,
+    env: { PATH: `${stuck}:${process.env.PATH}`, GITHUB_OUTPUT: out },
+    timeout: 30_000,
+  });
+  assert.equal(stopped.status, 0);
   assert.equal(readFileSync(out, "utf8"), "range=\n");
 });
