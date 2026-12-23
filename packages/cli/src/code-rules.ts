@@ -81,8 +81,8 @@ export const CODE_RULES: Rule[] = [
       "$EL.insertAdjacentHTML($WHERE, $HTML)",
       "document.write($HTML)",
     ),
-    // A text that stands in the code, or one that a cleaner has been through.
-    ...['"..."', "$CLEANER.sanitize(...)"].flatMap((safe) =>
+    // A text that stands in the code, or one that DOMPurify has cleaned; another cleaner is not known here.
+    ...['"..."', "DOMPurify.sanitize(...)"].flatMap((safe) =>
       not(
         `<$TAG dangerouslySetInnerHTML={{ __html: ${safe} }} />`,
         `<$TAG dangerouslySetInnerHTML={{ __html: ${safe} }}>...</$TAG>`,
