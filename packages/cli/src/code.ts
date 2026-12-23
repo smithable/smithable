@@ -448,14 +448,16 @@ async function draftCode(dir: string, io: Io, coder: Coder, task: CoderTask) {
       idle || refused.length || task.appOnly ? undefined : await failing(draft, io, task);
     // What the app would get is compared with what lies in the copy when the check is done. A file
     // changed and put back during the check is not seen here: the check in the app reads its own.
-    const held = contents();
-    const same = written.every(({ data }, i) => {
-      const now = held[i]?.data;
-      return data && now ? data.equals(now) : data === now;
-    });
-    if (!failed && !same) {
-      io.err("The code changed in the coder's copy while it was checked.\n");
-      failed = "The type check";
+    if (!failed) {
+      const held = contents();
+      const same = written.every(({ data }, i) => {
+        const now = held[i]?.data;
+        return data && now ? data.equals(now) : data === now;
+      });
+      if (!same) {
+        io.err("The code changed in the coder's copy while it was checked.\n");
+        failed = "The type check";
+      }
     }
     return { usages, refused, idle, failed, files: written };
   } catch (error) {
