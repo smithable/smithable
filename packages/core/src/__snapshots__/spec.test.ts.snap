@@ -7338,6 +7338,7 @@ exports[`valid specs > ../../../examples/status/smithable.yml 1`] = `
       "create": "Incident",
       "custom": false,
       "header": "X-Slack-Signature",
+      "id": "{trigger_id}",
       "name": "chatCommand",
       "set": [
         {

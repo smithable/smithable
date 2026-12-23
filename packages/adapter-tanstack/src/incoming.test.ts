@@ -191,6 +191,37 @@ test("a chat tool's command: a form body, a signature of the time and the body, 
   );
 });
 
+test("an id names a field of a form body: a signed command is known by it, else by its signature", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Ops }
+models: { Incident: { fields: { title: string! } } }
+incoming:
+  chatCommand:
+    create: Incident
+    set: { title: "{text}" }
+    id: "{trigger_id}"
+    body: form
+    signed: { sha256: "v0:{timestamp}:{body}", prefix: "v0=", timestamp: X-Request-Timestamp }
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\nroles: { admin: all }\n",
+    },
+    spec,
+  ).auth as AuthIR;
+  const route =
+    generateApp(spec, { smithableVersion: "0.0.0", auth, content: emptyContent() }).find(
+      (f) => f.path === "src/routes/incoming/chatCommand.ts",
+    )?.content ?? "";
+  // The form's fields are the body the id is filled from.
+  expect(route).toContain("body = form;");
+  expect(route).toContain('const key = fill("{trigger_id}", body) || `sig:${given}`;');
+});
+
 test("a mail becomes a record: sender, subject and text to their fields, attachments saved as uploads", () => {
   const route = file("src/routes/incoming/support.ts")?.content ?? "";
   expect(route).toContain("email: address(mail.from),");
