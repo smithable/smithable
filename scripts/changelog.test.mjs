@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, matchesGlob } from "node:path";
 import { after, test } from "node:test";
 import { DIR, entryFiles, gather, parse } from "./changelog.mjs";
 
@@ -158,6 +158,40 @@ test("a run cut off before the files went puts no entry in twice", () => {
   write(root, `${DIR}/T9.md`, "- A thing.\n\n### Fixes\n\n- A fix.\n");
   assert.deepEqual(gather(root), { added: 0, files: 1 });
   assert.equal(read(root), once);
+});
+
+test("only a whole entry of the same part counts as already there", () => {
+  const detailed = "- X.\n  Its details.";
+  const root = folder(
+    OLD.replace("- An old entry.", "- Y.\n\n  A second paragraph.").replace(
+      "### The engine",
+      `### Fixes\n\n${detailed}\n\n### The engine`,
+    ),
+  );
+  const files = () => {
+    // The first line of a longer entry, another part's entry, and one that only starts a longer one.
+    write(root, `${DIR}/T9.md`, "- Y.\n\n### Breaking\n\n- X.\n");
+    write(root, `${DIR}/T10.md`, `### Fixes\n\n- X.\n\n### The engine\n\n${detailed}\n`);
+  };
+  files();
+  assert.deepEqual(gather(root), { added: 4, files: 2 });
+  const once = read(root);
+  assert.match(once, /## Unreleased\n\n- Y\.\n- Y\.\n\n {2}A second paragraph\./);
+  assert.match(once, /### Breaking\n\n- X\.\n- An old break\./);
+  assert.match(once, /### Fixes\n\n- X\.\n- X\.\n {2}Its details\./);
+  assert.match(once, /### The engine\n\n- X\.\n {2}Its details\.\n- An old engine line\./);
+  // Cut off before the files went, and run again.
+  files();
+  assert.deepEqual(gather(root), { added: 0, files: 2 });
+  assert.equal(read(root), once);
+});
+
+test("an entry is not a plain document to CI: a pull request of one alone is linted", () => {
+  const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const block = ci.split("# plain docs: begin")[1].split("# plain docs: end")[0];
+  const globs = [...block.matchAll(/- "(.*)"/g)].map((m) => m[1]);
+  assert.ok(globs.length > 5);
+  for (const glob of globs) assert.ok(!matchesGlob(`${DIR}/T9.md`, glob), glob);
 });
 
 test("a file of the wrong form is named, and nothing is gathered", () => {

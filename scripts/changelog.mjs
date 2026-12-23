@@ -64,10 +64,34 @@ export function entryFiles(root) {
   return { files, errors };
 }
 
-/** Puts entries of one part in a section's lines; one already there is not put in again. */
+/**
+ * The whole entries that stand under one part ("" for the top), each with every line of its own: an
+ * indented line after a blank one is still the same entry.
+ */
+function standing(lines, part) {
+  const found = [];
+  let under = "";
+  let entry;
+  let blanks = [];
+  for (const line of lines) {
+    if (!line.trim()) blanks.push("");
+    else if (entry !== undefined && /^\s/.test(line)) {
+      found[entry] += `\n${[...blanks, line.trimEnd()].join("\n")}`;
+      blanks = [];
+    } else {
+      blanks = [];
+      entry = undefined;
+      if (line.startsWith("### ")) under = line.slice(4).trim();
+      else if (under === part && line.startsWith("- ")) entry = found.push(line.trimEnd()) - 1;
+    }
+  }
+  return new Set(found);
+}
+
+/** Puts entries of one part in a section's lines; one already in that part is not put in again. */
 function place(lines, part, entries) {
-  const there = `\n${lines.join("\n")}\n`;
-  const added = entries.filter((entry) => !there.includes(`\n${entry}\n`));
+  const there = standing(lines, part);
+  const added = entries.filter((entry) => !there.has(entry));
   if (!added.length) return 0;
   let at = 0;
   const heading = part && lines.indexOf(`### ${part}`);
