@@ -157,6 +157,20 @@ Add a structured construct only if all of the following are true:
 
 Otherwise leave it as free text plus custom code. Review recurring `rules` periodically; the ones that keep appearing are candidates for promotion into the DSL.
 
+#### A button to a part of a page
+
+A landing section's `button` (and a hero's `secondButton`) takes a page's name or
+`{ page, section }`. The adapter gives the section an id and the link its hash; the generated
+router moves the keyboard there.
+
+| Growth question | Concrete reason |
+|---|---|
+| Common? | A landing page's button to its own contact form or price list is on most public sites. |
+| Deterministic? | A page and a section the spec already names, checked at validation. |
+| Less AI or ambiguity? | Without it the request becomes custom code, or a button that only opens the page. |
+| Technology-neutral? | It names a page and a section, no address or anchor. |
+| Better than text and custom code? | The compiler follows renames and removals, and never leaves a dead target. |
+
 #### The firm's details, once
 
 `business` in the content file (name, address, phone, email, hours; docs/spec/v0.1.md) is read by
@@ -800,7 +814,7 @@ color edits. Static export refreshes referenced subsets and licenses, even on a 
 and records engine, kit and font identities per exported starter. Static snapshots are labeled
 as such; standalone Save adds a theme without selecting or updating it.
 
-**Error reports** are opt-in and shown in full before anything leaves. A failed operation is kept (`data/.smithable/last-failure.json`: the operation, its arguments with any long text replaced by its size, the error). A report adds the last 50 log lines, the Smithable and Node versions and the spec files (`smithable*.yml`, the project's themes), with the admins' addresses removed. Never sample or app records, uploads, the database or `src/custom/`, and an import's problems (which quote its values) are not kept. `smithable report` prints it and `--send` sends it; Studio offers "Report this" on a failed change. Hosted, it goes to the service (`SMITHABLE_REPORT_URL`); self-hosted, a prefilled GitHub issue opens (the spec files do not fit in a link, so the issue asks for them). "Always" or "never" is the person's choice, kept in their config (`~/.config/smithable/reports.json`), not the project's. Apart from reports, a hosted workspace sends every failure's record without content (`SMITHABLE_FAILURE_URL`, set by the service): the version, the operation's name, the error's class, message and stack lines, and the request's trace id; never the arguments, the spec files or any record (studio-v3.md §6). Self-hosted nothing is sent.
+**Error reports** are opt-in and shown in full before anything leaves. A failed operation is kept (`data/.smithable/last-failure.json`: the operation, its arguments with any long text replaced by its size, the error). A report adds the last 50 log lines, the Smithable and Node versions and the spec files (`smithable*.yml`, the project's themes), with the admins' addresses removed. Never sample or app records, uploads, the database or `src/custom/`, and an import's problems (which quote its values) are not kept. `smithable report` prints it and `--send` sends it; Studio offers "Report this" on a failed change. Hosted, it goes to the service (`SMITHABLE_REPORT_URL`); self-hosted, a prefilled GitHub issue opens (the spec files do not fit in a link, so the issue asks for them). "Always" or "never" is the person's choice, kept in their config (`~/.config/smithable/reports.json`), not the project's. Apart from reports, a hosted workspace sends every failure's record without content (`SMITHABLE_FAILURE_URL`, set by the service): the version, the operation's name, the error's class, message and stack lines, and the request's trace id; never the arguments, the spec files or any record (studio-v3.md §6). Self-hosted nothing is sent. Smith's plan, and a request it did not manage, have "Report this" too (`packages/cli/src/smith-report.ts`, [design/honest-plan.md](design/honest-plan.md) §5): bound to that answer by its id, never recorded as a failure, and with nothing ticked it holds only Smithable's own words. A hosted service (`SMITHABLE_HOSTED_LEVEL`) with no address for reports takes none: no button there, and no way from it to a public issue.
 
 **Security levels** (external tools are detected, not bundled):
 
@@ -907,7 +921,7 @@ migrate spec format → update smithable.lock → regenerate generated + kit zon
 - **Compatibility starts at the public launch (M16).** Until then there are no users to protect: the format changes in place (it stays `0.1`), and examples, drafts and docs are updated directly, without migrations. From the launch on, every format change bumps the version and ships a migration.
 - **Branches.** Breaking changes land on `main` with a version bump and a migration, never on a long-lived branch. Development uses short-lived branches once there is CI; release branches (e.g. `release/1.x`) only exist to patch versions users still run.
 - **Custom code is protected by contracts.** If a regenerated contract changes, affected custom files fail typecheck and the upgrade report lists them. Nothing in `src/custom/` is edited without the user confirming.
-- **Security patches of dependencies** (within the stack profile) need no regeneration. `smithable update --security` applies them, and the usual tests run. Each stack profile's allowed patch ranges come from the Smithable release that defined it.
+- **Security patches of dependencies** (within the stack profile) need no regeneration. `smithable update --security` applies them, and the usual tests run. It is kept unless it made the app worse than the version before it: a failed test, a scan that could not run or a finding that is new refuses it, and what was there before is said and carried along (`worsened` in `packages/cli/src/security.ts`). Each stack profile's allowed patch ranges come from the Smithable release that defined it.
 - **Stack profiles** are released on a steady cadence (for example quarterly). Each is tested against all sample apps before release.
 
 ### 14.3 Hosted and detached apps

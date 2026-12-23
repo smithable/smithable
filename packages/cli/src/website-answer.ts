@@ -9,13 +9,13 @@ import { findOperation, parseFormula } from "@smithable/core";
 /** The arguments that name a model, field, page, section, role or action, or hold a setting's word. */
 export const STRUCTURE = new Set(
   (
-    "action actions address after amount as ask at author available away background before body breaks button " +
+    "action actions address after amount as ask at author available away background before body breaks button buttonSection " +
     "by byModel cancelTo cancelUntil chart clock closes column columns component concept cover " +
     "create cron currency custom date defaultRole detail duration ends except field fields filter " +
     "filters font for form formula from gap hours into key left limit lines list look max menu merge " +
     "model models move names note number numbers of on ours outgoing page pages parts path per " +
     "picture preset price primary quantity query read reads recipient records refundBy reply replyFields replyTo resource " +
-    "returns role route run secondButton section sections series settings show side split starts steps " +
+    "returns role route run secondButton secondButtonSection section sections series settings show side split starts steps " +
     "style subtitle summary tile timezone title to totals triggers week with within writes"
   ).split(" "),
 );

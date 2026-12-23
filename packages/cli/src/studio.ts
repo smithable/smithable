@@ -68,7 +68,7 @@ import {
   reopenDatabase,
   replaceProject,
 } from "./replace.js";
-import { buildReport, recordFailure, reportChoice, traceIdOf } from "./report.js";
+import { buildReport, recordFailure, reportChoice, reportsTaken, traceIdOf } from "./report.js";
 import { projectIndex } from "./rules.js";
 import { doorAt, projectPeople } from "./sample-people.js";
 import { sampleRunner } from "./sample-run.js";
@@ -618,7 +618,9 @@ export async function studio(
   /** Studio offers the last failure's report, recorded `since` then, unless told never to. */
   const offerReport = (since = ""): "offer" | undefined => {
     const built = buildReport(dir, logs);
-    return !built || built.at < since || reportChoice() === "never" ? undefined : "offer";
+    return !built || built.at < since || reportChoice() === "never" || !reportsTaken()
+      ? undefined
+      : "offer";
   };
 
   /** Runs a command with its output captured for the response. */

@@ -572,10 +572,14 @@ export interface PageSection {
   pictures?: "work";
   /** The page a hero's or call to action's button opens. */
   button?: string;
+  /** The section of that page the button leads to (`button: { section: contact }`); its top when not said. */
+  buttonSection?: string;
   /** A hero explicitly set to have no first button. */
   hideButton?: true;
   /** The page a hero's second button (an outline one beside the first) opens; none when not given. */
   secondButton?: string;
+  /** The section of that page the second button leads to. */
+  secondButtonSection?: string;
   /** A hero's shortcuts: up to four pages, shown as round icons over its lower edge. */
   shortcuts?: string[];
   /** A records section shows this model's records as cards. */

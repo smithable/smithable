@@ -19,7 +19,7 @@ import { declaredPlugins } from "./plugins.js";
 import { projectCommand } from "./project-command.js";
 import { withProjectWrites } from "./project-writes.js";
 import { beginChecks, recordChecks, releaseRevision } from "./release-review.js";
-import { childOptions } from "./secrets.js";
+import { childOptions, readTreeOrNone } from "./secrets.js";
 import { outsideLine } from "./surface-check.js";
 import { isDirectory, loadSpec } from "./validate.js";
 import { assetReview } from "./website-assets.js";
@@ -96,6 +96,12 @@ export interface Result {
   findings: string[];
   /** False when the check could not run to its end: no findings then means nothing, and it fails. */
   checked?: false;
+  /**
+   * A scan's: what each finding is, in their order, whatever its line says of a version or a line
+   * number that an update moves. A security update compares them with those from before it;
+   * undefined where that could not be told, which is never the same as anything.
+   */
+  keys?: (string | undefined)[];
   /** Said at every run though nothing fails for it: an advisory accepted, with why. */
   notes?: string[];
 }
@@ -220,6 +226,12 @@ function dependencies(dir: string): Result {
   return readOsv(r);
 }
 
+/**
+ * The package and the advisory a line names ("next@1.0.0: GHSA-1 …"), without the version: a newer
+ * version that still has the hole has the same one.
+ */
+const advisoryKey = (line: string) => line.replace(/^(.+?)@[^\s:]+: (\S+).*$/s, "$1 $2");
+
 /** OSV-Scanner's answer: the vulnerabilities, or that it could not check. */
 export function readOsv(r: Ran): Result {
   const stopped = finished(TOOLS.osv, r);
@@ -241,7 +253,13 @@ export function readOsv(r: Ran): Result {
       ),
     ),
   );
-  return { what: TOOLS.osv.what, by: r.by, ok: findings.length === 0, findings };
+  return {
+    what: TOOLS.osv.what,
+    by: r.by,
+    ok: findings.length === 0,
+    findings,
+    keys: findings.map(advisoryKey),
+  };
 }
 
 /** What was read from the packages' advisory lists, kept an hour: GitHub answers sixty calls an hour without a token. */
@@ -292,6 +310,7 @@ export async function published(
     versions,
     lists.advisories.filter((a) => !(a.id in accepted)),
   );
+  const keys = findings.map(advisoryKey);
   if (lists.unread.length) {
     // Said as what happened and what to do: a newcomer's first deploy met this with "fix the
     // findings" and nothing to fix (the stranger walk, 2026-10-07).
@@ -319,6 +338,7 @@ export async function published(
     ...result,
     ok: findings.length === 0,
     findings,
+    keys,
     notes,
     ...(lists.unread.length ? { checked: false as const } : {}),
   };
@@ -356,11 +376,18 @@ export function readGitleaks(r: Ran, text: string | undefined): Result {
   const leaks =
     text === undefined
       ? undefined
-      : parse<{ File: string; StartLine: number; RuleID: string }[]>(text);
+      : parse<{ File: string; StartLine: number; RuleID: string; Commit?: string }[]>(text);
   if (!Array.isArray(leaks))
     return notChecked(TOOLS.gitleaks, r, "Gitleaks wrote no report, so this was not checked.");
   const findings = leaks.map((l) => `${l.File}:${l.StartLine}  ${l.RuleID}`);
-  return { what: TOOLS.gitleaks.what, by: r.by, ok: findings.length === 0, findings };
+  return {
+    what: TOOLS.gitleaks.what,
+    by: r.by,
+    ok: findings.length === 0,
+    findings,
+    // A line of a commit stays what it is; without the commit it may be another.
+    keys: leaks.map((l, i) => (l.Commit ? `${l.Commit} ${findings[i]}` : undefined)),
+  };
 }
 
 /** Risky code patterns in the app's source, generated and custom alike. */
@@ -382,19 +409,31 @@ function code(dir: string): Result {
     `${src}/src`,
   ]);
   if (!r) return notRun(TOOLS.semgrep);
-  return readSemgrep(r);
+  // Its image has the project at /src; the installed tool names the files where they are.
+  return readSemgrep(r, (path) =>
+    readTreeOrNone(resolve(dir, path.replace(/^\/src\//, "")))?.toString("utf8"),
+  );
 }
 
 /**
  * Semgrep's answer: the findings, or that it could not check. An error it reports (a rule set
  * not fetched, a configuration it could not read) means the scan is not whole, whatever its exit
- * status; a file it could only partly read is a warning, said beside the result.
+ * status; a file it could only partly read is a warning, said beside the result. `source` reads a
+ * file of the app, for the code a finding is about.
  */
-export function readSemgrep(r: Ran): Result {
+export function readSemgrep(
+  r: Ran,
+  source: (path: string) => string | undefined = () => undefined,
+): Result {
   const stopped = finished(TOOLS.semgrep, r);
   if (stopped) return stopped;
   const report = parse<{
-    results?: { path: string; start: { line: number }; check_id: string }[];
+    results?: {
+      path: string;
+      start: { line: number };
+      end?: { line: number };
+      check_id: string;
+    }[];
     errors?: { level?: string; message?: string; type?: unknown }[];
   }>(r.stdout);
   if (!report?.results)
@@ -410,12 +449,22 @@ export function readSemgrep(r: Ran): Result {
   const findings = report.results.map(
     (f) => `${f.path.replace(/^\/src\//, "")}:${f.start.line}  ${f.check_id.split(".").at(-1)}`,
   );
+  // The code itself, since an update moves lines and may change what stands on one.
+  const keys = report.results.map((f) => {
+    const code = source(f.path)
+      ?.split("\n")
+      .slice(f.start.line - 1, f.end?.line ?? f.start.line)
+      .map((line) => line.trim())
+      .join("\n");
+    return code ? `${f.path} ${f.check_id} ${code}` : undefined;
+  });
   const warnings = errors.map((e) => `Partly read: ${String(e.message ?? "").split("\n")[0]}`);
   return {
     what: TOOLS.semgrep.what,
     by: r.by,
     ok: findings.length === 0,
     findings,
+    keys,
     ...(warnings.length ? { notes: warnings } : {}),
   };
 }
@@ -538,6 +587,59 @@ function ownCode(dir: string): Result {
   return { what: "Your own code", by, ok: !found.length, findings: found.map(outsideLine) };
 }
 
+/** The scans of a Normal check: what they find can have been there before a change, and be told so. */
+async function scans(dir: string, say: (what: string) => void = () => {}): Promise<Result[]> {
+  const run = <T>(what: string, check: () => T) => {
+    say(what);
+    return check();
+  };
+  return [
+    run("Dependencies", () => dependencies(dir)),
+    await run("Dependencies, at their source", () => published(dir)),
+    run("Secrets", () => secrets(dir)),
+    run("Code", () => code(dir)),
+  ];
+}
+
+/**
+ * Whether an update made an app worse: why it is refused, each reason as what it is, and the
+ * findings that were there before it. A failed command, a check that could not run before or after
+ * it (also when the other found nothing) and a finding that is new or more frequent refuse; so
+ * does one that cannot be told from a new one, and a package known to be malicious, whoever
+ * brought it.
+ */
+export function worsened(
+  before: Result[],
+  after: Result[],
+): { refused: string[]; carried: string[] } {
+  const refused: string[] = [];
+  const carried: string[] = [];
+  for (const now of after) {
+    const was = before.find(({ what }) => what === now.what);
+    if (now.checked === false) refused.push(`${now.what}: this could not be checked.`);
+    else if (was?.checked === false)
+      refused.push(`${now.what}: this could not be checked before the update, to compare with.`);
+    else if (!now.ok && !now.keys) refused.push(`${now.what}: this failed.`);
+    else {
+      const left = [...(was?.keys ?? [])];
+      for (const [i, finding] of now.findings.entries()) {
+        const key = now.keys?.[i];
+        const at = key === undefined ? -1 : left.indexOf(key);
+        if (key === undefined)
+          refused.push(`${now.what}: cannot be compared with before the update, ${finding}`);
+        else if (/^\S+ MAL-/.test(key))
+          refused.push(`${now.what}: a malicious package, ${finding}`);
+        else if (at < 0) refused.push(`${now.what}: new with the update, ${finding}`);
+        else {
+          left.splice(at, 1);
+          carried.push(`${now.what}: ${finding}`);
+        }
+      }
+    }
+  }
+  return { refused, carried };
+}
+
 /**
  * `smithable custom-code`: that check alone, for a commit hook or a build. It installs
  * nothing and starts no process, but reading the spec loads the plugins it declares,
@@ -579,12 +681,7 @@ export async function checks(
     run("Tests", () => command(dir, "Tests", ["test"])),
   ];
   if (level === "fast") return results;
-  results.push(
-    run("Dependencies", () => dependencies(dir)),
-    await run("Dependencies, at their source", () => published(dir)),
-    run("Secrets", () => secrets(dir)),
-    run("Code", () => code(dir)),
-  );
+  results.push(...(await scans(dir, say)));
   if (level === "normal") return results;
   if (!release) throw new Error("Release checks need the built image and the running app.");
   const assets = assetReview(dir);
@@ -696,8 +793,10 @@ export async function security(dir: string, io: Io, level: Level): Promise<numbe
 
 /**
  * `smithable update --security [dir]`: brings in this Smithable's security fixes (the stack
- * profile's overrides and versions), reinstalls, and keeps them only when the type check,
- * the tests and the normal security checks pass. One commit, undoable.
+ * profile's overrides and versions), reinstalls, and keeps them only when the type check and
+ * the tests pass and the normal scans ran and found nothing the version before did not have: an
+ * old key in the history, or an advisory with no fix, is no reason to stay without the fixes
+ * there are. One commit, undoable.
  */
 export function updateSecurity(dir: string, io: Io): Promise<number> {
   return projectCommand(dir, io, (root) => updateSecurityLocked(root, io));
@@ -711,12 +810,21 @@ async function updateSecurityLocked(dir: string, io: Io): Promise<number> {
     return 1;
   }
   return withProjectWrites(dir, io, async (writes) => {
+    const before = await scans(dir);
     if ((await generate(dir, io, { tools: true, force: false, writes })) !== 0) return 1;
-    const code = report(io, "normal", await checks(dir, "normal"));
-    if (code !== 0) {
-      io.err("Fix the findings above, or update the dependency by hand.\n");
+    const after = await checks(dir, "normal");
+    report(io, "normal", after);
+    const { refused, carried } = worsened(before, after);
+    if (refused.length) {
+      io.err(
+        `The update was not kept:\n${refused.map((why) => `  ${why}\n`).join("")}Fix these, or update the dependency by hand.\n`,
+      );
       return 1;
     }
+    if (carried.length)
+      io.out(
+        `These were there before the update, so they do not stop it. They still need fixing:\n${carried.map((what) => `  ${what}\n`).join("")}`,
+      );
     if (!writes.changed) {
       io.out("Already up to date.\n");
       return 0;

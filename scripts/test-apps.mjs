@@ -951,6 +951,38 @@ async function personTimeFlow(dir, base) {
   }
 }
 
+/**
+ * A link to a part of a page, pressed by keyboard from the top (T4775): the address says the part,
+ * the keyboard is on it, it is in view below the header, and the next Tab goes on inside it.
+ */
+async function followsToPart(page, link, id) {
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await link.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForURL((url) => url.hash === `#${id}`);
+  const seen = (id) => {
+    const part = document.getElementById(id);
+    const header = document.querySelector('header[data-part="header"]');
+    const top = Math.round(part?.getBoundingClientRect().top);
+    const edge = Math.round(header?.getBoundingClientRect().bottom ?? 0);
+    const held = document.activeElement;
+    return {
+      there: held === part && top >= edge - 1 && top < innerHeight - 100,
+      says: `focus on ${held?.tagName}#${held?.id}, its top at ${top}, the header to ${edge}, scrolled ${Math.round(scrollY)} of ${document.documentElement.scrollHeight}`,
+    };
+  };
+  await page
+    .waitForFunction(`(${seen})(${JSON.stringify(id)}).there`, null, { timeout: 5000 })
+    .catch(async () => {
+      const { says } = await page.evaluate(seen, id);
+      throw new Error(`the link to ${id} did not go there: ${says}`);
+    });
+  await page.keyboard.press("Tab");
+  const inside = (id) => document.getElementById(id)?.contains(document.activeElement);
+  if (!(await page.evaluate(inside, id)))
+    throw new Error(`after the link to ${id}, Tab does not go on inside it`);
+}
+
 async function bookingFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -990,6 +1022,12 @@ async function bookingFlow(dir, base) {
       .getByRole("heading", { name: "A small studio by the harbour" })
       .waitFor({ timeout: 10000 * P });
     await page.getByRole("heading", { name: "Who teaches" }).waitFor();
+    step = "a button to a part of another page";
+    await followsToPart(
+      page,
+      page.getByRole("link", { name: "Write to us", exact: true }),
+      "contact",
+    );
     step = "the staff's schedule";
     await open(page, schedule);
     // Staff see the schedule as members do, with the way into the workspace.
@@ -5117,12 +5155,16 @@ async function painterFlow(dir, base) {
     );
     // Asking without choosing a job, and from a job's page (T4662): both are kept in one list and
     // told to whoever runs the app; only the second names a job.
-    await open(page, base);
-    await page
-      .locator("[data-hero]")
-      .getByRole("link", { name: "Ask for a quote", exact: true })
-      .click();
-    await page.waitForURL(`${base}/#contact`);
+    // The first button leads to the form below, the second to the gallery on the same page.
+    const inHero = (name) => page.locator("[data-hero]").getByRole("link", { name, exact: true });
+    // Each twice: pressed again with the address already saying the part, it still goes there.
+    for (const [name, id] of [
+      ["See our work", "gallery"],
+      ["See our work", "gallery"],
+      ["Ask for a quote", "contact"],
+      ["Ask for a quote", "contact"],
+    ])
+      await followsToPart(page, inHero(name), id);
     const [chosen] = query(dir, "SELECT id FROM jobs WHERE surface = 'facade' ORDER BY id");
     for (const [path, name] of [
       ["", "Front Page"],
