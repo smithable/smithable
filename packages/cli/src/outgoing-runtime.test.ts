@@ -122,6 +122,7 @@ function fixture() {
       "and",
       "count",
       "gt",
+      "isNotNull",
       "isNull",
       "lte",
       "sendMail",
@@ -151,6 +152,7 @@ function fixture() {
           tests.every((test) => test(r)),
       () => "count",
       (column: string, value: Date) => (r: Row) => (cell(r, column) as Date) > value,
+      (column: string) => (r: Row) => cell(r, column) != null,
       (column: string) => (r: Row) => cell(r, column) == null,
       (column: string, value: Date) => (r: Row) => (cell(r, column) as Date) <= value,
       sendMail,
@@ -309,10 +311,13 @@ test("a call's key is the same on every try, Send again and its new day included
 test("only its own Send again gives an old call a new day (T5012)", async () => {
   const { rows, row, post, load } = fixture();
   const old = new Date(Date.now() - 48 * HOUR);
-  rows.call.push({ ...row(1), createdAt: old }, { ...row(2), createdAt: old });
+  rows.call.push({ ...row(1), createdAt: old }, { ...row(2), createdAt: old, failedAt: old });
   post.mockRejectedValue(new Error("no answer"));
+  // One more that was given up, and that nobody sends again.
+  rows.call.push({ ...row(3), createdAt: old, failedAt: old });
   const { sendDue, sendAgain } = load();
   sendAgain({ role: "admin" }, { call: 2 });
+  expect(rows.call.map((c) => c.failedAt)).toEqual([undefined, null, old]);
   // A line of another kind with the same number, as an app's own code may write.
   rows.audit.push({ at: new Date(), action: "rang", details: { call: 1 } } as never);
   await sendDue();
@@ -326,10 +331,12 @@ test("calls to a target with no address wait, said once in Activity and counted,
   vi.stubEnv("TEST_WEBHOOK_URL", "");
   rows.call.push(row(1), row(2));
   post.mockResolvedValue(200);
-  const { sendDue, waitingCalls } = load();
+  const { sendDue, sendAgain, waitingCalls } = load();
   await sendDue();
   const said = [{ action: "calls waiting", details: { target: "test" } }];
   expect(audited).toEqual(said);
+  // Not given up: Send again leaves it waiting, and says nothing.
+  for (const call of [1, 2]) sendAgain({ role: "admin" }, { call });
   expect(waitingCalls("test")).toBe(2);
   expect(waitingCalls("other")).toBe(0);
   // Looked at again every ten minutes, a later call among them: nothing more is said.

@@ -6,7 +6,7 @@
 // administrator can send it again. A call is signed with its target's secret.
 import { createHmac, randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
-import { and, count, eq, gt, isNull, lte } from "drizzle-orm";
+import { and, count, eq, gt, isNotNull, isNull, lte } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, outgoingCall, outgoingMail } from "#/db/schema";
 import { AccessDenied, Conflict, type Viewer } from "./access";
@@ -860,8 +860,9 @@ export function sendAgain(
           .where(and(eq(outgoingMail.id, again.mail), isNull(outgoingMail.sentAt)))
           .run().changes
       : db.transaction((tx) => {
-          const unsent = and(eq(outgoingCall.id, again.call), isNull(outgoingCall.sentAt));
-          const call = tx.select().from(outgoingCall).where(unsent).get();
+          // Only one given up: not sent, under way or waiting for its address.
+          const givenUp = and(eq(outgoingCall.id, again.call), isNotNull(outgoingCall.failedAt));
+          const call = tx.select().from(outgoingCall).where(givenUp).get();
           if (!call) return 0;
           audit(tx, viewer, {
             action: SENT_AGAIN,
@@ -869,7 +870,7 @@ export function sendAgain(
             record: call.recordId ?? undefined,
             details: { outgoing: call.entry, target: call.target, call: call.id },
           });
-          return tx.update(outgoingCall).set(fresh).where(unsent).run().changes;
+          return tx.update(outgoingCall).set(fresh).where(givenUp).run().changes;
         });
   if (changed) sendSoon();
 }
