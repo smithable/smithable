@@ -339,7 +339,8 @@ export function Toolbar({
                   </span>
                 )}
               </button>
-              <div className="absolute top-full right-0 z-[65] mt-2 w-max max-w-[80vw] space-y-1">
+              {/* Under the header menus' layer (65): an open one covers the call, never the other way. */}
+              <div className="absolute top-full right-0 z-[64] mt-2 w-max max-w-[80vw] space-y-1">
                 {audioHidden && audio && (
                   <div className="flex items-center gap-2 rounded-md border border-line bg-panel px-3 py-2 text-sm shadow-lg">
                     <span id="smith-hidden-audio" role="status">

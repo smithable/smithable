@@ -3,6 +3,9 @@
  * with every held word its inputs hold swapped for a stand-in: where the output, stand-ins swapped
  * back, is the other pass's byte for byte, a held word still standing in it is the engine's own,
  * and a stand-in marks an inserted one. Anything that does not come back exactly proves nothing.
+ *
+ * A whole held name is the engine's only where each of its words is, right there in the output
+ * ("still run. Daily jobs", T4982): one inserted word in it, or one of unsure origin, and it stops.
  */
 
 const folded = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -29,7 +32,7 @@ export function wordProbe(words: Iterable<string>, inputs: unknown) {
   const standIns = swapped.map((word, i) =>
     `${word[0]}q${"abcdefghijklmnoprstuvwxyz"[i % 25]}`.padEnd(word.length, "q"),
   );
-  if (!swapped.length || new Set(standIns).size !== standIns.length) return undefined;
+  if (new Set(standIns).size !== standIns.length) return undefined;
 
   const swap = (text: string) => {
     // The text without accents and capitals, and where each of its letters stands in the text.
@@ -78,10 +81,13 @@ export function wordProbe(words: Iterable<string>, inputs: unknown) {
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [swap(k), copy(v)])) as T;
   };
   const back = new RegExp(standIns.join("|"), "giu");
+  // With no held word in the inputs there is nothing to swap, and the output is its own probe.
   const restore = (text: string) =>
-    text.replace(back, (match) =>
-      cased(swapped[standIns.indexOf(match.toLowerCase())] as string, match),
-    );
+    swapped.length
+      ? text.replace(back, (match) =>
+          cased(swapped[standIns.indexOf(match.toLowerCase())] as string, match),
+        )
+      : text;
   return {
     copy,
     restore,
@@ -89,6 +95,25 @@ export function wordProbe(words: Iterable<string>, inputs: unknown) {
     proven(probed: unknown): Set<string> {
       const left = folded(serialized(probed));
       return new Set(all.filter((word) => !left.includes(word)));
+    },
+    /**
+     * Whether a stretch of the probed output is made of words the engine wrote, each of them; a
+     * name in code is read by its parts (runDaily is run and Daily). The compiler makes two kinds
+     * of words out of its inputs. Names run together leave a capital inside, so "ShowIng" of
+     * show_ing is never the word "showing". A plural ("stories" of Story) looks like any word: one
+     * an input may be behind is of unsure origin, and is not the engine's.
+     */
+    ownWords(probed: unknown): (stretch: string) => boolean {
+      const left = folded(serialized(probed));
+      const plural = (word: string) =>
+        [/s$/, /es$/].some((end) => end.test(word) && left.includes(word.replace(end, ""))) ||
+        (word.endsWith("ies") && left.includes(`${word.slice(0, -3)}y`));
+      const own = new Set([...this.proven(probed)].filter((word) => !plural(word)));
+      const part = "\\p{L}\\p{Ll}+";
+      const whole = new RegExp(`^${part}(?:(?:[\\s._-]+|(?=\\p{Lu}))${part})*$`, "u");
+      return (stretch) =>
+        whole.test(stretch) &&
+        (stretch.match(new RegExp(part, "gu")) ?? []).every((word) => own.has(folded(word)));
     },
   };
 }

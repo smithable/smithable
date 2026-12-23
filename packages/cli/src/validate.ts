@@ -765,7 +765,7 @@ export function explainSpec(
       );
       const sort = list && ux?.pages[list.id]?.sort;
       const look = ux?.pages[page.id]?.looks?.[section.name];
-      const line = look?.line;
+      const line = [look?.line ?? []].flat().join(" to ");
       lines.push(
         `${page.id} ${section.name}: ${look?.layout === "week" ? "by day (a week)" : sort ? `in ${list?.id}'s order (sort ${sort})` : "newest first (by rule; the list page's sort says otherwise)"}; ${line ? `second line ${line} (line)` : "no second line (line)"}`,
       );

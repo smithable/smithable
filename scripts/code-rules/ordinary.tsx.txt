@@ -1,0 +1,101 @@
+import { execFile } from "node:child_process";
+export const A = ({ note }: { note: string }) => <p>{note}</p>;
+export const A2 = () => <style dangerouslySetInnerHTML={{ __html: "p { color: red }" }} />;
+export function b(el: HTMLElement, note: string) {
+  el.textContent = note;
+  el.innerHTML = "";
+}
+export const d = (name: string) => db.all(sql`select * from orders where name = ${name}`);
+export const d2 = () => db.all(sql.raw("pragma user_version"));
+export const e = (name: string) => execFile("convert", [name, "out.png"], () => {});
+export async function f(id: string) {
+  await fetch(`https://api.example.com/orders/${id}`);
+  await fetch(`/api/orders/${id}`);
+  await fetch("https://api.example.com/orders");
+}
+export const g = { rejectUnauthorized: true };
+export function h(list: string[]) {
+  const token = crypto.randomUUID();
+  const pick = list[Math.floor(Math.random() * list.length)];
+  return { token, pick, delay: Math.random() * 100 };
+}
+export const i = (w: Window, data: unknown) => w.postMessage(data, "https://example.com");
+export const j = () =>
+  new Response("x", { headers: { "Access-Control-Allow-Origin": "https://example.com", "Access-Control-Allow-Credentials": "true" } });
+export const k = () => new Response("x", { headers: { "Access-Control-Allow-Origin": "*" } });
+export const evaluate = (exec: RegExp, text: string) => exec.exec(`${text}!`);
+const API = "https://api.example.com";
+export const l = (id: string) => fetch(`${API}/orders/${id}`);
+export const m = (id: string) => {
+  const base = "https://api.example.com/v2";
+  return fetch(`${base}/orders/${id}`, { method: "POST" });
+};
+export const n = (pathname: string) => fetch(`${pathname}/items`);
+export const o = (request: Request) => {
+  const origin = request.headers.get("origin") ?? "";
+  const allowed = ["https://example.com"].includes(origin) ? origin : "https://example.com";
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": allowed, "Access-Control-Allow-Credentials": "true" } });
+};
+export const p = ({ note }: { note: string }) => <p dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(note) }} />;
+export const q = () => {
+  const query = "pragma user_version";
+  return db.all(sql.raw(query));
+};
+export const r = (request: Request, allowedOrigins: string[]) =>
+  new Response("x", { headers: { "Access-Control-Allow-Origin": allowedOrigins.includes(request.headers.get("Origin") ?? "") ? "https://example.com" : "", "Access-Control-Allow-Credentials": "true" } });
+export function s() {
+  const hotspot = Math.random();
+  const sessionDelay = Math.random() * 1000;
+  const tokenColour = Math.random() > 0.5 ? "red" : "blue";
+  return { hotspot, sessionDelay, tokenColour, passwordHintIndex: Math.floor(Math.random() * 3) };
+}
+export function t() {
+  spawn("git", ["status"], { shell: true });
+  spawnSync("git", ["log", '-1', "--format=%h"], { cwd: "/tmp", shell: true });
+  spawnSync("git status", { shell: true });
+  spawn("git", [], { shell: true });
+  execSync("git status", { encoding: "utf8" });
+}
+export const u = (branch: string) => spawn("git", ["checkout", branch], { stdio: "inherit" });
+export const v = () => spawn("git", [`status`], { shell: true });
+export const w = () => {
+  const markup = { __html: "<b>OK</b>" };
+  return <p dangerouslySetInnerHTML={markup} />;
+};
+export const x = new Function("return 42");
+export function y(request: Request, allowed: string[]) {
+  if (!allowed.includes(request.headers.get("origin") ?? "")) return new Response(null, { status: 403 });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+}
+export function z(request: Request, allowed: Set<string>) {
+  if (!allowed.has(request.headers.get("origin")!)) {
+    return new Response(null, { status: 403 });
+  }
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+}
+export function listedOnly(request: Request, allowed: string[]) {
+  if (allowed.includes(request.headers.get("origin") ?? "")) {
+    return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+  }
+  return new Response("x");
+}
+export function refusedFirst(request: Request, allowed: Set<string>) {
+  if (!request.headers.get("origin") || !allowed.has(request.headers.get("origin")!)) throw new Error("unknown site");
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+}
+export const z1 = (request: Request) => {
+  if (request.headers.get("origin") !== "https://example.com") return new Response(null, { status: 403 });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+};
+export const z2 = (request: Request) => {
+  if ("https://example.com" === request.headers.get("origin")) {
+    return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+  }
+  return new Response("x");
+};
+export const z3 = new Function("x", "return x");
+export const z4 = new Function("a", "b", "c", "return a + b + c");
+export const z5 = (request: Request) => {
+  if ((request.headers.get("origin") ?? "") !== "https://example.com") throw new Error("unknown site");
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+};
