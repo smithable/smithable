@@ -270,6 +270,16 @@ describe("a request the model answers with one", () => {
     const probe = step("addAction", { action: "probe", intent: "Probe the component addresses." });
     const result = await run("status", request, [operations(owner, check)], [operations(probe)]);
     expect(result).toMatchObject({ kind: "plan", can: { operations: [{ op: "addField" }] } });
+    // One that leaves the field out itself takes it out of what can be done.
+    const leaves = [{ wants: "an owner name", why: "Components have no owner." }];
+    const refused = await run(
+      "status",
+      request,
+      [operations(owner, check)],
+      [{ ...operations(probe), leaves }],
+    );
+    expect(refused).toMatchObject({ kind: "plan" });
+    expect(refused).not.toHaveProperty("can");
   });
 
   test("a note that is only a stand-in still goes back to the model", async () => {
