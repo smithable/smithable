@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
+import { reveal } from "./open-details.mjs";
 import { op, seenPage, startStudio, stop, studioEnv } from "./studio-fixture.mjs";
 import { openPreviewAddress } from "./studio-form-checks.mjs";
 
@@ -129,25 +130,6 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
       if (!(await section.evaluate((el) => el.open)))
         await section.locator(":scope > summary").click();
       return section;
-    };
-    // After a save or an Undo the form is drawn again, so a section counted may be gone at its click.
-    const reveal = async (locator, tries = 3) => {
-      try {
-        await open(locator);
-      } catch (error) {
-        if (tries <= 1) throw error;
-        await reveal(locator, tries - 1);
-      }
-    };
-    const open = async (locator) => {
-      await locator.waitFor({ state: "attached" });
-      const parents = locator.locator("xpath=ancestor::details");
-      for (let index = 0; index < (await parents.count()); index++) {
-        const detail = parents.nth(index);
-        if (!(await detail.evaluate((element) => element.open)))
-          await detail.locator(":scope > summary").click({ timeout: 5000 });
-      }
-      await locator.waitFor({ state: "visible", timeout: 5000 });
     };
     const entry = async (areaName, name) => {
       const section = await area(areaName);

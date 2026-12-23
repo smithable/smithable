@@ -1,3 +1,6 @@
+// Not in main's daily check (full-groups.mjs, T3761): in one of six runs on GitHub's runners the
+// served page lost its section and the test waited 30 s for it, with no error said. The cause is not
+// known.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
