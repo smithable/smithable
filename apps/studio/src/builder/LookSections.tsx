@@ -130,8 +130,10 @@ export function SectionAppearance({
                 />
               </label>
             );
-          // A hero's facts: models by name, counted under its text.
-          if (values === "models")
+          // A hero's facts: models by name, counted under its text. A records card's line: a field,
+          // or a start and an end.
+          if (values === "models" || values === "fields") {
+            const named = [current ?? []].flat().join(" ");
             return (
               <label
                 key={`${section.name}.${key}`}
@@ -141,19 +143,21 @@ export function SectionAppearance({
                 <span className="flex-1">{label}</span>
                 <PendingInput
                   id={inputId}
-                  key={Array.isArray(current) ? current.join(" ") : ""}
+                  key={named}
                   aria-label={label}
-                  defaultValue={Array.isArray(current) ? current.join(" ") : ""}
-                  placeholder="Models to count"
+                  defaultValue={named}
+                  placeholder={
+                    values === "models" ? "Models to count" : "A field, or start and end"
+                  }
                   onBlur={(e) => {
                     const value = e.target.value.trim() || "default";
-                    const was = Array.isArray(current) ? current.join(" ") : "default";
-                    if (value !== was) void set(value);
+                    if (value !== (named || "default")) void set(value);
                   }}
                   className="h-8 w-44 rounded border border-line px-2 text-xs"
                 />
               </label>
             );
+          }
           // Keys whose first value is not the section's own (a hero's overlay and eyebrow): a
           // Default of their own, which takes the key away.
 

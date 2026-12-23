@@ -7,12 +7,14 @@ import {
   camel,
   cardLine,
   type DashboardItem,
+  type FieldIR,
   fieldWashed,
   filmFiles,
   humanize,
   isPictures,
   kebab,
   type LandingSection,
+  type ModelIR,
   modelAccess,
   type PageIR,
   pageAccess,
@@ -539,9 +541,8 @@ ${values.join("\n")}
         // A week places each card under its day (A 215): `by`, else the model's first date.
         const sectionLook = ux.pages[page.id]?.looks?.[section.name];
         const dayField = sectionLook?.layout === "week" ? weekBy(model, sectionLook.by) : undefined;
-        // The second line the ux file names (T1945): a choice by its label, else the value as text.
-        const line = cardLine(model, sectionLook?.line);
-        if (line?.type.kind === "choice") imports.add(n.module, n.ui);
+        // The second line the ux file names (T1945).
+        const line = lineCode(model, cardLine(model, sectionLook?.line), n, imports);
         if (dayField?.type.kind === "scalar" && dayField.type.name === "datetime")
           imports.add("#/kit/zoned", "wallTime").add("#/generated/app", "app");
         if (money) imports.add("#/generated/app", "app").add("#/kit/format", "moneyText");
@@ -650,11 +651,8 @@ ${values.join("\n")}
             key: row.id,
             title: ${named ? `${nameFunction(model)}(row as Record<string, unknown>)` : `String(row.${title})`},${
               line
-                ? line.type.kind === "choice"
-                  ? `
-            line: ${n.ui}.fields.find((f) => f.name === ${JSON.stringify(line.name)})?.choices?.find((c) => c.value === row.${keyOf(model, line.name)})?.label,`
-                  : `
-            line: row.${keyOf(model, line.name)} == null ? undefined : String(row.${keyOf(model, line.name)}),`
+                ? `
+            line: ${line},`
                 : ""
             }${
               article
@@ -1139,6 +1137,38 @@ function listOrder(ir: SpecIR, ux: UxIR, pageId: string, modelName: string): str
   return key
     ? `(a, b) => { const x = a.${key}; const y = b.${key}; if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : 0) * ${sort?.startsWith("-") ? -1 : 1}; }`
     : "(a, b) => b.id - a.id";
+}
+
+/**
+ * A card's second line from its row: a choice by its label, a date after its field's label, a start
+ * and an end as a range, else the value as text.
+ */
+function lineCode(
+  model: ModelIR,
+  fields: FieldIR[] | undefined,
+  n: ReturnType<typeof names>,
+  imports: ReturnType<typeof importList>,
+): string | undefined {
+  const [field, end] = fields ?? [];
+  if (!field) return undefined;
+  const value = `row.${keyOf(model, field.name)}`;
+  const own = `${n.ui}.fields.find((f) => f.name === ${JSON.stringify(field.name)})`;
+  if (field.type.kind === "choice") {
+    imports.add(n.module, n.ui);
+    return `${own}?.choices?.find((c) => c.value === ${value})?.label`;
+  }
+  const type = field.type.kind === "scalar" ? field.type.name : undefined;
+  if (type !== "date" && type !== "datetime")
+    return `${value} == null ? undefined : String(${value})`;
+  if (end) {
+    imports.add("#/kit/format", "spanText");
+    if (type === "datetime") imports.add("#/generated/app", "app");
+    return `spanText(${value}, row.${keyOf(model, end.name)}, ${type === "date" ? "true" : "false, app.timeZone"})`;
+  }
+  imports.add(n.module, n.ui).add("#/kit/format", type === "date" ? "dayText" : "instantText");
+  if (type === "datetime") imports.add("#/generated/app", "app");
+  const when = type === "date" ? `dayText(${value})` : `instantText(${value}, app.timeZone)`;
+  return `${value} == null ? undefined : [${own}?.label, ${when}].filter(Boolean).join(" ")`;
 }
 
 /** A records section's `where` as a filter on the rows the viewer may read; none keeps them all. */
