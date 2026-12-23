@@ -44,6 +44,15 @@ test("a request's changes name the model and sum the cost", () => {
   ).toBe("Done by llama, cost 0");
 });
 
+test("a coder that reports no cost has none, never zero (T4695)", () => {
+  const coder = entry({ engine: "frontier model", model: "my-coder", cost: 0, currency: "USD" });
+  expect(receipt([coder])).toBe("Done by my-coder, cost not reported");
+  const asked = entry({ engine: "frontier model", model: "opus", cost: 0.5, currency: "USD" });
+  expect(receipt([coder, asked])).toBe(
+    "Done by my-coder and opus, cost $0.50 and more not reported",
+  );
+});
+
 test("the receipt of a request reads the engine's usage line", () => {
   const line = "Frontier model (claude-opus-5-5) · 1,200 tokens (1,000 in, 200 out) · €0.0042";
   expect(usageReceipt(line, "done")).toBe("Done by claude-opus-5-5, cost €0.0042");
