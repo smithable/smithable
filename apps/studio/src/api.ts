@@ -783,8 +783,11 @@ export const api = {
       via,
       shown,
     }),
-  /** The report of the last failure, exactly as it would be sent, and the person's choice. */
-  report: () => call<{ text?: string; choice: "never" | "ask" }>("/api/report"),
+  /**
+   * The report of the last failure, exactly as it would be sent, the person's choice, and whether
+   * it opens as an issue on GitHub (a checkout) in place of going to a service.
+   */
+  report: () => call<{ text?: string; choice: "never" | "ask"; github?: boolean }>("/api/report"),
   sendReport: (request: { send: true; shown: string } | { send: false; choice: "never" | "ask" }) =>
     call<{ ok: boolean; sent?: true; url?: string; message?: string }>("/api/report", request),
   /** Builder showed Studio's one-time notice: it is not given again (T1599). */

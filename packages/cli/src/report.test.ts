@@ -152,6 +152,13 @@ test("Studio sends only the report snapshot that matches the displayed preview",
   try {
     recordFailure(dir, "addPage", { page: "one" }, "First failure.");
     const [first] = await request("GET");
+    // Whether it opens on GitHub is said before it is sent: never of a service (T4908).
+    expect(first.github).toBe(false);
+    vi.stubEnv("SMITHABLE_REPORT_URL", "");
+    expect((await request("GET"))[0].github).toBe(true);
+    vi.stubEnv("SMITHABLE_HOSTED_LEVEL", "normal");
+    expect((await request("GET"))[0].github).toBe(false);
+    vi.unstubAllEnvs();
     expect(await request("POST", { send: true })).toEqual([
       expect.objectContaining({ ok: false }),
       400,
