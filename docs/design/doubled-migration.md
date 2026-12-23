@@ -1,6 +1,6 @@
 # A migration applied twice: count it, and Undo where it helps
 
-Design, 2026-12-24. Not built. Only for a project's development database that got into this state before the lock of T5057 (`db/migrating.lock`).
+Design, 2026-12-24. §4 is built (T5177); there is no repair. Only for a project's development database that got into this state before the lock of T5057 (`db/migrating.lock`).
 
 ## 1. The state
 
@@ -43,8 +43,8 @@ If a repair is ever designed, one thing is settled: its undo is written in the r
 
 One change, on the sensitive list (migrations). It writes nothing to a database.
 
-1. **A code of its own for the state.** The list is the journal, whole and in order, and then the journal's last entries once more, whole and in order, once or several times: `a b b`, `a b b b`, `a b c b c`. `migrationProblem` names only the same line twice in a row today. Any other list that does not fit keeps the refusal it has.
-2. **The count.** The hosted service counts the refusals with that code, and in how many projects: never a table, a value or a migration's name. A checkout sends nothing.
+1. **A code of its own for the state**, `RepeatedMigrationsError`. The list is the journal, whole and in order, and then the journal's last entries once more, whole and in order, once or several times: `a b b`, `a b b b`, `a b c b c`. The refused change's own migration, last in the journal and not applied, is left out of the comparison. Any other list that does not fit keeps the refusal it has.
+2. **The count.** The code is the error's name in the failure record a hosted Studio sends, so the service counts the refusals with it, and in how many projects, as it does every other error: never a table, a value or a migration's name. A checkout sends nothing.
 3. **Undo, tested.** With the real packages: a doubled list, records entered since, Undo of the newest change. The database is the copy from before the change, its list is whole, the count of records that go was said first, and the change can be made again.
 4. **The refusal names Undo**, only when the doubled migration is that of the newest change and its copy is there. It says that records entered since will go. In every other case it says that the change is stopped and nothing was changed.
 

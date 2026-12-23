@@ -10812,6 +10812,45 @@ function operationsFlow(dir) {
     if (existsSync(join(dir, "themes/forest.yml"))) throw new Error("undo left themes/forest.yml");
     if (run("git", ["status", "--porcelain"], dir).trim()) throw new Error("undo left changes");
   });
+  step("a migration listed twice stops the next change, and Undo is the way out it names", () => {
+    const list = () =>
+      query(dir, "select hash, created_at from __drizzle_migrations order by rowid");
+    const customers = () => query(dir, "select * from customers order by id");
+    const [listed, records] = [list(), customers()];
+    expectOk(smithable(dir, "op", "addField", "Customer", "fax", "phone"));
+    // As two servers left it before they took turns (docs/design/doubled-migration.md).
+    write(
+      dir,
+      "insert into __drizzle_migrations (hash, created_at) select hash, created_at from __drizzle_migrations order by rowid desc limit 1",
+    );
+    const row = { ...customers()[0], id: "entered-since", name: "Entered since", email: null };
+    const value = (v) =>
+      v === null ? "null" : typeof v === "number" ? v : `'${String(v).replaceAll("'", "''")}'`;
+    const names = Object.keys(row).map((n) => `"${n}"`);
+    write(
+      dir,
+      `insert into customers (${names.join(", ")}) values (${Object.values(row).map(value).join(", ")})`,
+    );
+    const [doubled, entered] = [list(), customers()];
+    const refused = smithable(dir, "op", "addField", "Customer", "pager", "phone");
+    if (
+      refused.code === 0 ||
+      !refused.out.includes("listed twice as applied (RepeatedMigrationsError)") ||
+      !refused.out.includes("Undo of the newest change is a way out")
+    )
+      throw new Error(refused.out);
+    if (JSON.stringify([list(), customers()]) !== JSON.stringify([doubled, entered]))
+      throw new Error("the refusal changed the database");
+    const asked = smithable(dir, "undo");
+    if (asked.code === 0 || !asked.out.includes("drops 1 record added")) throw new Error(asked.out);
+    expectOk(smithable(dir, "undo", "--yes"));
+    if (JSON.stringify([list(), customers()]) !== JSON.stringify([listed, records]))
+      throw new Error("Undo did not put the database back as it was before the change");
+    // The change can be made again.
+    expectOk(smithable(dir, "op", "addField", "Customer", "fax", "phone"));
+    if (list().length !== listed.length + 1) throw new Error(JSON.stringify(list()));
+    expectOk(smithable(dir, "undo", "--yes"));
+  });
   step("op addField keeps existing rows and adds the column", () => {
     const before = query(dir, "select count(*) n from customers")[0].n;
     expectOk(smithable(dir, "op", "addField", "Customer", "website", "url"));

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { asProject } from "./as-project.js";
+import { type AppliedMigration, repeatedEnd } from "./repeated-migrations.js";
 
 /** The development database, as the app's src/db/index.ts opens it. */
 /**
@@ -132,6 +133,38 @@ function snapshotRowsHere(dir: string, id: string): SnapshotRows {
   }
 }
 
+/**
+ * Whether the dev database's list of applied migrations has its end once more and the snapshot's list
+ * is the whole beginning of it: putting that snapshot back is a way out. Reads both, changes neither.
+ */
+function snapshotBeforeRepeatHere(dir: string, id: string): boolean {
+  const applied = (path: string) => {
+    const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
+    try {
+      return db
+        .prepare("SELECT hash, created_at FROM __drizzle_migrations ORDER BY rowid")
+        .all() as unknown as AppliedMigration[];
+    } finally {
+      db.close();
+    }
+  };
+  try {
+    const now = applied(databasePath(dir));
+    const before = applied(snapshotPath(dir, id));
+    const again = repeatedEnd(now);
+    return (
+      again !== undefined &&
+      before.length <= again.length &&
+      before.every(
+        (row, i) =>
+          row.hash === now[i]?.hash && Number(row.created_at) === Number(now[i]?.created_at),
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Puts a snapshot back as the dev database. Returns whether the snapshot existed. */
 function restoreDatabaseHere(dir: string, id: string): boolean {
   const source = snapshotPath(dir, id);
@@ -237,6 +270,7 @@ function countOutsideHere(
 // Run as the project's user where one is configured (as-project.ts).
 export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHere);
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
+export const snapshotBeforeRepeat = asProject("snapshotBeforeRepeat", snapshotBeforeRepeatHere);
 export const restoreDatabase = asProject("restoreDatabase", restoreDatabaseHere);
 export const pruneSnapshots = asProject("pruneSnapshots", pruneSnapshotsHere);
 export const countValue = asProject("countValue", countValueHere);
