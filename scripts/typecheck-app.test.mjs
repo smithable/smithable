@@ -9,7 +9,9 @@ function runTypecheck(t, args) {
   const root = mkdtempSync(join(tmpdir(), "typecheck-app-test-"));
   t.after(() => rmSync(root, { force: true, recursive: true }));
   const scripts = join(root, "scripts");
-  const fixtures = ["custom-action-inputs", "custom-code", "recipes"].map((f) => join(scripts, "fixtures", f));
+  const fixtures = ["custom-action-inputs", "custom-code", "recipes"].map((f) =>
+    join(scripts, "fixtures", f),
+  );
   const cli = join(root, "packages", "cli", "dist");
   const bin = join(root, "bin");
   const calls = join(root, "calls");
