@@ -88,8 +88,10 @@ export function ${withFormulasName(model)}<T extends Row>(row: T): ${withType} {
 }
 
 /**
- * A Vitest test per example: the formula must give the expected value. A decimal is compared to
- * the digits the example gives, since 0.1 + 0.2 is not exactly 0.3.
+ * A Vitest test per example: the formula must give the expected value. A decimal is not compared
+ * exactly, since 0.1 + 0.2 is not exactly 0.3: it is compared to as many digits after the point as
+ * the example gives, but never fewer than 2. So 10 and 0.3 accept a result within 0.005, and
+ * 0.3333 holds it to four digits.
  */
 export function formulasTestSource(model: ModelIR): string | undefined {
   const cases = model.fields.flatMap((field) =>
@@ -110,7 +112,7 @@ export function formulasTestSource(model: ModelIR): string | undefined {
     const expected = inCents(field.name, example.expected);
     const matcher =
       isDecimal(field) && typeof expected === "number"
-        ? `toBeCloseTo(${JSON.stringify(expected)}, ${decimalsOf(expected)})`
+        ? `toBeCloseTo(${JSON.stringify(expected)}, ${Math.max(2, decimalsOf(expected))})`
         : `toBe(${JSON.stringify(expected)})`;
     return `  test(${JSON.stringify(`${title} gives ${example.expected}`)}, () => {
     expect(${formulasName(model)}.${field.name}({ ${input.join(", ")} })).${matcher};

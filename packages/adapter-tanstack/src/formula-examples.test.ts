@@ -58,7 +58,7 @@ function run({ module, tests }: ReturnType<typeof generated>): boolean[] {
 
 test("a decimal example passes on float noise", () => {
   const app = generated("decimal", "a + b", [[{ a: 0.1, b: 0.2 }, 0.3]]);
-  expect(app.tests).toContain(".toBeCloseTo(0.3, 1);");
+  expect(app.tests).toContain(".toBeCloseTo(0.3, 2);");
   expect(run(app)).toEqual([true]);
 });
 
@@ -69,6 +69,17 @@ test("a wrong decimal example still fails", () => {
     [{ a: 1, b: 2 }, 4],
   ]);
   expect(run(app)).toEqual([false, false, false]);
+});
+
+test("a decimal is compared to at least 2 digits", () => {
+  const third = generated("decimal", "a / b", [[{ a: 1, b: 3 }, 0.3]]);
+  const whole = generated("decimal", "a + b", [
+    [{ a: 4.6, b: 5 }, 10],
+    [{ a: 4.996, b: 5 }, 10],
+  ]);
+  expect(whole.tests).toContain(".toBeCloseTo(10, 2);");
+  expect(run(third)).toEqual([false]);
+  expect(run(whole)).toEqual([false, true]);
 });
 
 test("a decimal is compared to the digits its example gives", () => {
