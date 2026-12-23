@@ -524,9 +524,18 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
           ...(values.admin ? { admin: values.admin } : {}),
         });
       }
+      const starterOnly = values["starter-only"]?.trim();
+      if (starterOnly !== undefined && (!starterOnly || !values.describe || values.from)) {
+        io.err(
+          "--starter-only needs the reason in words and --describe <description>, and no --from.\n",
+        );
+        return 2;
+      }
       return (await import("./new.js")).create(dir, io, values.starter, {
         ...(values.describe ? { describe: values.describe } : {}),
-        keepPreview: true,
+        ...(starterOnly ? { starterOnly: starterOnly.replace(/^./, (c) => c.toUpperCase()) } : {}),
+        // No draft to keep, and none kept from an earlier run may come in its place.
+        keepPreview: !starterOnly,
         ...(values.answers ? { answers: values.answers } : {}),
         ...(values.from ? { from: values.from } : {}),
         ...(values.content ? { contentMode: values.content as "sample" | "full" } : {}),
@@ -699,6 +708,7 @@ const CONFIG = {
     pictures: { type: "boolean" },
     plugins: { type: "boolean" },
     "from-draft": { type: "boolean" },
+    "starter-only": { type: "string" },
     restyle: { type: "string" },
     style: { type: "string" },
     open: { type: "boolean" },

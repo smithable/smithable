@@ -193,7 +193,7 @@ test("without a model, new --describe builds the starter as private as the descr
   const quiet = { out: () => {}, err: () => {} };
   // The files as the build writes them, from onDraft (after keptPrivate, before anything is
   // installed or migrated; the rest of the build needs installed packages and is not this test's).
-  const build = async (describe: string) => {
+  const build = async (describe: string, starterOnly?: string) => {
     const dir = join(tempDir("no-model-"), "app");
     const told: string[] = [];
     let drafted: Record<string, string> | undefined;
@@ -204,6 +204,7 @@ test("without a model, new --describe builds the starter as private as the descr
       unattended: true,
       installed: true,
       sampleData: false,
+      ...(starterOnly ? { starterOnly } : {}),
       onDraft: (files, assumptions) => {
         drafted = files as Record<string, string>;
         assumed = (assumptions ?? []).map((a) => a.chosen);
@@ -255,7 +256,22 @@ test("without a model, new --describe builds the starter as private as the descr
     expect(open.assumed.filter((a) => /Export CSV/.test(a))).toHaveLength(1);
     expect(open.told).toMatch(/smithable op setExport items off/);
     expect(open.spec).toBe(starter);
+    // --starter-only: the same with a model set up, which is not asked, not even for the starter.
+    vi.stubEnv("SMITHABLE_MODEL", "some-model");
+    vi.stubEnv("SMITHABLE_MODEL_URL", "http://model.invalid/v1");
+    const asked = vi.fn(async () => Response.error());
+    vi.stubGlobal("fetch", asked);
+    const barbers = await build(
+      "Customers book a time for a haircut with one of our three hairdressers",
+      "The AI allowance is used up",
+    );
+    const why =
+      "The AI allowance is used up, so this is the barbers starter unchanged, not an app made from your description.";
+    expect(barbers.told).toContain(`${why}\n`);
+    expect(barbers.assumed[0]).toMatch(/^The AI allowance is used up, so this is the barbers/);
+    expect(asked).not.toHaveBeenCalled();
   } finally {
+    vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   }
 }, 120_000);

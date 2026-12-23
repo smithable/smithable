@@ -446,3 +446,35 @@ test("--from-draft takes the owner's name and administrator again, and nothing e
     build.mockRestore();
   }
 });
+
+test("--starter-only builds the description's starter as it is, says why, and keeps no preview", async () => {
+  const project = await import("./new.js");
+  const make = vi.spyOn(project, "create").mockResolvedValue(0);
+  const io = captureIo();
+  const described = ["new", "app", "--describe", "a booking site"];
+  try {
+    const why = ["--starter-only", "the AI allowance is used up", "--yes"];
+    expect(await run([...described, ...why], io), io.stderr).toBe(0);
+    expect(make.mock.calls[0]?.slice(2)).toEqual([
+      undefined,
+      expect.objectContaining({
+        describe: "a booking site",
+        starterOnly: "The AI allowance is used up",
+        keepPreview: false,
+      }),
+    ]);
+    for (const refused of [
+      ["new", "app", "--starter-only", "no model"],
+      [...described, "--starter-only", " "],
+      ["new", "app", "--from", "https://example.test", "--starter-only", "no model"],
+    ])
+      expect(await run(refused, io), refused.join(" ")).toBe(2);
+    expect(make).toHaveBeenCalledTimes(1);
+    expect(await run(described, io)).toBe(0);
+    const plain = make.mock.calls[1]?.[3];
+    expect(plain).toMatchObject({ keepPreview: true });
+    expect(plain).not.toHaveProperty("starterOnly");
+  } finally {
+    make.mockRestore();
+  }
+});

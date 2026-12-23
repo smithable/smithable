@@ -79,6 +79,7 @@ export const COMMANDS: Command[] = [
       'picks the starter to adapt, drafts the app, and you confirm the result. --answers "a; b"',
       "answers the questions in order; --yes asks nothing and creates the app directly;",
       "if a preview asks you to run again, repeat the same command with --yes to build its saved draft.",
+      '--starter-only "<why>" with --describe calls no model: the closest starter as it is, and why;',
       "--no-sample-data starts with an empty database (no samples/ folder, nothing seeded).",
       "--from <url> reads bounded pages on one site and drafts from their facts (needs a model);",
       "--content sample uses rewritten sample copy (default); --content full keeps the site's own copy and requires --from;",
@@ -99,6 +100,7 @@ export const COMMANDS: Command[] = [
     options: [
       "from-draft",
       "starter",
+      "starter-only",
       "describe",
       "answers",
       "yes",
