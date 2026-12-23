@@ -32,7 +32,7 @@ The wide lane (T4837) is on only while the repository variable `WIDE_LANE` is ex
 - What no path shows (a change a revert would not take back, or one its reader is unsure of) is kept out with the label `full-ci`.
 - After a merge: each push to main starts a run of the short checks and all the long ones, on that commit: the full check, the site and, whatever changed, `studio-smoke`. One such run goes at a time. A push meanwhile waits, and a newer one takes its place: the replaced run ends cancelled without a job, and its commits are in the next run. Plain documents start a run too, so that every commit is in one. `short-result` says whether that commit's short checks passed, `full-result` whether everything did.
 - The daily run stays as it is and does not count a push's run as its own: it scans the whole history and asks for the release.
-- When the lane closes, a pull request that had only the short checks no longer merges: `scripts/merge-green.sh` refuses it until its whole run is run again, which then runs the rest too.
+- When the lane closes, a pull request that had only the short checks no longer merges: `scripts/merge-green.sh` refuses it until its whole run is run again, which then runs the rest too. While the lane is open it merges such a pull request only when a reader who passed that exact head has also recorded that a revert takes the whole change back.
 
 ## The secrets scan
 

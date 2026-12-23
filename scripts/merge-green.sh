@@ -43,7 +43,8 @@
 # neither did alone (T4712): a pull request that changes the lockfile or the stack's pins is merged only when neither
 # file has changed on main since the commit the branch last had from it. Merge main in and let CI run again.
 # A pull request in the wide lane (docs/ci.md) has only the short checks before the merge: `check` stands for those, and the
-# merge is refused when the lane has closed since.
+# merge is refused when the lane has closed since, or when no reader of that head has recorded that a revert takes the
+# whole change back.
 # Usage: scripts/merge-green.sh <pr-number> [--repo owner/name] [--deferred-review DR<number>]
 # or with [--head <full sha>]: that commit is merged or nothing. Another head is refused at the start and before the
 # merge, plain documents too, and a branch in conflict or behind main is refused instead of brought up to date.
@@ -501,6 +502,12 @@ lane_open() {
     END { for (run in passed) if (run in long) exit 0; exit 1 }' <<< "$ran" && return 0
   [ "$(gh api "repos/$nwo/actions/variables/WIDE_LANE" --jq .value 2>/dev/null || true)" = true ] ||
     refuse "no run of it shows more than the short checks, and the wide lane is closed (the repository variable WIDE_LANE is not true, or could not be read). Run its whole CI run again (gh run rerun <run id>), which now runs the rest too, and merge again."
+  # Every line's fields: repository, #number, head, reader, time, what it says. A line carried from an older head names that one.
+  awk -F '[ ]' -v repo="$nwo" -v head="$read_head" '$1 != repo || $3 != head || $4 == "weighed" || $4 == "merge-green" { next }
+    $6 == "revert=whole" && NF == 6 { whole[$4] = 1 }
+    $6 ~ /^verdict=(approve|none|low)$/ { passed[$4] = 1 }
+    END { for (reader in whole) if (reader in passed) exit 0; exit 1 }' "$reads/$read_head" ||
+    refuse "only the short checks have run on it, and no reader who passed head $read_head has recorded that a revert takes the whole change back, generated apps included. Ask the reader for it (~/repos/.session-scripts/read-record.sh --revert-whole, the reader's word alone), or run its whole CI run with the label full-ci."
 }
 for attempt in 1 2 3 4 5 6 7 8; do
   # Before anything is waited for or the branch is updated: it could merge meanwhile, also once this script is stopped.

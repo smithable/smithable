@@ -170,6 +170,8 @@ function mergeGreen(env = {}) {
   for (const f of ["gh", "sleep"]) chmodSync(join(dir, f), 0o755);
   if (!env.NO_READ) for (const h of ["old", "new"]) withRead(dir, h);
   delete env.NO_READ;
+  if (env.REVERT_LINE)
+    writeFileSync(join(dir, "reads", "o__r", "new"), `${env.REVERT_LINE}\n`, { flag: "a" });
   if (env.NOT_RUN) return { dir };
   const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
     encoding: "utf8",
@@ -304,6 +306,38 @@ test("a failed check merges nothing", () => {
 });
 
 // T4837: a head on which only the wide lane's short checks ran.
+const WHOLE_LINE = "o/r #587 new reader1 2026-12-04T00:01:00Z revert=whole";
+test("in the wide lane a reader of that head has to say that a revert takes it all back (T4845)", () => {
+  const RUNS_CHECKS = "1\\tcheck\\tSUCCESS\\n1\\tafter-merge\\tSUCCESS\\n1\\tsite\\tSKIPPED\\n";
+  const merges = (REVERT_LINE, more = {}) => {
+    const { run, dir } = mergeGreen({ RUNS_CHECKS, WIDE_LANE: "true", REVERT_LINE, ...more });
+    const merged = existsSync(join(dir, "merging"));
+    assert.equal(run.status === 0, merged, run.stdout + run.stderr);
+    if (!merged)
+      assert.match(
+        run.stdout,
+        /^Not merging #587: only the short checks have run on it, and no reader/m,
+      );
+    return merged;
+  };
+  assert.equal(merges(WHOLE_LINE), true);
+  for (const line of [
+    "",
+    WHOLE_LINE.replace(" new ", " old "), // carried from the head before
+    WHOLE_LINE.replace("reader1", "reader2"), // somebody who recorded no verdict
+    WHOLE_LINE.replace("reader1", "weighed"),
+    WHOLE_LINE.replace("reader1", "merge-green"),
+    WHOLE_LINE.replace("o/r", "o/other"),
+    `${WHOLE_LINE} except the notes`,
+    WHOLE_LINE.replace("revert=whole", "revert=partly"),
+    `${WHOLE_LINE.replace("revert=whole", "verdict=none")} revert=whole`,
+  ])
+    assert.equal(merges(line), false, line);
+  // With more than the short checks behind it nothing is asked.
+  const site = RUNS_CHECKS.replace("SKIPPED", "SUCCESS");
+  assert.equal(merges("", { RUNS_CHECKS: site }), true);
+});
+
 test("a head of the wide lane merges only while the lane is on", () => {
   const ran = (run, jobs) =>
     Object.entries(jobs)
@@ -318,7 +352,10 @@ test("a head of the wide lane merges only while the lane is on", () => {
     if (!merged) assert.match(run.stdout, /Not merging #587: /);
     return merged ? "merged" : run.stdout;
   };
-  assert.equal(merges({ RUNS_CHECKS: SHORT, WIDE_LANE: "true" }), "merged");
+  assert.equal(
+    merges({ RUNS_CHECKS: SHORT, WIDE_LANE: "true", REVERT_LINE: WHOLE_LINE }),
+    "merged",
+  );
   const closed = /the wide lane is closed/;
   for (const WIDE_LANE of ["", "false"])
     assert.match(merges({ RUNS_CHECKS: SHORT, WIDE_LANE }), closed);
