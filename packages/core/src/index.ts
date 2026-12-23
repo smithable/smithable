@@ -428,6 +428,7 @@ export {
 export { personaFor, sampleRoles } from "./sections/people-operations.js";
 export { EDITABLE_FILES, type EditableFile, emptyFile } from "./sections/spec-operations.js";
 export { article, cronProblem, cronText, timerText } from "./sections/timers.js";
+export { renamedPath } from "./sections/written-code.js";
 export type { SensitiveKind } from "./sensitive.js";
 export { sensitiveKind } from "./sensitive.js";
 export { sha256Hex } from "./sha256.js";
