@@ -88,14 +88,14 @@ release() {
 # A run that is stopped leaves nothing armed: GitHub would otherwise merge at green with nobody
 # asking (cloud #625, 2026-11-25).
 watcher=""
-counted=$(mktemp)
+counted=
 on_exit() {
   # A second signal, here, would cut the release short.
   trap '' INT TERM HUP
   if [ -n "$watcher" ]; then kill "$watcher" 2>/dev/null || true; fi
   busy_unmark
   release
-  rm -f -- "$counted"
+  rm -f -- ${counted:+"$counted"}
 }
 trap on_exit EXIT
 # Stopped by a signal, the script still releases the lock (bash runs the EXIT trap only on exit).
@@ -402,21 +402,25 @@ open_findings() {
 # out of $counted, by the script beside the readers' own, outside the repository; without it, or without its answer, refused.
 # A changed answer asks the sensitive list again, whose approver may be the one left out.
 standing_reads() {
-  local why was found; was=$(cat "$counted")
-  why=$("${READ_BASE:-$HOME/repos/.session-scripts/read-base.mjs}" "$nwo" "$pr" "$read_head" 2>&1 >"$counted") || refuse "head $read_head: ${why:-which reads of it still count could not be asked}."
+  local why was; was=$(cat "$counted")
+  why=$(timeout -k 5 300 "${READ_BASE:-$HOME/repos/.session-scripts/read-base.mjs}" "$nwo" "$pr" "$read_head" 2>&1 >"$counted") || refuse "head $read_head: ${why:-which reads of it still count could not be asked}."
   [ -s "$counted" ] || refuse "head $read_head: which reads of it still count was answered with nothing."
-  # Findings, on the whole record: one can have come since it was last looked at.
-  found=$(open_findings "$read_head") || refuse "head $read_head: $found"
   [ "$(cat "$counted")" != "$was" ] || return 0
   [ -z "$why" ] || echo "#$pr: $why"
   sensitive_read
+}
+# On the whole record, also of a read that no longer counts. Asked last before the merge: a finding can come meanwhile.
+no_findings() {
+  local found
+  found=$(open_findings "$read_head") || refuse "head $read_head: $found"
 }
 need_read() {
   read_head=$(head_sha)
   asked_head "$read_head"
   has_read "$read_head" || refuse "no second reviewer has read head ${read_head:-(unknown)} (no record in $reads). Get a read: run ~/repos/.session-scripts/review-pr.sh --pr $pr in the pull request's worktree, or have another session read it and record it with ~/repos/.session-scripts/read-record.sh (it takes the reader's verdict). A newer push, or an update of the branch, needs a new read."
-  local found
-  found=$(open_findings "$read_head") || refuse "head $read_head: $found"
+  no_findings
+  # Made here and not at the start: an auto-merge somebody armed is off by now.
+  [ -n "$counted" ] || counted=$(mktemp)
   : > "$counted"
   standing_reads
 }
@@ -690,6 +694,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
     # Main can have moved while the checks were waited for.
     standing_reads
     lane_open
+    no_findings
     gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
     merged && done_merged
     [ -z "$dependent" ] || drop_lock

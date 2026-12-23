@@ -103,7 +103,7 @@ case "$a" in
   *"--json baseRefName,labels"*".baseRefName, .labels[].name"*) printf '%s\\n' "\${BASE_REF:-main}"; printf '%s\\n' "$LABELS" | tr ',' '\\n' ;;
   "workflow run"*) touch "$d/dispatched" ;;
   # Which run each check is of: asked last before the merge.
-  *"--json statusCheckRollup"*detailsUrl*) [ -z "$ROLLUP_FAIL" ] || exit 1; printf '%b' "\${RUNS_CHECKS:-1\\tcheck\\tSUCCESS\\n1\\tsite\\tSUCCESS\\n}" ;;
+  *"--json statusCheckRollup"*detailsUrl*) [ -z "$ROLLUP_FAIL" ] || exit 1; [ -z "$LATER" ] || echo "$LATER" >> "$d/reads/o__r/new"; printf '%b' "\${RUNS_CHECKS:-1\\tcheck\\tSUCCESS\\n1\\tsite\\tSUCCESS\\n}" ;;
   *"--json statusCheckRollup"*) touch "$d/waiting"; printf 'check\\tCOMPLETED\\tSUCCESS\\n' ;;
   "api repos/o/r/actions/variables/WIDE_LANE --jq .value") [ -n "$WIDE_LANE" ] && echo "$WIDE_LANE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
   *"--json state "*|*"--json state") landed && [ -z "$UNSAID" ] && echo MERGED || echo OPEN ;;
@@ -236,6 +236,11 @@ test("a read that saw another change than the merge would bring in now does not 
       "a finding while it is asked",
       { LATE: "o/r #587 new late 2026-12-04T03:00:00Z verdict=high found late" },
       /head new: .*found late/s,
+    ],
+    [
+      "a finding while the lane is asked, the last thing before the merge",
+      { LATER: "o/r #587 new late 2026-12-24T00:00:00Z verdict=reject found later" },
+      /head new: .*found later/s,
     ],
   ]) {
     const { run, dir } = mergeGreen(env);
