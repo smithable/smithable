@@ -230,7 +230,6 @@ test("photos with a place and no picture are named by their records", () => {
 
 test.each([
   ["Visitors can browse the catalogue, and our volunteers submit the contact form.", []],
-  ["Visitors can browse the catalogue, and volunteers submit the contact form.", []],
   ["Visitors read our news and our new drivers can fill in the feedback form.", []],
   ["A public site. Our volunteers send an enquiry when stock is low.", []],
   ["Besökare ser katalogen, och våra volontärer kan skicka en förfrågan.", []],
@@ -246,9 +245,9 @@ test.each([
   ["Visitors browse, and our volunteers read the rules and then fill in the contact form.", []],
   ["Besökare ser katalogen, och våra volontärer granskar och skickar en förfrågan.", []],
   // In either order.
-  ["Volunteers submit the contact form while visitors browse the catalogue.", []],
+  ["Our volunteers submit the contact form while visitors browse the catalogue.", []],
   ["Our volunteers submit the contact form, and visitors browse the catalogue.", []],
-  ["Volontärer skickar en förfrågan medan besökare ser katalogen.", []],
+  ["Våra volontärer skickar en förfrågan medan besökare ser katalogen.", []],
   ["Volunteers check the list while visitors submit the contact form.", [FORM]],
   // Visitors all the same: named so, carried on from, or the only ones there are.
   ["Visitors can browse the catalogue, and our customers submit the contact form.", [FORM]],
@@ -259,9 +258,15 @@ test.each([
   ["Visitors see our services, our contact details and send an enquiry.", [CONTACT, FORM]],
   ["Visitors can browse our services, our product reviews and send an enquiry.", [FORM]],
   ["Visitors can browse our services, our status update and send an enquiry.", [FORM]],
+  ["Besökare kan se katalogen och därefter skicka en förfrågan.", [FORM]],
+  [
+    "Visitors can compare prices and submit the contact form, and our volunteers submit the contact form.",
+    [FORM],
+  ],
   ["Visitors can browse the catalogue and if interested submit the contact form.", [FORM]],
   ["Visitors can browse the catalogue, and within minutes send an enquiry.", [FORM]],
   ["Besökare ser katalogen och om intresserade skickar en förfrågan.", [FORM]],
+  ["Visitors can browse our cakes, our events and send an enquiry.", [FORM]],
   ["Visitors can browse our services, our events check and send an enquiry.", [FORM]],
   ["Visitors see our prices and our contact request form.", [FORM]],
   ["Visitors can browse our cakes, our latest update and send an enquiry.", [FORM]],

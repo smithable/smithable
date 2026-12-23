@@ -113,7 +113,7 @@ A first version is checked against its own words before it is shown (`packages/a
 | Promised | Kept when |
 | - | - |
 | Contact details | A page visitors open has a contact section with a phone number or an email; an address or opening hours when those are named |
-| A form (a contact form, an enquiry, a quote asked for) | Visitors may add the record, a page they open has its form, and the form has room for what they write: anything beside who they are and how to reach them (an event's sign-up has none). A sentence that mentions staff, members or signing in, keeps visitors out, or gives the form to others beside visitors ("and our volunteers submit it") is never read as a promise of one |
+| A form (a contact form, an enquiry, a quote asked for) | Visitors may add the record, a page they open has its form, and the form has room for what they write: anything beside who they are and how to reach them (an event's sign-up has none). A sentence that mentions staff, members or signing in, keeps visitors out, or gives the form to the team's own ("and our volunteers submit it") is never read as a promise of one |
 | Photos | Records have a picture field, or there is a gallery; where the sentence shows them to visitors, or says the website has them, one they can see |
 | A page ("a page for each project", "an about page", a FAQ, a blog, testimonials) | A page or section has that word in its name, title, kind or records; one they may open, when the sentence is about visitors |
 

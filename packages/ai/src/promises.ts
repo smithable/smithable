@@ -146,8 +146,8 @@ const THEN_BY_PHONE =
   /^\S* (?:by|over the|on the|via|per) (?:phone|telephone|e-?mail|telefon|e-?post)/iu;
 
 /**
- * Who sends it, where a clause of its own names them: ", and our volunteers submit the form". The
- * clause ends at the next "and", and few words lead to the form, so the pattern stays fast.
+ * A form that "our volunteers" send, not the visitors: only an "our" or a "my" says that somebody
+ * else does. The clause ends at the next "and", and few words lead to the form, so it stays fast.
  */
 const AND = "and|but|while|or|och|men|medan";
 const HELPS =
@@ -172,43 +172,19 @@ const FIRST = [
   .join("|");
 const SENT = String.raw`(?:[\p{L}-]*-)?(?:forms?(?!\p{L})|enquir|inquir|quotes?(?!\p{L})|estimates?(?!\p{L})|\p{L}*(?:formulär|förfråg|offert))`;
 const SENDER = new RegExp(
-  String.raw`(^|[,;:]|(?<!\p{L})(?:${AND})(?= )) ?(our |the |my |vår |våra |min |mina )?([\p{L}-]+ )??([\p{L}-]+) (?:(?:${HELPS}) )*(${FIRST})?${SENDS}(?: (?!(?:${AND}) )[\p{L}-]+){0,6}? ${SENT}`,
+  String.raw`(^|[,;:]|(?<!\p{L})(?:${AND})(?= )) ?(?:our|my|vår|våra|min|mina) (?:[\p{L}-]+ )??(?!(?:${AND}|${HELPS}) )([\p{L}-]+) (?:(?:${HELPS}) )*(${FIRST})?${SENDS}(?: (?!(?:${AND}) )[\p{L}-]+){0,6}? ${SENT}`,
   "giu",
 );
-/** Those a public form is for, and the words that only carry on from whoever came before. */
-const FROM_OUTSIDE = new RegExp(
-  String.raw`^(?:visitors?|customers?|clients?|guests?|people|persons?|any(?:one|body)|every(?:one|body)|public|they|you|who|that|which|to|(?:web)?site|(?:home)?page|app|webbplats(?:en)?|(?:hem|webb)?sidan?|appen|(?!family)\p{L}+ly|besökar(?:e|na)|kund(?:er|erna)?|gäst(?:er|erna)?|folk|alla|man|de|som|eller|att|${AND}|${HELPS})$`,
-  "iu",
-);
+/** Those of "ours" that a public form is for, and what is nobody: "our site makes it easy to". */
+const FROM_OUTSIDE =
+  /^(?:visitors?|customers?|clients?|guests?|people|buyers?|shoppers?|readers?|followers?|fans?|patients?|students?|parents?|tenants?|neighbou?rs?|patrons?|audience|community|(?:web)?site|(?:home)?page|app|besökar(?:e|na)|kund(?:er|erna)?|gäst(?:er|erna)?|läsar(?:e|na)|patient(?:er|erna)|grannar(?:na)?|webbplats(?:en)?|(?:hem|webb)?sidan?|appen)$/iu;
 
-/** Words that lead to a time or a condition, no person: "and if interested submit the form". */
-const LEADS =
-  /^(?:if|when|once|unless|until|in|within|at|on|for|with|without|as|after|before|by|from|via|through|during|om|när|efter|innan|inom|på|i|med|för|utan|vid|under) $/iu;
-/** Several of a kind, as people without an "our" are named, in the language visitors are named in. */
-const SEVERAL =
-  /(?<!^(?:alway|sometime|perhap|afterward|thi|it|unles|\p{L}*selve|time|day|week|hour|minute|second))s$/iu;
-const FLERA = /(?:er|ar|or|na)$/iu;
-
-/** Whether the sentence gives its form to somebody else than those it is open to. */
-function sentByOthers(sentence: string): boolean {
-  const senders = [...sentence.matchAll(SENDER)];
-  const several = /visitor/i.test(sentence)
-    ? SEVERAL
-    : /besökare/i.test(sentence)
-      ? FLERA
-      : undefined;
-  return (
-    senders.length > 0 &&
-    senders.every(({ 1: after, 2: whose = "", 3: lead = "", 4: who = "", 5: first }) => {
-      if (FROM_OUTSIDE.test(who) || LEADS.test(lead)) return false;
-      // ", our status update and send an enquiry" ends a list; a new sender comes after an "and".
-      if (first && after === ",") return false;
-      if (/^(?:our|my|vår|våra|min|mina) $/i.test(whose)) return true;
-      // "Homeowners request a quote" are visitors, unless visitors are named beside them, before or after.
-      return several !== undefined && (whose !== "" || several.test(who));
-    })
+/** The sentence without the forms it gives to somebody else than those a public form is for. */
+const forVisitors = (sentence: string) =>
+  sentence.replace(SENDER, (clause, after: string, who: string, first?: string) =>
+    // ", our status update and send an enquiry" ends a list; a new sender comes after an "and".
+    FROM_OUTSIDE.test(who) || (first && after === ",") ? clause : after,
   );
-}
 
 const PHOTOS =
   /(?<!\p{L})(?:photos?|photographs?|pictures|images|foton?|bilder|(?:with|and|has|its) an? (?:picture|image))(?!\p{L})/iu;
@@ -398,15 +374,15 @@ function formMissing(app: App, said: string): Unkept | undefined {
   const signsUp = app.auth?.signIn !== "none" && app.auth?.signIn.selfSignUp;
   const sentences = said.split(/[.!?\n]+/);
   const forms = sentences.flatMap((sentence, i) => {
+    const theirs = forVisitors(sentence);
     const sent =
       (!signsUp || /visitor|besökare/i.test(sentence)) &&
-      [...sentence.matchAll(FORM_SENT)].some(
+      [...theirs.matchAll(FORM_SENT)].some(
         (m) =>
-          !BY_PHONE.test(sentence.slice(0, m.index)) &&
-          !THEN_BY_PHONE.test(sentence.slice(m.index + m[0].length)),
+          !BY_PHONE.test(theirs.slice(0, m.index)) &&
+          !THEN_BY_PHONE.test(theirs.slice(m.index + m[0].length)),
       );
-    if (sentByOthers(sentence)) return [];
-    return sent || FORM_NAMED.test(sentence) ? [`${sentence}. ${sentences[i + 1] ?? ""}`] : [];
+    return sent || FORM_NAMED.test(theirs) ? [`${sentence}. ${sentences[i + 1] ?? ""}`] : [];
   });
   // One mention of a form that is kept to some, or not wanted, in its sentence or the next, is a
   // silence for all of them.
