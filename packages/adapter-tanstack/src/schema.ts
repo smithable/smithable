@@ -811,7 +811,7 @@ export function seedModule(
           addressOwned(model) && field.name === model.ownedBy && typeof filled === "string"
             ? filled.trim().toLowerCase()
             : filled;
-        const value = sampleLiteral(field, given);
+        const value = sampleLiteral(field, given, field === start ? undefined : ir.app.timezone);
         // A sample picture from public/images/samples/, when the app ships any.
         if (storesPictures(field) && options.samples?.[model.name])
           return `${dataKey(field)}: null`;
@@ -888,15 +888,24 @@ ${people.map((u) => `      { id: ${JSON.stringify(u.id)}, name: ${JSON.stringify
 }`);
   // Only when a sample row has a picture: samples may leave every picture out.
   const pictures = blocks.some((b) => b.includes("samplePicture("));
+  const moved = blocks.some((b) => b.includes("aroundToday("));
+  const zoned = [
+    ...(blocks.some((b) => b.includes("instantOf(")) ? ["instantOf"] : []),
+    ...(moved ? ["wallTime"] : []),
+  ];
   // A model that needs a person who signs in gets no sample rows; with no rows at all, the seed
   // has nothing to import.
   return `${HEADER}// Sample data for development. Run with \`pnpm db:seed\`; tables that already have rows are left alone.
 ${blocks.length ? 'import { db } from "./index";\n' : ""}${blocks.length ? 'import * as schema from "./schema";\n' : ""}${pictures ? `import { ${blocks.some((b) => b.includes(": Picture")) ? "type Picture, " : ""}samplePicture } from "#/kit/uploads";\n` : ""}${
-  // The calendar's helper, only when a sample is moved with it (a skipped model moves none).
-  blocks.some((b) => b.includes("aroundToday("))
+  zoned.length
     ? `import { app } from "#/generated/app";
-import { ${blocks.some((b) => b.includes("instantOf(")) ? "instantOf, wallTime" : "wallTime"} } from "#/kit/zoned";
-
+import { ${zoned.join(", ")} } from "#/kit/zoned";
+`
+    : ""
+}${
+  // The calendar's helper, only when a sample is moved with it (a skipped model moves none).
+  moved
+    ? `
 /**
  * A sample moved to this week (0) or the next (1) in the app's time zone, as a wall time
  * ("2026-09-30T09:00"): the same weekday, and the clock time the sample is written with.
@@ -931,10 +940,13 @@ export function dependencyOrder(models: ModelIR[]): ModelIR[] {
   return done;
 }
 
-export function sampleLiteral(field: FieldIR, value: unknown): string {
+/** A sample's value in the seed; its date and time is the clock's in the app's zone, if it has one. */
+export function sampleLiteral(field: FieldIR, value: unknown, timeZone?: string): string {
   if (value === null || value === undefined) return "null";
   if (field.type.kind === "scalar" && field.type.name === "datetime")
-    return `new Date(${JSON.stringify(value)})`;
+    return timeZone
+      ? `instantOf(${JSON.stringify(String(value).slice(0, 16))}, app.timeZone)`
+      : `new Date(${JSON.stringify(value)})`;
   return JSON.stringify(value);
 }
 

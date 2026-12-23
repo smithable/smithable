@@ -62,6 +62,17 @@ test("without a calendar, no kit file, no search on the new form and no moved sa
   expect(plain("src/db/seed.ts")).not.toContain("aroundToday");
 });
 
+test("a sample's date and time is the clock's in the app's zone, whatever the machine's", () => {
+  const plain = spec.replace(/ {2}schedule: .*\n/, "");
+  const seed = generate(plain)("src/db/seed.ts");
+  expect(seed).toContain('import { instantOf } from "#/kit/zoned";');
+  expect(seed).toContain('startsAt: instantOf("2026-09-01T08:00", app.timeZone)');
+  // Without a zone there is none to read it in: UTC, the same on every machine.
+  const none = generate(plain.replace(/,? *timezone: [\w/]+/, ""))("src/db/seed.ts");
+  expect(none).toContain('startsAt: new Date("2026-09-01T08:00:00.000Z")');
+  expect(none).not.toContain("#/kit/zoned");
+});
+
 test("a calendar of records that need a person gets no samples, and no helper to move them", () => {
   const seed = generate(
     spec.replace("startsAt: datetime! }", "startsAt: datetime!, coach: User! }"),
