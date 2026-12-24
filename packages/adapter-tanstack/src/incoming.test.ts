@@ -453,3 +453,56 @@ test("a signed call is known for as long as its record of calls is kept, an unsi
     "lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)), and(",
   );
 });
+
+test("what an entry sets on a field the app fills is kept: on its record, a reply and the reply's record", () => {
+  const route = (by: string, ref = "Request!") => {
+    const spec = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Harbour Support }
+models:
+  Request:
+    fields:
+      title: string!
+      email: email!
+      body: text
+      status: { type: new | open | closed${by} }
+      messages: "Message[]"
+  Message:
+    fields: { request: ${ref}, from: email, body: text!, direction: { type: out | in${by} } }
+pages:
+  requests: { crud: Request }
+incoming:
+  support:
+    mail: true
+    create: Request
+    fields: { from: email, subject: title, body: body }
+    set: { status: open }
+    reply:
+      create: Message
+      fields: { from: from, body: body }
+      set: { direction: in }
+      then: { status: open }
+`,
+    }).ir as SpecIR;
+    const app = generateApp(spec, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+    return app.find((f) => f.path === "src/routes/incoming/support.ts")?.content ?? "";
+  };
+  // The form's schema leaves these fields out, so it would drop the values without a word.
+  const app = route(", by: app");
+  expect(app).toContain("const parsed = requestSettable.safeParse({");
+  expect(app).toContain("const joining = messageSettable.safeParse({");
+  // Its values alone: the record's other fields are not written back as they were read.
+  expect(app).toMatch(
+    /requestData\.update\(caller, to, requestSettable\.partial\(\)\.parse\(\{\s*status: "open",\s*\}\)\)/,
+  );
+  expect(app).not.toMatch(/requestSchema|messageSchema/);
+  const form = route("");
+  expect(form).toContain("const parsed = requestSchema.safeParse({");
+  expect(form).toContain("const joining = messageSchema.safeParse({");
+  expect(form).not.toContain("Settable");
+  // The reply's reference to its record is the entry's to give too.
+  expect(route("", "{ type: Request!, by: app }")).toContain(
+    "const joining = messageSettable.safeParse({",
+  );
+});
