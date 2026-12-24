@@ -20,6 +20,17 @@ export function askedId(search: string): string | undefined {
 export const boxTakesAsked = (box: string, offered: string): boolean =>
   box === "" || box === offered;
 
+/**
+ * The waiting request to take now, if any: the first one, and only into a box without words, so it
+ * never replaces what the person is writing. One that could not be taken (`failed`) is not tried
+ * again by itself.
+ */
+export const nextWaiting = (
+  waiting: readonly string[],
+  box: string,
+  failed?: string,
+): string | undefined => (box.trim() || waiting[0] === failed ? undefined : waiting[0]);
+
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** The service's words for the id, or nothing: no service here, an unknown id, a stale one. */
