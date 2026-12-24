@@ -3,11 +3,13 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { LOOK_FRAME_BODY } from "../../../packages/cli/src/look-frame-runtime";
 import { useLookFrames as createLookFrames } from "../../../packages/look-editor/src/useLookFrames";
 
+/** What the editor's status line is told. */
+const said = vi.hoisted(() => vi.fn());
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useEffect: (effect: () => void) => effect(),
   useRef: (current: unknown) => ({ current }),
-  useState: () => ["", vi.fn()],
+  useState: () => ["", said],
 }));
 
 const parentOrigin = "https://studio.example";
@@ -23,7 +25,10 @@ function preview(
   readGeneration: GenerationRead = () => generationResponse(),
   rendered = generation,
   css?: string,
+  { saving = true, ticketMs = 0 } = {},
 ) {
+  let drawn = { page: "private", notice: "" };
+  let redrawn = () => {};
   let parentListener: (event: MessageEvent) => void;
   let childListener: (event: MessageEvent) => void;
   const postToParent = vi.fn((data: unknown, origin: string) => {
@@ -59,6 +64,7 @@ function preview(
     {
       kind: "local",
       request: vi.fn(async (_url, init) => {
+        if (ticketMs) await new Promise((resolve) => setTimeout(resolve, ticketMs));
         const binding = { ...JSON.parse(String(init?.body)), session: "session-1" };
         return Response.json({ ticket: "test-ticket", binding });
       }),
@@ -73,7 +79,9 @@ function preview(
     vi.fn(),
     replace,
   );
-  const result = hook.waitCommitted(generation).catch((error: Error) => error.message);
+  const result = saving
+    ? hook.waitCommitted(generation).catch((error: Error) => error.message)
+    : undefined;
   const loaded = () => hook.loaded(frame);
   function boot() {
     const parent = { postMessage: postToParent };
@@ -101,13 +109,25 @@ function preview(
         },
       },
       MutationObserver: class {
+        constructor(heard: () => void) {
+          redrawn = heard;
+        }
         observe() {}
+        disconnect() {}
       },
       location: new URL(frame.src),
       document: {
-        body: { dataset: { hydrated: "true" } },
+        body: {
+          dataset: {
+            hydrated: "true",
+            get page() {
+              return drawn.page;
+            },
+          },
+        },
         documentElement: {},
-        querySelector: () => null,
+        querySelector: (selector: string) =>
+          selector === `[data-kit="${drawn.notice}"]` ? {} : null,
       },
       getComputedStyle: () => ({ getPropertyValue: () => rendered }),
       history: {},
@@ -129,6 +149,11 @@ function preview(
   }
   return {
     boot,
+    /** The app draws something else in the same document. */
+    draw(next: Partial<typeof drawn>) {
+      drawn = { ...drawn, ...next };
+      redrawn();
+    },
     element,
     frame,
     frames,
@@ -143,6 +168,7 @@ function preview(
 }
 
 beforeEach(() => {
+  said.mockClear();
   vi.useFakeTimers();
   vi.setSystemTime(0);
 });
@@ -285,6 +311,54 @@ test.each([
     frameOrigin,
   );
   expect(await f.result).toContain("The draft is kept");
+});
+
+/**
+ * A page that says it is ready, then draws something else while its ticket is made: the ticket comes
+ * while the page still reads its generation for the second answer.
+ */
+async function drawnAgain(next: { page?: string; notice?: string }) {
+  let slow = false;
+  const f = preview(
+    async () => {
+      if (slow) await new Promise((resolve) => setTimeout(resolve, 50));
+      return generationResponse();
+    },
+    undefined,
+    undefined,
+    { saving: false, ticketMs: 20 },
+  );
+  f.boot();
+  await vi.advanceTimersByTimeAsync(1);
+  f.loaded();
+  await vi.advanceTimersByTimeAsync(1);
+  const answers = (type: string) =>
+    f.postToParent.mock.calls
+      .map(([data]) => data as { type: string; status?: string; challenge?: string })
+      .filter((data) => data.type === type && data.challenge !== "");
+  expect(answers("look-ready").map((data) => data.status)).toEqual(["ready"]);
+  slow = true;
+  f.draw(next);
+  await vi.advanceTimersByTimeAsync(25);
+  expect(f.postToChild).toHaveBeenLastCalledWith(
+    expect.objectContaining({ type: "look-bind" }),
+    frameOrigin,
+  );
+  await vi.advanceTimersByTimeAsync(200);
+  return answers;
+}
+
+test("a page refused just after it was ready is said to be, also when its ticket comes meanwhile (T5084)", async () => {
+  const answers = await drawnAgain({ notice: "denied" });
+  expect(answers("look-ready").map((data) => data.status)).toEqual(["ready", "denied"]);
+  expect(answers("look-bound")).toEqual([]);
+  expect(said).toHaveBeenLastCalledWith("This page is unavailable to the current viewer.");
+});
+
+test("a page ready again before its ticket came is given a new one (T5084)", async () => {
+  const answers = await drawnAgain({ page: "other" });
+  expect(answers("look-ready").map((data) => data.status)).toEqual(["ready", "ready"]);
+  expect(answers("look-bound")).toHaveLength(1);
 });
 
 /** Replaces the silent frame as React does; `answer` is what the new one's document says. */
