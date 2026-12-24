@@ -15071,7 +15071,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -24021,7 +24021,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -24984,6 +24984,18 @@ describe("ClassType", () => {
     });
   });
 
+  test("the sessions on a class type's page carry what they add up to, not the records added up", async () => {
+    const viewer = signedIn("member");
+    const parent = insertClassType(viewer.id);
+    const child = insertSession(viewer.id, { classTypeId: parent.id });
+    insertBooking(stranger.id, { sessionId: child.id });
+    const related = (await classTypeData.get(viewer, parent.id))?.sessions.find((row) => row.id === child.id);
+    const listed = (await sessionData.list(viewer)).find((row) => row.id === child.id);
+    expect(related).toBeDefined();
+    expect(related?.placesLeft).toEqual(listed?.placesLeft);
+    for (const list of ["bookings"]) expect(Object.keys(related ?? {})).not.toContain(list);
+  });
+
   test("a visitor reading the classtype is not told who added its sessions", async () => {
     const parent = insertClassType(stranger.id);
     insertSession(stranger.id, { classTypeId: parent.id });
@@ -25083,6 +25095,18 @@ describe("Instructor", () => {
       deleteOthers: false,
       deleteOwn: false,
     });
+  });
+
+  test("the sessions on a instructor's page carry what they add up to, not the records added up", async () => {
+    const viewer = signedIn("member");
+    const parent = insertInstructor(viewer.id);
+    const child = insertSession(viewer.id, { instructorId: parent.id });
+    insertBooking(stranger.id, { sessionId: child.id });
+    const related = (await instructorData.get(viewer, parent.id))?.sessions.find((row) => row.id === child.id);
+    const listed = (await sessionData.list(viewer)).find((row) => row.id === child.id);
+    expect(related).toBeDefined();
+    expect(related?.placesLeft).toEqual(listed?.placesLeft);
+    for (const list of ["bookings"]) expect(Object.keys(related ?? {})).not.toContain(list);
   });
 
   test("a visitor reading the instructor is not told who added its sessions", async () => {
@@ -28127,6 +28151,7 @@ import { sessionData } from "./session.server";
 import { sessionUi } from "./session";
 import { bookingUi } from "./booking";
 import { classTypeUi, type ClassTypeSettable } from "./class-type";
+import { sessionFormulas } from "./session.formulas";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -28536,9 +28561,9 @@ export const classTypeData = {
   getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
     const fetched = q.query.classTypes.findFirst({
       where: and(eq(schema.classTypes.id, id), classTypeData.readable(viewer)),
-      with: { sessions: { where: sessionData.readable(viewer), with: { classType: { columns: { id: true, name: true } }, instructor: { columns: { id: true, name: true } } } } },
+      with: { sessions: { where: sessionData.readable(viewer), with: { classType: { columns: { id: true, name: true } }, instructor: { columns: { id: true, name: true } }, bookings: true } } },
     }).sync();
-    const found = fetched && classTypeData.shownRefs(viewer, [{ ...fetched, sessions: sessionData.shownRefs(viewer, fetched.sessions) }])[0];
+    const found = fetched && classTypeData.shownRefs(viewer, [{ ...fetched, sessions: sessionData.shownRefs(viewer, fetched.sessions.map((row) => { const { bookings, ...listed } = row; return { ...listed, placesLeft: sessionFormulas.placesLeft(row) }; })) }])[0];
     const row = found && { ...shownTo(viewer, found), sessions: found.sessions.map((r) => sessionData.shownTo(viewer, r)) };
     return row ? row : null;
   },
@@ -29878,6 +29903,7 @@ import { sessionData } from "./session.server";
 import { sessionUi } from "./session";
 import { bookingUi } from "./booking";
 import { instructorUi, type InstructorSettable } from "./instructor";
+import { sessionFormulas } from "./session.formulas";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -30299,9 +30325,9 @@ export const instructorData = {
   getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
     const fetched = q.query.instructors.findFirst({
       where: and(eq(schema.instructors.id, id), instructorData.readable(viewer)),
-      with: { sessions: { where: sessionData.readable(viewer), with: { classType: { columns: { id: true, name: true } } } } },
+      with: { sessions: { where: sessionData.readable(viewer), with: { classType: { columns: { id: true, name: true } }, bookings: true } } },
     }).sync();
-    const found = fetched && instructorData.shownRefs(viewer, [{ ...fetched, sessions: sessionData.shownRefs(viewer, fetched.sessions) }])[0];
+    const found = fetched && instructorData.shownRefs(viewer, [{ ...fetched, sessions: sessionData.shownRefs(viewer, fetched.sessions.map((row) => { const { bookings, ...listed } = row; return { ...listed, placesLeft: sessionFormulas.placesLeft(row) }; })) }])[0];
     const row = found && { ...shownTo(viewer, found), sessions: found.sessions.map((r) => sessionData.shownTo(viewer, r)) };
     return row ? row : null;
   },
@@ -40873,7 +40899,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/db/index.ts": "352f425c kit",
   "src/db/schema.ts": "ee00e875 generated",
   "src/db/seed.ts": "64b9d0a4 generated",
-  "src/generated/access.test.ts": "218d9388 generated",
+  "src/generated/access.test.ts": "48fcd49a generated",
   "src/generated/actions/publish.server.ts": "921f0c4a generated",
   "src/generated/actions/publish.ts": "21bb5fc0 generated",
   "src/generated/activity.server.ts": "b8ebc789 generated",
@@ -40888,7 +40914,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/class-type.import.server.ts": "009fb685 generated",
   "src/generated/class-type.import.ts": "8b49796f generated",
   "src/generated/class-type.schema.ts": "c737b98d generated",
-  "src/generated/class-type.server.ts": "3ab64642 generated",
+  "src/generated/class-type.server.ts": "01b5488c generated",
   "src/generated/class-type.ts": "bcd0e6ac generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "1afdb5ab generated",
@@ -40899,7 +40925,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/instructor.import.server.ts": "6844b9d4 generated",
   "src/generated/instructor.import.ts": "127741af generated",
   "src/generated/instructor.schema.ts": "8a3547d1 generated",
-  "src/generated/instructor.server.ts": "4c3e1956 generated",
+  "src/generated/instructor.server.ts": "d6b521a4 generated",
   "src/generated/instructor.ts": "0f2b6dce generated",
   "src/generated/message.import.server.ts": "0f94b4e0 generated",
   "src/generated/message.import.ts": "ed18e31f generated",
@@ -40990,7 +41016,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -50326,7 +50352,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/contact.server.ts": "e8ab0f9d kit",
   "src/kit/contact.test.ts": "0395c6f6 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -56766,7 +56792,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -67571,7 +67597,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -68261,6 +68287,7 @@ import { AccessDenied } from "#/kit/access";
 import { caller as signedIn } from "#/kit/testing";
 import { forgetInLog, pruneAudit } from "#/kit/audit.server";
 import { businessProfileData } from "./business-profile.server";
+import { clientData } from "./client.server";
 import { invoiceData } from "./invoice.server";
 import { businessProfiles } from "#/generated/use/business-profile.server";
 import { clients } from "#/generated/use/client.server";
@@ -68500,6 +68527,18 @@ describe("Client", () => {
       deleteOthers: false,
       deleteOwn: false,
     });
+  });
+
+  test("the invoices on a client's page carry what they add up to, not the records added up", async () => {
+    const viewer = signedIn("member");
+    const parent = insertClient(viewer.id);
+    const child = insertInvoice(viewer.id, { clientId: parent.id });
+    insertInvoiceLine(stranger.id, { invoiceId: child.id });
+    const related = (await clientData.get(viewer, parent.id))?.invoices.find((row) => row.id === child.id);
+    const listed = (await invoiceData.list(viewer)).find((row) => row.id === child.id);
+    expect(related).toBeDefined();
+    expect(related?.total).toEqual(listed?.total);
+    for (const list of ["lines"]) expect(Object.keys(related ?? {})).not.toContain(list);
   });
 });
 
@@ -71400,6 +71439,7 @@ import { invoiceData } from "./invoice.server";
 import { invoiceUi } from "./invoice";
 import { invoiceLineUi } from "./invoice-line";
 import { clientUi, type ClientSettable } from "./client";
+import { invoiceFormulas } from "./invoice.formulas";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -71803,9 +71843,9 @@ export const clientData = {
   getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
     const fetched = q.query.clients.findFirst({
       where: and(eq(schema.clients.id, id), clientData.readable(viewer)),
-      with: { invoices: { where: invoiceData.readable(viewer) } },
+      with: { invoices: { where: invoiceData.readable(viewer), with: { lines: true } } },
     }).sync();
-    const found = fetched && clientData.shownRefs(viewer, [fetched])[0];
+    const found = fetched && clientData.shownRefs(viewer, [{ ...fetched, invoices: fetched.invoices.map((row) => { const { lines, ...listed } = row; return { ...listed, total: invoiceFormulas.total(row), netTotal: invoiceFormulas.netTotal(row), vatTotal: invoiceFormulas.vatTotal(row) }; }) }])[0];
     const row = found && { ...shownTo(viewer, found), invoices: found.invoices.map((r) => invoiceData.shownTo(viewer, r)) };
     return row ? row : null;
   },
@@ -78848,7 +78888,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/db/index.ts": "352f425c kit",
   "src/db/schema.ts": "f2084aa0 generated",
   "src/db/seed.ts": "f2caa039 generated",
-  "src/generated/access.test.ts": "ed8e3d13 generated",
+  "src/generated/access.test.ts": "d65cdd4a generated",
   "src/generated/actions/mark-overdue.server.ts": "f50317d2 generated",
   "src/generated/actions/mark-overdue.ts": "0a89cc21 generated",
   "src/generated/actions/mark-paid.server.ts": "0d3507ba generated",
@@ -78866,7 +78906,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/client.import.server.ts": "88c127e4 generated",
   "src/generated/client.import.ts": "a34abacb generated",
   "src/generated/client.schema.ts": "45fa8d56 generated",
-  "src/generated/client.server.ts": "8c9743f4 generated",
+  "src/generated/client.server.ts": "016639a6 generated",
   "src/generated/client.ts": "06c9c07c generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "a2aa07de generated",
@@ -78950,7 +78990,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -91917,7 +91957,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -97872,7 +97912,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/contact.server.ts": "e8ab0f9d kit",
   "src/kit/contact.test.ts": "0395c6f6 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -106048,7 +106088,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/contact.server.ts": "e8ab0f9d kit",
   "src/kit/contact.test.ts": "0395c6f6 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -107364,7 +107404,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
@@ -112004,7 +112044,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -120339,7 +120379,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -136012,7 +136052,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -144960,7 +145000,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -186190,7 +186230,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",

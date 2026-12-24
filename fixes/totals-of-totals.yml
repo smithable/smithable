@@ -1,0 +1,8 @@
+id: totals-of-totals
+title: A total over records that have a total of their own was 0, as were the totals of the records listed on a record's page and every such total in an exported file; a payment's amount could count lines in the trash.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [field:reference]
+migration: none
