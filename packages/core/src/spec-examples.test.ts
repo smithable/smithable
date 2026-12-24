@@ -10,14 +10,19 @@ import { parseTheme } from "./theme.js";
 import { validateUx } from "./ux.js";
 
 // Every yaml example of the spec reference reads as it stands: a person or a model copies them.
-const blocks: { line: number; heading: string; text: string }[] = [];
+// `section` is the file's own `##` heading, so a subheading under it needs no name of the file.
+const blocks: { line: number; section: string; heading: string; text: string }[] = [];
+let section = "";
 let heading = "";
 for (const match of reference.matchAll(/^(#+ .*)$|^( *)```yaml[^\n]*\n([\s\S]*?)^ *```/gm)) {
   const [, title, indent = "", body = ""] = match;
-  if (title) heading = title;
-  else
+  if (title) {
+    heading = title;
+    if (title.startsWith("## ")) section = title;
+  } else
     blocks.push({
       line: reference.slice(0, match.index).split("\n").length,
+      section,
       heading,
       text: body.replace(new RegExp(`^${indent}`, "gm"), ""),
     });
@@ -104,15 +109,19 @@ test("the companion examples are read by their parsers", () => {
   };
   const seen = new Set<string>();
   const refused: string[] = [];
-  for (const { line, heading, text } of blocks) {
-    const file = text.startsWith("# themes/")
-      ? "theme"
-      : (/smithable\.(content|auth|ux|context|kept)\.yml/.exec(heading)?.[1] ??
-        /^# smithable\.(ux)\.yml/.exec(text)?.[1]);
+  let theme = "";
+  for (const { line, section, heading, text } of blocks) {
+    // A theme file is described under the ux file; its later examples are parts of the first one.
+    const file =
+      heading === "### Themes"
+        ? "theme"
+        : /smithable\.(content|auth|ux|context|kept)\.yml/.exec(section)?.[1];
     if (!file) continue;
     seen.add(file);
+    if (file === "theme" && text.startsWith("# themes/")) theme = text;
+    const example = file === "theme" && theme !== text ? `${theme}${text}` : text;
     const parse = read[file] as (typeof read)[string];
-    for (const d of parse(text))
+    for (const d of parse(example))
       if (d.severity === "error") refused.push(`line ${line}: ${d.message}`);
   }
   expect([...seen].sort()).toEqual(Object.keys(read).sort());
