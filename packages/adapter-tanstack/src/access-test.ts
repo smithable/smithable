@@ -19,6 +19,7 @@ import {
   type SpecIR,
   type StandardActionIR,
   threadBindings,
+  type UniqueIR,
   USER_MODEL,
   type UxIR,
   uniqueScope,
@@ -179,6 +180,19 @@ function ownSide(
   return given && side.field.type.values[0] === ours && theirs ? { [field.name]: theirs } : {};
 }
 
+/**
+ * What only one record may have: the fields unique together, and an owner who may have one record
+ * only, since the tests make several for the same person.
+ */
+const heldOnce = (model: ModelIR): UniqueIR[] => {
+  const owner = model.fields.find((f) => f.name === model.ownedBy);
+  const one = owner?.unique && owner.type.kind === "relation" && owner.type.model === USER_MODEL;
+  return [
+    ...(model.unique ?? []),
+    ...(one ? [{ fields: [owner.name], scope: "app" as const }] : []),
+  ];
+};
+
 /** Whether a capacity reads its number from this field of the model (booking.md §2). */
 const holdsPlaces = (field: FieldIR, model: ModelIR, ir: SpecIR): boolean =>
   ir.models.some(({ capacity, fields }) => {
@@ -328,14 +342,14 @@ export function accessTestSource(
   const settleOwned =
     settings !== undefined && signedIn && creatorOwned(settings) && !addressOwned(settings);
   const roles: (string | null)[] = [...(signedIn ? auth.roles.map((r) => r.name) : []), null];
-  const hasCompound = ir.models.some((model) => model.unique?.length);
+  const hasCompound = ir.models.some((model) => heldOnce(model).length);
   const helpers = ir.models.map((model) => {
     // Every stored field: required ones (on a condition the record fits too) and unique ones get a
     // value, the rest are left empty.
     const fields = model.fields.filter(
       (f) => !f.formula && !(f.type.kind === "relation" && f.type.many),
     );
-    const groups = (model.unique ?? []).map(({ fields, scope }) => [
+    const groups = heldOnce(model).map(({ fields, scope }) => [
       ...new Set([
         ...(uniqueScope(scope, model, auth) === "owner" ? [ownerKey(model)] : []),
         ...fields.map((name) =>
@@ -359,9 +373,12 @@ export function accessTestSource(
               ? "owner ?? stranger.id"
               : "owner"
           : // Required only while the record fits a condition: a value when the test's record fits it.
-            f.required || f.unique || requiredOnTest(model, f)
-            ? testValue(f, model, ir, "owner", groupedFields.has(key))
-            : "null";
+            f.unique && f.type.kind === "relation" && f.type.model === USER_MODEL && signedIn
+            ? // Someone no other record names.
+              `signedIn(${JSON.stringify(auth.defaultRole)}).id`
+            : f.required || f.unique || requiredOnTest(model, f)
+              ? testValue(f, model, ir, "owner", groupedFields.has(key))
+              : "null";
       return `${key}: ${value}`;
     });
     const usesOwner = entries.some((e) => /\bowner\b/.test(e));
@@ -455,7 +472,7 @@ function ${make}(owner: string | null, values: Record<string, unknown> = {}${gro
       const expectedRows = Object.entries(expected(access, role))
         .map(([k, v]) => `      ${k}: ${v},`)
         .join("\n");
-      if (model.unique?.length) {
+      if (heldOnce(model).length) {
         // Only one record may fit a compound key. Test the owners and creation on separate rows.
         const check = (owner: string, mine = false) => `await isolatedFixture(async () => {
       const row = insert${model.name}(${owner}${mine ? ownFits(role) : fits});
@@ -519,7 +536,7 @@ ${expectedRows}
     // No case where a unique key of the parent may not fit a second one.
     const twice =
       above &&
-      !above.unique?.some(({ fields }) =>
+      !heldOnce(above).some(({ fields }) =>
         fields.every((name) => {
           const f = above.fields.find((g) => g.name === name) as FieldIR;
           return name in parentWhere || !differs(f);
@@ -902,7 +919,7 @@ ${tests.join("\n\n")}
     const fits = where ? `...${JSON.stringify(where)}, ` : "";
     // A compound key may leave room for only one record that fits (T4769): the three are then made and
     // tried one at a time, each gone before the next.
-    const apart = Boolean(model.unique?.length);
+    const apart = Boolean(heldOnce(model).length);
     const alone = (name: string, owner: string, body: string) => `
     const ${name} = (times: { windowFrom?: Date; windowUntil?: Date }) => isolatedFixture(async () => {
       const row = insert${model.name}(${owner}, { ${fits}...times });
@@ -1285,7 +1302,7 @@ ${cases.join("\n")}
           ]),
         ),
       );
-      const compound = Boolean(model.unique?.length);
+      const compound = Boolean(heldOnce(model).length);
       singletonMergeChecks ||=
         compound && roles.some((role) => role !== null && allowed.roles.includes(role));
       const extra = otherKeys(model, access.read.where);
@@ -1585,7 +1602,7 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
     const where = given.includes(role) ? undefined : shown;
     const open = fit(where);
     // A compound key may leave no room for a second one that is public: then only the deletion is tested.
-    const scarce = open.length > 0 && Boolean(target.unique?.length);
+    const scarce = open.length > 0 && Boolean(heldOnce(target).length);
     const insertOther = `${scarce ? "tryInsert" : "insert"}${target.name}`;
     const ifOther = scarce ? "if (other !== undefined) " : "";
     // The times a place in the other one closes at, too: moving there is still open.
