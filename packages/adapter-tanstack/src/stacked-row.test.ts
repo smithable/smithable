@@ -34,14 +34,17 @@ vi.mock("#/components/ui/table", () => ({
 }));
 vi.mock("#/lib/utils", () => ({ cn: () => "" }));
 
-/** The elements drawn, the kit's own components drawn out, each with the tags around it. */
-const drawn = (node: unknown, around: string[] = []): { tag: string; around: string[] }[] => {
+/** The elements drawn, the kit's own components drawn out, each with its part and the tags around it. */
+const drawn = (
+  node: unknown,
+  around: string[] = [],
+): { tag: string; part: unknown; around: string[] }[] => {
   if (Array.isArray(node)) return node.flatMap((child) => drawn(child, around));
   if (!node || typeof node !== "object") return [];
   const { type, props } = node as Element;
   if (typeof type === "function") return drawn(type(props), around);
   const tag = String(type);
-  return [{ tag, around }, ...drawn(props.children, [...around, tag])];
+  return [{ tag, part: props["data-part"], around }, ...drawn(props.children, [...around, tag])];
 };
 
 test("a stacked row without its picture puts no block inside a paragraph", async () => {
@@ -69,7 +72,8 @@ test("a stacked row without its picture puts no block inside a paragraph", async
     }),
   );
   // The placeholder, once on the phone's card and once in the wide table.
-  expect(elements.filter((e) => e.tag === "div" && e.around.includes("td"))).not.toHaveLength(0);
-  expect(elements.filter((e) => e.tag === "div" && e.around.includes("li"))).not.toHaveLength(0);
+  const placeholders = elements.filter((e) => e.part === "placeholder");
+  expect(placeholders.filter((e) => e.around.includes("li"))).toHaveLength(1);
+  expect(placeholders.filter((e) => e.around.includes("td"))).toHaveLength(1);
   expect(elements.filter((e) => e.tag === "div" && e.around.includes("p"))).toEqual([]);
 });
